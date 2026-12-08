@@ -177,8 +177,14 @@ test('bundled rebuild API reserves jobs and blocks launches/settings until compl
   } }), ...rest);
   const response = await f.request('POST', '/api/projects/bundled%3Ademo/rebuild-app', {}); assert.equal(response.status, 202, response.text);
   await ready;
-  assert.equal((await f.request('POST', '/api/projects/bundled%3Ademo/run', { mode: 'built' })).status, 409);
-  assert.equal((await f.request('POST', '/api/projects/bundled%3Ademo/rebuild-app', {})).status, 409);
+  // A Run pressed during the rebuild waits for it (queued), and can be cancelled before it starts.
+  const run = await f.request('POST', '/api/projects/bundled%3Ademo/run', { mode: 'built' });
+  assert.equal(run.status, 202, run.text);
+  assert.equal(f.panel.jobs.get(run.json.id)!.state, 'queued');
+  f.panel.jobs.cancel(run.json.id);
+  assert.equal(f.panel.jobs.get(run.json.id)!.state, 'cancelled');
+  const again = await f.request('POST', '/api/projects/bundled%3Ademo/rebuild-app', {});
+  assert.deepEqual([again.status, again.json.id], [202, response.json.id], 'a second Rebuild is the same job, never a parallel one');
   const settings = await readProjectRunSettings(f.core, f.workspace, f.p);
   await assert.rejects(f.panel.saveRunSettings(f.p, {}, settings.revision), /running/);
   release(); const job = f.panel.jobs.active().find(job => job.id === response.json.id)!; await f.panel.jobs.wait(job);

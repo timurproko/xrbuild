@@ -8,6 +8,7 @@ struct HostArgs {
   std::string url;          // --url=        page to show (overrides --app-dir)
   std::wstring appDir;      // --app-dir=    folder served at https://app.local/
   std::wstring title = L"App";  // --title=      native app window title
+  bool viewGiven = false, projectionGiven = false;  // --view / --camera-projection given: they win over the config file
   std::string view = "3d";  // --view=3d|2d  with a session: start in 3D or in 2D (mono page, stereo off);
                             //   either way the view can be switched while the app runs (channel, panel)
   std::string cameraProjection = "perspective"; // --camera-projection=perspective|orthographic; live over the channel

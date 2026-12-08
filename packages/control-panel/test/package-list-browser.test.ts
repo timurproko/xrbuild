@@ -26,7 +26,7 @@ test('builds list below the Build button; a package row is one plain line of fil
       // The package list comes from the page itself, so the test decides when a new build appears.
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         const originalFetch = window.fetch;
-        window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.0.zip', version: '0.1.0', sizeBytes: 1.75e9 }];
+        window.__packages = [{ channel: 'desktop', folder: '0.1.0', id: 'DemoList', file: 'DemoList.zip', version: '0.1.0', sizeBytes: 1.75e9 }];
         window.fetch = async (...args) => {
           const url = String(args[0]), method = args[1]?.method ?? 'GET';
           if (url.endsWith('/api/packages') && method === 'GET') return new Response(JSON.stringify({ packages: window.__packages }), { headers: { 'content-type': 'application/json' } });
@@ -47,17 +47,17 @@ test('builds list below the Build button; a package row is one plain line of fil
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       await until(`document.querySelectorAll('#packages .item').length === 1`, 'the existing package is listed');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, !!i.querySelector('.main .detail'), getComputedStyle(i.querySelector('.title')).fontWeight])`),
-        [['DemoList-0.1.0.zip · 1.75 GB', false, '400']], 'one plain line holds the file and its size; the app title is not repeated');
+        [['DemoList.zip · 0.1.0 · 1.75 GB', false, '400']], 'one plain line holds the file, its version and its size, as Station rows do; the app title is not repeated');
       assert.equal(await evaluate(`document.querySelectorAll('#packages .package-new').length`), 0, 'packages already there do not animate');
       const buildTop = () => evaluate(`document.querySelector('#act-package').getBoundingClientRect().top`);
       const before = await buildTop();
       assert.ok(await evaluate(`document.querySelector('#packages').getBoundingClientRect().top > document.querySelector('#act-package').getBoundingClientRect().bottom`), 'the builds list sits below the Build button');
-      await evaluate(`window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.1.zip', sizeBytes: 1.75e9 }, ...window.__packages]`);
+      await evaluate(`window.__packages = [{ channel: 'desktop', folder: '0.1.1', id: 'DemoList', file: 'DemoList.zip', version: '0.1.1', sizeBytes: 1.75e9 }, ...window.__packages]`);
       server.panel.hub.send('projects-changed', {});
       await until(`document.querySelectorAll('#packages .item').length === 2`, 'the new build is listed');
       assert.equal(await buildTop(), before, 'a new build does not move the Build button');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.classList.contains('package-new'), getComputedStyle(i).animationName])`),
-        [['DemoList-0.1.1.zip · 1.75 GB', true, 'package-in'], ['DemoList-0.1.0.zip · 1.75 GB', false, 'none']], 'only the new build animates in');
+        [['DemoList.zip · 0.1.1 · 1.75 GB', true, 'package-in'], ['DemoList.zip · 0.1.0 · 1.75 GB', false, 'none']], 'only the new build animates in');
       await sleep(600);
       server.panel.hub.send('projects-changed', {});
       await sleep(400);
@@ -74,9 +74,9 @@ test('builds list below the Build button; a package row is one plain line of fil
       await evaluate(`document.querySelector('#ask-ok').click()`);
       await until(`!!document.querySelector('#packages .package-out')`, 'the deleted row starts leaving');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.classList.contains('package-out'), getComputedStyle(i).animationName])`),
-        [['DemoList-0.1.1.zip · 1.75 GB', true, 'package-out'], ['DemoList-0.1.0.zip · 1.75 GB', false, 'none']], 'the deleted row slides out; the other stays');
+        [['DemoList.zip · 0.1.1 · 1.75 GB', true, 'package-out'], ['DemoList.zip · 0.1.0 · 1.75 GB', false, 'none']], 'the deleted row slides out; the other stays');
       await until(`document.querySelectorAll('#packages .item').length === 1`, 'the deleted row is gone after it slid out');
-      assert.equal(await evaluate(`document.querySelector('#packages .item .title').textContent`), 'DemoList-0.1.0.zip · 1.75 GB');
+      assert.equal(await evaluate(`document.querySelector('#packages .item .title').textContent`), 'DemoList.zip · 0.1.0 · 1.75 GB');
       // A package removed outside the panel (Explorer) slides out too, once the folder watch reports it.
       await evaluate(`window.__packages = []`);
       server.panel.hub.send('packages-changed', {});
@@ -108,6 +108,53 @@ test('builds list below the Build button; a package row is one plain line of fil
       assert.deepEqual(await evaluate(`window.__deleted`), ['/api/packages/desktop/0.2.1/Demo%20List.zip']);
       await until(`document.querySelectorAll('#packages .item').length === 2`, 'only that version leaves');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item .title')].map(t => t.textContent)`), ['Odd.zip · 1.0 MB', 'Demo List.zip · 0.2.0 · 1.75 GB']);
+      // The list folds under its BUILDS header, as Settings does: the same chevron button, aria-expanded, a count badge,
+      // and the choice survives a reload.
+      const heading = `document.querySelector('.package-history [data-collapse-heading]')`, chevron = `document.querySelector('.package-history [data-collapse="builds"]')`;
+      const sectionState = () => evaluate(`({ title: ${heading}.querySelector('h2').innerText.replace(/\\s+/g, ' ').trim(), expanded: ${chevron}.getAttribute('aria-expanded'), label: ${chevron}.getAttribute('aria-label'), listHidden: document.querySelector('#packages').hidden, collapsed: document.querySelector('.package-history').hasAttribute('data-collapsed'), sameChevron: !!${chevron}.querySelector('.card-chevron') && ${chevron}.classList.contains('card-collapse'), controls: ${chevron}.getAttribute('aria-controls') })`);
+      const open = { title: 'BUILDS 2', expanded: 'true', label: 'Collapse builds', listHidden: false, collapsed: false, sameChevron: true, controls: 'packages' };
+      const folded = { ...open, expanded: 'false', label: 'Expand builds', listHidden: true, collapsed: true };
+      // The chevron sits on the header row, centred with the title, its right edge on the Settings chevron's line.
+      const geometry = () => evaluate(`(() => { const box = e => e.getBoundingClientRect(), h = document.querySelector('.package-history'), title = box(h.querySelector('h2')), chevron = box(h.querySelector('[data-collapse]')), heading = box(h.querySelector('[data-collapse-heading]')), settings = box(document.querySelector('.component-settings-card [data-collapse]'));
+        return { titleCentre: Math.round(title.top + title.height / 2), chevronCentre: Math.round(chevron.top + chevron.height / 2), chevronRight: Math.round(chevron.right), settingsRight: Math.round(settings.right), headingBottom: Math.round(heading.bottom), sectionBottom: Math.round(box(h).bottom) }; })()`) as Promise<any>;
+      const sameRow = (g: any, state: string) => {
+        assert.ok(Math.abs(g.titleCentre - g.chevronCentre) <= 1, `${state}: the chevron is centred on the BUILDS title's row (${g.titleCentre} vs ${g.chevronCentre})`);
+        assert.equal(g.chevronRight, g.settingsRight, `${state}: the chevron's right edge lines up with the Settings chevron`);
+      };
+      sameRow(await geometry(), 'expanded');
+      assert.deepEqual(await sectionState(), open, 'an uppercase BUILDS header with the count and the Settings chevron');
+      await evaluate(`${chevron}.click()`);
+      await until(`document.querySelector('#packages').hidden`, 'the chevron folds the list');
+      assert.deepEqual(await sectionState(), folded);
+      const foldedGeometry = await geometry();
+      sameRow(foldedGeometry, 'collapsed');
+      assert.equal(foldedGeometry.sectionBottom, foldedGeometry.headingBottom, 'collapsed, the section is its header row alone: no empty band under it');
+      const openBuildTab = async () => {
+        await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
+        await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Demo list').click()`);
+        await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+        // A reload lists the page's starting package again: one build.
+        await until(`document.querySelector('#packages-count')?.textContent === '1'`, 'the list is back after the reload');
+      };
+      await openBuildTab();
+      assert.deepEqual(await sectionState(), { ...folded, title: 'BUILDS 1' }, 'still folded after a reload');
+      // Only the chevron toggles: a click on the title or the empty header row does nothing, and the row shows no pointer.
+      await evaluate(`${heading}.querySelector('h2').click()`); await evaluate(`${heading}.click()`); await sleep(300);
+      assert.deepEqual(await sectionState(), { ...folded, title: 'BUILDS 1' }, 'the title and empty header space do not toggle');
+      assert.equal(await evaluate(`getComputedStyle(${heading}).cursor`), 'auto');
+      await evaluate(`${chevron}.click()`);
+      await until(`!document.querySelector('#packages').hidden`, 'the chevron unfolds the list');
+      await openBuildTab();
+      assert.deepEqual(await sectionState(), { ...open, title: 'BUILDS 1' }, 'still open after a reload');
+      // The keyboard works through the native button: Enter on the focused chevron folds it.
+      await evaluate(`${chevron}.focus()`);
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await until(`document.querySelector('#packages').hidden`, 'Enter on the chevron folds the list');
+      // No header without builds.
+      await evaluate(`window.__packages = []`);
+      server.panel.hub.send('packages-changed', {});
+      await until(`document.querySelector('.package-history').hidden`, 'no header when the list is empty');
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

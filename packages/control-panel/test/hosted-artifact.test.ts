@@ -156,7 +156,7 @@ test('a package build says its closure totals before copying and closes each sil
   } };
   await buildDelivery(target, { ...f.options, out: path.join(f.root, 'progress-out'), log: line => lines.push(line) }, path.join(f.root, 'progress'));
   const at = (pattern: RegExp) => { const index = lines.findIndex(line => pattern.test(line)); assert.ok(index >= 0, `${pattern} in\n${lines.join('\n')}`); return index; };
-  const totals = at(/^closure: [\d,]+ files, [\d,]+ bytes to copy$/), firstCopy = at(/^stage: copying \[1\/[\d,]+\]  \d+%  [\d,]+ MB  [\d,]+ MB\/s  ~[\d,]+ s left  \S/);
+  const totals = at(/^closure: [\d,]+ files, [\d,]+ bytes to copy$/), firstCopy = at(/^stage: copying \[1\/[\d,]+\] +\d+% +[\d,]+ MB +[\d,]+ MB\/s +~[\d,]+ s left  \S/);
   assert.ok(totals < firstCopy, 'the totals come before the first copied file');
   const order = [/^pipeline: stage$/, /^closure: .* to copy$/, /^stage: copying done: [\d,]+ files, [\d,]+ MB in [\d.,]+ s$/, /^check prerequisites: done in [\d.,]+ s$/,
     /^stage: checking copies done: /, /^measurement: stage completed/, /^pipeline: verify$/, /^verify: scanning done: /, /^measurement: verify completed/,

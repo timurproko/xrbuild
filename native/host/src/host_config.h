@@ -17,6 +17,15 @@ struct Selection {
   std::string input, display, platform, displayFallback;
   std::vector<std::string> inputs;  // host providers only; mouse and keyboard are browser inputs
   bool mouse = true, keyboard = true;  // legacy configs leave both on
+  // How the app starts: a package records its Run preset's 2D/3D view and camera projection; the command line wins.
+  std::string view = "3d", cameraProjection = "perspective";
+  // The app's cursor style (the runtime's names, checked there); empty: the runtime default.
+  std::string cursor;
+  // The app's cursor scale, 0.5 to 3; 0: not set (the runtime default, 1).
+  double cursorScale = 0;
+  // The app's version for the page (host info appVersion): a package's build version, a panel run's manifest
+  // version; empty: none known.
+  std::string appVersion;
 };
 
 // Reads a JSON object from `path`. Missing file: false with an empty error.

@@ -1,5 +1,6 @@
 export type XrbIconName='folder'|'open'|'rewind'|'play'|'pause'|'stop'|'search'|'close'|'code'|'copy'|'trash'|'camera'|'reset'|'fullscreen'|'exit-fullscreen'|'check-circle'|'error-circle';
 export function iconSvg(name:XrbIconName):string;
+export function busyAfter(label:string):string;
 export function installWorkspaceLayout(document?:Document):()=>void;
 export function installOverlayScrollbars(root?:Document):()=>void;
 export function positionFloating<T extends HTMLElement>(element:T,options?:{x?:number;y?:number;anchor?:HTMLElement|null;gap?:number;align?:'start'|'end'}):T;
@@ -8,6 +9,7 @@ export function resumeAnimations(root?:Document|Element):Element[];
 export function installIcons(root?:Document|Element):()=>void;
 export function installTooltips(root?:Document|Element):()=>void;
 export function installTabs(root?:Document|Element):()=>void;
+export function setTabDot(tab:HTMLElement|null|undefined,tone:'neutral'|'warning'|null,label?:string):void;
 export function setRevealed(element:HTMLElement,visible:boolean,options?:{elapsed?:number}):void;
 export function emojiFavicon(emoji:string,filter?:string):string;
 export function setPageIdentity(product:string,emoji:string,filter?:string):void;

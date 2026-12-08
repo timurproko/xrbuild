@@ -68,7 +68,7 @@ test('gear menu preserves JSON, keyboard dismissal and source export progress', 
     assert.equal(await evaluate(`document.querySelector('#project-tools').getAttribute('aria-expanded')`), 'true');
     assert.equal(await evaluate(`document.querySelector('#project-tools-menu').hidden`), false);
     assert.equal(await evaluate(`document.activeElement.id`), 'export-source');
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#project-tools-menu [role="menuitem"]')).map(el=>el.textContent)`), ['Export…', 'Open JSON']);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#project-tools-menu [role="menuitem"]')).map(el=>el.textContent)`), ['Export ZIP…', 'Open JSON…']);
     assert.ok(await evaluate(`document.querySelector('#open-manifest').href.endsWith('/projects/unsorted/sample/app.json')`));
     await evaluate(`document.querySelector('#export-source').focus()`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });

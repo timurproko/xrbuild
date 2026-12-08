@@ -7,11 +7,11 @@
     "targets": ["webxr"]
   },
   "settings": [
-    { "key": "localhost", "label": "Localhost", "type": "boolean", "default": true, "hint": "Test on this computer over loopback HTTPS." },
+    { "key": "localhost", "label": "Localhost", "type": "boolean", "default": true, "hint": "Test on this computer at http://127.0.0.1 (https with your own localhost-cert.pem and localhost-key.pem)." },
     { "key": "production", "label": "Production", "type": "boolean", "default": false, "hint": "Publish to your website." }
   ],
   "config": [
-    { "key": "localPort", "label": "Loopback HTTPS port", "type": "number", "default": 8443, "min": 1024, "max": 65535, "step": 1, "shownWhen": "localhost" },
+    { "key": "localPort", "label": "Loopback port", "type": "number", "default": 8443, "min": 1024, "max": 65535, "step": 1, "shownWhen": "localhost" },
     { "key": "productionOrigin", "label": "HTTPS origin", "type": "text", "default": "", "shownWhen": "production", "hint": "The site address, for example https://apps.example." },
     { "key": "productionRepository", "label": "Output repository", "type": "text", "default": "", "shownWhen": "production", "hint": "owner/name of the repository the site is served from." },
     { "key": "productionBranch", "label": "Output branch", "type": "text", "default": "", "shownWhen": "production", "hint": "The branch the hosting serves. Publishing uses your Git sign-in; no credentials are stored here." },

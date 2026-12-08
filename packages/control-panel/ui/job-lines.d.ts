@@ -9,3 +9,7 @@ export function pipelineStage(text: unknown): PipelineStage | null;
 export function stageProgress(stage: string | null | undefined): { at: number; total: number } | null;
 export function lineProgress(text: unknown, stage?: string | null): JobProgress | null | undefined;
 export function progressText(job: { stage?: string | null; progress?: JobProgress | null } | null | undefined): string | null;
+export function displayJobLine(text: unknown): string;
+export function activityText(job: { stage?: string | null; lines?: readonly unknown[] } | null | undefined): string | null;
+export function displayJobLines(lines?: readonly unknown[]): string[];
+export function failureSummary(error: unknown, fallback?: string): string;

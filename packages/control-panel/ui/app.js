@@ -1,6 +1,7 @@
 // XR Build control panel UI: plain ES module, no build step. Talks to the panel server
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
+import { applyTabOrder } from './tab-reorder.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
@@ -9,19 +10,20 @@ import { mountNameEditor } from './name-editor.js';
 import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
-import { packageEmbedded, withPackageEmbed, packageFullscreen, withPackageFullscreen, packagePublicationReady } from './package-embed.js';
+import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
+import { runPresetStore, mountRunPresets, runValues, sameRunValues } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
-import { progressText } from './job-lines.js';
+import { activityText, displayJobLines, failureSummary, progressText, queuedJobText } from './job-lines.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {enhanceHelpText,setProgressTitle,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {busyAfter,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
-import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
+import {bumpPackageVersion, nextPublicationVersion, versionFieldProblem} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
 for (const id of ['dashboard', 'plugins-manager', 'global-settings']) mountSidebarSplitter(document.getElementById(id));
 const $ = (sel) => document.querySelector(sel);
@@ -54,6 +56,9 @@ const state = {
   releaseOverrides: new Map(),
   /** a retained release chosen in Live version for inspection, not yet deployed (project \n publisher) */
   releaseSelection: new Map(),
+  /** a release just deleted, hidden until the publisher's catalog drops it (project 
+ publisher) */
+  deletedReleases: new Map(),
   packageSetup: new Map(),
   packageSetupChecks: new Map(),
   packages: [],
@@ -63,7 +68,6 @@ const state = {
   panel: null,
   managedPlugins: [],
   managedId: localStorage.getItem('panel.managedPlugin'),
-  appSettings: { cursor: 'auto' },
   settingsReady: false,
   settingsFilter: new URLSearchParams(location.search).get('module') || 'all',
   page: ['plugins', 'settings'].includes(initialNavigationRequest.page) ? initialNavigationRequest.page : 'projects',
@@ -117,6 +121,10 @@ const settingsWriter = new SettingsWriter({
   changed: (id) => { if (selected()?.id === id) renderSettingsStatus(); },
 });
 
+/** Version fields whose save is taking noticeable time: a redraw meanwhile keeps their spinner. */
+const busyFields = new Set();
+const fieldBusy = (name) => (busyFields.has(name) ? ' aria-busy="true"' : '');
+
 /** The last failure shown per project, so repaints never re-raise the same toast. */
 const shownSaveErrors = new Map();
 function renderSettingsStatus() {
@@ -158,16 +166,11 @@ async function confirmable(path, body = {}) {
     } catch (e) {
       const need = e instanceof ApiError && e.status === 409 ? e.data?.details?.needsConfirm : null;
       if (!need || confirm.includes(need)) throw e;
-      if (need === 'version' && e.data.details.suggested) {
-        const v = await ask({
-          title: 'Version already packaged',
-          message: e.message,
-          input: { label: 'Version to build', value: e.data.details.suggested },
-          ok: 'Build package',
-        });
-        if (v === null) return null;
-        if (v !== body.version) body = { ...body, version: v };
-        else confirm.push(need);
+      // A package of this version exists: Delete removes it and builds the same version in the same job; Cancel
+      // changes nothing. Cancel has the focus, so Enter never deletes.
+      if (need === 'replace-version') {
+        if (!(await ask({ title: 'Version already packaged', message: e.message, ok: 'Delete', danger: true, focus: 'cancel' }))) return null;
+        confirm.push(need);
         continue;
       }
       if (!(await ask({ title: need === 'host' ? 'Host is out of date' : 'Please confirm', message: e.message, ok: 'Continue' }))) return null;
@@ -209,7 +212,7 @@ function report(e) {
  * The panel's own dialog (instead of the browser's alert/confirm/prompt). Resolves to true (or
  * the entered text with `input`) on OK, and null on Cancel / Escape.
  */
-function ask({ title, message = '', details = '', input = null, link = null, ok = 'OK', cancel = 'Cancel', danger = false, validate = null, closeOnly = false }) {
+function ask({ title, message = '', address = '', details = '', input = null, link = null, ok = 'OK', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
   const dlg = $('#ask');
   const closeButton = $('#ask-close');
   const actions = $('#ask-actions');
@@ -218,6 +221,9 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
   actions.hidden = closeOnly;
   const messageElement = $('#ask-message');
   messageElement.textContent = message;
+  // An address goes on its own line at the end of the message, never broken in the middle and with no full stop after
+  // it: it is a URL, and copying it must not take punctuation along.
+  if (address) { const line = document.createElement('span'); line.className = 'ask-address'; line.textContent = address; messageElement.append('\n', line); }
   messageElement.hidden = !message;
   const termsLink = $('#ask-link');
   termsLink.hidden = !link;
@@ -253,6 +259,8 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
   const okBtn = $('#ask-ok');
   okBtn.textContent = ok;
   okBtn.className = `action-button ${danger ? 'danger-solid' : 'primary'}`;
+  // A destructive OK is never the form's default: Enter cannot submit it, only a click or Space/Enter on it.
+  okBtn.type = danger ? 'button' : 'submit';
   $('#ask-cancel').textContent = cancel ?? '';
   $('#ask-cancel').hidden = !cancel;
   return new Promise((resolve, reject) => {
@@ -300,8 +308,10 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
     };
     $('#ask-cancel').onclick = (ev) => { ev.preventDefault(); if (!busy) done(null); };
     closeButton.onclick = (event) => { event.preventDefault(); done(null); };
+    // Over another open dialog (the job's progress), this one covers it: nothing behind shows through.
+    dlg.classList.toggle('is-stacked', [...document.querySelectorAll('dialog[open]')].some(other => other !== dlg));
     dlg.showModal();
-    (input ? inputElement : closeOnly ? closeButton : okBtn).focus();
+    (input ? inputElement : closeOnly ? closeButton : focus === 'cancel' && cancel ? $('#ask-cancel') : okBtn).focus();
   });
 }
 
@@ -319,6 +329,36 @@ function ago(ms) {
 }
 const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 1e6).toFixed(1)} MB`);
 const num = (v, d = 0) => (v === null || v === undefined || Number.isNaN(v) ? '–' : Number(v).toFixed(d));
+/**
+ * App list icons: one image element per icon address, kept across list redraws (a tab switch, a search, a live update),
+ * so an icon is fetched once and never blanks when the list is drawn again. Icons of the other tab load ahead. While
+ * one loads, the card shows a soft round placeholder of the same size; one that fails shows the plain default sphere,
+ * never the browser's broken-image box.
+ */
+// The plain default sphere, a static file of the panel (the design system keeps inline SVG out of app code).
+const ICON_FALLBACK = new URL('/app-icon-fallback.svg', location.href).href;
+const projectIcons = new Map();
+function projectIcon(src) {
+  let img = projectIcons.get(src);
+  if (img) return img;
+  img = new Image(); img.alt = ''; img.draggable = false; img.decoding = 'async'; img.dataset.projectIcon = '';
+  img.classList.add('icon-loading');
+  img.addEventListener('load', () => img.classList.remove('icon-loading'));
+  img.addEventListener('error', () => { img.classList.remove('icon-loading'); if (img.src !== ICON_FALLBACK) img.src = ICON_FALLBACK; });
+  img.src = src;
+  projectIcons.set(src, img);
+  if (projectIcons.size > 400) projectIcons.delete(projectIcons.keys().next().value);
+  return img;
+}
+/** Puts each card's kept icon in place of the freshly drawn one, and loads the icons of every app ahead. */
+function keepProjectIcons(nav) {
+  for (const drawn of nav.querySelectorAll('.proj img[data-icon-src]')) {
+    const kept = projectIcon(drawn.dataset.iconSrc);
+    // One card per app: an element already in this list (a search showing it twice) gets a copy instead.
+    drawn.replaceWith(kept.isConnected && nav.contains(kept) ? kept.cloneNode() : kept);
+  }
+  for (const p of [...state.projects, ...state.archived]) projectIcon(iconSrc(p));
+}
 const iconSrc = (p) => `${projectUrl(p.id)}/icon?t=${p.icon?.mtimeMs ?? 0}${p.icon?.custom ? '' : `-${p.manifest?.iconColor ?? 'blue'}-${p.manifest?.iconShape ?? 'sphere'}`}`;
 
 // ---- loading ------------------------------------------------------------------------------
@@ -370,7 +410,18 @@ async function newProject() {
 }
 
 let projectsLoadSequence = 0;
+/**
+ * Loads the projects; a load that a newer one overtakes waits for that newer one, so whoever awaits loadProjects() sees
+ * what the server holds now, not the overtaken answer (Publish reads the release list right after refreshing it).
+ */
+let latestProjectsLoad = null;
 async function loadProjects() {
+  let load = loadProjectsOnce();
+  latestProjectsLoad = load;
+  await load;
+  while (latestProjectsLoad !== load) { load = latestProjectsLoad; await load; }
+}
+async function loadProjectsOnce() {
   const sequence = ++projectsLoadSequence;
   const previousSelection = selected()?.id ?? null;
   // A failed first load must still reveal the dashboard and its recovery messages.
@@ -383,11 +434,11 @@ async function loadProjects() {
   for (const job of activePublicationJobs) {
     if (!job.projectId || restoredProjects.has(job.projectId)) continue;
     const project = incomingProjects.find((candidate) => candidate.id === job.projectId);
-    const publication = job.publication ?? project?.manifest?.publication;
+    const { publication, target } = publicationJobTarget(job, project?.manifest?.publication);
     if (!project || !publication) continue;
     const publisher = publication.publisher;
     const status = project.publicationDestinations?.[publisher]?.status ?? project.publication?.status ?? null;
-    state.publicationJobViews.set(project.id, { jobId: job.id, publication: structuredClone(publication), status });
+    setPublicationJobView(project.id, job.id, publication, status, target);
     restoredProjects.add(project.id);
   }
   const retainPublicationEdit = (project) => {
@@ -439,7 +490,11 @@ function setView(view) {
 }
 const loadPackages = async () => { state.packages = (await api('GET', '/api/packages')).packages; renderPackages(); };
 const loadPanelFreshness = async () => { state.panel = await api('GET', '/api/panel'); renderPanelFreshness(); };
-const loadRemoteUpdates = async () => { state.remoteUpdates = await api('GET', '/api/update/available'); renderUpdate(); };
+const loadRemoteUpdates = async () => {
+  state.remoteUpdates = await api('GET', '/api/update/available');
+  if (state.remoteUpdates?.devSnapshot) document.xrbUpdateUnavailable = true;
+  renderUpdate();
+};
 const loadMonitors = async () => { try { state.monitors = (await api('GET', '/api/monitors')).monitors ?? []; } finally { state.monitorsLoaded = true; } };
 /*
  * Last known plugin services. Platforms, packaging and publishers load with plugin services, which are absent until a
@@ -494,12 +549,18 @@ async function loadRun() {
 
 // ---- projects list ------------------------------------------------------------------------
 
-/** A project's publication tag: local queued/running work wins over effective remote state. */
+/**
+ * A project's publication tag: local queued/running work wins over effective remote state. The work is named quietly
+ * (publishing, queued…), never in the style of a running app: the card's run badge means only that the app runs.
+ */
+const PUBLICATION_ACTIVITY = { publish: 'publishing', update: 'publishing', activate: 'activating', 'delete-release': 'deleting', unpublish: 'unpublishing' };
+// The card's tags are written like the shared status chips (Ready, Fullscreen): a capital first letter, the rest as is.
+const chipLabel = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 function publishedMark(p) {
   const publicationJob = activePublicationJob(p.id);
   if (publicationJob) {
-    const stateClass = publicationJob.state === 'running' ? 'live' : 'busy';
-    return `<span class="state ${stateClass} pub-mark">${publicationJob.state}</span>`;
+    const activity = publicationJob.state === 'queued' ? 'queued' : PUBLICATION_ACTIVITY[publicationJob.operation] ?? 'publishing';
+    return `<span class="state neutral pub-mark" data-activity="${activity}">${chipLabel(activity)}</span>`;
   }
   const selectedPublisher = p.manifest?.publication?.publisher;
   const statuses = new Map();
@@ -514,8 +575,8 @@ function publishedMark(p) {
   const live = states.includes('published');
   if (!live && !states.includes('failed')) return '';
   return live
-    ? '<span class="state ok pub-mark">published</span>'
-    : '<span class="state busy pub-mark" data-tooltip="Published, not reachable: the site does not serve it">published</span>';
+    ? '<span class="state ok pub-mark">Live</span>'
+    : '<span class="state busy pub-mark" data-tooltip="Published, not reachable: the site does not serve it">Live</span>';
 }
 
 let inventoryDragId = null;
@@ -570,11 +631,11 @@ function renderProjects() {
     const m = p.manifest;
     const kind = m?.kind ?? 'app';
     const meta = !m ? 'manifest has errors' : p.origin === 'bundled' ? 'embedded' : '';
-    const pill = !m ? '<span class="state err">error</span>' : projectRunning(p) || p.running ? runPill() : searching && p.archived ? '<span class="state busy">archived</span>' : '';
+    const pill = !m ? '<span class="state err">Error</span>' : projectRunning(p) || p.running ? runPill() : searching && p.archived ? '<span class="state busy">Archived</span>' : '';
     const published = m ? publishedMark(p) : '';
     return `<button class="proj xrb-focus-inset ${kind} ${p.id === state.selected ? 'selected' : ''}" data-id="${esc(p.id)}" aria-current="${p.id === state.selected}" ${searching ? '' : 'draggable="true"'}>
       <span class="stripe"></span>
-      <img src="${iconSrc(p)}" alt="" draggable="false">
+      <img data-icon-src="${esc(iconSrc(p))}" alt="" draggable="false">
       <div class="text"><div class="name">${esc(m?.name ?? p.id)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div>${pill ? `<div class="pill">${pill}</div>` : ''}${published ? `<div class="published">${published}</div>` : ''}
     </button>`;
   };
@@ -628,6 +689,7 @@ function renderProjects() {
   const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
   const warnings = state.projectProblems.map(problem => `<p class="empty-note errors" role="alert">${esc(problem)}</p>`).join('');
   nav.innerHTML = `${head}<div class="nav-list xrb-workspace-sidebar-content">${warnings}${body}</div>`;
+  keepProjectIcons(nav);
   nav.querySelector('.nav-list').scrollTop = scroll;
   nav.querySelectorAll('.nav-tabs .xrb-tab[data-view]').forEach((t) => t.addEventListener('click', () => { if (t.dataset.view !== state.view) setView(t.dataset.view); }));
   nav.querySelector('#search-open')?.addEventListener('click', openSearch);
@@ -897,10 +959,11 @@ function openMenu(x, y, projectId) {
   placeMenu(menu, x, y);
 }
 // A dropdown's option list closes itself: don't hide the list the same click opened.
+// Presets menus (Run, Hands) close themselves on an outside press, Escape and resize: a page-wide close would hide one
+// on the very click that opened it.
 const closeMenu = () => {
-  document.querySelectorAll('.menu:not(.dropdown-list)').forEach((m) => { m.hidden = true; });
+  document.querySelectorAll('.menu:not(.dropdown-list):not(.xrb-preset-menu):not(.xrb-preset-context)').forEach((m) => { m.hidden = true; });
   $('#panel-menu-button')?.setAttribute('aria-expanded', 'false');
-  $('#publication-links')?.setAttribute('aria-expanded', 'false');
   $('#project-tools')?.setAttribute('aria-expanded', 'false');
   $('#ctx-menu [data-act="favicon"]')?.setAttribute('aria-expanded', 'false');
 };
@@ -917,6 +980,26 @@ function openVersionMenu(input, commit, at) {
   versionMenuTarget = { input, commit };
   placeMenu(menu, at.x, at.y);
   return true;
+}
+/**
+ * Build's Package version and Publish's Next version behave as one field: typed by hand or set by Patch, Minor or Major
+ * (right-click), saved on Enter or on leaving it, with the shared rule (versionFieldProblem) and the same save status.
+ */
+function wireVersionField(input) {
+  if (!input) return;
+  wireVersionMenu(input, 'change');
+  // Enter saves the version, as leaving the field does (the form has no submit button to do it).
+  input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } });
+}
+/** The versions already published to the app's chosen publisher: Next version cannot be one of them, or below them. */
+function publishedVersions(p) {
+  const releases = releasesOf(p), catalog = releases ? effectiveReleases(p, p.manifest?.publication?.publisher ?? '', releases) : null;
+  return (catalog?.releases ?? []).map((release) => release.version).filter(Boolean);
+}
+function versionInputProblem(p, input) {
+  if (input.id === 'act-version') return versionFieldProblem(input.value, { kind: 'package' });
+  if (input.name === 'publication.version') return versionFieldProblem(input.value, { kind: 'publication', published: publishedVersions(p) });
+  return null;
 }
 /** A version input opens the shared menu on right-click without taking focus first (no outline or tooltip flash). */
 function wireVersionMenu(input, commit) {
@@ -938,7 +1021,6 @@ $('#version-menu').addEventListener('click', (event) => {
   input.focus();
 });
 $('#version-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#version-menu'), () => { closeMenu(); versionMenuTarget.input?.focus(); }));
-$('#publication-links-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#publication-links-menu'), () => { closeMenu(); $('#publication-links')?.focus(); }));
 $('#project-tools-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#project-tools-menu'), () => { closeMenu(); $('#project-tools')?.focus(); }));
 
 $('#sec-menu').addEventListener('click', action(async (e) => {
@@ -976,7 +1058,7 @@ $('#sec-menu').addEventListener('click', action(async (e) => {
   await saveLayout(l);
 }));
 // A colour swatch opens its own popover (a .menu) on this same click; closing menus here would hide it at once.
-addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #publication-links, #project-tools, .dropdown, [data-component-color]')) closeMenu(); });
+addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #project-tools, .dropdown, [data-component-color]')) closeMenu(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 addEventListener('scroll', (event) => { if (!event.target.closest?.('.dropdown-list')) closeMenu(); }, true);
 addEventListener('blur', closeMenu);
@@ -1141,13 +1223,20 @@ function field(label, name, value, opts = {}) {
         <input type="hidden" name="${name}" value="${esc(opts.multiple ? JSON.stringify(value) : value ?? '')}" ${err ? 'aria-invalid="true"' : ''}>
         <button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''}>${!opts.multiple && opts.marks?.[value] ? `<span class="xrb-status-dot ${esc(opts.marks[value])}" aria-hidden="true"></span>` : ''}<span class="xrb-option-label">${esc(opts.multiple ? ((chosen) => { const off = chosen.filter((l) => /\(unavailable\)$/.test(l)); return chosen.length > 1 ? `${chosen.length} selected${off.length ? ` · ${off.join(', ')}` : ''}` : chosen[0] ?? 'None'; })(value.filter((v) => opts.options.includes(v)).map((v) => optionLabel(v, owner))) : optionLabel(value ?? '', owner))}</span>${!opts.multiple && opts.optionDetails?.[value] ? `<span class="xrb-option-detail">${esc(opts.optionDetails[value])}</span>` : ''}</button>
       </div>`
-    : `<input name="${name}" value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''} ${opts.readonly ? 'readonly aria-disabled="true"' : ''} ${opts.autocomplete ? `autocomplete="${esc(opts.autocomplete)}"` : ''} title="${esc(opts.title ?? '')}" placeholder="${esc(opts.placeholder ?? '')}">`;
+    : `<input name="${name}" ${opts.className ? `class="${esc(opts.className)}"` : ''} value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''} ${opts.readonly ? 'readonly aria-disabled="true"' : ''} ${opts.autocomplete ? `autocomplete="${esc(opts.autocomplete)}"` : ''} title="${esc(opts.title ?? '')}" placeholder="${esc(opts.placeholder ?? '')}">`;
   // A list still loading keeps its real value in the hidden input but shows one neutral label and cannot open.
   const shown = opts.busyLabel && opts.options
     ? input.replace(/<button type="button" class="dropdown-btn"[\s\S]*?<\/button>/, `<button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" disabled><span class="xrb-option-label">${esc(opts.busyLabel)}</span></button>`)
     : input;
-  // `after` places a status beside the control (Hands' preset readiness) without changing the field's width.
-  return renderField(label, opts.after ? `<span class="field-with-status">${shown}${opts.after}</span>` : shown, { hint: opts.hint, error: err });
+  // `after` places a status beside the control (Hands' preset readiness, RUN's chips) without changing the field's width.
+  // Such a field is a group, not a <label>: a label passes its hover and clicks on to its control, so hovering or clicking a
+  // chip would light up or open the dropdown. The label text still names the dropdown (aria-labelledby).
+  if (opts.after) {
+    const id = `field-label-${String(name).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+    const named = shown.replace('<button type="button" class="dropdown-btn"', `<button type="button" class="dropdown-btn" aria-labelledby="${id}"`);
+    return renderField(`<span id="${id}">${label}</span>`, `<span class="field-with-status">${named}${opts.after}</span>`, { hint: opts.hint, error: err, tag: 'div' });
+  }
+  return renderField(label, shown, { hint: opts.hint, error: err });
 }
 
 /**
@@ -1220,7 +1309,8 @@ async function applyRuntimeSettings(p, values) {
   } catch (error) { toast({ id: `runtime-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true); }
 }
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
-const LIVE_SETTINGS = /^componentSettings\./;
+// The app's cursor (Cursor, Dot, Scale) is saved, and the running app reads it live, so it stays editable too.
+const LIVE_SETTINGS = /^(?:componentSettings\.|cursor$|cursorDot$|cursorScale$)/;
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
  * value field is locked must not open: its choice would save without a value), and unlocks exactly what it locked
@@ -1252,12 +1342,19 @@ function lockSavedSettingsWhileRunning(p) {
   for (const button of document.querySelectorAll('#detail [data-choice]')) { lock(button, null); button.title = 'Stop the app to change this'; }
 }
 
+/** This app's Run waiting in the job queue, or null. */
+const queuedRunJob = (p) => [...state.jobs.values()].find(job => ['run', 'preview-run'].includes(job.kind) && job.projectId === p.id && job.state === 'queued') ?? null;
+/** The Run button while this app's Run waits in the queue: Queued, naming the job it waits for (Cancel is in its dialog and in Jobs). */
+const queuedRunButton = (job) => `<button id="act-run" class="action-button primary" data-run-queued="${job.id}" disabled data-tooltip="${esc(queuedJobText(job))}">Queued</button>`;
+
 function runButtons(p, busy) {
   const running = projectRunning(p);
   const stopping = running && state.run?.phase === 'stopping';
   const launching = running && state.run?.phase === 'starting';
+  const queuedRun = running ? null : queuedRunJob(p);
   const button = running
     ? `<button id="act-stop" class="action-button${launching ? ' launching' : stopping ? '' : ' danger'}" ${launching || stopping ? 'disabled' : ''}>${launching ? 'Launching' : stopping ? 'Stopping' : 'Stop'}</button>`
+    : queuedRun ? queuedRunButton(queuedRun)
     : `<button id="act-run" class="action-button primary" ${busy ? 'disabled' : ''}>Run</button>`;
   // A fresh template has no dist/ yet, so run it from source on the first click instead of
   // failing with "run Build first". Once built, use the developer's remembered app-level choice.
@@ -1290,6 +1387,7 @@ function headsetButtons(p, busy) {
   const stopping = running && state.run?.phase === 'stopping';
   const button = running
     ? `<button id="act-stop" class="action-button${launching ? ' launching' : stopping ? '' : ' danger'}" ${launching || stopping ? 'disabled' : ''}>${launching ? 'Launching' : stopping ? 'Stopping' : 'Stop'}</button>`
+    : queuedRunJob(p) ? queuedRunButton(queuedRunJob(p))
     : `<button id="act-run" class="action-button primary" ${busy || !(available || (p.canDev && useDev)) ? 'disabled' : ''}>Run</button>`;
   const dev = p.canDev
     ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact dev-server-toggle" data-tooltip="Run from source with live reload instead of the last build.">
@@ -1342,56 +1440,228 @@ const isHeadset = (m) => m?.target === 'webxr';
  * `app-host --list-plugins`); the platform also lists the platforms a packager plugin packages for.
  * A name the project uses but the host lacks stays selectable (marked missing), so nothing is lost.
  */
-const SETTINGS_COLLAPSED_KEY = 'panel.appSettingsCollapsed';
-const settingsCollapsed = () => { try { return localStorage.getItem(SETTINGS_COLLAPSED_KEY) === '1'; } catch { return false; } };
-// The Settings card folds to its header for more room; the choice is remembered for every app in this browser.
+// Collapsible sections (the Settings card and the Build tab's builds list): a header with an uppercase title and a
+// chevron. Only the chevron toggles; the choice is remembered in this browser. The builds list folds away; Settings
+// folds to its compact view, one section at a time under tabs on the header row.
+const COLLAPSIBLE = { settings: { key: 'panel.appSettingsCollapsed', label: 'settings' }, builds: { key: 'panel.buildsCollapsed', label: 'builds' }, live: { key: 'panel.liveCollapsed', label: 'live' } };
+const sectionCollapsed = (name) => { try { return localStorage.getItem(COLLAPSIBLE[name].key) === '1'; } catch { return false; } };
+const settingsCollapsed = () => sectionCollapsed('settings');
+/** A collapsible section's chevron button, for the content element `controls` names. */
+const collapseButton = (name, controls) => {
+  const collapsed = sectionCollapsed(name);
+  return `<button type="button" class="xrb-icon-button card-collapse" data-collapse="${name}" aria-controls="${controls}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} ${COLLAPSIBLE[name].label}" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button>`;
+};
 document.addEventListener('click', (event) => {
-  const button = event.target.closest?.('[data-settings-collapse]');
+  const button = event.target.closest?.('[data-collapse]');
   if (!button) return;
-  const next = !settingsCollapsed();
-  try { localStorage.setItem(SETTINGS_COLLAPSED_KEY, next ? '1' : '0'); } catch { /* storage unavailable: this view only */ }
+  const name = button.dataset.collapse;
+  const next = !sectionCollapsed(name);
+  try { localStorage.setItem(COLLAPSIBLE[name].key, next ? '1' : '0'); } catch { /* storage unavailable: this view only */ }
   animateDetailHeights(() => {
-    const card = button.closest('.component-settings-card');
-    card.toggleAttribute('data-collapsed', next);
-    card.querySelector('#component-settings').hidden = next;
+    const section = button.closest('[data-collapsible]');
+    section.toggleAttribute('data-collapsed', next);
+    if (section.dataset.collapseMode === 'tabs') applySettingsView(section);
+    else document.getElementById(button.getAttribute('aria-controls')).hidden = next;
     button.setAttribute('aria-expanded', String(!next));
-    button.setAttribute('aria-label', `${next ? 'Expand' : 'Collapse'} settings`);
+    button.setAttribute('aria-label', `${next ? 'Expand' : 'Collapse'} ${COLLAPSIBLE[name].label}`);
     button.dataset.tooltip = next ? 'Expand' : 'Collapse';
   });
+});
+// A dropdown's summary chips (the RUN values, the Hands readiness) stay on one line beside it, centred on it. When they do
+// not all fit, as many as fit show whole, then a '…' chip whose tooltip (hover or keyboard focus) shows every label as the
+// same chips, in order; if not even one fits, only '…'. Refitted whenever the line's width or a chip changes (zoom, resize, a hidden
+// Settings tab shown again, a readiness label updated).
+const MORE_CHIP = 'status-chips-more';
+const moreChipHtml = () => `<span class="state neutral ${MORE_CHIP}" tabindex="0" aria-label="All values" hidden>…</span>`;
+const chipFitting = new ResizeObserver((entries) => { for (const line of new Set(entries.map((entry) => entry.target.closest('.status-chips')))) if (line) fitChips(line); });
+const chipChanges = new MutationObserver((records) => {
+  for (const line of new Set(records.filter((record) => !record.target.classList?.contains(MORE_CHIP)).map((record) => (record.target.nodeType === 1 ? record.target : record.target.parentElement)?.closest('.status-chips')))) if (line) fitChips(line);
+});
+function fitChips(line) {
+  if (!line.isConnected || !line.clientWidth) return;  // a hidden section measures nothing: fitted when it shows again
+  const more = line.querySelector(`:scope > .${MORE_CHIP}`), chips = [...line.querySelectorAll(':scope > .state')].filter((chip) => chip !== more && !chip.hidden);
+  for (const chip of chips) chip.classList.remove('is-overflow');
+  if (!more) return;
+  more.hidden = true;
+  const fits = () => line.scrollWidth <= line.clientWidth + 0.5;
+  if (fits()) { more.removeAttribute('data-tooltip'); more.removeAttribute('data-tooltip-chips'); return; }
+  more.hidden = false;
+  // The tooltip shows every label as the row's own chips (same class, so the same style), in order; the text is its description.
+  const shown = chips.filter((chip) => chip.textContent.trim());
+  more.dataset.tooltip = shown.map((chip) => chip.textContent.trim()).join('\n');
+  more.dataset.tooltipChips = JSON.stringify(shown.map((chip) => ({ label: chip.textContent.trim(), className: chip.className })));
+  for (let i = chips.length - 1; i >= 0 && !fits(); i--) chips[i].classList.add('is-overflow');
+}
+function watchStatusFields(root) {
+  // The Settings card is rendered anew each time: its earlier lines are gone.
+  chipFitting.disconnect(); chipChanges.disconnect();
+  for (const line of root.querySelectorAll('.status-chips')) {
+    chipFitting.observe(line);
+    for (const chip of line.querySelectorAll(':scope > .state')) chipFitting.observe(chip);
+    chipChanges.observe(line, { subtree: true, characterData: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+    fitChips(line);
+  }
+}
+const SETTINGS_TAB_KEY = 'panel.appSettingsTab';
+/**
+ * Settings' compact view: each section the card holds becomes a tab on the header row (built from the sections
+ * present, labelled by their own headings), and only the selected section shows. Expanded, every section stacks.
+ */
+function mountSettingsTabs(card) {
+  const heading = card.querySelector(':scope > .settings-owner-heading');
+  heading.querySelector('.settings-section-tabs')?.remove();
+  const list = document.createElement('div');
+  list.className = 'xrb-tabs settings-section-tabs';
+  list.setAttribute('role', 'tablist'); list.setAttribute('aria-label', 'Settings sections'); list.dataset.xrbTabsId = 'settings-sections';
+  [...card.querySelectorAll('#component-settings > .component-settings-group')].forEach((section, index) => {
+    const label = section.querySelector('h2')?.textContent.trim() || `Section ${index + 1}`;
+    const tab = document.createElement('button');
+    tab.type = 'button'; tab.className = 'xrb-tab'; tab.id = `settings-tab-${index}`; tab.dataset.tab = label.toLowerCase();
+    tab.setAttribute('role', 'tab'); tab.textContent = label;
+    section.id = `settings-section-${index}`; section.dataset.settingsSection = tab.dataset.tab;
+    tab.setAttribute('aria-controls', section.id);
+    list.append(tab);
+  });
+  heading.insertBefore(list, heading.querySelector('[data-collapse]'));
+  // The tabs take their saved order (tab-reorder.js: one order for every app, in this browser) before anything shows.
+  applyTabOrder(list);
+  orderSettingsSections(card);
+  applySettingsView(card);
+  watchStatusFields(card);
+  // The dots follow the sections' status badges as they change, without a re-render.
+  new MutationObserver(() => syncSettingsTabDots(card)).observe(card.querySelector('#component-settings'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+}
+/**
+ * One order for both views: the stacked sections follow the tabs' order, so dragging a tab moves its section too. The
+ * first section has no top divider and every other one has it. A section the app does not show is not rendered, so it
+ * drops out of both.
+ */
+function orderSettingsSections(card) {
+  const list = card.querySelector('.settings-section-tabs');
+  const sections = [...list.querySelectorAll('[role="tab"]')].map(tab => document.getElementById(tab.getAttribute('aria-controls'))).filter(Boolean);
+  if (!sections.length) return;
+  // Re-inserted as one run where the first section stood; anything else in the pane keeps its place.
+  const pane = sections[0].parentElement, current = [...pane.children].filter(child => sections.includes(child));
+  let at = current[0].previousSibling;
+  for (const section of sections) { pane.insertBefore(section, at ? at.nextSibling : pane.firstChild); at = section; }
+  sections.forEach((section, index) => section.classList.toggle('xrb-section-divider', index > 0));
+}
+document.addEventListener('xrb-tabs-reordered', (event) => {
+  const card = event.target.closest?.('.component-settings-card');
+  if (card && event.target.matches('.settings-section-tabs')) orderSettingsSections(card);
+});
+/** Shows Settings expanded (every section) or compact (the tabs, and the remembered tab's section alone). */
+function applySettingsView(card) {
+  const compact = card.hasAttribute('data-collapsed');
+  const list = card.querySelector('.settings-section-tabs'), tabs = [...list.querySelectorAll('[role="tab"]')];
+  let stored = null; try { stored = localStorage.getItem(SETTINGS_TAB_KEY); } catch { /* storage unavailable */ }
+  const current = tabs.find(tab => tab.dataset.tab === stored) ?? tabs[0];
+  list.hidden = !compact;
+  // Compact, the tabs take the title's place on the header row; the title still names the card for assistive tech.
+  card.querySelector('#component-settings-title').classList.toggle('xrb-visually-hidden', compact);
+  for (const tab of tabs) {
+    const section = document.getElementById(tab.getAttribute('aria-controls')), active = tab === current;
+    tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1;
+    section.hidden = compact && !active;
+    if (compact) { section.setAttribute('role', 'tabpanel'); section.setAttribute('aria-labelledby', tab.id); }
+    else { section.removeAttribute('role'); section.removeAttribute('aria-labelledby'); }
+  }
+  syncSettingsTabDots(card);
+}
+/** A section that needs attention (its Hands preset needs prerequisites or failed) marks its tab with the tab dot. */
+function syncSettingsTabDots(card = document.querySelector('.component-settings-card')) {
+  for (const tab of card?.querySelectorAll('.settings-section-tabs [role="tab"]') ?? []) {
+    const section = document.getElementById(tab.getAttribute('aria-controls'));
+    const needs = [...section?.querySelectorAll('.state:not([hidden])') ?? []].some(badge => badge.classList.contains('err') || badge.textContent.trim() === 'Prerequisite');
+    setTabDot(tab, needs ? 'warning' : null, 'Needs attention');
+  }
+}
+const selectSettingsTab = (tab) => {
+  try { localStorage.setItem(SETTINGS_TAB_KEY, tab.dataset.tab); } catch { /* storage unavailable: this view only */ }
+  applySettingsView(tab.closest('.component-settings-card'));
+};
+document.addEventListener('click', (event) => {
+  const tab = event.target.closest?.('.settings-section-tabs [role="tab"]');
+  if (tab) selectSettingsTab(tab);
+});
+document.addEventListener('keydown', (event) => {
+  const tab = event.target.closest?.('.settings-section-tabs [role="tab"]');
+  if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')], index = tabs.indexOf(tab);
+  event.preventDefault();
+  const next = tabs[event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+  selectSettingsTab(next); next.focus();
 });
 /**
  * Hands adjustments in a dialog: the Hands module's Transform and Display editor, on this app's preset (or, while the
  * app runs, on the running copy, so changes show at once). Edits autosave exactly as on the Hands page.
  */
+/** Switch the app to a saved Hands preset, or with id 'default' (the base settings) to the Custom values: `custom`. */
+async function saveAppHandPreset(projectId, storeId) {
+  const p = allProjects().find((project) => project.id === projectId), id = storeId === 'default' ? 'custom' : storeId;
+  if (!p?.manifest || p.manifest.handPreset === id) return;
+  if (p.readOnly) {
+    const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
+    await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, handPreset: id } });
+    await loadProjects(); return;
+  }
+  const previous = p.manifest, saving = settingsWriter.enqueue(p.id, previous, { ...structuredClone(previous), handPreset: id });
+  for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id) project.manifest = settingsWriter.overlay(p.id, project.manifest);
+  renderDetail(true);
+  await saving; await loadProjects();
+}
 async function openHandsAdjust(presetId, presetName) {
+  // The same rule as the Hands page: an edit here never changes a saved preset. The first one copies the app's preset
+  // into the Custom values, which the app then uses; Save preset… in this dialog's presets menu is the only overwrite.
+  const projectId = selected()?.id;
   if (!document.querySelector('link[data-hands-css]')) {
     const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = '/hands.css'; link.dataset.handsCss = ''; document.head.append(link);
   }
   const dialog = document.createElement('dialog');
   dialog.className = 'xrb-dialog hands-adjust-dialog';
   dialog.setAttribute('aria-labelledby', 'hands-adjust-title');
-  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon" aria-hidden="true">${managerIcon(state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' })}</span><div class="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p class="muted">${esc(presetName)}</p></div><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><span class="xrb-spinner xrb-spinner-accent hands-adjust-spinner" role="status" aria-label="Loading"></span></div>`;
+  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon" aria-hidden="true">${managerIcon(state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' })}</span><div class="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p class="muted" data-hands-adjust-preset>${esc(presetId === 'default' ? 'Custom' : presetName)}</p></div><span class="xrb-dialog-presets hands-adjust-presets"></span><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><span class="xrb-spinner xrb-spinner-accent hands-adjust-spinner" role="status" aria-label="Loading"></span></div>`;
   document.body.append(dialog);
   installIcons(dialog);
   // The body stays hidden until its tabs stand in their saved order with the first one selected: no flash of the
   // default tab first.
   const body = dialog.querySelector('.hands-adjust-body');
   body.style.visibility = 'hidden';
-  dialog.showModal();
-  let editor = null, mesh = null;
-  const close = () => { editor?.dispose(); mesh?.dispose(); dialog.remove(); };
+  dialog.tabIndex = -1; dialog.showModal(); dialog.focus();
+  let editor = null, mesh = null, presetsMenu = null, following = false;
+  const close = () => { editor?.dispose(); mesh?.dispose(); presetsMenu?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
   const [{ mountHandAdjustments }, { handsRuntimeRequests }, { mountHandLayers }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
   const send = async (method, body, endpoint) => {
-    const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-    const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; } return data;
+    // `x-xrb-preset-app`: an edit here lands in this app's own Custom values, never in a saved preset, another app's
+    // values or the workspace's Custom values.
+    const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(body) } : {}) });
+    const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; }
+    // The server moved this edit to the app's own Custom values: the app follows them, and every tab reloads them.
+    if (method !== 'GET' && typeof data?.presetId === 'string' && data.presetId !== presetId && !projectRunning(selected())) { const custom = data.presetId; queueMicrotask(() => void followCustom(custom)); }
+    return data;
   };
   const request = handsRuntimeRequests(send);
   // While its app runs, the running copy (the runtime target) is edited; otherwise the app's own preset.
   const load = id => id ? send('GET', null, `/api/hands?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands') : send('GET', null, `/api/hands?presetId=${encodeURIComponent(presetId)}`);
   let queue = Promise.resolve();
   if (!dialog.isConnected) return;
+  async function usePreset(id, name) {
+    // The dialog shows the chosen values at once; the app's choice saves alongside.
+    const saving = saveAppHandPreset(projectId, id);
+    presetId = id;
+    dialog.querySelector('[data-hands-adjust-preset]').textContent = id === 'default' ? 'Custom' : name ?? presetName;
+    const [adjust, layer, filters] = await Promise.all([load(id), meshLoad(id), correctionLoad(id)]);
+    editor?.refresh(adjust, { discard: true }); mesh?.mesh.refresh?.(layer, { discard: true }); mesh?.correction.refresh?.(filters, { discard: true });
+    presetsMenu?.refresh();
+    await saving;
+  }
+  async function followCustom(custom) {
+    if (following || !dialog.isConnected) return;
+    following = true;
+    try { await queue.catch(() => {}); await usePreset(custom, 'Custom'); } catch (error) { report(error); } finally { following = false; }
+  }
   editor = mountHandAdjustments(dialog.querySelector('#hands-adjust-root'), {
     load,
     serialize: operation => (queue = queue.then(operation, operation)),
@@ -1431,6 +1701,8 @@ async function openHandsAdjust(presetId, presetName) {
   const serialize = operation => (queue = queue.then(operation, operation));
   let displayLayer = () => {};
   mesh = mountHandLayers(panel.firstElementChild, {
+    // The Layers tab carries an amber dot while a layer waits for its prerequisites, seen from every other tab too.
+    onNeedsSetup: needs => setTabDot(tab, needs ? 'warning' : null, 'Needs setup'),
     mesh: {
       // Its first read is the request already in flight.
       load: id => (!id && !meshFirstUsed ? (meshFirstUsed = true, firstMeshRequest) : meshLoad(id)),
@@ -1447,6 +1719,34 @@ async function openHandsAdjust(presetId, presetName) {
       serialize,
     },
   });
+  // The same presets menu as the Hands page, for this app's preset: choosing one switches the app to it; Save preset…
+  // stores the values shown (Custom, or the preset in use) into a preset. Workspace presets are locked while the app runs.
+  { const { mountPresetMenu } = await import('./preset-menu.js');
+    const presetApi = (method = 'GET', suffix = '', body) => send(method, body, `/api/hands/presets${suffix}`);
+    const listed = async () => { const data = await presetApi(); return { presets: data.presets.filter((item) => item.id !== 'default'), revision: data.revision, selected: presetId }; };
+    const slot = dialog.querySelector('.hands-adjust-presets');
+    presetsMenu = mountPresetMenu(slot, { classPrefix: 'hands', noun: 'Hands', confirmDelete: true, onError: report, load: listed,
+      mutate: async (operation, args, state) => {
+        const revision = state.revision, name = (id) => state.presets.find((item) => item.id === id)?.name;
+        if (operation === 'select') { await usePreset(args.id, name(args.id)); return listed(); }
+        if (operation === 'reorder') { const order = state.presets.map((item) => item.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); await presetApi('PUT', '/order', { order: ['default', ...order], revision }); return listed(); }
+        if (operation === 'rename') { await presetApi('PATCH', `/${args.id}`, { name: args.name, revision }); if (args.id === presetId) dialog.querySelector('[data-hands-adjust-preset]').textContent = args.name; return listed(); }
+        if (operation === 'delete') {
+          // Deleting the app's preset keeps its values: they become the app's own Custom values, and the app stays on them.
+          const deleted = await presetApi('DELETE', `/${args.id}`, { revision, app: projectId, ...(args.id === presetId ? { keepValues: true } : {}) });
+          if (args.id === presetId) await usePreset(deleted.kept ?? 'default', 'Custom');
+          return listed();
+        }
+        if (operation === 'save' && args.id) { await presetApi('PUT', `/${args.id}/values`, { from: presetId, revision, app: projectId }); await usePreset(args.id, name(args.id)); return listed(); }
+        const added = await presetApi('POST', '', { name: args.name, from: operation === 'duplicate' ? args.id : presetId, revision, app: projectId });
+        if (operation === 'save') await usePreset(added.created ?? added.selected, args.name);
+        return listed();
+      },
+      // Reset edits the values like any other edit, so it lands in Custom too.
+      reset: async () => { await Promise.all([editor, mesh?.mesh].filter((item) => item?.presetReady).map((item) => item.applyPreset(item.presetDefaults()))); },
+    });
+    if (projectRunning(selected())) { const button = slot.querySelector('[data-presets-button]'); button.disabled = true; button.dataset.tooltip = 'Locked while the app runs'; }
+  }
   // The corrective skeleton's colour is the Hands view's own preference, kept per browser as on the Hands page.
   { const correctiveSwatch = panel.querySelector('#hands-correction-color');
     if (correctiveSwatch) {
@@ -1571,7 +1871,7 @@ function refreshHandPresetStatus(id) {
     handPresetStatus.set(id, { value, at: Date.now(), pending: false });
     for (const badge of document.querySelectorAll('[data-hands-preset-status]')) {
       if (badge.dataset.handsPresetStatus !== id) continue;
-      badge.hidden = !value?.label; badge.textContent = value?.label ?? ''; badge.className = `state ${value?.tone ?? 'neutral'}`;
+      badge.hidden = !value?.label; badge.textContent = value?.label ?? ''; badge.className = `state ${value?.tone ?? 'neutral'}${badge.classList.contains('is-overflow') ? ' is-overflow' : ''}`;
       if (value?.tip) badge.dataset.tooltip = value.tip;
     }
     const p = selected();
@@ -1587,8 +1887,10 @@ setInterval(() => {
   if (p?.manifest && projectSurface(p) === 'build' && appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest)) refreshHandPresetStatus(appHandPresetId(p, p.manifest));
 }, 2000);
 
-/** The app's Hands preset as runs resolve it: its own while it exists, else the first named one, else Default. */
+/** The app's Hands preset as runs resolve it: its own while it exists (Custom reads Default), else the first named one, else Default. */
 function appHandPresetId(p, m) {
+  if (m.handPreset === 'custom') return 'default';
+  if (p.handCustomPreset && m.handPreset === p.handCustomPreset) return m.handPreset;
   const presets = (p.handPresets ?? []).filter(preset => preset.id !== 'default');
   return presets.some(preset => preset.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? 'default';
 }
@@ -1596,9 +1898,14 @@ function appHandPresetId(p, m) {
 function appHandAvailability(p, m) {
   const platform = isHeadset(m) ? 'webxr' : 'native';
   const answer = state.plugins?.handAvailability?.[appHandPresetId(p, m)]?.[platform];
-  return { platform, available: !!answer?.available, reason: answer?.reason ?? '' };
+  return { platform, available: !!answer?.available, mismatch: !!answer?.mismatch, reason: answer?.reason ?? '' };
 }
 
+/**
+ * Whether Hands is an input of the app's platform at all: not where the preset's hands do not run on it (Browser with a
+ * native-only preset). A preset that only needs setting up (a provider to choose) keeps its section, where that is done.
+ */
+const handsRunOnPlatform = (p, m) => !state.pluginsLoaded || !appHandAvailability(p, m).mismatch;
 /** Hands is offered only where it runs: elsewhere it is not listed at all, and a saved choice stays for the platform that runs it. */
 function inputField(p, m) {
   const offered = !state.pluginsLoaded || appHandAvailability(p, m).available;
@@ -1771,18 +2078,42 @@ const OPERATION_LABELS = { publish: 'Publishing…', update: 'Publishing…', ac
 const ACTION_LABELS = { publish: 'Publish', update: 'Publish', activate: 'Activate', 'delete-release': 'Delete', unpublish: 'Unpublish' };
 
 /** Before a new version goes out, say what is built, where it goes and what it replaces. Legacy publishers skip this. */
-async function confirmNewVersion(p) {
+async function confirmNewVersion(p, request) {
   const releases = releasesOf(p);
   if (!releases) return true;
   const publisher = p.manifest?.publication?.publisher ?? '';
-  const request = releaseRequest(p);
-  const catalog = effectiveReleases(p, publisher, releases);
-  const live = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId) : null;
   const status = effectivePublicationStatus(p, publisher, p.publicationDestinations?.[publisher]?.status ?? p.publication?.status);
   const destination = status?.deployedUrl ?? status?.selectedUrl ?? '';
-  const replaces = live ? `, replacing ${releaseLabel(live)}, which is live now. Earlier versions stay available in Live version`
-    : status?.state === 'published' || status?.state === 'failed' ? ', replacing the unversioned app that is live now. It is kept as a Legacy entry in Live version' : '';
-  return !!(await ask({ title: `Publish ${request.version} version?`, message: `${p.manifest.name} is built from your current source and published as ${request.version} at ${destination}${replaces}.`, ok: 'Publish' }));
+  // The title carries the version; the sentence says what happens and where, the address on its own line.
+  return !!(await ask({ title: `Publish ${request.version} version?`, message: `${p.manifest.name} will be built from your current source at`, address: destination, ok: 'Publish' }));
+}
+/**
+ * Publish, Update and Retry: the typed Next version is saved first, the release list is read afresh, then the question.
+ * So a person meets "the release list changed" only when something else really changed it in between.
+ */
+/**
+ * The app as the publisher holds it now: its pending settings are saved, its status and release list are read afresh, and
+ * the projects are reloaded. Every release decision (Publish, Activate, Delete) is asked about on this, never on what the
+ * page showed before, so a list that changed meanwhile (another publish, an unpublish) is not refused as stale.
+ */
+async function freshProject(p) {
+  while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
+  await api('POST', `${projectUrl(p.id)}/publication-refresh`, {}).catch(() => {});
+  await loadProjects();
+  return allProjects().find((project) => project.id === p.id) ?? p;
+}
+async function publishFromPage(p, operation) {
+  const input = $('#build-settings [name="publication.version"]'), typed = input?.value.trim() ?? '';
+  const current = await freshProject(p);
+  const request = releaseRequest(current, typed);
+  const problem = request ? versionFieldProblem(request.version, { kind: 'publication', published: publishedVersions(current) }) : null;
+  if (problem) {
+    const field = $('#build-settings [name="publication.version"]');
+    if (field && typed) field.value = typed;
+    showFieldErrors({ 'publication.version': problem });
+    return;
+  }
+  if (await confirmNewVersion(current, request)) await startPublicationJob(current, operation, request);
 }
 const releaseLabel = (release) => release?.version ?? 'Legacy (unversioned)';
 const releasesOf = (p) => { const info = p.publicationStandalone ?? p.publication; return info?.releases?.supported ? info.releases : null; };
@@ -1795,7 +2126,7 @@ function effectiveReleases(p, publisher, releases) {
   if (!releases?.supported) return null;
   const key = publicationKey(p.id, publisher);
   const override = state.releaseOverrides.get(key);
-  const catalog = releases.catalog;
+  const catalog = withoutDeletedRelease(key, releases.catalog);
   if (!override) return catalog;
   if (Date.now() >= override.expiresMs || (catalog && catalog.liveReleaseId === override.liveReleaseId)) {
     state.releaseOverrides.delete(key);
@@ -1806,27 +2137,80 @@ function effectiveReleases(p, publisher, releases) {
   return { revision: catalog?.revision ?? null, releases: list, requestedReleaseId: override.liveReleaseId, liveReleaseId: override.liveReleaseId, legacyLive: false };
 }
 
+/** A release deleted a moment ago is gone from the list at once, while the publisher's catalog still lists it. */
+function withoutDeletedRelease(key, catalog) {
+  const deleted = state.deletedReleases.get(key);
+  if (!deleted) return catalog;
+  if (Date.now() >= deleted.expiresMs || !catalog?.releases.some((release) => release.releaseId === deleted.releaseId)) {
+    state.deletedReleases.delete(key);
+    return catalog;
+  }
+  return { ...catalog, releases: catalog.releases.filter((release) => release.releaseId !== deleted.releaseId) };
+}
+
 /** The version and catalog revision a Publish/Update request is validated against. */
-function releaseRequest(p) {
+function releaseRequest(p, typed = $('#build-settings [name="publication.version"]')?.value ?? '') {
   const releases = releasesOf(p);
   if (!releases) return undefined;
-  const input = $('#build-settings [name="publication.version"]');
-  return { version: (input?.value ?? '').trim() || releases.nextVersion, expectedRevision: releases.catalog?.revision ?? null };
+  return { version: String(typed).trim() || releases.nextVersion, expectedRevision: releases.catalog?.revision ?? null };
+}
+
+/**
+ * The view of a running publication job. The release an Activate or Delete works on stays with it (the job's events can
+ * arrive before its start request answers), so the row and Live version keep showing that version.
+ */
+function setPublicationJobView(projectId, jobId, publication, status, target = publication?.publisher) {
+  const earlier = state.publicationJobViews.get(projectId);
+  const releaseId = earlier && (earlier.jobId === jobId || earlier.jobId === null) ? earlier.releaseId ?? null : null;
+  state.publicationJobViews.set(projectId, { jobId, publication: structuredClone(publication), status, releaseId, target });
+}
+/**
+ * What a running publication job shows: the form keeps the app's own publication, and the job works on its target
+ * publisher, which for an unpublish from a Live row may be another one than the form selects.
+ */
+function publicationJobTarget(job, manifestPublication) {
+  const publication = job?.publication ?? manifestPublication;
+  if (job?.operation === 'unpublish' && manifestPublication && publication?.publisher !== manifestPublication.publisher)
+    return { publication: manifestPublication, target: publication?.publisher };
+  return { publication, target: publication?.publisher };
+}
+
+/**
+ * A refused Activate, Delete or Unpublish says why, once, as an error toast for that attempt (Publish and Update end in
+ * their job dialog). The next attempt on the app closes it, so an old failure never stays on the form.
+ */
+const PUBLICATION_FAILURE_TITLES = { activate: 'Not activated', 'delete-release': 'Not deleted', unpublish: 'Not unpublished' };
+const reportedPublicationFailures = new Set();
+function reportPublicationFailure(job) {
+  const title = PUBLICATION_FAILURE_TITLES[job?.operation];
+  if (!title || reportedPublicationFailures.has(job.id)) return;
+  reportedPublicationFailures.add(job.id);
+  toast({ id: `publication-failure-${job.projectId}`, title, message: failureSummary(job.error, 'See the job output in Logs.'), tone: 'err' });
 }
 
 async function startPublicationJob(p, operation, body) {
+  closeToast(`publication-failure-${p.id}`);
   const publication = structuredClone(p.manifest.publication);
-  const view = { jobId: null, publication, status: p.publication?.status ?? null };
+  // An unpublish names its publisher (a Live row's), which may not be the one the form selects; the form stays as it is.
+  const target = operation === 'unpublish' && typeof body?.publisher === 'string' ? body.publisher : publication?.publisher;
+  const view = { jobId: null, publication, status: p.publication?.status ?? null, releaseId: typeof body?.releaseId === 'string' ? body.releaseId : null, target };
   state.publicationJobViews.set(p.id, view);
   const route = operation === 'update' ? 'publish' : operation;
   try {
-    const job = await api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true } : body);
+    const job = await api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true, publisher: target } : body);
     view.jobId = job.id;
+    const shown = state.publicationJobViews.get(p.id);
+    if (shown && shown !== view && shown.jobId === job.id) shown.releaseId ??= view.releaseId;
+    // Publish and Update follow their job in the job dialog until it ends: never a silent return to the form.
+    if (operation === 'publish' || operation === 'update') publishRetryOperation = operation;
+    if ((operation === 'publish' || operation === 'update') && !$('#job-progress').open) showProgressDialog('publish', job);
+    else if ($('#job-progress').open && progressKind === 'publish' && progressJobId === null) { progressJobId = job.id; renderProgressDialog(); }
     // SSE can finish a fast operation before its HTTP start response arrives.
     const streamed = state.jobs.get(job.id);
     const accepted = ['done', 'failed', 'cancelled'].includes(streamed?.state) || (streamed?.state === 'running' && job.state === 'queued') ? streamed : job;
     state.jobs.set(job.id, { ...accepted, lines: streamed?.lines ?? [] });
     if (accepted.state === 'done' && streamed?.state !== 'done') finishPublicationJob(accepted);
+    if (accepted.state === 'failed' && streamed?.state !== 'failed') reportPublicationFailure(accepted);
     if (accepted.state === 'failed' && state.publicationJobViews.get(p.id) === view) state.publicationJobViews.delete(p.id);
     renderJobsSoon();
     renderProjects();
@@ -1836,13 +2220,17 @@ async function startPublicationJob(p, operation, body) {
     if (state.publicationJobViews.get(p.id) === view) state.publicationJobViews.delete(p.id);
     const details = error instanceof ApiError ? error.data?.details : null;
     // Version problems belong under the Next version field; a moved catalog is shown, then history is refreshed.
-    if (details?.errors?.some((item) => item.field === 'publication.version')) {
-      showFieldErrors({ 'publication.version': error.message });
+    const versionError = details?.errors?.find((item) => item.field === 'publication.version');
+    if (versionError) {
+      // The field's own sentence (what to choose), not the refusal.
+      showFieldErrors({ 'publication.version': versionError.message });
       return null;
     }
     if (details?.stale === 'release-catalog' || details?.alreadyLive) {
       await loadProjects();
-      await ask({ title: 'Release history changed', message: `${error.message}.`, closeOnly: true });
+      // Said as what happened and what to do, not as the server's refusal.
+      await ask({ title: details.alreadyLive ? 'Already live' : 'Release list updated',
+        message: details.alreadyLive ? `${error.message}. Choose another version to make it live.` : 'The release list changed while this page was open. Check the live and next version, then try again.', closeOnly: true });
       return null;
     }
     throw error;
@@ -1853,11 +2241,14 @@ function finishPublicationJob(job) {
   const p = allProjects().find((project) => project.id === job.projectId);
   const jobView = state.publicationJobViews.get(job.projectId);
   const publication = jobView?.publication ?? p?.manifest?.publication;
-  const publisher = publication?.publisher;
+  const publisher = jobView?.target ?? publicationJobTarget(job, p?.manifest?.publication).target ?? publication?.publisher;
   if (!p || !publisher || !OPERATION_LABELS[job.operation]) return;
   const key = publicationKey(p.id, publisher);
   if (job.operation === 'delete-release') {
-    // Deleting a retained release changes history only: no live state to show early, just re-read the catalog.
+    // Deleting a retained release changes history only: the deleted version leaves Live version at once (until the
+    // catalog no longer lists it), the inspection ends, and the catalog is read again.
+    const releaseId = jobView?.releaseId ?? state.releaseSelection.get(key);
+    if (releaseId) state.deletedReleases.set(key, { releaseId, expiresMs: Date.now() + 5000 });
     state.releaseSelection.delete(key);
     renderProjects();
     if (selected()?.id === p.id) renderDetail(true);
@@ -1865,7 +2256,9 @@ function finishPublicationJob(job) {
     setTimeout(() => { if (state.publicationJobViews.get(p.id) === jobView) state.publicationJobViews.delete(p.id); loadProjects().catch(report); }, 2500);
     return;
   }
-  const current = p.publication?.status ?? p.publicationDestinations?.[publisher]?.status ?? null;
+  // An activated version is live now: the inspection ends with it.
+  if (job.operation === 'activate') state.releaseSelection.delete(key);
+  const current = (publisher === p.manifest?.publication?.publisher ? p.publication?.status : null) ?? p.publicationDestinations?.[publisher]?.status ?? null;
   const url = current?.deployedUrl ?? current?.selectedUrl;
   const published = job.operation !== 'unpublish';
   const status = { ...current, state: published ? 'published' : 'unpublished', selectedUrl: url,
@@ -1914,56 +2307,117 @@ function publishedDestinations(p) {
   }).filter(Boolean);
 }
 
-/** One live destination is its link; several become a "N published" trigger whose menu lists every link. */
-function publicationHeroLink(p) {
+/**
+ * The Publish tab's Live section: every publisher where the app is published now, whatever publisher the form above
+ * selects, in the Builds list's look. Each row names the publisher, the version live there and how long ago it was
+ * published, links the address (new tab), and says whether it is served right now, with the reason when it is not.
+ * Hidden when the app is published nowhere, as Builds is when there is no build.
+ */
+function liveSection(p) {
   const destinations = publishedDestinations(p);
   if (!destinations.length) return '';
-  if (destinations.length === 1) {
-    const [{ url, reachable, error }] = destinations;
-    return reachable
-      ? `<a class="publication-hero-link" href="${esc(url)}" target="_blank" rel="noopener"><span class="publication-status-dot" aria-hidden="true"></span>${esc(url)}</a>`
-      : `<span class="publication-hero-link disabled" title="${esc(error ?? 'The published app is not reachable')}"><span class="publication-status-dot" aria-hidden="true"></span>${esc(url)}</span>`;
-  }
-  const allReachable = destinations.every((item) => item.reachable);
-  return `<button type="button" id="publication-links" class="publication-hero-link publication-hero-menu${allReachable ? '' : ' disabled'}" aria-haspopup="menu" aria-expanded="false" data-tooltip="Open a published destination">
-      <span class="publication-status-dot" aria-hidden="true"></span>${destinations.length} published</button>`;
+  const selected = p.manifest?.publication?.publisher ?? '';
+  const catalog = effectiveReleases(p, selected, releasesOf(p));
+  const selectedLive = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId) ?? null : null;
+  const collapsed = sectionCollapsed('live');
+  // An unpublish started from a row: that row is busy (its button disabled, the spinner after it) until it resolves.
+  const job = activePublicationJob(p.id), view = state.publicationJobViews.get(p.id);
+  const unpublishing = job?.operation === 'unpublish' ? view?.target ?? publicationJobTarget(job, p.manifest?.publication).target ?? selected : null;
+  const locked = !!job || state.savingPublication.has(p.id);
+  const rows = destinations.map(({ name, label, url, reachable, error }) => {
+    const destination = p.publicationDestinations?.[name];
+    // The selected publisher's version follows its release list as the form shows it; another one's comes with its status.
+    const version = name === selected && selectedLive ? selectedLive.version : destination?.liveVersion ?? null;
+    const publishedMs = (destination?.status ?? (name === selected ? p.publication?.status : null))?.publishedMs;
+    const reason = error ?? 'The published app is not reachable';
+    return item({
+      // The row's edge bar alone says whether it is served: green, or the warning tone with the reason as the row's
+      // tooltip (and on its address, for the keyboard). One line, as a Builds row: the address itself (no scheme; the
+      // full URL in its link and tooltip), then the version and age; a long address shortens, never the version or age.
+      // The right side holds only the row's Unpublish button.
+      tone: reachable ? 'ok' : 'warn',
+      tooltip: reachable ? '' : `Not served right now. ${reason}`,
+      title: `<a class="publication-live-link" href="${esc(url)}" target="_blank" rel="noopener" data-publisher="${esc(name)}" data-tooltip="${esc(reachable ? url : `${url}\nNot served right now. ${reason}`)}">${esc(url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''))}</a>${version || publishedMs ? `<span class="publication-live-tail">${itemTitle('', version ? esc(version) : '', publishedMs ? esc(ago(publishedMs)) : '').replace(/^/, ' · ')}</span>` : ''}`,
+      value: `<button type="button" class="xrb-icon-button package-delete publication-live-unpublish" data-publisher="${esc(name)}" data-tooltip="Unpublish" aria-label="${esc(`Unpublish from ${label}`)}" ${unpublishing === name ? 'aria-busy="true" ' : ''}${locked ? 'disabled' : ''}>${iconSvg('trash')}</button>${unpublishing === name ? busyAfter('Unpublishing…') : ''}`,
+    });
+  }).join('');
+  return `<section class="package-history publication-live-section" aria-labelledby="publication-live-title" data-collapsible ${collapsed ? 'data-collapsed' : ''}><div class="collapse-heading" data-collapse-heading><h2 id="publication-live-title">Live <span class="xrb-tab-count">${destinations.length}</span></h2>${collapseButton('live', 'publication-live-list')}</div><div id="publication-live-list" class="list" ${collapsed ? 'hidden' : ''}>${rows}</div></section>`;
 }
 
-/** The hero's destination menu: one link per live destination, with its reachability dot and URL. */
-function openPublicationLinks(button, p) {
-  const menu = $('#publication-links-menu');
-  const destinations = publishedDestinations(p);
-  menu.replaceChildren(...destinations.map((item) => {
-    const link = document.createElement('a');
-    link.role = 'menuitem';
-    link.href = item.url;
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.className = 'publication-link-item';
-    if (!item.reachable) link.title = item.error ?? 'The published app is not reachable';
-    const dot = document.createElement('span');
-    dot.className = `xrb-status-dot ${item.reachable ? 'ok' : 'warn'}`;
-    dot.setAttribute('aria-hidden', 'true');
-    const label = document.createElement('span');
-    label.className = 'publication-link-label';
-    label.textContent = item.label;
-    const url = document.createElement('span');
-    url.className = 'publication-link-url muted mono';
-    url.textContent = item.url;
-    link.append(dot, label, url);
-    link.addEventListener('click', () => closeMenu());
-    return link;
-  }));
+/**
+ * A retained version's own menu, from the Live version field or an entry of its open list: Open… (its archive in a
+ * new tab) and Delete (after confirmation; not the live or the requested version, nor while a publication job runs).
+ */
+let releaseMenuTarget = null;
+function openReleaseMenu(p, releaseId, at, focusBack = null, fromKeyboard = false) {
+  const catalog = effectiveReleases(p, p.manifest?.publication?.publisher ?? '', releasesOf(p));
+  const release = releaseId ? catalog?.releases.find((item) => item.releaseId === releaseId) : null;
+  if (!release) return false;
+  const menu = $('#release-menu'), open = menu.querySelector('[data-act="open-release"]'), remove = menu.querySelector('[data-act="delete-release"]');
+  const live = releaseId === catalog.liveReleaseId, requested = releaseId === catalog.requestedReleaseId;
+  // Open… is a link (the panel opens no window by script); a version without an archive address has none.
+  open.href = release.url || '#';
+  open.hidden = !release.url;
+  remove.disabled = live || requested || !!activePublicationJob(p.id);
+  if (live) remove.dataset.tooltip = 'This version is live; activate another one or unpublish first';
+  else if (requested) remove.dataset.tooltip = 'This version is the requested deployment; activate another one or unpublish first';
+  else delete remove.dataset.tooltip;
   closeMenu();
-  openFloating(menu, { anchor: button });
-  button.setAttribute('aria-expanded', 'true');
+  releaseMenuTarget = { p, releaseId, focusBack };
+  placeMenu(menu, at.x, at.y);
+  if (fromKeyboard) menu.querySelector('[role="menuitem"]:not(:disabled)')?.focus();
+  return true;
+}
+$('#release-menu').addEventListener('click', action(async (event) => {
+  const act = event.target.closest('[data-act]:not(:disabled)')?.dataset.act, target = releaseMenuTarget;
+  // Open… follows its own link to a new tab; the menu only closes.
+  closeMenu();
+  if (act === 'delete-release' && target) await deleteRelease(target.p, target.releaseId);
+}));
+// Escape returns to where the menu was opened; the Live version field is found again, as a redraw may have replaced it.
+$('#release-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#release-menu'), () => {
+  closeMenu();
+  const back = releaseMenuTarget?.focusBack;
+  (typeof back === 'function' ? back() : back?.isConnected ? back : null)?.focus();
+}));
+/** An entry of the open Live version list has its version's menu too: right-click, or the context-menu key or Shift+F10. */
+function liveListEntry(target) {
+  const option = target?.closest?.('.dropdown-list [role="option"]'), select = $('#build-settings [name="publication.live"]');
+  if (!option || !select || select.closest('.dropdown')?.querySelector('.dropdown-btn')?.getAttribute('aria-expanded') !== 'true') return null;
+  // The field is the shared input-backed dropdown: an entry's index is its place in the owner's data-options.
+  return { option, releaseId: (select.closest('.dropdown')?.dataset.options ?? '').split('|')[Number(option.dataset.i)] ?? '' };
+}
+document.addEventListener('contextmenu', (event) => {
+  const entry = liveListEntry(event.target), p = selected();
+  if (entry && p) openReleaseMenu(p, entry.releaseId, { x: event.clientX, y: event.clientY }, entry.option);
+});
+document.addEventListener('keydown', (event) => {
+  if (!(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
+  const entry = liveListEntry(event.target), p = selected();
+  if (!entry || !p) return;
+  const box = entry.option.getBoundingClientRect();
+  if (openReleaseMenu(p, entry.releaseId, { x: box.left, y: box.bottom }, entry.option, true)) { event.preventDefault(); event.stopPropagation(); }
+}, true);
+async function deleteRelease(p, releaseId) {
+  const q = await freshProject(p);
+  const publisher = q.manifest?.publication?.publisher ?? '';
+  const catalog = effectiveReleases(q, publisher, releasesOf(q));
+  const target = catalog?.releases.find((release) => release.releaseId === releaseId);
+  if (!target || releaseId === catalog?.liveReleaseId || releaseId === catalog?.requestedReleaseId) { renderDetail(true); return; }
+  const label = releaseLabel(target);
+  const publisherLabel = (q.publicationStandalone ?? q.publication)?.publishers?.find((item) => item.name === publisher)?.label ?? publisher;
+  const yes = await ask({ title: `Delete ${label}${target.version ? ' version' : ''}?`, message: `The saved ${label} build of ${q.manifest.name} is removed from ${publisherLabel} and can no longer be activated or opened. The live app is not changed.`, ok: 'Delete', danger: true });
+  if (!yes) return;
+  await startPublicationJob(q, 'delete-release', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
 }
 
 async function startSourceExport(p) {
   const pending = settingsWriter.entry(p.id);
   await pending?.running;
   if (pending?.error) throw pending.error;
-  const job = await api('POST', `${projectUrl(p.id)}/export-source`);
+  // Export packages what RUN shows, as Build does: the app's Run preset, or Custom (the current Run values).
+  const current = allProjects().find((project) => project.id === p.id) ?? p, runPreset = appRunPreset(current);
+  const job = await api('POST', `${projectUrl(p.id)}/export-source`, { ...(runPreset ? { runPreset: runPreset.id } : {}), run: currentRunValues(current) });
   showProgressDialog('source', job);
 }
 
@@ -1973,9 +2427,9 @@ function openProjectTools(button, p) {
   closeMenu();
   const busy = !!state.run && state.run.phase !== 'idle' || [...state.jobs.values()].some(job => ['running', 'queued'].includes(job.state));
   menu.dataset.project = p.id;
-  menu.innerHTML = `<button type="button" role="menuitem" id="export-source" ${busy || p.manifest.kind !== 'app' ? 'disabled' : ''}>Export…</button>` + (p.origin === 'bundled'
-    ? '<button type="button" role="menuitem" id="open-manifest">Open JSON</button>'
-    : `<a role="menuitem" id="open-manifest" href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}">Open JSON</a>`);
+  menu.innerHTML = `<button type="button" role="menuitem" id="export-source" ${busy || p.manifest.kind !== 'app' ? 'disabled' : ''}>Export ZIP…</button>` + (p.origin === 'bundled'
+    ? '<button type="button" role="menuitem" id="open-manifest">Open JSON…</button>'
+    : `<a role="menuitem" id="open-manifest" href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}">Open JSON…</a>`);
   $('#export-source').addEventListener('click', action(async () => { closeMenu(); await startSourceExport(p); }));
   $('#open-manifest').addEventListener('click', action(async () => {
     closeMenu();
@@ -2007,12 +2461,14 @@ function publicationFields(p) {
   const operation = publicationJob?.operation ?? (remoteOperation.includes('unpublish') ? 'unpublish' : remoteOperation.includes('activat') ? 'activate' : remoteOperation.includes('delet') ? 'delete-release' : status?.state === 'pending' ? 'publish' : null);
   const pending = !!publicationJob || status?.state === 'pending';
   const checking = !pending && status?.state === 'checking';
-  // Release-capable publishers: Publish, then Update in place, with Unpublish as a separate confirmed action.
-  // Legacy publishers keep the shared Publish/Unpublish primary slot and get no version controls or history.
+  // Release-capable publishers: Publish, then Update in place; legacy publishers Publish again. Unpublishing is the
+  // Live list's row button, so the form has no Unpublish. Legacy publishers get no version controls or history.
   const releases = releasesOf(p);
   const versioned = !!releases && !!selectedPublisher && info.available;
   const catalog = versioned ? effectiveReleases(p, selectedPublisher, releases) : null;
-  const actionName = pending ? (operation ?? 'publish') : published ? (versioned ? 'update' : 'unpublish') : 'publish';
+  // The row keeps the buttons it had when the work started; the busy one keeps its label, and a spinner follows the row.
+  const actionName = published && versioned ? 'update' : 'publish';
+  const busyOperation = pending ? (operation ?? 'publish') : null;
   const savingDestination = state.savingPublication.has(p.id);
   const canPublish = !!selectedPublisher && info.available && (p.manifest.scripts?.build || p.entryExists);
   const retainedVersions = catalog?.releases.map((release) => release.version) ?? [];
@@ -2020,15 +2476,16 @@ function publicationFields(p) {
   const versionValid = !versioned || !!bumpPackageVersion(nextVersion, 'patch');
   const locked = pending || checking || savingDestination;
   const actionEnabled = !savingDestination && !checking && (actionName === 'publish' || actionName === 'update' ? canPublish && versionValid : !!selectedPublisher && info.available);
-  const actionLabel = pending ? OPERATION_LABELS[actionName] : checking ? 'Checking…' : ACTION_LABELS[actionName];
-  const spinner = '<span class="xrb-spinner xrb-spinner-small" aria-hidden="true"></span>';
-  const actionContent = pending ? spinner : `<span>${actionLabel}</span>`;
-  const actionButton = `<button type="button" id="act-${actionName}" class="action-button" ${pending ? `aria-label="${actionLabel}" ` : ''}${!pending && actionEnabled ? '' : 'disabled'}>${actionContent}</button>`;
-  const secondaryUnpublish = versioned && published && !pending
-    ? `<button type="button" id="act-unpublish" class="action-button publication-secondary" ${locked ? 'disabled' : ''}>Unpublish</button>` : '';
-  // A status problem is not a failed action: the publisher says why the app is not live, or cannot be asked.
-  const failureTitle = status?.state === 'unavailable' ? 'Publisher unavailable' : 'Publication failed';
-  const failure = status?.error && status.state !== 'failed' ? `<div class="publication-result error"><div class="publication-result-head"><span>${failureTitle}</span></div><span class="field-error">${esc(status.error)}</span></div>` : '';
+  const actionLabel = checking ? 'Checking…' : ACTION_LABELS[actionName];
+  const primaryBusy = checking || busyOperation === 'publish' || busyOperation === 'update';
+  const busy = (on) => (on ? 'aria-busy="true" ' : '');
+  const actionButton = `<button type="button" id="act-${actionName}" class="action-button" ${busy(primaryBusy)}${!pending && actionEnabled ? '' : 'disabled'}>${actionLabel}</button>`;
+  // An unpublish shows busy on its Live row, not here.
+  const spinnerAfter = pending && busyOperation !== 'unpublish' ? busyAfter(OPERATION_LABELS[busyOperation] ?? 'Working…') : checking ? busyAfter('Checking…') : '';
+  // A status problem is a state of the publisher, not a failed action: a calm note saying why and what to do. A failed
+  // publish, activation or deletion is reported by its own job (its dialog), never here, so it never outlives that attempt.
+  const statusTitle = status?.state === 'unavailable' ? 'Publisher unavailable' : status?.state === 'failed' ? 'Not served right now' : 'Publisher status';
+  const failure = status?.error && !pending ? `<div class="publication-result" role="status" data-publication-status><div class="publication-result-head"><span>${statusTitle}</span></div><span class="xrb-help">${esc(status.error)}</span></div>` : '';
   const selectedItem = info.publishers.find((item) => item.name === selectedPublisher);
   const configure = selectedItem?.configured === false ? `<div class="publication-result error"><div class="publication-result-head"><span>Publisher not configured</span></div><span class="field-error">${esc(selectedItem.configurationProblem ?? info.reason ?? 'This publisher is not configured')}</span>${selectedItem.settingsModule ? `<a class="publication-configure" href="/settings/?module=${encodeURIComponent(selectedItem.settingsModule)}">Configure…</a>` : ''}</div>` : '';
   const result = configure || failure;
@@ -2036,7 +2493,7 @@ function publicationFields(p) {
     ? status.deployedSlug
     : typeof pub.slug === 'string' ? pub.slug : defaultProjectSlug(p.id);
   // Next version is a draft: editing it (or Patch/Minor/Major from its context menu) deploys nothing. Live version
-  // comes only from verified status. Publish/Update and Unpublish sit in the hero below the title.
+  // comes only from verified status. Publish/Update sits in the hero below the title.
   const live = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId) : null;
   const liveLabel = !versioned ? ''
     : published && live ? releaseLabel(live)
@@ -2048,13 +2505,15 @@ function publicationFields(p) {
   const retained = [...(catalog?.releases ?? [])].sort((a, b) => b.createdMs - a.createdMs || releaseLabel(b).localeCompare(releaseLabel(a)));
   const releaseMarks = Object.fromEntries(retained.map((release) => [release.releaseId,
     release.releaseId === catalog?.liveReleaseId ? 'ok' : release.releaseId === catalog?.requestedReleaseId ? 'warn' : null]).filter(([, mark]) => mark));
-  // A retained release chosen in Live version is inspected first: the identity-row link opens its archive, Activate
-  // deploys it, Delete removes it from history. A requested-but-unverified release cannot be deleted either.
-  const selection = state.releaseSelection.get(publicationKey(p.id, selectedPublisher));
+  // A retained release chosen in Live version is inspected first: Activate deploys it. Its menu opens its archive or
+  // deletes it from history; the live and the requested-but-unverified release cannot be deleted.
+  // While Activate or Delete works, the version it works on stays chosen, so the row and Live version stay as they were.
+  const jobRelease = pending && (busyOperation === 'activate' || busyOperation === 'delete-release') ? state.publicationJobViews.get(p.id)?.releaseId ?? null : null;
+  const selection = jobRelease ?? state.releaseSelection.get(publicationKey(p.id, selectedPublisher));
   const inspected = selection && selection !== (catalog?.liveReleaseId ?? null) ? retained.find((release) => release.releaseId === selection) ?? null : null;
-  const deletable = !!inspected && inspected.releaseId !== catalog?.requestedReleaseId;
-  const deleteRelease = `<button type="button" id="act-delete-release" class="action-button publication-secondary" ${locked || !info.available || !deletable ? 'disabled' : ''}${deletable ? '' : ' data-tooltip="This version is the requested deployment; activate another one or unpublish first"'}>Delete</button>`;
-  const inspectActions = inspected && !pending ? `<button type="button" id="act-make-live" class="action-button" ${locked || !info.available ? 'disabled' : ''}>Activate</button>${deleteRelease}` : '';
+  // The action row is Publish with the live version chosen and Activate with an older one; Open… and Delete are that
+  // version's own menu (right-click, or the context-menu key or Shift+F10), Unpublish is the Live list's row button.
+  const inspectActions = inspected && (!pending || jobRelease) ? `<button type="button" id="act-make-live" class="action-button" ${busy(busyOperation === 'activate')}${locked || !info.available ? 'disabled' : ''}>Activate</button>` : '';
   const liveField = retained.length
     // While nothing is live, "Not live" stays a permanent first entry so an inspection can be ended again.
     ? field('Live version', 'publication.live', inspected?.releaseId ?? live?.releaseId ?? '', { options: [...(published ? [] : ['']), ...retained.map((release) => release.releaseId)],
@@ -2064,12 +2523,12 @@ function publicationFields(p) {
     : `<label>Live version<input value="${esc(liveLabel)}" readonly aria-disabled="true" tabindex="-1" class="publication-live"></label>`;
   const versionRow = versioned ? `<div class="publication-version">
         ${liveField}
-        ${field('Next version', 'publication.version', nextVersion, { autocomplete: 'off', disabled: locked || !!inspected })}
+        <div class="version-field"${fieldBusy('publication.version')}>${field('Next version', 'publication.version', nextVersion, { autocomplete: 'off', className: 'version', disabled: locked || !!inspected })}</div>
       </div>` : '';
   const historyError = releases?.error ? `<span class="xrb-help field-error">${esc(releases.error)}</span>` : '';
   return {
-    // The action row holds Publish/Update with the confirmed Unpublish, or Activate and Delete while a retained release is inspected.
-    button: inspectActions || `${actionButton}${secondaryUnpublish}`,
+    // The action row holds Publish/Update, or Activate and Delete while a retained release is inspected.
+    button: `${inspectActions || actionButton}${spinnerAfter}`,
     fields: `<section class="publication-fields" aria-label="Publish">
       <div class="publication-config">
         ${field('Publisher', 'publication.publisher', selectedPublisher, { options: publisherNames, optionLabels: publisherLabels, marks: publisherMarks, defaultLabel: publisherNames.length ? 'Choose a publisher' : 'No publishers installed', raw: true, disabled: pending || checking || !publisherNames.length })}
@@ -2211,14 +2670,34 @@ function packageAction(p) {
   const busy = [...state.jobs.values()].some((j) => j.kind === 'packager-setup' && j.state === 'running');
   // A packager last known ready stays pressable while it is checked again (after a platform switch or plugin change):
   // the press opens the build dialog at once and the build waits for that check. Only this app's own build disables it.
-  const recheckingReady = setup.state === 'checking' && packageSetupSettled.get(p.packaging.platform) === 'ready';
-  const disabled = busy || packageBuildActive(p.id) || (setup.state === 'checking' && !recheckingReady) || (!setupNeeded && !!pk.errors.length);
+  const checking = setup.state === 'checking', settled = packageSetupSettled.get(p.packaging.platform);
+  const recheckingReady = checking && settled === 'ready';
+  // So does Setup for a packager last known to need setup, when its checklist is remembered: the press opens the
+  // checklist at once from those steps, and the checklist updates when the check lands.
+  const recheckingSetup = checking && settled === 'setup-required' && !!packageSetupSettledStatus.get(setupKey(p))?.steps?.length;
+  const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
+  // The very first check has nothing to show yet: the button says it is checking, with why on hover and the shared
+  // spinner after it, never a plain disabled button. No hint line: it would only repeat the button.
+  if (checking && !recheckingReady && !recheckingSetup) {
+    const tipText = `Checking the ${label} tools. Setup or Build is ready when the check is done.`;
+    return {
+      button: `<span class="xrb-busy-group" data-package-setup-checking data-tooltip="${esc(tipText)}" role="group" tabindex="0" aria-label="${esc(tipText)}"><button type="button" id="act-package-setup" class="action-button" aria-busy="true" disabled>Checking…</button>${busyAfter('Checking…')}</span>`,
+      details: '',
+    };
+  }
+  const building = packageBuildActive(p.id);
+  const disabled = busy || building || (!setupNeeded && !recheckingSetup && !!pk.errors.length);
   const errors = pk.errors.map((e) => `<span class="field-error">${esc(e.message)}</span>`).join('');
   // A setup step the user can take is advice on the Setup button, not an error; only an unavailable packager shows red.
   const reason = setup.reason && setup.state !== 'setup-required' ? `<span class="field-error">${esc(setup.reason)}</span>` : '';
   const tip = setup.reason && setup.state === 'setup-required' ? `data-tooltip="${esc(setup.reason)}"` : '';
   return {
-    button: `<button type="button" id="act-${setupNeeded ? 'package-setup' : 'package'}" class="action-button" ${tip} ${disabled ? 'disabled' : ''}>${setup.state === 'checking' ? (packageSetupSettled.get(p.packaging.platform) === 'ready' ? 'Build' : 'Setup') : setupNeeded ? 'Setup' : 'Build'}</button>`,
+    // Busy: Setup while its tools install, Build while this app builds; the label stays and a spinner follows.
+    button: (() => {
+      const isSetup = !recheckingReady && (setupNeeded || recheckingSetup);
+      const working = isSetup ? busy : building;
+      return `<button type="button" id="act-${setupNeeded || recheckingSetup ? 'package-setup' : 'package'}" class="action-button" ${tip} ${working ? 'aria-busy="true" ' : ''}${disabled ? 'disabled' : ''}>${isSetup ? 'Setup' : 'Build'}</button>${working ? busyAfter(isSetup ? 'Setting up…' : 'Building…') : ''}`;
+    })(),
     details: `${reason}${errors}`,
   };
 }
@@ -2229,21 +2708,65 @@ const surfaceChoiceKey = (p, surface) => `panel.surfaceChoice.${surface}.${prefe
 const choicesForSurface = (p, surface) => platformChoices(p.manifest, pluginsView(), surface).options;
 /** Publish stays a tab while a component rebuild is pending: its publishers load only after the rebuild, so the tab shows locked instead of vanishing. */
 const publishTabShown = p => hasProjectPublishers(p) || !!componentsPending(p);
+/**
+ * A run started from Build or Publish keeps that tab: the app runs on the Run tab's platform (saved, as a run needs),
+ * while the tab the person is on stays selected for the length of the run. Choosing a tab ends the pin; when the run
+ * ends, Build gets its own platform back.
+ */
+const runSurfacePins = new Map();
+async function releaseRunSurfacePins() {
+  for (const [id, pin] of [...runSurfacePins]) {
+    // A Run press still saving the Run platform and starting holds its pin: job and run events from elsewhere (another
+    // job's progress, a panel tab connecting) must not give Build its platform back under it.
+    if (pin.starting) continue;
+    if (state.run && state.run.phase !== 'idle' && state.run.projectId === id) continue;
+    // A run waiting in the job queue (or starting from it) reads the platform when it starts: the pin holds until then.
+    if ([...state.jobs.values()].some((job) => ['run', 'preview-run'].includes(job.kind) && job.projectId === id && ['queued', 'running'].includes(job.state))) continue;
+    if (pin.releasing) continue;
+    pin.releasing = true;
+    // Build gets its platform back while the tab is still pinned, so no render in between reads the Run platform
+    // as Build's (or the Build platform as Run's) remembered choice.
+    try {
+      const p = allProjects().find((project) => project.id === id);
+      if (p?.manifest && pin.surface === 'build' && platformChoiceOf(p.manifest) !== pin.choice && choicesForSurface(p, 'build').includes(pin.choice)) await savePlatformChoice(p, pin.choice);
+    } finally {
+      if (runSurfacePins.get(id) === pin) runSurfacePins.delete(id);
+      if (selected()?.id === id) renderDetail(true);
+    }
+  }
+}
 function projectSurface(p) {
+  const pinned = runSurfacePins.get(p.id);
+  if (pinned) return pinned.surface;
   const current = platformChoiceOf(p.manifest);
   const stored = localStorage.getItem(surfaceKey()) ?? localStorage.getItem(`panel.surface.${p.id}`);
   if (stored === 'publish' && p.manifest?.kind === 'app' && publishTabShown(p)) return 'publish';
   const saved = stored;
+  // A Build tab locked until rebuild stays Build whatever the app's platform is meanwhile (Browser has no Build).
+  if (saved === 'build' && componentsPending(p)) return 'build';
   if ((saved === 'display' || saved === 'build') && choicesForSurface(p, saved).includes(current)) return saved;
   if (choicesForSurface(p, 'display').includes(current)) return 'display';
   if (choicesForSurface(p, 'build').includes(current)) return 'build';
   return 'display';
 }
+/**
+ * Publish shows the app as it runs: the Run tab's platform with its settings, never a Build-only platform's (Headset,
+ * Station). Coming from Build, the app goes back to the Run tab's last choice (else the first one, Desktop), as the
+ * Run tab itself does; Build gets its own platform back when it is selected again.
+ */
+async function useRunPlatform(p) {
+  const options = choicesForSurface(p, 'display'), current = platformChoiceOf(p.manifest);
+  if (!options.length || options.includes(current)) return;
+  const remembered = localStorage.getItem(surfaceChoiceKey(p, 'display'));
+  await savePlatformChoice(p, remembered && options.includes(remembered) ? remembered : options[0]);
+}
 async function selectProjectSurface(p, surface) {
+  runSurfacePins.delete(p.id);
   if (surface === 'publish') {
     if (!publishTabShown(p)) return;
     localStorage.setItem(surfaceKey(), surface);
     animateDetailHeights(() => renderDetail(true));
+    await useRunPlatform(p);
     // Persist an unambiguous default only on this explicit action, never on startup/re-render.
     if (state.savingPlatform !== p.id && !p.manifest.publication?.publisher && p.publication?.publishers.length === 1) {
       const publisher = $('#build-settings [name="publication.publisher"]');
@@ -2252,6 +2775,13 @@ async function selectProjectSurface(p, surface) {
         publisher.dispatchEvent(new Event('change', { bubbles: true }));
       }
     }
+    return;
+  }
+  // Until a pending rebuild loads the packagers, Build's platforms are not known: the tab shows locked, and neither the
+  // app's platform nor Build's saved choice changes (it would fall back to Desktop and forget a Headset or Station).
+  if (surface === 'build' && componentsPending(p)) {
+    localStorage.setItem(surfaceKey(), surface);
+    animateDetailHeights(() => renderDetail(true));
     return;
   }
   const options = choicesForSurface(p, surface);
@@ -2287,6 +2817,253 @@ const devMode = (p) => appRunOption('dev', p);
 const setDevMode = (p, on) => setAppRunOption('dev', p, on);
 const flatMode = (p) => appRunOption('flat', p);
 const fullscreenMode = (p) => appRunOption('fullscreen', p);
+
+// Run presets (workspace-wide): Display with its monitor, Input, Fullscreen and 2D. The Run tab applies and saves them;
+// Build packages from one, or from the current Run values.
+const runPresets = runPresetStore();
+const runPresetKey = (p) => `panel.runPreset.${preferenceId(p)}`;
+let runPresetMenu = null, runPresetSlot = null, runPresetFor = null;
+/** What Run starts the app with now; a 3D display always runs fullscreen. */
+function currentRunValues(p) {
+  const m = p.manifest ?? {}, display = m.display ?? 'desktop';
+  return { display, monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: appInputs(m), fullscreen: display === 'desktop' ? fullscreenMode(p) : true, flat: flatMode(p) };
+}
+/** Write Run values to the app: Display, monitor and Input to its manifest, Fullscreen and 2D to this browser. */
+async function applyRunValues(id, values) {
+  const p = allProjects().find((project) => project.id === id);
+  if (!p?.manifest) throw new Error('The app is no longer listed');
+  if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
+  setAppRunOption('fullscreen', p, values.fullscreen); setAppRunOption('flat', p, values.flat);
+  const previousManifest = p.manifest, m = structuredClone(previousManifest);
+  m.display = values.display;
+  m.plugins = { ...m.plugins, desktop: { ...m.plugins?.desktop, monitor: values.monitor } };
+  m.inputs = [...values.inputs]; delete m.input;
+  const saving = settingsWriter.enqueue(p.id, previousManifest, m);
+  for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id) project.manifest = settingsWriter.overlay(p.id, project.manifest);
+  renderDetail(true);
+  await saving; await loadProjects();
+}
+/** The presets icon sits before the folder button while the Run tab shows; it is mounted once per app. */
+function syncRunPresets(el, p, shown) {
+  if (!shown) { runPresetMenu?.close(); return; }
+  runPresetSlot ??= Object.assign(document.createElement('div'), { className: 'run-presets' });
+  if (runPresetFor !== p.id) {
+    runPresetMenu?.dispose(); runPresetFor = p.id;
+    runPresetMenu = mountRunPresets(runPresetSlot, runPresetOptions(p.id));
+  } else runPresetMenu.refresh();
+  el.querySelector('.project-workflow-tabs .hero-actions')?.prepend(runPresetSlot);
+}
+/** One Run preset state per app, shown by the Run tab's icon, the RUN section and the Run dialog: the preset last chosen while
+ * the app's values still match it, else null (Custom: the current values). Build packages exactly this. */
+function appRunPreset(p) {
+  const id = localStorage.getItem(runPresetKey(p)) ?? '', store = runPresets.get();
+  const preset = id && store ? store.presets.find((candidate) => candidate.id === id) ?? null : null;
+  return preset && sameRunValues(preset, currentRunValues(p)) ? preset : null;
+}
+/** What every Run presets menu of one app reads and writes; `after` runs once a change landed. */
+function runPresetOptions(projectId, after = () => {}) {
+  const project = () => allProjects().find((candidate) => candidate.id === projectId);
+  return {
+    store: runPresets, onError: report,
+    current: () => currentRunValues(project()),
+    chosen: () => localStorage.getItem(runPresetKey(project())) ?? '',
+    choose: (id) => { if (id) localStorage.setItem(runPresetKey(project()), id); else localStorage.removeItem(runPresetKey(project())); queueMicrotask(() => { renderDetail(true); after(); }); },
+    apply: (values) => applyRunValues(projectId, values).then(after),
+    defaults: () => ({ display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: project().runDefaults?.fullscreen === true, flat: project().runDefaults?.flat === true }),
+  };
+}
+/** Choose a Run preset for the app (applies its values) or Custom (keeps the values, drops the preset). */
+async function chooseRunPreset(projectId, id) {
+  const p = allProjects().find((candidate) => candidate.id === projectId);
+  if (!p) return;
+  if (!id || id === 'custom') { localStorage.removeItem(runPresetKey(p)); renderDetail(true); return; }
+  const preset = runPresets.get()?.presets.find((candidate) => candidate.id === id);
+  if (!preset) throw new Error('Run preset is missing');
+  localStorage.setItem(runPresetKey(p), id);
+  await applyRunValues(projectId, runValues(preset));
+}
+const runValueChips = (values) => {
+  const inputs = { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands' };
+  return [runDisplayLabel(values), values.flat ? '2D' : '3D', values.display !== 'desktop' || values.fullscreen ? 'Fullscreen' : 'Windowed', values.inputs.map((name) => inputs[name] ?? name).join(', ') || 'No input'];
+};
+function runDisplayLabel(values) {
+  if (values.display === 'desktop') return state.monitors.find((screen) => screen.index === values.monitor)?.name ?? (values.monitor ? `Monitor ${values.monitor + 1}` : 'Primary monitor');
+  const provider = (state.plugins?.providers ?? []).find((candidate) => candidate.role === 'display' && candidate.name === values.display);
+  // The host's provider list is not loaded before a rebuild (or for a moment after the page opens): the display's
+  // last known name stands in, so the chip never falls back to its id once it has been seen.
+  const key = `panel.displayLabel.${values.display}`;
+  if (provider) {
+    const label = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
+    try { localStorage.setItem(key, label); } catch { /* this view only */ }
+    return label;
+  }
+  try { return localStorage.getItem(key) ?? values.display; } catch { return values.display; }
+}
+/** Settings' RUN section, first on every tab: the app's Run preset (or Custom) with its values as chips beside it, like
+ * the Hands preset's Ready chip; the gear opens the Run dialog. */
+function runSettingsField(p) {
+  const store = runPresets.get();
+  if (!store) runPresets.ensure().then(() => { if (selected()?.id === p.id) renderDetail(true); }).catch(report);
+  const preset = appRunPreset(p), presets = store?.presets ?? [];
+  const chips = `<span class="status-chips run-chips" aria-label="Run values">${runValueChips(currentRunValues(p)).map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}${moreChipHtml()}</span>`;
+  const choice = field('Preset', 'runPreset', preset?.id ?? 'custom', { options: ['custom', ...presets.map((item) => item.id)], optionLabels: { custom: 'Custom', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, busyLabel: store ? null : 'Loading', disabled: projectRunning(p), after: chips });
+  const heading = `<div class="component-settings-heading"><h2>Run</h2><button type="button" class="xrb-icon-button" data-run-adjust="${esc(p.id)}" aria-label="Adjust Run" data-tooltip="Adjust Run">${iconSvg('settings')}</button></div>`;
+  return `<div class="xrb-stack component-settings-group run-settings-group">${heading}<div class="settings-grid">${choice}</div></div>`;
+}
+// The runtime's cursor styles with their names (GET /api/cursor-styles), read once.
+// The runtime's cursor styles with their names (GET /api/cursor-styles), read once.
+let cursorChoices = null, cursorChoicesLoad = null;
+const loadCursorChoices = () => cursorChoicesLoad ??= api('GET', '/api/cursor-styles')
+  .then((choices) => { cursorChoices = choices; if (selected()) renderDetail(true); })
+  .catch(() => { cursorChoicesLoad = null; });
+// The runtime's own cursor drawing (the scene arrow, the ring), loaded once for the preview.
+let cursorDrawing = null, cursorDrawingLoad = null;
+const loadCursorDrawing = () => cursorDrawingLoad ??= import('/sdk/interaction/core/cursor-drawing.js')
+  .then((module) => { cursorDrawing = module; if (selected()) renderDetail(true); })
+  .catch(() => { /* no preview; the choice still works */ });
+/** Auto as the run will resolve it: the scene arrow in 3D on a panel display, the system pointer otherwise. */
+const autoCursorFor = (p) => { const run = currentRunValues(p); return !run.flat && run.display !== 'desktop' ? 'arrow' : 'system'; };
+/**
+ * The cursor itself, whole, as the runtime draws it: the scene arrow, the drawn system pointer (System, and Auto where it
+ * resolves to the system pointer), or the ring. A data URL and its width-to-height ratio, made once per style; null before
+ * the drawing code has loaded. Its size follows the scale (cursorPreviewShare).
+ */
+const cursorPreviewImages = new Map();
+function cursorPreviewImage(style) {
+  if (!cursorDrawing) { void loadCursorDrawing(); return null; }
+  const key = style === 'ring' || style === 'ring-dot' ? `${style}:${getComputedStyle(document.documentElement).getPropertyValue('--fg').trim()}` : style;
+  if (cursorPreviewImages.has(key)) return cursorPreviewImages.get(key);
+  const art = document.createElement('canvas'), ctx = art.getContext('2d');
+  if (!ctx) return null;
+  art.width = art.height = cursorDrawing.ARROW_TEXTURE_SIZE;
+  let crop = [0, 0, art.width, art.height];
+  if (style === 'ring' || style === 'ring-dot') {
+    cursorDrawing.drawRing(ctx, art.width, style === 'ring-dot', getComputedStyle(document.documentElement).getPropertyValue('--fg').trim() || '#ffffff');
+  } else {
+    const arrow = style === 'arrow', points = arrow ? cursorDrawing.ARROW_POINTS : cursorDrawing.POINTER_POINTS;
+    (arrow ? cursorDrawing.drawArrow : cursorDrawing.drawPointer)(ctx);
+    // The drawing's own pixels with room for its outline and shadow.
+    const [[minX, minY], [maxX, maxY]] = points.reduce(([lo, hi], [x, y]) => [[Math.min(lo[0], x), Math.min(lo[1], y)], [Math.max(hi[0], x), Math.max(hi[1], y)]], [[Infinity, Infinity], [-Infinity, -Infinity]]);
+    const pad = arrow ? 38 : 30;
+    crop = [minX - pad, minY - pad, maxX - minX + 2 * pad, maxY - minY + 2 * pad];
+  }
+  const out = document.createElement('canvas'), fit = 120 / crop[3];
+  out.width = Math.round(crop[2] * fit); out.height = 120;
+  out.getContext('2d')?.drawImage(art, ...crop, 0, 0, out.width, out.height);
+  const image = { src: out.toDataURL('image/png'), ratio: crop[2] / crop[3] };
+  cursorPreviewImages.set(key, image);
+  return image;
+}
+/**
+ * The preview's size in its slot (a square one dropdown high, at the first column's end): the default, 1, is a pointer's
+ * size (60% of the slot) and the largest scale fills the slot, the steps between evenly, so the drawn size is clamped to the
+ * slot. It grows and shrinks about the slot's centre; the slot and the dropdown never move or change size.
+ */
+const cursorPreviewShare = (scale, range) => 0.6 + 0.4 * (Math.min(range.max, Math.max(range.min, scale)) - range.min) / (range.max - range.min);
+const cursorPreviewCss = (share, ratio) => `height: calc(var(--xrb-select-h) * ${(share * Math.min(1, 1 / ratio)).toFixed(4)}); aspect-ratio: ${ratio.toFixed(4)}`;
+/** Draws the preview at a scale, in place, while the slider moves. */
+function showCursorPreviewScale(scale) {
+  const img = document.querySelector('.cursor-preview img'), ratio = Number(img?.dataset.ratio);
+  if (img && Number.isFinite(scale) && ratio > 0) img.style.cssText = cursorPreviewCss(cursorPreviewShare(scale, cursorScaleRange()), ratio);
+}
+const cursorScaleRange = () => cursorChoices?.scale ?? { min: 1, max: 5, step: 0.1, default: 1 };
+/**
+ * Settings' MOUSE section: the app's own cursor style (the Cursor field), shown while Mouse is among the RUN section's inputs. Cursor lists
+ * the runtime's styles with one Ring entry. Right after it, the cursor the run shows; then Ring's Dot switch (ring /
+ * ring-dot underneath), and any later option after that. Unset, it shows the runtime default.
+ */
+const cursorDotKey = (p) => `panel.cursorDot.${p.id}`;
+/** Ring's last Dot choice for this app, so Ring -> System -> Ring keeps it. */
+const rememberedCursorDot = (p) => { try { return localStorage.getItem(cursorDotKey(p)) === '1'; } catch { return false; } };
+const rememberCursorDot = (p, on) => { try { localStorage.setItem(cursorDotKey(p), on ? '1' : '0'); } catch { /* this view only */ } };
+/**
+ * Whether the Build tab packages this app for a WebXR platform: a platform whose packager declares the WebXR target
+ * (the panel lists those as headsetPlatforms; today Headset). Such a package runs in a headset browser with no mouse
+ * cursor, so Settings has no MOUSE there. Browser (WebXR without a platform), Desktop, Station, Run and Publish keep it.
+ */
+function buildsForHeadset(p) {
+  const m = p.manifest;
+  return m?.target === 'webxr' && !!m.platform && (pluginsView()?.headsetPlatforms ?? []).includes(m.platform) && projectSurface(p) === 'build';
+}
+/** The app's manifest as it is on another platform choice, with that choice's own Display and Input. */
+function settingsManifestFor(m, choice) {
+  if (choice === platformChoiceOf(m)) return m;
+  try { return switchRunSettings(m, selectPlatform(m, choice), choice); } catch { return m; }
+}
+function cursorSettingsField(p, headsetBuild = buildsForHeadset(p)) {
+  const m = p.manifest;
+  if (m?.kind !== 'app' || !currentRunValues(p).inputs.includes('mouse') || headsetBuild) return '';
+  if (!cursorChoices) void loadCursorChoices();
+  const styles = (cursorChoices?.styles ?? []).filter((style) => style.value !== 'ring-dot');
+  const label = (value) => cursorChoices?.styles.find((style) => style.value === value)?.label ?? value;
+  const stored = m.cursor ?? cursorChoices?.default ?? '', style = stored === 'ring-dot' ? 'ring' : stored;
+  const choice = field('Cursor', 'cursor', style, { options: styles.map((entry) => entry.value),
+    optionLabels: Object.fromEntries(styles.map((entry) => [entry.value, entry.label])), raw: true, busyLabel: cursorChoices ? null : 'Loading' });
+  // The preview: no tile, label or caption (Auto shows the cursor it resolves to, like any option); an empty label line keeps
+  // it on the dropdown's row, centred on it. The dropdown fills the first column up to the preview, whose fixed slot ends on the column's right edge.
+  // A scale stored below the minimum (from before it was 1) shows, and is used, as the minimum.
+  const range = cursorScaleRange(), scale = typeof m.cursorScale === 'number' ? Math.min(range.max, Math.max(range.min, m.cursorScale)) : range.default;
+  const shown = stored === 'auto' ? autoCursorFor(p) : stored, image = cursorChoices ? cursorPreviewImage(shown) : null;
+  const preview = `<div class="xrb-field-label cursor-preview-field" aria-hidden="true"><span class="cursor-preview-spacer">&nbsp;</span><span class="cursor-preview" data-cursor-preview="${esc(shown)}" title="${esc(label(shown))}"><span class="cursor-preview-mark">${image ? `<img src="${image.src}" data-ratio="${image.ratio.toFixed(4)}" alt="">` : ''}</span></span></div>`;
+  // Ring's Dot switch (the Debug Overlay's switch control): an option of that cursor only, on the next row.
+  const dotOn = stored === 'ring-dot' || stored !== 'ring' && rememberedCursorDot(p);
+  const dot = style === 'ring' ? renderField('<span id="settings-cursor-dot-label">Dot</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" name="cursorDot" id="settings-cursor-dot" aria-labelledby="settings-cursor-dot-label" data-no-tooltip ${dotOn ? 'checked' : ''}></span></span>`, { tag: 'div' }) : '';
+  const bounds = `min="${range.min}" max="${range.max}" step="${range.step}"`;
+  const scaleField = renderField('<span id="settings-cursor-scale-label">Scale</span>', `<span class="cursor-scale-row"><input type="number" name="cursorScale" id="settings-cursor-scale" aria-labelledby="settings-cursor-scale-label" ${bounds} value="${scale}" required><input type="range" class="xrb-range" data-cursor-scale-range aria-label="Scale slider" ${bounds} value="${scale}"></span>`, { tag: 'div' });
+  // Row 1: Cursor and its preview fill the first column, Scale (the panel's number field and slider) the second. Row 2, only
+  // when the chosen cursor has options of its own (Ring's Dot), starts under Cursor; later such options follow on it.
+  // Cursor, Dot and Scale stay live while the app runs: a change is saved and reaches the running app at once.
+  return `<div class="xrb-stack component-settings-group cursor-settings-group"><h2>Mouse</h2><div class="settings-grid"><div class="cursor-first">${choice}${preview}</div>${scaleField}${dot ? `<div class="cursor-options">${dot}</div>` : ''}</div></div>`;
+}
+/** The Run dialog: Display with monitor, Input, Fullscreen and 2D, and the Run presets, from Settings on any tab. It edits the
+ * same values as the Run tab, so both always agree. */
+function openRunAdjust(projectId) {
+  const project = () => allProjects().find((candidate) => candidate.id === projectId);
+  if (!project()?.manifest) return;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'xrb-dialog hands-adjust-dialog run-adjust-dialog';
+  dialog.setAttribute('aria-labelledby', 'run-adjust-title');
+  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon run-adjust-icon" aria-hidden="true">${iconSvg('play-circle')}</span><div class="hands-adjust-heading"><h3 id="run-adjust-title">Run</h3><p class="muted" data-run-adjust-preset></p></div><span class="xrb-dialog-presets run-adjust-presets"></span><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><form class="run-adjust-form xrb-stack"></form>`;
+  document.body.append(dialog);
+  installIcons(dialog);
+  const form = dialog.querySelector('form'), subtitle = dialog.querySelector('[data-run-adjust-preset]');
+  let menu = null;
+  const render = () => {
+    const p = project();
+    if (!p?.manifest || !dialog.isConnected) return;
+    const m = p.manifest, running = projectRunning(p), desktop = (m.display ?? 'desktop') === 'desktop';
+    subtitle.textContent = appRunPreset(p)?.name ?? 'Custom';
+    const full = desktop
+      ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Run borderless on the selected display."><input type="checkbox" data-run-option="fullscreen" ${fullscreenMode(p) ? 'checked' : ''}> Fullscreen</label>`
+      : `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="3D displays always run fullscreen."><input type="checkbox" checked disabled> Fullscreen</label>`;
+    const flat = `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="${desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : 'Start the display and managed camera in 2D.'}"><input type="checkbox" data-run-option="flat" ${flatMode(p) ? 'checked' : ''}> 2D</label>`;
+    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}><div class="row run-adjust-toggles">${full}${flat}</div><div class="settings-grid run-adjust-grid">${displayField(m)}${inputField(p, m)}</div></fieldset>`;
+    menu?.refresh();
+    const button = dialog.querySelector('[data-presets-button]');
+    if (button) button.disabled = running;
+  };
+  form.addEventListener('submit', (event) => event.preventDefault());
+  form.addEventListener('change', action(async (event) => {
+    const p = project(); if (!p || projectRunning(p)) return;
+    const option = event.target.dataset?.runOption;
+    if (option) { setAppRunOption(option, p, event.target.checked); renderDetail(true); render(); return; }
+    if (event.target.name !== 'display' && event.target.name !== 'inputs') return;
+    await saveSettings(p, new FormData(form), event.target.name);
+    render();
+  }));
+  menu = mountRunPresets(dialog.querySelector('.run-adjust-presets'), runPresetOptions(projectId, render));
+  const close = () => { menu?.dispose(); dialog.remove(); };
+  dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', close, { once: true });
+  render();
+  // Focus the dialog, not its first button: the presets icon would open with a focus ring that reads as a box.
+  dialog.tabIndex = -1; dialog.showModal(); dialog.focus();
+}
+document.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-run-adjust]');
+  if (!button || button.disabled) return;
+  openRunAdjust(button.dataset.runAdjust);
+});
 const previewPath = (p) => `/preview/${p.id.split('/').map(encodeURIComponent).join('/')}/`;
 const previewTokenKey = (p) => `panel.previewToken.${p.id}`;
 const previewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('app-preview-projection');
@@ -2388,6 +3165,11 @@ function renderDetail(force = false) {
   const publishSurface = surface === 'publish';
   const headset = isHeadset(m);
   const packagedHeadset = headset && !!m?.platform;
+  // Until a pending rebuild loads the packagers, Build cannot switch the app to its platform. Its Settings card still
+  // shows the sections Build shows unlocked: those of the saved Build choice (else Desktop, Build's first platform).
+  const buildLockedByRebuild = !!m && m.kind === 'app' && !(state.run && state.run.phase !== 'idle') && !!componentsPending(p) && projectSurface(p) === 'build';
+  const sm = buildLockedByRebuild ? settingsManifestFor(m, localStorage.getItem(surfaceChoiceKey(p, 'build')) ?? 'host:') : m;
+  const sp = sm === m ? p : { ...p, manifest: sm };
   const controls = m && displaySurface ? (packagedHeadset ? null : headset ? headsetButtons(p, busy) : runButtons(p, busy)) : null;
   const packageControl = m && surface === 'build' ? packageAction(p) : { button: '', details: '' };
   const publicationControl = m && publishSurface ? publicationFields(p) : { button: '', fields: '' };
@@ -2395,39 +3177,29 @@ function renderDetail(force = false) {
   const heroButton = displaySurface ? '' : publishSurface ? publicationControl.button : packageControl.button;
   const displayChoices = m ? choicesForSurface(p, 'display') : [];
   const buildChoices = m ? choicesForSurface(p, 'build') : [];
-  const publicationLink = m ? publicationHeroLink(p) : '';
   const workflowTabs = m ? `<div class="project-workflow-tabs xrb-tabs" role="tablist" aria-label="Project workflow" data-xrb-tabs-id="project-workflow-${p.id}">
       <button type="button" class="xrb-tab" role="tab" data-surface="display" data-view="display" aria-selected="${displaySurface}" ${displaySurface ? 'data-active' : ''} ${displayChoices.length ? '' : 'disabled'}>Run</button>
       ${m.kind === 'app' && publishTabShown(p) ? `<button type="button" class="xrb-tab" role="tab" data-surface="publish" data-view="publish" aria-selected="${publishSurface}" ${publishSurface ? 'data-active' : ''}>Publish</button>` : ''}
       <button type="button" class="xrb-tab" role="tab" data-surface="build" data-view="build" aria-selected="${surface === 'build'}" ${surface === 'build' ? 'data-active' : ''} ${buildChoices.length || componentsPending(p) ? '' : 'disabled'}>Build</button>
-      <span class="spacer"></span>${publicationLink}<div class="hero-actions">__PROJECT_ACTIONS__</div>
+      <span class="spacer"></span><div class="hero-actions">__PROJECT_ACTIONS__</div>
     </div>` : '';
   const manifestButton = m ? `<button type="button" class="xrb-icon-button" id="project-tools" aria-label="Project tools" aria-haspopup="menu" aria-expanded="false" data-tooltip="Project tools">${iconSvg('settings')}</button>` : '';
-  // One click to the version chosen in Live version: an inspected release opens its archive, published or not;
-  // otherwise the selected destination's live app, whenever it is published and reachable.
-  const selectedPublisherName = m?.publication?.publisher ?? '';
-  const selectedCatalog = m ? effectiveReleases(p, selectedPublisherName, releasesOf(p)) : null;
-  const chosenRelease = state.releaseSelection.get(publicationKey(p.id, selectedPublisherName));
-  const inspectedRelease = chosenRelease && chosenRelease !== (selectedCatalog?.liveReleaseId ?? null) ? selectedCatalog?.releases.find((release) => release.releaseId === chosenRelease) ?? null : null;
-  const selectedDestination = m ? (publishedDestinations(p).find((item) => item.name === selectedPublisherName) ?? publishedDestinations(p)[0]) : null;
-  const openTarget = inspectedRelease?.url ? { url: inspectedRelease.url, label: `Open ${releaseLabel(inspectedRelease)}` }
-    : selectedDestination?.reachable ? { url: selectedDestination.url, label: 'Open published app' } : null;
-  const liveButton = openTarget && publishSurface
-    ? `<a href="${esc(openTarget.url)}" target="_blank" rel="noopener" class="xrb-icon-button" id="open-live" data-tooltip="${esc(openTarget.label)}" aria-label="${esc(openTarget.label)}">${iconSvg('open')}</a>`
-    : '';
-  const projectActions = `${liveButton}${publishSurface ? '' : surface === 'build' && p.packaging?.available
+  // The Publish tab's Live list links the published addresses; the header has none.
+  const projectActions = `${publishSurface ? '' : surface === 'build' && p.packaging?.available
     ? `<button type="button" class="xrb-icon-button" id="out-path" data-tooltip="Open package folder" aria-label="Open package folder">${iconSvg('folder')}</button>`
     : `<button type="button" class="xrb-icon-button" id="open-dir" data-tooltip="Open project folder" aria-label="Open project folder">${iconSvg('folder')}</button>`}${manifestButton}`;
   if (m) {
     localStorage.setItem(surfaceKey(), surface);
-    localStorage.setItem(surfaceChoiceKey(p, surface), platformChoiceOf(m));
+    // A pinned tab shows the Run tab's platform for the run; its own remembered choice stays.
+    // A Build tab locked until rebuild cannot switch to its platform, so the app's platform is not Build's choice then.
+    if (!runSurfacePins.has(p.id) && !buildLockedByRebuild) localStorage.setItem(surfaceChoiceKey(p, surface), platformChoiceOf(m));
   }
   // The app's icon, name and Run live in the header (#run-dock); the card starts at its workflow tabs,
   // which also carry the Folder/JSON actions. A manifest with errors has no tabs, so its actions stand alone.
   const tags = `${p.archived ? '<span class="state busy" title="Kept in the archive folder; right-click it in the list to unarchive">archived</span>' : ''}${m && p.icon?.custom && p.icon.changedSincePackage ? '<span class="state busy" title="Changed since the last package build: the next package uses it">icon changed</span>' : ''}`;
   const notices = `${tags ? `<div class="hero-tag">${tags}</div>` : ''}${p.errors.length ? `<ul class="errors">${p.errors.map((e) => `<li>${esc(e.field ? `${e.field}: ` : '')}${esc(e.message)}</li>`).join('')}</ul>` : ''}`;
   const top = `${workflowTabs.replace('__PROJECT_ACTIONS__', projectActions)}${m ? '' : `<div class="project-hero-bare"><span class="spacer"></span><div class="hero-actions">${projectActions}</div></div>`}${notices ? `<div class="project-notices">${notices}</div>` : ''}`;
-  // The surface's primary action (Run/Stop, Publish/Update with Unpublish, Build) sits left-aligned below all content.
+  // The surface's primary action (Run/Stop, Publish/Update, Build) sits left-aligned below all content.
   const actionRow = heroButton ? `<div class="project-actions">${heroButton}</div>` : '';
   if (!m) {
     el.innerHTML = `<div class="card hero project-hero">${top}</div>` + '<p class="empty">Fix the manifest file, then it reloads here.</p>';
@@ -2452,23 +3224,35 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>${packageFullscreenToggle(p, m)}` : '';
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
-  const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
+  // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
+  // An app's own Custom values (`p.handCustomPreset`, made by an edit in its Hands dialog) show as Custom too.
+  const ownCustom = !!p.handCustomPreset && m.handPreset === p.handCustomPreset;
+  const appPreset = m.handPreset === 'custom' || ownCustom || presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
+  const presetId = appPreset === 'custom' ? 'default' : appPreset;
+  const presetChoices = appPreset === 'custom' || ownCustom ? [{ id: appPreset, name: 'Custom' }, ...presets] : presets;
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset
   // (a packaged WebXR platform) tracks hands itself, so the panel's Hands preset does not apply and is not offered.
-  const usesHands = appInputs(m).includes('hand') && !packagedHeadset;
+  // Where the platform cannot run the preset's hands (Browser with a native-only preset), the Input list has no Hands
+  // and this section is not present either; a compact view that had it open shows the first remaining tab.
+  const usesHands = appInputs(sm).includes('hand') && handsRunOnPlatform(sp, sm) && !(isHeadset(sm) && !!sm.platform);
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
-  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
+  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId)}${moreChipHtml()}</span>` : '' })}</div></div>` : '';
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). It applies where
   // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
-  const debugApplies = m.kind === 'app' && !isHeadset(m) && activity.debug.available;
+  const debugApplies = m.kind === 'app' && !isHeadset(sm) && activity.debug.available;
   const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}</div></div>` : '';
-  const appSettings = handsField || debugField || componentFields;
+  // RUN leads Settings on every tab for apps that run on the host; a WebXR app (Browser preview or Headset) has no Run values.
+  const runField = m.kind === 'app' && !isHeadset(sm) ? runSettingsField(p) : '';
+  // CURSOR follows RUN (Mouse is one of RUN's inputs); together they lead the card.
+  const cursorField = buildLockedByRebuild ? cursorSettingsField(sp, isHeadset(sm) && !!sm.platform) : cursorSettingsField(p);
+  const leadField = runField + (runField ? cursorField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : cursorField);
+  const appSettings = leadField || handsField || debugField || componentFields;
   const collapsed = settingsCollapsed();
-  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading"><h2 id="component-settings-title">Settings</h2><button type="button" class="xrb-icon-button card-collapse" data-settings-collapse aria-controls="component-settings" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} settings" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button></div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${handsField}${debugField}${handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${leadField || handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
@@ -2476,19 +3260,21 @@ function renderDetail(force = false) {
     </form>`;
   const packageFields = surface === 'build' && p.packaging?.available ? `<div class="package-inline">
     ${identityFields(p, true)}
-    <div class="version-field"><label>Package version
+    <div class="version-field"${fieldBusy(`plugins.${p.packaging.platform}.version`)}><label>Package version
       <input class="version" id="act-version" name="plugins.${esc(p.packaging.platform)}.version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version" autocomplete="off">
     </label></div>
   </div><div class="package-extra-fields">${identityFields(p)}</div>${packageControl.details ?? ''}` : '';
   const publication = publicationControl.fields ?? '';
-  const packageHistory = packageFields ? `<div class="package-history"><div id="packages" class="list"></div></div>` : '';
+  // The builds list folds under its BUILDS header, as Settings does; the header shows how many builds it holds.
+  const buildsCollapsed = sectionCollapsed('builds');
+  const packageHistory = packageFields ? `<section class="package-history" aria-labelledby="packages-title" data-collapsible ${buildsCollapsed ? 'data-collapsed' : ''}><div class="collapse-heading" data-collapse-heading><h2 id="packages-title">Builds <span class="xrb-tab-count" id="packages-count"></span></h2>${collapseButton('builds', 'packages')}</div><div id="packages" class="list" ${buildsCollapsed ? 'hidden' : ''}></div></section>` : '';
   const buildSettings = !displaySurface && (packageFields || publication) ? `<form id="build-settings" class="xrb-stack ${packageFields ? 'has-package' : ''}">
         ${packageFields}
         ${publication}
         <span class="field-error"></span>
       </form>` : '';
-  // Builds list under the Build button, so a new or deleted build never moves the button.
-  const builds = buildSettings ? packageHistory : '';
+  // Builds list under the Build button, so a new or deleted build never moves the button; on Publish, the Live list.
+  const builds = !buildSettings ? '' : publishSurface ? liveSection(p) : packageHistory;
   // While an app runs, Publish and Build cannot be used: their content stays visible but disabled.
   const lockedByRun = busy && (publishSurface || surface === 'build');
   // Until a pending component rebuild loads publishers and packagers, Publish and Build show their content locked under one notice.
@@ -2505,7 +3291,8 @@ function renderDetail(force = false) {
     : lock ? `<fieldset class="xrb-locked-group" disabled>${settings}${buildSettings}${actionRow}${builds}</fieldset>` : `${settings}${buildSettings}${actionRow}${builds}`;
   renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lock}>${surfaceBody}</div></section>`, p.id);
   el.querySelector(':scope > .component-settings-card')?.remove();
-  if (settingsCard) el.insertAdjacentHTML('beforeend', settingsCard);
+  if (settingsCard) { el.insertAdjacentHTML('beforeend', settingsCard); mountSettingsTabs(el.querySelector(':scope > .component-settings-card')); }
+  syncRunPresets(el, p, displaySurface && !headset);
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   resumeAnimations(el);
   for (const block of el.querySelectorAll('[data-publication-effect]')) {
@@ -2514,6 +3301,13 @@ function renderDetail(force = false) {
 
   // Live: a running app's overlay follows at once (/api/debug/overlay); otherwise the next run takes it.
   $('#settings-debug-overlay')?.addEventListener('change', (event) => activity.debug.setOverlay(p, event.target.checked));
+  // Scale's slider and number field move together and resize the preview as they go; letting go saves (the number's change).
+  const cursorScaleNumber = $('#settings-cursor-scale'), cursorScaleSlider = $('[data-cursor-scale-range]');
+  // The preview's size is set here, before the first paint (the page keeps no inline styles in its markup).
+  if (cursorScaleNumber) showCursorPreviewScale(Number(cursorScaleNumber.value));
+  cursorScaleSlider?.addEventListener('input', () => { cursorScaleNumber.value = cursorScaleSlider.value; showCursorPreviewScale(Number(cursorScaleSlider.value)); });
+  cursorScaleSlider?.addEventListener('change', () => cursorScaleNumber.dispatchEvent(new Event('change', { bubbles: true })));
+  cursorScaleNumber?.addEventListener('input', () => { const value = Number(cursorScaleNumber.value); if (Number.isFinite(value)) { cursorScaleSlider.value = String(value); showCursorPreviewScale(value); } });
   const toolsButton = $('#project-tools');
   toolsButton?.addEventListener('click', event => openProjectTools(event.currentTarget, p));
   // Live project/monitor refreshes replace this button, not the open menu. Keep its anchor and
@@ -2536,10 +3330,7 @@ function renderDetail(force = false) {
     e.preventDefault();
     await openWithStatus(e.currentTarget, () => api('POST', '/api/packages/open-folder', { channel: p.packaging.channel }));
   }));
-  // Patch, Minor or Major saves the version as typing does.
-  wireVersionMenu($('#act-version'), 'change');
-  // Enter saves the version, as leaving the field does (the form has no submit button to do it).
-  $('#act-version')?.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } });
+  wireVersionField($('#act-version'));
   renderPackages();
   $('#act-package')?.addEventListener('click', action(async (event) => {
     // The press always answers at once: Build disables and the progress dialog opens; what the build has to wait for
@@ -2556,7 +3347,9 @@ function renderDetail(force = false) {
       for (let waited = 0; packageSetupStatus(current).state === 'checking' && waited < 30000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
       const setup = packageSetupStatus(current);
       if (setup.state === 'setup-required' || setup.state === 'unavailable') { $('#job-progress').close(); renderDetail(); return; }
-      const job = await confirmable(`${projectUrl(p.id)}/package`, { version, debugPreset: resolvedDebug(current)?.id ?? 'none' });
+      // Build packages what RUN shows: the app's Run preset, or Custom (the current Run values).
+      const runPreset = appRunPreset(current);
+      const job = await confirmable(`${projectUrl(p.id)}/package`, { version, debugPreset: resolvedDebug(current)?.id ?? 'none', ...(runPreset ? { runPreset: runPreset.id } : {}), run: currentRunValues(current) });
       if (!job) { $('#job-progress').close(); return; }
       state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
       if ($('#job-progress').open && progressJobId === null) { progressJobId = job.id; renderProgressDialog(); }
@@ -2569,7 +3362,9 @@ function renderDetail(force = false) {
   }));
   $('#act-package-setup')?.addEventListener('click', action(async () => {
     // The checklist opens at once from the last known status and re-checks inside; only a first check waits.
-    const known = state.packageSetup.get(setupKey(p)) ?? packageSetupSettledStatus.get(setupKey(p));
+    // A re-check in progress has no steps yet: the remembered checklist opens instead.
+    const current = state.packageSetup.get(setupKey(p));
+    const known = current?.steps?.length ? current : packageSetupSettledStatus.get(setupKey(p)) ?? current;
     if (known?.steps?.length) {
       const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
       const build = await openPackageSetupChecklist({ label, status: known, refreshOnOpen: true, refresh: () => refreshPackageSetup(p), install: (step, accepted) => installPackageStep(p, step, accepted) });
@@ -2601,18 +3396,15 @@ function renderDetail(force = false) {
     showProgressDialog('setup', job);
     if (['done', 'failed'].includes(job.state) || finishedSetups.has(job.id)) void finishPackageSetup(state.jobs.get(job.id) ?? job);
   }));
-  $('#act-publish')?.addEventListener('click', action(async () => { if (await confirmNewVersion(p)) await startPublicationJob(p, 'publish', releaseRequest(p)); }));
-  $('#act-update')?.addEventListener('click', action(async () => { if (await confirmNewVersion(p)) await startPublicationJob(p, 'update', releaseRequest(p)); }));
-  $('#act-unpublish')?.addEventListener('click', action(async () => {
+  $('#act-publish')?.addEventListener('click', action(() => publishFromPage(p, 'publish')));
+  $('#act-update')?.addEventListener('click', action(() => publishFromPage(p, 'update')));
+  // Unpublishing is a Live row's delete button, for that row's publisher, whatever the form selects.
+  for (const button of document.querySelectorAll('#publication-live-list .publication-live-unpublish')) button.addEventListener('click', action(async () => {
     const retained = releasesOf(p) ? ' Retained releases stay available to activate again; they are not erased.' : '';
     const yes = await ask({ title: 'Unpublish WebXR app?', message: `The public route will stop working, including installed packages that open it.${retained}`, ok: 'Unpublish', danger: true });
-    if (yes) await startPublicationJob(p, 'unpublish');
+    if (yes) await startPublicationJob(p, 'unpublish', { publisher: button.dataset.publisher });
   }));
-  $('#publication-links')?.addEventListener('click', (event) => {
-    if (!$('#publication-links-menu').hidden) return closeMenu();
-    openPublicationLinks(event.currentTarget, p);
-  });
-  wireVersionMenu($('#build-settings [name="publication.version"]'), 'change');
+  wireVersionField($('#build-settings [name="publication.version"]'));
   // Choosing a retained release in Live version only inspects it: Activate deploys it and Delete removes it, each after
   // confirmation. Choosing the live release again ends the inspection.
   const releaseKey = publicationKey(p.id, p.manifest?.publication?.publisher ?? '');
@@ -2623,43 +3415,36 @@ function renderDetail(force = false) {
     renderDetail(true);
   });
   $('#act-make-live')?.addEventListener('click', action(async () => {
-    const publisher = p.manifest?.publication?.publisher ?? '';
-    const catalog = effectiveReleases(p, publisher, releasesOf(p));
     const releaseId = state.releaseSelection.get(releaseKey);
+    const q = await freshProject(p);
+    const publisher = q.manifest?.publication?.publisher ?? '';
+    const catalog = effectiveReleases(q, publisher, releasesOf(q));
     const target = catalog?.releases.find((release) => release.releaseId === releaseId);
-    if (!target || releaseId === catalog?.liveReleaseId) return;
+    if (!target || releaseId === catalog?.liveReleaseId) { renderDetail(true); return; }
     const live = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId) : null;
-    const status = effectivePublicationStatus(p, publisher, p.publicationDestinations?.[publisher]?.status ?? p.publication?.status);
+    const status = effectivePublicationStatus(q, publisher, q.publicationDestinations?.[publisher]?.status ?? q.publication?.status);
     const destination = status?.deployedUrl ?? status?.selectedUrl ?? '';
     const label = releaseLabel(target);
     const current = live ? `replaces ${releaseLabel(live)}, which is live now` : status?.state === 'published' || status?.state === 'failed' ? 'replaces the unversioned app that is live now' : 'goes live';
-    const yes = await ask({ title: `Activate ${label}${target.version ? ' version' : ''}?`, message: `${p.manifest.name} ${current} at ${destination}. The saved ${label} build is used as it was published before; nothing is rebuilt from your current source.`, ok: 'Activate' });
+    const yes = await ask({ title: `Activate ${label}${target.version ? ' version' : ''}?`, message: `The saved ${label} build is used as it was published before; nothing is rebuilt from your current source. ${q.manifest.name} ${current} at`, address: destination, ok: 'Activate' });
     if (!yes) return;
-    state.releaseSelection.delete(releaseKey);
-    await startPublicationJob(p, 'activate', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
+    await startPublicationJob(q, 'activate', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
   }));
-  $('#act-delete-release')?.addEventListener('click', action(async () => {
-    const publisher = p.manifest?.publication?.publisher ?? '';
-    const catalog = effectiveReleases(p, publisher, releasesOf(p));
-    const releaseId = state.releaseSelection.get(releaseKey);
-    const target = catalog?.releases.find((release) => release.releaseId === releaseId);
-    if (!target || releaseId === catalog?.liveReleaseId || releaseId === catalog?.requestedReleaseId) return;
-    const label = releaseLabel(target);
-    const publisherLabel = (p.publicationStandalone ?? p.publication)?.publishers?.find((item) => item.name === publisher)?.label ?? publisher;
-    const yes = await ask({ title: `Delete ${label}${target.version ? ' version' : ''}?`, message: `The saved ${label} build of ${p.manifest.name} is removed from ${publisherLabel} and can no longer be activated or opened. The live app is not changed.`, ok: 'Delete', danger: true });
-    if (!yes) return;
-    state.releaseSelection.delete(releaseKey);
-    await startPublicationJob(p, 'delete-release', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
-  }));
+  // A version's menu: right-click the chosen version, or the context-menu key or Shift+F10 on the field; an entry of
+  // the open list has the same menu (see openReleaseMenu).
+  const liveSelect = $('#build-settings [name="publication.live"]'), liveButton = liveSelect?.closest('.dropdown')?.querySelector('.dropdown-btn');
+  if (liveButton) {
+    liveButton.addEventListener('mousedown', (event) => { if (event.button === 2) event.preventDefault(); });
+    const liveField = () => $('#build-settings [name="publication.live"]')?.closest('.dropdown')?.querySelector('.dropdown-btn');
+    liveButton.addEventListener('contextmenu', (event) => { if (openReleaseMenu(p, liveSelect.value, { x: event.clientX, y: event.clientY }, liveField)) event.preventDefault(); });
+    liveButton.addEventListener('keydown', (event) => {
+      if (!(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
+      const box = liveButton.getBoundingClientRect();
+      if (openReleaseMenu(p, liveSelect.value, { x: box.left, y: box.bottom }, liveField, true)) { event.preventDefault(); event.stopPropagation(); }
+    });
+  }
   $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));
 
-  $('#act-package-fullscreen')?.addEventListener('change', action(async (event) => {
-    const platform = p.packaging.platform, checked = event.target.checked;
-    if (state.embedSaving) { event.target.checked = !checked; return; }
-    const busy = state.embedSaving = { projectId: p.id, platform, key: 'fullscreen' };
-    try { await savePackageChoice(p, (manifest) => withPackageFullscreen(manifest, platform, checked)); }
-    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
-  }));
   $('#act-embed')?.addEventListener('change', action(async (event) => {
     const platform = p.packaging.platform, checked = event.target.checked;
     // One press, one save: a press while the last one saves is undone, so a quick second press never flips it back.
@@ -2671,9 +3456,11 @@ function renderDetail(force = false) {
   $('#act-dev')?.addEventListener('change', (e) => setDevMode(p, e.target.checked));
   $('#act-fullscreen')?.addEventListener('change', (e) => {
     setAppRunOption('fullscreen', p, e.target.checked);
+    renderDetail(true);
   });
   $('#act-flat')?.addEventListener('change', (e) => {
     setAppRunOption('flat', p, e.target.checked);
+    if (!headset && !projectRunning(p)) renderDetail(true);
     if (headset) {
       signalPreviewProjection(p, e.target.checked);
       return;
@@ -2718,9 +3505,10 @@ function renderDetail(force = false) {
       if (event.target.disabled) { renderDetail(false); return; }
       if (event.target.name?.endsWith('.title') && !event.target.value.trim())
         return showFieldErrors({ [event.target.name]: 'package title is required' });
-      // A version set by hand is saved, so no redraw puts the stored one back; a malformed one is not saved.
-      if (event.target.id === 'act-version' && !/^\d+(\.\d+){1,3}$/.test(event.target.value.trim()))
-        return showFieldErrors({ [event.target.name]: 'version must be dotted numbers, e.g. 1.0.0' });
+      // A version set by hand (Build's Package version, Publish's Next version) is saved, so no redraw puts the stored
+      // one back; one the shared rule refuses is not saved, and the sentence shows under the field.
+      const versionProblem = versionInputProblem(p, event.target);
+      if (versionProblem) return showFieldErrors({ [event.target.name]: versionProblem });
       await saveSettings(p, new FormData(form), event.target.name);
     }));
   }
@@ -2823,13 +3611,6 @@ async function saveEmbed(p, platform, checked) {
 }
 
 const embedSaving = (p, key = 'embed') => state.embedSaving?.projectId === p.id && state.embedSaving.platform === p.packaging?.platform && state.embedSaving.key === key;
-
-/** Fullscreen for the package: the person's choice on Desktop, shown checked and fixed where the platform always runs fullscreen. */
-function packageFullscreenToggle(p, m) {
-  if (isHeadset(m)) return '';
-  if (p.packaging.fullscreen) return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-package-fullscreen-fixed data-tooltip="Packages for this platform always run fullscreen."><input type="checkbox" checked disabled> Fullscreen</label>`;
-  return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, 'fullscreen') ? 'aria-busy="true"' : ''} data-tooltip="Open the packaged app fullscreen. Unchecked, it opens in a window."><input type="checkbox" id="act-package-fullscreen" ${packageFullscreen(m, p.packaging.platform) ? 'checked' : ''}> Fullscreen</label>`;
-}
 
 /** Save one package choice for the platform after any platform save of the same app, onto every copy the page holds. */
 async function savePackageChoice(p, change) {
@@ -2964,6 +3745,11 @@ async function saveSettings(p, form, changedName) {
   const previousManifest = p.manifest;
   const previousPublication = p.publication;
   // Each form saves only its own fields. The other card, project name, scripts and versions stay intact.
+  if (changedName === 'runPreset') {
+    // RUN's Preset: a preset applies its values to the app (the Run tab shows them); Custom keeps the values.
+    if (projectRunning(p)) { renderDetail(true); return; }
+    await chooseRunPreset(p.id, get('runPreset')); return;
+  }
   let m = structuredClone(p.manifest);
   if (changedName === 'handPreset') {
     if (projectRunning(p)) return;
@@ -2973,6 +3759,26 @@ async function saveSettings(p, form, changedName) {
       await loadProjects(); return;
     }
     m.handPreset = get('handPreset');
+  }
+  if (changedName === 'cursor' || changedName === 'cursorDot' || changedName === 'cursorScale') {
+    // The app's cursor style and scale, for its runs and packages; a bundled app keeps them as personal choices. They are
+    // the one choice that stays live during a run: saved at once, and the running app reads them within a second.
+    // Ring with Dot on is the runtime's ring-dot; Dot's choice is remembered for when Ring comes back.
+    const style = get('cursor'), dot = changedName === 'cursorDot' ? form.get('cursorDot') === 'on' : style === 'ring' && (form.has('cursorDot') ? form.get('cursorDot') === 'on' : rememberedCursorDot(p));
+    if (changedName === 'cursorDot' || style === 'ring') rememberCursorDot(p, dot);
+    const cursor = style === 'ring' && dot ? 'ring-dot' : style, range = cursorScaleRange();
+    const typed = Number.parseFloat(get('cursorScale'));
+    const scale = Number.isFinite(typed) ? Number((Math.round(Math.min(range.max, Math.max(range.min, typed)) / range.step) * range.step).toFixed(1)) : p.manifest?.cursorScale;
+    const choice = { cursor, ...(typeof scale === 'number' ? { cursorScale: scale } : {}) };
+    // Show the choice at once, as every setting does; the saved project refreshes it after the write.
+    for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, ...choice };
+    p.manifest = { ...p.manifest, ...choice };
+    state.dirty = false;
+    renderDetailAfterPress(true);
+    // After any manifest write already under way for this app, so the two never overlap.
+    await settingsWriter.entry(p.id)?.running;
+    await api('PUT', `${projectUrl(p.id)}/app-cursor`, choice);
+    await loadProjects(); return;
   }
   if (changedName?.startsWith('componentSettings.')) {
     const group = p.componentGroups?.find(group => Object.keys(group.parameters).some(name => changedName === `componentSettings.${group.id}.${name}`));
@@ -3001,7 +3807,8 @@ async function saveSettings(p, form, changedName) {
     const publisher = previous?.publisher || get('publication.publisher');
     const version = get('publication.version');
     if (!previous || !publisher) return;
-    if (!bumpPackageVersion(version, 'patch')) return showFieldErrors({ 'publication.version': 'Use a stable three-part version such as 0.1.0.' });
+    const problem = versionFieldProblem(version, { kind: 'publication', published: publishedVersions(p) });
+    if (problem) return showFieldErrors({ 'publication.version': problem });
     m.publication = { ...previous, versions: { ...previous.versions, [publisher]: version } };
   } else if (changedName?.startsWith('publication.')) {
     const previous = m.publication;
@@ -3049,8 +3856,8 @@ async function saveSettings(p, form, changedName) {
     // A save that takes noticeable time shows the shared spinner on the changed dropdown or version field, which keeps
     // the value just set, until the saved state lands.
     const owner = () => document.querySelector(`#detail :is(.dropdown, .version-field):has(input[name="${CSS.escape(changedName ?? '')}"])`);
-    const busy = setTimeout(() => owner()?.setAttribute('aria-busy', 'true'), 150);
-    try { await saving; await loadProjects(); } finally { clearTimeout(busy); owner()?.removeAttribute('aria-busy'); }
+    const busy = setTimeout(() => { busyFields.add(changedName); owner()?.setAttribute('aria-busy', 'true'); }, 150);
+    try { await saving; await loadProjects(); } finally { clearTimeout(busy); busyFields.delete(changedName); owner()?.removeAttribute('aria-busy'); }
     renderSettingsStatus();
     return;
   }
@@ -3074,6 +3881,9 @@ async function saveSettings(p, form, changedName) {
     for (const name of Object.keys(state.fieldErrors)) if (name.startsWith('publication.')) delete state.fieldErrors[name];
   }
   if (publicationSave) renderDetail(true);
+  // Next version saves as Package version does: a save that takes noticeable time spins on the field, which keeps the value.
+  const versionOwner = () => document.querySelector(`#detail .version-field:has(input[name="${CSS.escape(changedName ?? '')}"])`);
+  const versionBusy = setTimeout(() => { busyFields.add(changedName); versionOwner()?.setAttribute('aria-busy', 'true'); }, 150);
   try {
     await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: m, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
     state.fieldErrors = {};
@@ -3143,6 +3953,10 @@ async function saveSettings(p, form, changedName) {
       renderDetail(true);
     }
     throw error;
+  } finally {
+    clearTimeout(versionBusy);
+    busyFields.delete(changedName);
+    versionOwner()?.removeAttribute('aria-busy');
   }
 }
 
@@ -3296,6 +4110,8 @@ activity.configure({ report, debugSources: () => {
  * a title with a small detail line under it, a value with a note on the right, and optional
  * content below (HTML strings, already escaped by the caller).
  */
+/** A list row's one-line title from its parts (already escaped), joined as every list row joins them. */
+const itemTitle = (...parts) => parts.filter(Boolean).join(' · ');
 function item({ tone = 'accent', className = '', animationElapsed = null, title, detail = '', value = '', note = '', body = '', tooltip = '' }) {
   return `<div class="item tone-${tone}${className ? ` ${className}` : ''}"${animationElapsed === null ? '' : ` data-xrb-animation-elapsed="${animationElapsed}"`}${tooltip ? ` data-tooltip="${esc(tooltip)}"` : ''}>
       <span class="stripe"></span>
@@ -3355,12 +4171,13 @@ ${rowKey(k)}`;
   clearTimeout(packageDepartureTimer);
   if (departing.length) packageDepartureTimer = setTimeout(renderPackages, Math.max(...departing.map((k) => PACKAGE_OUT_MS - (now - leaving(k)))) + 20);
   packages.closest('.package-history').hidden = rows.length === 0;
+  $('#packages-count').textContent = String(visible.length);
   packages.innerHTML = rows.map((k) => item({
     tone: k.error ? 'err' : 'accent',
     className: leaving(k) !== undefined ? 'package-out' : arriving(k) ? 'package-new' : '',
     animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(rowKey(k))) : null,
-    // A file named without its version (a Station archive: Title.zip) shows the version it carries after the name.
-    title: `${esc(k.file)}${k.version && !k.file.includes(k.version) ? ` · ${esc(k.version)}` : ''} · ${gb(k.sizeBytes)}`,
+    // A file named without its version (Desktop and Station archives: Title.zip) shows the version it carries after the name.
+    title: itemTitle(esc(k.file), k.version && !k.file.includes(k.version) ? esc(k.version) : '', gb(k.sizeBytes)),
     detail: k.error ? esc(`Its title and version could not be read (${k.error})${k.folder ? `; it is in the ${k.folder} folder` : ''}.`) : '',
     value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" data-folder="${esc(k.folder ?? '')}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
   })).join('');
@@ -4103,19 +4920,9 @@ function renderGlobalSettings() {
     `<div class="card"><form id="panel-appearance" class="settings-card-fields">${field('Theme', 'theme', window.xrbTheme.get(), {
       options: ['system', 'light', 'dark'], raw: true,
       optionLabels: { system: 'System', light: 'Light', dark: 'Dark' },
-    })}</form><form id="app-preferences"><div class="settings-card-fields">${field('Cursor', 'cursor', state.appSettings.cursor, {
-      options: ['auto', 'system', 'ring', 'ring-dot', 'arrow'], raw: true,
-      optionLabels: { auto: 'Auto', system: 'System', ring: 'Ring', 'ring-dot': 'Ring with hover dot', arrow: 'Arrow' },
-      hint: 'Applies on the next run. Auto draws an arrow in the 3D scene on a 3D panel and uses the system pointer elsewhere. Mouse must be selected in the app’s Input options.',
-    })}</div></form></div>`) : '';
+    })}</form></div>`) : '';
   $('#settings-content').innerHTML = apps + shownPlugins.map(pluginSettingsSection).join('');
   $('#panel-appearance')?.addEventListener('change', event => window.xrbTheme.set(event.currentTarget.elements.namedItem('theme').value));
-  $('#app-preferences')?.addEventListener('change', action(async (event) => {
-    const form = event.currentTarget, cursor = form.elements.namedItem('cursor').value;
-    form.querySelectorAll('input,button').forEach(control => { control.disabled = true; });
-    try { state.appSettings = await api('PUT', '/api/app-settings', { cursor }); }
-    finally { renderGlobalSettings(); }
-  }));
   $('#settings-content').querySelectorAll('[data-plugin-settings]').forEach((form) => form.addEventListener('change', action((event) => {
     if (event.target.form !== form) return; // a configuration field inside a destination row
     return savePluginSettings(form);
@@ -4185,7 +4992,6 @@ async function showPage(page) {
     await loadManagedPlugins();
   } else if (page === 'settings') {
     await loadManagedPlugins();
-    state.appSettings = await api('GET', '/api/app-settings');
     state.settingsReady = true;
   }
   state.page = page;
@@ -4283,6 +5089,40 @@ async function finishPackageSetup(job) {
 let progressJobId = null;
 let progressError = null;
 let progressKind = 'package';
+/** What Retry repeats in a publish's job dialog: Publish or Update. */
+let publishRetryOperation = 'publish';
+/**
+ * A publish always ends visibly, in the same job dialog as Build: while it runs its progress; then either the version
+ * that is live and where it is reachable, or the reason it failed with Retry and the log.
+ */
+function publishedAddress(job) {
+  const p = allProjects().find((project) => project.id === job?.projectId), publisher = p?.manifest?.publication?.publisher;
+  const status = (publisher && p?.publicationDestinations?.[publisher]?.status) ?? p?.publication?.status ?? null;
+  return job?.result?.url ?? status?.deployedUrl ?? status?.selectedUrl ?? null;
+}
+function renderPublishProgress(job, running, failed) {
+  const queued = queuedJobText(job), version = job?.result?.version ?? null, url = publishedAddress(job);
+  $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
+  setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running ? 'Publishing' : failed ? 'Publish failed' : 'Published', running ? jobLineProgress(job?.lines, job?.stage) : null);
+  $('#job-progress-message').textContent = progressError || queued || (running ? activityText(job) ?? progressText(job) ?? 'Preparing the app…'
+    : failed ? failureSummary(job?.error, 'See job output below.')
+      // An address ends the message with no full stop after it, as in a question: copying it takes no punctuation.
+      : `${version ? `Version ${version} is live` : 'The app is live'}${url ? ` at ${url}` : '.'}`);
+  $('#job-progress-message').title = $('#job-progress-message').textContent;
+  const output = followLog($('#job-progress-output'));
+  if ($('#job-progress-output').dataset.job !== String(progressJobId)) { $('#job-progress-output').dataset.job = String(progressJobId); output.toEnd(); }
+  output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : progressError || 'Waiting for output…');
+  $('#job-progress-restart').hidden = true;
+  $('#job-progress-retry').hidden = running || !failed;
+  const cancel = $('#job-progress-cancel');
+  cancel.hidden = !running; cancel.disabled = !job?.cancellable || !!job?.cancelling;
+  $('#job-progress-close').hidden = running || failed;
+  $('#job-progress-close').classList.add('primary');
+  $('#job-progress-actions').classList.toggle('is-building', running);
+  $('#job-progress-autoclose').closest('label').hidden = false;
+  // Closing on success is the person's choice; the form then shows the live version and its address.
+  if (job?.state === 'done' && $('#job-progress-autoclose').checked) $('#job-progress').close();
+}
 function renderProgressDialog() {
   const dialog = $('#job-progress');
   if (!dialog.open) return;
@@ -4291,23 +5131,27 @@ function renderProgressDialog() {
   const failed = !!progressError || job?.state === 'failed';
   const setup = progressKind === 'setup';
   const source = progressKind === 'source';
+  if (progressKind === 'publish') return renderPublishProgress(job, running, failed);
   $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
   // A running job's progress, from its own output, follows the title as in every progress dialog.
-  setProgressTitle($('#job-progress-title'), running
+  const queued = queuedJobText(job);
+  setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running
     ? (setup ? 'Setting up package tools' : source ? 'Exporting source' : 'Building package')
     : failed ? (setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
       : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines, job?.stage) : null);
-  $('#job-progress-message').textContent = progressError || (running
-    // A package build names its current activity and count, or its stage, as its own lines report them.
-    ? (setup ? 'Installing prerequisites…' : source ? 'Preparing the source archive…' : progressText(job) ?? 'Preparing the package…')
-    : job?.state === 'failed' ? job.error || 'See job output below.'
+  $('#job-progress-message').textContent = progressError || queued || (running
+    // The description says what runs now (with its count), as the job's own lines report it; the log shows its progress.
+    ? (setup ? 'Installing prerequisites…' : activityText(job) ?? progressText(job) ?? (source ? 'Preparing the source archive…' : 'Preparing the package…'))
+    // A failure shows its short summary; the full error is the log's FAILED line.
+    : job?.state === 'failed' ? failureSummary(job.error, 'See job output below.')
       : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');
   // The subtitle shows two lines at most; its tooltip keeps the whole message.
   $('#job-progress-message').title = $('#job-progress-message').textContent;
   // The whole log shows; it follows new lines only while scrolled to its end, with an arrow back to them otherwise.
   const output = followLog($('#job-progress-output'));
   if ($('#job-progress-output').dataset.job !== String(progressJobId)) { $('#job-progress-output').dataset.job = String(progressJobId); output.toEnd(); }
-  output.show(job?.lines?.length ? job.lines.join('\n') : progressError || 'Waiting for output…');
+  // Each activity's progress lines show under one header line without their `<phase>: <activity>` prefix; the stored log keeps it.
+  output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : progressError || 'Waiting for output…');
   $('#job-progress-restart').hidden = running || !(job?.result?.restart || job?.result?.restartRequired);
   $('#job-progress-retry').hidden = running || !failed || !$('#job-progress-restart').hidden;
   const cancel = $('#job-progress-cancel');
@@ -4333,7 +5177,8 @@ function showProgressDialog(kind, job) {
   $('#job-progress').showModal();
   renderProgressDialog();
 }
-installJobLogCopy($('#job-progress-copy'), () => readJobLog(location.origin, state.jobs.get(progressJobId), $('#job-progress-output').textContent));
+// Copy takes the full stored lines, phase prefixes included.
+installJobLogCopy($('#job-progress-copy'), () => readJobLog(location.origin, state.jobs.get(progressJobId), state.jobs.get(progressJobId)?.lines?.join('\n') ?? $('#job-progress-output').textContent));
 $('#job-progress-autoclose').checked = localStorage.getItem('panel.progressAutoclose') === '1';
 $('#job-progress-autoclose').addEventListener('change', (e) => localStorage.setItem('panel.progressAutoclose', e.target.checked ? '1' : '0'));
 /** Opens the console on Jobs with that job's output open and in view (the `?job=` link). */
@@ -4369,10 +5214,13 @@ $('#job-progress-cancel').addEventListener('click', action(async () => {
 }));
 $('#job-progress-restart').addEventListener('click', () => { $('#job-progress').close(); void restartPanel().catch(report); });
 $('#job-progress-retry').addEventListener('click', () => {
-  const job = state.jobs.get(progressJobId);
+  const job = state.jobs.get(progressJobId), kind = progressKind;
   $('#job-progress').close();
   if (job?.projectId === selected()?.id) {
-    if (progressKind === 'source') void startSourceExport(selected()).catch(report);
+    const p = selected();
+    if (kind === 'source') void startSourceExport(p).catch(report);
+    // The publish again, as its button does (with the same version question), not a click on a button that may be busy.
+    else if (kind === 'publish') void publishFromPage(p, publishRetryOperation).catch(report);
     else $('#act-package-setup, #act-package')?.click();
   }
 });
@@ -4392,22 +5240,25 @@ function maintenanceRunning() {
   return [...state.jobs.values()].some(job => (job.kind === 'host-rebuild' || job.kind === 'update') && (job.state === 'queued' || job.state === 'running'));
 }
 activity.onJob((j, prev) => {
+  // A Run that waits in the queue shows Queued on the Run button until it starts or is cancelled.
+  if (['run', 'preview-run'].includes(j.kind) && j.projectId === selected()?.id && (j.state === 'queued' || prev?.state === 'queued') && prev?.state !== j.state) renderDetail();
   // Starting a rebuild or update hides its Rebuild needed notices; the end reloads and re-renders below.
   if ((j.kind === 'host-rebuild' || j.kind === 'update') && (j.state === 'queued' || j.state === 'running') && prev?.state !== j.state) { renderDetail(); syncPluginServicesToast(state.pluginServices?.problem); }
   if (j.kind === 'publication' && (j.state === 'queued' || j.state === 'running')) {
     const p = allProjects().find((project) => project.id === j.projectId);
     const active = p ? activePublicationJob(p.id) : null;
-    const publication = active?.publication ?? p?.manifest?.publication;
+    const { publication, target } = publicationJobTarget(active, p?.manifest?.publication);
     if (p && active?.id === j.id && publication && state.publicationJobViews.get(p.id)?.jobId !== j.id) {
       const publisher = publication.publisher;
       const status = p.publicationDestinations?.[publisher]?.status ?? p.publication?.status ?? null;
-      state.publicationJobViews.set(p.id, { jobId: j.id, publication: structuredClone(publication), status });
+      setPublicationJobView(p.id, j.id, publication, status, target);
     }
     renderProjects();
     if (j.projectId === selected()?.id) renderDetail();
   }
   if (j.kind === 'publication' && prev?.state === 'running' && j.state === 'done') finishPublicationJob(j);
   if (j.kind === 'publication' && prev?.state === 'running' && j.state === 'failed') {
+    reportPublicationFailure(j);
     if (state.publicationJobViews.get(j.projectId)?.jobId === j.id) state.publicationJobViews.delete(j.projectId);
     renderProjects();
   }
@@ -4437,7 +5288,7 @@ function connect() {
     // Starting or stopping changes which settings are editable and drops a stopped run's temporary values.
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
-    if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; }
+    if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (runSurfacePins.size) void releaseRunSurfacePins().catch(report); }
     renderRun();
     renderDetail(toggled);
     // Whatever the render kept, the saved-settings lock follows the run state.
@@ -4453,7 +5304,7 @@ function connect() {
     // launching -> running: the list and the project header show the run state too.
     if (!wasUp && s.pageFps != null) { renderProjects(); renderDetail(); }
   });
-  es.addEventListener('job', () => renderJobsSoon());
+  es.addEventListener('job', () => { renderJobsSoon(); if (runSurfacePins.size && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
   es.addEventListener('job-line', () => renderJobsSoon());
   on('packages-changed', () => loadPackages().catch(report));
   on('projects-changed', () => {
@@ -4462,8 +5313,10 @@ function connect() {
     loadHost().catch(report);
     if (state.page === 'plugins' || state.page === 'settings') loadManagedPlugins().catch(report);
   });
-  on('remote-update', status => { state.remoteUpdates = status;renderUpdate(); });
+  // The panel's background check still pushes in an isolated development snapshot; its own answer (devSnapshot) wins.
+  on('remote-update', status => { if (state.remoteUpdates?.devSnapshot) return; state.remoteUpdates = status;renderUpdate(); });
   // A preset's provider decides where Hand input runs; the inventory carries that per-platform answer.
+  on('run-presets-changed', () => runPresets.reload().then(() => { if (selected()?.manifest) renderDetail(true); }).catch(report));
   on('hands-changed', () => { handPresetStatus.clear(); loadPlugins().catch(report); });
   on('plugins-changed', () => {
     void loadDebug().catch(() => {});
@@ -4594,12 +5447,25 @@ $('#run-dock button:not([data-run-pause])').addEventListener('click', action(asy
   const p = selected();
   if (!p) return;
   if (projectRunning(p)) return stopManagedRun();
-  // From Build or Publish the app runs what Run selects: switch to Run (restoring its platform) first.
+  // From Build or Publish the app runs what Run selects (its platform and preset), and the tab stays where it is.
   if (!choicesForSurface(p, 'display').includes(platformChoiceOf(p.manifest))) {
-    await selectProjectSurface(p, 'display');
-    const current = selected();
-    if (current?.id !== p.id) return;
-    return startProjectRun(current);
+    const pin = { surface: projectSurface(p), choice: platformChoiceOf(p.manifest), starting: true };
+    runSurfacePins.set(p.id, pin);
+    try {
+      // A platform save still in progress (a choice just made) queues this one: the run reads the saved platform, so
+      // it starts only when every save has landed.
+      await useRunPlatform(p);
+      while (state.savingPlatform === p.id) await state.platformSaveDone;
+      const current = selected();
+      if (current?.id !== p.id) return;
+      return await startProjectRun(current);
+    } finally {
+      pin.starting = false;
+      if (!state.run || state.run.phase === 'idle' || state.run.projectId !== p.id) await releaseRunSurfacePins();
+    }
   }
-  return startProjectRun(p);
+  while (state.savingPlatform === p.id) await state.platformSaveDone;
+  const current = selected();
+  if (current?.id !== p.id) return;
+  return startProjectRun(current);
 }));

@@ -49,7 +49,7 @@ test('Overlay defaults use Center, precise linked opacity and a readable click-t
     await navigate(app.url+'debug/',`document.querySelector('#debug-overlay-shortcut')?.textContent==='Alt+K'&&!document.querySelector('[data-page-pending]')`);
     assert.equal(await evaluate(`document.querySelector('#debug-overlay-position button').textContent`),'Center');
     assert.equal(await evaluate(`document.querySelector('#debug-overlay-opacity-percent').value`),'38');
-    await navigate(app.url+'settings/',`!!document.querySelector('#app-preferences')&&!document.querySelector('[data-page-pending]')`);
+    await navigate(app.url+'settings/',`!!document.querySelector('#settings-content')&&!document.querySelector('[data-page-pending]')`);
     assert.equal(await evaluate(`document.querySelectorAll('#settings-content [data-settings-module="debug"],#settings-content input[data-shortcut]').length`),0,JSON.stringify(await evaluate(`Array.from(document.querySelectorAll('#settings-content [data-settings-module="debug"],#settings-content input[data-shortcut]')).map(e=>e.outerHTML.slice(0,700))`)));
   });
 });
@@ -62,6 +62,8 @@ test('Debug and Hands reuse the icon preset menu without losing names, defaults,
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.debug-panel-tabs [role=tab]')).map(t=>t.textContent)`),['Widgets','Overlay']);
     await evaluate(`window.originalWidget=document.querySelector('#debug-board .app-debug-card')`);
     const open=async()=>{await evaluate(`document.querySelector('#debug-presets [data-presets-button]').click()`);await wait(`!document.querySelector('.debug-presets-menu').hidden && document.querySelectorAll('.debug-presets-menu [data-preset-id]').length>0`)};
+    // Save preset… → "New preset…" with a name: the only way to add a preset.
+    const saveNew=(prefix:string,name:string)=>evaluate(`(()=>{document.querySelector('.${prefix}-presets-menu [data-preset-store]').click();const d=document.querySelector('.${prefix}-preset-save[open]'),t=d.querySelector('[data-preset-save-target]');t.value='';t.dispatchEvent(new Event('change',{bubbles:true}));d.querySelector('[data-preset-save-name]').value=${JSON.stringify(name)};d.querySelector('[data-preset-save-ok]').click()})()`);
     const context=async(id:string)=>evaluate(`Array.from(document.querySelectorAll('.debug-presets-menu [data-preset-id]')).find(b=>b.dataset.presetId===${JSON.stringify(id)}).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:200}))`);
     await open();
     assert.equal(await evaluate(`window.originalWidget===document.querySelector('#debug-board .app-debug-card')`),true,'opening a read-only menu does not remount live widgets');
@@ -69,7 +71,7 @@ test('Debug and Hands reuse the icon preset menu without losing names, defaults,
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown',windowsVirtualKeyCode:40});
     assert.equal(await evaluate(`document.activeElement.dataset.presetId`),'cameras');
     await evaluate(`document.activeElement.click()`);await wait(`document.querySelector('#debug-root').dataset.debugPreset==='cameras'`);
-    await open();await evaluate(`document.querySelector('.debug-presets-menu [data-preset-add]').click();const i=document.querySelector('.debug-presets-menu [data-preset-input]');i.value='Diagnostic board';i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+    await open();await saveNew('debug','Diagnostic board');
     await wait(`document.querySelector('#debug-root').dataset.debugPreset!=='cameras' && document.querySelector('.debug-presets-menu').hidden`);
     const id=await evaluate(`document.querySelector('#debug-root').dataset.debugPreset`);
     await open();
@@ -100,24 +102,26 @@ test('Debug and Hands reuse the icon preset menu without losing names, defaults,
     const copy=await evaluate(`document.querySelector('#debug-root').dataset.debugPreset`);assert.notEqual(copy,id);
     await open();await context(copy);await evaluate(`document.querySelector('.debug-presets-context [data-preset-action=delete]').click()`);
     assert.equal(await evaluate(`document.querySelector('.debug-presets-context [data-preset-action=delete]').textContent`),'Confirm delete');
-    await evaluate(`document.querySelector('.debug-presets-context [data-preset-action=delete]').click()`);await wait(`document.querySelector('#debug-root').dataset.debugPreset===${JSON.stringify(id)}`);
+    await evaluate(`document.querySelector('.debug-presets-context [data-preset-action=delete]').click()`);await wait(`document.querySelector('#debug-root').dataset.debugPreset==='~custom'`);
+    // Deleting the preset in use keeps its widgets on the board as Custom values.
+    assert.ok((await fetch(app.url+'api/debug/presets').then(r=>r.json())).document.custom,'the deleted preset values became Custom');
     await open();await evaluate(`document.querySelector('.debug-presets-menu [data-preset-reset]').click()`);await wait(`document.querySelector('.debug-presets-menu').hidden && !document.querySelector('[data-presets-button]').disabled`);
     const stored=await fetch(app.url+'api/debug/presets').then(r=>r.json());
     assert.ok(stored.document.presets.some(p=>p.id===id&&p.name==='Renamed board'),'reset retains authored presets');
     assert.ok(stored.document.presets.some(p=>p.id==='performance'));
     await navigate(app.url+'hands/',`!!document.querySelector('[data-presets-button]') && !!document.querySelector('[data-field="sizeFactor"]')?.value&&!document.querySelector('[data-page-pending]')`);
-    await evaluate(`document.querySelector('[data-presets-button]').click()`);await wait(`!document.querySelector('.hands-presets-menu').hidden && !!document.querySelector('.hands-presets-menu [data-preset-add]')`);
+    await evaluate(`document.querySelector('[data-presets-button]').click()`);await wait(`!document.querySelector('.hands-presets-menu').hidden && !!document.querySelector('.hands-presets-menu [data-preset-store]')`);
     assert.equal(await evaluate(`document.querySelectorAll('.hands-presets-menu [data-preset-id]').length`),0,'like Debug, Hands lists only added presets');
     assert.equal(await evaluate(`document.querySelector('.hands-presets-menu').classList.contains('xrb-preset-menu')`),true);
     assert.equal(await evaluate(`import('/design-system.js').then(({iconSvg})=>{const e=document.createElement('div');e.innerHTML=iconSvg('presets');return e.innerHTML===document.querySelector('[data-presets-button]').innerHTML})`),true);
-    await evaluate(`document.querySelector('.hands-presets-menu [data-preset-add]').click();document.querySelector('[data-preset-input]').value='First hands';document.querySelector('[data-preset-input]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+    await saveNew('hands','First hands');
     await wait(`!document.querySelector('[data-presets-button]')?.disabled&&document.querySelector('.hands-presets-menu')?.hidden`);
     await evaluate(`document.querySelector('[data-presets-button]').click()`);await wait(`!!document.querySelector('[data-preset-name="First hands"]')`);
     const handsId=await evaluate(`document.querySelector('[data-preset-name="First hands"]').dataset.presetId`);
     await evaluate(`document.querySelector('[data-preset-name="First hands"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:200}));document.querySelector('.hands-presets-context [data-preset-action=rename]').click()`);
     assert.ok(await evaluate(`(()=>{const i=document.querySelector('[data-preset-input]'),p=i.closest('.xrb-preset-edit'),r=p.getBoundingClientRect(),s=getComputedStyle(p),f=i.getBoundingClientRect();return Math.abs(f.left-r.left-parseFloat(s.paddingLeft))<.5&&Math.abs(f.right-r.right+parseFloat(s.paddingRight))<.5})()`),'Hands rename uses the same full row width as Debug');
     await evaluate(`document.querySelector('[data-preset-cancel]').click()`);
-    await evaluate(`document.querySelector('.hands-presets-menu [data-preset-add]').click();document.querySelector('[data-preset-input]').value='Second hands';document.querySelector('[data-preset-input]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+    await saveNew('hands','Second hands');
     await wait(`!document.querySelector('[data-presets-button]')?.disabled&&document.querySelector('.hands-presets-menu')?.hidden`);
     await evaluate(`document.querySelector('[data-presets-button]').click()`);await wait(`!!document.querySelector('[data-preset-name="Second hands"]')`);
     const secondId=await evaluate(`document.querySelector('[data-preset-name="Second hands"]').dataset.presetId`);

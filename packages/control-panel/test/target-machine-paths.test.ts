@@ -249,3 +249,16 @@ test('target file is never probed or read during Build', async t => {
   }
   await prepareDeliveryWithReviews(f.options, path.join(f.root, 'no-target-io'));
 });
+
+test('packaged config carries the Run preset view, camera and the desktop display fallback', async t => {
+  const f = await fixture(t); value(f.options, '');
+  const plain = portableHostConfig(f.options) as Record<string, unknown>;
+  assert.equal(plain.view, undefined); assert.equal(plain.displayFallback, undefined);
+  const flat = portableHostConfig({ ...f.options, config: { ...f.options.config, view: '2d', cameraProjection: 'orthographic', displayFallback: 'desktop' } as never }) as Record<string, unknown>;
+  assert.equal(flat.view, '2d'); assert.equal(flat.cameraProjection, 'orthographic'); assert.equal(flat.displayFallback, undefined, 'desktop display needs no fallback');
+  const nonDesktop = { ...f.options.selection!, display: 'tracker' };
+  const fallback = portableHostConfig({ ...f.options, selection: nonDesktop, config: { ...f.options.config, ...nonDesktop, displayFallback: 'desktop' } as never }) as Record<string, unknown>;
+  assert.equal(fallback.displayFallback, 'desktop');
+  const odd = portableHostConfig({ ...f.options, config: { ...f.options.config, view: 'vr', cameraProjection: 'fisheye' } as never }) as Record<string, unknown>;
+  assert.equal(odd.view, undefined); assert.equal(odd.cameraProjection, undefined);
+});

@@ -75,6 +75,6 @@ test('build creates a ZIP named after the package title and version', { skip: pr
     config: { input: 'none', inputs: [], display: 'desktop', platform: '', plugins: {} },
     out: path.join(root, 'builds', 'desktop'), workDir: path.join(root, 'build', 'desktop'), log() {},
   });
-  assert.equal(path.basename(result.file), 'Archive Demo-1.2.3.zip', 'named after the package title, not its fixed ID');
+  assert.equal(path.basename(result.file), 'Archive Demo.zip', 'named after the package title alone, as Station names it: the version is its folder');
   assert.ok(result.sizeBytes > 0);
 });

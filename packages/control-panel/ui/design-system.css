@@ -6,10 +6,10 @@
   --bg: #f4f6f9; --surface: #ffffff; --surface-2: #edf0f5; --fg: #1a2230; --muted: #5b6677; --line: #d7dce5;
   --accent: #2c58cf; --accent-soft: #e5ebfb; --chart-violet: #8054b7; --test: #3b7a20; --test-soft: #e5f1de;
   --ok: #23724a; --ok-soft: #dff1e6; --warn: #9a6200; --warn-soft: #fbefd6; --rebuild: #7a45c9; --rebuild-soft: #eee7fa; --update: #0b7285; --update-soft: #daf1f4; --err: #b0261d; --err-soft: #fbe3e0;
-  --scrim: rgba(20, 28, 40, .35); --on-accent: #ffffff; --log-bg: #f8f9fb;
+  --scrim: rgba(20, 28, 40, .35); --on-accent: #ffffff; --switch-thumb: #ffffff; --log-bg: #f8f9fb;
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
-  --top-h: 56px; --xrb-header-control-h: 34px; --action-button-w: 96px; --card-head-h: 28px; --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --xrb-sidebar-min: var(--sidebar-compact-w); --xrb-tool-sidebar-w: 340px;
+  --top-h: 56px; --xrb-header-control-h: 34px; /* A dropdown box (.dropdown-btn: .9rem text, 7px padding, 1px border) and a status chip (.state: .74rem text, 3px padding), both at the 1.5 line height. */ --xrb-select-h: calc(.9rem * 1.5 + 16px); --xrb-chip-h: calc(.74rem * 1.5 + 6px); --action-button-w: 96px; --card-head-h: 28px; --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --xrb-sidebar-min: var(--sidebar-compact-w); --xrb-tool-sidebar-w: 340px;
   --xrb-workspace-inline: 24px; --xrb-workspace-block-start: 20px; --xrb-workspace-block-end: 20px; --xrb-workspace-gap: 20px;
   --xrb-workspace-max: 1760px; --xrb-workspace-detail-min: 440px; --xrb-card-gap: 16px; --xrb-sidebar-head-h: 36px; --xrb-sidebar-head-gap: 16px;
   /* An icon button at the end of a header or content row pulls out this far, so every trailing icon (gear, chevron, clear) shares one right edge. */
@@ -34,7 +34,7 @@
   --bg: #0f131a; --surface: #161c25; --surface-2: #1d2531; --fg: #e3e8ef; --muted: #97a2b3; --line: #2b3441;
   --accent: #86a4ff; --accent-soft: #1c2747; --chart-violet: #b99bff; --test: #91c86f; --test-soft: #1b2d15;
   --ok: #71c995; --ok-soft: #14301f; --warn: #e3aa3f; --warn-soft: #33270d; --rebuild: #b99bff; --rebuild-soft: #2b2140; --update: #5ccfe0; --update-soft: #0f2c32; --err: #ff8f85; --err-soft: #3b1b18;
-  --scrim: rgba(0, 0, 0, .55); --on-accent: #0f131a; --log-bg: #0b0f15;
+  --scrim: rgba(0, 0, 0, .55); --on-accent: #0f131a; --switch-thumb: #ffffff; --log-bg: #0b0f15;
   --xrb-glyph-filter: brightness(0) saturate(100%) invert(70%) sepia(39%) saturate(1071%) hue-rotate(194deg) brightness(101%) contrast(103%);
   --xrb-glyph-detail-filter: grayscale(1) brightness(.58) sepia(1) saturate(1.7) hue-rotate(196deg);
   color-scheme: dark;
@@ -44,7 +44,7 @@
     --bg: #0f131a; --surface: #161c25; --surface-2: #1d2531; --fg: #e3e8ef; --muted: #97a2b3; --line: #2b3441;
     --accent: #86a4ff; --accent-soft: #1c2747; --chart-violet: #b99bff; --test: #91c86f; --test-soft: #1b2d15;
     --ok: #71c995; --ok-soft: #14301f; --warn: #e3aa3f; --warn-soft: #33270d; --rebuild: #b99bff; --rebuild-soft: #2b2140; --update: #5ccfe0; --update-soft: #0f2c32; --err: #ff8f85; --err-soft: #3b1b18;
-    --scrim: rgba(0, 0, 0, .55); --on-accent: #0f131a; --log-bg: #0b0f15;
+    --scrim: rgba(0, 0, 0, .55); --on-accent: #0f131a; --switch-thumb: #ffffff; --log-bg: #0b0f15;
     --xrb-glyph-filter: brightness(0) saturate(100%) invert(70%) sepia(39%) saturate(1071%) hue-rotate(194deg) brightness(101%) contrast(103%);
     --xrb-glyph-detail-filter: grayscale(1) brightness(.58) sepia(1) saturate(1.7) hue-rotate(196deg);
     color-scheme: dark;
@@ -210,6 +210,8 @@ button.xrb-icon-button:hover:not(:disabled), a.xrb-icon-button:hover, button.app
 .xrb-icon-button:focus-visible, .app-debug-widget-settings-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .xrb-icon-button svg, .app-debug-widget-settings-button svg { display: block; }
 .xrb-tooltip { position: fixed; inset: auto; margin: 0; z-index: 1000; width: max-content; white-space: pre-line; overflow-wrap: anywhere; max-width: min(260px, calc(100vw - 16px)); padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); color: var(--fg); box-shadow: 0 6px 18px rgba(0,0,0,.24); font-size: .72rem; font-weight: 400; line-height: 1.25; pointer-events: none; }
+/* A tooltip of chips (data-tooltip-chips): the page's own chips, wrapping with the chip gap, on the card surface they sit on. */
+.xrb-tooltip.xrb-tooltip-chips { display: flex; flex-wrap: wrap; gap: 6px; max-width: min(320px, calc(100vw - 16px)); padding: 8px; background: var(--surface); white-space: normal; line-height: 1.5; }
 button.action-button { min-width: var(--action-button-w); height: 34px; padding: 6px 12px; }
 input, select { font: inherit; font-size: .9rem; color: var(--fg); background: var(--surface-2); border: 1px solid transparent; border-radius: 6px; padding: 7px 10px; width: 100%; }
 /* Every field shares the dropdown's hover border; a number field highlights while its stepper is hovered too. */
@@ -274,12 +276,19 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-switch { display: inline-flex; align-items: center; gap: 10px; font-size: .85rem; color: var(--fg); cursor: pointer; white-space: nowrap; }
 .xrb-field-label > .xrb-switch { justify-self: start; }
 .xrb-switch input[type="checkbox"] { position: relative; width: 40px; height: 24px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); transition: background-color .12s; }
-.xrb-switch input[type="checkbox"]::before { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--muted); opacity: 1; transform: none; transition: transform .12s, background-color .12s; }
+.xrb-switch input[type="checkbox"]::before { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--switch-thumb); box-shadow: 0 1px 2px rgba(0, 0, 0, .35); opacity: 1; transform: none; transition: transform .12s, background-color .12s; }
 .xrb-switch input[type="checkbox"]:focus:not(:focus-visible) { outline: none; }
 .xrb-switch input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
 /* A switch takes the same hover border as fields, dropdowns and the colour picker, on or off. */
 .xrb-switch:hover input[type="checkbox"]:not(:disabled), .xrb-switch input[type="checkbox"]:hover:not(:disabled) { border-color: var(--field-hover-line); }
-.xrb-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--on-accent); }
+.xrb-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--switch-thumb); }
+/* Four distinct states. Off: grey track, white thumb left. On: accent track, white thumb right. A disabled switch keeps
+   its white thumb where it is, so on and off still read plainly; the whole control fades uniformly (track and thumb),
+   loses the thumb shadow and its label mutes, with the default cursor every disabled control has (a disabled slider
+   too), so it never looks like a usable one. */
+.xrb-switch:has(input[type="checkbox"]:disabled) { color: var(--muted); cursor: default; }
+.xrb-switch input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
+.xrb-switch input[type="checkbox"]:disabled::before { background: var(--switch-thumb); box-shadow: none; }
 .xrb-toggle-pill { min-height: 26px; margin: 0; padding: 0 10px 0 7px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); color: var(--fg); }
 .xrb-toggle-pill.xrb-toggle-pill-compact { gap: 6px; align-self: center; font-size: .74rem; font-weight: 600; color: var(--muted); }
 /* Inside a pill the box has no outline of its own, at rest or on hover: the pill outlines as a whole. Its darker fill
@@ -313,6 +322,13 @@ input.xrb-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border
 .xrb-spinner { display: inline-block; width: 28px; height: 28px; flex: none; border-radius: 50%; border: 3px solid var(--line); border-top-color: currentColor; animation: xrb-spin .8s linear infinite; }
 .xrb-spinner.xrb-spinner-small { width: 13px; height: 13px; border-width: 2px; border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
 .xrb-spinner.xrb-spinner-accent { color: var(--accent); }
+/* A busy action keeps its label and is disabled; one small spinner follows the last button of its row (busyAfter()), as
+   tall as the button, so nothing in the row moves when work starts or ends. */
+.xrb-busy-after { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 34px; flex: none; align-self: center; color: var(--muted); }
+/* A busy button wrapped with its spinner (for a tooltip on the pair) lays out as part of its row: centred on the
+   buttons, with the row's own gap before the spinner. */
+.xrb-busy-group { display: inline-flex; align-items: center; gap: inherit; }
+button.action-button[aria-busy="true"]:disabled { cursor: progress; }
 .xrb-filter-group { display: inline-flex; gap: 4px; }
 button.xrb-filter-chip { height: 24px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; --fill: transparent; --edge: var(--line); color: var(--fg); font: 600 .74rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
 button.xrb-filter-chip:hover:not(:disabled) { background: transparent; border-color: var(--field-hover-line); }
@@ -373,6 +389,9 @@ a.xrb-path:hover, a.xrb-path:focus-visible { color: var(--accent); text-decorati
 
 /* Menus */
 .menu { position: fixed; z-index: 50; min-width: 150px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 14px 40px rgba(0, 0, 0, .25); display: flex; flex-direction: column; }
+/* A floating element in the top layer (raiseFloating) keeps its own placement and look, not the browser's popover defaults. */
+.menu[popover], .xrb-floating[popover] { inset: auto; margin: 0; color: inherit; overflow: visible; }
+.dropdown-list[popover] { overflow-y: auto; }
 /* Shared icon-triggered preset menus; storage and reset policy stay with each tool. */
 .xrb-preset-menu { min-width: 220px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; }
 .xrb-preset-menu [data-preset-name] { display: flex; align-items: center; gap: 8px; }
@@ -385,6 +404,13 @@ a.xrb-path:hover, a.xrb-path:focus-visible { color: var(--accent); text-decorati
 .xrb-preset-menu [data-dragging] { opacity: .4; }
 .xrb-preset-menu [data-drop=before] { box-shadow: inset 0 2px var(--accent); }
 .xrb-preset-menu [data-drop=after] { box-shadow: inset 0 -2px var(--accent); }
+/* Custom values: no preset in use. The menu heads with a Custom row and the presets button carries a dot. */
+/* Custom (the values in use match no preset) is checked like a selected preset; with nothing to drag, its label starts where Save preset… does. */
+.xrb-preset-menu [data-preset-custom] { cursor: default; }
+[data-presets-button].xrb-presets-custom { position: relative; }
+[data-presets-button].xrb-presets-custom::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+dialog.xrb-preset-save { width: min(420px, calc(100vw - 32px)); }
+dialog.xrb-preset-save [data-preset-save-name-field][hidden] { display: none; }
 .xrb-name-editor { position: relative; display: flex; flex: none; align-items: center; width: 100%; min-width: 0; height: 28px; box-sizing: border-box; }
 .xrb-name-editor input { width: 100%; min-width: 0; min-height: 0; height: 100%; box-sizing: border-box; padding: 2px 54px 2px 6px; font: inherit; font-weight: 400; }
 .xrb-name-editor-actions { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; }
@@ -526,6 +552,10 @@ button.xrb-search-close { margin-left: auto; }
 .xrb-tabs[data-icon-tabs] > .xrb-tab { display: inline-flex; align-items: center; justify-content: center; width: var(--xrb-tab-icon-hit); min-width: var(--xrb-tab-icon-hit); padding-inline: 0; }
 .xrb-tabs[data-icon-tabs] > .xrb-tab:nth-child(1 of [role="tab"]:not([hidden])) { margin-inline-start: var(--xrb-tab-icon-outset); }
 .xrb-tabs[data-icon-tabs] .xrb-tab-icon { display: flex; }
+/* A tab's notification dot (setTabDot): the presets icon's 6px dot at the top-right of the tab's visible text label or icon. */
+.xrb-tab[data-dot] .xrb-tab-icon, :where(.xrb-tab[data-dot]) .xrb-tab-label { position: relative; }
+.xrb-tab[data-dot] :is(.xrb-tab-icon, .xrb-tab-label)::after { content: ""; position: absolute; top: -2px; right: -6px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); pointer-events: none; }
+.xrb-tab[data-dot="warning"] :is(.xrb-tab-icon, .xrb-tab-label)::after { background: var(--warn); }
 .xrb-tab-icon > svg { width: var(--xrb-tab-icon-size); height: var(--xrb-tab-icon-size); }
 .xrb-tabs[data-icon-tabs] .xrb-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .xrb-tab-action { display: flex; align-items: center; margin-inline-start: auto; margin-inline-end: var(--xrb-tab-icon-outset); }
@@ -776,7 +806,8 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-toast[data-tone="rebuild"] .xrb-toast-dot { background: var(--rebuild); }
 .xrb-toast-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .xrb-toast-body > strong { font-size: .88rem; color: var(--fg); }
-.xrb-toast-body > span { font-size: .82rem; color: var(--muted); }
+/* A long message never grows the toast: three lines, then it scrolls (the panel's thin overlay scrollbar); paths wrap. */
+.xrb-toast-body > .xrb-toast-text { font-size: .82rem; line-height: 1.4; color: var(--muted); max-height: calc(3 * 1.4em); overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
 .xrb-toast-actions { display: flex; gap: 8px; margin-top: 8px; }
 /* Beats the general icon-button centring: the close button sits in the top-right corner, level with the title. */
 .xrb-toast > button.xrb-toast-close { align-self: start; margin: -5px -4px 0 0; }

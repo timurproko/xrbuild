@@ -37,7 +37,8 @@ activation rather than the retained bytes. Reject a malformed card rather than s
 
 A publisher that retains immutable release history adds a complete `releases` object; the panel validates it at
 discovery and rejects an incomplete one (all three members are required). Without it the publisher is a legacy
-publisher: the panel keeps Publish/Unpublish only, shows no version controls and never sends versioned requests.
+publisher: the panel offers Publish and, from the Live list, Unpublish only, shows no version controls and never sends
+versioned requests.
 
 - `releases.catalog({id, slug})`: read-only. Returns `{ revision, releases, requestedReleaseId, liveReleaseId, legacyLive }`.
   Each release is `{ releaseId, version, digest, createdMs, url? }`: an opaque publisher-issued ID (never a path or URL for
@@ -63,8 +64,9 @@ The panel validates app kind, publisher availability, identity, version syntax a
 queues a job and captures the decision (version or release ID plus revision) with the job; the publisher repeats the
 ownership, integrity and revision checks before it mutates anything. Legacy `publish` must refuse an identity whose
 release catalog already exists. Unpublish removes the live route and its active associations but keeps release
-history; retained output in public storage is not confidential and is not erased by Unpublish. A developer removes a
-retained release that is not live with the confirmed Delete action. Version drafts live in the
+history; retained output in public storage is not confidential and is not erased by Unpublish. In the panel, Unpublish is
+the delete button on that publisher's row of the Publish tab's Live list, for any publisher, after the same
+confirmation. A developer removes a retained release that is not live with the confirmed Delete action. Version drafts live in the
 project manifest (`publication.versions.<publisher>`), independent of package versions.
 
 ## Required behavior

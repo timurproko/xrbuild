@@ -3,7 +3,7 @@ import { IDLE_RATE, headerRateText, headerRateTone } from './header-rates.js';
 import { handsActivity } from './hands-activity.js';
 import { toast, closeToast, listenForToasts } from './toast.js';
 import { mountToolNavigation, isPanelUnavailable } from './navigation.js';
-import { openColorPopover, closeColorPopover, installNumberSteppers } from './design-system.js';
+import { openColorPopover, closeColorPopover, installNumberSteppers, setTabDot } from './design-system.js';
 import { mountHandsShell } from './hands-shell.js';
 import { mountProviderRecorder } from './hands-recorder.js';
 import { mountHandLayers, shortLayerName } from './hands-layers.js';
@@ -39,8 +39,19 @@ function message(text = '') {
 }
 const request = handsRuntimeRequests(sendRequest);
 async function sendRequest(method, body, endpoint = '/api/hands') {
-  const res = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-  const data = await res.json(); if (!res.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = res.status; throw error; } return data;
+  // Edits made here are custom values: the server never writes them into the selected preset (Save preset does).
+  const res = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom' }, body: JSON.stringify(body) } : {}) });
+  const data = await res.json(); if (!res.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = res.status; throw error; }
+  // The first edit of a preset moved the page to Custom: every section follows it, and the presets menu drops its check.
+  const edited = body?.presetId ?? snapshot?.presetId;
+  if (method !== 'GET' && data?.presetId === 'default' && edited && edited !== 'default' && !snapshot?.runtime) queueMicrotask(() => void followCustom());
+  return data;
+}
+async function followCustom() {
+  await enqueue(async () => {});
+  if (disposed) return;
+  await reloadPreset().catch(() => {});
+  presetsMenu?.refresh();
 }
 function renderSource() {
   if (!snapshot) return;
@@ -373,7 +384,8 @@ const correctionRequest = async (method, body, suffix = '') => {
   return result;
 };
 // The Layers tab (filters and hand meshes behind one Add layer picker) is the shared module the Apps dialog mounts too.
-const { correction, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { correction: {
+// Its tab carries an amber dot while a layer waits for its prerequisites, seen from every other tab too.
+const { correction, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { onNeedsSetup: needs => setTabDot(document.querySelector('[role="tab"][data-tab="post"]'), needs ? 'warning' : null, 'Needs setup'), correction: {
   onLayer: layer => { if (JSON.stringify(layer) === JSON.stringify(displayCorrection)) return; displayCorrection = layer; renderDisplayChoices(); },
   load: presetId => correctionRequest('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''),
   save: body => correctionRequest('PUT', body), retry: body => correctionRequest('POST', body, '/retry'),
@@ -455,7 +467,7 @@ listenForToasts(events);
 // The console (status bar) shares this page's event stream, and opens on Hands lines here (see console.js sourcePreset).
 document.xrbConsole?.useEvents(events);
 document.xrbConsole?.configure({ sourcePreset: ['hands'] });
-events.addEventListener('hands-changed', () => { profileGeneration++; void session.refreshProfile().catch(() => {}); void load(); });
+events.addEventListener('hands-changed', () => { profileGeneration++; void session.refreshProfile().catch(() => {}); void load(); presetsMenu?.refresh(); });
 events.addEventListener('plugins-changed', () => { void load(); });
 events.addEventListener('run', () => { void load(); });
 // A newer read retires an older one, so a poll must never start while a read is still in flight: when the read takes

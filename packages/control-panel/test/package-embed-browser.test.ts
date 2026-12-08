@@ -65,6 +65,9 @@ test('Build preserves Embed across deliberately overlapping platform/settings wr
         }
         await until(`!!document.querySelector('[data-package-publication]') && document.querySelector('#act-package').disabled`);
         await until(`fetch('/api/projects').then(r=>r.json()).then(data=>data.projects.find(p=>p.id==='embed-proof')?.manifest.plugins?.['${platform}']?.embed === 'false')`);
+        // The page's own save ends after the server write (it reloads the projects): a press during it is undone by
+        // design, so the next platform's Embed press waits until the toggle is no longer busy.
+        await until(`!document.querySelector('#act-embed')?.closest('label')?.hasAttribute('aria-busy')`);
       }
       await navigate(server.url, `!!document.querySelector('#act-embed')`);
       assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false);

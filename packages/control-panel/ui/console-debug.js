@@ -107,7 +107,9 @@ export function createConsoleDebug({ origin, elements }) {
     if (!profileOf(p)) return '';
     const doc = view.presets;
     const chosen = view.presetsModule.resolveAppPreset(doc, debugProfileChoice(p));
-    return `<span class="run-debug-controls xrb-filter-group" role="radiogroup" aria-label="Debug profile" data-no-tooltip data-project="${esc(p.id)}">${doc.presets.map((x) => {
+    // With no saved profile, the app uses the Debug page's Custom values, shown as the one checked chip.
+    const listed = doc.presets.length ? doc.presets : [{ id: chosen.id, name: 'Custom' }];
+    return `<span class="run-debug-controls xrb-filter-group" role="radiogroup" aria-label="Debug profile" data-no-tooltip data-project="${esc(p.id)}">${listed.map((x) => {
       const on = x.id === chosen.id;
       return `<button type="button" class="xrb-filter-chip debug-profile-chip" role="radio" data-profile="${esc(x.id)}" aria-checked="${on}" tabindex="${on ? 0 : -1}"${on && chosen.fallback ? ' aria-description="previous profile deleted"' : ''}><span class="xrb-filter-label">${esc(x.name)}</span></button>`;
     }).join('')}</span>`;
@@ -150,7 +152,9 @@ export function createConsoleDebug({ origin, elements }) {
   /** A profile change for the running app updates its live overlay too (the run keeps the profile it started with). */
   function syncOverlay(p) {
     if (run?.phase !== 'running' || run.projectId !== p.id || !run.channelUrl) return;
-    const body = { projectId: p.id, channelUrl: run.channelUrl, startedMs: run.startedMs, preset: resolved(p)?.id ?? 'none' };
+    // Custom is no preset id: the empty choice resolves to it when no profile is saved.
+    const shown = resolved(p)?.id ?? 'none';
+    const body = { projectId: p.id, channelUrl: run.channelUrl, startedMs: run.startedMs, preset: shown === view.presetsModule.CUSTOM ? '' : shown };
     overlayWrites = overlayWrites.then(() => api('/api/debug/overlay', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).catch(error => {
       if (error.status !== 409) toast({ id: 'live-debug-overlay', title: 'Debug', message: `Could not update the running Debug overlay: ${error.message}`, tone: 'warn' });
     });
@@ -159,7 +163,7 @@ export function createConsoleDebug({ origin, elements }) {
   function choose(id) {
     const p = target();
     if (!p || !view.presets) return;
-    const value = id === view.presets.defaultPreset ? '' : id;
+    const value = id === view.presets.defaultPreset || id === view.presetsModule.CUSTOM ? '' : id;
     // With the overlay off the profile still changes the widgets here, without turning the overlay on.
     if (debugChoice(p) === 'none') setProfileOnly(p, value); else setDebugChoice(p, value);
     render(); syncOverlay(p); hooks.changed?.(p);

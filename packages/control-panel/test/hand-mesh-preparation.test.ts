@@ -16,7 +16,7 @@ function plugin(allowance = 30000) {
         { key: 'startDelay', label: 'Startup', type: 'number', min: 0, max: 20000, default: 0, changeMode: 'live' },
         { key: 'ackDelay', label: 'Configure', type: 'number', min: 0, max: 2000, default: 0, changeMode: 'live' },
         { key: 'progress', label: 'Progress', type: 'boolean', default: true, changeMode: 'live' },
-        { key: 'mode', label: 'Fault', type: 'select', default: 'normal', changeMode: 'live', options: ['normal', 'no-ack', 'endless-progress', 'early-ready', 'reject'].map(value => ({ value, label: value })) },
+        { key: 'mode', label: 'Fault', type: 'select', default: 'normal', changeMode: 'live', options: ['normal', 'no-ack', 'endless-progress', 'falling-progress', 'early-ready', 'reject'].map(value => ({ value, label: value })) },
       ] }) };
 }
 async function fixture(t: any, settings = {}, allowance = 30000) {
@@ -51,6 +51,12 @@ test('progress never extends hard deadline, and explicit failure retains a bound
   const f = await fixture(t, { mode: 'endless-progress' }, 1000); const start = performance.now();
   await until(f, 'Failed'); assert.match(f.run.state().reason!, /preparation timed out/); assert.ok(performance.now() - start < 2500);
   const rejected = await fixture(t, { mode: 'reject' }); await until(rejected, 'Failed'); assert.equal(rejected.run.state().reason, 'Mesh preparation failed');
+});
+test('the loading bar never goes back: a lower report holds the bar and its step', { skip: !process.env.XRB_TEST_MESH_SUPERVISOR }, async t => {
+  const f = await fixture(t, { mode: 'falling-progress' }, 5000); const seen: number[] = [];
+  for (let i = 0; i < 80; i++) { await f.request(); const p = f.run.state().progress; if (typeof p === 'number') seen.push(p); await wait(10); }
+  assert.ok(seen.length > 0); assert.deepEqual(seen, [...seen].sort((a, b) => a - b));
+  assert.equal(f.run.state().progress, .6); assert.equal(f.run.state().step, 'models');
 });
 test('device repreparation keeps the gateway/session, reports progress, and Stop retires a late ACK', { skip: !process.env.XRB_TEST_MESH_SUPERVISOR }, async t => {
   const f = await fixture(t); await until(f, 'Ready'); const descriptor = f.run.descriptor, pid = (f.run as any).stage.owned.pid;

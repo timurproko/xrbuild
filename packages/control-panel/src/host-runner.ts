@@ -104,6 +104,8 @@ export interface RunRequest {
   /** Required by managed native Hand launches; never passed to browser previews or Hand-off runs. */
   acquisitionHelper?: string;
   cursor?: CursorStyle;
+  /** the app's cursor scale; unset: the runtime default */
+  cursorScale?: number;
   /** dev mode: panel address exposed to apps that need the active workspace catalog */
   panelUrl?: string;
   /** dev mode: the dev script name in the project's package.json */
@@ -478,6 +480,7 @@ export class HostRunner extends EventEmitter {
         }
         if (req.mouseEnabled !== undefined) devUrl.searchParams.set('app-mouse', req.mouseEnabled ? '1' : '0');
         if (req.cursor) devUrl.searchParams.set('app-cursor', req.cursor);
+        if (req.cursorScale !== undefined) devUrl.searchParams.set('app-cursor-scale', String(req.cursorScale));
         if (req.handPolicy) devUrl.searchParams.set('app-hand', req.handPolicy);
         if (req.handProfileRunId) devUrl.searchParams.set('app-hand-profile-run', req.handProfileRunId);
         args.push(`--url=${compatibleLaunchUrl(devUrl).href}`);

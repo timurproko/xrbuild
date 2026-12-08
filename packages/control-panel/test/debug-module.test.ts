@@ -80,8 +80,17 @@ test('presets menu edits: add, rename, duplicate, delete', () => {
   doc = presets.setDefaultPreset(doc, 'cameras-copy');
   doc = presets.deletePreset(doc, 'cameras-copy');
   assert.equal(doc.defaultPreset, 'performance', 'deleting the default falls back to the first preset');
-  let one = presets.validatePresets({ version: 1, defaultPreset: 'a', presets: [{ id: 'a', name: 'A', cards: [] }] });
-  assert.throws(() => presets.deletePreset(one, 'a'), /at least one/);
+  // The last preset can go too: no saved preset is a valid document, and apps then use the custom values.
+  const one = presets.validatePresets({ version: 1, defaultPreset: 'a', presets: [{ id: 'a', name: 'A', cards: ['core.frame'] }] });
+  const none = presets.deletePreset(presets.forkCustom(one, 'a'), 'a');
+  assert.deepEqual(none.presets, []); assert.equal(none.defaultPreset, null);
+  assert.deepEqual(presets.validatePresets(JSON.parse(JSON.stringify(none))), none, 'an empty list stores and reads back');
+  const custom = presets.resolveAppPreset(none, '');
+  assert.equal(custom.id, presets.CUSTOM); assert.deepEqual(custom.preset.cards, ['core.frame'], 'the deleted preset values stay as Custom');
+  assert.equal(presets.resolveAppPreset(none, 'a').fallback, true);
+  assert.deepEqual(presets.resolveAppPreset(presets.validatePresets({ version: 1, presets: [] }), '').preset.cards, []);
+  const saved = presets.savePresetFrom(presets.validatePresets({ version: 1, presets: [] }), presets.CUSTOM, { name: 'Again' });
+  assert.equal(saved.document.defaultPreset, saved.id, 'Save preset from an empty list works');
 });
 
 test('preset ordering makes the first entry default while preserving widget instances and old explicit defaults',()=>{
@@ -588,4 +597,22 @@ test('with the Debug plugin disabled or absent there is no page module, menu ent
     assert.match(String(status.reason), /not installed/);
     await tools.close();
   } finally { await fs.rm(empty, { recursive: true, force: true }); }
+});
+test('board edits fork a preset into custom values; only Save preset writes a preset', () => {
+  let doc = presets.defaultPresets();
+  const before = structuredClone(doc.presets.find(p => p.id === 'performance'));
+  doc = presets.forkCustom(doc, 'performance');
+  doc = presets.setCards(doc, presets.CUSTOM, [...doc.custom.cards, 'core.cameras']);
+  doc = presets.setWidth(doc, presets.CUSTOM, 'core.frame', 'fill');
+  assert.deepEqual(doc.presets.find(p => p.id === 'performance'), before);
+  assert.equal(doc.custom.cards.length, before.cards.length + 1);
+  assert.deepEqual(presets.validatePresets(JSON.parse(JSON.stringify(doc))).custom, doc.custom);
+  assert.equal(presets.validPresetId(presets.CUSTOM), false);
+  const overwrite = presets.savePresetFrom(doc, presets.CUSTOM, { id: 'performance' });
+  assert.equal(overwrite.id, 'performance');
+  assert.deepEqual(overwrite.document.presets.find(p => p.id === 'performance').cards, doc.custom.cards);
+  const added = presets.savePresetFrom(doc, presets.CUSTOM, { name: 'Mine' });
+  assert.deepEqual(added.document.presets.find(p => p.id === added.id).cards, doc.custom.cards);
+  assert.deepEqual(presets.resetPresets(doc).custom, doc.custom);
+  assert.throws(() => presets.validatePresets({ ...doc, custom: { cards: ['bad topic'] } }), /custom/);
 });

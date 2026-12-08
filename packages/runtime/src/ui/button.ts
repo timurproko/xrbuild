@@ -21,9 +21,12 @@ export interface ButtonOptions extends ThemeOptions {
   iconStroke?: number;
 }
 
-const TRAVEL = 0.009;
-const CAP_DEPTH = 0.008;
-const REST = 0.012;  // gap from the base to the cap's back at rest
+// Every control rests on one base plane (z = 0): the cap's back sits on it, as the switch track, segmented tray,
+// slider track and dial knob do. The face is 1 cm out; a press moves the face in by up to TRAVEL while the back stays
+// on the plane (the cap shortens), so no part ever goes behind the base plane. Clicks at 60 % of TRAVEL (2.7 mm).
+const CAP_DEPTH = 0.010;
+const TRAVEL = 0.0045;
+const REST = 0;  // the cap's back at rest: on the base plane
 
 export class Button extends Control {
   clicks = 0;
@@ -62,7 +65,8 @@ export class Button extends Control {
     // The cap tracks the finger 1:1 (it must never lag behind a fingertip); easing only on the way back.
     const depth = this.enabled ? s.depth : 0;
     this.shown = depth > this.shown ? depth : approach(this.shown, depth, dt);
-    this.cap.position.z = REST - this.shown;
+    this.cap.position.z = REST;
+    this.cap.scale.z = (CAP_DEPTH - this.shown) / CAP_DEPTH;
     const hoverTarget = this.enabled ? Math.max(s.proximity, s.mouseOver ? 0.6 : 0) : 0;
     this.hover = approach(this.hover, hoverTarget, dt);
     this.refreshTheme();

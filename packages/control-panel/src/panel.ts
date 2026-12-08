@@ -2,7 +2,9 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { readAppSettings, saveAppSettings } from './app-settings.ts';
+import { CURSOR_SCALE, isCursorScale, isCursorStyle, resolveCursorStyle } from '../../runtime/src/cursor-style.ts';
+import { cursorStyleChoices } from '../../runtime/src/cursor-style-labels.ts';
+import { isAppVersion } from '../../runtime/src/host.ts';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
@@ -33,6 +35,18 @@ import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
+import { readRunPresets, mutateRunPresets, runPresetValues, type RunPresetValues } from './run-presets-state.ts';
+
+/** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
+const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
+
+/** The app as a package runs it: display with its monitor and inputs from the Run values Build uses. */
+function withPackageRun(m: Manifest, run: RunPresetValues | undefined): Manifest {
+  if (!run) return m;
+  const next: Manifest = { ...m, display: run.display, inputs: [...run.inputs], plugins: { ...m.plugins, desktop: { ...(m.plugins?.desktop as Record<string, unknown> | undefined), monitor: run.monitor } } };
+  delete (next as { input?: unknown }).input;
+  return next;
+}
 import { launchBlocker, restartBlocker, type LaunchState } from './launch-blockers.ts';
 import { log } from './env.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
@@ -68,12 +82,12 @@ import { HandMeshRun } from './hand-mesh-run.ts';
 import { meshPackageInput } from './hand-mesh-package.ts';
 import { handPackageSupport } from './hand-package-support.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
-import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, appHandPresetsList, mutateHandPresets } from './hands-presets-state.ts';
+import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
-import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
+import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
-import { discoverPublishers, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
+import { discoverPublishers, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
@@ -262,6 +276,8 @@ const handSkippedNotice = (reason: string) => `Hands: ${reason}; running without
 /** What a Build has resolved its package to need; the prepared-runtimes entry of the preparation list reads it. */
 // `mesh` is the selected mesh layer: it owns plugin dependencies its payload needs, not delivery runtimes.
 interface DeliveryNeeds { owners: DeliveryOwner[]; use: DeliveryUse; mesh?: DeliveryOwner }
+/** An app's cursor style and scale as runs and packages start it (Settings > Mouse). */
+interface AppCursor { cursor?: string; cursorScale?: number }
 const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners, needs.mesh] : needs.owners;
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
 const READY: PreparationCheck = { ready: true };
@@ -323,6 +339,29 @@ export class Panel {
   private async handsPreset(id?: unknown) {
     if (isRunHandsId(id)) return this.requireRunHands(id).read();
     return id === undefined ? readSelectedHandPreset(this.repo, this.workspace) : readHandPreset(this.repo, this.workspace, id);
+  }
+  /**
+   * The Hands page marks its edits as custom: an edit to the selected preset first copies it into the base settings
+   * (Custom) and selects those, so the stored preset only changes through Save preset. Other editors are unaffected.
+   */
+  private async customHandsEdit<P extends { id: string }>(req: IncomingMessage, preset: P, body: { revision?: unknown }): Promise<P> {
+    if (req.headers['x-xrb-preset-edit'] !== 'custom' || isRunHandsId(preset.id) || this.currentRunHands()) return preset;
+    // An app's Hands dialog: the edit lands in that app's own Custom preset (made from the values in use on its first
+    // edit). No saved preset, no other app's values and not the workspace's Custom values or choice change.
+    const app = req.headers['x-xrb-preset-app'];
+    if (typeof app === 'string' && app) {
+      const owner = decodeURIComponent(app);
+      if (await presetOwner(this.repo, this.workspace, preset.id) === owner) return preset;
+      const id = await copyIntoAppPreset(this.repo, this.workspace, preset.id, owner, body.revision);
+      const own = await this.handsPreset(id) as unknown as P & { state: { revision: string } };
+      body.revision = own.state.revision;
+      return own;
+    }
+    if (preset.id === 'default') return preset;
+    const base = await detachHandPreset(this.repo, this.workspace, preset.id, body.revision);
+    if (this.sessionHandPresetId === preset.id) this.sessionHandPresetId = 'default';
+    body.revision = base.revision;
+    return await this.handsPreset('default') as unknown as P;
   }
   private presetWriter(id: string): typeof import('./hands-state.ts').writeHandsState {
     return async (core, workspace, revision, update) => {
@@ -392,7 +431,8 @@ export class Panel {
   /** publisher plugins found in the workspace (loadPublishers) */
   publishers: PublisherDiscovery = { found: [], problems: [] };
   /** last status and release catalog per publisher and publication (publisher \n id \n slug); see cachedStatus */
-  private readonly publicationStatuses = new Map<string, { status: PublisherStatus | null; catalog: PublisherReleaseCatalog | null; catalogError: string | null; checkedMs: number; refresh: Promise<void> | null }>();
+  // `generation` counts publication jobs that ended: a status read begun before one ended is never kept as fresh.
+  private readonly publicationStatuses = new Map<string, { status: PublisherStatus | null; catalog: PublisherReleaseCatalog | null; catalogError: string | null; checkedMs: number; refresh: Promise<void> | null; generation: number }>();
   /** a cached status older than this is refreshed in the background */
   publicationStatusMaxAgeMs = 15_000;
   /** tests: wait for a refresh instead of answering from the cache */
@@ -473,7 +513,7 @@ export class Panel {
     this.jobs.on('change', (j: Job) => {
       hub.send('job', jobSummary(j));
       const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
-      if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) entry.checkedMs = 0;
+      if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) { entry.checkedMs = 0; entry.generation++; }
       if (finished) hub.send('projects-changed', { projectId: j.projectId });
     });
     this.jobs.on('line', (j: Job, text: string) => hub.send('job-line', { id: j.id, text }));
@@ -861,7 +901,8 @@ export class Panel {
     // These jobs own explicit preparation; ordinary input staleness must not veto their logs.
     const prepares = ['host-rebuild', 'run', 'preview-run', 'web-build', 'icon-render', 'package'].includes(kind);
     if (this.servicesPending && kind !== 'update' && kind !== 'project-refresh' && !prepares) throw this.servicesRefusal('Plugin discovery is awaiting refresh');
-    if (this.preparingRebuild) throw new HttpError(409, 'Rebuild is preparing application components; wait for it to finish.');
+    // A Build pressed during a host Rebuild waits behind it (it reads the host when it starts); other jobs are refused.
+    if (this.preparingRebuild && !(kind === 'package' && this.jobs.running().some(job => job.kind === 'host-rebuild'))) throw new HttpError(409, 'Rebuild is preparing application components; wait for it to finish.');
     if (this.changingPlugins) throw new HttpError(409, 'Plugin services are changing; retry after the update');
     if (kind === 'update') {
       // Last synchronous admission point: JobRunner.start reserves the job before any status/Git await.
@@ -1130,7 +1171,9 @@ export class Panel {
     assertWritablePath(this.repo, this.workspace, config);
     await fs.mkdir(state, { recursive: true });
     const selection = effective ?? await this.effectiveSelection(m, 'native');
-    await fs.writeFile(config, JSON.stringify(await this.runtimeConfig(m, selection, desktop), null, 2));
+    // A run shows the version the manifest gives its Build platform (host info `appVersion`); none when it has none.
+    const appVersion = (m.plugins?.[this.packagingOf(m).platform] as Record<string, unknown> | undefined)?.version;
+    await fs.writeFile(config, JSON.stringify({ ...await this.runtimeConfig(m, selection, desktop), ...(isAppVersion(appVersion) ? { appVersion } : {}) }, null, 2));
     const providers = await this.nativeProviders(this.repo, this.workspace);
     if (providers.unsafe || providers.error && (await resolvedPluginBinDirs(this.repo, this.workspace)).length)
       throw new HttpError(409, providers.error ?? 'Native provider discovery is unsafe');
@@ -1265,7 +1308,9 @@ export class Panel {
       const m = this.manifestOf(p);
       if (!m.scripts?.build) throw new HttpError(409, `${p.id} has no build script`);
       this.refuseIfLaunchBlocked(p, { preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview });
-      this.refuseIfBusy(p.id);
+      // A job of this app that is active does not refuse the Rebuild: the job runner queues it behind that job.
+      if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
+      if (this.runner.projectId === p.id) throw new HttpError(409, `${p.id} is running: stop it first`);
       return this.startJob('web-build', p.id, `rebuild: ${m.name}`, async ctx => {
         const effective = await this.prepareProject(p);
         await this.rebuildBrowserOutput(effective, this.editableManifest(effective), ctx);
@@ -1537,13 +1582,20 @@ export class Panel {
     return { supported: true, catalog, error: entry?.catalogError ?? null, nextVersion, suggestedVersion: suggested };
   }
 
-  async publicationDestinationsOf(m: Manifest | null): Promise<Record<string, { slug: string; status: PublisherStatus }>> {
+  async publicationDestinationsOf(m: Manifest | null): Promise<Record<string, { slug: string; status: PublisherStatus; liveVersion: string | null }>> {
     if (!m?.publication || !publicationTargetOf(m)) return {};
     const publication = m.publication;
     // An unconfigured destination has no real route to check or show.
     return Object.fromEntries(await Promise.all(this.publishers.found.filter(({ publisher }) => !publisherUnconfigured(publisher)).map(async ({ publisher }) => {
       const slug = publication.routes?.[publisher.name] ?? publication.slug;
-      return [publisher.name, { slug, status: await this.cachedStatus(publisher, { id: publication.id, slug }) }];
+      const status = await this.cachedStatus(publisher, { id: publication.id, slug });
+      // The version live there, from the release list read with that status; null when the publisher keeps no versions,
+      // the live deployment is a legacy one, or the list has not been read: never a guess.
+      const catalog = this.publicationStatuses.get(`${publisher.name}
+${publication.id}
+${slug}`)?.catalog ?? null;
+      const liveVersion = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId)?.version ?? null : null;
+      return [publisher.name, { slug, status, liveVersion }];
     })));
   }
 
@@ -1556,11 +1608,11 @@ export class Panel {
     const selectedUrl = publicationUrl(publisher, identity.slug);
     const key = `${publisher.name}\n${identity.id}\n${identity.slug}`;
     let entry = this.publicationStatuses.get(key);
-    if (!entry) this.publicationStatuses.set(key, entry = { status: null, catalog: null, catalogError: null, checkedMs: 0, refresh: null });
+    if (!entry) this.publicationStatuses.set(key, entry = { status: null, catalog: null, catalogError: null, checkedMs: 0, refresh: null, generation: 0 });
     if (!entry.refresh && Date.now() - entry.checkedMs >= this.publicationStatusMaxAgeMs) {
-      const current = entry;
+      const current = entry, generation = entry.generation;
       const status = publisher.status(identity).then((status) => {
-        const deployedUrl = status.deployedUrl && /^https:\/\//.test(status.deployedUrl) ? status.deployedUrl : undefined;
+        const deployedUrl = status.deployedUrl && secureAppAddress(status.deployedUrl) ? status.deployedUrl : undefined;
         return { ...status, selectedUrl, deployedUrl };
       }, (error: Error) => {
         log(`[panel] publisher ${publisher.name} status unavailable: ${error.message}`);
@@ -1575,6 +1627,8 @@ export class Panel {
         : Promise.resolve({ catalog: null, error: null });
       current.refresh = Promise.all([status, catalog]).then(([status, releases]) => {
         if (this.publicationStatuses.get(key) !== current) return;
+        // A publication job ended while this read ran: what it read may be from before, so the next read starts afresh.
+        if (current.generation !== generation) { Object.assign(current, { checkedMs: 0, refresh: null }); return; }
         const changed = JSON.stringify([status, releases]) !== JSON.stringify([current.status, { catalog: current.catalog, error: current.catalogError }]);
         Object.assign(current, { status, catalog: releases.catalog, catalogError: releases.error, checkedMs: Date.now(), refresh: null });
         if (changed) this.hub.send('publication-status', { publisher: publisher.name, id: identity.id });
@@ -1582,6 +1636,23 @@ export class Panel {
     }
     if (this.awaitPublicationStatus && entry.refresh) await entry.refresh;
     return entry.status ?? { state: 'checking', selectedUrl };
+  }
+
+  /**
+   * Reads the project's publication status and release list afresh (Publish asks this before it shows its question), so a
+   * decision is made on what is retained now, not on what the page last saw.
+   */
+  async refreshPublication(p: Project): Promise<void> {
+    let target: ReturnType<Panel['publicationTarget']>;
+    try { target = this.publicationTarget(p); } catch { return; }
+    const key = `${target.publisher.name}
+${target.identity.id}
+${target.identity.slug}`;
+    await this.publicationStatuses.get(key)?.refresh;
+    const entry = this.publicationStatuses.get(key);
+    if (entry) entry.checkedMs = 0;
+    await this.cachedStatus(target.publisher, target.identity);
+    await this.publicationStatuses.get(key)?.refresh;
   }
 
   /** A fresh catalog for a release decision: validation never trusts the cache or local intent. */
@@ -1644,9 +1715,9 @@ export class Panel {
     if (problem) throw new HttpError(400, `publication ${problem}`, { errors: [{ field: 'publication.version', message: problem }] });
     if (body.expectedRevision !== undefined && body.expectedRevision !== null && typeof body.expectedRevision !== 'string') throw new HttpError(400, 'expectedRevision must be a string');
     const catalog = await this.freshCatalog(publisher, identity);
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'release history changed since it was shown: review it and try again', { stale: 'release-catalog', revision: catalog.revision });
+    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
     const top = highestVersion(catalog.releases.map((r) => r.version));
-    if (top && compareReleaseVersions(version as string, top) <= 0) throw new HttpError(409, `version ${version} does not exceed the highest retained version ${top}`, { errors: [{ field: 'publication.version', message: `must exceed ${top}` }], revision: catalog.revision });
+    if (top && compareReleaseVersions(version as string, top) <= 0) throw new HttpError(409, `Version ${version} is not above ${top}, the highest published version`, { errors: [{ field: 'publication.version', message: `Choose a version above ${top}, the highest published one.` }], revision: catalog.revision });
     const deployed = catalog.liveReleaseId !== null || catalog.legacyLive || catalog.requestedReleaseId !== null;
     const operation = deployed ? 'update' : 'publish';
     const releases = publisher.releases;
@@ -1673,8 +1744,8 @@ export class Panel {
     const releaseId = body.releaseId as string;
     const target = catalog.releases.find((r) => r.releaseId === releaseId);
     if (!target) throw new HttpError(409, 'that release is not retained for this publication', { revision: catalog.revision });
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'release history changed since it was shown: review it and try again', { stale: 'release-catalog', revision: catalog.revision });
-    if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${target.version ?? 'the legacy release'} is already live`, { alreadyLive: true, revision: catalog.revision });
+    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
+    if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${target.version ? `Version ${target.version}` : 'The legacy release'} is already live`, { alreadyLive: true, revision: catalog.revision });
     if (body.confirm !== true) throw new HttpError(409, 'making a release live requires confirmation', { needsConfirm: 'activate', revision: catalog.revision });
     const releases = publisher.releases;
     const release = { releaseId, expectedRevision: catalog.revision };
@@ -1701,7 +1772,7 @@ export class Panel {
     const releaseId = body.releaseId as string;
     const target = catalog.releases.find((r) => r.releaseId === releaseId);
     if (!target) throw new HttpError(409, 'that release is not retained for this publication', { revision: catalog.revision });
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'release history changed since it was shown: review it and try again', { stale: 'release-catalog', revision: catalog.revision });
+    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
     const label = target.version ?? 'the legacy release';
     if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${label} is live; activate another version or unpublish before deleting it`, { live: true, revision: catalog.revision });
     if (catalog.requestedReleaseId === releaseId) throw new HttpError(409, `${label} is the requested deployment; activate another version or unpublish before deleting it`, { requested: true, revision: catalog.revision });
@@ -1715,12 +1786,25 @@ export class Panel {
     }, 'delete-release', snapshot, release);
   }
 
-  async unpublish(p: Project, body: { confirm?: boolean }): Promise<Job> {
+  async unpublish(p: Project, body: { confirm?: boolean; publisher?: unknown }): Promise<Job> {
     return this.withPluginServices(async () => this.prepareUnpublish(await this.prepareProject(p), body));
   }
-  private async prepareUnpublish(p: Project, body: { confirm?: boolean }): Promise<Job> {
+  private async prepareUnpublish(p: Project, body: { confirm?: boolean; publisher?: unknown }): Promise<Job> {
     if (!body.confirm) throw new HttpError(409, 'unpublish requires confirmation', { needsConfirm: 'unpublish' });
-    const { m, publisher, identity, snapshot } = this.publicationTarget(p);
+    if (body.publisher !== undefined && typeof body.publisher !== 'string') throw new HttpError(400, 'publisher must be a publisher name');
+    const target = this.publicationTarget(p);
+    const { m } = target;
+    let { publisher, identity, snapshot } = target;
+    // The Publish tab's Live list unpublishes from any publisher where the app is live, not only the selected one:
+    // that publisher, at its own route for this app, as the Live list shows it.
+    if (typeof body.publisher === 'string' && body.publisher !== target.publication.publisher) {
+      const found = publisherFor(this.publishers, body.publisher);
+      if (!found || publisherUnconfigured(found.publisher)) throw new HttpError(409, `publisher "${body.publisher}" is unavailable`);
+      const slug = target.publication.routes?.[found.publisher.name] ?? target.publication.slug;
+      publisher = found.publisher;
+      identity = { id: target.publication.id, slug };
+      snapshot = { ...snapshot, publisher: found.publisher.name, slug };
+    }
     return this.startJob('publication', p.id, `unpublish (${publisher.name}): ${m.name}`, async (ctx) => {
       await this.checkEffectiveManifest(p);
       return publisher.unpublish({ publication: identity, log: ctx.line });
@@ -1819,17 +1903,25 @@ export class Panel {
     });
   }
 
-  /** Source delivery is independent of any platform packager or publication identity. */
-  async sourceExport(p: Project): Promise<Job> {
+  /**
+   * Source delivery is independent of any platform packager or publication identity. It runs with what the RUN section
+   * shows, exactly as Build packages it (packageRunInputs): the chosen Run preset, else the current Run values.
+   */
+  async sourceExport(p: Project, body: { runPreset?: unknown; run?: unknown } = {}): Promise<Job> {
     this.refuseIfBusy(p.id);
     return this.withPluginServices(async () => {
+      const cursor = await this.appCursorOf(p);
       p = await this.prepareProject(p);
-      const m = this.editableManifest(p);
-      if (m.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
+      const own = this.editableManifest(p);
+      if (own.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
+      const { run, m, selection, plugins: runPlugins, config } = await this.packageRunInputs(own, body, cursor);
       return this.startJob('source-export', p.id, `export source: ${m.name}`, async ctx => {
         await this.checkEffectiveManifest(p);
         await this.checkHandPackageSupport(m);
-        const selection = await this.effectiveSelection(m, buildTargetOf(m) === 'webxr' ? 'webxr' : 'native');
+        if (run?.warning) ctx.line(`Warning: ${run.warning}`);
+        if (run) ctx.line(`Run values from ${run.source}: ${run.values.display}${run.values.display === 'desktop' ? ` (monitor ${run.values.monitor})` : ''}, ${run.values.flat ? '2D' : '3D'}, ${run.values.fullscreen ? 'fullscreen' : 'windowed'}`);
+        // The platform is the app's own Build tab choice (Desktop: none; Station: station), never a Run preset's.
+        ctx.line(`Platform: ${selection.platform || 'none (Desktop)'}, from the app's Build tab`);
         const hosted = buildTargetOf(m) !== 'webxr' && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
         let native: import('./packagers.ts').PackagerBuildOptions | undefined;
         const out = path.join(this.workspace, 'builds', 'source'), workDir = path.join(this.workspace, 'build', 'source');
@@ -1837,7 +1929,7 @@ export class Panel {
           const fresh = await resolvedHostFreshness(this.repo, this.workspace);
           if (!fresh.exists || fresh.outdated) throw new HttpError(409, 'Rebuild the host and selected providers before exporting native source');
           const built = await this.pluginDirs();
-          const plugins = [...new Set([...(selection.inputs ?? [selection.input]), selection.display, selection.platform].filter(name => name && !BUILTIN_PROVIDERS.has(name)))];
+          const plugins = [...new Set(runPlugins)];
           if (plugins.some(name => !built[name])) throw new HttpError(409, 'A selected provider is not built; rebuild the host first');
           const pluginDirs = Object.fromEntries(plugins.map(name => [name, built[name]]));
           const catalog = await resolvePluginCatalog(this.workspace, this.repo);
@@ -1850,7 +1942,7 @@ export class Panel {
           const entry = p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m);
           native = { workspace: this.workspace, app: entry, runtimeDir: fresh.runtimeDir, plugins, pluginDirs, pluginPayloads, selection,
             handPolicy: selection.handPolicy, handCorrection: selection.handCorrection,
-            handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, deliveryContext: 'desktop-export', config: await this.runtimeConfig(m, selection),
+            handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, deliveryContext: 'desktop-export', config,
             mesh: selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined,
             projectName: m.name, identity: {}, out, workDir, signal: ctx.signal, log: ctx.line };
         }
@@ -1858,7 +1950,10 @@ export class Panel {
         assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
         const generation = await fs.mkdtemp(path.join(inputRoot, 's-'));
         if (native) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(native) }, DELIVERY_PREPARATIONS);
-        const result = await exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: ctx.line }, path.join(generation, 'inputs'), out, workDir);
+        // Named like the app's package: its package title, else the app name.
+        const packageTitle = m.plugins?.[this.packagingOf(m).platform]?.title;
+        const title = typeof packageTitle === 'string' && packageTitle.trim() ? packageTitle : m.name;
+        const result = await exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, title, handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: ctx.line }, path.join(generation, 'inputs'), out, workDir);
         this.openInShell(out);
         return { zip: result.file, sizeBytes: result.sizeBytes };
       });
@@ -1874,36 +1969,98 @@ export class Panel {
     if (reason) throw new HttpError(409, reason);
   }
 
-  async packageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string }): Promise<Job> {
+  /**
+   * What a package runs with: the chosen Run preset, else the current Run values the page sent (also when the chosen
+   * preset was deleted, with a warning). Without either the app's own settings are packaged, as before.
+   */
+  /**
+   * What a package runs with, exactly as the RUN section shows it, for Build and Export alike: the app with the chosen Run
+   * preset's values (else the current Run values the page sent) applied, its effective selection, the plugins that
+   * selection needs, and the host configuration with the Run values' fullscreen, 2D and display fallback. The platform is
+   * the app's own (its Build tab: Desktop has none, Station is `station`); it is never taken from a Run preset.
+   */
+  private async packageRunInputs(own: Manifest, body: { runPreset?: unknown; run?: unknown }, appCursor: AppCursor = {}) {
+    const run = buildTargetOf(own) === 'webxr' ? null : await this.packageRun(body);
+    const m = withPackageRun(own, run?.values);
+    const packaging = this.packagingOf(m);
+    const found = packaging.available ? packagerFor(this.packagers, packaging.platform)?.packager : undefined;
+    const headset = buildTargetOf(m) === 'webxr';
+    const selection = await this.effectiveSelection(m, headset ? 'webxr' : 'native');
+    const plugins = headset ? [] : [...selection.inputs ?? [], selection.display, selection.platform].filter((n): n is string => !!n && !BUILTIN_PROVIDERS.has(n));
+    const config = headset ? undefined : await this.runtimeConfig(m, selection);
+    if (config && found?.standalone) delete config.plugins[packaging.platform];
+    // The package's desktop display opens fullscreen when its platform fixes that (Station) or as its Run values say
+    // (a request from an older page without them keeps the platform's own choice); its other settings are kept.
+    if (config && selection.display === 'desktop') config.plugins.desktop = { ...(config.plugins.desktop as Record<string, unknown> | undefined),
+      fullscreen: found?.fullscreen === true || (run ? run.values.fullscreen : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.fullscreen === 'true') };
+    // 2D starts the package in the orthographic camera (and in 2D on a 3D display), as Run does. A 3D display that is
+    // missing on the target machine falls back to the desktop display instead of stopping the app.
+    if (config) Object.assign(config, { ...(run?.values.flat ? { cameraProjection: 'orthographic', ...(selection.display !== 'desktop' ? { view: '2d' } : {}) } : {}),
+      ...(selection.display !== 'desktop' ? { displayFallback: 'desktop' } : {}) });
+    // The app's cursor style and scale start the package as they start a run; unset, the packaged runtime's defaults.
+    if (config && isCursorStyle(appCursor.cursor)) Object.assign(config, { cursor: appCursor.cursor });
+    if (config && isCursorScale(appCursor.cursorScale)) Object.assign(config, { cursorScale: appCursor.cursorScale });
+    return { run, m, selection, plugins, config, packaging };
+  }
+  /** An app's cursor style and scale: a bundled app's personal choice (its run settings), else its manifest's. */
+  private async appCursorOf(p: Project): Promise<AppCursor> {
+    const personal = p.readOnly && p.origin === 'bundled' && p.manifest ? (await readProjectRunSettings(this.repo, this.workspace, p).catch(() => null))?.values : undefined;
+    return { cursor: personal?.cursor ?? p.manifest?.cursor, cursorScale: personal?.cursorScale ?? p.manifest?.cursorScale };
+  }
+  private async packageRun(body: { runPreset?: unknown; run?: unknown }): Promise<{ values: RunPresetValues; source: string; warning?: string } | null> {
+    const current = body.run === undefined || body.run === null ? null : runPresetValues(body.run);
+    if (typeof body.runPreset === 'string' && body.runPreset) {
+      const preset = (await readRunPresets(this.repo, this.workspace)).presets.find(entry => entry.id === body.runPreset);
+      if (preset) return { values: runPresetValues(preset), source: `Run preset "${preset.name}"` };
+      if (current) return { values: current, source: 'current Run values', warning: 'The chosen Run preset no longer exists; packaging the current Run values instead.' };
+      throw new HttpError(409, 'The chosen Run preset no longer exists; choose another one');
+    }
+    return current ? { values: current, source: 'current Run values' } : null;
+  }
+  async packageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }): Promise<Job> {
     validateRunOverrides(body.debugPreset === undefined ? {} : { debugPreset: body.debugPreset });
+    // A host Rebuild in progress replaces the host, the plugins and the service catalogs: the Build waits behind it in
+    // the queue and reads all of them, and asks nothing, when it starts.
+    if (this.jobs.running().some(job => job.kind === 'host-rebuild')) {
+      const cursor = await this.appCursorOf(p), name = this.manifestOf(p)?.name ?? p.id;
+      return this.startJob('package', p.id, `build package: ${name}`, async ctx => this.withPluginServices(async () => {
+        const run = await this.packageRun(body), own = this.manifestOf(p);
+        if (own) await this.checkHandPackageSupport(buildTargetOf(own) !== 'webxr' ? withPackageRun(own, run?.values) : own);
+        const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, cursor);
+        return recipe.work(ctx);
+      }));
+    }
+    const run = await this.packageRun(body);
     // During refresh the service catalogs are deliberately empty: refuse admission before
     // inspecting project or publication state, just as the other service consumers do.
     if (this.changingPlugins || this.preparingRebuild) throw this.servicesRefusal('Plugin services are changing; retry after the update');
-    const manifest = this.manifestOf(p);
+    const own = this.manifestOf(p), manifest = own && buildTargetOf(own) !== 'webxr' ? withPackageRun(own, run?.values) : own;
     if (manifest) {
       const platform = this.packagingOf(manifest).platform;
       await this.checkHandPackageSupport(manifest);
       try { await packagePublication(manifest, platform, this.publishers); }
       catch (error) { throw new HttpError(409, (error as Error).message); }
     }
+    // Read before preparing: a bundled app keeps its cursor as a personal choice of the original project.
+    const cursor = await this.appCursorOf(p);
     if (await this.preparationNeeded({ action: 'package', native: buildTargetOf(this.manifestOf(p)) !== 'webxr' })) {
       p = await this.prepareProject(p);
       return this.startJob('package', p.id, `build package: ${p.manifest?.name ?? p.id}`, async ctx => {
         await this.prepareFor(ctx, { action: 'package', native: buildTargetOf(this.manifestOf(p)) !== 'webxr' });
         return this.withPluginServices(async () => {
-          const recipe = await this.preparePackageBuild(await this.prepareProject(p), body);
+          const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, cursor);
           return recipe.work(ctx);
         });
       });
     }
     return this.withPluginServices(async () => {
-      const recipe = await this.preparePackageBuild(await this.prepareProject(p), body);
+      const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, cursor);
       return this.startJob('package', p.id, recipe.title, recipe.work);
     });
   }
-  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string }) {
-    const m = this.editableManifest(p);
-    const packaging = this.packagingOf(m);
+  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }, cursor?: AppCursor) {
+    const own = this.editableManifest(p);
+    const { run, m, selection, plugins, config, packaging } = await this.packageRunInputs(own, body, cursor);
     if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
     const packager = packagerFor(this.packagers, packaging.platform)!.packager;
     const setup = await this.packageSetupStatus(p);
@@ -1917,48 +2074,50 @@ export class Panel {
     try { out = packageOutput(path.join(this.workspace, 'builds'), packaging.channel, version); }
     catch (error) { throw new HttpError(400, (error as Error).message); }
     const identity = { ...baseIdentity, version };
+    // The package shows the version it is built with (host info `appVersion`).
+    if (config && isAppVersion(version)) Object.assign(config, { appVersion: version });
     const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
     if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
     const confirm = new Set(body.confirm ?? []);
-    // The version the person set is the one built, also below an earlier build they deleted: only a package of that exact
-    // version still in the list stops it (it would be overwritten), with the next free version offered.
+    // The version the person set is the one built, also below an earlier build they deleted: a package of that exact
+    // version still in the list stops it (it would be overwritten) until the person confirms deleting it
+    // ('replace-version'); the job then deletes it first and builds that same version.
     const existing = str('id') ? await this.packages.versionsOf(str('id')!, packaging.channel) : [];
     const taken = (v: string) => existing.some((e) => compareVersions(e, v) === 0);
-    if (taken(version)) {
+    const replaced = taken(version)
+      ? (await this.packages.list()).filter((pkg) => pkg.id === str('id') && pkg.channel === packaging.channel && pkg.version !== null && compareVersions(pkg.version, version) === 0)
+      : [];
+    if (taken(version) && (!confirm.has('replace-version') || !replaced.length)) {
       let suggested = nextVersion(version);
       while (taken(suggested)) suggested = nextVersion(suggested);
-      throw new HttpError(409, `version ${version} is already packaged: delete that package first, or use ${suggested}?`, { needsConfirm: 'version', suggested });
+      const named = replaced.length === 1 ? ` (${replaced[0].file}, ${packageSize(replaced[0].sizeBytes)})` : replaced.length > 1 ? ` (${replaced.length} files)` : '';
+      throw new HttpError(409, `Version ${version} is already packaged${named}. Delete it and build again?`,
+        { needsConfirm: 'replace-version', version, suggested, packages: replaced.map((pkg) => ({ file: pkg.file, sizeBytes: pkg.sizeBytes })) });
     }
     // A headset package carries only the web app: no host, no native plugins.
     const headset = buildTargetOf(m) === 'webxr';
-    let runtimeDir = '', pluginDirs: Record<string, string> = {}, plugins: string[] = [];
-    const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
-    const selection = await this.effectiveSelection(m, headset ? 'webxr' : 'native');
-    if (!headset) {
+    // The host and its plugins as they are when the job starts: a Build queued behind a host Rebuild packages what that
+    // Rebuild made, not what was there when Build was pressed.
+    const hostInputs = async () => {
       const fresh = await resolvedHostFreshness(this.repo, this.workspace);
       if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
       if (fresh.outdated && !confirm.has('host'))
         throw new HttpError(409, `Host sources or plugins changed (${fresh.newestSource ?? 'source membership'}): the package would ship outdated artifacts. Rebuild the host first?`, { needsConfirm: 'host' });
-      runtimeDir = fresh.runtimeDir;
       const built = await this.pluginDirs();
-      plugins = [...selection.inputs ?? [], selection.display, selection.platform].filter((n) => n && !BUILTIN_PROVIDERS.has(n));
       const missing = plugins.filter((n) => !built[n]);
       if (missing.length) throw new HttpError(409, `plugin ${missing.join(', ')} is not built in the workspace: rebuild the host first`);
-      pluginDirs = Object.fromEntries(plugins.map((n) => [n, built[n]]));
+      const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
       const catalog = await resolvePluginCatalog(this.workspace, this.repo);
       for (const name of plugins) {
         const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
         if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, owner: owner.key };
       }
-    }
+      return { runtimeDir: fresh.runtimeDir, pluginDirs: Object.fromEntries(plugins.map((n) => [n, built[n]])) as Record<string, string>, pluginPayloads };
+    };
+    // Asked now, while the person is there; not while a host Rebuild waits in the queue, which makes it current.
+    if (!headset && !this.jobs.active().some(job => job.kind === 'host-rebuild')) await hostInputs();
     const mesh = !headset && selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined;
     const debug = headset ? undefined : await this.debugTools.packageSnapshot(body.debugPreset);
-    const config = headset ? undefined : await this.runtimeConfig(m, selection);
-    if (config && packager.standalone) delete config.plugins[packaging.platform];
-    // The package's desktop display opens fullscreen when its platform fixes that (Station) or as chosen for this
-    // platform (Desktop, windowed by default), whatever the author last ran with; its other settings are kept.
-    if (config && selection.display === 'desktop') config.plugins.desktop = { ...(config.plugins.desktop as Record<string, unknown> | undefined),
-      fullscreen: packager.fullscreen === true || (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.fullscreen === 'true' };
     let publication: Awaited<ReturnType<typeof packagePublication>>;
     try { publication = await packagePublication(m, packaging.platform, this.publishers); }
     catch (error) { throw new HttpError(409, (error as Error).message); }
@@ -1971,7 +2130,20 @@ export class Panel {
     const label = str('id') ?? m.name;
     const platform = packaging.platform;
     return { title: `build and package (${packager.name}): ${label} ${version}`, work: async (ctx: JobContext) => {
+      const { runtimeDir, pluginDirs, pluginPayloads } = headset ? { runtimeDir: '', pluginDirs: {} as Record<string, string>, pluginPayloads: {} } : await hostInputs();
+      // Confirmed: the existing package of this version goes first, then the same version is built.
+      for (const pkg of replaced) {
+        ctx.line(`Deleting the existing package of version ${version}: ${pkg.file} (${packageSize(pkg.sizeBytes)})`);
+        try { await this.packages.delete(pkg.channel, pkg.file, pkg.folder); }
+        catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          const reason = code === 'EBUSY' || code === 'EPERM' || code === 'EACCES' ? 'it is in use or locked by another program' : (error as Error).message;
+          throw new Error(`Could not delete the existing package ${pkg.file}: ${reason}. Close what uses it, then build again.`);
+        }
+      }
       await this.ensureBrowserBuild(p, m, ctx);
+      if (run?.warning) ctx.line(`Warning: ${run.warning}`);
+      if (run) ctx.line(`Run values from ${run.source}: ${run.values.display}${run.values.display === 'desktop' ? ` (monitor ${run.values.monitor})` : ''}, ${run.values.flat ? '2D' : '3D'}, ${run.values.fullscreen ? 'fullscreen' : 'windowed'}`);
       ctx.line(headset
         ? `${packager.name} package of ${p.id} ${version}: WebXR headset app (no host)`
         : `${packager.name} package of ${p.id} ${version}: ${selection.display} + ${(selection.inputs ?? []).join(', ')} + ${selection.platform}; plugins ${plugins.join(', ') || 'none'}`);
@@ -2049,6 +2221,55 @@ export class Panel {
       const settings = await saveProjectRunSettings(this.repo, this.workspace, p, overrides, revision);
       this.hub.send('projects-changed', { projectId: p.id });
       return settings;
+    } finally { this.settingsWrites.delete(p.id); }
+  }
+
+  /** The cursor style and scale a running app reads live (GET /api/app-cursor): what is saved for the app now. */
+  async appCursor(p: Project): Promise<AppCursor> {
+    const cursor = await this.appCursorOf(p);
+    return { cursor: resolveCursorStyle(cursor.cursor), cursorScale: isCursorScale(cursor.cursorScale) ? cursor.cursorScale : CURSOR_SCALE.default };
+  }
+
+  /**
+   * Saves an app's cursor style and scale, also while that app runs: the run reads them live, so they are the one
+   * choice that changes during a run and is still saved. Only these two fields change; every other setting keeps its
+   * idle-only lock. A bundled app keeps them with its personal run settings, any other app in its manifest.
+   */
+  async saveAppCursor(p: Project, body: { cursor?: unknown; cursorScale?: unknown }): Promise<AppCursor> {
+    if (!isCursorStyle(body.cursor)) throw new HttpError(400, 'cursor must be one of the cursor styles');
+    if (body.cursorScale !== undefined && !isCursorScale(body.cursorScale)) throw new HttpError(400, `cursorScale must be ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
+    if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
+    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
+    const job = this.jobs.active().find(j => j.projectId === p.id);
+    if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
+    if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
+    const cursor = body.cursor, cursorScale = body.cursorScale as number | undefined;
+    this.settingsWrites.add(p.id);
+    try {
+      if (p.readOnly && p.origin === 'bundled') {
+        const current = await readProjectRunSettings(this.repo, this.workspace, p);
+        const overrides: Record<string, unknown> = { ...current.overrides, cursor };
+        if (cursorScale === undefined) delete overrides.cursorScale; else overrides.cursorScale = cursorScale;
+        await saveProjectRunSettings(this.repo, this.workspace, p, overrides, current.revision);
+      } else {
+        // A running bundled app's own run holds its operation lock; this panel is that holder, and the save is one atomic
+        // manifest write of the two fields, so it goes ahead inside the run. Otherwise the lock is taken as for any save.
+        const write = async () => {
+          const fresh = await readProject(p.dir, p.id, p.section);
+          if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
+          const manifest: Manifest = { ...fresh.manifest, cursor };
+          if (cursorScale === undefined) delete manifest.cursorScale; else manifest.cursorScale = cursorScale;
+          const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
+            if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
+            throw e;
+          });
+          if (r.errors.length) throw new HttpError(400, 'invalid settings', r.errors);
+        };
+        if (this.runner.projectId === p.id) await write();
+        else await withEmbeddedProjectLock(this.repo, this.projects, p, write);
+      }
+      this.hub.send('projects-changed', { projectId: p.id });
+      return { cursor, cursorScale };
     } finally { this.settingsWrites.delete(p.id); }
   }
 
@@ -2152,7 +2373,8 @@ export class Panel {
     }
     const route = projectPreviewRoute(p, bundledOutput ?? undefined);
     if (this.runner.busy) throw new HttpError(409, 'stop the running app first');
-    const cursor = (await readAppSettings(this.workspace)).cursor;
+    // The app's own cursor style and scale (Settings > Mouse); unset, the runtime defaults.
+    const cursor = resolveCursorStyle(m.cursor), cursorScale = isCursorScale(m.cursorScale) ? m.cursorScale : undefined;
     const session = randomUUID();
     const projection = flat ? 'orthographic' : 'perspective';
     const selection = await this.effectiveSelection(m, 'webxr');
@@ -2181,6 +2403,7 @@ export class Panel {
         url.searchParams.set('app-mouse', mouseEnabled ? '1' : '0');
         url.searchParams.set('app-hand', selection.handPolicy);
         url.searchParams.set('app-cursor', cursor);
+        if (cursorScale !== undefined) url.searchParams.set('app-cursor-scale', String(cursorScale));
         url.searchParams.set('app-preview-session', session);
         url.searchParams.set('app-preview-fullscreen', browser.fullscreen ? '1' : '0');
         url.searchParams.set('app-preview-route', route);
@@ -2258,7 +2481,8 @@ export class Panel {
       if (p.workingRoot) await this.ensureEffectiveDevInstalled(p); else await this.ensureDevInstalled();
     }
     const attemptedAt = Date.now();
-    const cursor = (await readAppSettings(this.workspace)).cursor;
+    // The app's own cursor style and scale (Settings > Mouse); unset, the runtime defaults.
+    const cursor = resolveCursorStyle(m.cursor), cursorScale = isCursorScale(m.cursorScale) ? m.cursorScale : undefined;
     this.nativeHandPolicy = selection.handPolicy === 'off' ? 'off' : 'native';
     this.activeHandPresetId = selection.handPresetId;
     const nativeHands = new LiveHands(selection.handProfile!, selection.handRevision);
@@ -2284,8 +2508,8 @@ export class Panel {
         projectId: p.id, projectName: m.name, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         builtUrl: mode === 'built' && this.panelUrl
-          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
-        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, flat, switchView: selection.display !== 'desktop', cameraView,
+          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
+        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, flat, switchView: selection.display !== 'desktop', cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],
       });
@@ -2419,7 +2643,7 @@ export class Panel {
         sendJson(res, 202, jobSummary(this.rebuildApp(p)));
         return true;
       case 'export-source':
-        sendJson(res, 202, jobSummary(await this.sourceExport(p)));
+        sendJson(res, 202, jobSummary(await this.sourceExport(p, await readJson(req))));
         return true;
       case 'package':
         sendJson(res, 202, jobSummary(await this.packageBuild(p, await readJson(req))));
@@ -2442,6 +2666,10 @@ export class Panel {
         return true;
       case 'unpublish':
         sendJson(res, 202, jobSummary(await this.unpublish(p, await readJson(req))));
+        return true;
+      case 'publication-refresh':
+        await this.refreshPublication(p);
+        sendJson(res, 200, {});
         return true;
       case 'render-icon':
         sendJson(res, 202, jobSummary(this.renderIcon(p)));
@@ -2493,8 +2721,10 @@ export class Panel {
             monitor: p.readOnly && monitor === undefined ? undefined : screen, clientPort: req.socket.remotePort ?? 0,
           }, ctx);
         });
-        if (await this.preparationNeeded({ action: 'browser' })) {
-          const job = this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await launch(ctx) })));
+        // A conflicting job (a build of this app, a Rebuild) is active: the Run waits in the queue instead of being refused.
+        if (await this.preparationNeeded({ action: 'browser' }) || this.jobs.conflict('preview-run', p.id)) {
+          const job = this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await launch(ctx) })),
+            null, null, null, { key: `preview-run\0${p.id}\0${runMode}` });
           sendJson(res, 202, jobSummary(job)); return true;
         }
         const url = await launch();
@@ -2522,9 +2752,11 @@ export class Panel {
           return this.run(p, runMode, p.readOnly && flat === undefined ? undefined : flat === true, p.readOnly && cameraView === undefined ? undefined : cameraView === true,
             { fullscreen: p.readOnly && fullscreen === undefined ? undefined : fullscreen === true, monitor: p.readOnly && monitor === undefined ? undefined : screen }, ctx, debugPreset);
         });
-        if (await this.preparationNeeded({ action: 'run', native: true })) {
+        // A conflicting job (a build of this app, a Rebuild) is active: the Run waits in the queue instead of being refused.
+        if (await this.preparationNeeded({ action: 'run', native: true }) || this.jobs.conflict('run', p.id)) {
           if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
-          const job = this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => { await launch(ctx); return { launched: true }; }));
+          const job = this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => { await launch(ctx); return { launched: true }; }),
+            null, null, null, { key: `run\0${p.id}\0${runMode}` });
           sendJson(res, 202, jobSummary(job));
         } else {
           const job = await launch();
@@ -2654,18 +2886,28 @@ export class Panel {
       sendJson(res, 200, { deleted: file });
       return true;
     }
+    if (api[0] === 'run' && api[1] === 'presets') {
+      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await readRunPresets(this.repo, this.workspace)); return true; }
+      const action = api.length === 2 && method === 'POST' ? 'add' : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
+        : api.length === 4 && api[3] === 'values' && method === 'PUT' ? 'overwrite' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
+      if (!action) return false;
+      const saved = await mutateRunPresets(this.repo, this.workspace, action, action === 'add' || action === 'reorder' ? undefined : api[2], await readJson<Record<string, unknown>>(req));
+      this.hub.send('run-presets-changed', {});
+      sendJson(res, 200, saved);
+      return true;
+    }
     if (api[0] === 'hands' && api[1] === 'presets') {
       if (method === 'GET' && api.length === 2) { sendJson(res, 200, handPresetsList(await readHandPresetsState(this.repo, this.workspace))); return true; }
       const action = api.length === 2 && method === 'POST' ? 'add' : api.length === 3 && api[2] === 'selected' && method === 'PUT' ? 'select'
         : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
-        : api.length === 3 && api[2] === 'import' && method === 'POST' ? 'import' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
+        : api.length === 3 && api[2] === 'import' && method === 'POST' ? 'import' : api.length === 4 && api[3] === 'values' && method === 'PUT' ? 'overwrite' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
       if (!action) return false;
       if (this.currentRunHands()) throw new HttpError(409, 'Stop the app before editing workspace presets');
       if (this.savingHands || this.handSessions.preparing || this.preparingNativeRun || this.preparingPreview) throw new HttpError(409, 'Wait for Hands preparation before saving presets');
       this.savingHands = true;
       try {
         const previous = await readHandPresetsState(this.repo, this.workspace);
-        const saved = await mutateHandPresets(this.repo, this.workspace, action, action === 'rename' || action === 'delete' ? api[2] : undefined, await readJson<Record<string, unknown>>(req));
+        const saved = await mutateHandPresets(this.repo, this.workspace, action, action === 'rename' || action === 'delete' || action === 'overwrite' ? api[2] : undefined, await readJson<Record<string, unknown>>(req));
         if (previous.selected !== saved.selected && this.handSessions.live) {
           const selected = await readHandPreset(this.repo, this.workspace, saved.selected);
           this.sessionHandPresetId = selected.id;
@@ -2673,7 +2915,7 @@ export class Panel {
           this.applyMeshChoice(selected.state, await discoverHandMeshPlugins(this.repo, this.workspace), this.handSessions.meshRun);
         }
         this.hub.send('hands-changed', {}); this.hub.send('projects-changed', {});
-        sendJson(res, 200, handPresetsList(saved));
+        sendJson(res, 200, { ...handPresetsList(saved), ...(saved.created ? { created: saved.created } : {}), ...(saved.kept ? { kept: saved.kept } : {}) });
       } finally { this.savingHands = false; }
       return true;
     }
@@ -2697,7 +2939,8 @@ export class Panel {
         this.savingHands = true;
         try {
           const body = await readJson<{ presetId?: unknown; selected?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown; runId?: unknown }>(req);
-          const preset = await this.handsPreset(body.presetId); if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
+          let preset = await this.handsPreset(body.presetId); if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
+          if (method === 'PUT') preset = await this.customHandsEdit(req, preset, body);
           const registry = await liveCorrectionRegistry(this.repo, this.workspace);
           let saved = preset.state;
           if (method === 'PUT') {
@@ -2820,8 +3063,9 @@ export class Panel {
         this.savingHands = true;
         try {
           const body = await readJson<{ presetId?: unknown; selected?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown }>(req);
-          const preset = await this.handsPreset(body.presetId);
+          let preset = await this.handsPreset(body.presetId);
           if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
+          preset = await this.customHandsEdit(req, preset, body);
           const registry = await discoverHandMeshPlugins(this.repo, this.workspace);
           const state = preset.state;
           const initial = state.exists ? state.provider : selectedHandProvider(state, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), 'native').key;
@@ -2850,8 +3094,9 @@ export class Panel {
         this.savingHands = true;
         try {
           const body = await readJson<{ presetId?: unknown; profile?: unknown; revision?: string; registryRevision?: string }>(req);
-          const preset = await this.handsPreset(body.presetId);
+          let preset = await this.handsPreset(body.presetId);
           if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
+          preset = await this.customHandsEdit(req, preset, body);
           const state = preset.state;
           let initial = null;
           if (!state.exists) {
@@ -2879,8 +3124,9 @@ export class Panel {
         this.savingHands = true;
         try {
           const body = await readJson<{ presetId?: unknown; provider?: unknown; revision?: string; registryRevision?: string }>(req);
-          const preset = await this.handsPreset(body.presetId);
+          let preset = await this.handsPreset(body.presetId);
           if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
+          preset = await this.customHandsEdit(req, preset, body);
           const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
           if (body.registryRevision !== registry.revision) throw new HttpError(409, 'Hand providers changed; reload before saving');
           if (body.provider !== null && (!validHandProviderKey(body.provider) || !registry.providers.some(p => p.available && sameHandProvider(p, body.provider as import('./hand-providers.ts').HandProviderKey))))
@@ -2950,7 +3196,8 @@ export class Panel {
         const providers = available.providers.map(presentProvider);
         const handProviders = handRegistry(catalog, available, all).providers;
         // Per Hands preset, where Hand input can run: the same shared rule the runs and packages resolve with.
-        const presetIds = ['default', ...(await readHandPresetsState(this.repo, this.workspace).then(appHandPresetsList, () => [])).map(preset => preset.id)];
+        // Apps' own Custom values too: an app on them asks for their availability.
+        const presetIds = ['default', ...(await readHandPresetsState(this.repo, this.workspace).then(state => state.presets.map(preset => preset.id), () => []))];
         const handAvailability = Object.fromEntries((await Promise.all(presetIds.map(async id => {
           const preset = await readHandPreset(this.repo, this.workspace, id).catch(() => null);
           return preset ? [[id, handAvailabilityByPlatform({ exists: preset.provider !== null, provider: preset.provider }, handProviders)]] : [];
@@ -3053,17 +3300,10 @@ export class Panel {
         sendJson(res, 200, { closed: true });
         return true;
       }
-      case 'GET app-settings':
-        sendJson(res, 200, await readAppSettings(this.workspace));
+      case 'GET cursor-styles':
+        // The runtime's cursor styles with their names, for an app's Settings > Cursor.
+        sendJson(res, 200, cursorStyleChoices());
         return true;
-      case 'PUT app-settings': {
-        const body = await readJson(req);
-        let saved;
-        try { saved = await saveAppSettings(this.workspace, body); }
-        catch (error) { throw new HttpError(400, (error as Error).message); }
-        sendJson(res, 200, saved);
-        return true;
-      }
       case 'GET run':
         sendJson(res, 200, { state: this.runner.state(), log: this.runner.logLines() });
         return true;

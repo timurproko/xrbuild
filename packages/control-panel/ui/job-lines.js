@@ -13,7 +13,9 @@ const DONE = /^(resolve|stage|verify|target): ([a-z][a-z ]*?) done: /;
 export const JOB_LINE_QUIET_MS = 10000;
 /** When each job's lines last kept a packager entry. */
 const keptAt = new WeakMap();
-const ARCHIVE_ENTRY = /^\[\s*(\d+)\/(\d+)\]/;
+/** `[n/N]`, the counts with or without thousands separators, padded inside or after the brackets. */
+const ARCHIVE_ENTRY = /^\s*\[\s*([\d,]+)\/([\d,]+)\]/;
+const number = (text) => Number(text.replaceAll(',', ''));
 const LABELS = {
   'checking mesh runtime': 'Checking the mesh runtime',
   'checking payloads': 'Checking plugin payloads',
@@ -32,7 +34,7 @@ export const keptJobLine = (text) => KEPT.test(String(text));
 function archiveEntry(text) {
   const entry = ARCHIVE_ENTRY.exec(String(text));
   if (!entry) return null;
-  const at = Number(entry[1]), total = Number(entry[2]);
+  const at = number(entry[1]), total = number(entry[2]);
   return total > 0 ? { total, percent: Math.floor(at * 100 / total) } : null;
 }
 
@@ -92,7 +94,7 @@ export function lineProgress(text, stage = null) {
   if (own) return { phase: own[1], activity: own[2], at: Number(own[3].replaceAll(',', '')), total: own[4] ? Number(own[4].replaceAll(',', '')) : null };
   if (DONE.test(line)) return null;
   const entry = stage === 'target' ? ARCHIVE_ENTRY.exec(line) : null;
-  if (entry) return { phase: 'target', activity: 'writing the archive', at: Number(entry[1]), total: Number(entry[2]) };
+  if (entry) return { phase: 'target', activity: 'writing the archive', at: number(entry[1]), total: number(entry[2]) };
   return undefined;
 }
 
@@ -108,4 +110,132 @@ export function progressText(job) {
       : `${label}: ${count(progress.at)} files`;
   }
   return STAGE_TEXT[job?.stage] ?? null;
+}
+
+/**
+ * A job line as the progress dialog's log shows it: a progress line loses its `<phase>: <activity> ` prefix, because
+ * the dialog's description line names that activity (`[20,846/22,907]  91%  3,066 MB …`). Every other line, and the
+ * stored job log, stay whole.
+ */
+export function displayJobLine(text) {
+  const line = String(text), own = PROGRESS.exec(line);
+  return own ? line.slice(own.index + own[1].length + 2 + own[2].length + 1) : line;
+}
+
+const PIPELINE_TEXT = {
+  'resolve': 'Resolving the package inputs…', 'stage': 'Staging files…', 'verify': 'Verifying the package…',
+  'resolve source': 'Resolving the app source…', 'stage source': 'Staging the app source…', 'verify source': 'Verifying the source…',
+  'target source': 'Writing the source archive…',
+};
+/** What runs once an activity is done, until the next one reports: `<phase>: <activity>` → description. */
+const AFTER = {
+  'resolve: checking mesh runtime': 'Resolving the package inputs…', 'resolve: checking payloads': 'Resolving the package inputs…',
+  'stage: copying': 'Checking prerequisites and plugins…', 'stage: checking mesh runtime': 'Checking staged files…',
+  'stage: checking copies': 'Summarizing the package contents…', 'verify: scanning': 'Verifying the package…',
+};
+/** Lines that start a named step of a target, read from the end of the job's lines. */
+const TARGET_STEPS = [
+  [/^installed payload: /, 'Finishing the package…'],
+  [/^measurement: target completed /, 'Checking the archive against the package…'],
+  [/^desktop candidate: /, 'Checking the staged tree…'],
+  [/^desktop folder: /, 'Writing the archive…'],
+  [/^source export: /, 'Finishing the source archive…'],
+];
+
+/**
+ * A job dialog's description for a running job: the activity running now as a plain sentence (`Scanning the package…`),
+ * from the job's own lines, in step with the log's latest header; its count shows once, in the log. Between counted
+ * activities it names the step that runs then (`Writing the archive…`), so a named activity never shows as the
+ * stage's generic text. Null before the pipeline starts.
+ */
+export function activityText(job) {
+  const lines = job?.lines ?? [], stage = job?.stage ?? null;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = String(lines[i]);
+    const entered = /^pipeline: (\S+)(?: (\S+))?/.exec(line);
+    if (entered) {
+      const key = entered[2] ? `${entered[1]} ${entered[2]}` : entered[1];
+      return PIPELINE_TEXT[key] ?? (entered[1] === 'target' ? `Building the ${entered[2] ?? ''} package…`.replace('  ', ' ') : null);
+    }
+    const progress = lineProgress(line, stage);
+    if (progress) return `${LABELS[progress.activity] ?? `${progress.activity[0].toUpperCase()}${progress.activity.slice(1)}`}…`;
+    const done = DONE.exec(line);
+    if (done) {
+      if (done[1] !== 'target') return AFTER[`${done[1]}: ${done[2]}`] ?? progressText({ stage: done[1] });
+      // A target's staged trees are checked before it builds, after it builds, and after its archive is reconciled.
+      let built = false;
+      for (let j = i - 1; j >= 0 && !/^pipeline: /.test(String(lines[j])); j--) if (/^measurement: target completed /.test(String(lines[j]))) { built = true; break; }
+      return built ? 'Publishing the package…' : 'Preparing the package folder…';
+    }
+    if (/^check .+: (?:done in|failed after) /.test(line) && stage === 'stage') return AFTER['stage: copying'];
+    const step = TARGET_STEPS.find(([pattern]) => pattern.test(line));
+    if (step) return step[1];
+  }
+  return null;
+}
+
+/**
+ * A job's lines as a job dialog's log shows them, each piece once: an activity's original `<phase>: <activity>` line
+ * is its header, written once when it starts (after a blank line), and its progress lines and closing `done:` summary
+ * follow under it without that prefix. Lines of activities that run at the same time gather under their own headers.
+ * A packager's archive entries in the target stage go under `target: writing the archive`. Every other line shows as
+ * it is, in order. The stored job log keeps every full line.
+ */
+export function displayJobLines(lines = []) {
+  const shown = [], open = new Map();
+  let stage = null;
+  // Puts a line at the end of its activity's block, moving the blocks below it down.
+  const place = (header, text) => {
+    const at = open.get(header) + 1;
+    shown.splice(at, 0, text);
+    for (const [key, end] of open) if (end >= at) open.set(key, end + 1);
+    open.set(header, at);
+  };
+  for (const raw of lines) {
+    const text = String(raw);
+    stage = pipelineStage(text) ?? stage;
+    const own = PROGRESS.exec(text), entry = !own && stage === 'target' && ARCHIVE_ENTRY.test(text);
+    if (own || entry) {
+      const header = own ? `${own[1]}: ${own[2]}` : 'target: writing the archive';
+      if (open.has(header)) place(header, displayJobLine(text));
+      else { if (shown.length) shown.push(''); shown.push(header, displayJobLine(text)); open.set(header, shown.length - 1); }
+      continue;
+    }
+    const done = DONE.exec(text), header = done && `${done[1]}: ${done[2]}`;
+    if (done && open.has(header)) { place(header, text.slice(header.length + 1)); open.delete(header); continue; }
+    if (entry === false && stage === 'target' && !text.trim() && open.has('target: writing the archive')) continue;
+    shown.push(text);
+  }
+  return shown;
+}
+
+/**
+ * A failed job's short summary for a job dialog's description: the failure's first clause (the text before its first
+ * `: `), as a sentence with a capital first letter and no trailing detail, e.g. `could not create package archive:
+ * Exception calling …` → `Could not create package archive`. A leading `Error:`/`FAILED:` label is skipped. When the
+ * first clause is not a readable sentence (a path, a code like ENOENT, exception text), it is `fallback`. The full
+ * error stays in the log (`FAILED: …`).
+ */
+export function failureSummary(error, fallback = 'The job failed; the log below shows why.') {
+  let text = String(error ?? '').split(/\r?\n/)[0].trim();
+  // A program fault (TypeError, RangeError…) is raw exception text, never a summary.
+  if (/^(?!Error\b)[A-Z][A-Za-z]*Error\s*:/.test(text)) return fallback;
+  const exit = /^exit code (-?\d+)$/i.exec(text);
+  if (exit) return `A command failed (exit code ${exit[1]})`;
+  text = text.replace(/^(?:(?:[A-Za-z]*Error|Exception|FAILED|error|failed|Warning|warning)\s*:\s*)+/, '');
+  // A one-word step label (`Pull: …`, `ENOENT: …`) names where it failed; the summary is what follows it.
+  text = text.replace(/^[A-Za-z]+:\s+(?=\S)/, '');
+  const clause = text.split(/:\s/)[0].replace(/[\s.:;,]+$/u, '').trim();
+  const readable = clause.length >= 3 && clause.length <= 120 && /\s/.test(clause) && /^[\p{L}"'(]/u.test(clause)
+    && !/[\\/{}<>|`]|\bexception\b|\bat\s+\S+\s*\(|^[A-Z0-9_]+$/i.test(clause);
+  return readable ? `${clause[0].toLocaleUpperCase()}${clause.slice(1)}` : fallback;
+}
+
+/**
+ * A queued job's one-line state: what it waits for (the job runner starts it by itself, in order, when that ends), or
+ * null when the job is not queued.
+ */
+export function queuedJobText(job) {
+  if (job?.state !== 'queued') return null;
+  return job.waitingFor ? `Queued: waiting for “${job.waitingFor}” to finish. It starts by itself.` : 'Queued: it starts by itself.';
 }

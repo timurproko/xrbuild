@@ -23,11 +23,12 @@ test('the package dialog keeps its pipeline (X/4) through the archive and names 
   server.panel.publishers = { found: [], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   // The build job is the panel's own job runner, fed the lines a real Station build writes, one step at a time.
-  let context!: JobContext, finish!: () => void;
+  let context!: JobContext, finish!: () => void, failWith = '';
   const started = new Promise<void>(resolve => {
     server.panel.jobs.start('package', null, 'build and package (Station): progress 0.1.1', async ctx => {
       context = ctx; resolve();
       await new Promise<void>(done => { finish = done; });
+      if (failWith) throw new Error(failWith);
     });
   });
   await started;
@@ -57,13 +58,19 @@ test('the package dialog keeps its pipeline (X/4) through the archive and names 
       context.line('pipeline: stage'); context.line('closure: 22,900 files, 3,962,403,737 bytes to copy');
       await shows('Building package (2/4)', 'Staging files…');
       context.line('stage: copying [12,400/22,900]  37.4%  1,482 MB  52 MB/s  ~48 s left  runtime/hand-mesh/torch_cpu.dll');
-      await shows('Building package (2/4)', 'Staging files: 12,400 of 22,900');
-      context.line('stage: copying done: 22,900 files, 3,779 MB in 230 s');
+      // The description names the activity; its count shows once, in the log.
       await shows('Building package (2/4)', 'Staging files…');
+      context.line('stage: copying done: 22,900 files, 3,779 MB in 230 s');
+      // Between counted activities the description names the step that runs then, not the stage's generic text.
+      await shows('Building package (2/4)', 'Checking prerequisites and plugins…');
+      // The log lists the copy under one header line, its progress line without the phase prefix; the stored log keeps it.
+      const staged = String(await evaluate(`document.querySelector('#job-progress-output').textContent`)).split('\n');
+      assert.deepEqual(staged.slice(staged.indexOf('stage: copying') - 1, staged.indexOf('stage: copying') + 2), ['', 'stage: copying', '[12,400/22,900]  37.4%  1,482 MB  52 MB/s  ~48 s left  runtime/hand-mesh/torch_cpu.dll']);
+      assert.ok(server.panel.jobs.list().find(item => item.id === job.id)!.lines.includes('stage: copying [12,400/22,900]  37.4%  1,482 MB  52 MB/s  ~48 s left  runtime/hand-mesh/torch_cpu.dll'));
       context.line('pipeline: target station');
       // Two lines per archive entry, far more than the last twenty lines and the job's line limit.
       for (let i = 1; i <= 2100; i++) { context.line(`[${i}/22186]  ${(i / 221.86).toFixed(1)}%  ${i} MB  26 MB/s  ~120 s left  files/${i}`); context.line(''); }
-      await shows('Building package (4/4)', 'Writing the archive: 2,100 of 22,186');
+      await shows('Building package (4/4)', 'Writing the archive…');
       // The dialog's log keeps the latest entry of each whole percent (0 % to 9 % here) and none of the blank lines.
       const output = `document.querySelector('#job-progress-output').textContent`;
       await until(`${output}.includes('[2100/22186]')`, 'the latest entry reaches the log');
@@ -73,8 +80,15 @@ test('the package dialog keeps its pipeline (X/4) through the archive and names 
       const latest = Array.from({ length: 2100 }, (_, i) => i + 1).filter(n => n === 2100 || Math.floor((n + 1) * 100 / 22186) > Math.floor(n * 100 / 22186));
       assert.deepEqual(entries.map(line => Number(/^\[(\d+)\//.exec(line)![1])), latest);
       assert.equal(latest.length, 10);
-      const after = log.slice(log.findIndex(line => line.startsWith('pipeline: target')));
+      assert.equal(log.filter(line => line === 'target: writing the archive').length, 1, 'the entries sit under one header');
+      const after = log.slice(log.indexOf('target: writing the archive'));
       assert.equal(after.filter(line => !line.trim()).length, 0, 'no blank lines between the entries');
+      // A failure: the description is its short summary, the log keeps the whole error on its FAILED line.
+      failWith = "could not create package archive: Exception calling \"CreateEntryFromFile\" with \"4\" argument(s): \"The process cannot access the file because it is being used by another process.\"";
+      finish();
+      await shows('Package build failed', 'Could not create package archive');
+      await until(`${output}.includes(${JSON.stringify(`FAILED: ${failWith}`)})`, 'the full error stays in the log');
+      assert.equal(await evaluate(`document.querySelector('#job-progress-message').textContent.includes('…')`), false, 'no ellipsis');
     });
   } finally { finish?.(); await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

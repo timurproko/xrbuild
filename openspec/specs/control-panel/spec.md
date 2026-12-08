@@ -662,11 +662,15 @@ An app opened from a Launcher run started by the panel SHALL use the hand source
 
 ### Requirement: Project header gear menu
 
-The project header SHALL show a gear icon on the right that opens a menu with Export and Open JSON. Open JSON SHALL keep the previous manifest action. Export SHALL run as a background job and open the output folder when it succeeds.
+The project header SHALL show a gear icon on the right that opens a menu with Export ZIP… and Open JSON…. Open JSON… SHALL keep the previous manifest action. Export ZIP… SHALL run as a background job and open the output folder when it succeeds.
 
 #### Scenario: Export from the header
-- **WHEN** an app is selected and the person chooses Export in the gear menu
+- **WHEN** an app is selected and the person chooses Export ZIP… in the gear menu
 - **THEN** an export job starts, its log is shown, and the output folder opens on success
+
+#### Scenario: Menu labels
+- **WHEN** the person opens the gear menu
+- **THEN** its items read Export ZIP… and Open JSON…, each ending in an ellipsis because it opens more
 
 ### Requirement: Content-fit workspace sidebars
 
@@ -1162,7 +1166,7 @@ When a packager reports its prerequisites as a list of steps, Setup SHALL open a
 
 ### Requirement: Locked surfaces while components are pending
 
-While application components need a rebuild, Publish and Build SHALL stay visible and show "Locked until rebuild." in place of their content, with a Rebuild toast, instead of an error message. While a rebuild or update is queued or running, the Rebuild needed toasts SHALL stay hidden and return when it ends only if a rebuild is still needed.
+While application components need a rebuild, Publish and Build SHALL stay visible and show "Locked until rebuild." in place of their content, with a Rebuild toast, and Settings SHALL show the sections the tab shows unlocked. While a rebuild or update is queued or running, the Rebuild needed toasts SHALL stay hidden and return when it ends only if a rebuild is still needed.
 
 #### Scenario: Plugin changed
 
@@ -1172,6 +1176,10 @@ While application components need a rebuild, Publish and Build SHALL stay visibl
 #### Scenario: Rebuild already running
 - **WHEN** a rebuild starts while Build shows "Locked until rebuild."
 - **THEN** the Rebuild needed toast closes and does not reappear while the rebuild runs, and returns after it ends only if components still need a rebuild
+
+#### Scenario: Locked Build on a Headset choice
+- **WHEN** Build is locked until rebuild and its saved platform is Headset while the app runs on Browser
+- **THEN** Build stays selected and Settings shows only the sections a Headset build shows, with no Run or Debug section, and Build keeps Headset as its choice
 
 ### Requirement: Interrupted component rebuild recovers
 
@@ -1207,7 +1215,7 @@ While an app runs, its saved settings and their dropdowns SHALL be locked, and t
 
 ### Requirement: Maintenance status bar
 
-Every panel page SHALL show Restart, Rebuild and Update at bottom-left with their colours and hover reasons. Pending unswapped browser assets SHALL show Restart first; otherwise priority SHALL be Update, Rebuild, then Restart, with the next lower action beside a failed Update. Blocked actions SHALL be disabled with a reason. Update SHALL rebuild and restart as needed; Rebuild SHALL restart when needed. These controls SHALL NOT appear in the menu or header.
+Every panel page SHALL show Restart, Rebuild and Update at bottom-left with their colours and hover reasons. Pending unswapped browser assets SHALL show Restart first unless a Rebuild is needed; otherwise priority SHALL be Update, Rebuild, then Restart, with the next lower action beside a failed Update. Blocked actions SHALL be disabled with a reason. Update SHALL rebuild and restart as needed; Rebuild SHALL restart when needed. They SHALL NOT appear in the menu or header.
 
 #### Scenario: Nothing needed
 - **WHEN** no restart, rebuild or update is needed
@@ -1234,8 +1242,12 @@ Every panel page SHALL show Restart, Rebuild and Update at bottom-left with thei
 - **THEN** only Restart shows in its colour, and clicking it restarts the panel
 
 #### Scenario: Browser assets pending
-- **WHEN** a development browser-asset change cannot be loaded by a stylesheet swap even if Update or Rebuild is needed
+- **WHEN** a development browser-asset change cannot be loaded by a stylesheet swap and no Rebuild is needed, even if Update is needed
 - **THEN** the existing Restart item shows first with Panel files changed on hover until a fresh document loads, after which normal maintenance priority resumes
+
+#### Scenario: Rebuild and browser assets both pending
+- **WHEN** components need a rebuild and a browser-asset change also wants a restart
+- **THEN** only Rebuild shows, in its colour, and Restart shows only once the rebuild is done and a restart is still needed
 
 #### Scenario: Blocked by other work
 - **WHEN** a desktop setup runs while only Restart is needed
@@ -1343,11 +1355,15 @@ An app's Settings card SHALL hold a DEBUG section with one Overlay switch that d
 
 ### Requirement: Headset apps omit the Hands settings
 
-An app's Settings card SHALL omit its Hands group (preset, status and adjustments) when the selected platform is a Headset, which tracks hands itself. Desktop, Station and Browser SHALL keep it for apps that take hand input.
+An app's Settings card SHALL omit its Hands group (preset, status and adjustments) when the selected platform is a Headset, which tracks hands itself, or when the platform cannot run the preset's hands, as the Input list then offers no Hands. If Hands was the open tab, the first remaining tab SHALL show. Desktop, Station and Browser SHALL keep it where the preset's hands run there.
 
 #### Scenario: Headset selected
 - **WHEN** a hand-input app's platform is a Headset
 - **THEN** Settings shows no Hands group, and choosing Desktop, Station or Browser shows it again
+
+#### Scenario: Browser with native-only hands
+- **WHEN** a hand-input app runs in the Browser with a preset whose hands do not run there
+- **THEN** Settings on Run and Publish has no Hands tab, and Desktop shows it again
 
 ### Requirement: One edge rule on every page
 
@@ -1997,3 +2013,284 @@ The package list SHALL read packages directly in builds/<channel>/ as well as in
 #### Scenario: Deleting the last package of a version
 - **WHEN** the only package in a version folder is deleted from the list
 - **THEN** that file and its empty version folder go, and a flat package of the same name stays
+
+### Requirement: Workspace Run presets
+
+The panel SHALL keep Run presets in a workspace store and show one Run preset state in a RUN section on every tab. Editing a preset's value SHALL make it a Custom value until Save preset overwrites the preset explicitly. The last preset SHALL be deletable, and deleting the preset in use SHALL keep its values as Custom. Build SHALL package from the chosen preset.
+
+#### Scenario: Edit a preset value
+- **WHEN** the person changes a value of the preset in use
+- **THEN** the section shows Custom, checked like a selected preset, and the preset itself is unchanged until Save preset
+
+#### Scenario: Delete the preset in use
+- **WHEN** the person deletes the preset the app uses
+- **THEN** the app keeps its values as Custom and keeps running with them
+
+#### Scenario: Build from a preset
+- **WHEN** the person builds a package
+- **THEN** the package carries the values of the Run preset the Build tab shows
+
+### Requirement: Run keeps the current tab
+
+Pressing Run in the header SHALL start the app on the Run tab's platform and preset without moving the card off Build or Publish. A run from Build on a Build-only platform SHALL save the Run platform for the run, show the Build tab throughout, and give Build its own platform back when the run ends. A run SHALL start only once every platform save in progress has landed.
+
+#### Scenario: Run from Build
+- **GIVEN** the Build tab shows a Build-only platform such as Station or Headset
+- **WHEN** the person presses Run
+- **THEN** the run uses the Run tab's platform, Build stays selected, and Build shows its own platform again after the run
+
+#### Scenario: Run from Publish
+- **WHEN** the person presses Run on the Publish tab
+- **THEN** the run starts and Publish stays selected
+
+#### Scenario: Platform just chosen
+- **WHEN** the person presses Run while a platform choice is still being saved
+- **THEN** the run starts after that save and reads the platform the Run tab shows
+
+### Requirement: Queued conflicting jobs
+
+A job that conflicts with an active job SHALL wait in a queue instead of being refused, start by itself in order, show Queued and be cancellable. Repeating a queued job SHALL attach to it. A queued job that needs a failed or cancelled job's output SHALL fail naming that job. Update, desktop setup and cache maintenance SHALL still refuse while they conflict.
+
+#### Scenario: Build during a build
+- **WHEN** the person starts Run, Build, Rebuild, Export or Publish while a conflicting job runs
+- **THEN** the new job shows Queued and starts when the active job ends
+
+#### Scenario: Repeat a queued job
+- **WHEN** the person repeats a job that is already queued
+- **THEN** the panel attaches to the queued job instead of queuing a second one
+
+#### Scenario: Dependency failed
+- **WHEN** a job a queued job depends on fails or is cancelled
+- **THEN** the queued job fails with that job's name
+
+### Requirement: Per-app scene cursor settings
+
+Settings SHALL show a MOUSE section for an app whose inputs include the mouse, with a Cursor dropdown, a Dot switch beside Ring and a Scale from 1 to 5. The choice SHALL be saved per app, reach Run and preview, apply live to a running app within about a second, and be packaged into the host config for Build and Export. A Build on a WebXR platform SHALL show no MOUSE section.
+
+#### Scenario: Ring with dot
+- **WHEN** the person chooses Ring and turns Dot on
+- **THEN** the app's cursor is saved as `ring-dot`, and choosing Ring again later remembers the dot
+
+#### Scenario: Live change
+- **WHEN** the person changes Cursor, Dot or Scale while the app runs from the panel
+- **THEN** the running app shows the new cursor within about a second without a restart
+
+#### Scenario: Headset build
+- **WHEN** the Build tab shows a WebXR platform
+- **THEN** Settings has no MOUSE section and the package carries no cursor
+
+### Requirement: Collapsed Settings shows sections as tabs
+
+Collapsed Settings SHALL show its sections as tabs, one at a time, in a saved order; the expanded view SHALL stack the sections in that same order with dividers after the first. Publish and Run SHALL show their own full set of sections whatever Build platform came before. Only the chevron SHALL toggle a collapsible header.
+
+#### Scenario: Reorder tabs
+- **WHEN** the person reorders the Settings tabs and reloads
+- **THEN** the tabs and the stacked sections keep the new order
+
+#### Scenario: Publish after a Headset build
+- **WHEN** the person goes from Build on Headset to Publish
+- **THEN** Publish shows the Run tab's platform with its full set of sections
+
+### Requirement: Summary chips beside a dropdown
+
+Status chips beside a dropdown SHALL stay on one line centred on the dropdown as rendered. Chips that do not fit SHALL fold into a … chip whose tooltip shows every label as the row's own chips, kept inside the card. Chips SHALL not light up or open their dropdown.
+
+#### Scenario: Too many labels
+- **WHEN** a dropdown's chips do not fit on one line
+- **THEN** a … chip appears and its tooltip shows every label
+
+### Requirement: Packaged version asks before replacing
+
+Building a version that is already packaged SHALL ask Cancel or Delete, with Cancel focused so Enter never deletes. Delete SHALL remove that package and continue the same build; a locked package SHALL fail the job with the reason.
+
+#### Scenario: Same version again
+- **WHEN** the person builds a version that already has a package and chooses Delete
+- **THEN** the old package is removed and the build goes on
+
+#### Scenario: Enter on the question
+- **WHEN** the person presses Enter on the question
+- **THEN** the build is cancelled and nothing is deleted
+
+### Requirement: Job dialogs describe their activity
+
+A job dialog SHALL describe the running activity as a sentence, group each activity's progress under one log header with fixed columns, and state a failed job's short failure summary while the full error stays on the log's FAILED line. Retry SHALL be offered only after a failed or cancelled job.
+
+#### Scenario: Failed job
+- **WHEN** a job fails
+- **THEN** its description is the short failure summary and Retry is offered
+
+#### Scenario: Successful job that needs a restart
+- **WHEN** a job succeeds and asks for a restart
+- **THEN** the dialog offers no Retry
+
+### Requirement: Setup is never a plain disabled button
+
+While a packager's tools are first checked, the Build tab SHALL show a busy Checking… button with a spinner after it and a tooltip reachable by keyboard saying why, and no separate hint line. A re-check of a packager last known to need setup SHALL keep Setup pressable, open the remembered checklist at once, and update it when the check lands.
+
+#### Scenario: First check
+- **WHEN** an app's packager tools are checked for the first time
+- **THEN** the button reads Checking… with a spinner, its tooltip says Setup or Build is ready when the check is done, and no hint line shows
+
+#### Scenario: Re-check after setup was required
+- **WHEN** the person presses Setup while a re-check is still running
+- **THEN** the checklist opens at once with the remembered steps and stays open when the check answers
+
+### Requirement: Menus paint above overlay scrollbars
+
+Menus, submenus and dropdown lists SHALL open in the top layer, above the overlay scrollbars and every other layer, keeping their placement at the pointer or anchor.
+
+#### Scenario: Row menu over the Apps list scrollbar
+- **WHEN** the person opens an app's context menu next to the Apps list scrollbar in a small window
+- **THEN** the menu, not the scrollbar, lies under every point where they overlap, and its Favicon submenu paints above it
+
+### Requirement: Switch states
+
+A usable switch SHALL have a white thumb whether off or on; only a disabled switch SHALL fade, uniformly, keeping its white thumb, so the four states off, on, disabled off and disabled on are distinct. A disabled switch SHALL keep the default cursor, as a disabled slider does.
+
+#### Scenario: Disabled switch
+- **WHEN** a switch is disabled
+- **THEN** it fades as a whole, its thumb stays white and the pointer keeps the default cursor
+
+### Requirement: Development snapshots never offer Update
+
+An isolated development snapshot SHALL never offer Update, even when the background check sees new commits.
+
+#### Scenario: New commits upstream
+- **WHEN** the background check finds new commits while the panel runs a development snapshot
+- **THEN** the status bar offers no Update
+
+### Requirement: Manifest saves survive a held rename
+
+A manifest save SHALL retry a briefly held Windows rename, and a long toast message SHALL scroll inside a toast of normal height.
+
+#### Scenario: Rename briefly held
+- **WHEN** another process holds the manifest for a moment during a save
+- **THEN** the save retries and succeeds without an error toast
+
+### Requirement: A publish ends visibly
+
+Every publish, update or retry SHALL end in its job dialog: published, with the live version and its address, or failed, with the reason and Retry.
+
+#### Scenario: Publish fails, then succeeds
+- **WHEN** a publish fails and the person presses Retry, which succeeds
+- **THEN** the dialog first shows the reason with Retry, then the live version and its address
+
+### Requirement: Localhost publishes over loopback
+
+The Localhost publisher SHALL publish over http on 127.0.0.1 when no certificate and key are present, and over https with them. The published page SHALL be a secure context.
+
+#### Scenario: Fresh workspace
+- **WHEN** an app is published to Localhost on a workspace with no certificate
+- **THEN** the job ends published at an http://127.0.0.1 address and the page there is a secure context
+
+### Requirement: Localhost serves again after a restart
+
+After a panel restart, the Localhost publisher SHALL serve the recorded live version again by itself, without locking Publish. When it cannot serve, the app SHALL stay published with a calm status note saying what to do, never a red publication failure.
+
+#### Scenario: Panel restarted
+- **WHEN** the panel restarts and the page is reloaded with no job running
+- **THEN** Publish is enabled, nothing shows busy, there is no failure box and the live version is reachable
+
+#### Scenario: Port taken
+- **WHEN** the Loopback port is used by another program
+- **THEN** a calm note names the port and says to close that program or choose another port, then reload
+
+### Requirement: Release actions use the current list
+
+Publish, Activate and Delete SHALL decide on the release list as it is when pressed. A deleted version SHALL leave the list at once. A refused Activate, Delete or Unpublish SHALL keep its choice and say why in an error toast for that attempt only. Switching publishers SHALL show no earlier job's failure.
+
+#### Scenario: Refused Delete
+- **WHEN** the publisher refuses to delete a version
+- **THEN** the version stays listed and chosen, and a "Not deleted" toast gives the reason until the next attempt
+
+### Requirement: Busy actions keep their label
+
+A busy action button SHALL keep its label, be disabled and marked busy, with one spinner after the row's last button, so the row does not move. Publish, Update, Unpublish, Activate, Build, Setup and Checking… SHALL follow this; a Delete from a version's menu SHALL show its spinner after the disabled Activate.
+
+#### Scenario: Activate in progress
+- **WHEN** the person activates a version
+- **THEN** Activate keeps its label, the row's buttons stay in place and disabled, and one spinner follows the row
+
+#### Scenario: Spinner placement
+- **WHEN** a busy row shows its spinner, also after Checking… whose button and spinner share a tooltip
+- **THEN** the spinner is centred on the row's buttons and follows the last one by the row's own gap
+
+### Requirement: The host Rebuild receipt survives a held read
+
+The host Rebuild SHALL retry a rename of its receipt that another reader briefly holds, instead of failing the rebuild.
+
+#### Scenario: Receipt briefly held
+- **WHEN** another process reads the receipt while the rebuild replaces it
+- **THEN** the rebuild retries and records its receipt
+
+### Requirement: The default app icon is transparent
+
+The generated default app icon SHALL have a transparent background outside its shape, wherever it is used: the Apps list, the browser favicon, the run window and package thumbnails. Apps with the default icon SHALL get it without re-creating anything.
+
+#### Scenario: Default icon in the Apps list
+- **WHEN** an app without its own icon is shown in the Apps list, normal, hovered or selected
+- **THEN** its coloured shape shows with no square behind it, like an app's own icon
+
+### Requirement: App card publication tag
+
+An app card SHALL show Live while the app is published, and its publication work (Publishing, Activating, Deleting, Unpublishing, Queued) while a job runs, never a running badge. Card tags SHALL be the shared status chips with a capital first letter, centred in the card in every state.
+
+#### Scenario: Published app, card selected
+- **WHEN** a published app's card is selected or hovered
+- **THEN** its tag reads Live in the shared chip style, centred in the card
+
+### Requirement: Publish tab Live list
+
+The Publish tab SHALL list, after its actions as Builds does on Build, every publisher where the app is published now, whatever publisher the form selects, with a count, and no list when it is published nowhere. A row SHALL be one line in the Builds row's style: the address without its scheme as an underlined new-tab link, then the live version and age; its edge bar alone says whether it is served. The project header SHALL show no published address.
+
+#### Scenario: Two publishers live
+- **WHEN** the app is live on two publishers and the form selects either one
+- **THEN** the Live list shows both, the selected publisher first, each address opening in a new tab
+
+#### Scenario: Not served right now
+- **WHEN** a publisher has the app published but cannot serve it right now
+- **THEN** its row has the warning-tone edge bar and its tooltip, also on its address for the keyboard, gives the reason
+
+#### Scenario: Same look as a Builds row
+- **WHEN** a Live row and a Builds row are shown
+- **THEN** they have the same height, title font, size, weight, colour and separator, and a long address is cut short on one line, never the version or age
+
+#### Scenario: Published nowhere
+- **WHEN** the app is not published on any publisher
+- **THEN** the Publish tab has no Live list, and no tab shows a published address in the project header
+
+### Requirement: Unpublish from a Live row
+
+Unpublishing SHALL be the Builds row's delete button, alone on a Live row's right, shown on hover or keyboard focus, an icon with the tooltip Unpublish that takes the danger tone. After the confirmation Unpublish had, it SHALL unpublish from that row's publisher, whatever the form selects, with the row busy until it resolves. The form SHALL have no Unpublish.
+
+#### Scenario: Another publisher than the form's
+- **WHEN** the person confirms the row button of a publisher the form does not select
+- **THEN** only that publisher unpublishes, its row is busy and then leaves, and the form keeps its publisher
+
+#### Scenario: Refused unpublish
+- **WHEN** the publisher refuses to unpublish
+- **THEN** the row stays and is usable again, and an error toast gives the reason
+
+#### Scenario: Keyboard
+- **WHEN** the person tabs from a row's address
+- **THEN** focus reaches the row's button, which shows itself
+
+### Requirement: A version's own menu
+
+The Publish action row SHALL be Publish with the live version chosen in Live version and Activate alone with an older one. Open… and Delete SHALL be the shared context menu of a version: right-click on the Live version field or an entry of its open list, or the context-menu key or Shift+F10 on the field. Delete SHALL be the danger item, with the confirmation and refusal it had, and unavailable for the live or requested version.
+
+#### Scenario: An older version chosen
+- **WHEN** the person chooses a version that is not live in Live version
+- **THEN** the action row is Activate alone, and right-clicking the version offers Open…, which opens it in a new tab, and Delete
+
+#### Scenario: Keyboard path
+- **WHEN** the Live version field has focus and the person presses the context-menu key
+- **THEN** the version's menu opens with its first item focused, and Escape returns to the field
+
+### Requirement: An address ends its message
+
+A question or job message that ends in an address SHALL show the address last, on its own line in a question, with no full stop after it. Publish, Update and Activate SHALL ask this way.
+
+#### Scenario: Publish asks
+- **WHEN** the person presses Publish
+- **THEN** the question ends with the address on its own line and nothing after it

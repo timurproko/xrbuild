@@ -20,14 +20,15 @@ export { AppDebug, type AppDebugDeclaration } from './debug.ts';
 import { RendererTopic } from './debug-renderer.ts';
 import { DebugOverlay, type DebugOverlayConfig } from './debug-overlay.ts';
 import { watchLiveOverlay, liveOverlayPresets } from './debug-overlay-live.ts';
-import { resolveCursorStyle, resolveEffectiveStyle, type CursorStyle, type EffectiveCursorStyle } from './cursor-style.ts';
+import { nativeCursorStyle, resolveCursorScale, resolveCursorStyle, resolveEffectiveStyle, type CursorStyle, type EffectiveCursorStyle, type NativeCursorStyle } from './cursor-style.ts';
 import { installAppShell } from './app-shell.ts';
-export { CURSOR_STYLES, DEFAULT_CURSOR_STYLE, resolveCursorStyle, resolveEffectiveStyle, isCursorStyle, type CursorStyle, type EffectiveCursorStyle } from './cursor-style.ts';
+export { CURSOR_SCALE, CURSOR_STYLES, DEFAULT_CURSOR_STYLE, isCursorScale, isStoredCursorScale, nativeCursorStyle, resolveCursorScale, resolveCursorStyle, resolveEffectiveStyle, isCursorStyle, type CursorStyle, type EffectiveCursorStyle, type NativeCursorStyle } from './cursor-style.ts';
 import { HandVisual } from './hand-visual.ts';
 import { HandInput, isValidHand, type Hand, type HandEvent, type HandInputOptions } from './hands.ts';
 import { HandMeshClient, meshRuntime, pageMeshRuntime } from './hand-mesh-client.ts';
 import { Interactor, type InteractorOptions } from './interaction/core/interactor.ts';
 import { MouseCursor } from './interaction/core/cursor.ts';
+import { watchAppCursor } from './app-cursor-client.ts';
 import { OneEuro } from './one-euro.ts';
 import { DEFAULT_DISPLAY, getHostInfo, type DisplayInfo, type HostInfo } from './host.ts';
 import { iconReady, iconRender, iconServing, serveIconCapture, type IconRequest } from './icon.ts';
@@ -67,6 +68,7 @@ export { DEFAULT_DISPLAY, getHostInfo, type DisplayInfo, type HostInfo } from '.
 export { iconRender, iconReady, iconServing, serveIconCapture, type IconRequest, type IconStudioMessage } from './icon.ts';
 export { fitIcon, iconControls, IconStage, loadAppIcon, updateIcon, type IconFactory } from './icon-object.ts';
 export { connectComponentSettings } from './component-settings-client.ts';
+export { appCursorEndpoint, watchAppCursor, type AppCursorChoice } from './app-cursor-client.ts';
 export { componentSceneProps, type ComponentChoice, type ComponentColor, type ComponentParameter, type ComponentWhen, type ComponentLibrary, type ComponentConsumer, type ComponentMetadata, type ComponentValues } from './component-settings.ts';
 export { appLaunchContext, appLaunchContextFromLocation, appLaunchUrl, appResumeProjectionFromLocation, appResumeUrl, type AppLaunchContext, type CameraProjection, type LaunchLocationLike } from './launch-context.ts';
 export { loadReturnOverlay, returnTargetFromLaunch } from './return-overlay.ts';
@@ -89,6 +91,8 @@ export interface RuntimeOptions {
    * display whose window spans the panel, the system pointer otherwise).
    */
   cursor?: CursorStyle;
+  /** A factor on the drawn cursor's size, 0.5 to 3; managed launch preference takes precedence. Default 1. */
+  cursorScale?: number;
   hands?: HandInputOptions;
   /** shared interaction core: tuning overrides (see DEFAULT_TUNING) */
   interaction?: InteractorOptions;
@@ -150,8 +154,8 @@ export class Runtime {
   readonly handsObject = new HandVisual();
   /** Managed apps mount this automatically. Legacy createRuntime apps can add it to their scene. */
   readonly cursorObject: MouseCursor;
-  /** The requested cursor style, possibly `auto`; effectiveCursorStyle is the one shown now. */
-  readonly cursorStyle: CursorStyle;
+  private _cursorStyle: CursorStyle;
+  private stopLiveCursor: (() => void) | null = null;
   readonly mouseEnabled: boolean;
   private readonly restoreCursor: () => void;
   private readonly applyCursorStyle: () => void;
@@ -233,11 +237,12 @@ export class Runtime {
     const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
     this.managedHandPolicy = launch.has('app-hand') || (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__ !== undefined;
     this.mouseEnabled = options.mouse !== false && this.host?.mouseEnabled !== false && launch.get('app-mouse') !== '0';
-    this.cursorStyle = resolveCursorStyle(launch.get('app-cursor') ?? options.cursor);
-    this.cursorObject = new MouseCursor({ style: this.cursorStyle });
+    // A run from the panel passes the app's style as `app-cursor`; a package records it in its host configuration.
+    this._cursorStyle = resolveCursorStyle(launch.get('app-cursor') ?? this.host?.cursorStyle ?? options.cursor);
+    this.cursorObject = new MouseCursor({ style: this._cursorStyle, scale: resolveCursorScale(launch.get('app-cursor-scale') ?? this.host?.cursorScale ?? options.cursorScale) });
     const canvasStyle = renderer.domElement.style, previousCursor = canvasStyle?.cursor ?? '';
     // `auto` is resolved now and after every view change; the host only ever hears the resolved style.
-    let sent: EffectiveCursorStyle | null = null, applied: EffectiveCursorStyle | null = null, restored = false;
+    let sent: NativeCursorStyle | null = null, applied: EffectiveCursorStyle | null = null, restored = false;
     this.applyCursorStyle = () => {
       if (restored) return;  // after disposal the element and the host keep the restored cursor
       const style = this.effectiveCursorStyle;
@@ -245,7 +250,8 @@ export class Runtime {
       applied = style;
       this.cursorObject.setStyle(style);
       if (canvasStyle) canvasStyle.cursor = this.mouseEnabled && style === 'system' ? 'auto' : 'none';
-      const native = this.mouseEnabled ? style : 'ring-dot';  // disabled Mouse: no system pointer either
+      // The host hears whether to show the operating system's pointer; disabled Mouse: no system pointer either.
+      const native: NativeCursorStyle = this.mouseEnabled ? nativeCursorStyle(style) : 'ring-dot';
       if (native !== sent) { sent = native; this.host?.setCursorStyle?.(native); }
     };
     this.restoreCursor = () => {
@@ -263,6 +269,9 @@ export class Runtime {
     this.resumeCover = resumedPageCover();
     this._stereo = !!this.host?.stereo;
     this.applyCursorStyle();
+    // A run from the panel follows the app's cursor choices while it runs; a package keeps the ones it started with.
+    if (!this.icon) this.stopLiveCursor = watchAppCursor({ href: typeof location === 'undefined' ? '' : location.href,
+      apply: ({ cursor, cursorScale }) => { if (!this.disposed) { this.setCursorStyle(cursor); this.setCursorScale(cursorScale); } } });
     this.xrOptions = options.xr ?? {};
     this.xrPanel = new VirtualPanel(this.xrOptions.panel);
     this.xrRig.matrixAutoUpdate = false;
@@ -523,11 +532,32 @@ export class Runtime {
     this.emitView();
   }
 
+  /** The requested cursor style, possibly `auto`; effectiveCursorStyle is the one shown now. */
+  get cursorStyle(): CursorStyle { return this._cursorStyle; }
+
+  /**
+   * Changes the requested cursor style at run time: resolved again for this display and view, the scene cursor and the
+   * page's pointer follow, and the host hears whether to show or hide the operating system's pointer.
+   */
+  setCursorStyle(style: CursorStyle): void {
+    const next = resolveCursorStyle(style);
+    if (next === this._cursorStyle) return;
+    this._cursorStyle = next;
+    this.cursorObject.requestedStyle = next;
+    this.applyCursorStyle();
+  }
+
+  /** The size factor on every cursor drawn in the scene. */
+  get cursorScale(): number { return this.cursorObject.cursorScale; }
+
+  /** Changes the cursor scale at run time; an invalid value means the default, 1. */
+  setCursorScale(scale: number): void { this.cursorObject.setScale(scale); }
+
   /** The cursor style shown now: `auto` resolved for this display and the current view. */
   get effectiveCursorStyle(): EffectiveCursorStyle {
     const style = resolveEffectiveStyle(this.cursorStyle, { stereo: this.stereo, pointerSpansPanel: this.pointerSpansPanel });
     // A legacy app that never mounts cursorObject keeps the system pointer instead of showing none at all.
-    return this.cursorStyle === 'auto' && style !== 'system' && !inScene(this.cursorObject) ? 'system' : style;
+    return (this.cursorStyle === 'auto' || this.cursorStyle === 'system') && style !== 'system' && !inScene(this.cursorObject) ? 'system' : style;
   }
 
   /** The display's window shows the whole panel (host capability); false in a browser and on ordinary displays. */
@@ -759,7 +789,8 @@ export class Runtime {
       const eye = !this.stereo && isOrthographicCamera(camera)
         ? camera.getWorldPosition(new THREE.Vector3())
         : this.view.panel.pointToWorld([(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2], new THREE.Vector3());
-      this.cursorObject.update(this.interaction, this.view.panel, eye, now, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60);
+      // Over a React component's meshes (not an interaction target) the cursor takes their surface's depth too.
+      this.cursorObject.update(this.interaction, this.view.panel, eye, now, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60, ray => this.componentPointer.surfaceUnder(ray));
     }
     this.handsObject.update(this.currentHands, this.view.panel);
     const l = this.currentEyes.left, r = this.currentEyes.right;
@@ -970,6 +1001,7 @@ export class Runtime {
     this.interaction.update([], this.metre);
     this.unbindMouse?.();
     this.componentPointer.clear();
+    this.stopLiveCursor?.(); this.stopLiveCursor = null;
     this.restoreCursor();
     this.disposeShell();
     disposeObject(this.cursorObject);

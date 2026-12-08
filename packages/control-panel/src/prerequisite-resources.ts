@@ -7,10 +7,57 @@ import { PANEL_DIR } from './env.ts';
 import { digest, plainPath } from './package-content.ts';
 
 // Audited core bytes, not a plugin declaration or path-prefix waiver. Marker occurrences are internal selectors/classes/events only.
+// Reviewed after xrbuild-live-updates (on main 5c4b0b5): setup.mjs adds the play-circle icon and the tab-dot helper
+// (design-system.js; markers unchanged). design-system.css adds tab label/icon, preset Custom/Save and chip/select height
+// rules (xrb-tab*, xrb-preset-*, xrb-presets-custom, --xrb-select-h, --xrb-chip-h); style.css adds dialog header/presets,
+// corner close, edge icon and the same heights (xrb-dialog-*, xrb-edge-icon-pull, xrb-icon-button). All new markers are
+// internal class or custom-property names; no visible product name was added.
+// Then style.css adds the Settings > Mouse row: the Cursor dropdown and the cursor preview share the first column
+// (.cursor-first, .cursor-preview*: the cursor alone, no tile), on the dropdown's row by --xrb-select-h, the dropdown found
+// by its .xrb-field-label class (55 -> 57 markers: that custom property and that class). design-system.css caps a toast's
+// message at three lines that scroll (.xrb-toast-text; 935 -> 936 markers, that class). Nothing else changed.
+// Then style.css gives the Mouse row its Scale (number field and slider, .cursor-scale-row with the panel's
+// .xrb-number-control) and a next row for a cursor's own options (.cursor-options); the preview's slot is a square of
+// --xrb-select-h with the cursor centred (57 -> 63 markers: those uses of that property and that class). Nothing else changed.
+// Then the summary chips beside a dropdown stay on one line (.status-chips, its '…' chip): the measured first-row offset
+// and its --xrb-select-h/--xrb-chip-h fallback are gone, the row centres them instead (63 -> 61 markers). Nothing else changed.
+// Then the shared tooltip can show chips (data-tooltip-chips: the page's own chip elements, labels as text): setup.mjs bundles
+// that tooltip code (same 61 markers), and design-system.css lays such a tooltip out (.xrb-tooltip.xrb-tooltip-chips;
+// 936 -> 938 markers, that rule's two classes). Such a tooltip shrinks to its widest row of chips and stays inside its card
+// (setup.mjs again, same markers; the rule's padding is 8px). Nothing else changed.
+// Then style.css lets a question asked over another open dialog cover it (dialog.ask.is-stacked::backdrop, the page's own
+// --bg; no marker; same 61 markers, shifted). Nothing else changed.
+// Then design-system.css gives a disabled switch a white thumb on a uniformly faded control with a not-allowed cursor, so on
+// and off stay plain (one new .xrb-switch rule; 940 -> 941 markers, that class). Nothing else changed.
+// Re-pinned (xrbuild-live-updates, menus above scrollbars): design-system.css resets the browser's popover defaults for a
+// floating menu or list raised into the top layer (one new rule pair; 941 -> 942 markers). Nothing else changed.
+// Re-pinned (xrbuild-live-updates, card tags): style.css lifts an app card's tags (.proj .published, .proj .pill) so their
+// text is optically level with the app name (two translate rules; no marker; same 61 markers, shifted). Nothing else changed.
+// Re-pinned (xrbuild-live-updates, publish wording): style.css keeps a question's address on one line (dialog.ask
+// .ask-address) and gives the header address of an inspected version a neutral dot (no marker; same 61 markers, shifted).
+// Re-pinned (xrbuild-live-updates, busy actions): design-system.css adds the shared busy rule: a spinner that follows a row
+// of actions (.xrb-busy-after) and a progress cursor on a busy action button (942 -> 943 markers, that class).
+// Re-pinned (xrbuild-live-updates, disabled switch): a disabled .xrb-switch keeps the default cursor, as a disabled slider
+// does, instead of not-allowed (same 943 markers, shifted).
+// Re-pinned (control-panel-publish-polish, card tags): style.css drops the smaller card tag variant and the lifts of an
+// app card's tags (.proj .published, .proj .pill), so the tag is the shared chip centred in the card (rules removed; no
+// marker; same 61 markers, shifted). Nothing else changed.
+// Re-pinned (control-panel-publish-polish, app list icons): style.css gives a loading app icon a soft round placeholder
+// of the same size (.proj img.icon-loading; one rule, no marker; same 61 markers, shifted). Nothing else changed.
+// Re-pinned (control-panel-publish-polish, busy spinner): design-system.css centres the busy spinner in its row
+// (.xrb-busy-after gains align-self) and adds a busy group, a button and its spinner wrapped for a tooltip, that takes
+// the row's gap (.xrb-busy-group; 943 -> 944 markers, that class). Nothing else changed.
+// Re-pinned (control-panel-publish-polish, Live list): style.css drops the header's published-address link and its
+// menu, and styles the Publish tab's Live list (.publication-live-section, .publication-live-link,
+// .publication-live-state; no marker; same 61 markers, shifted). Nothing else changed.
+// Re-pinned (control-panel-publish-polish, Live rows): a Live row is one line as a Builds row: its title is the address
+// (an underlined link, cut short when long) then the version and age (.publication-live-tail); its right side holds
+// only the Builds row delete button, which unpublishes and takes the danger tone on hover or focus. The served dot and
+// the form's Unpublish and Delete button rules are gone (no marker; same 61 markers, shifted). Nothing else changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['44a44e88a456455d4455aa706f3d4dcffc8d2f63da62b9760d2b0249da7a7cd0', 61, 'd95b31f4b5bb64fc81e474c536fbe7cbf698645da4804c97dc9a840f5b6e42fd'],
-  'design-system.css': ['fa126be8214e7d0cff5030f51cb788c224c41e5a5de5033c9a5bd563fa378bee', 918, '947d1d456bd2b15c1e59c816f77fe2ab7cd8bf414ccbf0904a8456287552656f'],
-  'style.css': ['a2a3b7c86e5c1576b300b1d99cf47f3cb84654d64292ad21507823b35ecca377', 43, 'b8001a9470f20b47537a7bc43578190bf39aab0fdcd83653b6bdb47d3258ef08'],
+  'setup.mjs': ['aed4319ad38483ff61f7d9f30f24681dc5f57d76cf1cef05a668fcdff17958b9', 61, 'a05b923ed10e861c2301f8548ed18724c28f0c1ecf0709f9be14d28eead96ba9'],
+  'design-system.css': ['252b4c17c3cf6efb8b955813ff23edb654df103e6ab6ea1187e269526181c1d8', 944, '6f8af799b5d93d6f8ad75f987143e6fc92753bf0ef65676c3601e15e257db78d'],
+  'style.css': ['6f541fe2fd682afba01253e474c8d1e39cceb9a75952443705c7c94b4ea461b8', 61, '082697019c44c061234acceb0f77154d75be2ed1e118f3094a485e3484d9b25b'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

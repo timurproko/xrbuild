@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+const packager = (name: string, label: string, target?: 'webxr') => ({ name, label, ...(target ? { target } : {}), needs: { built: true as const },
+  identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
+  validate: () => [], build: async () => { throw new Error('fixture: no build'); } });
+
+// While Publish or Build is locked until a rebuild, the Settings card below shows exactly the sections that tab shows
+// unlocked for the app's saved choice on it, never every section; the open section stays when switching tabs.
+test('a tab locked until rebuild shows the same Settings sections as unlocked', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async t => {
+  const f = await componentSettingsFixture(t);
+  const packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
+  f.server.panel.packagers = packagers;
+  const publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
+    status: async () => ({ state: 'unpublished', selectedUrl: '', deployedSlug: 'launcher' }), publish: async () => ({}) } as any }], problems: [] } as any;
+  f.server.panel.publishers = publishers;
+  const panel = f.server.panel as unknown as { servicesPending: boolean };
+  const p = await f.get();
+  const saved = await f.request('PUT', `/api/projects/${encodeURIComponent(p.id)}/manifest`, { manifest: { ...p.manifest, inputs: ['mouse', 'keyboard', 'hand'] }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+
+  await withBrowser(async ({ evaluate, navigate }) => {
+    const until = async (expr: string, message = expr) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(`${message}\n${await evaluate(`document.querySelector('#detail')?.innerText ?? ''`)}`); };
+    const sections = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
+      return card ? [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.dataset.tab) : []; })()`) as Promise<string[]>;
+    const openTab = () => evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab ?? null`) as Promise<string | null>;
+    const show = async (surface: 'display' | 'publish' | 'build', locked = false) => {
+      await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
+      await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
+      if (surface !== 'display') await until(`${locked ? '' : '!'}document.querySelector('[data-locked-by-rebuild]')`, `${surface} is ${locked ? '' : 'not '}locked`);
+      await until(`!!document.querySelector('.component-settings-card .settings-section-tabs [role="tab"]')`, 'Settings is drawn');
+      await sleep(250);
+      return sections();
+    };
+    const choose = async (label: string) => {
+      const button = `[...document.querySelectorAll('.platform-options [data-choice]')].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
+      await until(`!!${button}`, `${label} is offered`);
+      await evaluate(`${button}.click()`);
+      await until(`${button}?.getAttribute('aria-pressed') === 'true'`, `${label} is chosen`);
+      await sleep(400);
+    };
+    // The narrow card shows Settings as tabs.
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`localStorage.setItem('panel.appSettingsCollapsed', '1')`);
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+
+    for (const [buildChoice, forgetPlugins] of [['Station', false], ['Headset', false], ['Station', true], ['Headset', true]] as const) {
+      // Unlocked: Run on its default, Build on the chosen platform, Publish.
+      panel.servicesPending = false; f.server.panel.packagers = packagers; f.server.panel.publishers = publishers;
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+      await show('display');
+
+      const run = await sections();
+      await show('build');
+      await choose(buildChoice);
+      const build = await sections();
+      const publish = await show('publish');
+
+      // Locked until rebuild: no packagers or publishers loaded yet.
+      panel.servicesPending = true; f.server.panel.packagers = { found: [], problems: [] }; f.server.panel.publishers = { found: [], problems: [] } as any;
+      // With no remembered plugin list either (a fresh browser, another workspace): the platforms are not known.
+      if (forgetPlugins) await evaluate(`Object.keys(localStorage).filter(k => /services/i.test(k)).forEach(k => localStorage.removeItem(k))`);
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+      const lockedRun = await show('display');
+      const lockedPublish = await show('publish', true);
+      const lockedBuild = await show('build', true);
+      assert.deepEqual(lockedRun, run, 'Run shows its sections either way');
+      assert.deepEqual(lockedPublish, publish, 'locked Publish shows the sections Publish shows unlocked');
+      assert.deepEqual(lockedBuild, build, `locked Build shows the sections Build shows unlocked on ${buildChoice}${forgetPlugins ? ', with no remembered plugin list' : ''}`);
+    }
+
+    // The person's case: the app runs on Browser (Build has no Browser), Build is saved on Headset, then locked.
+    const browser = await f.get();
+    const toBrowser = { ...browser.manifest, target: 'webxr' }; delete (toBrowser as any).platform;
+    const put = await f.request('PUT', `/api/projects/${encodeURIComponent(browser.id)}/manifest`, { manifest: toBrowser, mtimeMs: browser.manifestMtimeMs, revision: browser.manifestRevision });
+    assert.equal(put.status, 200, JSON.stringify(put.json));
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+    assert.deepEqual(await show('build', true), ['ui kit'], 'locked Build on a Browser app keeps Build and its Headset sections');
+    assert.deepEqual(await show('build', true), ['ui kit'], 'and pressing Build again changes nothing');
+    assert.equal(await evaluate(`localStorage.getItem([...Object.keys(localStorage)].find(k => k.startsWith('panel.surfaceChoice.build.')))`), 'webxr:headset', 'Build keeps its saved Headset choice');
+
+    // The open section stays when switching tabs where the other tab has it too.
+    panel.servicesPending = false; f.server.panel.packagers = packagers; f.server.panel.publishers = publishers;
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+    await show('display');
+    await evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [data-tab="ui kit"]').click()`);
+    await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'ui kit'`, 'UI KIT is open');
+    for (const surface of ['publish', 'build', 'display'] as const) {
+      const shown = await show(surface);
+      if (shown.includes('ui kit')) assert.equal(await openTab(), 'ui kit', `UI KIT stays open on ${surface}`);
+    }
+  });
+});

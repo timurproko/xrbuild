@@ -7,7 +7,8 @@ import path from 'node:path';
 import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, type IconShape } from '../../app-icon/src/icon.ts';
 import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers.ts';
 import { publicationProblems, type PublicationConfig } from './publication.ts';
-import { validHandPresetId } from './hand-preset-id.ts';
+import { validAppHandPreset } from './hand-preset-id.ts';
+import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isCursorStyle, isStoredCursorScale } from '../../runtime/src/cursor-style.ts';
 import { componentMetadataErrors, type ComponentMetadata } from '../../runtime/src/component-settings.ts';
 
 export const MANIFEST = 'app.json';
@@ -47,6 +48,10 @@ export interface Manifest extends ComponentMetadata {
   /** Legacy single host input (read when inputs is absent). */
   input?: string;
   handPreset?: string;
+  /** The app's mouse cursor style (the runtime's CURSOR_STYLES); unset: the runtime default. */
+  cursor?: string;
+  /** The app's cursor size factor (Settings > Mouse > Scale), 1 to 5 in steps of 0.1; unset: 1 (one stored below 1, from before, reads as 1). */
+  cursorScale?: number;
   display?: string;
   /** station runtime; "" or unset: standalone, not packaged */
   platform?: string;
@@ -119,7 +124,9 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return [{ field: '', message: 'manifest must be a JSON object' }];
   const o = m as Record<string, unknown>;
   if (typeof o.name !== 'string' || !o.name.trim()) err('name', 'name is required');
-  if (o.handPreset !== undefined && !validHandPresetId(o.handPreset)) err('handPreset', 'handPreset must be Default or a stable preset id');
+  if (o.handPreset !== undefined && !validAppHandPreset(o.handPreset)) err('handPreset', 'handPreset must be Default, custom or a stable preset id');
+  if (o.cursor !== undefined && !isCursorStyle(o.cursor)) err('cursor', `cursor must be one of ${CURSOR_STYLES.join(', ')}`);
+  if (o.cursorScale !== undefined && !isStoredCursorScale(o.cursorScale)) err('cursorScale', `cursorScale must be a number from ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
   if (o.catalog !== undefined && typeof o.catalog !== 'boolean') err('catalog', 'catalog must be a boolean');
   if (o.description !== undefined && (typeof o.description !== 'string' || o.description.length > 160)) err('description', 'description must be text up to 160 characters');
   if (o.kind !== 'app' && o.kind !== 'test') err('kind', 'kind must be "app" or "test"');
@@ -377,6 +384,22 @@ export async function defaultManifest(dir: string, like?: Manifest | null): Prom
 export class ManifestConflictError extends Error {}
 
 /**
+ * Renames over `file`. On Windows a rename over a file fails with EPERM, EACCES or EBUSY while anything else has it open for
+ * a moment (the panel's own read of the manifest, a virus scanner, the search indexer), so it is retried briefly, about
+ * 0.7 s in all, before the error is shown.
+ */
+export async function replaceFile(temporary: string, file: string, rename: (from: string, to: string) => Promise<void> = fs.rename, platform = process.platform): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await rename(temporary, file); }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '') || attempt >= 9) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 15 * (attempt + 1)));
+    }
+  }
+}
+
+/**
  * Validates and writes a manifest. With `expectedMtimeMs`, refuses when the file changed on
  * disk since it was read (hand edits win; the panel reloads instead of overwriting).
  */
@@ -395,7 +418,7 @@ export async function saveManifest(dir: string, manifest: Manifest, expectedMtim
     try { await handle.writeFile(JSON.stringify(manifest, null, 2) + '\n'); await handle.sync(); }
     finally { await handle.close(); }
     if (expectedMtimeMs !== undefined && (await fs.stat(file)).mtimeMs !== expectedMtimeMs) throw new ManifestConflictError(`${file} changed during save; reload the project`);
-    await fs.rename(temporary, file);
+    await replaceFile(temporary, file);
   } finally { await fs.unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
   return { errors: [], mtimeMs: (await fs.stat(file)).mtimeMs };
 }
