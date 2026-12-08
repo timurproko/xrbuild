@@ -5,8 +5,8 @@
 
 ## 2. Packager opt-in staging
 
-- [ ] 2.1 Accept `meshArchive: { version: 1 }` on a target, refuse other versions, and pass the choice to staging.
-- [ ] 2.2 Stage `runtime.zip` and a manifest with the archive block instead of the loose tree for opted-in targets.
+- [x] 2.1 Accept `meshArchive: { version: 1 }` on a target, refuse other versions, and pass the choice to staging.
+- [x] 2.2 Stage `runtime.zip` and a manifest with the archive block instead of the loose tree for opted-in targets.
 
 ## 3. Gates read archive members
 

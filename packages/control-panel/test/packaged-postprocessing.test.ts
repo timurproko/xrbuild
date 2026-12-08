@@ -170,3 +170,35 @@ test('disabled selections, missing containment and author paths remain blocking'
   await assert.rejects(prepareDelivery(f.options, path.join(f.root, 'containment')), /ENOENT/);
   await assert.rejects(fs.access(f.options.out));
 });
+test('an opted-in target receives the mesh runtime as one reproducible archive with its digest in mesh.json', async t => {
+  const f = await fixture(t);
+  const loose = await prepareDelivery(f.options, path.join(f.root, 'loose'));
+  assert.ok(Object.hasOwn(loose.stagedTree!.files, 'runtime/hand-mesh/models/weights.bin'), 'targets without the flag keep loose files');
+  assert.equal(Object.hasOwn(loose.stagedTree!.files, 'runtime/hand-mesh/runtime.zip'), false);
+  assert.equal(JSON.parse(await fs.readFile(path.join(loose.runtimeDir, 'hand-mesh/mesh.json'), 'utf8')).archive, undefined);
+  const archived = await prepareDelivery({ ...f.options, meshArchive: true }, path.join(f.root, 'archived'));
+  const again = await prepareDelivery({ ...f.options, meshArchive: true }, path.join(f.root, 'again'));
+  const mesh = Object.keys(archived.stagedTree!.files).filter(name => name.startsWith('runtime/hand-mesh/')).sort();
+  assert.deepEqual(mesh, ['runtime/hand-mesh/mesh.json', 'runtime/hand-mesh/runtime.zip']);
+  assert.ok(Object.hasOwn(archived.stagedTree!.files, 'runtime/mesh-supervisor.exe'));
+  const manifest = JSON.parse(await fs.readFile(path.join(archived.runtimeDir, 'hand-mesh/mesh.json'), 'utf8'));
+  const bytes = await fs.readFile(path.join(archived.runtimeDir, 'hand-mesh/runtime.zip'));
+  assert.deepEqual(manifest.archive, { format: 'zip-stored-v1', file: 'runtime.zip', sha256: archived.stagedTree!.files['runtime/hand-mesh/runtime.zip'], size: bytes.length });
+  assert.equal(manifest.archive.sha256, (await import('node:crypto')).createHash('sha256').update(bytes).digest('hex'));
+  assert.deepEqual(bytes, await fs.readFile(path.join(again.runtimeDir, 'hand-mesh/runtime.zip')), 'the same closure gives the same archive');
+  const looseManifest = JSON.parse(await fs.readFile(path.join(loose.runtimeDir, 'hand-mesh/mesh.json'), 'utf8'));
+  assert.deepEqual(manifest.files, looseManifest.files, 'the inventory the host verifies is unchanged');
+  const members: Record<string, string> = {};
+  await inspectZip(path.join(archived.runtimeDir, 'hand-mesh/runtime.zip'), async (name, stream) => { const parts: Buffer[] = []; for await (const c of stream) parts.push(c); members[name] = Buffer.concat(parts).toString('utf8'); });
+  assert.deepEqual(Object.keys(members).sort(), manifest.files.map((file: { file: string }) => file.file).sort());
+  assert.equal(members['models/weights.bin'], 'WEIGHTS');
+});
+test('meshArchive target contract: version 1 only, built tree and artifact adapter required', async () => {
+  const { meshArchiveTarget } = await import('../src/build-pipeline.ts');
+  const artifact = {} as any, needs = { built: true } as const, build = async () => ({}) as any;
+  assert.equal(meshArchiveTarget({ name: 'plain', needs, artifact, build }), false);
+  assert.equal(meshArchiveTarget({ name: 'station', needs, artifact, build, meshArchive: { version: 1 } }), true);
+  for (const meshArchive of [{ version: 2 }, { version: 1, extra: true }, true, null] as any[])
+    assert.throws(() => meshArchiveTarget({ name: 'station', needs, artifact, build, meshArchive }), /Target station: unsupported meshArchive contract; this core supports \{ version: 1 \}/);
+  assert.throws(() => meshArchiveTarget({ name: 'station', needs, build, meshArchive: { version: 1 } }), /built-tree contract and a final artifact adapter/);
+});

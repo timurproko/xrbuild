@@ -106,7 +106,18 @@ async function artifactPlan(target: DeliveryTarget, input: TargetBuildOptions, t
   }
 }
 
-export async function buildDelivery(target: DeliveryTarget, options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildResult> {
+/** The archived mesh contract a target declares; absent means loose files. Another version refuses before staging. */
+export function meshArchiveTarget(target: DeliveryTarget): boolean {
+  const declared = (target as { meshArchive?: unknown }).meshArchive;
+  if (declared === undefined) return false;
+  if (!declared || typeof declared !== 'object' || Array.isArray(declared) || (declared as { version?: unknown }).version !== 1 || Object.keys(declared).some(key => key !== 'version'))
+    throw new Error(`Target ${target.name}: unsupported meshArchive contract; this core supports { version: 1 }. Update the packager or core.`);
+  if (!target.needs?.built || !target.artifact) throw new Error(`Target ${target.name}: meshArchive needs the built-tree contract and a final artifact adapter`);
+  return true;
+}
+
+export async function buildDelivery(target: DeliveryTarget, input: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildResult> {
+  const options = meshArchiveTarget(target) ? { ...input, meshArchive: true } : input;
   const selected = meshChoice(options.mesh?.choice).selected;
   if (packagerHandUse(options).mesh && selected && options.mesh?.catalog.selected.some(owner => owner.key === selected.owner && owner.meta.handMesh?.id === selected.id && owner.meta.handMesh.packagePolicy?.prerequisite)) assertPrerequisiteTarget(target);
   if (target.needs?.source && !options.source) throw new Error(`Target ${target.name} requires a staged source tree`);
