@@ -263,7 +263,7 @@ test("apps' own Custom values stay out of the order and the preset cap", async t
 
 // A project shows Custom only for its own values; a copied manifest pointing at another app's values does not. Hand
 // availability answers for an app's own values too.
-test("an app's Custom values are its own: other apps' values are not shown as Custom; availability covers them", async t => {
+test("apps' own Custom values show as Custom wherever a manifest points at them; availability covers them", async t => {
   const f = await componentSettingsFixture(t);
   const revision = async () => (await readHandPresetsState(f.core, f.workspace)).revision;
   const work = (await mutateHandPresets(f.core, f.workspace, 'add', undefined, { name: 'Work', revision: await revision() })).selected;
@@ -277,7 +277,25 @@ test("an app's Custom values are its own: other apps' values are not shown as Cu
     return (await f.get()).handCustomPreset;
   };
   assert.equal(await custom(mine), mine, 'its own values are its Custom values');
-  assert.equal(await custom(theirs), null, "another app's values are not this app's Custom values");
+  assert.equal(await custom(theirs), theirs, "another app's own values, which a run would use, show as Custom too");
   const plugins = (await f.request('GET', '/api/plugins')).json;
   assert.ok(plugins.handAvailability[mine] && plugins.handAvailability[theirs], "availability answers for apps' own values");
+});
+
+// A manifest can point at another app's own Custom values (a copied app, an edited file). Runs, previews and packages
+// resolve that owned preset, so Settings shows it as Custom too: both agree on which values the app uses.
+test('Settings and runs agree on a manifest that points at another app\'s own Custom values', async t => {
+  const f = await componentSettingsFixture(t);
+  const revision = async () => (await readHandPresetsState(f.core, f.workspace)).revision;
+  const work = (await mutateHandPresets(f.core, f.workspace, 'add', undefined, { name: 'Work', revision: await revision() })).selected;
+  const theirs = await copyIntoAppPreset(f.core, f.workspace, work, 'someone-else', (await readHandPreset(f.core, f.workspace, work)).state.revision);
+  const current = await f.get();
+  const saved = await f.request('PUT', `/api/projects/${encodeURIComponent(current.id)}/manifest`, { manifest: { ...current.manifest, inputs: ['hand'], handPreset: theirs }, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  const p = await f.get();
+  const run = await resolveAppHandPreset(f.core, f.workspace, p.manifest);
+  assert.equal(run.presetId, theirs, 'a run uses the owned preset the manifest names');
+  assert.equal(run.presetName, 'Custom');
+  assert.equal(p.handCustomPreset, theirs, 'Settings shows those same values as Custom');
+  assert.equal(p.handPresets.some((preset: { id: string }) => preset.id === theirs), false, 'they stay out of the preset list');
 });

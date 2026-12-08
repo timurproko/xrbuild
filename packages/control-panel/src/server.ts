@@ -266,10 +266,11 @@ export async function describeProject(projects: string, p: Project, panel: Panel
     dir: path.relative(await fs.realpath(p.readOnly ? panel.repo : projects), p.dir).split(path.sep).join('/'),
     manifest: m,
     handPresets: await readHandPresetsState(panel.repo, panel.workspace).then(appHandPresetsList, () => []),
-    // The app's own Custom values, when its choice is one (an edit or a deletion in its Hands dialog made it). Another
-    // app's own values (a copied manifest) are not this app's Custom values.
+    // Custom values an app's Hands dialog made (an owned preset), shown as Custom. Runs, previews and packages resolve
+    // the same owned preset whichever app owns it (a copied manifest points at another app's), so Settings says Custom
+    // for any owned preset and both agree on the values used.
     handCustomPreset: typeof m?.handPreset === 'string' && m.handPreset.startsWith('p-')
-      ? await readHandPresetsState(panel.repo, panel.workspace).then(state => state.presets.some(preset => preset.id === m.handPreset && preset.owner === p.id) ? m.handPreset : null, () => null) : null,
+      ? await readHandPresetsState(panel.repo, panel.workspace).then(state => state.presets.some(preset => preset.id === m.handPreset && preset.owner !== undefined) ? m.handPreset : null, () => null) : null,
     componentGroups: m ? await projectComponentGroups(panel.repo, panel.workspace, projects, m) : [],
     errors: [...p.errors, ...(p.stateProblem ? [{ field: '', message: p.stateProblem }] : []), ...(panel.workingCopyRefreshProblem(p) ? [{ field: '', message: panel.workingCopyRefreshProblem(p)! }] : []), ...(runSettings?.problem ? [{ field: '', message: `${runSettings.problem} (${projectRunSettingsFile(panel.repo, panel.workspace, p)})` }] : [])],
     manifestMtimeMs: p.manifestMtimeMs,
