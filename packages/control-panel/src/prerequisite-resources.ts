@@ -39,10 +39,13 @@ import { digest, plainPath } from './package-content.ts';
 // of actions (.xrb-busy-after) and a progress cursor on a busy action button (942 -> 943 markers, that class).
 // Re-pinned (xrbuild-live-updates, disabled switch): a disabled .xrb-switch keeps the default cursor, as a disabled slider
 // does, instead of not-allowed (same 943 markers, shifted).
+// Re-pinned (control-panel-publish-polish, card tags): style.css drops the smaller card tag variant and the lifts of an
+// app card's tags (.proj .published, .proj .pill), so the tag is the shared chip centred in the card (rules removed; no
+// marker; same 61 markers, shifted). Nothing else changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['aed4319ad38483ff61f7d9f30f24681dc5f57d76cf1cef05a668fcdff17958b9', 61, 'a05b923ed10e861c2301f8548ed18724c28f0c1ecf0709f9be14d28eead96ba9'],
   'design-system.css': ['314550c47cbcbaaaed371e6d257a8c1f140415a5b5064e879104c45fd7cbd5bc', 943, 'b494c035c53a2d5606220acc06d06648dcaff612b837820a8d16d3e7f041664b'],
-  'style.css': ['7693bb6d3433834d33c57d60dad5657d65e4005be5975bba7465a429b397218e', 61, '651938e02e5cb408cf2eb74836a333b1d4522a0a94cfb83b41537feb752a8264'],
+  'style.css': ['d229872ff825a50e4673cce47d94823734f28f5eacdd53cb2dcbfa8661c12a91', 61, '02838d1f66ab70b9ed20ecf3f5cd054cd598ce3c367ba07e3e0ad2531877cb7f'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
