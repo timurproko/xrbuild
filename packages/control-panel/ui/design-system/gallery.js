@@ -19,6 +19,16 @@ const cases = {
       ['first-start', 'First start'], ['file-chosen', 'File chosen'], ['installing', 'Installing'], ['done', 'Done'], ['failed', 'Failed'],
     ]]],
   },
+  'publisher-account': {
+    title: 'Publisher account', preview: '/design-system/publisher-account.html', defaultState: 'signed-out',
+    groups: [
+      ['Settings', [
+        ['signed-out', 'Signed out'], ['signing-in', 'Signing in'], ['signed-in', 'Signed in'], ['unavailable', 'Sign-in unavailable'],
+        ['prerequisite', 'Prerequisite missing'], ['blocked', 'Prerequisite blocked'],
+      ]],
+      ['Publish tab', [['result-warning', 'Not configured (warning)'], ['result-error', 'Failure (error)'], ['dropdown', 'Publisher marks']]],
+    ],
+  },
   'install-dependencies': {
     title: 'Install dependencies', preview: '/design-system/install-dependencies.html', defaultState: 'ready',
     groups: [

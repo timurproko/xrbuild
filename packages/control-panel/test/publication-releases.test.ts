@@ -246,6 +246,15 @@ test('a static app keeps publishing after a draft version edit while changed or 
   assert.equal((await waitJob(changed.json.id)).state, 'failed', 'changed output without a build is refused');
 });
 
+// The Live list unpublishes from a named publisher; a name that is not a publisher, or not one in use, is refused.
+test('unpublish names a publisher only by an available publisher name', async () => {
+  assert.equal((await request('POST', '/api/projects/versioned/unpublish', { confirm: true, publisher: 42 })).status, 400);
+  const unknown = await request('POST', '/api/projects/versioned/unpublish', { confirm: true, publisher: 'no-such-publisher' });
+  assert.equal(unknown.status, 409);
+  assert.match(String(unknown.json.error), /no-such-publisher/);
+  assert.equal((await request('POST', '/api/projects/versioned/unpublish', { publisher: 'no-such-publisher' })).status, 409, 'confirmation comes first');
+});
+
 test('unpublish keeps release history available for a later confirmed activation', async () => {
   const retained = (await request('GET', '/api/projects/versioned')).json.publication.releases.catalog.releases.length;
   const removed = await request('POST', '/api/projects/versioned/unpublish', { confirm: true });

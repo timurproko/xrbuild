@@ -146,7 +146,7 @@ here (`packages/*`, `tools/*`), and in the workspace (the panel runs it there wh
 The core-owned `embedded/` package workspace stays separate. Root `setup:embedded`, `build:embedded` and `test:embedded`
 scripts take an explicit writable `--workspace` and install/build/test fresh snapshots without changing product sources.
 Root tests include that public lane; private packages are never enrolled. Bundled modules include consolidated
-WebXR publisher in `embedded/plugins/publisher-webxr/` and the authored hand provider/recording compatibility tools in
+WebXR publisher in `embedded/plugins/publisher-webxr/`, the Azure publisher (off by default) in `embedded/plugins/publisher-azure/` and the authored hand provider/recording compatibility tools in
 `embedded/plugins/input-hands/`, plus the explicitly configured launcher packager in `embedded/plugins/platform-headset/`.
 Eight product project groups under `embedded/projects/` include the launcher, UI showcase, starter and archived diagnostics.
 Their defaults are desktop/no input, without publication/signing/machine identity. Rebuild uses user cache; editing needs Copy to workspace.

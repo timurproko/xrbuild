@@ -37,7 +37,8 @@ activation rather than the retained bytes. Reject a malformed card rather than s
 
 A publisher that retains immutable release history adds a complete `releases` object; the panel validates it at
 discovery and rejects an incomplete one (all three members are required). Without it the publisher is a legacy
-publisher: the panel keeps Publish/Unpublish only, shows no version controls and never sends versioned requests.
+publisher: the panel offers Publish and, from the Live list, Unpublish only, shows no version controls and never sends
+versioned requests.
 
 - `releases.catalog({id, slug})`: read-only. Returns `{ revision, releases, requestedReleaseId, liveReleaseId, legacyLive }`.
   Each release is `{ releaseId, version, digest, createdMs, url? }`: an opaque publisher-issued ID (never a path or URL for
@@ -63,9 +64,35 @@ The panel validates app kind, publisher availability, identity, version syntax a
 queues a job and captures the decision (version or release ID plus revision) with the job; the publisher repeats the
 ownership, integrity and revision checks before it mutates anything. Legacy `publish` must refuse an identity whose
 release catalog already exists. Unpublish removes the live route and its active associations but keeps release
-history; retained output in public storage is not confidential and is not erased by Unpublish. A developer removes a
-retained release that is not live with the confirmed Delete action. Version drafts live in the
+history; retained output in public storage is not confidential and is not erased by Unpublish. In the panel, Unpublish is
+the delete button on that publisher's row of the Publish tab's Live list, for any publisher, after the same
+confirmation. A developer removes a retained release that is not live with the confirmed Delete action. Version drafts live in the
 project manifest (`publication.versions.<publisher>`), independent of package versions.
+
+## Optional account and prerequisite
+
+A publisher that publishes as the person using the panel adds an `account` object; the panel validates it at discovery
+and rejects a publisher whose `account` lacks one of its functions:
+
+- `account.status()`: read-only and fast, never interactive. Returns `{ state: 'signedIn' | 'signedOut' | 'unavailable',
+  name?, detail?, problem? }`. `signedIn` needs a `name`; strings are bounded and must not contain control characters.
+- `account.signIn({log, signal})`: the interactive sign-in, run as a cancellable panel job (Settings, **Sign in**).
+  The panel re-reads `status()` afterwards and fails the job unless it reports `signedIn`.
+- `account.signOut({log})`: run as a panel job (Settings, **Sign out**).
+
+The panel stores no credential, and a publisher must never log a password, token or key.
+
+A publisher whose destination needs a prerequisite adds both `setupStatus()` and `setup({log, signal})`, the same
+shape as packager setup. `setupStatus()` is read-only and fast and returns `{ state: 'ready' | 'setup-required' |
+'blocked', reason?, action? }`. While it is `setup-required`, Settings shows the button (labelled **Install**, or
+`action` for a step that is not an installation, for example "Enable website hosting") with the **Prerequisite** chip;
+while it is `blocked`, only the reason. `setup` runs as a cancellable job and succeeds only when a fresh
+`setupStatus()` reports `ready`. Nothing installs on open, refresh or discovery.
+
+While setup is not ready, or the account is not signed in, the panel marks the destination not configured with the
+reason, so the Publish tab shows the usual warning block with its Configure link and the Publisher dropdown marks it.
+After an account or setup job the panel re-discovers publishers, so the destination updates without a restart. A
+publisher without an enabling setting shows its account row in its plugin's general Settings section.
 
 ## Required behavior
 
@@ -88,6 +115,14 @@ The first private implementation uses a content branch named `apps`:
 9. On failure after push, revert the publication commit and verify the restored site.
 
 Git history is the durable inventory and rollback log. Generated content belongs only on the content branch, never the core development branch. A private publication repository or atomic object-store plugin can replace this implementation later without changing the panel contract.
+
+## Bundled Azure implementation
+
+`embedded/plugins/publisher-azure` publishes into the `$web` container of the user's own storage account static
+website, signing in with the Azure command-line tool. It declares an account, a prerequisite (the tool, then website
+hosting) and two choice fields (subscription, storage account). A lease on `xrb/inventory.json` serializes writers,
+and a conditional write on its entity tag commits each change; each live route is a copy of one retained release under
+`releases/<publication-id>/<release-id>/`. See its [README](../embedded/plugins/publisher-azure/README.md).
 
 ## Installed packages
 

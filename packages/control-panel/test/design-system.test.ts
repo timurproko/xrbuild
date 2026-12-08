@@ -1,5 +1,5 @@
 import assert from'node:assert/strict';import{readFileSync}from'node:fs';import test from'node:test';
-import{floatingHost,iconSvg,sentenceText,updateRebuildChip,updateRestartChip,lifecycleStatusLabel}from'../ui/design-system.js';
+import{busyAfter,floatingHost,iconSvg,sentenceText,updateRebuildChip,updateRestartChip,lifecycleStatusLabel}from'../ui/design-system.js';
 const ui=new URL('../ui/',import.meta.url),html=readFileSync(new URL('index.html',ui),'utf8'),system=readFileSync(new URL('design-system.css',ui),'utf8'),behavior=readFileSync(new URL('design-system.js',ui),'utf8'),rebuild=readFileSync(new URL('rebuild-dialog.js',ui),'utf8'),product=readFileSync(new URL('style.css',ui),'utf8'),app=readFileSync(new URL('app.js',ui),'utf8'),consoleSource=readFileSync(new URL('console.js',ui),'utf8');
 test('number steppers share dropdown chevron geometry and neutral hover colors',()=>{
   assert.match(system,/\.xrb-step-arrow \{[^}]*width: 5px; height: 5px;[^}]*border-width: 0 2px 2px 0;/);
@@ -143,4 +143,14 @@ test('a progress dialog keeps its subtitle to one line; loading cards and Update
   assert.match(system,/dialog\.xrb-progress-dialog \.xrb-progress-status p \{ -webkit-line-clamp: 1; line-clamp: 1; \}/);
   assert.match(system,/\.xrb-progress-status p \{[^}]*-webkit-line-clamp: 2;/,'a loading card may take two lines');
   assert.match(system,/dialog\.xrb-progress-dialog \.xrb-progress-status p\[style\*="pre-line"\] \{ -webkit-line-clamp: 4;/,'Update lists one line per repository');
+});
+// One busy rule for every primary action: the button keeps its label (disabled, aria-busy) and one spinner follows the row,
+// as tall as the button, so nothing moves; the gallery shows it.
+test('a busy action keeps its label and one shared spinner follows the row',()=>{
+  assert.match(system,/\.xrb-busy-after \{ display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 34px; flex: none;/);
+  assert.match(system,/button\.action-button\[aria-busy="true"\]:disabled \{ cursor: progress; \}/);
+  const html=busyAfter('Publishing <now>');
+  assert.match(html,/^<span class="xrb-busy-after" role="status"><span class="xrb-spinner xrb-spinner-small" aria-hidden="true"><\/span><span class="xrb-visually-hidden">Publishing &lt;now&gt;<\/span><\/span>$/);
+  const gallery=readFileSync(new URL('design-system/components.html',ui),'utf8');
+  assert.match(gallery,/data-busy-example><button type="button" class="action-button" aria-busy="true" disabled>Publish<\/button>[\s\S]*class="xrb-busy-after" role="status"/,'the gallery shows the busy row');
 });
