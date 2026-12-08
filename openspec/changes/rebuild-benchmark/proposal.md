@@ -31,3 +31,6 @@ None.
   `host-build.ts`, `jobs.ts`.
 - `packages/control-panel/test/fixtures/rebuild-bench.ts`: the benchmark (not part of the test suite).
 - No change to what Rebuild does or to any receipt, fingerprint or lock.
+
+The visual overview of all three rebuild speed steps, with the measured timeline and the risk table, is
+`overview.html` in this folder (open it in a browser).
