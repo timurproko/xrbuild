@@ -284,10 +284,13 @@ type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
 const READY: PreparationCheck = { ready: true };
 /** The entries only a resolved package can check: what the package itself needs on this machine. */
 const DELIVERY_PREPARATIONS = ['delivery-runtimes', 'plugin-dependencies'];
-/** The preparation a job of this kind does in its own log before its work; other kinds prepare nothing. */
-function jobPreparation(kind: string): PanelPreparationRequest | null {
+/**
+ * The preparation a job of this kind does in its own log before its work; other kinds prepare nothing. Rebuild prepares
+ * only what the checks report missing or outdated (the checks Run trusts); Rebuild all (`all`) prepares every entry.
+ */
+function jobPreparation(kind: string, all = false): PanelPreparationRequest | null {
   switch (kind) {
-    case 'host-rebuild': return { action: 'rebuild', native: true, force: true };
+    case 'host-rebuild': return all ? { action: 'rebuild', native: true, force: true } : { action: 'rebuild', native: true };
     case 'run': return { action: 'run', native: true };
     case 'preview-run': case 'web-build': case 'icon-render': return { action: 'browser' };
     // Build prepares native output itself once it knows the target (packageBuild); here only what every package needs.
@@ -649,13 +652,14 @@ export class Panel {
         },
       },
       {
-        id: 'services', label: 'application components', exclusive: true,
+        id: 'services', label: 'application components', exclusive: true, current: 'Application components are current: skipped.',
         check: async request => {
           // Unsafe state is diagnosed in a logged job, never silently repaired.
           const services = await embeddedServiceReadiness(this.repo, this.workspace).catch((error: Error) => error);
           if (services instanceof Error) return { ready: false, reason: `Application components need Rebuild: ${services.message}` };
           if (services.needsBuild) return { ready: false, reason: 'Application components changed; Rebuild prepares them.' };
-          if ((request.force || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
+          if ((request.action === 'rebuild' || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
+          if (request.force && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Rebuild all prepares application components again.' };
           // Plugin code left pending also locks Publish and Build until a rebuild; actions refuse it themselves.
           if (['notice', 'startup', 'rebuild'].includes(request.action) && this.servicesPending) return { ready: false, reason: 'Plugin code changed since the panel started.' };
           return READY;
@@ -663,8 +667,9 @@ export class Panel {
         preparedBy: request => request.action !== 'notice',
         prepare: async (request, ctx) => {
           const services = await embeddedServiceReadiness(this.repo, this.workspace);
-          const build = services.needsBuild || !!(request.force || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared();
-          const freshProcessAfter = request.force || request.action === 'startup';
+          const build = services.needsBuild || (!!request.force || (request.action === 'rebuild' || request.action === 'startup') && !services.installed) && await this.embeddedServicesDeclared();
+          // Rebuild (also when nothing else was stale) and startup restart the panel to load changed plugin code.
+          const freshProcessAfter = request.action === 'rebuild' || request.action === 'startup';
           ctx.line('Rebuild: prepare application components…');
           this.changingPlugins = true;
           try {
@@ -683,9 +688,9 @@ export class Panel {
         },
       },
       {
-        id: 'native', label: 'host and plugins', exclusive: true,
+        id: 'native', label: 'host and plugins', exclusive: true, current: 'Host and plugins are current: skipped.',
         check: async request => !request.native || request.action === 'notice' ? READY
-          : request.force ? { ready: false, reason: 'Rebuild compiles the host and selected plugins.' }
+          : request.force ? { ready: false, reason: 'Rebuild all compiles the host and selected plugins.' }
           : await this.nativeRebuildNeeded() ? { ready: false, reason: 'The host or a selected plugin is missing or outdated; Rebuild compiles them.' } : READY,
         preparedBy: request => request.action !== 'notice',
         prepare: async (_request, ctx) => {
@@ -734,8 +739,10 @@ export class Panel {
   private async prepareFor(ctx: JobContext, request: PanelPreparationRequest, only?: readonly string[], steps?: StepDuration[]): Promise<boolean> {
     throwIfJobCancelled(ctx);
     // The job's signal reaches the checks too: Cancel during a long check (hashing pinned files) ends the job promptly.
-    const check = () => this.preparations.pending(request, only, ctx.signal);
+    const preparations = this.preparations, check = () => preparations.pending(request, only, ctx.signal);
     const pending = (await (steps ? timed(text => ctx.line(text), 'checks', check, steps) : check())).filter(item => item.entry.preparedBy(request));
+    // A Rebuild names each step it skips because its inputs are current (Rebuild all skips none of them).
+    if (request.action === 'rebuild') for (const line of preparations.skipped(pending, only)) ctx.line(line);
     if (!pending.length) return false;
     const exclusive = pending.some(item => item.entry.exclusive);
     if (exclusive && (this.handSessions.busy || this.preparingRebuild || this.pluginConsumers || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.settingsWrites.size || this.jobs.active().length > 1))
@@ -882,6 +889,11 @@ export class Panel {
   }
 
   private startJob(...args: Parameters<JobRunner['start']>): Job {
+    return this.startPreparedJob(jobPreparation(args[0]), ...args);
+  }
+
+  /** Starts a job that first prepares what `preparation` needs in its own log (startJob uses the kind's usual one). */
+  private startPreparedJob(preparation: PanelPreparationRequest | null, ...args: Parameters<JobRunner['start']>): Job {
     this.refuseCaptureConflict();
     if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
     const [kind, projectId] = args;
@@ -892,8 +904,7 @@ export class Panel {
       // A Rebuild collects its step durations and ends with one summary line, also when it fails or is cancelled.
       const steps: StepDuration[] | undefined = kind === 'host-rebuild' ? [] : undefined, start = performance.now();
       try {
-        const request = jobPreparation(kind);
-        const restartRequired = !!request && await this.prepareFor(ctx, request, undefined, steps);
+        const restartRequired = !!preparation && await this.prepareFor(ctx, preparation, undefined, steps);
         throwIfJobCancelled(ctx);
         const result = await originalWork(ctx);
         return restartRequired && result && typeof result === 'object' ? { ...result, restartRequired: true } : result;
@@ -3356,7 +3367,10 @@ ${target.identity.slug}`;
         if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before rebuilding');
         if (this.handSessions.busy || this.preparingNativeRun || this.runner.busy) throw new HttpError(409, 'stop Hands and the running or starting host first: its exe must not overlap a rebuild');
         if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before rebuilding');
-        sendJson(res, 202, jobSummary(this.startJob('host-rebuild', null, 'rebuild app-host', async ctx => {
+        const { all = false } = await readJson<{ all?: unknown }>(req);
+        if (typeof all !== 'boolean') throw new HttpError(400, 'all must be true or false');
+        // Rebuild prepares only what is missing or outdated; Rebuild all prepares every entry, as one job of the same kind.
+        sendJson(res, 202, jobSummary(this.startPreparedJob(jobPreparation('host-rebuild', all), 'host-rebuild', null, all ? 'rebuild all' : 'rebuild app-host', async ctx => {
           ctx.line('Rebuild complete.');
           return resolvedHostFreshness(this.repo, this.workspace);
         })));

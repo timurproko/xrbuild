@@ -10,7 +10,7 @@ export interface PreparationRequest<D = unknown> {
   action: PreparationAction;
   /** The action launches or packages native code (the host and selected plugins). */
   native?: boolean;
-  /** Explicit Rebuild: prepare what it always prepares, even when the inputs look current. */
+  /** Rebuild all: prepare every entry it can, even when its inputs look current. Plain Rebuild prepares only what is stale. */
   force?: boolean;
   /** What the package being built needs, when a Build has resolved it. */
   delivery?: D;
@@ -32,6 +32,8 @@ export interface Preparation<C, D = unknown> {
   preparedBy(request: PreparationRequest<D>): boolean;
   /** Replaces shared workspace state, so apps and other jobs must be stopped first. */
   exclusive?: boolean;
+  /** The job line a Rebuild writes when this entry is current and skipped, such as "Host and plugins are current: skipped." */
+  current?: string;
   prepare(request: PreparationRequest<D>, ctx: C): Promise<PreparationOutcome | void>;
 }
 
@@ -67,6 +69,12 @@ export class PreparationList<C, D = unknown> {
       if (!result.ready) pending.push({ entry, reason: result.reason });
     }
     return pending;
+  }
+
+  /** The lines naming each entry a Rebuild skips because it is current: entries with a `current` line that are not pending. */
+  skipped(pending: readonly PendingPreparation<C, D>[], only?: readonly string[]): string[] {
+    const waiting = new Set(pending.map(item => item.entry.id));
+    return this.entries.filter(entry => entry.current && !waiting.has(entry.id) && (!only || only.includes(entry.id))).map(entry => entry.current!);
   }
 
   /** The first pending entry the request cannot prepare in its own job, or null. */
