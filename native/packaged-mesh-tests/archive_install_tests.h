@@ -98,12 +98,13 @@ inline void archiveInstallTests(const fs::path& scratch, const fs::path& binarie
     runReady("[mesh] Unpacking runtime archive: ", hooks, &descriptor);
     require(log.has(", from archive") && log.has("[mesh] Archive unpacked and verified in "), log.all().c_str());
     require(seen.size() == 2, "Both unpack stages were observed");
-    // Members fill the bar up to just under half (the supervisor copy completes it); verification of the copy fills the rest.
+    // The runtime fills the host's archive share of the bar (0.35): members up to just under half of it (the supervisor
+    // copy completes that half), verification of the copy the rest. The processor's reports fill the bar after it.
     for (const auto& state : seen) {
       const bool published = state["stage"] == "published";
       require(state["phase"] == "Verifying" && state["step"] == "runtime" && state["progress"].is_number(), ("Unpack progress is reported: " + state.dump()).c_str());
       const auto value = state["progress"].get<double>();
-      require(published ? std::abs(value - 0.5) < 1e-9 : value > 0 && value < 0.5, ("Unpack fills half the loading bar: " + state.dump()).c_str());
+      require(published ? std::abs(value - 0.175) < 1e-9 : value > 0 && value < 0.175, ("Unpack fills half the runtime share of the loading bar: " + state.dump()).c_str());
     }
   }
   const auto copy = generation();
@@ -121,6 +122,37 @@ inline void archiveInstallTests(const fs::path& scratch, const fs::path& binarie
   runReady("rebuilding");
   require(log.has("[mesh] Unpacking runtime archive: ") && hash(copy / "hand-mesh/pkg/b/data.bin") == hash(source / "pkg/b/data.bin"), "A changed copy is rebuilt once from the archive");
   std::cout << "PASS archive copy reuse without reading the archive, and one-time repair from the archive\n";
+
+  // One loading bar: the runtime share first, the processor's reports in the rest, never back. The processor reports
+  // 0.6 (models), then 0.2 (assets) for ever: the bar holds at 0.6 of the rest, with its step.
+  {
+    auto reporting = manifest; reporting["settings"]["quality"] = 5; reporting["capabilities"] = {"preparation-progress-v1"}; reporting["args"] = {"--falling-progress"};
+    writeManifest(reporting);
+    for (const auto& [pass, share] : std::vector<std::pair<std::string, double>>{{"first start", 0.35}, {"reuse", 0.1}}) {
+      std::atomic<int> reports{0}; PackagedMesh::TestHooks hooks; hooks.progress = [&] { ++reports; };
+      log.clear(); PackagedMesh run(hooks); run.configure(data.wstring(), log.sink());
+      const auto descriptor = run.start(install, meshSelection); require(!descriptor.is_null(), "Reporting archive run starts");
+      double last = -1; json state; const auto began = GetTickCount64();
+      while (true) {
+        require(run.status().find("Skeleton fallback") != 0, (run.status() + "\n" + log.all()).c_str());
+        require(GetTickCount64() - began < 30000, ("Reporting archive run reaches its reports: " + pass).c_str());
+        int code; state = json::parse(request(descriptor, L"/connect", hello, &code))["state"]; require(code == 200, "Consumer connects");
+        if (state["progress"].is_number()) {
+          const auto value = state["progress"].get<double>();
+          require(value >= last, ("The loading bar never goes back (" + pass + "): " + state.dump()).c_str()); last = value;
+        }
+        if (reports > 10) break;
+        Sleep(5);
+      }
+      require(log.has(pass == "reuse" ? "[mesh] Private copy reused: " : "[mesh] Unpacking runtime archive: "), log.all().c_str());
+      require(std::abs(state["progress"].get<double>() - (share + (1 - share) * 0.6)) < 1e-9 && state["step"] == "models",
+        ("The processor's best report fills the rest of the bar after the runtime share (" + pass + "): " + state.dump()).c_str());
+      require(run.stop(), "Reporting archive run drains");
+    }
+    // Newer inputs retire older copies: unpack the fixture's own generation again for the tests below.
+    writeManifest(manifest); runReady("[mesh] Unpacking runtime archive: ");
+  }
+  std::cout << "PASS one monotonic loading bar on a first start and a reuse: runtime share, then the processor's reports, never back\n";
 
   // A prerequisite store of an archived runtime reads the runtime files from the copy this run verified.
   {
