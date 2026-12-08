@@ -6,7 +6,7 @@
   --bg: #f4f6f9; --surface: #ffffff; --surface-2: #edf0f5; --fg: #1a2230; --muted: #5b6677; --line: #d7dce5;
   --accent: #2c58cf; --accent-soft: #e5ebfb; --chart-violet: #8054b7; --test: #3b7a20; --test-soft: #e5f1de;
   --ok: #23724a; --ok-soft: #dff1e6; --warn: #9a6200; --warn-soft: #fbefd6; --rebuild: #7a45c9; --rebuild-soft: #eee7fa; --update: #0b7285; --update-soft: #daf1f4; --err: #b0261d; --err-soft: #fbe3e0;
-  --scrim: rgba(20, 28, 40, .35); --on-accent: #ffffff; --log-bg: #f8f9fb;
+  --scrim: rgba(20, 28, 40, .35); --on-accent: #ffffff; --switch-thumb: #ffffff; --log-bg: #f8f9fb;
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
   --top-h: 56px; --xrb-header-control-h: 34px; /* A dropdown box (.dropdown-btn: .9rem text, 7px padding, 1px border) and a status chip (.state: .74rem text, 3px padding), both at the 1.5 line height. */ --xrb-select-h: calc(.9rem * 1.5 + 16px); --xrb-chip-h: calc(.74rem * 1.5 + 6px); --action-button-w: 96px; --card-head-h: 28px; --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --xrb-sidebar-min: var(--sidebar-compact-w); --xrb-tool-sidebar-w: 340px;
@@ -34,7 +34,7 @@
   --bg: #0f131a; --surface: #161c25; --surface-2: #1d2531; --fg: #e3e8ef; --muted: #97a2b3; --line: #2b3441;
   --accent: #86a4ff; --accent-soft: #1c2747; --chart-violet: #b99bff; --test: #91c86f; --test-soft: #1b2d15;
   --ok: #71c995; --ok-soft: #14301f; --warn: #e3aa3f; --warn-soft: #33270d; --rebuild: #b99bff; --rebuild-soft: #2b2140; --update: #5ccfe0; --update-soft: #0f2c32; --err: #ff8f85; --err-soft: #3b1b18;
-  --scrim: rgba(0, 0, 0, .55); --on-accent: #0f131a; --log-bg: #0b0f15;
+  --scrim: rgba(0, 0, 0, .55); --on-accent: #0f131a; --switch-thumb: #ffffff; --log-bg: #0b0f15;
   --xrb-glyph-filter: brightness(0) saturate(100%) invert(70%) sepia(39%) saturate(1071%) hue-rotate(194deg) brightness(101%) contrast(103%);
   --xrb-glyph-detail-filter: grayscale(1) brightness(.58) sepia(1) saturate(1.7) hue-rotate(196deg);
   color-scheme: dark;
@@ -44,7 +44,7 @@
     --bg: #0f131a; --surface: #161c25; --surface-2: #1d2531; --fg: #e3e8ef; --muted: #97a2b3; --line: #2b3441;
     --accent: #86a4ff; --accent-soft: #1c2747; --chart-violet: #b99bff; --test: #91c86f; --test-soft: #1b2d15;
     --ok: #71c995; --ok-soft: #14301f; --warn: #e3aa3f; --warn-soft: #33270d; --rebuild: #b99bff; --rebuild-soft: #2b2140; --update: #5ccfe0; --update-soft: #0f2c32; --err: #ff8f85; --err-soft: #3b1b18;
-    --scrim: rgba(0, 0, 0, .55); --on-accent: #0f131a; --log-bg: #0b0f15;
+    --scrim: rgba(0, 0, 0, .55); --on-accent: #0f131a; --switch-thumb: #ffffff; --log-bg: #0b0f15;
     --xrb-glyph-filter: brightness(0) saturate(100%) invert(70%) sepia(39%) saturate(1071%) hue-rotate(194deg) brightness(101%) contrast(103%);
     --xrb-glyph-detail-filter: grayscale(1) brightness(.58) sepia(1) saturate(1.7) hue-rotate(196deg);
     color-scheme: dark;
@@ -276,12 +276,15 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-switch { display: inline-flex; align-items: center; gap: 10px; font-size: .85rem; color: var(--fg); cursor: pointer; white-space: nowrap; }
 .xrb-field-label > .xrb-switch { justify-self: start; }
 .xrb-switch input[type="checkbox"] { position: relative; width: 40px; height: 24px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); transition: background-color .12s; }
-.xrb-switch input[type="checkbox"]::before { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--muted); opacity: 1; transform: none; transition: transform .12s, background-color .12s; }
+.xrb-switch input[type="checkbox"]::before { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--switch-thumb); box-shadow: 0 1px 2px rgba(0, 0, 0, .35); opacity: 1; transform: none; transition: transform .12s, background-color .12s; }
 .xrb-switch input[type="checkbox"]:focus:not(:focus-visible) { outline: none; }
 .xrb-switch input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
 /* A switch takes the same hover border as fields, dropdowns and the colour picker, on or off. */
 .xrb-switch:hover input[type="checkbox"]:not(:disabled), .xrb-switch input[type="checkbox"]:hover:not(:disabled) { border-color: var(--field-hover-line); }
-.xrb-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--on-accent); }
+.xrb-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--switch-thumb); }
+/* A usable switch has a white thumb, off and on; only a disabled one is greyed (grey thumb, faded, no pointer). */
+.xrb-switch:has(input[type="checkbox"]:disabled) { color: var(--muted); cursor: default; }
+.xrb-switch input[type="checkbox"]:disabled::before { background: var(--muted); box-shadow: none; }
 .xrb-toggle-pill { min-height: 26px; margin: 0; padding: 0 10px 0 7px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); color: var(--fg); }
 .xrb-toggle-pill.xrb-toggle-pill-compact { gap: 6px; align-self: center; font-size: .74rem; font-weight: 600; color: var(--muted); }
 /* Inside a pill the box has no outline of its own, at rest or on hover: the pill outlines as a whole. Its darker fill
