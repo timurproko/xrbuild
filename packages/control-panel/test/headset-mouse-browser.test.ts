@@ -56,6 +56,47 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
   });
 });
 
+// The sections on Publish and Run are their own, whatever tab and Build platform came before: the full set (RUN,
+// MOUSE, HANDS with its gear, UI KIT). Build keeps its per-platform set (Headset: no RUN, MOUSE or HANDS).
+test('RUN, PUBLISH and BUILD each show their own Settings sections, in any order', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const f = await componentSettingsFixture(t);
+  f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
+  f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
+    status: async () => ({ state: 'unpublished', selectedUrl: '', deployedSlug: 'launcher' }), publish: async () => ({}) } as any }], problems: [] } as any;
+  await withBrowser(async ({ evaluate, navigate }) => {
+    const until = async (expr: string, message = expr) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`localStorage.clear()`);
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+    await until(`!!document.querySelector('[data-surface="publish"]') && !document.querySelector('[data-surface="publish"]').disabled`, 'Publish is offered');
+    const tab = async (surface: string) => {
+      await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
+      await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `${surface} is shown`);
+    };
+    const platform = async (choice: string) => {
+      await evaluate(`document.querySelector('[data-choice="${choice}"]').click()`);
+      await until(`!!document.querySelector('[data-choice="${choice}"][aria-pressed="true"]')`, `${choice} is selected`);
+    };
+    const view = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
+      return { tabs: card ? [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.dataset.tab) : [], gear: !!card?.querySelector('[data-hands-adjust]') }; })()`) as Promise<any>;
+    const settled = async (tabs: string[], message: string) => {
+      for (let i = 0; i < 150 && JSON.stringify((await view()).tabs) !== JSON.stringify(tabs); i++) await sleep(50);
+      assert.deepEqual(await view(), { tabs, gear: tabs.includes('hands') }, message);
+    };
+    const full = ['run', 'mouse', 'hands', 'ui kit'];
+    await tab('display'); await settled(full, 'RUN');
+    await tab('publish'); await settled(full, 'RUN -> PUBLISH: the full set');
+    await tab('build'); await platform('webxr:headset'); await settled(['ui kit'], 'BUILD (Headset): no RUN, MOUSE or HANDS');
+    await tab('publish'); await settled(full, 'BUILD (Headset) -> PUBLISH: the full set, not the Headset one');
+    await tab('build'); await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`, 'Build gets Headset back');
+    await settled(['ui kit'], 'PUBLISH -> BUILD: Headset again');
+    await tab('display'); await settled(full, 'BUILD (Headset) -> RUN: the full set');
+    await tab('build'); await platform('host:station'); await settled(full, 'BUILD (Station): the full set');
+    await tab('publish'); await settled(full, 'BUILD (Station) -> PUBLISH: the full set');
+  });
+});
+
 // What a Headset build packages: no host configuration at all, so no cursor or cursor scale goes into it; a Station
 // or Desktop build carries both (Settings > Mouse).
 test('a Headset build packages no cursor; a host build carries cursor and scale', async t => {

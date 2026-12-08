@@ -2464,11 +2464,23 @@ function projectSurface(p) {
   if (choicesForSurface(p, 'build').includes(current)) return 'build';
   return 'display';
 }
+/**
+ * Publish shows the app as it runs: the Run tab's platform with its settings, never a Build-only platform's (Headset,
+ * Station). Coming from Build, the app goes back to the Run tab's last choice (else the first one, Desktop), as the
+ * Run tab itself does; Build gets its own platform back when it is selected again.
+ */
+async function useRunPlatform(p) {
+  const options = choicesForSurface(p, 'display'), current = platformChoiceOf(p.manifest);
+  if (!options.length || options.includes(current)) return;
+  const remembered = localStorage.getItem(surfaceChoiceKey(p, 'display'));
+  await savePlatformChoice(p, remembered && options.includes(remembered) ? remembered : options[0]);
+}
 async function selectProjectSurface(p, surface) {
   if (surface === 'publish') {
     if (!publishTabShown(p)) return;
     localStorage.setItem(surfaceKey(), surface);
     animateDetailHeights(() => renderDetail(true));
+    await useRunPlatform(p);
     // Persist an unambiguous default only on this explicit action, never on startup/re-render.
     if (state.savingPlatform !== p.id && !p.manifest.publication?.publisher && p.publication?.publishers.length === 1) {
       const publisher = $('#build-settings [name="publication.publisher"]');
