@@ -1372,25 +1372,36 @@ document.addEventListener('click', (event) => {
     button.dataset.tooltip = next ? 'Expand' : 'Collapse';
   });
 });
-// A dropdown's status chips (the RUN values, the Hands readiness): the first chip row is centred on the dropdown box as
-// rendered. Page zoom rounds the box and chip heights away from their nominal sizes, so the offset is measured.
-const statusCentring = new ResizeObserver((entries) => { for (const field of new Set(entries.map((entry) => entry.target.closest('.field-with-status')))) centreStatus(field); });
-function centreStatus(field) {
-  const box = field?.querySelector(':scope > .dropdown .dropdown-btn'), chip = field?.querySelector(':scope > .state:not([hidden]), :scope > :not(.dropdown) .state:not([hidden])');
-  const boxHeight = box?.getBoundingClientRect().height, chipHeight = chip?.getBoundingClientRect().height;
-  // A hidden section (Settings' tabbed view) measures nothing: keep the last offset until it shows again.
-  if (!boxHeight || !chipHeight) return;
-  // Rects are in zoomed pixels under CSS zoom; the offset applies before it.
-  field.style.setProperty('--status-offset', `${(boxHeight - chipHeight) / 2 / (field.currentCSSZoom || 1)}px`);
+// A dropdown's summary chips (the RUN values, the Hands readiness) stay on one line beside it, centred on it. When they do
+// not all fit, as many as fit show whole, then a '…' chip whose tooltip (hover or keyboard focus) lists every label, one
+// per line; if not even one fits, only '…'. Refitted whenever the line's width or a chip changes (zoom, resize, a hidden
+// Settings tab shown again, a readiness label updated).
+const MORE_CHIP = 'status-chips-more';
+const moreChipHtml = () => `<span class="state neutral ${MORE_CHIP}" tabindex="0" aria-label="All values" hidden>…</span>`;
+const chipFitting = new ResizeObserver((entries) => { for (const line of new Set(entries.map((entry) => entry.target.closest('.status-chips')))) if (line) fitChips(line); });
+const chipChanges = new MutationObserver((records) => {
+  for (const line of new Set(records.filter((record) => !record.target.classList?.contains(MORE_CHIP)).map((record) => (record.target.nodeType === 1 ? record.target : record.target.parentElement)?.closest('.status-chips')))) if (line) fitChips(line);
+});
+function fitChips(line) {
+  if (!line.isConnected || !line.clientWidth) return;  // a hidden section measures nothing: fitted when it shows again
+  const more = line.querySelector(`:scope > .${MORE_CHIP}`), chips = [...line.querySelectorAll(':scope > .state')].filter((chip) => chip !== more && !chip.hidden);
+  for (const chip of chips) chip.classList.remove('is-overflow');
+  if (!more) return;
+  more.hidden = true;
+  const fits = () => line.scrollWidth <= line.clientWidth + 0.5;
+  if (fits()) { more.removeAttribute('data-tooltip'); return; }
+  more.hidden = false;
+  more.dataset.tooltip = chips.map((chip) => chip.textContent.trim()).filter(Boolean).join('\n');
+  for (let i = chips.length - 1; i >= 0 && !fits(); i--) chips[i].classList.add('is-overflow');
 }
 function watchStatusFields(root) {
-  // The Settings card is rendered anew each time: its earlier fields are gone.
-  statusCentring.disconnect();
-  for (const field of root.querySelectorAll('.field-with-status')) {
-    const box = field.querySelector(':scope > .dropdown .dropdown-btn');
-    if (box) statusCentring.observe(box);
-    for (const chip of field.querySelectorAll('.state')) statusCentring.observe(chip);
-    centreStatus(field);
+  // The Settings card is rendered anew each time: its earlier lines are gone.
+  chipFitting.disconnect(); chipChanges.disconnect();
+  for (const line of root.querySelectorAll('.status-chips')) {
+    chipFitting.observe(line);
+    for (const chip of line.querySelectorAll(':scope > .state')) chipFitting.observe(chip);
+    chipChanges.observe(line, { subtree: true, characterData: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+    fitChips(line);
   }
 }
 const SETTINGS_TAB_KEY = 'panel.appSettingsTab';
@@ -1738,7 +1749,7 @@ function refreshHandPresetStatus(id) {
     handPresetStatus.set(id, { value, at: Date.now(), pending: false });
     for (const badge of document.querySelectorAll('[data-hands-preset-status]')) {
       if (badge.dataset.handsPresetStatus !== id) continue;
-      badge.hidden = !value?.label; badge.textContent = value?.label ?? ''; badge.className = `state ${value?.tone ?? 'neutral'}`;
+      badge.hidden = !value?.label; badge.textContent = value?.label ?? ''; badge.className = `state ${value?.tone ?? 'neutral'}${badge.classList.contains('is-overflow') ? ' is-overflow' : ''}`;
       if (value?.tip) badge.dataset.tooltip = value.tip;
     }
     const p = selected();
@@ -2545,7 +2556,7 @@ function runSettingsField(p) {
   const store = runPresets.get();
   if (!store) runPresets.ensure().then(() => { if (selected()?.id === p.id) renderDetail(true); }).catch(report);
   const preset = appRunPreset(p), presets = store?.presets ?? [];
-  const chips = `<span class="run-chips" aria-label="Run values">${runValueChips(currentRunValues(p)).map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}</span>`;
+  const chips = `<span class="status-chips run-chips" aria-label="Run values">${runValueChips(currentRunValues(p)).map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}${moreChipHtml()}</span>`;
   const choice = field('Preset', 'runPreset', preset?.id ?? 'custom', { options: ['custom', ...presets.map((item) => item.id)], optionLabels: { custom: 'Custom', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, busyLabel: store ? null : 'Loading', disabled: projectRunning(p), after: chips });
   const heading = `<div class="component-settings-heading"><h2>Run</h2><button type="button" class="xrb-icon-button" data-run-adjust="${esc(p.id)}" aria-label="Adjust Run" data-tooltip="Adjust Run">${iconSvg('settings')}</button></div>`;
   return `<div class="xrb-stack component-settings-group run-settings-group">${heading}<div class="settings-grid">${choice}</div></div>`;
@@ -2867,7 +2878,7 @@ function renderDetail(force = false) {
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
-  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
+  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId)}${moreChipHtml()}</span>` : '' })}</div></div>` : '';
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). It applies where
   // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
   const debugApplies = m.kind === 'app' && !isHeadset(m) && activity.debug.available;

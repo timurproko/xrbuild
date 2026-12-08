@@ -25,11 +25,11 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
         sections: [...card.querySelectorAll('#component-settings > .component-settings-group')].filter(shown).map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
     const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['Run', 'Mouse', 'Hands', 'UI Kit'], selected: 'Run', sections: ['run', 'mouse', 'hands', 'ui kit'] };
     assert.deepEqual(await view(), stacked, 'expanded: the SETTINGS title, every section stacked, no tabs');
-    // The chips beside a dropdown (RUN values, Hands readiness): the first row's centre is the dropdown box's centre
-    // (not its label), within 0.5px; wrapped rows flow down below it; what follows still clears the last row.
-    const showReady = () => evaluate(`(() => { const badge = document.querySelector('[data-settings-section="hands"] .field-with-status > .state'); if (badge?.hidden) { badge.hidden = false; badge.textContent = 'Ready'; } return !!badge; })()`);
+    // The chips beside a dropdown (RUN values, Hands readiness): one line, centred on the dropdown box (not its label) within
+    // 0.5px; what follows still clears it. A narrow window shows the chips that fit and '…'.
+    const showReady = () => evaluate(`(() => { const badge = document.querySelector('[data-settings-section="hands"] .field-with-status [data-hands-preset-status]'); if (badge?.hidden) { badge.hidden = false; badge.textContent = 'Ready'; } return !!badge; })()`);
     const chipsTop = async (state: string, rows?: number, section = 'run') => {
-      const m = await evaluate(`(() => { const group = document.querySelector('[data-settings-section="${section}"]'), field = group.querySelector('.field-with-status'), box = field.querySelector('.dropdown-btn').getBoundingClientRect(), chips = [...field.querySelectorAll(':scope > .state:not([hidden]), .run-chips .state')].map(c => c.getBoundingClientRect());
+      const m = await evaluate(`(() => { const group = document.querySelector('[data-settings-section="${section}"]'), field = group.querySelector('.field-with-status'), box = field.querySelector('.dropdown-btn').getBoundingClientRect(), chips = [...field.querySelectorAll('.status-chips > .state:not([hidden]):not(.is-overflow)')].map(c => c.getBoundingClientRect());
         const tops = [...new Set(chips.map(c => Math.round(c.top)))].sort((a, b) => a - b), first = chips.filter(c => Math.round(c.top) === tops[0]);
         let next = group.nextElementSibling; while (next && !next.getClientRects().length) next = next.nextElementSibling;
         const after = next ? next.getBoundingClientRect().top : group.closest('.card').getBoundingClientRect().bottom;
@@ -53,7 +53,8 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     await chipsTop('stacked, zoomed 188%', undefined, 'hands');
     await evaluate(`document.documentElement.style.zoom = ''`); await sleep(400);
     await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(300);
-    const narrow = await chipsTop('stacked, narrow window', 2);
+    const narrow = await chipsTop('stacked, narrow window', 1);
+    assert.equal(await evaluate(`!document.querySelector('[data-settings-section="run"] .status-chips-more').hidden`), true, 'the narrow window ends the chips with …');
     await chipsTop('stacked, narrow window', 1, 'hands');
     if (process.env.SETTINGS_DEBUG) console.log('narrow chips', narrow);
     await send('Emulation.clearDeviceMetricsOverride', {}); await sleep(300);

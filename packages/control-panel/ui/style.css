@@ -81,10 +81,14 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .project-hero .hero-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .project-workflow-tabs > .hero-actions { align-self: center; margin-inline-end: var(--xrb-edge-icon-pull); }
 /* Run presets: the icon sits in the Run tab's actions. RUN in Settings shows its values as chips beside the Preset dropdown,
-   in the Ready chip's style and place (Hands), wrapping within the second column. */
+   in the Ready chip's style and place (Hands), on one line (see .status-chips). */
 .project-workflow-tabs .run-presets { display: flex; align-items: center; }
-.field-with-status:has(> .run-chips) { grid-template-columns: 100% 100%; }
-.run-chips { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; min-width: 0; }
+/* The summary chips' line: one line in the neighbouring column's width, chips whole (never cut), the rest behind '…'. */
+.field-with-status:has(> .status-chips) { grid-template-columns: 100% 100%; }
+.status-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.status-chips > .state { flex: none; }
+.status-chips > .state.is-overflow { display: none; }
+.status-chips > .status-chips-more { cursor: default; }
 /* A dialog's presets icon sits on the close X's line, right before it, in the X's look and size. */
 .xrb-dialog-header > .xrb-dialog-presets { display: flex; align-self: flex-start; margin: -7px -12px -7px auto; }
 .xrb-dialog-header > .xrb-dialog-presets + .xrb-dialog-close-corner { margin-left: 0; }
@@ -408,13 +412,9 @@ dialog.ask .log { max-height: 200px; }
 /* Component colour settings: the Hands colour swatch (24px, colour only; hover adds the shared 1px field line inside
    the box, so nothing shifts), centred on a row as tall as a dropdown beside it. */
 /* The control keeps its full column width; the status sits just outside it, in the grid's free neighbouring space. */
-/* A dropdown's status beside it (the RUN value chips, the Hands preset's readiness): the first chip row is centred on the
-   dropdown box, and wrapped rows flow down from it (the block is not re-centred, so the first row never moves). The grid
-   row grows with the chips, so the section's padding still clears them. */
-.field-with-status { display: grid; grid-template-columns: 100% max-content; align-items: start; column-gap: 14px; min-width: 0; }
-/* --status-offset is measured from the rendered box and chip (page zoom rounds them away from their nominal heights); the
-   tokens are the fallback until it is. */
-.field-with-status > :not(.dropdown) { margin-top: var(--status-offset, calc((var(--xrb-select-h) - var(--xrb-chip-h)) / 2)); }
+/* A dropdown's status beside it (the RUN value chips, the Hands preset's readiness): one line, vertically centred on the
+   dropdown box, so the row is the dropdown's height. */
+.field-with-status { display: grid; grid-template-columns: 100% max-content; align-items: center; column-gap: 14px; min-width: 0; }
 .field-with-status > .dropdown { min-width: 0; }
 .component-color-row { display: flex; align-items: center; gap: 12px; min-height: 36px; }
 .component-color-row button.xrb-swatch.component-color { width: 24px; height: 24px; border: 3px solid var(--surface-2); background-clip: padding-box; box-shadow: none; transform: none; }
