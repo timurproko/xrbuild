@@ -284,9 +284,10 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--switch-thumb); }
 /* Four distinct states. Off: grey track, white thumb left. On: accent track, white thumb right. A disabled switch keeps
    its white thumb where it is, so on and off still read plainly; the whole control fades uniformly (track and thumb),
-   loses the thumb shadow and its label mutes, with a not-allowed cursor, so it never looks like a usable one. */
-.xrb-switch:has(input[type="checkbox"]:disabled) { color: var(--muted); cursor: not-allowed; }
-.xrb-switch input[type="checkbox"]:disabled { opacity: .4; cursor: not-allowed; }
+   loses the thumb shadow and its label mutes, with the default cursor every disabled control has (a disabled slider
+   too), so it never looks like a usable one. */
+.xrb-switch:has(input[type="checkbox"]:disabled) { color: var(--muted); cursor: default; }
+.xrb-switch input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 .xrb-switch input[type="checkbox"]:disabled::before { background: var(--switch-thumb); box-shadow: none; }
 .xrb-toggle-pill { min-height: 26px; margin: 0; padding: 0 10px 0 7px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); color: var(--fg); }
 .xrb-toggle-pill.xrb-toggle-pill-compact { gap: 6px; align-self: center; font-size: .74rem; font-weight: 600; color: var(--muted); }
@@ -321,6 +322,13 @@ input.xrb-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border
 .xrb-spinner { display: inline-block; width: 28px; height: 28px; flex: none; border-radius: 50%; border: 3px solid var(--line); border-top-color: currentColor; animation: xrb-spin .8s linear infinite; }
 .xrb-spinner.xrb-spinner-small { width: 13px; height: 13px; border-width: 2px; border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
 .xrb-spinner.xrb-spinner-accent { color: var(--accent); }
+/* A busy action keeps its label and is disabled; one small spinner follows the last button of its row (busyAfter()), as
+   tall as the button, so nothing in the row moves when work starts or ends. */
+.xrb-busy-after { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 34px; flex: none; align-self: center; color: var(--muted); }
+/* A busy button wrapped with its spinner (for a tooltip on the pair) lays out as part of its row: centred on the
+   buttons, with the row's own gap before the spinner. */
+.xrb-busy-group { display: inline-flex; align-items: center; gap: inherit; }
+button.action-button[aria-busy="true"]:disabled { cursor: progress; }
 .xrb-filter-group { display: inline-flex; gap: 4px; }
 button.xrb-filter-chip { height: 24px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; --fill: transparent; --edge: var(--line); color: var(--fg); font: 600 .74rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
 button.xrb-filter-chip:hover:not(:disabled) { background: transparent; border-color: var(--field-hover-line); }

@@ -176,6 +176,18 @@ test('successful contaminated compiles, copy replacement and verification cancel
   const receipt = JSON.parse(before.toString());
   await assert.rejects(writeHostReceipt(f.core, f.workspace, 'complete', receipt.inputs, receipt.runtime, receipt.output, receipt.portableOutput, controller.signal), /cancelled verification/);
   assert.deepEqual(await fs.readFile(receiptFile), before, 'cancelled receipt commit cannot replace valid state');
+  // On Windows a reader holding the receipt for a moment makes the rename fail with EPERM: the commit retries.
+  if (process.platform === 'win32') {
+    const rename = fs.rename; let held = 2;
+    fs.rename = async (...args: Parameters<typeof fs.rename>) => {
+      if (String(args[1]).endsWith(HOST_RECEIPT) && held-- > 0) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+      return rename(...args);
+    };
+    try { await writeHostReceipt(f.core, f.workspace, 'complete', receipt.inputs, receipt.runtime, receipt.output, receipt.portableOutput); }
+    finally { fs.rename = rename; }
+    assert.equal(held, -1, 'the held rename was retried');
+    assert.equal(JSON.parse(await fs.readFile(receiptFile, 'utf8')).status, 'complete');
+  }
 });
 
 test('portable recipe migration refuses old caches without fallback, mutation or timestamp bypass', async t => {

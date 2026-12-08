@@ -87,7 +87,7 @@ import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
 import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
-import { discoverPublishers, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
+import { discoverPublishers, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
@@ -431,7 +431,8 @@ export class Panel {
   /** publisher plugins found in the workspace (loadPublishers) */
   publishers: PublisherDiscovery = { found: [], problems: [] };
   /** last status and release catalog per publisher and publication (publisher \n id \n slug); see cachedStatus */
-  private readonly publicationStatuses = new Map<string, { status: PublisherStatus | null; catalog: PublisherReleaseCatalog | null; catalogError: string | null; checkedMs: number; refresh: Promise<void> | null }>();
+  // `generation` counts publication jobs that ended: a status read begun before one ended is never kept as fresh.
+  private readonly publicationStatuses = new Map<string, { status: PublisherStatus | null; catalog: PublisherReleaseCatalog | null; catalogError: string | null; checkedMs: number; refresh: Promise<void> | null; generation: number }>();
   /** a cached status older than this is refreshed in the background */
   publicationStatusMaxAgeMs = 15_000;
   /** tests: wait for a refresh instead of answering from the cache */
@@ -512,7 +513,7 @@ export class Panel {
     this.jobs.on('change', (j: Job) => {
       hub.send('job', jobSummary(j));
       const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
-      if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) entry.checkedMs = 0;
+      if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) { entry.checkedMs = 0; entry.generation++; }
       if (finished) hub.send('projects-changed', { projectId: j.projectId });
     });
     this.jobs.on('line', (j: Job, text: string) => hub.send('job-line', { id: j.id, text }));
@@ -1581,13 +1582,20 @@ export class Panel {
     return { supported: true, catalog, error: entry?.catalogError ?? null, nextVersion, suggestedVersion: suggested };
   }
 
-  async publicationDestinationsOf(m: Manifest | null): Promise<Record<string, { slug: string; status: PublisherStatus }>> {
+  async publicationDestinationsOf(m: Manifest | null): Promise<Record<string, { slug: string; status: PublisherStatus; liveVersion: string | null }>> {
     if (!m?.publication || !publicationTargetOf(m)) return {};
     const publication = m.publication;
     // An unconfigured destination has no real route to check or show.
     return Object.fromEntries(await Promise.all(this.publishers.found.filter(({ publisher }) => !publisherUnconfigured(publisher)).map(async ({ publisher }) => {
       const slug = publication.routes?.[publisher.name] ?? publication.slug;
-      return [publisher.name, { slug, status: await this.cachedStatus(publisher, { id: publication.id, slug }) }];
+      const status = await this.cachedStatus(publisher, { id: publication.id, slug });
+      // The version live there, from the release list read with that status; null when the publisher keeps no versions,
+      // the live deployment is a legacy one, or the list has not been read: never a guess.
+      const catalog = this.publicationStatuses.get(`${publisher.name}
+${publication.id}
+${slug}`)?.catalog ?? null;
+      const liveVersion = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId)?.version ?? null : null;
+      return [publisher.name, { slug, status, liveVersion }];
     })));
   }
 
@@ -1600,11 +1608,11 @@ export class Panel {
     const selectedUrl = publicationUrl(publisher, identity.slug);
     const key = `${publisher.name}\n${identity.id}\n${identity.slug}`;
     let entry = this.publicationStatuses.get(key);
-    if (!entry) this.publicationStatuses.set(key, entry = { status: null, catalog: null, catalogError: null, checkedMs: 0, refresh: null });
+    if (!entry) this.publicationStatuses.set(key, entry = { status: null, catalog: null, catalogError: null, checkedMs: 0, refresh: null, generation: 0 });
     if (!entry.refresh && Date.now() - entry.checkedMs >= this.publicationStatusMaxAgeMs) {
-      const current = entry;
+      const current = entry, generation = entry.generation;
       const status = publisher.status(identity).then((status) => {
-        const deployedUrl = status.deployedUrl && /^https:\/\//.test(status.deployedUrl) ? status.deployedUrl : undefined;
+        const deployedUrl = status.deployedUrl && secureAppAddress(status.deployedUrl) ? status.deployedUrl : undefined;
         return { ...status, selectedUrl, deployedUrl };
       }, (error: Error) => {
         log(`[panel] publisher ${publisher.name} status unavailable: ${error.message}`);
@@ -1619,6 +1627,8 @@ export class Panel {
         : Promise.resolve({ catalog: null, error: null });
       current.refresh = Promise.all([status, catalog]).then(([status, releases]) => {
         if (this.publicationStatuses.get(key) !== current) return;
+        // A publication job ended while this read ran: what it read may be from before, so the next read starts afresh.
+        if (current.generation !== generation) { Object.assign(current, { checkedMs: 0, refresh: null }); return; }
         const changed = JSON.stringify([status, releases]) !== JSON.stringify([current.status, { catalog: current.catalog, error: current.catalogError }]);
         Object.assign(current, { status, catalog: releases.catalog, catalogError: releases.error, checkedMs: Date.now(), refresh: null });
         if (changed) this.hub.send('publication-status', { publisher: publisher.name, id: identity.id });
@@ -1626,6 +1636,23 @@ export class Panel {
     }
     if (this.awaitPublicationStatus && entry.refresh) await entry.refresh;
     return entry.status ?? { state: 'checking', selectedUrl };
+  }
+
+  /**
+   * Reads the project's publication status and release list afresh (Publish asks this before it shows its question), so a
+   * decision is made on what is retained now, not on what the page last saw.
+   */
+  async refreshPublication(p: Project): Promise<void> {
+    let target: ReturnType<Panel['publicationTarget']>;
+    try { target = this.publicationTarget(p); } catch { return; }
+    const key = `${target.publisher.name}
+${target.identity.id}
+${target.identity.slug}`;
+    await this.publicationStatuses.get(key)?.refresh;
+    const entry = this.publicationStatuses.get(key);
+    if (entry) entry.checkedMs = 0;
+    await this.cachedStatus(target.publisher, target.identity);
+    await this.publicationStatuses.get(key)?.refresh;
   }
 
   /** A fresh catalog for a release decision: validation never trusts the cache or local intent. */
@@ -1688,9 +1715,9 @@ export class Panel {
     if (problem) throw new HttpError(400, `publication ${problem}`, { errors: [{ field: 'publication.version', message: problem }] });
     if (body.expectedRevision !== undefined && body.expectedRevision !== null && typeof body.expectedRevision !== 'string') throw new HttpError(400, 'expectedRevision must be a string');
     const catalog = await this.freshCatalog(publisher, identity);
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'release history changed since it was shown: review it and try again', { stale: 'release-catalog', revision: catalog.revision });
+    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
     const top = highestVersion(catalog.releases.map((r) => r.version));
-    if (top && compareReleaseVersions(version as string, top) <= 0) throw new HttpError(409, `version ${version} does not exceed the highest retained version ${top}`, { errors: [{ field: 'publication.version', message: `must exceed ${top}` }], revision: catalog.revision });
+    if (top && compareReleaseVersions(version as string, top) <= 0) throw new HttpError(409, `Version ${version} is not above ${top}, the highest published version`, { errors: [{ field: 'publication.version', message: `Choose a version above ${top}, the highest published one.` }], revision: catalog.revision });
     const deployed = catalog.liveReleaseId !== null || catalog.legacyLive || catalog.requestedReleaseId !== null;
     const operation = deployed ? 'update' : 'publish';
     const releases = publisher.releases;
@@ -1717,8 +1744,8 @@ export class Panel {
     const releaseId = body.releaseId as string;
     const target = catalog.releases.find((r) => r.releaseId === releaseId);
     if (!target) throw new HttpError(409, 'that release is not retained for this publication', { revision: catalog.revision });
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'release history changed since it was shown: review it and try again', { stale: 'release-catalog', revision: catalog.revision });
-    if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${target.version ?? 'the legacy release'} is already live`, { alreadyLive: true, revision: catalog.revision });
+    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
+    if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${target.version ? `Version ${target.version}` : 'The legacy release'} is already live`, { alreadyLive: true, revision: catalog.revision });
     if (body.confirm !== true) throw new HttpError(409, 'making a release live requires confirmation', { needsConfirm: 'activate', revision: catalog.revision });
     const releases = publisher.releases;
     const release = { releaseId, expectedRevision: catalog.revision };
@@ -1745,7 +1772,7 @@ export class Panel {
     const releaseId = body.releaseId as string;
     const target = catalog.releases.find((r) => r.releaseId === releaseId);
     if (!target) throw new HttpError(409, 'that release is not retained for this publication', { revision: catalog.revision });
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'release history changed since it was shown: review it and try again', { stale: 'release-catalog', revision: catalog.revision });
+    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
     const label = target.version ?? 'the legacy release';
     if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${label} is live; activate another version or unpublish before deleting it`, { live: true, revision: catalog.revision });
     if (catalog.requestedReleaseId === releaseId) throw new HttpError(409, `${label} is the requested deployment; activate another version or unpublish before deleting it`, { requested: true, revision: catalog.revision });
@@ -1759,12 +1786,25 @@ export class Panel {
     }, 'delete-release', snapshot, release);
   }
 
-  async unpublish(p: Project, body: { confirm?: boolean }): Promise<Job> {
+  async unpublish(p: Project, body: { confirm?: boolean; publisher?: unknown }): Promise<Job> {
     return this.withPluginServices(async () => this.prepareUnpublish(await this.prepareProject(p), body));
   }
-  private async prepareUnpublish(p: Project, body: { confirm?: boolean }): Promise<Job> {
+  private async prepareUnpublish(p: Project, body: { confirm?: boolean; publisher?: unknown }): Promise<Job> {
     if (!body.confirm) throw new HttpError(409, 'unpublish requires confirmation', { needsConfirm: 'unpublish' });
-    const { m, publisher, identity, snapshot } = this.publicationTarget(p);
+    if (body.publisher !== undefined && typeof body.publisher !== 'string') throw new HttpError(400, 'publisher must be a publisher name');
+    const target = this.publicationTarget(p);
+    const { m } = target;
+    let { publisher, identity, snapshot } = target;
+    // The Publish tab's Live list unpublishes from any publisher where the app is live, not only the selected one:
+    // that publisher, at its own route for this app, as the Live list shows it.
+    if (typeof body.publisher === 'string' && body.publisher !== target.publication.publisher) {
+      const found = publisherFor(this.publishers, body.publisher);
+      if (!found || publisherUnconfigured(found.publisher)) throw new HttpError(409, `publisher "${body.publisher}" is unavailable`);
+      const slug = target.publication.routes?.[found.publisher.name] ?? target.publication.slug;
+      publisher = found.publisher;
+      identity = { id: target.publication.id, slug };
+      snapshot = { ...snapshot, publisher: found.publisher.name, slug };
+    }
     return this.startJob('publication', p.id, `unpublish (${publisher.name}): ${m.name}`, async (ctx) => {
       await this.checkEffectiveManifest(p);
       return publisher.unpublish({ publication: identity, log: ctx.line });
@@ -2626,6 +2666,10 @@ export class Panel {
         return true;
       case 'unpublish':
         sendJson(res, 202, jobSummary(await this.unpublish(p, await readJson(req))));
+        return true;
+      case 'publication-refresh':
+        await this.refreshPublication(p);
+        sendJson(res, 200, {});
         return true;
       case 'render-icon':
         sendJson(res, 202, jobSummary(this.renderIcon(p)));

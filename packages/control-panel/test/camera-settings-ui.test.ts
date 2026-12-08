@@ -49,7 +49,8 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /function openProjectTools[\s\S]*id="open-manifest"[\s\S]*Open JSON/);
   assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'Folder and Project tools sit at the identity row\'s right edge');
   assert.match(app, /const actionRow = heroButton \? `<div class="project-actions">\$\{heroButton\}<\/div>` : '';/, 'the primary action row sits below the surface content');
-  assert.match(app, /data-surface="build"[\s\S]*<span class="spacer"><\/span>\$\{publicationLink\}<div class="hero-actions">/);
+  assert.match(app, /data-surface="build"[\s\S]*<span class="spacer"><\/span><div class="hero-actions">__PROJECT_ACTIONS__<\/div>/, 'the tabs row ends with the project actions');
+  assert.doesNotMatch(app, /\$\{publicationLink\}/, 'the header shows no published address: the Publish tab\'s Live list does');
   assert.match(app, /const projectActions =[\s\S]*id="out-path"[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/);
   assert.match(app, /const lock = lockedByRun \? 'inert data-locked-by-run title="Stop the running app to publish or build"' : '';/);
   assert.match(app, /const surfaceBody = lockedByRebuild \? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild\.<\/p>'\s*: lock \? `<fieldset class="xrb-locked-group" disabled>\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}<\/fieldset>` : `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}`;/,

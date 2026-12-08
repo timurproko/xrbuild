@@ -41,15 +41,17 @@ nav h2:not(:first-child) { margin-top: 6px; }
 /* Selected: a soft accent fill and one accent border (no extra ring). */
 .proj.selected { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); background: var(--accent-soft); box-shadow: none; }
 .proj img { width: 40px; height: 40px; object-fit: contain; }
+/* While an app's icon loads: a soft round placeholder of the same size, so the card never blanks or shifts. */
+.proj img.icon-loading { border-radius: 50%; background: var(--surface-2); }
 .proj .text { min-width: 0; }
 /* The run state (the bulb) is a badge on the row's top-right corner, where it is easy to see. */
 .proj { position: relative; }
 .proj .pill { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }  /* error, archived */
 /* An absolute grid item with a grid area is placed in that area: reset it to place it on the row itself. */
 .proj .pill:has(.run-dot) { position: absolute; grid-column: auto; grid-row: auto; top: 8px; right: 10px; z-index: 1; }
-/* The publication tag sits centred on the right and keeps the shared job-state colors and animation. */
+/* The publication tag (Live, Publishing…) sits on the right, its box centred in the card in every state, and is the shared
+   status chip as is (size, weight, colours), like the Run tab's summary chips. */
 .proj .published { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }
-.proj .published .state { font-size: .66rem; padding: 2px 8px; }
 /* Steady while running like the header status; only starting and stopping blink. */
 .run-dot { display: block; width: 9px; height: 9px; border-radius: 50%; }
 .run-dot:is(.launching, .stopping) { animation: blink 1.4s ease-in-out infinite; }
@@ -111,7 +113,6 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .project-save-status { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
 .project-save-status > .xrb-help { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .project-save-status > button { flex: none; }
-.project-hero .publication-hero-link { margin-left: auto; }
 .hero-tag:empty { display: none; }
 .hero .actions { border-top: 1px solid var(--line); margin: 4px -18px 0; padding: 0 18px; }
 .hero .sub { color: var(--muted); font-size: .88rem; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
@@ -141,9 +142,7 @@ nav h2:not(:first-child) { margin-top: 6px; }
 /* The pill or text after the main button starts where the second control of the other rows starts. */
 .actions .act .row > .state { align-self: center; height: 26px; }
 /* Lifecycle, package and publication actions reserve one shared width, so labels never move controls. */
-#act-run, #act-stop, #act-web, #act-package, #act-publish, #act-update, #act-activate, #act-unpublish, #act-make-live, #act-delete-release { width: var(--action-button-w); box-sizing: border-box; padding-inline: 8px; white-space: nowrap; }
-/* The confirmed secondary Unpublish of a release-capable publisher sits beside Update without claiming the primary width; the confirmed Delete of an inspected release sits beside Activate the same way. */
-#act-unpublish.publication-secondary, #act-delete-release.publication-secondary { width: auto; color: var(--err); }
+#act-run, #act-stop, #act-web, #act-package, #act-publish, #act-update, #act-activate, #act-make-live { width: var(--action-button-w); box-sizing: border-box; padding-inline: 8px; white-space: nowrap; }
 .run-control { width: 100%; display: grid; }
 .run-main { display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
 .version { width: 110px; }
@@ -157,6 +156,8 @@ nav h2:not(:first-child) { margin-top: 6px; }
 /* A row's delete icon shows while the row is hovered or holds focus; without hover (touch) it always shows. */
 .package-history .item .package-delete { opacity: 0; transition: opacity .15s; }
 .package-history .item:is(:hover, :focus-within) .package-delete { opacity: 1; }
+/* A row's delete (a build, or unpublishing from a publisher) takes the danger tone when pointed at or focused. */
+.package-history .item .package-delete:is(:hover, :focus-visible):not(:disabled) { color: var(--err); background: var(--err-soft); }
 @media (hover: none) { .package-history .item .package-delete { opacity: 1; } }
 @keyframes package-out { to { opacity: 0; transform: translateY(-8px); } }
 .package-history .item.package-out { animation: package-out .32s cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
@@ -168,20 +169,17 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .package-history > .collapse-heading .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
 .package-history[data-collapsed] { gap: 0; }
 .package-history { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--line); }
-.publication-hero-link { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: 8px; overflow: hidden; color: var(--muted); font: .76rem/1.35 var(--font-mono); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
-.publication-hero-link:hover, .publication-hero-link:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; outline: none; }
-.publication-hero-link.disabled { opacity: .65; cursor: default; }
-/* Several live destinations collapse into one "N published" trigger whose menu lists every link. */
-button.publication-hero-menu { align-self: center; height: auto; padding: 2px 10px; margin: 0 -10px 0 auto; border: 0; border-radius: 6px; background: none; cursor: pointer; }
-button.publication-hero-menu:hover, button.publication-hero-menu:focus-visible, button.publication-hero-menu[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); text-decoration: none; outline: none; }
-button.publication-hero-menu.disabled { opacity: 1; cursor: pointer; }
-button.publication-hero-menu.disabled .publication-status-dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
-#publication-links-menu { min-width: 260px; max-width: min(520px, calc(100vw - 16px)); }
-#publication-links-menu .publication-link-item { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; column-gap: 10px; }
-#publication-links-menu .publication-link-label { font-weight: 600; white-space: nowrap; }
-#publication-links-menu .publication-link-url { font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.publication-status-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
-.publication-hero-link.disabled .publication-status-dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+/* The Publish tab's Live list is the Builds list: one line in the same title style (the shared .package-history title),
+   the address first as an underlined new-tab link, then the version and age; the edge bar says whether it is served.
+   On the right only the Builds row's delete button, which unpublishes from that publisher. A long address shortens. */
+.publication-live-section .item { grid-template-columns: 4px minmax(0, 1fr) auto; }
+.publication-live-section .item .main { min-width: 0; }
+.publication-live-section .item .title { display: flex; min-width: 0; white-space: nowrap; }
+.publication-live-section .item .value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 28px; }
+.publication-live-section .item .package-delete[aria-busy="true"] { opacity: 1; }
+.publication-live-link { flex: 0 1 auto; min-width: 0; overflow: hidden; color: inherit; text-decoration: underline; text-underline-offset: 3px; text-overflow: ellipsis; }
+.publication-live-link:hover, .publication-live-link:focus-visible { color: var(--accent); outline: none; }
+.publication-live-tail { flex: none; white-space: pre; }
 .version-field { display: flex; align-items: end; gap: 8px; min-width: 0; }
 .version-field > label { flex: 1; min-width: 0; }
 .version-field .version { width: 100%; }
@@ -249,6 +247,7 @@ dialog.ask #ask-input[aria-invalid="true"]:hover { border-color: var(--line); }
 .restart-status p { margin-top: 4px; }
 dialog.ask h3 { font-size: 1.1rem; }
 dialog.ask p { margin: 0; white-space: pre-wrap; }
+dialog.ask .ask-address { white-space: nowrap; }
 dialog.ask .log { max-height: 200px; }
 .ask-buttons { margin-top: 6px; }
 #ask-cancel, #ask-ok { width: 96px; box-sizing: border-box; }
