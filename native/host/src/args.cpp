@@ -26,10 +26,10 @@ HostArgs parseArgs(int argc, wchar_t** argv) {
   if (rawFlag(argc, argv, L"url", &v)) a.url = narrow(v);
   if (rawFlag(argc, argv, L"app-dir", &v)) a.appDir = v;
   if (rawFlag(argc, argv, L"title", &v) && !v.empty()) a.title = v;
-  if (rawFlag(argc, argv, L"view", &v)) a.view = narrow(v);
+  if (rawFlag(argc, argv, L"view", &v)) { a.view = narrow(v); a.viewGiven = true; }
   if (rawFlag(argc, argv, L"camera-projection", &v)) {
     const std::string projection = narrow(v);
-    if (projection == "perspective" || projection == "orthographic") a.cameraProjection = projection;
+    if (projection == "perspective" || projection == "orthographic") { a.cameraProjection = projection; a.projectionGiven = true; }
     else LOGI("[host] ignoring bad --camera-projection=%s", projection.c_str());
   }
   if (rawFlag(argc, argv, L"eye-res", &v) && !parseSize(v, &a.eyeW, &a.eyeH)) LOGI("[host] ignoring bad --eye-res=%s", narrow(v).c_str());

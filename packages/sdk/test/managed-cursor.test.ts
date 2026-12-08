@@ -246,3 +246,173 @@ for (const mount of [false, true]) test(`legacy runtime with auto ${mount ? 'mou
     for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
   }
 });
+
+// A packaged app has no launch parameters: its host reports the app's Cursor setting, which wins over the code default.
+test('a packaged host reports the app cursor setting, which wins over the app default', () => {
+  const g = globalThis as typeof globalThis & Record<string, any>;
+  const saved = new Map(['__XRB_HOST__', 'WebSocket', 'location'].map(key => [key, g[key]]));
+  FakeSocket.all.length = 0;
+  const host = (cursorStyle?: string) => ({
+    version: 2, stereo: false, switchable: true, mouseEnabled: true, ...(cursorStyle ? { cursorStyle } : {}),
+    display: { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 800, pixelsH: 450 },
+    eye: { width: 800, height: 450 }, channel: { url: 'ws://127.0.0.1:1/?token=t' }, hostNow: () => 1000, setCursorStyle() {},
+  });
+  const renderer = () => ({
+    domElement: { style: { cursor: 'crosshair' }, addEventListener() {}, removeEventListener() {} },
+    xr: { isPresenting: false, enabled: false, getSession: () => null },
+    setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer);
+  try {
+    for (const [reported, expected] of [['ring', 'ring'], ['system', 'system'], ['arrow', 'arrow'], ['auto', 'auto'], [undefined, 'ring-dot']] as const) {
+      Object.assign(g, { location: { search: '' }, WebSocket: FakeSocket, __XRB_HOST__: host(reported) });
+      const app = createXrbApp(renderer(), { xrb: { mouse: true, pointer: false, cursor: 'ring-dot' }, autoStart: false });
+      try { assert.equal(app.xrb.cursorStyle, expected, `host reports ${reported}`); } finally { app.dispose(); }
+    }
+    Object.assign(g, { location: { search: '?app-cursor=system' }, __XRB_HOST__: host('ring') });
+    const app = createXrbApp(renderer(), { xrb: { mouse: true, pointer: false, cursor: 'ring-dot' }, autoStart: false });
+    try { assert.equal(app.xrb.cursorStyle, 'system', 'a launch parameter still wins'); } finally { app.dispose(); }
+  } finally {
+    for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
+  }
+});
+
+for (const spans of [true, false]) test(`system is drawn in the scene in 3D when the pointer spans the panel (${spans}); the OS pointer is hidden then`, () => {
+  const g = globalThis as typeof globalThis & Record<string, any>;
+  const saved = new Map(['__XRB_HOST__', 'WebSocket', 'location'].map(key => [key, g[key]]));
+  const styles: string[] = [];
+  FakeSocket.all.length = 0;
+  Object.assign(g, { location: { search: '?app-cursor=system&app-cursor-scale=1.5' }, WebSocket: FakeSocket, __XRB_HOST__: {
+    version: 2, stereo: true, switchable: true, mouseEnabled: true, cursorScale: 2,
+    display: { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 800, pixelsH: 450, pointerSpansPanel: spans },
+    eye: { width: 800, height: 450 }, channel: { url: 'ws://127.0.0.1:1/?token=t' }, hostNow: () => 1000,
+    setCursorStyle: (value: string) => styles.push(value),
+  } });
+  const renderer = {
+    domElement: { style: { cursor: 'crosshair' }, addEventListener() {}, removeEventListener() {} },
+    xr: { isPresenting: false, enabled: false, getSession: () => null },
+    setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer;
+  let app: ReturnType<typeof createXrbApp> | undefined;
+  try {
+    app = createXrbApp(renderer, { xrb: { pointer: false }, autoStart: false });
+    assert.equal(app.xrb.cursorStyle, 'system');
+    assert.equal(app.xrb.cursorObject.cursorScale, 1.5, 'the launch parameter wins over the host configuration');
+    const shown = (stereo: boolean) => (stereo && spans ? 'pointer' : 'system');
+    for (const stereo of [true, false, true]) {
+      FakeSocket.all[0].receive(viewMessage(stereo, true, 800, 450));
+      assert.equal(app.xrb.effectiveCursorStyle, shown(stereo));
+      assert.equal(app.xrb.cursorObject.style, shown(stereo));
+      assert.equal(renderer.domElement.style.cursor, shown(stereo) === 'system' ? 'auto' : 'none', 'the page hides the OS pointer for the drawn one');
+      assert.equal(styles.at(-1), shown(stereo) === 'pointer' ? 'arrow' : 'system', 'the host hides the OS pointer for the drawn one');
+    }
+    app.dispose(); app = undefined;
+    assert.equal(styles.at(-1), 'system');
+  } finally {
+    app?.dispose();
+    for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
+  }
+});
+
+test('a packaged app takes its cursor scale from the host configuration', () => {
+  const g = globalThis as typeof globalThis & Record<string, any>;
+  const saved = new Map(['__XRB_HOST__', 'WebSocket', 'location'].map(key => [key, g[key]]));
+  FakeSocket.all.length = 0;
+  const renderer = {
+    domElement: { style: { cursor: 'crosshair' }, addEventListener() {}, removeEventListener() {} },
+    xr: { isPresenting: false, enabled: false, getSession: () => null },
+    setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer;
+  try {
+    for (const [hostScale, option, expected] of [[2, 1.2, 2], [undefined, 1.2, 1.2], [undefined, undefined, 1], [9, undefined, 1]] as const) {
+      Object.assign(g, { location: { search: '' }, WebSocket: FakeSocket, __XRB_HOST__: {
+        version: 2, stereo: false, switchable: false, mouseEnabled: true, ...(hostScale === undefined ? {} : { cursorScale: hostScale }),
+        display: { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 800, pixelsH: 450 },
+        eye: { width: 800, height: 450 }, channel: { url: 'ws://127.0.0.1:1/?token=t' }, hostNow: () => 1000, setCursorStyle() {},
+      } });
+      const app = createXrbApp(renderer, { xrb: { pointer: false, ...(option === undefined ? {} : { cursorScale: option }) }, autoStart: false });
+      assert.equal(app.xrb.cursorObject.cursorScale, expected, `host ${hostScale}, option ${option}`);
+      app.dispose();
+    }
+  } finally {
+    for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
+  }
+});
+
+test('a run from the panel follows the app cursor live: style and scale change, and System in 2D gives the OS pointer back', async () => {
+  const g = globalThis as typeof globalThis & Record<string, any>;
+  const saved = new Map(['__XRB_HOST__', 'WebSocket', 'location', 'fetch'].map(key => [key, g[key]]));
+  const styles: string[] = [], reads: string[] = [];
+  let served: { status: number; body?: unknown } = { status: 200, body: { cursor: 'system', cursorScale: 1 } };
+  FakeSocket.all.length = 0;
+  const search = '?app-panel=http%3A%2F%2F127.0.0.1%3A5192%2F&app-project=workspace%3Asample-app&app-cursor=system&app-hand-profile-run=run-1';
+  Object.assign(g, { location: { search, href: `https://app.local/index.html${search}` }, WebSocket: FakeSocket,
+    fetch: async (url: URL) => { if (new URL(String(url)).pathname === '/api/app-cursor') reads.push(String(url)); return { status: served.status, ok: served.status === 200, text: async () => JSON.stringify(served.body) }; },
+    __XRB_HOST__: {
+      version: 2, stereo: true, switchable: true, mouseEnabled: true,
+      display: { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 800, pixelsH: 450, pointerSpansPanel: true },
+      eye: { width: 800, height: 450 }, channel: { url: 'ws://127.0.0.1:1/?token=t' }, hostNow: () => 1000,
+      setCursorStyle: (value: string) => styles.push(value),
+    } });
+  const renderer = {
+    domElement: { style: { cursor: 'crosshair' }, addEventListener() {}, removeEventListener() {} },
+    xr: { isPresenting: false, enabled: false, getSession: () => null },
+    setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer;
+  const settle = async (check: () => boolean) => { for (let i = 0; i < 40 && !check(); i++) await new Promise(r => setTimeout(r, 50)); };
+  let app: ReturnType<typeof createXrbApp> | undefined;
+  try {
+    app = createXrbApp(renderer, { xrb: { pointer: false }, autoStart: false });
+    const xrb = app.xrb;
+    FakeSocket.all[0].receive(viewMessage(true, true, 800, 450));
+    await settle(() => reads.length > 0);
+    assert.equal(new URL(reads[0]).pathname, '/api/app-cursor', 'the run reads its cursor from the panel');
+    assert.equal(new URL(reads[0]).searchParams.get('run'), 'run-1', 'within its own run scope');
+    assert.equal(xrb.effectiveCursorStyle, 'pointer');
+    // The person picks Ring at 2x in the panel during the run.
+    served = { status: 200, body: { cursor: 'ring', cursorScale: 2 } };
+    await settle(() => xrb.cursorStyle === 'ring');
+    assert.equal(xrb.cursorStyle, 'ring');
+    assert.equal(xrb.cursorObject.style, 'ring');
+    assert.equal(xrb.cursorObject.requestedStyle, 'ring');
+    assert.equal(xrb.cursorScale, 2);
+    assert.equal(styles.at(-1), 'ring', 'the host keeps the OS pointer hidden');
+    // 2D view, then back to System: the real OS pointer returns, shown by the page and the host.
+    FakeSocket.all[0].receive(viewMessage(false, true, 800, 450));
+    assert.equal(xrb.effectiveCursorStyle, 'ring');
+    assert.equal(renderer.domElement.style.cursor, 'none');
+    served = { status: 200, body: { cursor: 'system', cursorScale: 1.5 } };
+    await settle(() => xrb.cursorStyle === 'system');
+    assert.equal(xrb.effectiveCursorStyle, 'system');
+    assert.equal(renderer.domElement.style.cursor, 'auto', 'the page shows the OS pointer again');
+    assert.equal(styles.at(-1), 'system', 'the host shows the OS pointer again');
+    assert.equal(xrb.cursorScale, 1.5);
+    // Back in 3D, System is the drawn pointer again; invalid answers change nothing; the run's end stops the reads.
+    FakeSocket.all[0].receive(viewMessage(true, true, 800, 450));
+    assert.equal(xrb.effectiveCursorStyle, 'pointer');
+    assert.equal(styles.at(-1), 'arrow');
+    served = { status: 200, body: { cursor: 'giant', cursorScale: 40 } };
+    const before = reads.length;
+    await settle(() => reads.length > before);
+    assert.equal(xrb.cursorStyle, 'system');
+    assert.equal(xrb.cursorScale, 1.5);
+    served = { status: 404 };
+    const ended = reads.length;
+    await settle(() => reads.length > ended);
+    const stopped = reads.length;
+    await new Promise(r => setTimeout(r, 1300));
+    assert.equal(reads.length, stopped, 'no more reads after the run ends');
+  } finally {
+    app?.dispose();
+    for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
+  }
+});
+
+test('a packaged app or a page without a panel run never reads a live cursor', async () => {
+  const { appCursorEndpoint, watchAppCursor } = await import('../../runtime/src/app-cursor-client.ts');
+  assert.equal(appCursorEndpoint('https://app.local/index.html'), null, 'a package has no panel');
+  assert.equal(appCursorEndpoint('https://example.com/?app-panel=http%3A%2F%2F127.0.0.1%3A5192%2F&app-project=x&app-hand-profile-run=r'), null, 'only the run itself');
+  assert.equal(appCursorEndpoint('http://127.0.0.1:5192/preview/x/?app-panel=http%3A%2F%2F127.0.0.1%3A5192%2F&app-project=x&app-preview-token=t&app-preview-session=s&app-preview-route=%2Fpreview%2Fx%2F')?.pathname, '/api/app-cursor', 'a browser run reads it');
+  let called = false;
+  assert.equal(watchAppCursor({ href: 'https://app.local/index.html', apply: () => {}, fetch: (async () => { called = true; }) as never }), null);
+  assert.equal(called, false);
+});

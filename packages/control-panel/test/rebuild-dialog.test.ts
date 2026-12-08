@@ -16,7 +16,7 @@ test('rebuild presentation has stable running, success and failure states',()=>{
   const done=rebuildPresentation({id:4,state:'done',lines:['ready']});
   assert.equal(done.state,'done');assert.equal(done.title,'Rebuilt');assert.equal(done.succeeded,true);
   const failed=rebuildPresentation({id:4,state:'failed',error:'compile failed',lines:['error']});
-  assert.equal(failed.state,'failed');assert.equal(failed.title,'Rebuild failed');assert.equal(failed.message,'compile failed');assert.equal(failed.succeeded,false);
+  assert.equal(failed.state,'failed');assert.equal(failed.title,'Rebuild failed');assert.equal(failed.message,'Compile failed');assert.equal(failed.succeeded,false);
   const startFailure=rebuildPresentation(null,'request failed');
   assert.equal(startFailure.state,'failed');assert.equal(startFailure.output,'request failed');
 });

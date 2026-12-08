@@ -12,7 +12,7 @@ test('recognized preparation keeps waiting beyond thirty seconds and reports act
   const progress: unknown[] = [];
   const result = await waitForRestart('http://127.0.0.1:5192', previous, {
     now: () => time, pause: async () => { time += 15000; }, onPreparing: state => progress.push(preparationMessage(state)),
-    read: async route => route === '/api/ping' ? ++polls > 6 ? replacement : null : { preparing: true, at: 2, total: 5, files: polls * 10000, step: 'Copying workspace.' },
+    read: async route => route === '/api/ping' ? ++polls > 6 ? replacement : null : { preparing: true, at: 1, total: 4, files: polls * 10000, step: 'Copying workspace.' },
   });
   assert.deepEqual(result, { state: 'ready' });
   assert.ok(time > 30000);
@@ -50,9 +50,9 @@ test('the old process or a foreign response cannot certify replacement or extend
 });
 
 test('preparation uses the shared build counter and a named step instead of a file-count estimate', () => {
-  assert.equal(preparationMessage({ at: 2, files: 87872 }), 'Copying workspace.');
-  assert.equal(preparationMessage({ at: 3 }), 'Copying prepared runtimes.');
-  assert.equal(preparationMessage({ at: 4, step: 'Compile the host.' }), 'Compile the host.');
-  assert.equal(progressLabel(preparationProgress({ at: 2 })), '(2/5)');
-  assert.deepEqual(preparationProgress({ at: 99 }), { at: 1, total: 5 });
+  assert.equal(preparationMessage({ at: 1, files: 87872 }), 'Copying workspace.');
+  assert.equal(preparationMessage({ at: 2 }), 'Copying prepared runtimes.');
+  assert.equal(preparationMessage({ at: 3, step: 'Compile the host.' }), 'Compile the host.');
+  assert.equal(progressLabel(preparationProgress({ at: 2 })), '(2/4)');
+  assert.deepEqual(preparationProgress({ at: 99 }), { at: 1, total: 4 });
 });

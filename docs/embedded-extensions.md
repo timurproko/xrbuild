@@ -77,7 +77,7 @@ project identity/title while updating fields and actions. Global Settings hides 
 only settings module, selecting Apps instead; All remains available when another settings-owning module exists.
 Project row provenance uses **embedded** without separate embedded-only section headings or a read-only detail screen.
 Installed source remains immutable; normal controls edit persistent user state. Sidebar focus outlines are inset and following section headings do not overlap preceding row borders.
-Settings sidebar subtitles are lowercase **settings** (All) and **core** (Apps). Apps cursor preferences and unset SDK cursor options default to Auto (the scene Arrow in 3D on a display whose window spans the panel, System elsewhere); explicit saved choices are preserved.
+Settings sidebar subtitles are lowercase **settings** (All) and **core** (Apps). Cursor is a per-app setting: the app's Settings card shows a **Mouse** section (after Run) when Mouse is one of its Run inputs. Its **Cursor** dropdown lists one Ring entry with a **Dot** switch beside it; Ring with Dot is stored as `ring-dot`. The value is saved as `cursor` in the app's `app.json` (a run-settings override for read-only bundled apps), reaches Run and preview through the `app-cursor` launch parameter, and is written into the packaged host config for Build and Export. Unset values and unset SDK cursor options default to Auto (the scene Arrow in 3D on a display whose window spans the panel, System elsewhere).
 Tab underlines snap to their selected position on section entry, hidden-list reveal and layout/font resizing; only
 actual visible selection changes animate, so returning to Apps does not slide the Develop/Build underline from the left.
 
@@ -502,7 +502,7 @@ until the consumer stops. Updates revalidate installed/working/personal inputs b
 Normal project controls now own input/display/monitor/fullscreen/projection/camera choices. Provider selection still follows
 ordinary enabled/available checks; saving a name does not install or enable it. Existing legacy personal settings remain
 readable/validated before materialization and seed the effective manifest and run defaults exactly once. Afterward, edit
-normal project settings (or Open JSON); the old run-settings API is not a second editor for an effective manifest.
+normal project settings (or Open JSON…); the old run-settings API is not a second editor for an effective manifest.
 The following legacy API/storage contract remains available for unmaterialized projects and retained user records.
 
 Settings live in `<integration-workspace>/config/projects/<core-and-project-key>/run.json`, outside product source,

@@ -19,7 +19,7 @@ export function launchParameters(parameters: URLSearchParams) {
     delete(key: string): void { parameters.delete(key); const legacy = legacyKey(key); if (legacy) parameters.delete(legacy); },
   };
 }
-const fields = ['launch', 'return', 'resume', 'camera', 'hand', 'mouse', 'cursor', 'panel', 'project', 'hand-project', 'native-root', 'hand-profile-run', 'preview-token', 'preview-panel', 'preview-route', 'preview-session', 'preview-fullscreen', 'xr', 'icon'];
+const fields = ['launch', 'return', 'resume', 'camera', 'hand', 'mouse', 'cursor', 'cursor-scale', 'panel', 'project', 'hand-project', 'native-root', 'hand-profile-run', 'preview-token', 'preview-panel', 'preview-route', 'preview-session', 'preview-fullscreen', 'xr', 'icon'];
 // A historical destination owns only historical return fields. Do not leave stale canonical
 // projection/launch values in its return target when it updates or removes those fields.
 function legacyReturnTarget(value: string, depth = 0): string {

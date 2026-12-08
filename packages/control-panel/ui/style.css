@@ -80,6 +80,28 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .project-workflow-tabs { margin-bottom: 4px; }
 .project-hero .hero-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .project-workflow-tabs > .hero-actions { align-self: center; margin-inline-end: var(--xrb-edge-icon-pull); }
+/* Run presets: the icon sits in the Run tab's actions. RUN in Settings shows its values as chips beside the Preset dropdown,
+   in the Ready chip's style and place (Hands), on one line (see .status-chips). */
+.project-workflow-tabs .run-presets { display: flex; align-items: center; }
+/* The summary chips' line: one line in the neighbouring column's width, chips whole (never cut), the rest behind '…'. */
+.field-with-status:has(> .status-chips) { grid-template-columns: 100% 100%; }
+.status-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.status-chips > .state { flex: none; }
+.status-chips > .state.is-overflow { display: none; }
+.status-chips > .status-chips-more { cursor: default; }
+/* A dialog's presets icon sits on the close X's line, right before it, in the X's look and size. */
+.xrb-dialog-header > .xrb-dialog-presets { display: flex; align-self: flex-start; margin: -7px -12px -7px auto; }
+.xrb-dialog-header > .xrb-dialog-presets + .xrb-dialog-close-corner { margin-left: 0; }
+.xrb-dialog-presets button[data-presets-button] { width: 28px; height: 28px; min-width: 28px; margin: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--muted); }
+.xrb-dialog-presets button[data-presets-button]:hover:not(:disabled) { border: 0; background: var(--surface-2); color: var(--fg); }
+/* The same 32px box as the Hands dialog's icon (its 28px glyph), so the two headers line up. */
+.run-adjust-dialog .run-adjust-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; color: var(--accent); }
+.run-adjust-dialog .run-adjust-icon svg { width: 28px; height: 28px; }
+.run-adjust-dialog .run-adjust-form { margin-top: 16px; }
+.run-adjust-dialog .run-adjust-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
+.run-adjust-dialog .run-adjust-toggles { display: flex; gap: 8px; flex-wrap: wrap; }
+.run-adjust-dialog .run-adjust-grid { grid-template-columns: minmax(0, 1fr); }
+.hands-adjust-dialog:focus { outline: none; }
 /* Publish / Build while an app runs: shown, greyed and not interactive (inert). */
 /* Locked content disables each control (fieldset) so it matches every other disabled field; no extra fade. */
 .project-hero-bare { display: flex; align-items: center; min-height: 28px; }
@@ -140,6 +162,11 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .package-history .item.package-out { animation: package-out .32s cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .package-history .item.package-new { animation: none; } .package-history .item.package-out { animation: none; opacity: 0; } }
 .package-history .item .title { font-weight: 400; font-family: var(--font-mono); font-size: .84rem; }
+/* The builds list's header reads like the Settings card's: uppercase muted title, count badge, chevron at the right edge. */
+.package-history > .collapse-heading { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: .74rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.package-history > .collapse-heading > h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.package-history > .collapse-heading .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
+.package-history[data-collapsed] { gap: 0; }
 .package-history { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--line); }
 .publication-hero-link { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: 8px; overflow: hidden; color: var(--muted); font: .76rem/1.35 var(--font-mono); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .publication-hero-link:hover, .publication-hero-link:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; outline: none; }
@@ -165,7 +192,7 @@ button.publication-hero-menu.disabled .publication-status-dot { background: var(
 .settings-toolbar { min-height: 36px; flex-wrap: wrap; }
 /* Display run options stay beside the platform choices while there is room. */
 .settings-toolbar .display-options { display: inline-flex; gap: 8px; }
-/* Toolbar: platform choices, display/run options and Open JSON. Open JSON keeps the top-right
+/* Toolbar: platform choices, display/run options and Open JSON…, which keeps the top-right
    corner; when the card is narrow, the run options move to a second line together, left-aligned. */
 .project-surface-content { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
 #settings { container-type: inline-size; width: 100%; }  /* a size container does not size to its content */
@@ -213,6 +240,8 @@ button.publication-hero-menu.disabled .publication-status-dot { background: var(
 /* ---- dialogs (ask(): confirm / prompt / message; the archive list) */
 dialog.ask { width: min(460px, 92vw); padding: 20px 22px; }
 dialog.ask form { display: flex; flex-direction: column; gap: 12px; }
+/* A question asked over another open dialog (the job's progress) covers it: the dialog behind no longer shows through. */
+dialog.ask.is-stacked::backdrop { background: var(--bg); }
 dialog.ask #ask-input[aria-invalid="true"] { background: var(--surface-2); border-color: transparent; }
 dialog.ask #ask-input[aria-invalid="true"]:hover { border-color: var(--line); }
 .restart-status { display: flex; align-items: center; gap: 16px; }
@@ -364,13 +393,29 @@ dialog.ask .log { max-height: 200px; }
 .component-settings-card > .settings-owner-heading { margin-bottom: 4px; }
 /* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
 .component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
-.component-settings-card[data-collapsed] .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
-.component-settings-card[data-collapsed] > .settings-owner-heading { border-bottom-color: transparent; margin-bottom: -16px; }
+/* A collapsible section (Settings, the builds list): its header's chevron points up while the section is folded. */
+[data-collapsible][data-collapsed] > [data-collapse-heading] .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
+/* Compact Settings: the section tabs fill the header row up to the chevron, like the RUN / PUBLISH / BUILD tabs; only
+   the selected section shows, without its own heading text (the tab names it) or a divider above it. */
+.component-settings-card { position: relative; }
+/* The list is the shared .xrb-tabs component as is (underline on the header's bottom border); only its placement in
+   the row changes: it fills the space up to the selected section's gear and the chevron. */
+.component-settings-card > .settings-owner-heading > .settings-section-tabs { flex: 1 1 auto; min-width: 0; height: auto; align-self: stretch; margin: 0 36px 0 0; padding: 0; border: 0; }
+.settings-section-tabs[hidden], .component-settings-group[hidden] { display: none; }
+.component-settings-card[data-collapsed] #component-settings > .component-settings-group { margin-top: 0; padding-top: 0; border-top: 0; }
+/* The tab names the section, so its own heading row goes; a section's gear (Run, Hands) moves onto the header row,
+   just left of the chevron, so no empty band is left above the section's first field. */
+.component-settings-card[data-collapsed] .component-settings-group > h2 { display: none; }
+.component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading { display: contents; }
+.component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > h2 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > .xrb-icon-button { position: absolute; top: calc((43px - 28px) / 2); right: calc(var(--card-inline) + var(--xrb-edge-icon-pull) + 28px + 8px); margin: 0; }
 .run-debug-heading.xrb-card-heading { height: auto; min-height: 28px !important; margin-top: calc(var(--xrb-space-stack) - 16px); padding-block: 0; }
 
 /* Component colour settings: the Hands colour swatch (24px, colour only; hover adds the shared 1px field line inside
    the box, so nothing shifts), centred on a row as tall as a dropdown beside it. */
 /* The control keeps its full column width; the status sits just outside it, in the grid's free neighbouring space. */
+/* A dropdown's status beside it (the RUN value chips, the Hands preset's readiness): one line, vertically centred on the
+   dropdown box, so the row is the dropdown's height. */
 .field-with-status { display: grid; grid-template-columns: 100% max-content; align-items: center; column-gap: 14px; min-width: 0; }
 .field-with-status > .dropdown { min-width: 0; }
 .component-color-row { display: flex; align-items: center; gap: 12px; min-height: 36px; }
@@ -412,3 +457,17 @@ dialog.ask .log { max-height: 200px; }
 .hands-adjust-dialog .hands-adjust-body.is-loading #hands-adjust-root { visibility: hidden; }
 /* The app's in-app Debug overlay switch: a Settings field like the others, the switch under its title at the column start. */
 .settings-debug-switch { display: flex; align-items: center; justify-content: flex-start; min-height: 36px; }
+/* Settings > Mouse, row 1: the Cursor dropdown fills the first column up to a regular gap before the preview's slot (a
+   square one dropdown high), which ends on the column's right edge, so nothing moves between options or scales; Scale (number
+   field and slider) fills the second column. Row 2, only for a cursor with options of its own (Ring's Dot), starts under
+   Cursor. The preview is the cursor alone on the panel's surface, whole, centred on the dropdown's row by an empty label
+   line, centred in its slot and sized by Scale about that centre. Auto shows the cursor it resolves to, with no caption. */
+.cursor-first { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.cursor-first > .xrb-field-label:first-child { flex: 1 1 0; min-width: 0; }
+.cursor-preview-field { flex: 0 0 var(--xrb-select-h); }
+.cursor-preview { display: flex; align-items: center; justify-content: center; height: var(--xrb-select-h); pointer-events: none; }
+.cursor-preview-mark { display: flex; align-items: center; justify-content: center; flex: 0 0 var(--xrb-select-h); height: var(--xrb-select-h); }
+.cursor-preview img { display: block; flex: 0 0 auto; width: auto; }
+.cursor-options { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+.cursor-scale-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: var(--xrb-space-stack); min-width: 0; height: var(--xrb-select-h); }
+.cursor-scale-row > .xrb-number-control { min-width: 0; }

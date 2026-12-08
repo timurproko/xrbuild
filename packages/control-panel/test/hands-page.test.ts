@@ -180,7 +180,7 @@ test('one Add layer picker lists Filters, then a line and Hand mesh, and hands e
   const css = await readFile(new URL('../ui/hands.css', import.meta.url), 'utf8'), system = await readFile(new URL('../ui/design-system.js', import.meta.url), 'utf8');
   // The tab's wiring is the shared module that the Apps dialog mounts too.
   const layers = await readFile(new URL('../ui/hands-layers.js', import.meta.url), 'utf8');
-  assert.match(js, /mountHandLayers\(\$\('hands-post-panel'\), \{ correction: \{/, 'the page mounts the shared Layers tab');
+  assert.match(js, /mountHandLayers\(\$\('hands-post-panel'\), \{ onNeedsSetup: needs => setTabDot\(document\.querySelector\('\[role="tab"\]\[data-tab="post"\]'\), needs \? 'warning' : null, 'Needs setup'\), correction: \{/, 'the page mounts the shared Layers tab, its tab dot following the Prerequisite chip');
   assert.match(html, /<div class="dropdown" id="hands-layer-picker" data-placeholder="Add layer"[^>]*data-groups="\{\}" data-checked=""[^>]*>/, 'the button always reads Add layer');
   assert.match(html, /<div id="hands-layers-empty" class="empty-note hands-layers-empty" hidden>No layers yet\.<\/div>/, 'an empty state shows until a layer is added');
   assert.match(layers, /empty\.hidden = picker\.hidden \|\| added;/, 'the empty state hides once a layer is added');

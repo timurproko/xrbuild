@@ -1,6 +1,7 @@
 // XR Build control panel UI: plain ES module, no build step. Talks to the panel server
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
+import { applyTabOrder } from './tab-reorder.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
@@ -9,17 +10,18 @@ import { mountNameEditor } from './name-editor.js';
 import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
-import { packageEmbedded, withPackageEmbed, packageFullscreen, withPackageFullscreen, packagePublicationReady } from './package-embed.js';
+import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
+import { runPresetStore, mountRunPresets, runValues, sameRunValues } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
-import { progressText } from './job-lines.js';
+import { activityText, displayJobLines, failureSummary, progressText, queuedJobText } from './job-lines.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {enhanceHelpText,setProgressTitle,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
@@ -63,7 +65,6 @@ const state = {
   panel: null,
   managedPlugins: [],
   managedId: localStorage.getItem('panel.managedPlugin'),
-  appSettings: { cursor: 'auto' },
   settingsReady: false,
   settingsFilter: new URLSearchParams(location.search).get('module') || 'all',
   page: ['plugins', 'settings'].includes(initialNavigationRequest.page) ? initialNavigationRequest.page : 'projects',
@@ -158,16 +159,11 @@ async function confirmable(path, body = {}) {
     } catch (e) {
       const need = e instanceof ApiError && e.status === 409 ? e.data?.details?.needsConfirm : null;
       if (!need || confirm.includes(need)) throw e;
-      if (need === 'version' && e.data.details.suggested) {
-        const v = await ask({
-          title: 'Version already packaged',
-          message: e.message,
-          input: { label: 'Version to build', value: e.data.details.suggested },
-          ok: 'Build package',
-        });
-        if (v === null) return null;
-        if (v !== body.version) body = { ...body, version: v };
-        else confirm.push(need);
+      // A package of this version exists: Delete removes it and builds the same version in the same job; Cancel
+      // changes nothing. Cancel has the focus, so Enter never deletes.
+      if (need === 'replace-version') {
+        if (!(await ask({ title: 'Version already packaged', message: e.message, ok: 'Delete', danger: true, focus: 'cancel' }))) return null;
+        confirm.push(need);
         continue;
       }
       if (!(await ask({ title: need === 'host' ? 'Host is out of date' : 'Please confirm', message: e.message, ok: 'Continue' }))) return null;
@@ -209,7 +205,7 @@ function report(e) {
  * The panel's own dialog (instead of the browser's alert/confirm/prompt). Resolves to true (or
  * the entered text with `input`) on OK, and null on Cancel / Escape.
  */
-function ask({ title, message = '', details = '', input = null, link = null, ok = 'OK', cancel = 'Cancel', danger = false, validate = null, closeOnly = false }) {
+function ask({ title, message = '', details = '', input = null, link = null, ok = 'OK', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
   const dlg = $('#ask');
   const closeButton = $('#ask-close');
   const actions = $('#ask-actions');
@@ -253,6 +249,8 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
   const okBtn = $('#ask-ok');
   okBtn.textContent = ok;
   okBtn.className = `action-button ${danger ? 'danger-solid' : 'primary'}`;
+  // A destructive OK is never the form's default: Enter cannot submit it, only a click or Space/Enter on it.
+  okBtn.type = danger ? 'button' : 'submit';
   $('#ask-cancel').textContent = cancel ?? '';
   $('#ask-cancel').hidden = !cancel;
   return new Promise((resolve, reject) => {
@@ -300,8 +298,10 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
     };
     $('#ask-cancel').onclick = (ev) => { ev.preventDefault(); if (!busy) done(null); };
     closeButton.onclick = (event) => { event.preventDefault(); done(null); };
+    // Over another open dialog (the job's progress), this one covers it: nothing behind shows through.
+    dlg.classList.toggle('is-stacked', [...document.querySelectorAll('dialog[open]')].some(other => other !== dlg));
     dlg.showModal();
-    (input ? inputElement : closeOnly ? closeButton : okBtn).focus();
+    (input ? inputElement : closeOnly ? closeButton : focus === 'cancel' && cancel ? $('#ask-cancel') : okBtn).focus();
   });
 }
 
@@ -439,7 +439,11 @@ function setView(view) {
 }
 const loadPackages = async () => { state.packages = (await api('GET', '/api/packages')).packages; renderPackages(); };
 const loadPanelFreshness = async () => { state.panel = await api('GET', '/api/panel'); renderPanelFreshness(); };
-const loadRemoteUpdates = async () => { state.remoteUpdates = await api('GET', '/api/update/available'); renderUpdate(); };
+const loadRemoteUpdates = async () => {
+  state.remoteUpdates = await api('GET', '/api/update/available');
+  if (state.remoteUpdates?.devSnapshot) document.xrbUpdateUnavailable = true;
+  renderUpdate();
+};
 const loadMonitors = async () => { try { state.monitors = (await api('GET', '/api/monitors')).monitors ?? []; } finally { state.monitorsLoaded = true; } };
 /*
  * Last known plugin services. Platforms, packaging and publishers load with plugin services, which are absent until a
@@ -897,8 +901,10 @@ function openMenu(x, y, projectId) {
   placeMenu(menu, x, y);
 }
 // A dropdown's option list closes itself: don't hide the list the same click opened.
+// Presets menus (Run, Hands) close themselves on an outside press, Escape and resize: a page-wide close would hide one
+// on the very click that opened it.
 const closeMenu = () => {
-  document.querySelectorAll('.menu:not(.dropdown-list)').forEach((m) => { m.hidden = true; });
+  document.querySelectorAll('.menu:not(.dropdown-list):not(.xrb-preset-menu):not(.xrb-preset-context)').forEach((m) => { m.hidden = true; });
   $('#panel-menu-button')?.setAttribute('aria-expanded', 'false');
   $('#publication-links')?.setAttribute('aria-expanded', 'false');
   $('#project-tools')?.setAttribute('aria-expanded', 'false');
@@ -1146,8 +1152,15 @@ function field(label, name, value, opts = {}) {
   const shown = opts.busyLabel && opts.options
     ? input.replace(/<button type="button" class="dropdown-btn"[\s\S]*?<\/button>/, `<button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" disabled><span class="xrb-option-label">${esc(opts.busyLabel)}</span></button>`)
     : input;
-  // `after` places a status beside the control (Hands' preset readiness) without changing the field's width.
-  return renderField(label, opts.after ? `<span class="field-with-status">${shown}${opts.after}</span>` : shown, { hint: opts.hint, error: err });
+  // `after` places a status beside the control (Hands' preset readiness, RUN's chips) without changing the field's width.
+  // Such a field is a group, not a <label>: a label passes its hover and clicks on to its control, so hovering or clicking a
+  // chip would light up or open the dropdown. The label text still names the dropdown (aria-labelledby).
+  if (opts.after) {
+    const id = `field-label-${String(name).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+    const named = shown.replace('<button type="button" class="dropdown-btn"', `<button type="button" class="dropdown-btn" aria-labelledby="${id}"`);
+    return renderField(`<span id="${id}">${label}</span>`, `<span class="field-with-status">${named}${opts.after}</span>`, { hint: opts.hint, error: err, tag: 'div' });
+  }
+  return renderField(label, shown, { hint: opts.hint, error: err });
 }
 
 /**
@@ -1220,7 +1233,8 @@ async function applyRuntimeSettings(p, values) {
   } catch (error) { toast({ id: `runtime-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true); }
 }
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
-const LIVE_SETTINGS = /^componentSettings\./;
+// The app's cursor (Cursor, Dot, Scale) is saved, and the running app reads it live, so it stays editable too.
+const LIVE_SETTINGS = /^(?:componentSettings\.|cursor$|cursorDot$|cursorScale$)/;
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
  * value field is locked must not open: its choice would save without a value), and unlocks exactly what it locked
@@ -1252,12 +1266,19 @@ function lockSavedSettingsWhileRunning(p) {
   for (const button of document.querySelectorAll('#detail [data-choice]')) { lock(button, null); button.title = 'Stop the app to change this'; }
 }
 
+/** This app's Run waiting in the job queue, or null. */
+const queuedRunJob = (p) => [...state.jobs.values()].find(job => ['run', 'preview-run'].includes(job.kind) && job.projectId === p.id && job.state === 'queued') ?? null;
+/** The Run button while this app's Run waits in the queue: Queued, naming the job it waits for (Cancel is in its dialog and in Jobs). */
+const queuedRunButton = (job) => `<button id="act-run" class="action-button primary" data-run-queued="${job.id}" disabled data-tooltip="${esc(queuedJobText(job))}">Queued</button>`;
+
 function runButtons(p, busy) {
   const running = projectRunning(p);
   const stopping = running && state.run?.phase === 'stopping';
   const launching = running && state.run?.phase === 'starting';
+  const queuedRun = running ? null : queuedRunJob(p);
   const button = running
     ? `<button id="act-stop" class="action-button${launching ? ' launching' : stopping ? '' : ' danger'}" ${launching || stopping ? 'disabled' : ''}>${launching ? 'Launching' : stopping ? 'Stopping' : 'Stop'}</button>`
+    : queuedRun ? queuedRunButton(queuedRun)
     : `<button id="act-run" class="action-button primary" ${busy ? 'disabled' : ''}>Run</button>`;
   // A fresh template has no dist/ yet, so run it from source on the first click instead of
   // failing with "run Build first". Once built, use the developer's remembered app-level choice.
@@ -1290,6 +1311,7 @@ function headsetButtons(p, busy) {
   const stopping = running && state.run?.phase === 'stopping';
   const button = running
     ? `<button id="act-stop" class="action-button${launching ? ' launching' : stopping ? '' : ' danger'}" ${launching || stopping ? 'disabled' : ''}>${launching ? 'Launching' : stopping ? 'Stopping' : 'Stop'}</button>`
+    : queuedRunJob(p) ? queuedRunButton(queuedRunJob(p))
     : `<button id="act-run" class="action-button primary" ${busy || !(available || (p.canDev && useDev)) ? 'disabled' : ''}>Run</button>`;
   const dev = p.canDev
     ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact dev-server-toggle" data-tooltip="Run from source with live reload instead of the last build.">
@@ -1342,56 +1364,228 @@ const isHeadset = (m) => m?.target === 'webxr';
  * `app-host --list-plugins`); the platform also lists the platforms a packager plugin packages for.
  * A name the project uses but the host lacks stays selectable (marked missing), so nothing is lost.
  */
-const SETTINGS_COLLAPSED_KEY = 'panel.appSettingsCollapsed';
-const settingsCollapsed = () => { try { return localStorage.getItem(SETTINGS_COLLAPSED_KEY) === '1'; } catch { return false; } };
-// The Settings card folds to its header for more room; the choice is remembered for every app in this browser.
+// Collapsible sections (the Settings card and the Build tab's builds list): a header with an uppercase title and a
+// chevron. Only the chevron toggles; the choice is remembered in this browser. The builds list folds away; Settings
+// folds to its compact view, one section at a time under tabs on the header row.
+const COLLAPSIBLE = { settings: { key: 'panel.appSettingsCollapsed', label: 'settings' }, builds: { key: 'panel.buildsCollapsed', label: 'builds' } };
+const sectionCollapsed = (name) => { try { return localStorage.getItem(COLLAPSIBLE[name].key) === '1'; } catch { return false; } };
+const settingsCollapsed = () => sectionCollapsed('settings');
+/** A collapsible section's chevron button, for the content element `controls` names. */
+const collapseButton = (name, controls) => {
+  const collapsed = sectionCollapsed(name);
+  return `<button type="button" class="xrb-icon-button card-collapse" data-collapse="${name}" aria-controls="${controls}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} ${COLLAPSIBLE[name].label}" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button>`;
+};
 document.addEventListener('click', (event) => {
-  const button = event.target.closest?.('[data-settings-collapse]');
+  const button = event.target.closest?.('[data-collapse]');
   if (!button) return;
-  const next = !settingsCollapsed();
-  try { localStorage.setItem(SETTINGS_COLLAPSED_KEY, next ? '1' : '0'); } catch { /* storage unavailable: this view only */ }
+  const name = button.dataset.collapse;
+  const next = !sectionCollapsed(name);
+  try { localStorage.setItem(COLLAPSIBLE[name].key, next ? '1' : '0'); } catch { /* storage unavailable: this view only */ }
   animateDetailHeights(() => {
-    const card = button.closest('.component-settings-card');
-    card.toggleAttribute('data-collapsed', next);
-    card.querySelector('#component-settings').hidden = next;
+    const section = button.closest('[data-collapsible]');
+    section.toggleAttribute('data-collapsed', next);
+    if (section.dataset.collapseMode === 'tabs') applySettingsView(section);
+    else document.getElementById(button.getAttribute('aria-controls')).hidden = next;
     button.setAttribute('aria-expanded', String(!next));
-    button.setAttribute('aria-label', `${next ? 'Expand' : 'Collapse'} settings`);
+    button.setAttribute('aria-label', `${next ? 'Expand' : 'Collapse'} ${COLLAPSIBLE[name].label}`);
     button.dataset.tooltip = next ? 'Expand' : 'Collapse';
   });
+});
+// A dropdown's summary chips (the RUN values, the Hands readiness) stay on one line beside it, centred on it. When they do
+// not all fit, as many as fit show whole, then a '…' chip whose tooltip (hover or keyboard focus) shows every label as the
+// same chips, in order; if not even one fits, only '…'. Refitted whenever the line's width or a chip changes (zoom, resize, a hidden
+// Settings tab shown again, a readiness label updated).
+const MORE_CHIP = 'status-chips-more';
+const moreChipHtml = () => `<span class="state neutral ${MORE_CHIP}" tabindex="0" aria-label="All values" hidden>…</span>`;
+const chipFitting = new ResizeObserver((entries) => { for (const line of new Set(entries.map((entry) => entry.target.closest('.status-chips')))) if (line) fitChips(line); });
+const chipChanges = new MutationObserver((records) => {
+  for (const line of new Set(records.filter((record) => !record.target.classList?.contains(MORE_CHIP)).map((record) => (record.target.nodeType === 1 ? record.target : record.target.parentElement)?.closest('.status-chips')))) if (line) fitChips(line);
+});
+function fitChips(line) {
+  if (!line.isConnected || !line.clientWidth) return;  // a hidden section measures nothing: fitted when it shows again
+  const more = line.querySelector(`:scope > .${MORE_CHIP}`), chips = [...line.querySelectorAll(':scope > .state')].filter((chip) => chip !== more && !chip.hidden);
+  for (const chip of chips) chip.classList.remove('is-overflow');
+  if (!more) return;
+  more.hidden = true;
+  const fits = () => line.scrollWidth <= line.clientWidth + 0.5;
+  if (fits()) { more.removeAttribute('data-tooltip'); more.removeAttribute('data-tooltip-chips'); return; }
+  more.hidden = false;
+  // The tooltip shows every label as the row's own chips (same class, so the same style), in order; the text is its description.
+  const shown = chips.filter((chip) => chip.textContent.trim());
+  more.dataset.tooltip = shown.map((chip) => chip.textContent.trim()).join('\n');
+  more.dataset.tooltipChips = JSON.stringify(shown.map((chip) => ({ label: chip.textContent.trim(), className: chip.className })));
+  for (let i = chips.length - 1; i >= 0 && !fits(); i--) chips[i].classList.add('is-overflow');
+}
+function watchStatusFields(root) {
+  // The Settings card is rendered anew each time: its earlier lines are gone.
+  chipFitting.disconnect(); chipChanges.disconnect();
+  for (const line of root.querySelectorAll('.status-chips')) {
+    chipFitting.observe(line);
+    for (const chip of line.querySelectorAll(':scope > .state')) chipFitting.observe(chip);
+    chipChanges.observe(line, { subtree: true, characterData: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+    fitChips(line);
+  }
+}
+const SETTINGS_TAB_KEY = 'panel.appSettingsTab';
+/**
+ * Settings' compact view: each section the card holds becomes a tab on the header row (built from the sections
+ * present, labelled by their own headings), and only the selected section shows. Expanded, every section stacks.
+ */
+function mountSettingsTabs(card) {
+  const heading = card.querySelector(':scope > .settings-owner-heading');
+  heading.querySelector('.settings-section-tabs')?.remove();
+  const list = document.createElement('div');
+  list.className = 'xrb-tabs settings-section-tabs';
+  list.setAttribute('role', 'tablist'); list.setAttribute('aria-label', 'Settings sections'); list.dataset.xrbTabsId = 'settings-sections';
+  [...card.querySelectorAll('#component-settings > .component-settings-group')].forEach((section, index) => {
+    const label = section.querySelector('h2')?.textContent.trim() || `Section ${index + 1}`;
+    const tab = document.createElement('button');
+    tab.type = 'button'; tab.className = 'xrb-tab'; tab.id = `settings-tab-${index}`; tab.dataset.tab = label.toLowerCase();
+    tab.setAttribute('role', 'tab'); tab.textContent = label;
+    section.id = `settings-section-${index}`; section.dataset.settingsSection = tab.dataset.tab;
+    tab.setAttribute('aria-controls', section.id);
+    list.append(tab);
+  });
+  heading.insertBefore(list, heading.querySelector('[data-collapse]'));
+  // The tabs take their saved order (tab-reorder.js: one order for every app, in this browser) before anything shows.
+  applyTabOrder(list);
+  orderSettingsSections(card);
+  applySettingsView(card);
+  watchStatusFields(card);
+  // The dots follow the sections' status badges as they change, without a re-render.
+  new MutationObserver(() => syncSettingsTabDots(card)).observe(card.querySelector('#component-settings'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+}
+/**
+ * One order for both views: the stacked sections follow the tabs' order, so dragging a tab moves its section too. The
+ * first section has no top divider and every other one has it. A section the app does not show is not rendered, so it
+ * drops out of both.
+ */
+function orderSettingsSections(card) {
+  const list = card.querySelector('.settings-section-tabs');
+  const sections = [...list.querySelectorAll('[role="tab"]')].map(tab => document.getElementById(tab.getAttribute('aria-controls'))).filter(Boolean);
+  if (!sections.length) return;
+  // Re-inserted as one run where the first section stood; anything else in the pane keeps its place.
+  const pane = sections[0].parentElement, current = [...pane.children].filter(child => sections.includes(child));
+  let at = current[0].previousSibling;
+  for (const section of sections) { pane.insertBefore(section, at ? at.nextSibling : pane.firstChild); at = section; }
+  sections.forEach((section, index) => section.classList.toggle('xrb-section-divider', index > 0));
+}
+document.addEventListener('xrb-tabs-reordered', (event) => {
+  const card = event.target.closest?.('.component-settings-card');
+  if (card && event.target.matches('.settings-section-tabs')) orderSettingsSections(card);
+});
+/** Shows Settings expanded (every section) or compact (the tabs, and the remembered tab's section alone). */
+function applySettingsView(card) {
+  const compact = card.hasAttribute('data-collapsed');
+  const list = card.querySelector('.settings-section-tabs'), tabs = [...list.querySelectorAll('[role="tab"]')];
+  let stored = null; try { stored = localStorage.getItem(SETTINGS_TAB_KEY); } catch { /* storage unavailable */ }
+  const current = tabs.find(tab => tab.dataset.tab === stored) ?? tabs[0];
+  list.hidden = !compact;
+  // Compact, the tabs take the title's place on the header row; the title still names the card for assistive tech.
+  card.querySelector('#component-settings-title').classList.toggle('xrb-visually-hidden', compact);
+  for (const tab of tabs) {
+    const section = document.getElementById(tab.getAttribute('aria-controls')), active = tab === current;
+    tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1;
+    section.hidden = compact && !active;
+    if (compact) { section.setAttribute('role', 'tabpanel'); section.setAttribute('aria-labelledby', tab.id); }
+    else { section.removeAttribute('role'); section.removeAttribute('aria-labelledby'); }
+  }
+  syncSettingsTabDots(card);
+}
+/** A section that needs attention (its Hands preset needs prerequisites or failed) marks its tab with the tab dot. */
+function syncSettingsTabDots(card = document.querySelector('.component-settings-card')) {
+  for (const tab of card?.querySelectorAll('.settings-section-tabs [role="tab"]') ?? []) {
+    const section = document.getElementById(tab.getAttribute('aria-controls'));
+    const needs = [...section?.querySelectorAll('.state:not([hidden])') ?? []].some(badge => badge.classList.contains('err') || badge.textContent.trim() === 'Prerequisite');
+    setTabDot(tab, needs ? 'warning' : null, 'Needs attention');
+  }
+}
+const selectSettingsTab = (tab) => {
+  try { localStorage.setItem(SETTINGS_TAB_KEY, tab.dataset.tab); } catch { /* storage unavailable: this view only */ }
+  applySettingsView(tab.closest('.component-settings-card'));
+};
+document.addEventListener('click', (event) => {
+  const tab = event.target.closest?.('.settings-section-tabs [role="tab"]');
+  if (tab) selectSettingsTab(tab);
+});
+document.addEventListener('keydown', (event) => {
+  const tab = event.target.closest?.('.settings-section-tabs [role="tab"]');
+  if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')], index = tabs.indexOf(tab);
+  event.preventDefault();
+  const next = tabs[event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+  selectSettingsTab(next); next.focus();
 });
 /**
  * Hands adjustments in a dialog: the Hands module's Transform and Display editor, on this app's preset (or, while the
  * app runs, on the running copy, so changes show at once). Edits autosave exactly as on the Hands page.
  */
+/** Switch the app to a saved Hands preset, or with id 'default' (the base settings) to the Custom values: `custom`. */
+async function saveAppHandPreset(projectId, storeId) {
+  const p = allProjects().find((project) => project.id === projectId), id = storeId === 'default' ? 'custom' : storeId;
+  if (!p?.manifest || p.manifest.handPreset === id) return;
+  if (p.readOnly) {
+    const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
+    await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, handPreset: id } });
+    await loadProjects(); return;
+  }
+  const previous = p.manifest, saving = settingsWriter.enqueue(p.id, previous, { ...structuredClone(previous), handPreset: id });
+  for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id) project.manifest = settingsWriter.overlay(p.id, project.manifest);
+  renderDetail(true);
+  await saving; await loadProjects();
+}
 async function openHandsAdjust(presetId, presetName) {
+  // The same rule as the Hands page: an edit here never changes a saved preset. The first one copies the app's preset
+  // into the Custom values, which the app then uses; Save preset… in this dialog's presets menu is the only overwrite.
+  const projectId = selected()?.id;
   if (!document.querySelector('link[data-hands-css]')) {
     const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = '/hands.css'; link.dataset.handsCss = ''; document.head.append(link);
   }
   const dialog = document.createElement('dialog');
   dialog.className = 'xrb-dialog hands-adjust-dialog';
   dialog.setAttribute('aria-labelledby', 'hands-adjust-title');
-  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon" aria-hidden="true">${managerIcon(state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' })}</span><div class="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p class="muted">${esc(presetName)}</p></div><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><span class="xrb-spinner xrb-spinner-accent hands-adjust-spinner" role="status" aria-label="Loading"></span></div>`;
+  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon" aria-hidden="true">${managerIcon(state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' })}</span><div class="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p class="muted" data-hands-adjust-preset>${esc(presetId === 'default' ? 'Custom' : presetName)}</p></div><span class="xrb-dialog-presets hands-adjust-presets"></span><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><span class="xrb-spinner xrb-spinner-accent hands-adjust-spinner" role="status" aria-label="Loading"></span></div>`;
   document.body.append(dialog);
   installIcons(dialog);
   // The body stays hidden until its tabs stand in their saved order with the first one selected: no flash of the
   // default tab first.
   const body = dialog.querySelector('.hands-adjust-body');
   body.style.visibility = 'hidden';
-  dialog.showModal();
-  let editor = null, mesh = null;
-  const close = () => { editor?.dispose(); mesh?.dispose(); dialog.remove(); };
+  dialog.tabIndex = -1; dialog.showModal(); dialog.focus();
+  let editor = null, mesh = null, presetsMenu = null, following = false;
+  const close = () => { editor?.dispose(); mesh?.dispose(); presetsMenu?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
   const [{ mountHandAdjustments }, { handsRuntimeRequests }, { mountHandLayers }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
   const send = async (method, body, endpoint) => {
-    const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-    const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; } return data;
+    // `x-xrb-preset-app`: an edit here lands in this app's own Custom values, never in a saved preset, another app's
+    // values or the workspace's Custom values.
+    const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(body) } : {}) });
+    const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; }
+    // The server moved this edit to the app's own Custom values: the app follows them, and every tab reloads them.
+    if (method !== 'GET' && typeof data?.presetId === 'string' && data.presetId !== presetId && !projectRunning(selected())) { const custom = data.presetId; queueMicrotask(() => void followCustom(custom)); }
+    return data;
   };
   const request = handsRuntimeRequests(send);
   // While its app runs, the running copy (the runtime target) is edited; otherwise the app's own preset.
   const load = id => id ? send('GET', null, `/api/hands?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands') : send('GET', null, `/api/hands?presetId=${encodeURIComponent(presetId)}`);
   let queue = Promise.resolve();
   if (!dialog.isConnected) return;
+  async function usePreset(id, name) {
+    // The dialog shows the chosen values at once; the app's choice saves alongside.
+    const saving = saveAppHandPreset(projectId, id);
+    presetId = id;
+    dialog.querySelector('[data-hands-adjust-preset]').textContent = id === 'default' ? 'Custom' : name ?? presetName;
+    const [adjust, layer, filters] = await Promise.all([load(id), meshLoad(id), correctionLoad(id)]);
+    editor?.refresh(adjust, { discard: true }); mesh?.mesh.refresh?.(layer, { discard: true }); mesh?.correction.refresh?.(filters, { discard: true });
+    presetsMenu?.refresh();
+    await saving;
+  }
+  async function followCustom(custom) {
+    if (following || !dialog.isConnected) return;
+    following = true;
+    try { await queue.catch(() => {}); await usePreset(custom, 'Custom'); } catch (error) { report(error); } finally { following = false; }
+  }
   editor = mountHandAdjustments(dialog.querySelector('#hands-adjust-root'), {
     load,
     serialize: operation => (queue = queue.then(operation, operation)),
@@ -1431,6 +1625,8 @@ async function openHandsAdjust(presetId, presetName) {
   const serialize = operation => (queue = queue.then(operation, operation));
   let displayLayer = () => {};
   mesh = mountHandLayers(panel.firstElementChild, {
+    // The Layers tab carries an amber dot while a layer waits for its prerequisites, seen from every other tab too.
+    onNeedsSetup: needs => setTabDot(tab, needs ? 'warning' : null, 'Needs setup'),
     mesh: {
       // Its first read is the request already in flight.
       load: id => (!id && !meshFirstUsed ? (meshFirstUsed = true, firstMeshRequest) : meshLoad(id)),
@@ -1447,6 +1643,34 @@ async function openHandsAdjust(presetId, presetName) {
       serialize,
     },
   });
+  // The same presets menu as the Hands page, for this app's preset: choosing one switches the app to it; Save preset…
+  // stores the values shown (Custom, or the preset in use) into a preset. Workspace presets are locked while the app runs.
+  { const { mountPresetMenu } = await import('./preset-menu.js');
+    const presetApi = (method = 'GET', suffix = '', body) => send(method, body, `/api/hands/presets${suffix}`);
+    const listed = async () => { const data = await presetApi(); return { presets: data.presets.filter((item) => item.id !== 'default'), revision: data.revision, selected: presetId }; };
+    const slot = dialog.querySelector('.hands-adjust-presets');
+    presetsMenu = mountPresetMenu(slot, { classPrefix: 'hands', noun: 'Hands', confirmDelete: true, onError: report, load: listed,
+      mutate: async (operation, args, state) => {
+        const revision = state.revision, name = (id) => state.presets.find((item) => item.id === id)?.name;
+        if (operation === 'select') { await usePreset(args.id, name(args.id)); return listed(); }
+        if (operation === 'reorder') { const order = state.presets.map((item) => item.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); await presetApi('PUT', '/order', { order: ['default', ...order], revision }); return listed(); }
+        if (operation === 'rename') { await presetApi('PATCH', `/${args.id}`, { name: args.name, revision }); if (args.id === presetId) dialog.querySelector('[data-hands-adjust-preset]').textContent = args.name; return listed(); }
+        if (operation === 'delete') {
+          // Deleting the app's preset keeps its values: they become the app's own Custom values, and the app stays on them.
+          const deleted = await presetApi('DELETE', `/${args.id}`, { revision, app: projectId, ...(args.id === presetId ? { keepValues: true } : {}) });
+          if (args.id === presetId) await usePreset(deleted.kept ?? 'default', 'Custom');
+          return listed();
+        }
+        if (operation === 'save' && args.id) { await presetApi('PUT', `/${args.id}/values`, { from: presetId, revision, app: projectId }); await usePreset(args.id, name(args.id)); return listed(); }
+        const added = await presetApi('POST', '', { name: args.name, from: operation === 'duplicate' ? args.id : presetId, revision, app: projectId });
+        if (operation === 'save') await usePreset(added.created ?? added.selected, args.name);
+        return listed();
+      },
+      // Reset edits the values like any other edit, so it lands in Custom too.
+      reset: async () => { await Promise.all([editor, mesh?.mesh].filter((item) => item?.presetReady).map((item) => item.applyPreset(item.presetDefaults()))); },
+    });
+    if (projectRunning(selected())) { const button = slot.querySelector('[data-presets-button]'); button.disabled = true; button.dataset.tooltip = 'Locked while the app runs'; }
+  }
   // The corrective skeleton's colour is the Hands view's own preference, kept per browser as on the Hands page.
   { const correctiveSwatch = panel.querySelector('#hands-correction-color');
     if (correctiveSwatch) {
@@ -1571,7 +1795,7 @@ function refreshHandPresetStatus(id) {
     handPresetStatus.set(id, { value, at: Date.now(), pending: false });
     for (const badge of document.querySelectorAll('[data-hands-preset-status]')) {
       if (badge.dataset.handsPresetStatus !== id) continue;
-      badge.hidden = !value?.label; badge.textContent = value?.label ?? ''; badge.className = `state ${value?.tone ?? 'neutral'}`;
+      badge.hidden = !value?.label; badge.textContent = value?.label ?? ''; badge.className = `state ${value?.tone ?? 'neutral'}${badge.classList.contains('is-overflow') ? ' is-overflow' : ''}`;
       if (value?.tip) badge.dataset.tooltip = value.tip;
     }
     const p = selected();
@@ -1587,8 +1811,10 @@ setInterval(() => {
   if (p?.manifest && projectSurface(p) === 'build' && appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest)) refreshHandPresetStatus(appHandPresetId(p, p.manifest));
 }, 2000);
 
-/** The app's Hands preset as runs resolve it: its own while it exists, else the first named one, else Default. */
+/** The app's Hands preset as runs resolve it: its own while it exists (Custom reads Default), else the first named one, else Default. */
 function appHandPresetId(p, m) {
+  if (m.handPreset === 'custom') return 'default';
+  if (p.handCustomPreset && m.handPreset === p.handCustomPreset) return m.handPreset;
   const presets = (p.handPresets ?? []).filter(preset => preset.id !== 'default');
   return presets.some(preset => preset.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? 'default';
 }
@@ -1963,7 +2189,9 @@ async function startSourceExport(p) {
   const pending = settingsWriter.entry(p.id);
   await pending?.running;
   if (pending?.error) throw pending.error;
-  const job = await api('POST', `${projectUrl(p.id)}/export-source`);
+  // Export packages what RUN shows, as Build does: the app's Run preset, or Custom (the current Run values).
+  const current = allProjects().find((project) => project.id === p.id) ?? p, runPreset = appRunPreset(current);
+  const job = await api('POST', `${projectUrl(p.id)}/export-source`, { ...(runPreset ? { runPreset: runPreset.id } : {}), run: currentRunValues(current) });
   showProgressDialog('source', job);
 }
 
@@ -1973,9 +2201,9 @@ function openProjectTools(button, p) {
   closeMenu();
   const busy = !!state.run && state.run.phase !== 'idle' || [...state.jobs.values()].some(job => ['running', 'queued'].includes(job.state));
   menu.dataset.project = p.id;
-  menu.innerHTML = `<button type="button" role="menuitem" id="export-source" ${busy || p.manifest.kind !== 'app' ? 'disabled' : ''}>Export…</button>` + (p.origin === 'bundled'
-    ? '<button type="button" role="menuitem" id="open-manifest">Open JSON</button>'
-    : `<a role="menuitem" id="open-manifest" href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}">Open JSON</a>`);
+  menu.innerHTML = `<button type="button" role="menuitem" id="export-source" ${busy || p.manifest.kind !== 'app' ? 'disabled' : ''}>Export ZIP…</button>` + (p.origin === 'bundled'
+    ? '<button type="button" role="menuitem" id="open-manifest">Open JSON…</button>'
+    : `<a role="menuitem" id="open-manifest" href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}">Open JSON…</a>`);
   $('#export-source').addEventListener('click', action(async () => { closeMenu(); await startSourceExport(p); }));
   $('#open-manifest').addEventListener('click', action(async () => {
     closeMenu();
@@ -2211,14 +2439,28 @@ function packageAction(p) {
   const busy = [...state.jobs.values()].some((j) => j.kind === 'packager-setup' && j.state === 'running');
   // A packager last known ready stays pressable while it is checked again (after a platform switch or plugin change):
   // the press opens the build dialog at once and the build waits for that check. Only this app's own build disables it.
-  const recheckingReady = setup.state === 'checking' && packageSetupSettled.get(p.packaging.platform) === 'ready';
-  const disabled = busy || packageBuildActive(p.id) || (setup.state === 'checking' && !recheckingReady) || (!setupNeeded && !!pk.errors.length);
+  const checking = setup.state === 'checking', settled = packageSetupSettled.get(p.packaging.platform);
+  const recheckingReady = checking && settled === 'ready';
+  // So does Setup for a packager last known to need setup, when its checklist is remembered: the press opens the
+  // checklist at once from those steps, and the checklist updates when the check lands.
+  const recheckingSetup = checking && settled === 'setup-required' && !!packageSetupSettledStatus.get(setupKey(p))?.steps?.length;
+  const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
+  // The very first check has nothing to show yet: the button says it is checking, with why on hover and a hint below,
+  // never a plain disabled button.
+  if (checking && !recheckingReady && !recheckingSetup) {
+    const tipText = `Checking the ${label} tools. Setup or Build is ready when the check is done.`;
+    return {
+      button: `<span data-package-setup-checking data-tooltip="${esc(tipText)}" role="group" tabindex="0" aria-label="${esc(tipText)}"><button type="button" id="act-package-setup" class="action-button" aria-busy="true" disabled><span class="xrb-spinner xrb-spinner-small" aria-hidden="true"></span><span>Checking…</span></button></span>`,
+      details: `<span class="xrb-help" data-package-setup-hint>Checking the ${esc(label)} tools.</span>`,
+    };
+  }
+  const disabled = busy || packageBuildActive(p.id) || (!setupNeeded && !recheckingSetup && !!pk.errors.length);
   const errors = pk.errors.map((e) => `<span class="field-error">${esc(e.message)}</span>`).join('');
   // A setup step the user can take is advice on the Setup button, not an error; only an unavailable packager shows red.
   const reason = setup.reason && setup.state !== 'setup-required' ? `<span class="field-error">${esc(setup.reason)}</span>` : '';
   const tip = setup.reason && setup.state === 'setup-required' ? `data-tooltip="${esc(setup.reason)}"` : '';
   return {
-    button: `<button type="button" id="act-${setupNeeded ? 'package-setup' : 'package'}" class="action-button" ${tip} ${disabled ? 'disabled' : ''}>${setup.state === 'checking' ? (packageSetupSettled.get(p.packaging.platform) === 'ready' ? 'Build' : 'Setup') : setupNeeded ? 'Setup' : 'Build'}</button>`,
+    button: `<button type="button" id="act-${setupNeeded || recheckingSetup ? 'package-setup' : 'package'}" class="action-button" ${tip} ${disabled ? 'disabled' : ''}>${recheckingReady ? 'Build' : setupNeeded || recheckingSetup ? 'Setup' : 'Build'}</button>`,
     details: `${reason}${errors}`,
   };
 }
@@ -2229,7 +2471,36 @@ const surfaceChoiceKey = (p, surface) => `panel.surfaceChoice.${surface}.${prefe
 const choicesForSurface = (p, surface) => platformChoices(p.manifest, pluginsView(), surface).options;
 /** Publish stays a tab while a component rebuild is pending: its publishers load only after the rebuild, so the tab shows locked instead of vanishing. */
 const publishTabShown = p => hasProjectPublishers(p) || !!componentsPending(p);
+/**
+ * A run started from Build or Publish keeps that tab: the app runs on the Run tab's platform (saved, as a run needs),
+ * while the tab the person is on stays selected for the length of the run. Choosing a tab ends the pin; when the run
+ * ends, Build gets its own platform back.
+ */
+const runSurfacePins = new Map();
+async function releaseRunSurfacePins() {
+  for (const [id, pin] of [...runSurfacePins]) {
+    // A Run press still saving the Run platform and starting holds its pin: job and run events from elsewhere (another
+    // job's progress, a panel tab connecting) must not give Build its platform back under it.
+    if (pin.starting) continue;
+    if (state.run && state.run.phase !== 'idle' && state.run.projectId === id) continue;
+    // A run waiting in the job queue (or starting from it) reads the platform when it starts: the pin holds until then.
+    if ([...state.jobs.values()].some((job) => ['run', 'preview-run'].includes(job.kind) && job.projectId === id && ['queued', 'running'].includes(job.state))) continue;
+    if (pin.releasing) continue;
+    pin.releasing = true;
+    // Build gets its platform back while the tab is still pinned, so no render in between reads the Run platform
+    // as Build's (or the Build platform as Run's) remembered choice.
+    try {
+      const p = allProjects().find((project) => project.id === id);
+      if (p?.manifest && pin.surface === 'build' && platformChoiceOf(p.manifest) !== pin.choice && choicesForSurface(p, 'build').includes(pin.choice)) await savePlatformChoice(p, pin.choice);
+    } finally {
+      if (runSurfacePins.get(id) === pin) runSurfacePins.delete(id);
+      if (selected()?.id === id) renderDetail(true);
+    }
+  }
+}
 function projectSurface(p) {
+  const pinned = runSurfacePins.get(p.id);
+  if (pinned) return pinned.surface;
   const current = platformChoiceOf(p.manifest);
   const stored = localStorage.getItem(surfaceKey()) ?? localStorage.getItem(`panel.surface.${p.id}`);
   if (stored === 'publish' && p.manifest?.kind === 'app' && publishTabShown(p)) return 'publish';
@@ -2239,11 +2510,24 @@ function projectSurface(p) {
   if (choicesForSurface(p, 'build').includes(current)) return 'build';
   return 'display';
 }
+/**
+ * Publish shows the app as it runs: the Run tab's platform with its settings, never a Build-only platform's (Headset,
+ * Station). Coming from Build, the app goes back to the Run tab's last choice (else the first one, Desktop), as the
+ * Run tab itself does; Build gets its own platform back when it is selected again.
+ */
+async function useRunPlatform(p) {
+  const options = choicesForSurface(p, 'display'), current = platformChoiceOf(p.manifest);
+  if (!options.length || options.includes(current)) return;
+  const remembered = localStorage.getItem(surfaceChoiceKey(p, 'display'));
+  await savePlatformChoice(p, remembered && options.includes(remembered) ? remembered : options[0]);
+}
 async function selectProjectSurface(p, surface) {
+  runSurfacePins.delete(p.id);
   if (surface === 'publish') {
     if (!publishTabShown(p)) return;
     localStorage.setItem(surfaceKey(), surface);
     animateDetailHeights(() => renderDetail(true));
+    await useRunPlatform(p);
     // Persist an unambiguous default only on this explicit action, never on startup/re-render.
     if (state.savingPlatform !== p.id && !p.manifest.publication?.publisher && p.publication?.publishers.length === 1) {
       const publisher = $('#build-settings [name="publication.publisher"]');
@@ -2287,6 +2571,248 @@ const devMode = (p) => appRunOption('dev', p);
 const setDevMode = (p, on) => setAppRunOption('dev', p, on);
 const flatMode = (p) => appRunOption('flat', p);
 const fullscreenMode = (p) => appRunOption('fullscreen', p);
+
+// Run presets (workspace-wide): Display with its monitor, Input, Fullscreen and 2D. The Run tab applies and saves them;
+// Build packages from one, or from the current Run values.
+const runPresets = runPresetStore();
+const runPresetKey = (p) => `panel.runPreset.${preferenceId(p)}`;
+let runPresetMenu = null, runPresetSlot = null, runPresetFor = null;
+/** What Run starts the app with now; a 3D display always runs fullscreen. */
+function currentRunValues(p) {
+  const m = p.manifest ?? {}, display = m.display ?? 'desktop';
+  return { display, monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: appInputs(m), fullscreen: display === 'desktop' ? fullscreenMode(p) : true, flat: flatMode(p) };
+}
+/** Write Run values to the app: Display, monitor and Input to its manifest, Fullscreen and 2D to this browser. */
+async function applyRunValues(id, values) {
+  const p = allProjects().find((project) => project.id === id);
+  if (!p?.manifest) throw new Error('The app is no longer listed');
+  if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
+  setAppRunOption('fullscreen', p, values.fullscreen); setAppRunOption('flat', p, values.flat);
+  const previousManifest = p.manifest, m = structuredClone(previousManifest);
+  m.display = values.display;
+  m.plugins = { ...m.plugins, desktop: { ...m.plugins?.desktop, monitor: values.monitor } };
+  m.inputs = [...values.inputs]; delete m.input;
+  const saving = settingsWriter.enqueue(p.id, previousManifest, m);
+  for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id) project.manifest = settingsWriter.overlay(p.id, project.manifest);
+  renderDetail(true);
+  await saving; await loadProjects();
+}
+/** The presets icon sits before the folder button while the Run tab shows; it is mounted once per app. */
+function syncRunPresets(el, p, shown) {
+  if (!shown) { runPresetMenu?.close(); return; }
+  runPresetSlot ??= Object.assign(document.createElement('div'), { className: 'run-presets' });
+  if (runPresetFor !== p.id) {
+    runPresetMenu?.dispose(); runPresetFor = p.id;
+    runPresetMenu = mountRunPresets(runPresetSlot, runPresetOptions(p.id));
+  } else runPresetMenu.refresh();
+  el.querySelector('.project-workflow-tabs .hero-actions')?.prepend(runPresetSlot);
+}
+/** One Run preset state per app, shown by the Run tab's icon, the RUN section and the Run dialog: the preset last chosen while
+ * the app's values still match it, else null (Custom: the current values). Build packages exactly this. */
+function appRunPreset(p) {
+  const id = localStorage.getItem(runPresetKey(p)) ?? '', store = runPresets.get();
+  const preset = id && store ? store.presets.find((candidate) => candidate.id === id) ?? null : null;
+  return preset && sameRunValues(preset, currentRunValues(p)) ? preset : null;
+}
+/** What every Run presets menu of one app reads and writes; `after` runs once a change landed. */
+function runPresetOptions(projectId, after = () => {}) {
+  const project = () => allProjects().find((candidate) => candidate.id === projectId);
+  return {
+    store: runPresets, onError: report,
+    current: () => currentRunValues(project()),
+    chosen: () => localStorage.getItem(runPresetKey(project())) ?? '',
+    choose: (id) => { if (id) localStorage.setItem(runPresetKey(project()), id); else localStorage.removeItem(runPresetKey(project())); queueMicrotask(() => { renderDetail(true); after(); }); },
+    apply: (values) => applyRunValues(projectId, values).then(after),
+    defaults: () => ({ display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: project().runDefaults?.fullscreen === true, flat: project().runDefaults?.flat === true }),
+  };
+}
+/** Choose a Run preset for the app (applies its values) or Custom (keeps the values, drops the preset). */
+async function chooseRunPreset(projectId, id) {
+  const p = allProjects().find((candidate) => candidate.id === projectId);
+  if (!p) return;
+  if (!id || id === 'custom') { localStorage.removeItem(runPresetKey(p)); renderDetail(true); return; }
+  const preset = runPresets.get()?.presets.find((candidate) => candidate.id === id);
+  if (!preset) throw new Error('Run preset is missing');
+  localStorage.setItem(runPresetKey(p), id);
+  await applyRunValues(projectId, runValues(preset));
+}
+const runValueChips = (values) => {
+  const inputs = { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands' };
+  return [runDisplayLabel(values), values.flat ? '2D' : '3D', values.display !== 'desktop' || values.fullscreen ? 'Fullscreen' : 'Windowed', values.inputs.map((name) => inputs[name] ?? name).join(', ') || 'No input'];
+};
+function runDisplayLabel(values) {
+  if (values.display === 'desktop') return state.monitors.find((screen) => screen.index === values.monitor)?.name ?? (values.monitor ? `Monitor ${values.monitor + 1}` : 'Primary monitor');
+  const provider = (state.plugins?.providers ?? []).find((candidate) => candidate.role === 'display' && candidate.name === values.display);
+  // The host's provider list is not loaded before a rebuild (or for a moment after the page opens): the display's
+  // last known name stands in, so the chip never falls back to its id once it has been seen.
+  const key = `panel.displayLabel.${values.display}`;
+  if (provider) {
+    const label = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
+    try { localStorage.setItem(key, label); } catch { /* this view only */ }
+    return label;
+  }
+  try { return localStorage.getItem(key) ?? values.display; } catch { return values.display; }
+}
+/** Settings' RUN section, first on every tab: the app's Run preset (or Custom) with its values as chips beside it, like
+ * the Hands preset's Ready chip; the gear opens the Run dialog. */
+function runSettingsField(p) {
+  const store = runPresets.get();
+  if (!store) runPresets.ensure().then(() => { if (selected()?.id === p.id) renderDetail(true); }).catch(report);
+  const preset = appRunPreset(p), presets = store?.presets ?? [];
+  const chips = `<span class="status-chips run-chips" aria-label="Run values">${runValueChips(currentRunValues(p)).map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}${moreChipHtml()}</span>`;
+  const choice = field('Preset', 'runPreset', preset?.id ?? 'custom', { options: ['custom', ...presets.map((item) => item.id)], optionLabels: { custom: 'Custom', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, busyLabel: store ? null : 'Loading', disabled: projectRunning(p), after: chips });
+  const heading = `<div class="component-settings-heading"><h2>Run</h2><button type="button" class="xrb-icon-button" data-run-adjust="${esc(p.id)}" aria-label="Adjust Run" data-tooltip="Adjust Run">${iconSvg('settings')}</button></div>`;
+  return `<div class="xrb-stack component-settings-group run-settings-group">${heading}<div class="settings-grid">${choice}</div></div>`;
+}
+// The runtime's cursor styles with their names (GET /api/cursor-styles), read once.
+// The runtime's cursor styles with their names (GET /api/cursor-styles), read once.
+let cursorChoices = null, cursorChoicesLoad = null;
+const loadCursorChoices = () => cursorChoicesLoad ??= api('GET', '/api/cursor-styles')
+  .then((choices) => { cursorChoices = choices; if (selected()) renderDetail(true); })
+  .catch(() => { cursorChoicesLoad = null; });
+// The runtime's own cursor drawing (the scene arrow, the ring), loaded once for the preview.
+let cursorDrawing = null, cursorDrawingLoad = null;
+const loadCursorDrawing = () => cursorDrawingLoad ??= import('/sdk/interaction/core/cursor-drawing.js')
+  .then((module) => { cursorDrawing = module; if (selected()) renderDetail(true); })
+  .catch(() => { /* no preview; the choice still works */ });
+/** Auto as the run will resolve it: the scene arrow in 3D on a panel display, the system pointer otherwise. */
+const autoCursorFor = (p) => { const run = currentRunValues(p); return !run.flat && run.display !== 'desktop' ? 'arrow' : 'system'; };
+/**
+ * The cursor itself, whole, as the runtime draws it: the scene arrow, the drawn system pointer (System, and Auto where it
+ * resolves to the system pointer), or the ring. A data URL and its width-to-height ratio, made once per style; null before
+ * the drawing code has loaded. Its size follows the scale (cursorPreviewShare).
+ */
+const cursorPreviewImages = new Map();
+function cursorPreviewImage(style) {
+  if (!cursorDrawing) { void loadCursorDrawing(); return null; }
+  const key = style === 'ring' || style === 'ring-dot' ? `${style}:${getComputedStyle(document.documentElement).getPropertyValue('--fg').trim()}` : style;
+  if (cursorPreviewImages.has(key)) return cursorPreviewImages.get(key);
+  const art = document.createElement('canvas'), ctx = art.getContext('2d');
+  if (!ctx) return null;
+  art.width = art.height = cursorDrawing.ARROW_TEXTURE_SIZE;
+  let crop = [0, 0, art.width, art.height];
+  if (style === 'ring' || style === 'ring-dot') {
+    cursorDrawing.drawRing(ctx, art.width, style === 'ring-dot', getComputedStyle(document.documentElement).getPropertyValue('--fg').trim() || '#ffffff');
+  } else {
+    const arrow = style === 'arrow', points = arrow ? cursorDrawing.ARROW_POINTS : cursorDrawing.POINTER_POINTS;
+    (arrow ? cursorDrawing.drawArrow : cursorDrawing.drawPointer)(ctx);
+    // The drawing's own pixels with room for its outline and shadow.
+    const [[minX, minY], [maxX, maxY]] = points.reduce(([lo, hi], [x, y]) => [[Math.min(lo[0], x), Math.min(lo[1], y)], [Math.max(hi[0], x), Math.max(hi[1], y)]], [[Infinity, Infinity], [-Infinity, -Infinity]]);
+    const pad = arrow ? 38 : 30;
+    crop = [minX - pad, minY - pad, maxX - minX + 2 * pad, maxY - minY + 2 * pad];
+  }
+  const out = document.createElement('canvas'), fit = 120 / crop[3];
+  out.width = Math.round(crop[2] * fit); out.height = 120;
+  out.getContext('2d')?.drawImage(art, ...crop, 0, 0, out.width, out.height);
+  const image = { src: out.toDataURL('image/png'), ratio: crop[2] / crop[3] };
+  cursorPreviewImages.set(key, image);
+  return image;
+}
+/**
+ * The preview's size in its slot (a square one dropdown high, at the first column's end): the default, 1, is a pointer's
+ * size (60% of the slot) and the largest scale fills the slot, the steps between evenly, so the drawn size is clamped to the
+ * slot. It grows and shrinks about the slot's centre; the slot and the dropdown never move or change size.
+ */
+const cursorPreviewShare = (scale, range) => 0.6 + 0.4 * (Math.min(range.max, Math.max(range.min, scale)) - range.min) / (range.max - range.min);
+const cursorPreviewCss = (share, ratio) => `height: calc(var(--xrb-select-h) * ${(share * Math.min(1, 1 / ratio)).toFixed(4)}); aspect-ratio: ${ratio.toFixed(4)}`;
+/** Draws the preview at a scale, in place, while the slider moves. */
+function showCursorPreviewScale(scale) {
+  const img = document.querySelector('.cursor-preview img'), ratio = Number(img?.dataset.ratio);
+  if (img && Number.isFinite(scale) && ratio > 0) img.style.cssText = cursorPreviewCss(cursorPreviewShare(scale, cursorScaleRange()), ratio);
+}
+const cursorScaleRange = () => cursorChoices?.scale ?? { min: 1, max: 5, step: 0.1, default: 1 };
+/**
+ * Settings' MOUSE section: the app's own cursor style (the Cursor field), shown while Mouse is among the RUN section's inputs. Cursor lists
+ * the runtime's styles with one Ring entry. Right after it, the cursor the run shows; then Ring's Dot switch (ring /
+ * ring-dot underneath), and any later option after that. Unset, it shows the runtime default.
+ */
+const cursorDotKey = (p) => `panel.cursorDot.${p.id}`;
+/** Ring's last Dot choice for this app, so Ring -> System -> Ring keeps it. */
+const rememberedCursorDot = (p) => { try { return localStorage.getItem(cursorDotKey(p)) === '1'; } catch { return false; } };
+const rememberCursorDot = (p, on) => { try { localStorage.setItem(cursorDotKey(p), on ? '1' : '0'); } catch { /* this view only */ } };
+/**
+ * Whether the Build tab packages this app for a WebXR platform: a platform whose packager declares the WebXR target
+ * (the panel lists those as headsetPlatforms; today Headset). Such a package runs in a headset browser with no mouse
+ * cursor, so Settings has no MOUSE there. Browser (WebXR without a platform), Desktop, Station, Run and Publish keep it.
+ */
+function buildsForHeadset(p) {
+  const m = p.manifest;
+  return m?.target === 'webxr' && !!m.platform && (pluginsView()?.headsetPlatforms ?? []).includes(m.platform) && projectSurface(p) === 'build';
+}
+function cursorSettingsField(p) {
+  const m = p.manifest;
+  if (m?.kind !== 'app' || !currentRunValues(p).inputs.includes('mouse') || buildsForHeadset(p)) return '';
+  if (!cursorChoices) void loadCursorChoices();
+  const styles = (cursorChoices?.styles ?? []).filter((style) => style.value !== 'ring-dot');
+  const label = (value) => cursorChoices?.styles.find((style) => style.value === value)?.label ?? value;
+  const stored = m.cursor ?? cursorChoices?.default ?? '', style = stored === 'ring-dot' ? 'ring' : stored;
+  const choice = field('Cursor', 'cursor', style, { options: styles.map((entry) => entry.value),
+    optionLabels: Object.fromEntries(styles.map((entry) => [entry.value, entry.label])), raw: true, busyLabel: cursorChoices ? null : 'Loading' });
+  // The preview: no tile, label or caption (Auto shows the cursor it resolves to, like any option); an empty label line keeps
+  // it on the dropdown's row, centred on it. The dropdown fills the first column up to the preview, whose fixed slot ends on the column's right edge.
+  // A scale stored below the minimum (from before it was 1) shows, and is used, as the minimum.
+  const range = cursorScaleRange(), scale = typeof m.cursorScale === 'number' ? Math.min(range.max, Math.max(range.min, m.cursorScale)) : range.default;
+  const shown = stored === 'auto' ? autoCursorFor(p) : stored, image = cursorChoices ? cursorPreviewImage(shown) : null;
+  const preview = `<div class="xrb-field-label cursor-preview-field" aria-hidden="true"><span class="cursor-preview-spacer">&nbsp;</span><span class="cursor-preview" data-cursor-preview="${esc(shown)}" title="${esc(label(shown))}"><span class="cursor-preview-mark">${image ? `<img src="${image.src}" data-ratio="${image.ratio.toFixed(4)}" alt="">` : ''}</span></span></div>`;
+  // Ring's Dot switch (the Debug Overlay's switch control): an option of that cursor only, on the next row.
+  const dotOn = stored === 'ring-dot' || stored !== 'ring' && rememberedCursorDot(p);
+  const dot = style === 'ring' ? renderField('<span id="settings-cursor-dot-label">Dot</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" name="cursorDot" id="settings-cursor-dot" aria-labelledby="settings-cursor-dot-label" data-no-tooltip ${dotOn ? 'checked' : ''}></span></span>`, { tag: 'div' }) : '';
+  const bounds = `min="${range.min}" max="${range.max}" step="${range.step}"`;
+  const scaleField = renderField('<span id="settings-cursor-scale-label">Scale</span>', `<span class="cursor-scale-row"><input type="number" name="cursorScale" id="settings-cursor-scale" aria-labelledby="settings-cursor-scale-label" ${bounds} value="${scale}" required><input type="range" class="xrb-range" data-cursor-scale-range aria-label="Scale slider" ${bounds} value="${scale}"></span>`, { tag: 'div' });
+  // Row 1: Cursor and its preview fill the first column, Scale (the panel's number field and slider) the second. Row 2, only
+  // when the chosen cursor has options of its own (Ring's Dot), starts under Cursor; later such options follow on it.
+  // Cursor, Dot and Scale stay live while the app runs: a change is saved and reaches the running app at once.
+  return `<div class="xrb-stack component-settings-group cursor-settings-group"><h2>Mouse</h2><div class="settings-grid"><div class="cursor-first">${choice}${preview}</div>${scaleField}${dot ? `<div class="cursor-options">${dot}</div>` : ''}</div></div>`;
+}
+/** The Run dialog: Display with monitor, Input, Fullscreen and 2D, and the Run presets, from Settings on any tab. It edits the
+ * same values as the Run tab, so both always agree. */
+function openRunAdjust(projectId) {
+  const project = () => allProjects().find((candidate) => candidate.id === projectId);
+  if (!project()?.manifest) return;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'xrb-dialog hands-adjust-dialog run-adjust-dialog';
+  dialog.setAttribute('aria-labelledby', 'run-adjust-title');
+  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon run-adjust-icon" aria-hidden="true">${iconSvg('play-circle')}</span><div class="hands-adjust-heading"><h3 id="run-adjust-title">Run</h3><p class="muted" data-run-adjust-preset></p></div><span class="xrb-dialog-presets run-adjust-presets"></span><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><form class="run-adjust-form xrb-stack"></form>`;
+  document.body.append(dialog);
+  installIcons(dialog);
+  const form = dialog.querySelector('form'), subtitle = dialog.querySelector('[data-run-adjust-preset]');
+  let menu = null;
+  const render = () => {
+    const p = project();
+    if (!p?.manifest || !dialog.isConnected) return;
+    const m = p.manifest, running = projectRunning(p), desktop = (m.display ?? 'desktop') === 'desktop';
+    subtitle.textContent = appRunPreset(p)?.name ?? 'Custom';
+    const full = desktop
+      ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Run borderless on the selected display."><input type="checkbox" data-run-option="fullscreen" ${fullscreenMode(p) ? 'checked' : ''}> Fullscreen</label>`
+      : `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="3D displays always run fullscreen."><input type="checkbox" checked disabled> Fullscreen</label>`;
+    const flat = `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="${desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : 'Start the display and managed camera in 2D.'}"><input type="checkbox" data-run-option="flat" ${flatMode(p) ? 'checked' : ''}> 2D</label>`;
+    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}><div class="row run-adjust-toggles">${full}${flat}</div><div class="settings-grid run-adjust-grid">${displayField(m)}${inputField(p, m)}</div></fieldset>`;
+    menu?.refresh();
+    const button = dialog.querySelector('[data-presets-button]');
+    if (button) button.disabled = running;
+  };
+  form.addEventListener('submit', (event) => event.preventDefault());
+  form.addEventListener('change', action(async (event) => {
+    const p = project(); if (!p || projectRunning(p)) return;
+    const option = event.target.dataset?.runOption;
+    if (option) { setAppRunOption(option, p, event.target.checked); renderDetail(true); render(); return; }
+    if (event.target.name !== 'display' && event.target.name !== 'inputs') return;
+    await saveSettings(p, new FormData(form), event.target.name);
+    render();
+  }));
+  menu = mountRunPresets(dialog.querySelector('.run-adjust-presets'), runPresetOptions(projectId, render));
+  const close = () => { menu?.dispose(); dialog.remove(); };
+  dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', close, { once: true });
+  render();
+  // Focus the dialog, not its first button: the presets icon would open with a focus ring that reads as a box.
+  dialog.tabIndex = -1; dialog.showModal(); dialog.focus();
+}
+document.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-run-adjust]');
+  if (!button || button.disabled) return;
+  openRunAdjust(button.dataset.runAdjust);
+});
 const previewPath = (p) => `/preview/${p.id.split('/').map(encodeURIComponent).join('/')}/`;
 const previewTokenKey = (p) => `panel.previewToken.${p.id}`;
 const previewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('app-preview-projection');
@@ -2420,7 +2946,8 @@ function renderDetail(force = false) {
     : `<button type="button" class="xrb-icon-button" id="open-dir" data-tooltip="Open project folder" aria-label="Open project folder">${iconSvg('folder')}</button>`}${manifestButton}`;
   if (m) {
     localStorage.setItem(surfaceKey(), surface);
-    localStorage.setItem(surfaceChoiceKey(p, surface), platformChoiceOf(m));
+    // A pinned tab shows the Run tab's platform for the run; its own remembered choice stays.
+    if (!runSurfacePins.has(p.id)) localStorage.setItem(surfaceChoiceKey(p, surface), platformChoiceOf(m));
   }
   // The app's icon, name and Run live in the header (#run-dock); the card starts at its workflow tabs,
   // which also carry the Folder/JSON actions. A manifest with errors has no tabs, so its actions stand alone.
@@ -2452,23 +2979,33 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>${packageFullscreenToggle(p, m)}` : '';
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
-  const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
+  // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
+  // An app's own Custom values (`p.handCustomPreset`, made by an edit in its Hands dialog) show as Custom too.
+  const ownCustom = !!p.handCustomPreset && m.handPreset === p.handCustomPreset;
+  const appPreset = m.handPreset === 'custom' || ownCustom || presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
+  const presetId = appPreset === 'custom' ? 'default' : appPreset;
+  const presetChoices = appPreset === 'custom' || ownCustom ? [{ id: appPreset, name: 'Custom' }, ...presets] : presets;
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset
   // (a packaged WebXR platform) tracks hands itself, so the panel's Hands preset does not apply and is not offered.
   const usesHands = appInputs(m).includes('hand') && !packagedHeadset;
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
-  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
+  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId)}${moreChipHtml()}</span>` : '' })}</div></div>` : '';
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). It applies where
   // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
   const debugApplies = m.kind === 'app' && !isHeadset(m) && activity.debug.available;
   const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}</div></div>` : '';
-  const appSettings = handsField || debugField || componentFields;
+  // RUN leads Settings on every tab for apps that run on the host; a WebXR app (Browser preview or Headset) has no Run values.
+  const runField = m.kind === 'app' && !headset ? runSettingsField(p) : '';
+  // CURSOR follows RUN (Mouse is one of RUN's inputs); together they lead the card.
+  const cursorField = cursorSettingsField(p);
+  const leadField = runField + (runField ? cursorField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : cursorField);
+  const appSettings = leadField || handsField || debugField || componentFields;
   const collapsed = settingsCollapsed();
-  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading"><h2 id="component-settings-title">Settings</h2><button type="button" class="xrb-icon-button card-collapse" data-settings-collapse aria-controls="component-settings" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} settings" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button></div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${handsField}${debugField}${handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${leadField || handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
@@ -2481,7 +3018,9 @@ function renderDetail(force = false) {
     </label></div>
   </div><div class="package-extra-fields">${identityFields(p)}</div>${packageControl.details ?? ''}` : '';
   const publication = publicationControl.fields ?? '';
-  const packageHistory = packageFields ? `<div class="package-history"><div id="packages" class="list"></div></div>` : '';
+  // The builds list folds under its BUILDS header, as Settings does; the header shows how many builds it holds.
+  const buildsCollapsed = sectionCollapsed('builds');
+  const packageHistory = packageFields ? `<section class="package-history" aria-labelledby="packages-title" data-collapsible ${buildsCollapsed ? 'data-collapsed' : ''}><div class="collapse-heading" data-collapse-heading><h2 id="packages-title">Builds <span class="xrb-tab-count" id="packages-count"></span></h2>${collapseButton('builds', 'packages')}</div><div id="packages" class="list" ${buildsCollapsed ? 'hidden' : ''}></div></section>` : '';
   const buildSettings = !displaySurface && (packageFields || publication) ? `<form id="build-settings" class="xrb-stack ${packageFields ? 'has-package' : ''}">
         ${packageFields}
         ${publication}
@@ -2505,7 +3044,8 @@ function renderDetail(force = false) {
     : lock ? `<fieldset class="xrb-locked-group" disabled>${settings}${buildSettings}${actionRow}${builds}</fieldset>` : `${settings}${buildSettings}${actionRow}${builds}`;
   renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lock}>${surfaceBody}</div></section>`, p.id);
   el.querySelector(':scope > .component-settings-card')?.remove();
-  if (settingsCard) el.insertAdjacentHTML('beforeend', settingsCard);
+  if (settingsCard) { el.insertAdjacentHTML('beforeend', settingsCard); mountSettingsTabs(el.querySelector(':scope > .component-settings-card')); }
+  syncRunPresets(el, p, displaySurface && !headset);
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   resumeAnimations(el);
   for (const block of el.querySelectorAll('[data-publication-effect]')) {
@@ -2514,6 +3054,13 @@ function renderDetail(force = false) {
 
   // Live: a running app's overlay follows at once (/api/debug/overlay); otherwise the next run takes it.
   $('#settings-debug-overlay')?.addEventListener('change', (event) => activity.debug.setOverlay(p, event.target.checked));
+  // Scale's slider and number field move together and resize the preview as they go; letting go saves (the number's change).
+  const cursorScaleNumber = $('#settings-cursor-scale'), cursorScaleSlider = $('[data-cursor-scale-range]');
+  // The preview's size is set here, before the first paint (the page keeps no inline styles in its markup).
+  if (cursorScaleNumber) showCursorPreviewScale(Number(cursorScaleNumber.value));
+  cursorScaleSlider?.addEventListener('input', () => { cursorScaleNumber.value = cursorScaleSlider.value; showCursorPreviewScale(Number(cursorScaleSlider.value)); });
+  cursorScaleSlider?.addEventListener('change', () => cursorScaleNumber.dispatchEvent(new Event('change', { bubbles: true })));
+  cursorScaleNumber?.addEventListener('input', () => { const value = Number(cursorScaleNumber.value); if (Number.isFinite(value)) { cursorScaleSlider.value = String(value); showCursorPreviewScale(value); } });
   const toolsButton = $('#project-tools');
   toolsButton?.addEventListener('click', event => openProjectTools(event.currentTarget, p));
   // Live project/monitor refreshes replace this button, not the open menu. Keep its anchor and
@@ -2556,7 +3103,9 @@ function renderDetail(force = false) {
       for (let waited = 0; packageSetupStatus(current).state === 'checking' && waited < 30000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
       const setup = packageSetupStatus(current);
       if (setup.state === 'setup-required' || setup.state === 'unavailable') { $('#job-progress').close(); renderDetail(); return; }
-      const job = await confirmable(`${projectUrl(p.id)}/package`, { version, debugPreset: resolvedDebug(current)?.id ?? 'none' });
+      // Build packages what RUN shows: the app's Run preset, or Custom (the current Run values).
+      const runPreset = appRunPreset(current);
+      const job = await confirmable(`${projectUrl(p.id)}/package`, { version, debugPreset: resolvedDebug(current)?.id ?? 'none', ...(runPreset ? { runPreset: runPreset.id } : {}), run: currentRunValues(current) });
       if (!job) { $('#job-progress').close(); return; }
       state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
       if ($('#job-progress').open && progressJobId === null) { progressJobId = job.id; renderProgressDialog(); }
@@ -2569,7 +3118,9 @@ function renderDetail(force = false) {
   }));
   $('#act-package-setup')?.addEventListener('click', action(async () => {
     // The checklist opens at once from the last known status and re-checks inside; only a first check waits.
-    const known = state.packageSetup.get(setupKey(p)) ?? packageSetupSettledStatus.get(setupKey(p));
+    // A re-check in progress has no steps yet: the remembered checklist opens instead.
+    const current = state.packageSetup.get(setupKey(p));
+    const known = current?.steps?.length ? current : packageSetupSettledStatus.get(setupKey(p)) ?? current;
     if (known?.steps?.length) {
       const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
       const build = await openPackageSetupChecklist({ label, status: known, refreshOnOpen: true, refresh: () => refreshPackageSetup(p), install: (step, accepted) => installPackageStep(p, step, accepted) });
@@ -2653,13 +3204,6 @@ function renderDetail(force = false) {
   }));
   $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));
 
-  $('#act-package-fullscreen')?.addEventListener('change', action(async (event) => {
-    const platform = p.packaging.platform, checked = event.target.checked;
-    if (state.embedSaving) { event.target.checked = !checked; return; }
-    const busy = state.embedSaving = { projectId: p.id, platform, key: 'fullscreen' };
-    try { await savePackageChoice(p, (manifest) => withPackageFullscreen(manifest, platform, checked)); }
-    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
-  }));
   $('#act-embed')?.addEventListener('change', action(async (event) => {
     const platform = p.packaging.platform, checked = event.target.checked;
     // One press, one save: a press while the last one saves is undone, so a quick second press never flips it back.
@@ -2671,9 +3215,11 @@ function renderDetail(force = false) {
   $('#act-dev')?.addEventListener('change', (e) => setDevMode(p, e.target.checked));
   $('#act-fullscreen')?.addEventListener('change', (e) => {
     setAppRunOption('fullscreen', p, e.target.checked);
+    renderDetail(true);
   });
   $('#act-flat')?.addEventListener('change', (e) => {
     setAppRunOption('flat', p, e.target.checked);
+    if (!headset && !projectRunning(p)) renderDetail(true);
     if (headset) {
       signalPreviewProjection(p, e.target.checked);
       return;
@@ -2824,13 +3370,6 @@ async function saveEmbed(p, platform, checked) {
 
 const embedSaving = (p, key = 'embed') => state.embedSaving?.projectId === p.id && state.embedSaving.platform === p.packaging?.platform && state.embedSaving.key === key;
 
-/** Fullscreen for the package: the person's choice on Desktop, shown checked and fixed where the platform always runs fullscreen. */
-function packageFullscreenToggle(p, m) {
-  if (isHeadset(m)) return '';
-  if (p.packaging.fullscreen) return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-package-fullscreen-fixed data-tooltip="Packages for this platform always run fullscreen."><input type="checkbox" checked disabled> Fullscreen</label>`;
-  return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, 'fullscreen') ? 'aria-busy="true"' : ''} data-tooltip="Open the packaged app fullscreen. Unchecked, it opens in a window."><input type="checkbox" id="act-package-fullscreen" ${packageFullscreen(m, p.packaging.platform) ? 'checked' : ''}> Fullscreen</label>`;
-}
-
 /** Save one package choice for the platform after any platform save of the same app, onto every copy the page holds. */
 async function savePackageChoice(p, change) {
   if (state.savingPlatform === p.id) await state.platformSaveDone;
@@ -2964,6 +3503,11 @@ async function saveSettings(p, form, changedName) {
   const previousManifest = p.manifest;
   const previousPublication = p.publication;
   // Each form saves only its own fields. The other card, project name, scripts and versions stay intact.
+  if (changedName === 'runPreset') {
+    // RUN's Preset: a preset applies its values to the app (the Run tab shows them); Custom keeps the values.
+    if (projectRunning(p)) { renderDetail(true); return; }
+    await chooseRunPreset(p.id, get('runPreset')); return;
+  }
   let m = structuredClone(p.manifest);
   if (changedName === 'handPreset') {
     if (projectRunning(p)) return;
@@ -2973,6 +3517,26 @@ async function saveSettings(p, form, changedName) {
       await loadProjects(); return;
     }
     m.handPreset = get('handPreset');
+  }
+  if (changedName === 'cursor' || changedName === 'cursorDot' || changedName === 'cursorScale') {
+    // The app's cursor style and scale, for its runs and packages; a bundled app keeps them as personal choices. They are
+    // the one choice that stays live during a run: saved at once, and the running app reads them within a second.
+    // Ring with Dot on is the runtime's ring-dot; Dot's choice is remembered for when Ring comes back.
+    const style = get('cursor'), dot = changedName === 'cursorDot' ? form.get('cursorDot') === 'on' : style === 'ring' && (form.has('cursorDot') ? form.get('cursorDot') === 'on' : rememberedCursorDot(p));
+    if (changedName === 'cursorDot' || style === 'ring') rememberCursorDot(p, dot);
+    const cursor = style === 'ring' && dot ? 'ring-dot' : style, range = cursorScaleRange();
+    const typed = Number.parseFloat(get('cursorScale'));
+    const scale = Number.isFinite(typed) ? Number((Math.round(Math.min(range.max, Math.max(range.min, typed)) / range.step) * range.step).toFixed(1)) : p.manifest?.cursorScale;
+    const choice = { cursor, ...(typeof scale === 'number' ? { cursorScale: scale } : {}) };
+    // Show the choice at once, as every setting does; the saved project refreshes it after the write.
+    for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, ...choice };
+    p.manifest = { ...p.manifest, ...choice };
+    state.dirty = false;
+    renderDetailAfterPress(true);
+    // After any manifest write already under way for this app, so the two never overlap.
+    await settingsWriter.entry(p.id)?.running;
+    await api('PUT', `${projectUrl(p.id)}/app-cursor`, choice);
+    await loadProjects(); return;
   }
   if (changedName?.startsWith('componentSettings.')) {
     const group = p.componentGroups?.find(group => Object.keys(group.parameters).some(name => changedName === `componentSettings.${group.id}.${name}`));
@@ -3355,11 +3919,12 @@ ${rowKey(k)}`;
   clearTimeout(packageDepartureTimer);
   if (departing.length) packageDepartureTimer = setTimeout(renderPackages, Math.max(...departing.map((k) => PACKAGE_OUT_MS - (now - leaving(k)))) + 20);
   packages.closest('.package-history').hidden = rows.length === 0;
+  $('#packages-count').textContent = String(visible.length);
   packages.innerHTML = rows.map((k) => item({
     tone: k.error ? 'err' : 'accent',
     className: leaving(k) !== undefined ? 'package-out' : arriving(k) ? 'package-new' : '',
     animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(rowKey(k))) : null,
-    // A file named without its version (a Station archive: Title.zip) shows the version it carries after the name.
+    // A file named without its version (Desktop and Station archives: Title.zip) shows the version it carries after the name.
     title: `${esc(k.file)}${k.version && !k.file.includes(k.version) ? ` · ${esc(k.version)}` : ''} · ${gb(k.sizeBytes)}`,
     detail: k.error ? esc(`Its title and version could not be read (${k.error})${k.folder ? `; it is in the ${k.folder} folder` : ''}.`) : '',
     value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" data-folder="${esc(k.folder ?? '')}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
@@ -4103,19 +4668,9 @@ function renderGlobalSettings() {
     `<div class="card"><form id="panel-appearance" class="settings-card-fields">${field('Theme', 'theme', window.xrbTheme.get(), {
       options: ['system', 'light', 'dark'], raw: true,
       optionLabels: { system: 'System', light: 'Light', dark: 'Dark' },
-    })}</form><form id="app-preferences"><div class="settings-card-fields">${field('Cursor', 'cursor', state.appSettings.cursor, {
-      options: ['auto', 'system', 'ring', 'ring-dot', 'arrow'], raw: true,
-      optionLabels: { auto: 'Auto', system: 'System', ring: 'Ring', 'ring-dot': 'Ring with hover dot', arrow: 'Arrow' },
-      hint: 'Applies on the next run. Auto draws an arrow in the 3D scene on a 3D panel and uses the system pointer elsewhere. Mouse must be selected in the app’s Input options.',
-    })}</div></form></div>`) : '';
+    })}</form></div>`) : '';
   $('#settings-content').innerHTML = apps + shownPlugins.map(pluginSettingsSection).join('');
   $('#panel-appearance')?.addEventListener('change', event => window.xrbTheme.set(event.currentTarget.elements.namedItem('theme').value));
-  $('#app-preferences')?.addEventListener('change', action(async (event) => {
-    const form = event.currentTarget, cursor = form.elements.namedItem('cursor').value;
-    form.querySelectorAll('input,button').forEach(control => { control.disabled = true; });
-    try { state.appSettings = await api('PUT', '/api/app-settings', { cursor }); }
-    finally { renderGlobalSettings(); }
-  }));
   $('#settings-content').querySelectorAll('[data-plugin-settings]').forEach((form) => form.addEventListener('change', action((event) => {
     if (event.target.form !== form) return; // a configuration field inside a destination row
     return savePluginSettings(form);
@@ -4185,7 +4740,6 @@ async function showPage(page) {
     await loadManagedPlugins();
   } else if (page === 'settings') {
     await loadManagedPlugins();
-    state.appSettings = await api('GET', '/api/app-settings');
     state.settingsReady = true;
   }
   state.page = page;
@@ -4293,21 +4847,24 @@ function renderProgressDialog() {
   const source = progressKind === 'source';
   $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
   // A running job's progress, from its own output, follows the title as in every progress dialog.
-  setProgressTitle($('#job-progress-title'), running
+  const queued = queuedJobText(job);
+  setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running
     ? (setup ? 'Setting up package tools' : source ? 'Exporting source' : 'Building package')
     : failed ? (setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
       : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines, job?.stage) : null);
-  $('#job-progress-message').textContent = progressError || (running
-    // A package build names its current activity and count, or its stage, as its own lines report them.
-    ? (setup ? 'Installing prerequisites…' : source ? 'Preparing the source archive…' : progressText(job) ?? 'Preparing the package…')
-    : job?.state === 'failed' ? job.error || 'See job output below.'
+  $('#job-progress-message').textContent = progressError || queued || (running
+    // The description says what runs now (with its count), as the job's own lines report it; the log shows its progress.
+    ? (setup ? 'Installing prerequisites…' : activityText(job) ?? progressText(job) ?? (source ? 'Preparing the source archive…' : 'Preparing the package…'))
+    // A failure shows its short summary; the full error is the log's FAILED line.
+    : job?.state === 'failed' ? failureSummary(job.error, 'See job output below.')
       : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');
   // The subtitle shows two lines at most; its tooltip keeps the whole message.
   $('#job-progress-message').title = $('#job-progress-message').textContent;
   // The whole log shows; it follows new lines only while scrolled to its end, with an arrow back to them otherwise.
   const output = followLog($('#job-progress-output'));
   if ($('#job-progress-output').dataset.job !== String(progressJobId)) { $('#job-progress-output').dataset.job = String(progressJobId); output.toEnd(); }
-  output.show(job?.lines?.length ? job.lines.join('\n') : progressError || 'Waiting for output…');
+  // Each activity's progress lines show under one header line without their `<phase>: <activity>` prefix; the stored log keeps it.
+  output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : progressError || 'Waiting for output…');
   $('#job-progress-restart').hidden = running || !(job?.result?.restart || job?.result?.restartRequired);
   $('#job-progress-retry').hidden = running || !failed || !$('#job-progress-restart').hidden;
   const cancel = $('#job-progress-cancel');
@@ -4333,7 +4890,8 @@ function showProgressDialog(kind, job) {
   $('#job-progress').showModal();
   renderProgressDialog();
 }
-installJobLogCopy($('#job-progress-copy'), () => readJobLog(location.origin, state.jobs.get(progressJobId), $('#job-progress-output').textContent));
+// Copy takes the full stored lines, phase prefixes included.
+installJobLogCopy($('#job-progress-copy'), () => readJobLog(location.origin, state.jobs.get(progressJobId), state.jobs.get(progressJobId)?.lines?.join('\n') ?? $('#job-progress-output').textContent));
 $('#job-progress-autoclose').checked = localStorage.getItem('panel.progressAutoclose') === '1';
 $('#job-progress-autoclose').addEventListener('change', (e) => localStorage.setItem('panel.progressAutoclose', e.target.checked ? '1' : '0'));
 /** Opens the console on Jobs with that job's output open and in view (the `?job=` link). */
@@ -4392,6 +4950,8 @@ function maintenanceRunning() {
   return [...state.jobs.values()].some(job => (job.kind === 'host-rebuild' || job.kind === 'update') && (job.state === 'queued' || job.state === 'running'));
 }
 activity.onJob((j, prev) => {
+  // A Run that waits in the queue shows Queued on the Run button until it starts or is cancelled.
+  if (['run', 'preview-run'].includes(j.kind) && j.projectId === selected()?.id && (j.state === 'queued' || prev?.state === 'queued') && prev?.state !== j.state) renderDetail();
   // Starting a rebuild or update hides its Rebuild needed notices; the end reloads and re-renders below.
   if ((j.kind === 'host-rebuild' || j.kind === 'update') && (j.state === 'queued' || j.state === 'running') && prev?.state !== j.state) { renderDetail(); syncPluginServicesToast(state.pluginServices?.problem); }
   if (j.kind === 'publication' && (j.state === 'queued' || j.state === 'running')) {
@@ -4437,7 +4997,7 @@ function connect() {
     // Starting or stopping changes which settings are editable and drops a stopped run's temporary values.
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
-    if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; }
+    if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (runSurfacePins.size) void releaseRunSurfacePins().catch(report); }
     renderRun();
     renderDetail(toggled);
     // Whatever the render kept, the saved-settings lock follows the run state.
@@ -4453,7 +5013,7 @@ function connect() {
     // launching -> running: the list and the project header show the run state too.
     if (!wasUp && s.pageFps != null) { renderProjects(); renderDetail(); }
   });
-  es.addEventListener('job', () => renderJobsSoon());
+  es.addEventListener('job', () => { renderJobsSoon(); if (runSurfacePins.size && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
   es.addEventListener('job-line', () => renderJobsSoon());
   on('packages-changed', () => loadPackages().catch(report));
   on('projects-changed', () => {
@@ -4462,8 +5022,10 @@ function connect() {
     loadHost().catch(report);
     if (state.page === 'plugins' || state.page === 'settings') loadManagedPlugins().catch(report);
   });
-  on('remote-update', status => { state.remoteUpdates = status;renderUpdate(); });
+  // The panel's background check still pushes in an isolated development snapshot; its own answer (devSnapshot) wins.
+  on('remote-update', status => { if (state.remoteUpdates?.devSnapshot) return; state.remoteUpdates = status;renderUpdate(); });
   // A preset's provider decides where Hand input runs; the inventory carries that per-platform answer.
+  on('run-presets-changed', () => runPresets.reload().then(() => { if (selected()?.manifest) renderDetail(true); }).catch(report));
   on('hands-changed', () => { handPresetStatus.clear(); loadPlugins().catch(report); });
   on('plugins-changed', () => {
     void loadDebug().catch(() => {});
@@ -4594,12 +5156,25 @@ $('#run-dock button:not([data-run-pause])').addEventListener('click', action(asy
   const p = selected();
   if (!p) return;
   if (projectRunning(p)) return stopManagedRun();
-  // From Build or Publish the app runs what Run selects: switch to Run (restoring its platform) first.
+  // From Build or Publish the app runs what Run selects (its platform and preset), and the tab stays where it is.
   if (!choicesForSurface(p, 'display').includes(platformChoiceOf(p.manifest))) {
-    await selectProjectSurface(p, 'display');
-    const current = selected();
-    if (current?.id !== p.id) return;
-    return startProjectRun(current);
+    const pin = { surface: projectSurface(p), choice: platformChoiceOf(p.manifest), starting: true };
+    runSurfacePins.set(p.id, pin);
+    try {
+      // A platform save still in progress (a choice just made) queues this one: the run reads the saved platform, so
+      // it starts only when every save has landed.
+      await useRunPlatform(p);
+      while (state.savingPlatform === p.id) await state.platformSaveDone;
+      const current = selected();
+      if (current?.id !== p.id) return;
+      return await startProjectRun(current);
+    } finally {
+      pin.starting = false;
+      if (!state.run || state.run.phase === 'idle' || state.run.projectId !== p.id) await releaseRunSurfacePins();
+    }
   }
-  return startProjectRun(p);
+  while (state.savingPlatform === p.id) await state.platformSaveDone;
+  const current = selected();
+  if (current?.id !== p.id) return;
+  return startProjectRun(current);
 }));

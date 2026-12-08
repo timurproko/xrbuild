@@ -39,7 +39,7 @@ test('snapshot copies plugins, native output, settings and projects without Git/
   const f = await fixture(t), stamp = await devPluginStamp(f.source);
   const counts: number[] = [], phases: number[] = [];
   const snapshot = await prepareDevSnapshot({ ...f.options, progress: files => counts.push(files), phase: at => phases.push(at) });
-  assert.deepEqual(phases, [1, 2, 3], 'validation, workspace and prepared runtimes are real preparation phases');
+  assert.deepEqual(phases, [1, 2], 'the workspace (with its quick check) and prepared runtimes are real preparation phases');
   // One call per copied file, counting up: the preparing page shows the latest.
   assert.ok(counts.length >= 3);
   assert.deepEqual(counts, counts.map((_, index) => index + 1));

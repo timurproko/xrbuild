@@ -36,8 +36,11 @@ process.stdin.on('data', chunk => {
       const reply = ack(m, m.type === 'start' ? 'ready' : 'configured');
       if (settings.mode === 'bad-ack') reply.runId = 'foreign';
       if (m.type === 'configure' && settings.mode === 'stale-ack') process.stdout.write(meshPacket({ ...reply, settingsGeneration: m.settingsGeneration - 1 }));
-      const progress = m.version === 2 && settings.progress ? setInterval(() => process.stdout.write(meshPacket({ ...ack(m, 'preparing'), progress: .5, step: 'models' })), 100) : null;
-      if (settings.mode === 'no-ack' || settings.mode === 'endless-progress') continue;
+      // falling-progress: 0.6 (models) once, then 0.2 (assets) for ever; the panel's bar must not follow it back.
+      let reports = 0;
+      const progress = m.version === 2 && settings.progress ? setInterval(() => process.stdout.write(meshPacket({ ...ack(m, 'preparing'),
+        ...(settings.mode === 'falling-progress' ? reports++ ? { progress: .2, step: 'assets' } : { progress: .6, step: 'models' } : { progress: .5, step: 'models' }) })), 100) : null;
+      if (settings.mode === 'no-ack' || settings.mode === 'endless-progress' || settings.mode === 'falling-progress') continue;
       if (settings.mode === 'early-ready') reply.settingsGeneration = 0;
       setTimeout(() => {
         if (progress) clearInterval(progress);

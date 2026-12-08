@@ -3,7 +3,7 @@ import {iconSvg, sentenceText, setProgressTitle, stepProgress} from './design-sy
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {followLog, installJobLogCopy, readJobLog} from './job-log.js';
 import {toast} from './toast.js';
-import {stageProgress} from './job-lines.js';
+import {displayJobLines, failureSummary, queuedJobText, stageProgress} from './job-lines.js';
 
 export const REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
 const controllers = new WeakMap();
@@ -84,7 +84,7 @@ function updatePresentation(job, error, running, failed, phase) {
     progress: running && !error ? { at: at + 1, total: UPDATE_STEPS.length } : null,
     message: error || (running ? `${doing}…`
       : repositoryLines?.length ? [...repositoryLines, ...(nextAction ? [nextAction] : [])].join('\n')
-      : result?.summary || job?.error || (failed ? `${step.title} failed: see the output below.` : 'Update completed.')),
+      : result?.summary || (job?.error ? failureSummary(job.error, `${step.title} failed: see the output below.`) : failed ? `${step.title} failed: see the output below.` : 'Update completed.')),
   };
 }
 
@@ -141,17 +141,22 @@ export function jobLineProgress(lines = [], stage = null) {
 export function rebuildPresentation(job, error = '') {
   if (!error && (job?.cancelled || job?.state === 'cancelled')) return {
     state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : job.kind === 'desktop-setup' ? 'Setup cancelled' : ['run', 'preview-run'].includes(job.kind) ? 'Run cancelled' : 'Rebuild cancelled',
-    message: job.error || 'Cancelled', output: job.lines?.join('\n') || 'Cancelled', running: false, succeeded: false, cancelled: true,
+    message: job.error || 'Cancelled', output: displayJobLines(job.lines).join('\n') || 'Cancelled', running: false, succeeded: false, cancelled: true,
   };
   const running = !error && (!job || job.state === 'running' || job.state === 'queued');
   const failed = !!error || job?.state === 'failed';
   const setup = job?.kind === 'desktop-setup';
+  // Waiting in the queue behind another job: it starts by itself, and Cancel removes it.
+  if (!error && job?.state === 'queued') return {
+    state: 'running', title: 'Queued', message: queuedJobText(job), output: job.lines?.length ? displayJobLines(job.lines).join('\n') : 'Waiting to start…',
+    progress: null, running: true, succeeded: false, queued: true,
+  };
   if (job?.kind === 'update') {
     const phase = [...(job.lines ?? [])].reverse().find((line) => line.startsWith('plugin '));
     return {
       state: running ? 'running' : failed ? 'failed' : 'done',
       ...updatePresentation(job, error, running, failed, phase),
-      output: !running && job.result?.repositories ? '' : job.lines?.length ? job.lines.join('\n') : error ? error : 'Waiting for output…',
+      output: !running && job.result?.repositories ? '' : job.lines?.length ? displayJobLines(job.lines).join('\n') : error ? error : 'Waiting for output…',
       outputHidden: !running && !!job.result?.repositories,
       running,
       succeeded: !running && !failed && !job?.result?.restartRequired,
@@ -164,10 +169,10 @@ export function rebuildPresentation(job, error = '') {
   return {
     state: running ? 'running' : failed ? 'failed' : 'done',
     title: panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
-    message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? job.error || 'Review setup output and retry explicitly.' : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
+    message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? failureSummary(job.error, 'Review setup output and retry explicitly.') : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
       ? rebuildStepText([...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:'))) || `Build ${phase ? phase.slice('plugin '.length) : 'app-host'}…`
-      : failed ? job?.error || 'See build output below.' : 'The host and workspace plugins are ready.'),
-    output: job?.lines?.length ? job.lines.join('\n')
+      : failed ? failureSummary(job?.error, 'See build output below.') : 'The host and workspace plugins are ready.'),
+    output: job?.lines?.length ? displayJobLines(job.lines).join('\n')
       : error ? error : 'Waiting for build output…',
     progress: running ? jobLineProgress(job?.lines, job?.stage) : null,
     running,
@@ -270,7 +275,8 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       // on success, or when closing restarts the panel; a failure keeps Retry or Restart instead.
       close.hidden = presentation.running || !(presentation.succeeded || restartOnClose);
       close.classList.toggle('primary', restart.hidden);
-      retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.succeeded;
+      // Retry only for a job that failed or was cancelled: a success (even one that needs a restart) has nothing to retry.
+      retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.state !== 'failed';
       const cancellable = presentation.running && cancellableJob(job) && !!job?.id && !!recovery.cancel;
       cancel.hidden = !presentation.running;
       cancel.disabled = !cancellable || cancelPending || !!job?.cancelling;

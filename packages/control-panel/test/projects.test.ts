@@ -163,3 +163,23 @@ test('saves valid manifests and refuses stale or invalid ones', async () => {
 
   await assert.rejects(saveManifest(dir, m, p.manifestMtimeMs), ManifestConflictError, 'old mtime: changed on disk');
 });
+
+test('a manifest save retries a Windows rename that something holds for a moment, and gives up after about 0.7 s', async () => {
+  const { replaceFile } = await import('../src/projects.ts');
+  const failing = (codes: string[]) => { const calls: string[] = []; return { calls, rename: async (from: string, to: string) => { calls.push(`${from}>${to}`); const code = codes.shift(); if (code) throw Object.assign(new Error(code), { code }); } }; };
+  for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+    const r = failing([code, code]);
+    await replaceFile('t', 'app.json', r.rename, 'win32');
+    assert.equal(r.calls.length, 3, `${code}: retried until the rename went through`);
+  }
+  const held = failing(Array(20).fill('EPERM')), started = Date.now();
+  await assert.rejects(replaceFile('t', 'app.json', held.rename, 'win32'), { code: 'EPERM' });
+  assert.equal(held.calls.length, 10, 'ten attempts');
+  assert.ok(Date.now() - started < 2000, 'the error is shown within about a second');
+  const other = failing(['ENOENT']);
+  await assert.rejects(replaceFile('t', 'app.json', other.rename, 'win32'), { code: 'ENOENT' });
+  assert.equal(other.calls.length, 1, 'other errors are not retried');
+  const linux = failing(['EPERM']);
+  await assert.rejects(replaceFile('t', 'app.json', linux.rename, 'linux'), { code: 'EPERM' });
+  assert.equal(linux.calls.length, 1, 'only Windows retries');
+});

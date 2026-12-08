@@ -79,9 +79,9 @@ for(const theme of ['default','accent'] as const)for(const projection of ['persp
  try{
   await mount.ready;let sample=hand(0,0,0.08);app.xrb.hands.sample=()=>[sample.hand];
   let time=1000;const frame=(x:number,z:number,pinching=false,y=0)=>{sample=hand(x+(definition.name==='stepped'?-0.0325:0),y,z,pinching);f.tick(time);time+=16;};
-  frame(0,0.08);frame(0,0.008);frame(0.02,0.008);frame(0,0.08);
+  frame(0,0.08);frame(0,0.005);frame(0.02,0.005);frame(0,0.08);
   frame(0.01,0.017);frame(0.01,0.017,true);frame(0.04,0.017,true);frame(0.04,0.017);frame(0,0.2);
-  if(definition.name==='dialog'){for(let n=0;n<60;n++)frame(0,0.2);frame(0,0.16,false,-0.032);frame(0,0.09,false,-0.032);frame(0,0.16,false,-0.032);}
+  if(definition.name==='dialog'){for(let n=0;n<60;n++)frame(0,0.2);frame(0,0.16,false,-0.032);frame(0,0.084,false,-0.032);frame(0,0.16,false,-0.032);}
   assert.ok(got.length,`${definition.name} responds to sampled physical hands`);
   assert.ok(got.length<20,'physical capture cannot echo through component pointer handlers');
   const traceKey=`${definition.name}:${projection}:${mouse}`;

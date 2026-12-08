@@ -13,8 +13,9 @@ const MARKUP = `<div id="hands-post-empty" class="empty-note">No plugins install
 /**
  * Mounts both layer sections and the shared picker in `container` (its markup is created when the page did not ship it).
  * `correction` and `mesh` are the options of each section's editor: load, save, retry, serialize, onLayer, onActivity.
+ * `onNeedsSetup(needs)` hears whether any shown layer has an unmet prerequisite (its Prerequisite chip shows).
  */
-export function mountHandLayers(container, { correction: correctionOptions = {}, mesh: meshOptions = {} } = {}) {
+export function mountHandLayers(container, { correction: correctionOptions = {}, mesh: meshOptions = {}, onNeedsSetup = () => {} } = {}) {
   container.classList.add('hands-layers');
   if (!container.querySelector('#hands-layer-picker')) container.innerHTML = MARKUP;
   const find = id => container.querySelector(`#${id}`);
@@ -29,6 +30,9 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
     { root: correctionRoot, title: 'Filters', layers: '[data-correction-layers]', value: '[data-correction-layer-value]', name: label => label },
     { root: meshRoot, title: 'Hand mesh', layers: '[data-mesh-layers]', value: '[data-mesh-layer-value]', name: shortLayerName },
   ];
+  // Exactly when a Prerequisite chip shows in a section that shows.
+  const needsSetup = () => sections.some(section => !section.root.hidden && [...section.root.querySelectorAll('[data-prerequisite="true"]')].some(chip => !chip.hidden));
+  let reported = null;
   const sync = () => {
     const options = [], labels = {}, groups = {}, checked = [];
     for (const section of sections) {
@@ -46,11 +50,13 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
     const added = sections.some(section => !section.root.hidden && section.root.querySelector('[data-mesh-layer], [data-correction-layer]')?.hidden === false);
     empty.hidden = picker.hidden || added;
     showNone();
+    const needs = needsSetup();
+    if (needs !== reported) { reported = needs; onNeedsSetup(needs); }
   };
   // Re-read before the list opens, and whenever a section re-renders its choices.
   picker.addEventListener('pointerdown', sync, { capture: true }); picker.addEventListener('keydown', sync, { capture: true });
   const observer = new MutationObserver(sync);
-  for (const section of sections) observer.observe(section.root, { attributes: true, subtree: true, attributeFilter: ['hidden', 'data-options', 'data-labels'] });
+  for (const section of sections) observer.observe(section.root, { attributes: true, subtree: true, attributeFilter: ['hidden', 'data-options', 'data-labels', 'data-prerequisite'] });
   const pick = () => {
     const key = pickerValue.value; if (!key) return;
     for (const section of sections) {
@@ -63,7 +69,7 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
   pickerValue.addEventListener('change', pick);
   sync();
   return {
-    correction, mesh, correctionRoot, meshRoot,
+    correction, mesh, correctionRoot, meshRoot, needsSetup,
     dispose() { observer.disconnect(); pickerValue.removeEventListener('change', pick); correction.dispose?.(); mesh.dispose?.(); },
   };
 }

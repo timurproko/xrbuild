@@ -5,7 +5,7 @@
 import { CORE_TOPICS, defaultReason, loadCards } from './cards.mjs';
 import { createDebugClient } from './client.mjs';
 import { pluginTopic, pluginReason } from './topic-sources.mjs';
-import { addCard, addPreset, deletePreset, duplicatePreset, moveCard, removeCard, renamePreset, setCards, reorderPreset, setOverlay, setCamera, setWidth, cardKey, cardTopic, addWidget, overlayDefaults } from './presets.mjs';
+import { addCard, addPreset, deletePreset, duplicatePreset, moveCard, removeCard, renamePreset, setCards, reorderPreset, setOverlay, setCamera, setWidth, cardKey, cardTopic, addWidget, overlayDefaults, CUSTOM, forkCustom, savePresetFrom } from './presets.mjs';
 
 /**
  * The library: every known topic (core topics, the running app's declarations and topics the preset lists),
@@ -92,7 +92,8 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     await loadSources();
     if (store.problem) notify(store.problem, 'warn');
     let saved = null; try { saved = localStorage.getItem(activeKey); } catch { /* storage may be unavailable */ }
-    active = store.document.presets.find(p => p.id === (active ?? saved))?.id ?? store.document.defaultPreset;
+    const wanted = active ?? saved;
+    active = wanted === CUSTOM && store.document.custom ? CUSTOM : store.document.presets.find(p => p.id === wanted)?.id ?? store.document.defaultPreset ?? CUSTOM;
     render();
   }
   /** Saves a new document; a concurrent change elsewhere reloads instead of overwriting it. */
@@ -104,8 +105,19 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     });
     return saving;
   }
-  const preset = () => store.document.presets.find(p => p.id === active);
-  const editCards = (fn) => { const id = active; return save(document => setCards(document, id, fn(document.presets.find(p => p.id === id).cards))); };
+  // Custom is always there: with no saved preset, it is what the board shows and edits.
+  const preset = () => active === CUSTOM ? (store.document.custom || !store.document.presets.length ? { id: CUSTOM, name: 'Custom', cards: [], ...store.document.custom } : null) : store.document.presets.find(p => p.id === active);
+  const fallback = () => store.document.defaultPreset ?? CUSTOM;
+  /**
+   * Every board edit lands in the custom values: the first one while a preset is in use copies that preset there and
+   * drops its check, so a saved preset only changes through Save preset.
+   */
+  const editActive = (fn, redraw = true) => {
+    const id = active, forked = id !== CUSTOM;
+    if (forked) { active = CUSTOM; try { localStorage.setItem(activeKey, CUSTOM); } catch { /* ignore */ } }
+    return save(document => fn(forked ? forkCustom(document, id) : document), redraw || forked);
+  };
+  const editCards = (fn) => editActive(document => setCards(document, CUSTOM, fn(document.custom.cards)));
   const paletteOver = event => { if (incoming) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; } };
   const paletteDrop = event => { if (!incoming) return; event.preventDefault(); const topic = incoming; incoming = null; clearDrop(); void editCards(cards => addWidget(cards, topic)); };
   board.addEventListener('dragover', paletteOver); board.addEventListener('drop', paletteDrop);
@@ -123,7 +135,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     };
     const persist = width => {
       const restoreFocus = doc.activeElement === button;
-      void save(document => setWidth(document, presetId, instanceId, width), false).then(() => {
+      void editActive(document => setWidth(document, CUSTOM, instanceId, width), false).then(() => {
         if (restoreFocus) board.querySelector(`[data-instance="${instanceId}"] .debug-size-handle`)?.focus({ preventScroll: true });
       });
     };
@@ -176,7 +188,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     for (const instance of cards) {
       const topic = cardTopic(instance), id = cardKey(instance), configuredPreset = active;
       const card = cardsLib.mountTopicCard(board, topic, { client, running: () => !!run, instanceId: id, width: typeof instance === 'string' ? 'block' : instance.width, cameraSettings: typeof instance === 'string' ? preset().camera : instance.camera,
-        configureCamera: camera => save(document => setCamera(document, configuredPreset, id, camera), false) });
+        configureCamera: camera => editActive(document => setCamera(document, CUSTOM, id, camera), false) });
       card.element.draggable = true;
       card.element.addEventListener('dragstart', (e) => { if (e.target.closest('button,select,input') && !e.target.closest('.debug-drag-handle')) { e.preventDefault(); return; } dragged = id; clearDrop(); e.dataTransfer?.setData('text/plain', id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; card.element.classList.add('dragging'); });
       card.element.addEventListener('dragend', () => { dragged = null; clearDrop(); card.element.classList.remove('dragging'); });
@@ -218,13 +230,13 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   }
   const menuState = () => ({ presets: store.document.presets, selected: active, defaultId: store.document.defaultPreset });
   const presetUI = presetMenu(presetsBox, {
-    classPrefix: 'debug', confirmDelete: true, maxName: 60,
+    classPrefix: 'debug', noun: 'Debug', confirmDelete: true, maxName: 60,
     onError: error => notify(error.message, 'warn'),
     load: async () => {
       const next = await api('GET', '/api/debug/presets');
       const changed = JSON.stringify(next.document) !== JSON.stringify(store.document);
       store = next;
-      if (!preset()) active = store.document.defaultPreset;
+      if (!preset()) active = fallback();
       if (changed) render();
       return menuState();
     },
@@ -233,9 +245,14 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
       if (operation === 'select') select(args.id);
       else if (operation === 'rename') await save(renamePreset(store.document, args.id, args.name));
       else if (operation === 'reorder') await save(reorderPreset(store.document, args.id, args.index), false);
+      else if (operation === 'save') {
+        const result = savePresetFrom(store.document, active, args);
+        active = result.id; await save(result.document); select(active);
+      }
       else if (operation === 'delete') {
-        const next = deletePreset(store.document, args.id);
-        if (active === args.id) active = next.defaultPreset;
+        // Deleting the preset in use keeps what the board shows: its values become Custom.
+        const inUse = active === args.id, next = deletePreset(inUse ? forkCustom(store.document, args.id) : store.document, args.id);
+        if (inUse) active = CUSTOM;
         await save(next); select(active);
       } else {
         const result = operation === 'duplicate' ? duplicatePreset(store.document, args.id) : addPreset(store.document, args.name);
@@ -247,7 +264,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     reset: async () => {
       await saving;
       store = await api('POST', '/api/debug/presets/reset', { revision: store.revision });
-      if (!preset()) active = store.document.defaultPreset;
+      if (!preset()) active = fallback();
       select(active);
     },
   });
@@ -286,7 +303,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   }
   function render() {
     if (disposed || !store) return;
-    if (!preset()) active = store.document.defaultPreset;
+    if (!preset()) active = fallback();
     root.dataset.debugPreset = active;
     renderPresets(); renderBoard(); renderLibrary(); renderOverlay();
   }

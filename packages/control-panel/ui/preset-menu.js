@@ -1,17 +1,31 @@
-import { iconSvg, positionFloating } from './design-system.js';
+import { iconSvg, positionFloating, enhanceSelect } from './design-system.js';
 import { mountNameEditor } from './name-editor.js';
 
 const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/** Shared preset UI. Persistence, revisions, default protection and reset policy belong to the caller. */
-export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, confirmDelete = false, maxName = 40, classPrefix = 'xrb' }) {
+/**
+ * Shared preset UI. Persistence, revisions, default protection and reset policy belong to the caller.
+ * A `selected` id that is not in `presets` means custom values: no preset is checked, a Custom row heads the list and
+ * the button shows a dot. Presets are overwritten only through Save preset, whose dialog calls `mutate('save', { id })`
+ * for an existing preset or `mutate('save', { name })` for a new one.
+ */
+export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, confirmDelete = false, maxName = 40, classPrefix = 'xrb', noun = '' }) {
   const doc = slot.ownerDocument, events = new AbortController(), signal = events.signal;
   slot.innerHTML = `<button type="button" class="xrb-icon-button" data-presets-button aria-label="Presets" aria-haspopup="menu" aria-expanded="false" data-tooltip="Presets">${iconSvg('presets')}</button>
     <div class="menu xrb-preset-menu ${classPrefix}-presets-menu" role="menu" aria-label="Presets" hidden></div>
     <div class="menu xrb-preset-context ${classPrefix}-presets-context" role="menu" aria-label="Preset actions" hidden></div>`;
   const button = slot.querySelector('[data-presets-button]'), menu = slot.querySelector('.xrb-preset-menu'), context = slot.querySelector('.xrb-preset-context');
   let reading = null, readSequence = 0;
-  let state = null, editing = null, contextId = null, busy = false, disposed = false, editor = null, dragging = null, destination = null, suppressClick = false;
+  let state = null, editing = null, contextId = null, busy = false, disposed = false, editor = null, dragging = null, destination = null, suppressClick = false, origin = null, saveDialog = null;
+  const isCustom = () => !!state && !state.presets.some(p => p.id === state.selected);
+  /** The button's dot and label follow custom values; the last preset in use is where Save preset starts. */
+  function sync() {
+    if (!state) return;
+    if (!isCustom()) origin = state.selected; else if (origin && !state.presets.some(p => p.id === origin)) origin = null;
+    const custom = isCustom();
+    button.classList.toggle('xrb-presets-custom', custom);
+    if (!button.disabled) { const label = custom ? 'Presets: custom values' : 'Presets'; button.setAttribute('aria-label', label); button.dataset.tooltip = custom ? 'Custom values' : 'Presets'; }
+  }
   function clearDrag() { dragging = destination = null; for (const row of menu.querySelectorAll('[data-preset-id]')) { row.removeAttribute('data-drop'); row.removeAttribute('data-dragging'); } }
   const placement = () => ({ anchor: button, align: 'end' });
   const uniqueName = base => { let name = base.slice(0, maxName), n = 2; while (state.presets.some(p => p.name === name)) { const suffix = ` ${n++}`; name = base.slice(0, maxName - suffix.length) + suffix; } return name; };
@@ -20,8 +34,9 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if (!state || disposed) return;
     editor?.dispose(); editor = null;
     menu.style.width = editing?.width ? `${editing.width}px` : '';
-    menu.innerHTML = state.presets.map(p => `<button type="button" role="menuitemcheckbox" aria-checked="${p.id === state.selected}" draggable="true" data-preset-id="${escapeHtml(p.id)}" data-preset-name="${escapeHtml(p.name)}"><span class="xrb-preset-grip" aria-hidden="true">${iconSvg('grip')}</span><span class="xrb-preset-label">${escapeHtml(p.name)}</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${p.id === state.selected ? iconSvg('check') : ''}</span></button>`).join('')
-      + `${state.presets.length || editing?.mode === 'add' ? '<hr role="separator">' : ''}${editing?.mode === 'add' ? '' : '<button type="button" role="menuitem" data-preset-add>Add preset</button>'}<hr role="separator"><button type="button" role="menuitem" data-preset-reset>Reset to defaults</button>`;
+    sync();
+    menu.innerHTML = (isCustom() ? `<button type="button" class="xrb-preset-custom ${classPrefix}-preset-custom" role="menuitemcheckbox" aria-checked="true" data-preset-custom data-preset-name="Custom"><span class="xrb-preset-label">Custom</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${iconSvg('check')}</span></button><hr role="separator">` : '') + state.presets.map(p => `<button type="button" role="menuitemcheckbox" aria-checked="${p.id === state.selected}" draggable="true" data-preset-id="${escapeHtml(p.id)}" data-preset-name="${escapeHtml(p.name)}"><span class="xrb-preset-grip" aria-hidden="true">${iconSvg('grip')}</span><span class="xrb-preset-label">${escapeHtml(p.name)}</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${p.id === state.selected ? iconSvg('check') : ''}</span></button>`).join('')
+      + `${state.presets.length ? '<hr role="separator">' : ''}<button type="button" role="menuitem" data-preset-store>Save preset…</button><hr role="separator"><button type="button" role="menuitem" data-preset-reset>Reset to defaults</button>`;
     if (editing) {
       const row = doc.createElement('div'); row.className = `xrb-preset-edit ${classPrefix}-preset-edit`;
       row.style.height = `${editing.height || 36}px`;
@@ -30,7 +45,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
       const edit = editing;
       editor = mountNameEditor(row, { value: edit.value, label: 'Preset name', maxLength: maxName, font: edit.font, reference: menu.querySelector('[data-preset-id]') ?? menu, height: Math.max(24, (edit.height || 36) - 8),
         onCommit: name => { if (editing !== edit) return; editing = null; if (name) void perform(edit.mode, { id: edit.id, name }); else render(); },
-        onCancel: () => { editing = null; render(); menu.querySelector('[data-preset-add]')?.focus(); } });
+        onCancel: () => { editing = null; render(); menu.querySelector('[data-preset-store]')?.focus(); } });
       editor.input.dataset.presetInput = ''; editor.apply.dataset.presetApply = ''; editor.cancel.dataset.presetCancel = '';
     }
     if (!menu.hidden) positionFloating(menu, placement());
@@ -41,16 +56,16 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     try {
       await reading;
       if(disposed)return;
-      if (operation === 'reset') { close(); await reset(); state = await load(); }
+      if (operation === 'reset') { close(); await reset(); state = await load(); sync(); }
       else {
         const previous = state.selected;
-        state = await mutate(operation, args, state);
+        state = await mutate(operation, args, state); sync();
         if (disposed) return;
         if (operation === 'select' || previous !== state.selected) { close(); await onSelected(state.selected); } else render();
       }
     } catch (error) {
       if (disposed) return;
-      onError(error); state = await load().catch(() => state); render();
+      onError(error); state = await load().catch(() => state); sync(); render();
     } finally { busy = false; if (!disposed) button.disabled = false; }
   }
   function refreshRead() {
@@ -59,7 +74,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     const sequence=++readSequence;
     const request=Promise.resolve().then(load).then(next=>{
       if(disposed||sequence!==readSequence)return;
-      const changed=JSON.stringify(state)!==JSON.stringify(next);state=next;
+      const changed=JSON.stringify(state)!==JSON.stringify(next);state=next;sync();
       if(!menu.hidden&&!editing&&!dragging&&!busy&&changed){const focused=doc.activeElement?.closest('[data-preset-id]')?.dataset.presetId;render();(focused?menu.querySelector(`[data-preset-id="${CSS.escape(focused)}"]`):menu.querySelector('[aria-checked="true"]'))?.focus();}
     }).catch(error=>{
       if(disposed||sequence!==readSequence||menu.hidden)return;
@@ -91,7 +106,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if(event.target.closest('[data-preset-retry]')){void refreshRead();return;}
     const item = event.target.closest('[data-preset-id]');
     if (item) { void perform('select', { id: item.dataset.presetId }); return; }
-    if (event.target.closest('[data-preset-add]')) { editing = { mode: 'add', value: uniqueName('Preset'), width: menu.getBoundingClientRect().width, height: menu.querySelector('[data-preset-add]').getBoundingClientRect().height }; render(); }
+    if (event.target.closest('[data-preset-store]')) { close(); openSave(); }
     if (event.target.closest('[data-preset-reset]')) void perform('reset');
   }, { signal });
   menu.addEventListener('keydown', event => {
@@ -125,7 +140,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     const item = event.target.closest('[data-preset-id]'); if (!item || busy) return;
     event.preventDefault(); contextId = item.dataset.presetId;
     const locked = contextId === protectedId;
-    context.innerHTML = `<button type="button" role="menuitem" data-preset-action="rename" ${locked ? 'hidden' : ''}>Rename</button><button type="button" role="menuitem" data-preset-action="duplicate">Duplicate</button><button type="button" role="menuitem" data-preset-action="delete" ${locked ? 'hidden' : ''} ${state.presets.length <= 1 ? 'disabled' : ''}>Delete</button>`;
+    context.innerHTML = `<button type="button" role="menuitem" data-preset-action="rename" ${locked ? 'hidden' : ''}>Rename</button><button type="button" role="menuitem" data-preset-action="duplicate">Duplicate</button><button type="button" role="menuitem" data-preset-action="delete" ${locked ? 'hidden' : ''}>Delete</button>`;
     context.hidden = false; positionFloating(context, { x: event.clientX, y: event.clientY }); context.querySelector('button:not(:disabled):not([hidden])')?.focus();
   }, { signal });
   context.addEventListener('keydown', event => keys(event, context), { signal });
@@ -138,10 +153,39 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if (operation === 'rename') { const source = [...menu.querySelectorAll('[data-preset-id]')].find(row => row.dataset.presetId === id), style = doc.defaultView.getComputedStyle(source); editing = { mode: 'rename', id, value: preset.name, font: {fontSize:style.fontSize,fontFamily:style.fontFamily,lineHeight:style.lineHeight,letterSpacing:style.letterSpacing}, width: menu.getBoundingClientRect().width, height: [...menu.querySelectorAll('[data-preset-id]')].find(row => row.dataset.presetId === id)?.getBoundingClientRect().height }; render(); }
     else void perform(operation, { id, ...(operation === 'duplicate' ? { name: uniqueName(`${preset.name.slice(0, maxName - 5)} copy`) } : {}) });
   }, { signal });
+  /** Save preset: the current values replace a chosen preset, or become a new one. Nothing is written before Save. */
+  function openSave() {
+    if (busy || disposed || !state) return;
+    saveDialog?.remove();
+    const dialog = saveDialog = doc.createElement('dialog');
+    dialog.className = `xrb-dialog xrb-preset-save ${classPrefix}-preset-save`;
+    const title = `Save ${noun ? `${noun} ` : ''}preset`, start = isCustom() ? origin : state.selected;
+    dialog.innerHTML = `<form method="dialog" class="xrb-stack"><div class="xrb-dialog-header"><h3>${escapeHtml(title)}</h3><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-preset-save-close>${iconSvg('close')}</button></div>
+      <label><span>Save to</span><select data-preset-save-target><option value="">New preset…</option>${state.presets.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === start ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></label>
+      <label data-preset-save-name-field><span>Name</span><input data-preset-save-name maxlength="${maxName}" autocomplete="off" value="${escapeHtml(uniqueName('Preset'))}"><span class="xrb-help field-error" data-preset-save-error hidden></span></label>
+      <div class="xrb-dialog-actions"><button type="button" class="action-button" data-preset-save-cancel>Cancel</button><button type="submit" class="action-button primary" data-preset-save-ok>Save</button></div></form>`;
+    doc.body.append(dialog);
+    const target = dialog.querySelector('[data-preset-save-target]'), nameField = dialog.querySelector('[data-preset-save-name-field]'), name = dialog.querySelector('[data-preset-save-name]'), error = dialog.querySelector('[data-preset-save-error]');
+    const disposeSelect = enhanceSelect(target);
+    const showName = () => { nameField.hidden = !!target.value; };
+    const finish = () => { disposeSelect(); dialog.close(); dialog.remove(); if (saveDialog === dialog) saveDialog = null; button.focus(); };
+    target.addEventListener('change', () => { showName(); if (!target.value) name.focus(); });
+    dialog.querySelector('[data-preset-save-cancel]').addEventListener('click', finish);
+    dialog.querySelector('[data-preset-save-close]').addEventListener('click', finish);
+    dialog.addEventListener('cancel', event => { event.preventDefault(); finish(); });
+    dialog.querySelector('form').addEventListener('submit', event => {
+      event.preventDefault();
+      const id = target.value, label = name.value.trim();
+      if (!id && !label) { error.textContent = 'Enter a name.'; error.hidden = false; name.focus(); return; }
+      if (!id && state.presets.some(p => p.name === label)) { error.textContent = 'A preset with this name already exists.'; error.hidden = false; name.focus(); return; }
+      finish(); void perform('save', id ? { id } : { name: label.slice(0, maxName) });
+    });
+    showName(); dialog.showModal(); (target.value ? dialog.querySelector('[data-preset-save-ok]') : name).focus();
+  }
   doc.addEventListener('pointerdown', event => { if (!slot.contains(event.target)) close(); }, { capture: true, signal });
-  doc.addEventListener('keydown', event => { if (event.key === 'Escape' && !menu.hidden && !event.defaultPrevented) { close(); button.focus(); } }, { signal });
+  doc.addEventListener('keydown', event => { if (event.key === 'Escape' && !menu.hidden && !event.defaultPrevented) { event.preventDefault(); close(); button.focus(); } }, { signal });
   doc.addEventListener('scroll', () => { if (!menu.hidden) positionFloating(menu, placement()); }, { capture: true, signal });
   doc.defaultView.addEventListener('resize', close, { signal });
   void refreshRead();
-  return { close, refresh(next) { if (next) { readSequence++; state = next; if (!editing) render(); } else if (!menu.hidden && !editing) void refreshRead(); }, dispose() { disposed = true; events.abort(); slot.replaceChildren(); } };
+  return { close, refresh(next) { if (next) { readSequence++; state = next; sync(); if (!editing) render(); } else if (!editing) void refreshRead(); }, dispose() { disposed = true; events.abort(); saveDialog?.remove(); slot.replaceChildren(); } };
 }

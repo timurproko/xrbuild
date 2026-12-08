@@ -285,7 +285,11 @@ export class HandMeshRun {
             && (typeof meta.progress !== 'number' || !Number.isFinite(meta.progress) || meta.progress < 0 || meta.progress > 1)
             || meta.step !== undefined && meta.step !== null && !MESH_PREPARATION_STEPS.includes(meta.step)) throw new Error('preparation progress');
           if (meta.settingsGeneration === this.data.requestedGeneration) {
-            this.data.phase = 'Preparing'; this.data.progress = meta.progress; this.data.step = meta.step ?? null;
+            // One loading bar that never goes back: a lower report holds it with its step; a null value keeps the bar.
+            const shown = this.data.progress, step = meta.step ?? null;
+            this.data.phase = 'Preparing';
+            if (meta.progress === null) { if (shown === null) this.data.progress = null; this.data.step = step; }
+            else if (shown === null || meta.progress >= shown) { this.data.progress = meta.progress; this.data.step = step; }
             this.changed(this.status); // Status readers can inspect progress, without extending the ACK deadline.
           }
           continue;

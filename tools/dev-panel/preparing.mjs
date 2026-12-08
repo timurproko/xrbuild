@@ -4,16 +4,18 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PREPARATION_STEPS } from '../../packages/control-panel/ui/preparation-progress.js';
+import { PREPARATION_STEPS, CHECKING_STEP } from '../../packages/control-panel/ui/preparation-progress.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** How long a failure stays readable for a page that is watching, before the command exits. */
 export const FAILURE_HOLD_MS = 3000;
 const WATCHING_MS = 2500;
+/** The step Rebuild's named lines refine. */
+const RUNTIME_STEP = PREPARATION_STEPS.indexOf('Preparing application runtime.') + 1;
 
 /** Starts the page on `port`. `ui` is the panel's UI folder (design system). The caller closes it before the panel binds the port. */
 export async function startPreparingPage({ port, ui, host = '127.0.0.1', failureHoldMs = FAILURE_HOLD_MS }) {
-  const state = { preparing: true, at: 1, total: PREPARATION_STEPS.length, step: PREPARATION_STEPS[0], files: 0, failed: null };
+  const state = { preparing: true, at: 1, total: PREPARATION_STEPS.length, step: CHECKING_STEP, files: 0, failed: null };
   let lastPoll = 0, failureRead = () => {};
   const routes = new Map([
     ['/preparing.js', [path.join(here, 'ui/preparing.js'), 'text/javascript; charset=utf-8']],
@@ -54,14 +56,14 @@ export async function startPreparingPage({ port, ui, host = '127.0.0.1', failure
   return {
     port: server.address().port,
     /** Structured phases are emitted by the actual copy/readiness operations, never an estimated file percentage. */
-    phase(at) {
+    phase(at, step = PREPARATION_STEPS[at - 1]) {
       if (!Number.isInteger(at) || at < 1 || at > PREPARATION_STEPS.length) throw Error('Invalid preparation phase');
-      state.at = at; state.step = PREPARATION_STEPS[at - 1];
+      state.at = at; state.step = step;
     },
     /** Rebuild's existing named steps refine the runtime phase without putting counts in the subtitle. */
     step(line) {
       const match = /^Rebuild:\s*(.+?)[….]*$/.exec(String(line));
-      if (state.at === 4 && match) state.step = match[1].charAt(0).toUpperCase() + match[1].slice(1).replace(/[….]+$/, '') + '.';
+      if (state.at === RUNTIME_STEP && match) state.step = match[1].charAt(0).toUpperCase() + match[1].slice(1).replace(/[….]+$/, '') + '.';
     },
     files(count) { state.files = count; },
     /** Publishes the failure and keeps it up until a watching page has read it (never longer than the hold). */

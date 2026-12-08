@@ -34,8 +34,39 @@ std::string selectUrl(const nlohmann::json& file, const HostArgs& args) {
 }
 
 Selection selectRoles(const nlohmann::json& file, const HostArgs& args) {
-  if (args.background) return {"none", "desktop", "", "", {}, false, false};
+  if (args.background) {
+    Selection b{"none", "desktop", "", "", {}, false, false};
+    b.view = args.view;
+    b.cameraProjection = args.cameraProjection;
+    return b;
+  }
   Selection s;
+  s.view = args.view;
+  s.cameraProjection = args.cameraProjection;
+  if (!args.viewGiven) {
+    const std::string v = stringAt(file, "view");
+    if (v == "2d" || v == "3d") s.view = v;
+  }
+  if (!args.projectionGiven) {
+    const std::string v = stringAt(file, "cameraProjection");
+    if (v == "perspective" || v == "orthographic") s.cameraProjection = v;
+  }
+  {
+    // A style name only (lowercase words and dashes): the runtime resolves it against its own list.
+    const std::string c = stringAt(file, "cursor");
+    if (!c.empty() && c.size() <= 32 && std::all_of(c.begin(), c.end(), [](char ch) { return (ch >= 'a' && ch <= 'z') || ch == '-'; })) s.cursor = c;
+    // The cursor's size factor: a number from 0.5 to 3 (the runtime rounds it to its 0.1 steps); anything else is ignored.
+    if (auto scale = file.find("cursorScale"); scale != file.end() && scale->is_number()) {
+      const double v = scale->get<double>();
+      if (v >= 1.0 && v <= 5.0) s.cursorScale = v;
+    }
+  }
+  {
+    // 1 to 32 letters, digits, dots, dashes and pluses, starting with a letter or digit (the runtime's isAppVersion).
+    const std::string v = stringAt(file, "appVersion");
+    const auto allowed = [](char ch) { return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '.' || ch == '-' || ch == '+'; };
+    if (!v.empty() && v.size() <= 32 && std::all_of(v.begin(), v.end(), allowed) && v[0] != '.' && v[0] != '-' && v[0] != '+') s.appVersion = v;
+  }
   s.input = !args.input.empty() ? args.input : stringAt(file, "input");
   s.display = !args.display.empty() ? args.display : stringAt(file, "display");
   s.platform = !args.platform.empty() ? args.platform : stringAt(file, "platform");

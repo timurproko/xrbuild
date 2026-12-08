@@ -106,7 +106,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /if \(!p\.packaging\?\.setupSupported\) return \{ state: 'ready' \}/, 'legacy packagers keep the normal action');
   assert.match(app, /state\.savingPlatform === p\.id\) return \{ state: 'checking' \}/, 'an unsaved Platform selection does not check the previous packager');
   assert.match(app, /state\.packageSetupChecks\.get\(key\) !== request\) return null/, 'outdated prerequisite responses cannot repaint the selected Platform');
-  assert.match(app, /id="act-\$\{setupNeeded \? 'package-setup' : 'package'\}"[\s\S]*setupNeeded \? 'Setup' : 'Build'/, 'Setup replaces Build until tools are ready');
+  assert.match(app, /id="act-\$\{setupNeeded \|\| recheckingSetup \? 'package-setup' : 'package'\}"[\s\S]*setupNeeded \|\| recheckingSetup \? 'Setup' : 'Build'/, 'Setup replaces Build until tools are ready, and stays during a re-check');
   assert.match(app, /if \(acceptTerms && !\(await ask\([\s\S]*link: status\.termsUrl[\s\S]*Accept and install/, 'third-party terms require explicit consent and a link');
   assert.match(app, /showProgressDialog\('setup', job\)/, 'installation gets its own live-log progress state');
   const consoleSource = await fs.readFile(path.join(ui, 'console.js'), 'utf8');
@@ -190,7 +190,7 @@ test('publication is offered only on the selected local project Publish surface'
   const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
   assert.doesNotMatch(index, /id="public-apps-open"/);
   assert.doesNotMatch(app, /remote-publications|renderRemoteDetail|\bloadRemote(?!Updates\b)\w*\b/);
-  assert.match(app, /const loadRemoteUpdates = async \(\) => \{ state\.remoteUpdates = await api\('GET', '\/api\/update\/available'\)/,
+  assert.match(app, /const loadRemoteUpdates = async \(\) => \{\s*state\.remoteUpdates = await api\('GET', '\/api\/update\/available'\)/,
     'the remote update notice is a cached maintenance read, not a remote publication catalog');
   assert.match(app, /projectUrl\(p\.id\)\}\/\$\{route\}/);
 });

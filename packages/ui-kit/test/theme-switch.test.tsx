@@ -79,7 +79,7 @@ for (const def of [defs[0],defs[4],defs[6],defs[7]]) test(`provider switch: phys
   const hand={id:7,handedness:'right',keypoints:points.map(p=>p.toArray()),rawKeypoints:[],pinching,pinchStrength:pinching?1:0,grabbing:false,tip:tip.toArray(),pinchPoint:pinchPoint.toArray(),coasting:false,lastSeen:0};
   object.update(1/60);object.updateMatrixWorld(true);f.app.xrb.interaction.update([{hand,tip,pinchPoint,points,palm:{position:tip.clone(),quaternion:new THREE.Quaternion()}}] as any,1);
  };
- const z=object instanceof K.Button ? .011 : .026;
+ const z=object instanceof K.Button ? .006 : .026;
  sample(.08);sample(z);sample(z,true);sample(z,true,.005);object.update(1/60);
  const captured=f.app.xrb.interaction.captured(7);assert.ok(captured,'physical capture is positive');const before=state(object);
  mount.update(tree('accent'));await settle();assert.equal(ref.current,object);assert.equal(f.app.xrb.interaction.captured(7),captured);assert.deepEqual(state(object),before);

@@ -1,7 +1,26 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
-import { planSourcePayload, packagePayloadPaths, sourcePayloadPath } from '../src/source-payload.ts';
+import { planSourcePayload, packagePayloadPaths, sourcePayloadPath, sourceAppName } from '../src/source-payload.ts';
+import { portableFile } from '../src/package-content.ts';
+
+test('the export file name follows the app title with the Desktop rule, narrowed to portable names', () => {
+  const cases: Array<[string, string]> = [['Orbit Demo', 'Orbit Demo'], ['My App: Demo', 'My App- Demo'], ['Café "Pro"?', 'Caf- -Pro--'],
+    ['  .Hidden. ', 'Hidden'], ['con', 'app-con'], ['***', 'app'], ['', 'app'], ['A & B', 'A - B']];
+  for (const [title, name] of cases) {
+    assert.equal(sourceAppName(title), name, title);
+    for (const file of [`${name}.sh`, `${name}-abc123.zip`]) assert.doesNotThrow(() => portableFile(file), file);
+  }
+  assert.ok(sourceAppName('x'.repeat(200)).length <= 80);
+});
+
+test("the app's launchers are reserved export destinations; start.cmd is no longer generated", () => {
+  const inventory = (files: string[]) => ({ files, hashes: Object.fromEntries(files.map(file => [file, 'hash'])) });
+  const plan = planSourcePayload([{ from: path.resolve('app'), to: '.', inventory: inventory(['package.json', 'start.cmd']) }], 'My App');
+  for (const file of ['My App.cmd', 'My App.sh', 'start.mjs']) assert.ok(plan.paths.includes(file), file);
+  assert.ok(plan.copies.some(file => file.relative === 'start.cmd'), "an app file named start.cmd is the app's own");
+  for (const file of ['my app.CMD', 'My App.sh', 'start.mjs']) assert.throws(() => planSourcePayload([{ from: path.resolve('app'), to: '.', inventory: inventory([file]) }], 'My App'), /reserved export destination/, file);
+});
 
 test('source payload retains dot folders and dependency outputs, but not Git, installations, caches or secrets', () => {
   for (const file of ['.hidden/index.js', 'src/.components/main.ts', '.compiled/main.js', '.artifacts/index.js', 'dist/index.js', 'build/index.js', '.gitignore', '.app-runtime/src/index.ts']) assert.equal(sourcePayloadPath(file), true, file);

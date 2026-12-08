@@ -44,7 +44,8 @@ std::wstring releaseName(const json& start) {
   const auto id = start.at("runId").get<std::string>();
   return L"Local\\mesh-fixture-release-" + std::wstring(id.begin(), id.end());
 }
-int worker(bool slowReady = false, bool badReady = false, bool endlessProgress = false, bool dropPrerequisite = false) {
+// fallingProgress: one report at 0.6 (models), then 0.2 (assets) for ever; the page's bar must not follow it back.
+int worker(bool slowReady = false, bool badReady = false, bool endlessProgress = false, bool dropPrerequisite = false, bool fallingProgress = false) {
   // A descendant that ignores EOF must also be drained by the supervisor.
   wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768); std::wstring command = L"\"" + std::wstring(exe) + L"\" --grandchild"; STARTUPINFOW si{sizeof(si)}; PROCESS_INFORMATION child{};
   if (CreateProcessW(exe, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &child)) { CloseHandle(child.hThread); CloseHandle(child.hProcess); }
@@ -54,6 +55,7 @@ int worker(bool slowReady = false, bool badReady = false, bool endlessProgress =
     std::string bytes(h[1], '\0'); if (!readAll(bytes.data(), h[1])) return 2; auto j = json::parse(bytes);
     if (j["type"] == "start") { if (slowReady) Sleep(500); start = j;
       if (endlessProgress) { start["type"] = "preparing"; start["progress"] = 0.5; start["step"] = "models"; while (true) { packet(start); Sleep(20); } }
+      if (fallingProgress) { start["type"] = "preparing"; start["progress"] = 0.6; start["step"] = "models"; packet(start); start["progress"] = 0.2; start["step"] = "assets"; while (true) { packet(start); Sleep(20); } }
       start["type"] = "ready"; if (dropPrerequisite) start.erase("prerequisite"); if (badReady) start["version"] = "corrupt"; packet(start); }
     else if (j["type"] == "stop") { Sleep(INFINITE); return 0; }
     else if (j["type"] == "frame") {
@@ -103,6 +105,7 @@ int wmain(int argc, wchar_t** argv) {
   if (argc > 1 && std::wstring(argv[1]) == L"--slow-worker") return worker(true);
   if (argc > 1 && std::wstring(argv[1]) == L"--bad-ready") return worker(false, true);
   if (argc > 1 && std::wstring(argv[1]) == L"--endless-progress") return worker(false, false, true);
+  if (argc > 1 && std::wstring(argv[1]) == L"--falling-progress") return worker(false, false, false, false, true);
   return worker();
 }
 #else
@@ -111,6 +114,7 @@ int wmain(int argc, wchar_t** argv) {
   if (argc > 1 && std::wstring(argv[1]) == L"--slow-worker") return worker(true);
   if (argc > 1 && std::wstring(argv[1]) == L"--bad-ready") return worker(false, true);
   if (argc > 1 && std::wstring(argv[1]) == L"--endless-progress") return worker(false, false, true);
+  if (argc > 1 && std::wstring(argv[1]) == L"--falling-progress") return worker(false, false, false, false, true);
   if (argc > 1 && std::wstring(argv[1]) == L"--grandchild") { Sleep(INFINITE); return 0; }
   try {
     if (argc == 3 && std::wstring(argv[1]) == L"--inventory-benchmark") {
@@ -282,6 +286,21 @@ int wmain(int argc, wchar_t** argv) {
       require(code == 200 && reported["state"]["phase"] == "Preparing", "Reported progress keeps the run non-ready");
       require(reported["state"]["progress"] == 0.5 && reported["state"]["step"] == "models", "Declared preparation progress must reach the page state");
       require(run.stop(), "Progress-reporting run must drain all owned descendants");
+    }
+    {
+      // A report below the bar holds it, with its step: the bar never goes back. No runtime work here, so the
+      // processor's reports fill the whole bar.
+      auto falling = manifest; falling["args"] = {"--falling-progress"}; falling["capabilities"] = {"preparation-progress-v1"};
+      std::ofstream(root / "hand-mesh/mesh.json") << falling.dump();
+      std::atomic<int> progress{0};
+      PackagedMesh::TestHooks hooks; hooks.progress = [&] { ++progress; };
+      PackagedMesh run(hooks); const auto descriptor = run.start(root, selection); int code;
+      const json hello{{"epoch", "progress-falling"}, {"protocolVersion", 2}};
+      request(descriptor, L"/connect", hello, &code);
+      waitFor([&] { return progress > 10; });
+      const auto held = json::parse(request(descriptor, L"/connect", hello, &code));
+      require(code == 200 && held["state"]["progress"] == 0.6 && held["state"]["step"] == "models", "A lower report never moves the loading bar or its step back");
+      require(run.stop(), "Falling-progress run must drain all owned descendants");
     }
     std::ofstream(root / "hand-mesh/mesh.json") << manifest.dump();
     for (const int mode : {0, 1, 2}) {

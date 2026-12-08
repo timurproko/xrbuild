@@ -7,10 +7,34 @@ import { PANEL_DIR } from './env.ts';
 import { digest, plainPath } from './package-content.ts';
 
 // Audited core bytes, not a plugin declaration or path-prefix waiver. Marker occurrences are internal selectors/classes/events only.
+// Reviewed after xrbuild-live-updates (on main 5c4b0b5): setup.mjs adds the play-circle icon and the tab-dot helper
+// (design-system.js; markers unchanged). design-system.css adds tab label/icon, preset Custom/Save and chip/select height
+// rules (xrb-tab*, xrb-preset-*, xrb-presets-custom, --xrb-select-h, --xrb-chip-h); style.css adds dialog header/presets,
+// corner close, edge icon and the same heights (xrb-dialog-*, xrb-edge-icon-pull, xrb-icon-button). All new markers are
+// internal class or custom-property names; no visible product name was added.
+// Then style.css adds the Settings > Mouse row: the Cursor dropdown and the cursor preview share the first column
+// (.cursor-first, .cursor-preview*: the cursor alone, no tile), on the dropdown's row by --xrb-select-h, the dropdown found
+// by its .xrb-field-label class (55 -> 57 markers: that custom property and that class). design-system.css caps a toast's
+// message at three lines that scroll (.xrb-toast-text; 935 -> 936 markers, that class). Nothing else changed.
+// Then style.css gives the Mouse row its Scale (number field and slider, .cursor-scale-row with the panel's
+// .xrb-number-control) and a next row for a cursor's own options (.cursor-options); the preview's slot is a square of
+// --xrb-select-h with the cursor centred (57 -> 63 markers: those uses of that property and that class). Nothing else changed.
+// Then the summary chips beside a dropdown stay on one line (.status-chips, its '…' chip): the measured first-row offset
+// and its --xrb-select-h/--xrb-chip-h fallback are gone, the row centres them instead (63 -> 61 markers). Nothing else changed.
+// Then the shared tooltip can show chips (data-tooltip-chips: the page's own chip elements, labels as text): setup.mjs bundles
+// that tooltip code (same 61 markers), and design-system.css lays such a tooltip out (.xrb-tooltip.xrb-tooltip-chips;
+// 936 -> 938 markers, that rule's two classes). Such a tooltip shrinks to its widest row of chips and stays inside its card
+// (setup.mjs again, same markers; the rule's padding is 8px). Nothing else changed.
+// Then style.css lets a question asked over another open dialog cover it (dialog.ask.is-stacked::backdrop, the page's own
+// --bg; no marker; same 61 markers, shifted). Nothing else changed.
+// Then design-system.css gives a disabled switch a white thumb on a uniformly faded control with a not-allowed cursor, so on
+// and off stay plain (one new .xrb-switch rule; 940 -> 941 markers, that class). Nothing else changed.
+// Re-pinned (xrbuild-live-updates, menus above scrollbars): design-system.css resets the browser's popover defaults for a
+// floating menu or list raised into the top layer (one new rule pair; 941 -> 942 markers). Nothing else changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['44a44e88a456455d4455aa706f3d4dcffc8d2f63da62b9760d2b0249da7a7cd0', 61, 'd95b31f4b5bb64fc81e474c536fbe7cbf698645da4804c97dc9a840f5b6e42fd'],
-  'design-system.css': ['fa126be8214e7d0cff5030f51cb788c224c41e5a5de5033c9a5bd563fa378bee', 918, '947d1d456bd2b15c1e59c816f77fe2ab7cd8bf414ccbf0904a8456287552656f'],
-  'style.css': ['a2a3b7c86e5c1576b300b1d99cf47f3cb84654d64292ad21507823b35ecca377', 43, 'b8001a9470f20b47537a7bc43578190bf39aab0fdcd83653b6bdb47d3258ef08'],
+  'setup.mjs': ['aed4319ad38483ff61f7d9f30f24681dc5f57d76cf1cef05a668fcdff17958b9', 61, 'a05b923ed10e861c2301f8548ed18724c28f0c1ecf0709f9be14d28eead96ba9'],
+  'design-system.css': ['07da6a246eb345071050914f402074af3fd4df4ff66f0f853b4cf974a88fb8c0', 942, '0bc016831e95d1bf882f2db1034c6f8c50bc62c02131bac45937e114d9748e83'],
+  'style.css': ['25814a48353f18124d3db2d2272b0878b0e9039e78bb0d1e2b85854e81acabad', 61, 'd0e18f43ca729ec091a2a1e8a20e7b3484f57a47fcbd523c1f89448f1ce0cf58'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

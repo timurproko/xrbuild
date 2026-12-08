@@ -108,7 +108,7 @@ test('Settings shows Hands only for hand input, with the preset readiness beside
   assert.match(app, /const usesHands = appInputs\(m\)\.includes\('hand'\) && !packagedHeadset;/, 'a Headset (packaged WebXR) tracks hands itself: no Hands group');
   assert.match(app, /const packagedHeadset = headset && !!m\?\.platform;/);
   assert.match(app, /const handsField = usesHands \?/);
-  assert.match(app, /after: presetId \? presetStatusHtml\(presetId\) : ''/);
+  assert.match(app, /after: presetId \? `<span class=\"status-chips\">\$\{presetStatusHtml\(presetId\)\}\$\{moreChipHtml\(\)\}<\/span>` : ''/);
   assert.match(app, /\/api\/hands\/postprocessing\?presetId=\$\{encodeURIComponent\(id\)\}/);
   assert.match(app, /\['Prerequisite'|label: 'Prerequisite', tone: 'busy'/);
 });

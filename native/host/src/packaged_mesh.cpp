@@ -352,20 +352,37 @@ struct PackagedMesh::Impl {
   uint64_t executingMaxAgeMs = legacySourceAgeMs, deliveredMaxAgeMs = legacySourceAgeMs;
   int64_t sequence = -1;
   bool executing = false, connected = false, ready = false;
-  // Latest preparation report of a processor that declared preparation-progress-v1; null until one arrives.
+  // The page's one loading bar, which never goes back; null until something is reported. Host runtime work
+  // (unpacking an archive, verifying a copy) fills its first `runtimeShare`; the reports of a processor that
+  // declared preparation-progress-v1 (0 to 1) fill the rest. The step names the work the bar shows.
   json preparationProgress, preparationStep;
-  // Host runtime work (unpacking an archive, verifying its copy) fills [base, base + span] of the same loading bar.
+  // Each start's runtime share of the bar, estimated against the processor's own preparation.
+  static constexpr double archiveShare = 0.35, reuseShare = 0.1, copyShare = 0.3;
+  double runtimeShare = 0;
+  // Runtime work fills [base, base + span] of the runtime share.
   double progressBase = 0, progressSpan = 0; uint64_t progressTotal = 0, progressDone = 0;
-  void progressBegin(double base, double span, uint64_t total) {
+  // Locked. A value below the bar is not shown, and neither is its step.
+  void showProgress(double value, const json& step) {
+    if (preparationProgress.is_number() && value < preparationProgress.get<double>()) return;
+    preparationProgress = value; preparationStep = step;
+  }
+  void progressBegin(double share, double base, double span, uint64_t total) {
     std::lock_guard lock(mutex); if (phase == "Failed" || !running) return;
-    progressBase = base; progressSpan = span; progressTotal = total; progressDone = 0; preparationProgress = base; preparationStep = "runtime";
+    runtimeShare = std::max(runtimeShare, share);
+    progressBase = base; progressSpan = span; progressTotal = total; progressDone = 0; showProgress(runtimeShare * base, "runtime");
   }
   void progressAdd(uint64_t bytes) {
     std::lock_guard lock(mutex); if (!progressSpan || phase == "Failed" || !running) return;
     progressDone += bytes;
-    preparationProgress = progressBase + progressSpan * (progressTotal ? std::min(1.0, double(progressDone) / double(progressTotal)) : 1.0);
+    showProgress(runtimeShare * (progressBase + progressSpan * (progressTotal ? std::min(1.0, double(progressDone) / double(progressTotal)) : 1.0)), "runtime");
   }
-  void progressEnd() { std::lock_guard lock(mutex); progressSpan = 0; preparationProgress = nullptr; preparationStep = nullptr; }
+  // The runtime share stays full until the processor's first report moves the bar on.
+  void progressEnd() { std::lock_guard lock(mutex); if (phase == "Failed" || !running) return; progressSpan = 0; showProgress(runtimeShare, "runtime"); }
+  // Locked. A processor report: its value maps into the rest of the bar; a null value keeps the bar and takes the step.
+  void processorProgress(const json& value, const json& step) {
+    if (value.is_null()) { preparationStep = step; return; }
+    showProgress(runtimeShare + (1 - runtimeShare) * value.get<double>(), step);
+  }
   bool modern() const noexcept { return metadata.protocol == 2; }
   // Stable priority if several independent budgets expire on the same inspection.
   const char* timeoutCause(uint64_t time) const {
@@ -434,7 +451,7 @@ struct PackagedMesh::Impl {
             const auto value = j.contains("progress") ? j["progress"] : json(), step = j.contains("step") ? j["step"] : json();
             const bool validValue = value.is_null() || value.is_number() && std::isfinite(value.get<double>()) && value.get<double>() >= 0 && value.get<double>() <= 1;
             const bool validStep = step.is_null() || step.is_string() && (step == "runtime" || step == "assets" || step == "models" || step == "device" || step == "warming");
-            if (validValue && validStep) { preparationProgress = value; preparationStep = step; }
+            if (validValue && validStep) processorProgress(value, step);
           }
 #ifdef PACKAGED_MESH_TESTING
           if (hooks.progress) hooks.progress();
@@ -644,7 +661,7 @@ struct PackagedMesh::Impl {
         uint64_t hashed = 0; std::error_code error;
         for (const auto& f : manifest["files"]) { const auto size = fs::file_size(target / L"hand-mesh" / wide(f.at("file").get<std::string>()), error); if (!error) hashed += size; }
         if (const auto size = fs::file_size(target / L"mesh-supervisor.exe", error); !error) hashed += size;
-        progressBegin(0, 1, hashed);
+        progressBegin(reuseShare, 0, 1, hashed);
       }
       try { sameManifest(); verify(target); if (archive) progressEnd(); logLine("[mesh] Private copy reused: " + generation); return plainTarget; }
       catch (const std::exception&) {
@@ -690,8 +707,9 @@ struct PackagedMesh::Impl {
       if (available < need) throw std::runtime_error("Not enough disk space for the mesh runtime: need " + std::to_string(need >> 20) + " MB, free " + std::to_string(available >> 20) + " MB");
     }
     if (archive) logLine("[mesh] Unpacking runtime archive: " + generation + ", " + std::to_string(members.size()) + " files, " + std::to_string(total) + " bytes");
-    // Copy or unpack fills the page loading bar (half of it for an archive, whose copy is then verified); no deadline grows.
-    progressBegin(0, archive ? 0.5 : 1, total);
+    // Copy or unpack fills the runtime share of the page loading bar (half of it for an archive, whose copy is then
+    // verified); no deadline grows.
+    progressBegin(archive ? archiveShare : copyShare, 0, archive ? 0.5 : 1, total);
     const auto work = base / wide(".work-" + randomId().substr(0, 16));
     const auto copyFile = [&](const fs::path& from, const fs::path& to, const std::string& expected, const std::string& label) {
       fs::create_directories(to.parent_path());
@@ -752,7 +770,7 @@ struct PackagedMesh::Impl {
       if (!MoveFileExW(work.c_str(), target.c_str(), 0)) throw std::runtime_error("Private mesh copy could not be published");
     } catch (...) { removeTree(work); throw; }
     logLine("[mesh] Private copy made: " + generation + ", " + std::to_string(files) + " files, " + std::to_string(copied) + " bytes, longest path " + std::to_string(longest) + ", " + std::to_string(GetTickCount64() - began) + " ms" + (archive ? ", from archive" : ""));
-    if (archive) progressBegin(0.5, 0.5, total);
+    if (archive) progressBegin(archiveShare, 0.5, 0.5, total);
 #ifdef PACKAGED_MESH_TESTING
     if (hooks.launchStage) hooks.launchStage("published");
 #endif

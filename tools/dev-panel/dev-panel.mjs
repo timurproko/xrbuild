@@ -41,19 +41,19 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
   console.log(`[dev-panel] Preparing; progress shows on http://127.0.0.1:${port}/`);
   options.log = line => { console.log(line); preparing.step(line); };
   options.progress = files => preparing.files(files);
-  options.phase = at => preparing.phase(at);
+  options.phase = (at, step) => preparing.phase(at, step);
   let unlock = async () => {};
   try {
     let snapshot;
     try {
       unlock = await lockDevSnapshot(root); snapshot = await prepareDevSnapshot(options);
-      preparing.phase(4);
+      preparing.phase(3);
       let lastLine = '';
       const code = await runProcess(process.execPath, [path.join(checkout, 'packages/control-panel/src/dev-preparation.ts'), core, snapshot.workspace],
         line => { lastLine = line; options.log(line); }, { env: devSnapshotEnv(snapshot), cancellation: 'ipc' });
       if (code !== 0) throw Error(lastLine || `Workspace runtime preparation failed (${code})`);
     } catch (error) { await preparing.fail(error.message); throw error; }
-    preparing.phase(5);
+    preparing.phase(4);
     // The panel binds the same port next, so the page and its open connections go first.
     await preparing.close();
     const env = { ...devSnapshotEnv(snapshot), XRB_PANEL_PORT: String(port) };

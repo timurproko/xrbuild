@@ -318,6 +318,34 @@ static void testHostConfig() {
   EXPECT(s.input == "replay" && s.inputs == std::vector<std::string>{"replay"} && s.platform.empty());
   s = hostcfg::selectRoles(json::object(), HostArgs{});
   EXPECT(s.input == "none" && s.display == "desktop" && s.platform.empty());  // the defaults
+  EXPECT(s.view == "3d" && s.cameraProjection == "perspective");
+  // A package records how its Run preset starts the app; an explicit command line still wins.
+  const json started = json::parse(R"({"display":"stereo","displayFallback":"desktop","view":"2d","cameraProjection":"orthographic"})");
+  s = hostcfg::selectRoles(started, HostArgs{});
+  EXPECT(s.view == "2d" && s.cameraProjection == "orthographic" && s.displayFallback == "desktop");
+  HostArgs explicitView;
+  explicitView.view = "3d"; explicitView.viewGiven = true;
+  explicitView.cameraProjection = "perspective"; explicitView.projectionGiven = true;
+  s = hostcfg::selectRoles(started, explicitView);
+  EXPECT(s.view == "3d" && s.cameraProjection == "perspective");
+  s = hostcfg::selectRoles(json::parse(R"({"view":"sideways","cameraProjection":"fisheye"})"), HostArgs{});
+  EXPECT(s.view == "3d" && s.cameraProjection == "perspective");
+  // A package records the app's cursor style for the page; anything but a style name is ignored.
+  EXPECT(hostcfg::selectRoles(json::parse(R"({"cursor":"ring-dot"})"), HostArgs{}).cursor == "ring-dot");
+  // Auto and the scene arrow (ABI 1.2) pass through: the page resolves auto, and the host accepts arrow.
+  for (const char* style : {"auto", "arrow"}) EXPECT(hostcfg::selectRoles(json{{"cursor", style}}, HostArgs{}).cursor == style);
+  EXPECT(hostcfg::selectRoles(json::object(), HostArgs{}).cursor.empty());
+  EXPECT(hostcfg::selectRoles(json::parse(R"({"cursor":"Ring<script>"})"), HostArgs{}).cursor.empty());
+  // The cursor scale passes through from 1 to 5; missing, out of range or not a number is not set (0).
+  EXPECT(hostcfg::selectRoles(json::parse(R"({"cursorScale":1.5})"), HostArgs{}).cursorScale == 1.5);
+  for (const char* text : {R"({"cursorScale":1})", R"({"cursorScale":5})"}) EXPECT(hostcfg::selectRoles(json::parse(text), HostArgs{}).cursorScale > 0);
+  for (const char* text : {R"({})", R"({"cursorScale":0.5})", R"({"cursorScale":5.5})", R"({"cursorScale":"2"})", R"({"cursorScale":null})"})
+    EXPECT(hostcfg::selectRoles(json::parse(text), HostArgs{}).cursorScale == 0);
+  // The app version passes through as given (a package's build version, a run's manifest version); anything that is
+  // not 1 to 32 letters, digits, dots, dashes and pluses starting with a letter or digit is not set.
+  for (const char* version : {"0.1.5", "2.0.0-beta.1", "1.0+build.7", "X"}) EXPECT(hostcfg::selectRoles(json{{"appVersion", version}}, HostArgs{}).appVersion == version);
+  for (const char* text : {R"({})", R"({"appVersion":""})", R"({"appVersion":0.15})", R"({"appVersion":"1.0 <b>"})", R"({"appVersion":".1"})", R"({"appVersion":"123456789012345678901234567890123"})"})
+    EXPECT(hostcfg::selectRoles(json::parse(text), HostArgs{}).appVersion.empty());
 
   a.pluginOptions = {{"tracker", "exposureUs", "8000"}, {"tracker", "area.size", "[0.4,0.3,0.3]"}, {"stereo", "mode", "2d"}};
   const json hp = hostcfg::pluginConfig(file, "tracker", a);

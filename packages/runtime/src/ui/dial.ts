@@ -15,7 +15,8 @@ import { dialVisual } from './default-visuals.ts';
 import { approach } from './theme.ts';
 import type { ThemeOptions } from './visual-theme.ts';
 
-const R = 0.022, KNOB_D = 0.014, KNOB_Z = 0.003;
+// The knob rests on the base plane (z = 0), as every control does; its face stays 17 mm out.
+const R = 0.022, KNOB_D = 0.017, KNOB_Z = 0;
 const SWEEP = THREE.MathUtils.degToRad(270);
 const START = THREE.MathUtils.degToRad(225);  // angle of value 0 (lower left); value 1 at -45 deg
 const DETENTS = 20;

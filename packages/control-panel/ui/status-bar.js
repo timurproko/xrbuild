@@ -123,6 +123,9 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const set = (id, { needed = false, reason = '', disabled, disabledReason = '' } = {}) => {
     const entry = items.get(id);
     if (!entry) return;
+    // An isolated development snapshot can never Update (the panel refuses it): Update is not offered there at all,
+    // whatever a page or a live event pushes.
+    if (id === 'update' && doc.xrbUpdateUnavailable) { needed = false; reason = ''; }
     entry.needed = !!needed; entry.reason = reason;
     if (disabled !== undefined) entry.forced = disabled === null ? null : { disabled: !!disabled, reason: disabledReason };
     paint(entry); syncVisible();
@@ -159,6 +162,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (!panel) void followPreparation();
     if (panel) set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
     if (host) set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) });
+    if (update?.devSnapshot) doc.xrbUpdateUnavailable = true;
     if (update) set('update', { needed: !!update.available, reason: updateReason(update) });
   };
   let drawer = null;

@@ -267,7 +267,11 @@ int main() {
     }
     if (fileCfg.contains("handProfile") && !handprofile::validProfile(fileCfg["handProfile"])) throw std::runtime_error("invalid portable Hands profile");
     hostcfg::Selection sel = hostcfg::selectRoles(fileCfg, args);
-    if (iconRender) sel = {"none", "desktop", "", ""};  // an icon render is a build step: no device, no station
+    if (iconRender) {
+      sel = {"none", "desktop", "", ""};  // an icon render is a build step: no device, no station
+      sel.view = args.view;
+      sel.cameraProjection = args.cameraProjection;
+    }
     if (!sel.inputs.empty()) {
       std::string reason;
       if (!handAcquisition.open(&reason)) throw std::runtime_error(reason);
@@ -302,7 +306,7 @@ int main() {
       for (const plugins::Plugin& p : catalog.all())
         if (name == p.info.name) pluginDir = p.dir;
       c["xrb"] = {{"exeDir", narrow(dir)}, {"dataDir", narrow(dataDir)}, {"pluginDir", narrow(pluginDir)},
-                  {"debugImages", args.cameraView}, {"view", args.view}};
+                  {"debugImages", args.cameraView}, {"view", sel.view}};
       return c.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     };
 
@@ -314,8 +318,8 @@ int main() {
     if (!providers::openDisplay(sel.display, sel.displayFallback, catalog, configFor, &sink, &display, &dinfo, &err))
       throw std::runtime_error(err);
     const bool switchable = dinfo.can_switch != 0;
-    bool stereo = dinfo.can_stereo && dinfo.layout == XRB_LAYOUT_SBS && args.view != "2d";
-    bool orthographic = args.cameraProjection == "orthographic";
+    bool stereo = dinfo.can_stereo && dinfo.layout == XRB_LAYOUT_SBS && sel.view != "2d";
+    bool orthographic = sel.cameraProjection == "orthographic";
     RECT monitor{0, 0, args.windowW, args.windowH};
     if (dinfo.has_monitor) monitor = {dinfo.monitor_left, dinfo.monitor_top, dinfo.monitor_right, dinfo.monitor_bottom};
     // The display provider chooses whether its window is fullscreen, including in 2D.
@@ -645,6 +649,9 @@ int main() {
     info->SetBool("stereo", stereo);
     info->SetBool("fullscreen", fullscreen);
     info->SetBool("mouseEnabled", sel.mouse);
+    if (!sel.cursor.empty()) info->SetString("cursorStyle", sel.cursor);
+    if (sel.cursorScale > 0) info->SetDouble("cursorScale", sel.cursorScale);
+    if (!sel.appVersion.empty()) info->SetString("appVersion", sel.appVersion);
     info->SetBool("switchable", switchable);  // the view can change at run time (see kView on the channel)
     CefRefPtr<CefDictionaryValue> panel = CefDictionaryValue::Create();
     panel->SetDouble("widthM", dinfo.width_m);
