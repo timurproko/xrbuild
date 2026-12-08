@@ -30,8 +30,8 @@ The maintainer integration decision accepts these scenarios:
     "A changed, malformed or incomplete archive, an extra install file, low disk space or a cancelled unpack publishes no copy.",
     "Later starts reuse the verified copy without reading the archive; loose-file packages run exactly as before."
   ],
-  "archiveDigest": "082234df211be00d7e6242057d014570b6bda17ee1c8304e5ff11b528f471586",
-  "specDigest": "8b50e08b1922f42f9933082130fd305ecea880cd9c2e4184ea0b64e0a0b4d9e6",
+  "archiveDigest": "1c71da373f367ec3a5087a995112be98089f3e622233830c107f36efcdb5a08f",
+  "specDigest": "89d465c73ebd20942d2c83a2b2316c50ba2d24f75718e9ab10598da12f6bfdb0",
   "tasksDigest": "75f0f5186926649bd719890ffd0a9c2ab0b8da02cc341eab97592511e8009424",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
