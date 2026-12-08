@@ -651,6 +651,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const runtime = panel.runtimeSettings(p.id)?.componentSettings ?? {};
       return sendJson(res, 200, Object.fromEntries(groups.map(group => [group.id, { ...group.values, ...runtime[group.id] }])));
     }
+    // The cursor a running app reads live, behind the same run scope as its component settings.
+    if (is('GET', 'app-cursor')) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App cursor scope is not active');
+      const cursor = await panel.appCursor(await findProject(url.searchParams.get('project')!));
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App cursor scope is not active');
+      res.setHeader('cache-control', 'no-store');
+      return sendJson(res, 200, cursor);
+    }
     if (is('GET', 'projects')) {
       const catalog = await discoverProjectCatalog(core, workspace, projects);
       const liveProjects = catalog.projects.map(record => record.project).filter(p => !isArchivedId(p.id));
@@ -741,6 +749,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         writeManifestRevision = embeddedManifestRevision(p);
       }
       if (p.origin !== 'bundled' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) assertEditableProject(core, projects, p);
+      // The app's cursor style and scale: saved, and also while the app runs, which reads them live.
+      if (method === 'PUT' && rest.length === 1 && rest[0] === 'app-cursor') {
+        if (!p.readOnly) assertWritablePath(core, projectWritableRoot(projects, p), path.join(p.dir, projectManifest(p)));
+        const saved = await panel.saveAppCursor(p, await readJson<{ cursor?: unknown; cursorScale?: unknown }>(req));
+        return sendJson(res, 200, saved);
+      }
       let writable = projectWritableRoot(projects, p);
       const checkWriteRevision = async () => {
         if (p.origin === 'bundled') assertEditableProject(core, projects, p);

@@ -2,7 +2,7 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { isCursorStyle, resolveCursorStyle } from '../../runtime/src/cursor-style.ts';
+import { CURSOR_SCALE, isCursorScale, isCursorStyle, resolveCursorStyle } from '../../runtime/src/cursor-style.ts';
 import { cursorStyleChoices } from '../../runtime/src/cursor-style-labels.ts';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -81,7 +81,7 @@ import { HandMeshRetirement } from './hand-mesh-retirement.ts';
 import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, appHandPresetsList, mutateHandPresets, detachHandPreset } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
-import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
+import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
 import { discoverPublishers, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
@@ -272,6 +272,8 @@ const handSkippedNotice = (reason: string) => `Hands: ${reason}; running without
 /** What a Build has resolved its package to need; the prepared-runtimes entry of the preparation list reads it. */
 // `mesh` is the selected mesh layer: it owns plugin dependencies its payload needs, not delivery runtimes.
 interface DeliveryNeeds { owners: DeliveryOwner[]; use: DeliveryUse; mesh?: DeliveryOwner }
+/** An app's cursor style and scale as runs and packages start it (Settings > Mouse). */
+interface AppCursor { cursor?: string; cursorScale?: number }
 const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners, needs.mesh] : needs.owners;
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
 const READY: PreparationCheck = { ready: true };
@@ -1916,7 +1918,7 @@ export class Panel {
    * selection needs, and the host configuration with the Run values' fullscreen, 2D and display fallback. The platform is
    * the app's own (its Build tab: Desktop has none, Station is `station`); it is never taken from a Run preset.
    */
-  private async packageRunInputs(own: Manifest, body: { runPreset?: unknown; run?: unknown }, cursor?: string) {
+  private async packageRunInputs(own: Manifest, body: { runPreset?: unknown; run?: unknown }, appCursor: AppCursor = {}) {
     const run = buildTargetOf(own) === 'webxr' ? null : await this.packageRun(body);
     const m = withPackageRun(own, run?.values);
     const packaging = this.packagingOf(m);
@@ -1934,14 +1936,15 @@ export class Panel {
     // missing on the target machine falls back to the desktop display instead of stopping the app.
     if (config) Object.assign(config, { ...(run?.values.flat ? { cameraProjection: 'orthographic', ...(selection.display !== 'desktop' ? { view: '2d' } : {}) } : {}),
       ...(selection.display !== 'desktop' ? { displayFallback: 'desktop' } : {}) });
-    // The app's cursor style starts the package as it starts a run; unset, the packaged runtime uses its default.
-    if (config && isCursorStyle(cursor)) Object.assign(config, { cursor });
+    // The app's cursor style and scale start the package as they start a run; unset, the packaged runtime's defaults.
+    if (config && isCursorStyle(appCursor.cursor)) Object.assign(config, { cursor: appCursor.cursor });
+    if (config && isCursorScale(appCursor.cursorScale)) Object.assign(config, { cursorScale: appCursor.cursorScale });
     return { run, m, selection, plugins, config, packaging };
   }
-  /** An app's cursor style: a bundled app's personal choice (its run settings), else its manifest's. */
-  private async appCursorOf(p: Project): Promise<string | undefined> {
-    const personal = p.readOnly && p.origin === 'bundled' && p.manifest ? (await readProjectRunSettings(this.repo, this.workspace, p).catch(() => null))?.values.cursor : undefined;
-    return personal ?? p.manifest?.cursor;
+  /** An app's cursor style and scale: a bundled app's personal choice (its run settings), else its manifest's. */
+  private async appCursorOf(p: Project): Promise<AppCursor> {
+    const personal = p.readOnly && p.origin === 'bundled' && p.manifest ? (await readProjectRunSettings(this.repo, this.workspace, p).catch(() => null))?.values : undefined;
+    return { cursor: personal?.cursor ?? p.manifest?.cursor, cursorScale: personal?.cursorScale ?? p.manifest?.cursorScale };
   }
   private async packageRun(body: { runPreset?: unknown; run?: unknown }): Promise<{ values: RunPresetValues; source: string; warning?: string } | null> {
     const current = body.run === undefined || body.run === null ? null : runPresetValues(body.run);
@@ -1983,7 +1986,7 @@ export class Panel {
       return this.startJob('package', p.id, recipe.title, recipe.work);
     });
   }
-  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }, cursor?: string) {
+  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }, cursor?: AppCursor) {
     const own = this.editableManifest(p);
     const { run, m, selection, plugins, config, packaging } = await this.packageRunInputs(own, body, cursor);
     if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
@@ -2128,6 +2131,55 @@ export class Panel {
     } finally { this.settingsWrites.delete(p.id); }
   }
 
+  /** The cursor style and scale a running app reads live (GET /api/app-cursor): what is saved for the app now. */
+  async appCursor(p: Project): Promise<AppCursor> {
+    const cursor = await this.appCursorOf(p);
+    return { cursor: resolveCursorStyle(cursor.cursor), cursorScale: isCursorScale(cursor.cursorScale) ? cursor.cursorScale : CURSOR_SCALE.default };
+  }
+
+  /**
+   * Saves an app's cursor style and scale, also while that app runs: the run reads them live, so they are the one
+   * choice that changes during a run and is still saved. Only these two fields change; every other setting keeps its
+   * idle-only lock. A bundled app keeps them with its personal run settings, any other app in its manifest.
+   */
+  async saveAppCursor(p: Project, body: { cursor?: unknown; cursorScale?: unknown }): Promise<AppCursor> {
+    if (!isCursorStyle(body.cursor)) throw new HttpError(400, 'cursor must be one of the cursor styles');
+    if (body.cursorScale !== undefined && !isCursorScale(body.cursorScale)) throw new HttpError(400, `cursorScale must be ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
+    if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
+    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
+    const job = this.jobs.active().find(j => j.projectId === p.id);
+    if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
+    if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
+    const cursor = body.cursor, cursorScale = body.cursorScale as number | undefined;
+    this.settingsWrites.add(p.id);
+    try {
+      if (p.readOnly && p.origin === 'bundled') {
+        const current = await readProjectRunSettings(this.repo, this.workspace, p);
+        const overrides: Record<string, unknown> = { ...current.overrides, cursor };
+        if (cursorScale === undefined) delete overrides.cursorScale; else overrides.cursorScale = cursorScale;
+        await saveProjectRunSettings(this.repo, this.workspace, p, overrides, current.revision);
+      } else {
+        // A running bundled app's own run holds its operation lock; this panel is that holder, and the save is one atomic
+        // manifest write of the two fields, so it goes ahead inside the run. Otherwise the lock is taken as for any save.
+        const write = async () => {
+          const fresh = await readProject(p.dir, p.id, p.section);
+          if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
+          const manifest: Manifest = { ...fresh.manifest, cursor };
+          if (cursorScale === undefined) delete manifest.cursorScale; else manifest.cursorScale = cursorScale;
+          const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
+            if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
+            throw e;
+          });
+          if (r.errors.length) throw new HttpError(400, 'invalid settings', r.errors);
+        };
+        if (this.runner.projectId === p.id) await write();
+        else await withEmbeddedProjectLock(this.repo, this.projects, p, write);
+      }
+      this.hub.send('projects-changed', { projectId: p.id });
+      return { cursor, cursorScale };
+    } finally { this.settingsWrites.delete(p.id); }
+  }
+
   private holdProjectRun(release: () => Promise<void>): boolean {
     if (!this.runner.busy) return false;
     const idle = (state: { phase: string }) => {
@@ -2228,8 +2280,8 @@ export class Panel {
     }
     const route = projectPreviewRoute(p, bundledOutput ?? undefined);
     if (this.runner.busy) throw new HttpError(409, 'stop the running app first');
-    // The app's own cursor style (Settings > Cursor); unset, the runtime default.
-    const cursor = resolveCursorStyle(m.cursor);
+    // The app's own cursor style and scale (Settings > Mouse); unset, the runtime defaults.
+    const cursor = resolveCursorStyle(m.cursor), cursorScale = isCursorScale(m.cursorScale) ? m.cursorScale : undefined;
     const session = randomUUID();
     const projection = flat ? 'orthographic' : 'perspective';
     const selection = await this.effectiveSelection(m, 'webxr');
@@ -2258,6 +2310,7 @@ export class Panel {
         url.searchParams.set('app-mouse', mouseEnabled ? '1' : '0');
         url.searchParams.set('app-hand', selection.handPolicy);
         url.searchParams.set('app-cursor', cursor);
+        if (cursorScale !== undefined) url.searchParams.set('app-cursor-scale', String(cursorScale));
         url.searchParams.set('app-preview-session', session);
         url.searchParams.set('app-preview-fullscreen', browser.fullscreen ? '1' : '0');
         url.searchParams.set('app-preview-route', route);
@@ -2335,8 +2388,8 @@ export class Panel {
       if (p.workingRoot) await this.ensureEffectiveDevInstalled(p); else await this.ensureDevInstalled();
     }
     const attemptedAt = Date.now();
-    // The app's own cursor style (Settings > Cursor); unset, the runtime default.
-    const cursor = resolveCursorStyle(m.cursor);
+    // The app's own cursor style and scale (Settings > Mouse); unset, the runtime defaults.
+    const cursor = resolveCursorStyle(m.cursor), cursorScale = isCursorScale(m.cursorScale) ? m.cursorScale : undefined;
     this.nativeHandPolicy = selection.handPolicy === 'off' ? 'off' : 'native';
     this.activeHandPresetId = selection.handPresetId;
     const nativeHands = new LiveHands(selection.handProfile!, selection.handRevision);
@@ -2362,8 +2415,8 @@ export class Panel {
         projectId: p.id, projectName: m.name, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         builtUrl: mode === 'built' && this.panelUrl
-          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
-        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, flat, switchView: selection.display !== 'desktop', cameraView,
+          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
+        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, flat, switchView: selection.display !== 'desktop', cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],
       });

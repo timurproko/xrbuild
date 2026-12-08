@@ -16,10 +16,13 @@ import { digest, plainPath } from './package-content.ts';
 // (.cursor-first, .cursor-preview*: the cursor alone, no tile), on the dropdown's row by --xrb-select-h, the dropdown found
 // by its .xrb-field-label class (55 -> 57 markers: that custom property and that class). design-system.css caps a toast's
 // message at three lines that scroll (.xrb-toast-text; 935 -> 936 markers, that class). Nothing else changed.
+// Then style.css gives the Mouse row its Scale (number field and slider, .cursor-scale-row with the panel's
+// .xrb-number-control) and a next row for a cursor's own options (.cursor-options); the preview's slot is a square of
+// --xrb-select-h with the cursor centred (57 -> 63 markers: those uses of that property and that class). Nothing else changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['a1a93be7d057dede49027f4d51106f8eed79330cea85c3277ff81ae990deb7fb', 61, 'a05b923ed10e861c2301f8548ed18724c28f0c1ecf0709f9be14d28eead96ba9'],
   'design-system.css': ['4173cdaa86dc56272d17a43cd1af938b99c1395bfa58f39b8c805d9ec2b1350f', 936, 'b07dbf387b6864fade000cf4faf59130a10c80ca35dab08c02cbe98c109e10bb'],
-  'style.css': ['5ecb8076f35af6697608341eaf17ca355e42c377ca5497294a0d406c63d625e8', 57, 'a85aa0e3d343aba3dcd4f1f06a225e2467bfbeed4562d757ea8540fd63e38280'],
+  'style.css': ['1a6b897fbe9456a8b8e5c8ee5dc7bfa9085984c3ce8f0107396774ecb34f56a1', 63, '3f71a3e22ad46678756f7c8586f6918f939e44b2841e9c61ce53aaef17a5c5b4'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

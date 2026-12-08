@@ -55,6 +55,11 @@ Selection selectRoles(const nlohmann::json& file, const HostArgs& args) {
     // A style name only (lowercase words and dashes): the runtime resolves it against its own list.
     const std::string c = stringAt(file, "cursor");
     if (!c.empty() && c.size() <= 32 && std::all_of(c.begin(), c.end(), [](char ch) { return (ch >= 'a' && ch <= 'z') || ch == '-'; })) s.cursor = c;
+    // The cursor's size factor: a number from 0.5 to 3 (the runtime rounds it to its 0.1 steps); anything else is ignored.
+    if (auto scale = file.find("cursorScale"); scale != file.end() && scale->is_number()) {
+      const double v = scale->get<double>();
+      if (v >= 1.0 && v <= 5.0) s.cursorScale = v;
+    }
   }
   s.input = !args.input.empty() ? args.input : stringAt(file, "input");
   s.display = !args.display.empty() ? args.display : stringAt(file, "display");

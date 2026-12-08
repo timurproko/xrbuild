@@ -13,6 +13,17 @@ test("an app's cursor is one of the runtime's cursor styles", () => {
   assert.equal(validateManifest({ ...app, cursor: 3 }, '.').filter(e => e.field === 'cursor').length, 1);
 });
 
+test("an app's cursor scale is 1 to 5 in steps of 0.1; one stored below 1 from before stays valid and reads as 1", () => {
+  const errors = (cursorScale: unknown) => validateManifest({ ...app, cursorScale }, '.').filter(e => e.field === 'cursorScale').length;
+  for (const value of [1, 1.5, 2.5, 5, 0.5]) assert.equal(errors(value), 0, String(value));
+  for (const value of [5.1, 1.05, 0, -1, '2', null]) assert.equal(errors(value), 1, String(value));
+  assert.deepEqual(validateRunOverrides({ cursorScale: 2.5 }), { cursorScale: 2.5 });
+  assert.throws(() => validateRunOverrides({ cursorScale: 9 }));
+  const project = { id: 'sample', origin: 'bundled', readOnly: true, manifest: { ...app, cursorScale: 2 } } as any;
+  const values = { inputs: ['mouse'], display: 'desktop', fullscreen: false, monitor: 0 } as any;
+  assert.equal(withRunSettings(project, { revision: 'r', defaults: values, overrides: {}, values: { ...values, cursorScale: 3 } } as any).manifest!.cursorScale, 3, 'the personal scale wins');
+});
+
 test("a read-only app's cursor override is validated and applied over its manifest", () => {
   assert.deepEqual(validateRunOverrides({ cursor: 'ring-dot' }), { cursor: 'ring-dot' });
   assert.throws(() => validateRunOverrides({ cursor: 'laser' }));

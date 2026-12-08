@@ -6,7 +6,7 @@ import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { assertWritablePath } from './project-access.ts';
 import { projectFile } from './embedded-projects.ts';
 import { validAppHandPreset } from './hand-preset-id.ts';
-import { isCursorStyle } from '../../runtime/src/cursor-style.ts';
+import { isCursorScale, isCursorStyle, isStoredCursorScale } from '../../runtime/src/cursor-style.ts';
 import { HttpError } from './http.ts';
 import { projectManifest, manifestFile, MANIFEST, logicalInputs, selectionOf, type Manifest, type Project } from './projects.ts';
 import { providerRunSchemas, applyProviderRunOverrides, selectedRunProviders, privateRunField, type ProviderRunOverride, type ProviderRunSchema, type ProviderSettingsOptions } from './project-provider-settings.ts';
@@ -23,6 +23,8 @@ export interface ProjectRunValues {
   handPreset?: string;
   /** The app's cursor style (a bundled app keeps it here, as its personal choice). */
   cursor?: string;
+  /** The app's cursor scale, kept here the same way. */
+  cursorScale?: number;
   providerSettings?: Record<string, ProviderRunOverride>;
 }
 export type ProjectRunOverrides = Partial<ProjectRunValues>;
@@ -59,6 +61,7 @@ export function validateRunOverrides(value: unknown): ProjectRunOverrides {
     if (key === 'inputs') valid = Array.isArray(field) && field.length <= 16 && field.every(input => typeof input === 'string' && PROVIDER.test(input) && input !== 'none') && new Set(field).size === field.length;
     if (key === 'handPreset') valid = validAppHandPreset(field);
     if (key === 'cursor') valid = isCursorStyle(field);
+    if (key === 'cursorScale') valid = isStoredCursorScale(field);
     if (key === 'display') valid = typeof field === 'string' && PROVIDER.test(field);
     if (key === 'monitor') valid = Number.isInteger(field) && Number(field) >= 0 && Number(field) <= 255;
     if (['fullscreen', 'flat', 'cameraView'].includes(key)) valid = typeof field === 'boolean';
@@ -74,7 +77,7 @@ export function validateRunOverrides(value: unknown): ProjectRunOverrides {
 }
 function defaultsOf(m: Manifest): ProjectRunValues {
   const selection = selectionOf(m), desktop = m.plugins?.desktop;
-  return { inputs: [...selection.inputs ?? []], display: selection.display, handPreset: m.handPreset ?? 'default', ...(isCursorStyle(m.cursor) ? { cursor: m.cursor } : {}),
+  return { inputs: [...selection.inputs ?? []], display: selection.display, handPreset: m.handPreset ?? 'default', ...(isCursorStyle(m.cursor) ? { cursor: m.cursor } : {}), ...(isCursorScale(m.cursorScale) ? { cursorScale: m.cursorScale } : {}),
     monitor: Number.isInteger(desktop?.monitor) && Number(desktop?.monitor) >= 0 && Number(desktop?.monitor) <= 255 ? Number(desktop!.monitor) : 0,
     fullscreen: desktop?.fullscreen === true, flat: false, cameraView: false };
 }
@@ -178,5 +181,6 @@ export function withRunSettings(p: Project, settings: ProjectRunSettings): Proje
   for (const [provider, record] of Object.entries(settings.values.providerSettings ?? {})) if (selected.has(provider)) plugins[provider] = { ...plugins[provider], ...record.values };
   return { ...p, manifest: { ...m, inputs: [...settings.values.inputs], display: settings.values.display, handPreset: settings.values.handPreset ?? 'default',
     ...(settings.values.cursor ?? m.cursor ? { cursor: settings.values.cursor ?? m.cursor } : {}),
+    ...(settings.values.cursorScale ?? m.cursorScale ? { cursorScale: settings.values.cursorScale ?? m.cursorScale } : {}),
     plugins: { ...plugins, desktop: { ...plugins.desktop, fullscreen: settings.values.fullscreen, monitor: settings.values.monitor } } } };
 }

@@ -455,13 +455,17 @@ dialog.ask .log { max-height: 200px; }
 .hands-adjust-dialog .hands-adjust-body.is-loading #hands-adjust-root { visibility: hidden; }
 /* The app's in-app Debug overlay switch: a Settings field like the others, the switch under its title at the column start. */
 .settings-debug-switch { display: flex; align-items: center; justify-content: flex-start; min-height: 36px; }
-/* Settings > Mouse: the Cursor dropdown fills the first column up to the preview, whose slot (the widest cursor, the cursor
-   flush right) ends on the column's right edge, so nothing moves between options; Dot (Ring only) opens the second column.
-   The preview is the cursor alone on the panel's surface, whole, centred on the dropdown's row by an empty label line. Auto
-   shows the cursor it resolves to, with no caption. */
+/* Settings > Mouse, row 1: the Cursor dropdown fills the first column up to a regular gap before the preview's slot (a
+   square one dropdown high), which ends on the column's right edge, so nothing moves between options or scales; Scale (number
+   field and slider) fills the second column. Row 2, only for a cursor with options of its own (Ring's Dot), starts under
+   Cursor. The preview is the cursor alone on the panel's surface, whole, centred on the dropdown's row by an empty label
+   line, centred in its slot and sized by Scale about that centre. Auto shows the cursor it resolves to, with no caption. */
 .cursor-first { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .cursor-first > .xrb-field-label:first-child { flex: 1 1 0; min-width: 0; }
-.cursor-preview-field { flex: 0 0 26px; }
-.cursor-preview { display: flex; align-items: center; justify-content: flex-end; height: var(--xrb-select-h); pointer-events: none; }
-.cursor-preview-mark { display: flex; align-items: center; justify-content: flex-end; flex: 0 0 26px; }
-.cursor-preview img { display: block; flex: 0 0 auto; }
+.cursor-preview-field { flex: 0 0 var(--xrb-select-h); }
+.cursor-preview { display: flex; align-items: center; justify-content: center; height: var(--xrb-select-h); pointer-events: none; }
+.cursor-preview-mark { display: flex; align-items: center; justify-content: center; flex: 0 0 var(--xrb-select-h); height: var(--xrb-select-h); }
+.cursor-preview img { display: block; flex: 0 0 auto; width: auto; }
+.cursor-options { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+.cursor-scale-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: var(--xrb-space-stack); min-width: 0; height: var(--xrb-select-h); }
+.cursor-scale-row > .xrb-number-control { min-width: 0; }

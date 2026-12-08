@@ -21,6 +21,8 @@ struct Selection {
   std::string view = "3d", cameraProjection = "perspective";
   // The app's cursor style (the runtime's names, checked there); empty: the runtime default.
   std::string cursor;
+  // The app's cursor scale, 0.5 to 3; 0: not set (the runtime default, 1).
+  double cursorScale = 0;
 };
 
 // Reads a JSON object from `path`. Missing file: false with an empty error.

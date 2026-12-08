@@ -31,7 +31,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed after xrbuild-live-updates (on main with panel-scene-cursor): host.json may set the startup view and camera
 // projection, and the app's cursor style (1-32 characters of a-z and '-'; the host reports it as cursorStyle, the page
 // resolves auto and the host's existing whitelist accepts system, ring, ring-dot and arrow); host tests cover each. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '15a38e2b58676f9b7f33b85258ea4cf85c58d5fa63310cadb4e96be8602aa9a7';
+// Reviewed again (xrbuild-live-updates, cursor scale): host.json may set the cursor scale, a number from 1 to 5 that the host
+// reports as cursorScale (anything else is left out, and the page uses 1); host tests cover it. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '00c6d924f3f980f957fccedc0d090470dce840ac3ae76e830d18206e42e31dd0';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

@@ -336,6 +336,11 @@ static void testHostConfig() {
   for (const char* style : {"auto", "arrow"}) EXPECT(hostcfg::selectRoles(json{{"cursor", style}}, HostArgs{}).cursor == style);
   EXPECT(hostcfg::selectRoles(json::object(), HostArgs{}).cursor.empty());
   EXPECT(hostcfg::selectRoles(json::parse(R"({"cursor":"Ring<script>"})"), HostArgs{}).cursor.empty());
+  // The cursor scale passes through from 1 to 5; missing, out of range or not a number is not set (0).
+  EXPECT(hostcfg::selectRoles(json::parse(R"({"cursorScale":1.5})"), HostArgs{}).cursorScale == 1.5);
+  for (const char* text : {R"({"cursorScale":1})", R"({"cursorScale":5})"}) EXPECT(hostcfg::selectRoles(json::parse(text), HostArgs{}).cursorScale > 0);
+  for (const char* text : {R"({})", R"({"cursorScale":0.5})", R"({"cursorScale":5.5})", R"({"cursorScale":"2"})", R"({"cursorScale":null})"})
+    EXPECT(hostcfg::selectRoles(json::parse(text), HostArgs{}).cursorScale == 0);
 
   a.pluginOptions = {{"tracker", "exposureUs", "8000"}, {"tracker", "area.size", "[0.4,0.3,0.3]"}, {"stereo", "mode", "2d"}};
   const json hp = hostcfg::pluginConfig(file, "tracker", a);

@@ -1,7 +1,7 @@
 // What the native host injects before any page script runs (native/host/src/host_info.cpp).
 // Absent in a normal browser: the SDK then falls back to emulation.
 
-import type { EffectiveCursorStyle } from './cursor-style.ts';
+import type { NativeCursorStyle } from './cursor-style.ts';
 
 export interface DisplayInfo {
   /** active panel area in metres */
@@ -27,6 +27,8 @@ export interface HostInfo {
   mouseEnabled?: boolean;
   /** The app's cursor style recorded in a package's host configuration; a launch parameter (`app-cursor`) wins. */
   cursorStyle?: string;
+  /** The app's cursor scale recorded in a package's host configuration; a launch parameter (`app-cursor-scale`) wins. */
+  cursorScale?: number;
   /** Managed run binding; latest profile is retained on the authenticated host channel. */
   handProfileRunId?: string;
   /** Portable frozen package profile, encoded to preserve arrays through the native bridge. */
@@ -47,7 +49,7 @@ export interface HostInfo {
   /** Page-scoped native shell bridge; the host rejects non-fullscreen close requests. */
   requestClose?(): void;
   /** The style the page shows; the host hides the system pointer over the window unless it is `system`. */
-  setCursorStyle?(style: EffectiveCursorStyle): void;
+  setCursorStyle?(style: NativeCursorStyle): void;
   /** true: the page is 2 x eye.width wide, left eye in the left half (the view at start-up; see Runtime.stereo for the live value) */
   stereo: boolean;
   /** the display has a switchable session: the view can switch between 2D and 3D while the app runs (absent in older hosts) */

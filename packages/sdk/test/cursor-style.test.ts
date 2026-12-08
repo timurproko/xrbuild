@@ -5,7 +5,7 @@ import { MouseCursor } from '../src/interaction/core/cursor.ts';
 import { Interactor } from '../src/interaction/core/interactor.ts';
 import { PokeTarget } from '../src/interaction/core/targets.ts';
 import { PanelFrame } from '../src/stereo.ts';
-import { CURSOR_STYLES, resolveCursorStyle, resolveEffectiveStyle } from '../src/cursor-style.ts';
+import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isStoredCursorScale, nativeCursorStyle, resolveCursorScale, resolveCursorStyle, resolveEffectiveStyle } from '../src/cursor-style.ts';
 import { ARROW_HOVER_OFFSET, ARROW_TEXTURE_SIZE } from '../src/interaction/core/cursor.ts';
 
 test('cursor parser defaults unknown styles to auto', () => {
@@ -13,17 +13,36 @@ test('cursor parser defaults unknown styles to auto', () => {
   for (const style of CURSOR_STYLES) assert.equal(resolveCursorStyle(style), style);
 });
 
-test('auto resolves per display and view; explicit styles never change', () => {
+test('auto and system resolve per display and view; the other styles never change', () => {
   const table = [
-    { name: 'desktop', stereo: false, pointerSpansPanel: false, auto: 'system' },
-    { name: 'side-by-side display without the capability', stereo: true, pointerSpansPanel: false, auto: 'system' },
-    { name: 'panel in 3D', stereo: true, pointerSpansPanel: true, auto: 'arrow' },
-    { name: 'panel in 2D', stereo: false, pointerSpansPanel: true, auto: 'system' },
+    { name: 'desktop', stereo: false, pointerSpansPanel: false, auto: 'system', system: 'system' },
+    { name: 'side-by-side display without the capability', stereo: true, pointerSpansPanel: false, auto: 'system', system: 'system' },
+    { name: 'panel in 3D', stereo: true, pointerSpansPanel: true, auto: 'arrow', system: 'pointer' },
+    { name: 'panel in 2D', stereo: false, pointerSpansPanel: true, auto: 'system', system: 'system' },
   ] as const;
   for (const row of table) {
     assert.equal(resolveEffectiveStyle('auto', row), row.auto, row.name);
-    for (const style of ['system', 'ring', 'ring-dot', 'arrow'] as const) assert.equal(resolveEffectiveStyle(style, row), style, `${row.name}: ${style}`);
+    // System on a panel in 3D is drawn in the scene, as the operating system's pointer is not part of the 3D picture.
+    assert.equal(resolveEffectiveStyle('system', row), row.system, `${row.name}: system`);
+    for (const style of ['ring', 'ring-dot', 'arrow'] as const) assert.equal(resolveEffectiveStyle(style, row), style, `${row.name}: ${style}`);
   }
+});
+
+test('the host shows the operating system pointer only for system; a drawn system pointer hides it', () => {
+  assert.equal(nativeCursorStyle('system'), 'system');
+  assert.equal(nativeCursorStyle('pointer'), 'arrow', 'the host hides the real pointer, as for the arrow');
+  for (const style of ['ring', 'ring-dot', 'arrow'] as const) assert.equal(nativeCursorStyle(style), style);
+});
+
+test('cursor scale: 1 to 5 in steps of 0.1, default 1; launch text is read as a number; below 1 reads as 1', () => {
+  assert.deepEqual({ ...CURSOR_SCALE }, { min: 1, max: 5, step: 0.1, default: 1 });
+  for (const value of [1, 1.5, 2.3, 3, 4.2, 5]) { assert.equal(isCursorScale(value), true, String(value)); assert.equal(resolveCursorScale(value), value); }
+  for (const value of [0.5, 0.9, 5.1, 1.05, 0, -1, NaN, Infinity, '1.5', null, undefined, {}]) assert.equal(isCursorScale(value), false, String(value));
+  assert.equal(resolveCursorScale('1.5'), 1.5, 'launch parameter text');
+  assert.equal(resolveCursorScale(1.1 + 0.2), 1.3, 'float noise is rounded to the step');
+  for (const value of [0.5, 0.7, '0.5']) assert.equal(resolveCursorScale(value), 1, `a value stored before the minimum was 1 (${value}) reads as 1`);
+  for (const value of [0.5, 0.9]) assert.equal(isStoredCursorScale(value), true, `${value} is still a valid stored value`);
+  for (const value of ['', 'big', '9', 0, -1, 5.5, null, undefined]) assert.equal(resolveCursorScale(value), 1, String(value));
 });
 
 for (const style of ['system', 'auto', 'ring', 'ring-dot'] as const) test(`${style} cursor respects hover, disabled targets and idle hiding`, () => {
@@ -76,7 +95,7 @@ test('arrow lies on the glass, sits in front of a target, pulses on click and hi
   const move = (x: number, time: number) => { interaction.pointerMove(ray(x)); frame(time); };
   const base = 0.0116;  // the whole arrow texture on the panel, as the reference cursor's sprite
   assert.equal(cursor.style, 'arrow');
-  assert.deepEqual(cursor.children.map(c => c.visible), [false, false, true], 'only the arrow quad is shown');
+  assert.deepEqual(cursor.children.map(c => c.visible), [false, false, true, false], 'only the arrow quad is shown');
 
   move(0.1, 10);  // over nothing: tip on the glass under the pointer, parallel to the panel
   assert.equal(cursor.visible, true);
@@ -120,10 +139,13 @@ test('the shown style changes at run time', () => {
   cursor.setStyle('arrow');
   cursor.update(interaction, panel, eye, 10, 1 / 60);
   assert.equal(cursor.visible, true);
-  assert.deepEqual(cursor.children.map(c => c.visible), [false, false, true]);
+  assert.deepEqual(cursor.children.map(c => c.visible), [false, false, true, false]);
+  cursor.setStyle('pointer');
+  cursor.update(interaction, panel, eye, 15, 1 / 60);
+  assert.deepEqual(cursor.children.map(c => c.visible), [false, false, false, true], 'the drawn system pointer');
   cursor.setStyle('ring');
   cursor.update(interaction, panel, eye, 20, 1 / 60);
-  assert.deepEqual(cursor.children.map(c => c.visible), [true, false, false]);
+  assert.deepEqual(cursor.children.map(c => c.visible), [true, false, false, false]);
   cursor.setStyle('system');
   cursor.update(interaction, panel, eye, 30, 1 / 60);
   assert.equal(cursor.visible, false);
@@ -149,10 +171,14 @@ test('a cursor is constructed under partial or broken DOM shims, falling back to
       const material = (cursor.children[2] as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>).material;
       if (name === 'recording context') {
         assert.ok(material.map, 'a usable context draws the texture');
-        assert.ok(calls.includes('moveTo') && calls.includes('lineTo') && calls.filter(c => c === 'fill').length === 2, name);
+        // The arrow fills its white and black bodies, the system pointer its white body.
+        assert.ok(calls.includes('moveTo') && calls.includes('lineTo') && calls.filter(c => c === 'fill').length === 3, name);
       } else {
         assert.equal(material.map, null, `${name}: untextured fallback`);
         assert.equal(material.color.getHexString(), '000000', `${name}: plain black arrow`);
+        const pointer = (cursor.children[3] as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>).material;
+        assert.equal(pointer.map, null, `${name}: untextured pointer`);
+        assert.equal(pointer.color.getHexString(), 'ffffff', `${name}: plain white pointer`);
       }
     }
     g.document = { createElement: () => { throw new Error('no canvas'); } };
@@ -162,4 +188,53 @@ test('a cursor is constructed under partial or broken DOM shims, falling back to
   } finally {
     for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
   }
+});
+
+test('the drawn system pointer lies on the glass, its tip on the pointer, and behaves as the arrow', () => {
+  const cursor = new MouseCursor({ style: 'arrow' }), interaction = new Interactor(), panel = new PanelFrame();
+  cursor.setStyle('pointer');
+  const eye = new THREE.Vector3(0, 0, 0.6);
+  interaction.add(new PokeTarget(new THREE.Group(), { inside: (x, y) => Math.abs(x) < 0.04 && Math.abs(y) < 0.04, top: 0.01, travel: 0.003 }));
+  const ray = (x: number) => new THREE.Ray(new THREE.Vector3(x, 0.02, 0.6), new THREE.Vector3(0, 0, -1));
+  const frame = (time: number) => { interaction.update([], 1); cursor.update(interaction, panel, eye, time, 1 / 60); };
+  const move = (x: number, time: number) => { interaction.pointerMove(ray(x)); frame(time); };
+  move(0.1, 10);
+  assert.equal(cursor.visible, true);
+  assert.ok(cursor.position.distanceTo(new THREE.Vector3(0.1, 0.02, 0)) < 1e-9, 'tip on the glass under the pointer');
+  assert.ok(cursor.quaternion.equals(panel.quaternion), 'parallel to the panel');
+  assert.ok(Math.abs(cursor.scale.x - 0.0116) < 1e-9, 'the arrow\'s size');
+  move(0.01, 20);
+  const hit = interaction.pointer!.hit!;
+  assert.ok(cursor.position.distanceTo(hit.clone().add(eye.clone().sub(hit).normalize().multiplyScalar(ARROW_HOVER_OFFSET))) < 1e-9, 'in front of the target');
+  interaction.pointerDown(ray(0.01)); frame(100);
+  assert.ok(Math.abs(cursor.scale.x - 0.8 * 0.0116) < 1e-9, 'pulses on click');
+  interaction.pointerUp(); frame(2200);
+  assert.equal(cursor.visible, false, 'hidden after 2 s idle');
+});
+
+test('the cursor scale sizes every drawn cursor and changes at run time', () => {
+  const sizes = (scale?: number) => {
+    const out: Record<string, number> = {};
+    for (const style of ['ring', 'ring-dot', 'arrow', 'pointer'] as const) {
+      const cursor = new MouseCursor({ style: 'ring', ...(scale === undefined ? {} : { scale }) }), interaction = new Interactor(), panel = new PanelFrame();
+      cursor.setStyle(style);
+      interaction.pointerMove(new THREE.Ray(new THREE.Vector3(0.1, 0, 0.6), new THREE.Vector3(0, 0, -1)));
+      interaction.update([], 1);
+      for (let i = 0; i < 120; i++) cursor.update(interaction, panel, new THREE.Vector3(0, 0, 0.6), 10 + i, 1 / 60);
+      out[style] = cursor.scale.x;
+    }
+    return out;
+  };
+  const base = sizes(), double = sizes(2), most = sizes(5), below = sizes(0.5), invalid = sizes(7);
+  for (const style of Object.keys(base)) {
+    assert.ok(Math.abs(double[style] - 2 * base[style]) < 1e-9, `${style}: twice as large at 2`);
+    assert.ok(Math.abs(most[style] - 5 * base[style]) < 1e-9, `${style}: five times as large at 5`);
+    assert.ok(Math.abs(below[style] - base[style]) < 1e-9, `${style}: below 1 reads as 1`);
+    assert.ok(Math.abs(invalid[style] - base[style]) < 1e-9, `${style}: an invalid scale is the default`);
+  }
+  assert.ok(Math.abs(base.ring - 0.006) < 1e-9 && Math.abs(base.arrow - 0.0116) < 1e-9 && Math.abs(base.pointer - 0.0116) < 1e-9, 'scale 1 keeps the sizes');
+  const cursor = new MouseCursor({ style: 'arrow', scale: 1.5 });
+  assert.equal(cursor.cursorScale, 1.5);
+  cursor.setScale(2.5); assert.equal(cursor.cursorScale, 2.5);
+  cursor.setScale(99); assert.equal(cursor.cursorScale, 1);
 });

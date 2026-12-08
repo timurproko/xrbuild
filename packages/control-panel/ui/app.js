@@ -1222,7 +1222,8 @@ async function applyRuntimeSettings(p, values) {
   } catch (error) { toast({ id: `runtime-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true); }
 }
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
-const LIVE_SETTINGS = /^componentSettings\./;
+// The app's cursor (Cursor, Dot, Scale) is saved, and the running app reads it live, so it stays editable too.
+const LIVE_SETTINGS = /^(?:componentSettings\.|cursor$|cursorDot$|cursorScale$)/;
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
  * value field is locked must not open: its choice would save without a value), and unlocks exactly what it locked
@@ -2563,33 +2564,49 @@ const loadCursorDrawing = () => cursorDrawingLoad ??= import('/sdk/interaction/c
 /** Auto as the run will resolve it: the scene arrow in 3D on a panel display, the system pointer otherwise. */
 const autoCursorFor = (p) => { const run = currentRunValues(p); return !run.flat && run.display !== 'desktop' ? 'arrow' : 'system'; };
 /**
- * The cursor itself, whole, drawn at pointer size on the panel's surface: the system pointer glyph, or the runtime's
- * own arrow and ring drawing. A data URL with its CSS size, or null before the drawing code has loaded.
+ * The cursor itself, whole, as the runtime draws it: the scene arrow, the drawn system pointer (System, and Auto where it
+ * resolves to the system pointer), or the ring. A data URL and its width-to-height ratio, made once per style; null before
+ * the drawing code has loaded. Its size follows the scale (cursorPreviewShare).
  */
+const cursorPreviewImages = new Map();
 function cursorPreviewImage(style) {
   if (!cursorDrawing) { void loadCursorDrawing(); return null; }
-  const scale = Math.max(2, Math.ceil(devicePixelRatio || 1)), canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+  const key = style === 'ring' || style === 'ring-dot' ? `${style}:${getComputedStyle(document.documentElement).getPropertyValue('--fg').trim()}` : style;
+  if (cursorPreviewImages.has(key)) return cursorPreviewImages.get(key);
+  const art = document.createElement('canvas'), ctx = art.getContext('2d');
   if (!ctx) return null;
-  // CSS size of each cursor: the pointer's usual 24-28px, with room for the arrow's outline and shadow inside.
-  const size = style === 'arrow' ? { width: 24, height: 30 } : style === 'system' ? { width: 20, height: 28 } : { width: 26, height: 26 };
-  canvas.width = size.width * scale; canvas.height = size.height * scale;
-  if (style === 'arrow') {
-    const art = document.createElement('canvas'); art.width = art.height = cursorDrawing.ARROW_TEXTURE_SIZE;
-    cursorDrawing.drawArrow(art.getContext('2d'));
-    // The arrow's own pixels: the outline reaches 11.5px past its points and the centred shadow about 24px beyond that.
-    const [[minX, minY], [maxX, maxY]] = cursorDrawing.ARROW_POINTS.reduce(([lo, hi], [x, y]) => [[Math.min(lo[0], x), Math.min(lo[1], y)], [Math.max(hi[0], x), Math.max(hi[1], y)]], [[Infinity, Infinity], [-Infinity, -Infinity]]);
-    const pad = 38, sx = minX - pad, sy = minY - pad, sw = maxX + pad - sx, sh = maxY + pad - sy, fit = Math.min(canvas.width / sw, canvas.height / sh);
-    ctx.drawImage(art, sx, sy, sw, sh, 0, 0, sw * fit, sh * fit);
-  } else if (style === 'ring' || style === 'ring-dot') {
-    cursorDrawing.drawRing(ctx, canvas.width, style === 'ring-dot', getComputedStyle(document.documentElement).getPropertyValue('--fg').trim() || '#ffffff');
+  art.width = art.height = cursorDrawing.ARROW_TEXTURE_SIZE;
+  let crop = [0, 0, art.width, art.height];
+  if (style === 'ring' || style === 'ring-dot') {
+    cursorDrawing.drawRing(ctx, art.width, style === 'ring-dot', getComputedStyle(document.documentElement).getPropertyValue('--fg').trim() || '#ffffff');
   } else {
-    // The system pointer: the operating system's white arrow with a black edge.
-    const points = [[2, 2], [2, 23], [7.5, 18], [11, 26], [14.5, 24.5], [11, 17], [18, 17]];
-    ctx.scale(scale, scale); ctx.lineJoin = 'round'; ctx.beginPath(); points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
-    ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#000000'; ctx.stroke();
+    const arrow = style === 'arrow', points = arrow ? cursorDrawing.ARROW_POINTS : cursorDrawing.POINTER_POINTS;
+    (arrow ? cursorDrawing.drawArrow : cursorDrawing.drawPointer)(ctx);
+    // The drawing's own pixels with room for its outline and shadow.
+    const [[minX, minY], [maxX, maxY]] = points.reduce(([lo, hi], [x, y]) => [[Math.min(lo[0], x), Math.min(lo[1], y)], [Math.max(hi[0], x), Math.max(hi[1], y)]], [[Infinity, Infinity], [-Infinity, -Infinity]]);
+    const pad = arrow ? 38 : 30;
+    crop = [minX - pad, minY - pad, maxX - minX + 2 * pad, maxY - minY + 2 * pad];
   }
-  return { src: canvas.toDataURL('image/png'), ...size };
+  const out = document.createElement('canvas'), fit = 120 / crop[3];
+  out.width = Math.round(crop[2] * fit); out.height = 120;
+  out.getContext('2d')?.drawImage(art, ...crop, 0, 0, out.width, out.height);
+  const image = { src: out.toDataURL('image/png'), ratio: crop[2] / crop[3] };
+  cursorPreviewImages.set(key, image);
+  return image;
 }
+/**
+ * The preview's size in its slot (a square one dropdown high, at the first column's end): the default, 1, is a pointer's
+ * size (60% of the slot) and the largest scale fills the slot, the steps between evenly, so the drawn size is clamped to the
+ * slot. It grows and shrinks about the slot's centre; the slot and the dropdown never move or change size.
+ */
+const cursorPreviewShare = (scale, range) => 0.6 + 0.4 * (Math.min(range.max, Math.max(range.min, scale)) - range.min) / (range.max - range.min);
+const cursorPreviewCss = (share, ratio) => `height: calc(var(--xrb-select-h) * ${(share * Math.min(1, 1 / ratio)).toFixed(4)}); aspect-ratio: ${ratio.toFixed(4)}`;
+/** Draws the preview at a scale, in place, while the slider moves. */
+function showCursorPreviewScale(scale) {
+  const img = document.querySelector('.cursor-preview img'), ratio = Number(img?.dataset.ratio);
+  if (img && Number.isFinite(scale) && ratio > 0) img.style.cssText = cursorPreviewCss(cursorPreviewShare(scale, cursorScaleRange()), ratio);
+}
+const cursorScaleRange = () => cursorChoices?.scale ?? { min: 1, max: 5, step: 0.1, default: 1 };
 /**
  * Settings' MOUSE section: the app's own cursor style (the Cursor field), shown while Mouse is among the RUN section's inputs. Cursor lists
  * the runtime's styles with one Ring entry. Right after it, the cursor the run shows; then Ring's Dot switch (ring /
@@ -2607,15 +2624,22 @@ function cursorSettingsField(p) {
   const label = (value) => cursorChoices?.styles.find((style) => style.value === value)?.label ?? value;
   const stored = m.cursor ?? cursorChoices?.default ?? '', style = stored === 'ring-dot' ? 'ring' : stored;
   const choice = field('Cursor', 'cursor', style, { options: styles.map((entry) => entry.value),
-    optionLabels: Object.fromEntries(styles.map((entry) => [entry.value, entry.label])), raw: true, busyLabel: cursorChoices ? null : 'Loading', disabled: projectRunning(p) });
+    optionLabels: Object.fromEntries(styles.map((entry) => [entry.value, entry.label])), raw: true, busyLabel: cursorChoices ? null : 'Loading' });
   // The preview: no tile, label or caption (Auto shows the cursor it resolves to, like any option); an empty label line keeps
   // it on the dropdown's row, centred on it. The dropdown fills the first column up to the preview, whose fixed slot ends on the column's right edge.
+  // A scale stored below the minimum (from before it was 1) shows, and is used, as the minimum.
+  const range = cursorScaleRange(), scale = typeof m.cursorScale === 'number' ? Math.min(range.max, Math.max(range.min, m.cursorScale)) : range.default;
   const shown = stored === 'auto' ? autoCursorFor(p) : stored, image = cursorChoices ? cursorPreviewImage(shown) : null;
-  const preview = `<div class="xrb-field-label cursor-preview-field" aria-hidden="true"><span class="cursor-preview-spacer">&nbsp;</span><span class="cursor-preview" data-cursor-preview="${esc(shown)}" title="${esc(label(shown))}"><span class="cursor-preview-mark">${image ? `<img src="${image.src}" width="${image.width}" height="${image.height}" alt="">` : ''}</span></span></div>`;
-  // Dot opens the second column, with the Debug Overlay's switch; only Ring has it.
+  const preview = `<div class="xrb-field-label cursor-preview-field" aria-hidden="true"><span class="cursor-preview-spacer">&nbsp;</span><span class="cursor-preview" data-cursor-preview="${esc(shown)}" title="${esc(label(shown))}"><span class="cursor-preview-mark">${image ? `<img src="${image.src}" data-ratio="${image.ratio.toFixed(4)}" style="${cursorPreviewCss(cursorPreviewShare(scale, range), image.ratio)}" alt="">` : ''}</span></span></div>`;
+  // Ring's Dot switch (the Debug Overlay's switch control): an option of that cursor only, on the next row.
   const dotOn = stored === 'ring-dot' || stored !== 'ring' && rememberedCursorDot(p);
-  const dot = style === 'ring' ? renderField('<span id="settings-cursor-dot-label">Dot</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" name="cursorDot" id="settings-cursor-dot" aria-labelledby="settings-cursor-dot-label" data-no-tooltip ${dotOn ? 'checked' : ''} ${projectRunning(p) ? 'disabled' : ''}></span></span>`, { tag: 'div' }) : '';
-  return `<div class="xrb-stack component-settings-group cursor-settings-group"><h2>Mouse</h2><div class="settings-grid"><div class="cursor-first">${choice}${preview}</div>${dot}</div></div>`;
+  const dot = style === 'ring' ? renderField('<span id="settings-cursor-dot-label">Dot</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" name="cursorDot" id="settings-cursor-dot" aria-labelledby="settings-cursor-dot-label" data-no-tooltip ${dotOn ? 'checked' : ''}></span></span>`, { tag: 'div' }) : '';
+  const bounds = `min="${range.min}" max="${range.max}" step="${range.step}"`;
+  const scaleField = renderField('<span id="settings-cursor-scale-label">Scale</span>', `<span class="cursor-scale-row"><input type="number" name="cursorScale" id="settings-cursor-scale" aria-labelledby="settings-cursor-scale-label" ${bounds} value="${scale}" required><input type="range" class="xrb-range" data-cursor-scale-range aria-label="Scale slider" ${bounds} value="${scale}"></span>`, { tag: 'div' });
+  // Row 1: Cursor and its preview fill the first column, Scale (the panel's number field and slider) the second. Row 2, only
+  // when the chosen cursor has options of its own (Ring's Dot), starts under Cursor; later such options follow on it.
+  // Cursor, Dot and Scale stay live while the app runs: a change is saved and reaches the running app at once.
+  return `<div class="xrb-stack component-settings-group cursor-settings-group"><h2>Mouse</h2><div class="settings-grid"><div class="cursor-first">${choice}${preview}</div>${scaleField}${dot ? `<div class="cursor-options">${dot}</div>` : ''}</div></div>`;
 }
 /** The Run dialog: Display with monitor, Input, Fullscreen and 2D, and the Run presets, from Settings on any tab. It edits the
  * same values as the Run tab, so both always agree. */
@@ -2904,6 +2928,11 @@ function renderDetail(force = false) {
 
   // Live: a running app's overlay follows at once (/api/debug/overlay); otherwise the next run takes it.
   $('#settings-debug-overlay')?.addEventListener('change', (event) => activity.debug.setOverlay(p, event.target.checked));
+  // Scale's slider and number field move together and resize the preview as they go; letting go saves (the number's change).
+  const cursorScaleNumber = $('#settings-cursor-scale'), cursorScaleSlider = $('[data-cursor-scale-range]');
+  cursorScaleSlider?.addEventListener('input', () => { cursorScaleNumber.value = cursorScaleSlider.value; showCursorPreviewScale(Number(cursorScaleSlider.value)); });
+  cursorScaleSlider?.addEventListener('change', () => cursorScaleNumber.dispatchEvent(new Event('change', { bubbles: true })));
+  cursorScaleNumber?.addEventListener('input', () => { const value = Number(cursorScaleNumber.value); if (Number.isFinite(value)) { cursorScaleSlider.value = String(value); showCursorPreviewScale(value); } });
   const toolsButton = $('#project-tools');
   toolsButton?.addEventListener('click', event => openProjectTools(event.currentTarget, p));
   // Live project/monitor refreshes replace this button, not the open menu. Keep its anchor and
@@ -3359,19 +3388,25 @@ async function saveSettings(p, form, changedName) {
     }
     m.handPreset = get('handPreset');
   }
-  if (changedName === 'cursor' || changedName === 'cursorDot') {
-    // The app's cursor style, used from its next run or package; a bundled app keeps it as a personal choice.
+  if (changedName === 'cursor' || changedName === 'cursorDot' || changedName === 'cursorScale') {
+    // The app's cursor style and scale, for its runs and packages; a bundled app keeps them as personal choices. They are
+    // the one choice that stays live during a run: saved at once, and the running app reads them within a second.
     // Ring with Dot on is the runtime's ring-dot; Dot's choice is remembered for when Ring comes back.
-    if (projectRunning(p)) return;
     const style = get('cursor'), dot = changedName === 'cursorDot' ? form.get('cursorDot') === 'on' : style === 'ring' && (form.has('cursorDot') ? form.get('cursorDot') === 'on' : rememberedCursorDot(p));
     if (changedName === 'cursorDot' || style === 'ring') rememberCursorDot(p, dot);
-    const cursor = style === 'ring' && dot ? 'ring-dot' : style;
-    if (p.readOnly) {
-      const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
-      await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, cursor } });
-      await loadProjects(); return;
-    }
-    m.cursor = cursor;
+    const cursor = style === 'ring' && dot ? 'ring-dot' : style, range = cursorScaleRange();
+    const typed = Number.parseFloat(get('cursorScale'));
+    const scale = Number.isFinite(typed) ? Number((Math.round(Math.min(range.max, Math.max(range.min, typed)) / range.step) * range.step).toFixed(1)) : p.manifest?.cursorScale;
+    const choice = { cursor, ...(typeof scale === 'number' ? { cursorScale: scale } : {}) };
+    // Show the choice at once, as every setting does; the saved project refreshes it after the write.
+    for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, ...choice };
+    p.manifest = { ...p.manifest, ...choice };
+    state.dirty = false;
+    renderDetailAfterPress(true);
+    // After any manifest write already under way for this app, so the two never overlap.
+    await settingsWriter.entry(p.id)?.running;
+    await api('PUT', `${projectUrl(p.id)}/app-cursor`, choice);
+    await loadProjects(); return;
   }
   if (changedName?.startsWith('componentSettings.')) {
     const group = p.componentGroups?.find(group => Object.keys(group.parameters).some(name => changedName === `componentSettings.${group.id}.${name}`));

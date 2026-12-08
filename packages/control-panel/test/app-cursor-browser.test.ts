@@ -72,13 +72,18 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     await evaluate(`(() => { const t = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'); if (t.value !== 'accent') { t.value = 'accent'; t.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     await until(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.accentColor"]')`, 'Color shows for the accent theme');
     const cell = (selector: string) => `(() => { let c = document.querySelector('${selector}'); while (c.parentElement && !c.parentElement.classList.contains('settings-grid')) c = c.parentElement; return c.getBoundingClientRect(); })()`;
-    const row = await evaluate(`(() => { const p = document.querySelector('#component-settings .cursor-preview img').getBoundingClientRect(), b = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect(), tb = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect(), c = ${cell('#component-settings [name="cursor"]')}, d = ${cell('#settings-cursor-dot')}, t = ${cell('[name="componentSettings.bundled:ui-kit.theme"]')}, k = ${cell('[name="componentSettings.bundled:ui-kit.accentColor"]')};
-      return { previewRight: p.right, columnRight: t.right, themeRight: tb.right, gap: p.left - b.right, dropLeft: b.left, themeLeft: tb.left, cursorLeft: c.left, columnLeft: t.left, dotLeft: d.left, colorLeft: k.left, dotFieldLeft: document.querySelector('#settings-cursor-dot-label').getBoundingClientRect().left }; })()`) as any;
-    // The drawn preview ends exactly where Theme's dropdown ends; the Cursor dropdown starts with it and stops a normal gap
-    // (the slot's spare pixels, under 3, included) before the cursor.
-    assert.ok(Math.abs(row.previewRight - row.themeRight) <= 0.5 && Math.abs(row.themeRight - row.columnRight) <= 0.5, `the preview ends on the other dropdowns' right edge (${JSON.stringify(row)})`);
-    assert.ok(Math.abs(row.dropLeft - row.themeLeft) <= 0.5 && Math.abs(row.cursorLeft - row.columnLeft) <= 0.5 && row.gap >= 11.5 && row.gap <= 18.5, `the Cursor dropdown fills the column up to a normal gap (${JSON.stringify(row)})`);
-    assert.ok(Math.abs(row.dotLeft - row.colorLeft) <= 0.5 && Math.abs(row.dotFieldLeft - row.colorLeft) <= 0.5, `Dot starts where Color starts (${JSON.stringify(row)})`);
+    const row = await evaluate(`(() => { const p = document.querySelector('#component-settings .cursor-preview-mark').getBoundingClientRect(), b = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect(), tb = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect(), c = ${cell('#component-settings [name="cursor"]')}, d = ${cell('#settings-cursor-dot')}, t = ${cell('[name="componentSettings.bundled:ui-kit.theme"]')}, k = ${cell('[name="componentSettings.bundled:ui-kit.accentColor"]')};
+      return { previewRight: p.right, columnRight: t.right, themeRight: tb.right, gap: p.left - b.right, dropLeft: b.left, themeLeft: tb.left, cursorLeft: c.left, columnLeft: t.left, dotLeft: d.left, colorLeft: k.left, dotFieldLeft: document.querySelector('#settings-cursor-dot-label').getBoundingClientRect().left,
+        dotTop: document.querySelector('#settings-cursor-dot-label').getBoundingClientRect().top, cursorBottom: c.bottom, scaleLeft: ${cell('#settings-cursor-scale')}.left, scaleTop: ${cell('#settings-cursor-scale')}.top, cursorTop: c.top,
+        rowGap: parseFloat(getComputedStyle(document.querySelector('#component-settings .cursor-settings-group .settings-grid')).rowGap) }; })()`) as any;
+    // The preview's slot ends exactly where Theme's dropdown ends; the Cursor dropdown starts with it and stops the regular
+    // 12px gap before the slot.
+    assert.ok(Math.abs(row.previewRight - row.themeRight) <= 0.5 && Math.abs(row.themeRight - row.columnRight) <= 0.5, `the preview's slot ends on the other dropdowns' right edge (${JSON.stringify(row)})`);
+    assert.ok(Math.abs(row.dropLeft - row.themeLeft) <= 0.5 && Math.abs(row.cursorLeft - row.columnLeft) <= 0.5 && Math.abs(row.gap - 12) <= 0.5, `the Cursor dropdown fills the column up to a normal gap (${JSON.stringify(row)})`);
+    // Row 1 holds Cursor and Scale (Scale where Color starts); Ring's Dot is on the next row, under Cursor, a normal row gap below.
+    assert.ok(Math.abs(row.scaleLeft - row.colorLeft) <= 0.5 && Math.abs(row.scaleTop - row.cursorTop) <= 0.5, `Scale is on the Cursor row where Color starts (${JSON.stringify(row)})`);
+    assert.ok(Math.abs(row.dotLeft - row.columnLeft) <= 0.5 && Math.abs(row.dotFieldLeft - row.columnLeft) <= 0.5, `Dot starts under Cursor (${JSON.stringify(row)})`);
+    assert.ok(Math.abs(row.dotTop - (row.cursorBottom + row.rowGap)) <= 0.5, `Dot is on the next row, a normal row gap below (${JSON.stringify(row)})`);
 
     // Dot on: ring-dot, and the preview shows the dot. Ring -> System -> Arrow -> Ring keeps the Dot choice.
     await evaluate(`${dot}.click()`); await savedAs('launcher', 'ring-dot');
@@ -121,5 +126,104 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     // The global Settings page has no Cursor.
     await navigate(`${f.server.url}settings/`, `!!document.querySelector('#panel-appearance')`);
     assert.equal(await evaluate(`!!document.querySelector('#app-preferences, [name="cursor"]')`), false);
+  });
+});
+
+// Scale: the panel's number field with a slider, after Dot in the second column (from its left edge without Ring); the
+// preview grows inside its slot and nothing moves. Cursor, Dot and Scale stay live while the app runs: saved at once
+// (the running app reads them from the panel); every other locked field stays locked.
+test("Settings' MOUSE Scale: aligned in the second column, the preview follows it, and the Mouse controls stay live during a run", { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const f = await componentSettingsFixture(t);
+  await withBrowser(async ({ evaluate, navigate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1536, height: 864, deviceScaleFactor: 1.25, mobile: false });
+    const until = async (expr: string, message = expr) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };
+    const open = async (id: string) => {
+      await navigate(`${f.server.url}?project=${id}`, `!!document.querySelector('#component-settings')`);
+      await evaluate(`localStorage.setItem('panel.selected', ${JSON.stringify(id)}); document.querySelector('[data-id="${id}"]')?.click()`);
+      await until(`!!document.querySelector('#component-settings [data-settings-section="run"]') && !!document.querySelector('#component-settings .cursor-preview img')`);
+    };
+    const saved = async (key: 'cursor' | 'cursorScale', value: unknown) => {
+      for (let i = 0; i < 100 && (await f.get('launcher')).manifest[key] !== value; i++) await sleep(50);
+      assert.equal((await f.get('launcher')).manifest[key], value, `launcher stores ${key} ${value}`);
+    };
+    const choose = (value: string) => evaluate(`(() => { const input = document.querySelector('#component-settings [name="cursor"]'); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const slide = (value: number) => evaluate(`(() => { const r = document.querySelector('[data-cursor-scale-range]'); r.value = '${value}'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const geometry = () => evaluate(`(() => { const rect = el => el.getBoundingClientRect(), cell = el => { while (el.parentElement && !el.parentElement.classList.contains('settings-grid')) el = el.parentElement; return rect(el); };
+      const number = document.querySelector('#settings-cursor-scale'), slider = document.querySelector('[data-cursor-scale-range]'), img = document.querySelector('#component-settings .cursor-preview img'), slot = document.querySelector('#component-settings .cursor-preview-mark');
+      const theme = document.querySelector('[name="componentSettings.bundled:ui-kit.accentColor"]'), dot = document.querySelector('#settings-cursor-dot'), box = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn');
+      const firstCol = cell(document.querySelector('#component-settings [name="cursor"]'));
+      return { firstLeft: firstCol.left, firstRight: firstCol.right, firstBottom: firstCol.bottom, rows: [...document.querySelectorAll('#component-settings .cursor-settings-group .settings-grid > *')].map(e => Math.round(rect(e).top)), label: document.querySelector('#settings-cursor-scale-label').textContent, labelLeft: rect(document.querySelector('#settings-cursor-scale-label')).left, numberLeft: rect(number.closest('.xrb-number-control') ?? number).left,
+        sliderRight: rect(slider).right, secondLeft: cell(number).left, secondRight: cell(number).right, themeLeft: cell(theme).left, themeRight: cell(theme).right, dotLeft: dot ? rect(dot.closest('.xrb-field-label') ?? dot).left : null,
+        numberCentre: rect(number).top + rect(number).height / 2, boxCentre: rect(box).top + rect(box).height / 2, imgHeight: rect(img).height, imgLeft: rect(img).left, boxRight: rect(box).right, imgRight: rect(img).right, slotLeft: rect(slot).left, slotRight: rect(slot).right, slotTop: rect(slot).top, slotBottom: rect(slot).bottom, imgTop: rect(img).top, imgBottom: rect(img).bottom, dropWidth: rect(box).width,
+        number: number.value, slider: slider.value, min: number.min, max: number.max, step: number.step, disabled: [number.disabled, slider.disabled, document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn').disabled, dot?.disabled ?? null] }; })()`) as Promise<any>;
+
+    await open('launcher');
+    // UI KIT's Color (the accent theme's) shows where the second column starts and ends.
+    await evaluate(`(() => { const t = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'); if (t.value !== 'accent') { t.value = 'accent'; t.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+    await until(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.accentColor"]')`, 'Color shows for the accent theme');
+    const g1 = await geometry();
+    assert.equal(g1.label, 'Scale');
+    assert.deepEqual([g1.min, g1.max, g1.step, g1.number, g1.slider], ['1', '5', '0.1', '1', '1'], 'range 1 to 5 in steps of 0.1, default 1');
+    assert.ok(Math.abs(g1.secondLeft - g1.themeLeft) <= 0.5 && Math.abs(g1.labelLeft - g1.themeLeft) <= 0.5 && Math.abs(g1.numberLeft - g1.themeLeft) <= 0.5, `without Ring, Scale starts the second column (${JSON.stringify(g1)})`);
+    assert.ok(Math.abs(g1.sliderRight - g1.themeRight) <= 1, `the slider ends on the column's right edge (${g1.sliderRight} vs ${g1.themeRight})`);
+    assert.ok(Math.abs(g1.numberCentre - g1.boxCentre) <= 1, `Scale is on the Cursor row (${g1.numberCentre} vs ${g1.boxCentre})`);
+
+    assert.equal(new Set(g1.rows).size, 1, 'one row without Ring: no empty second row');
+    // Ring: Dot on the next row under Cursor; Scale stays where it was.
+    await choose('ring'); await saved('cursor', 'ring');
+    await until(`!!document.querySelector('#settings-cursor-dot')`);
+    const g2 = await geometry();
+    assert.ok(Math.abs(g2.dotLeft - g2.firstLeft) <= 0.5 && g2.rows.length === 3 && new Set(g2.rows).size === 2, `Dot starts the next row under Cursor (${JSON.stringify(g2)})`);
+    for (const key of ['secondLeft', 'labelLeft', 'sliderRight', 'numberCentre']) assert.ok(Math.abs(g2[key] - g1[key]) <= 0.5, `Scale stays put with Ring (${key})`);
+    assert.ok(Math.abs(g2.sliderRight - g2.themeRight) <= 1, 'Scale still ends on the column edge');
+
+    // The slider moves the number and the preview at once, saves on release; the preview stays inside its slot, flush
+    // right, and nothing else moves.
+    await choose('arrow'); await saved('cursor', 'arrow');
+    await until(`document.querySelector('#component-settings .cursor-preview')?.dataset.cursorPreview === 'arrow'`);
+    const small = await geometry();
+    await slide(5); await saved('cursorScale', 5);
+    await until(`document.querySelector('#settings-cursor-scale')?.value === '5'`);
+    const large = await geometry();
+    await slide(1); await saved('cursorScale', 1);
+    await until(`document.querySelector('#settings-cursor-scale')?.value === '1'`);
+    const smallest = await geometry();
+    // At every scale: the slot keeps its size and place (a regular gap after the dropdown, its right edge on the column's);
+    // the cursor is centred in it, grows about that centre and never leaves it; the dropdown keeps its width.
+    assert.ok(large.imgHeight > small.imgHeight * 1.4, `the preview grows with the scale (${small.imgHeight} -> ${large.imgHeight})`);
+    assert.ok(Math.abs(smallest.imgHeight - small.imgHeight) <= 0.5, 'back at 1, the first size');
+    for (const g of [small, large, smallest]) {
+      assert.ok(Math.abs(g.slotLeft - g.boxRight - 12) <= 0.5 && Math.abs(g.slotRight - g.firstRight) <= 0.5, `the slot: a regular gap after the dropdown, on the column edge, at scale ${g.number} (${JSON.stringify(g)})`);
+      assert.ok(Math.abs((g.imgLeft + g.imgRight) / 2 - (g.slotLeft + g.slotRight) / 2) <= 0.5 && Math.abs((g.imgTop + g.imgBottom) / 2 - (g.slotTop + g.slotBottom) / 2) <= 0.5, `centred in the slot at scale ${g.number}`);
+      assert.ok(g.imgTop >= g.slotTop - 0.5 && g.imgBottom <= g.slotBottom + 0.5 && g.imgLeft >= g.slotLeft - 0.5 && g.imgRight <= g.slotRight + 0.5, `inside the slot at scale ${g.number}`);
+      for (const key of ['dropWidth', 'slotLeft', 'slotRight', 'slotTop', 'slotBottom', 'secondLeft', 'sliderRight']) assert.ok(Math.abs(g[key] - small[key]) <= 0.5, `${key} stays at scale ${g.number}`);
+    }
+    // A typed value is clamped and snapped to the range.
+    await evaluate(`(() => { const n = document.querySelector('#settings-cursor-scale'); n.value = '7'; n.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await saved('cursorScale', 5);
+
+    // System shows the drawn system pointer.
+    await choose('system'); await saved('cursor', 'system');
+    await until(`document.querySelector('#component-settings .cursor-preview')?.dataset.cursorPreview === 'system' && !!document.querySelector('#component-settings .cursor-preview img')`);
+
+    // A run: Cursor, Dot and Scale stay enabled and save through the live cursor route; Run's Preset stays locked.
+    const run = { ...f.server.panel.runner.state(), projectId: 'launcher', phase: 'running', startedMs: Date.now() };
+    (f.server.panel.runner as any).s = run; f.server.hub.send('run', run);
+    await until(`document.querySelector('#component-settings [name="runPreset"]')?.closest('.dropdown')?.querySelector('.dropdown-btn')?.disabled === true`, 'the Run preset locks during the run');
+    await evaluate(`window.__cursorPuts = []; const f0 = window.fetch; window.fetch = (u, o) => { if (String(u).includes('/app-cursor')) window.__cursorPuts.push([o?.method, o?.body]); return f0(u, o); }`);
+    const live = await geometry();
+    assert.deepEqual(live.disabled, [false, false, false, null], 'Cursor and Scale stay enabled while the app runs');
+    await choose('ring'); await saved('cursor', 'ring');
+    await until(`!!document.querySelector('#settings-cursor-dot')`);
+    assert.equal(await evaluate(`document.querySelector('#settings-cursor-dot').disabled`), false, 'Dot stays enabled while the app runs');
+    await evaluate(`document.querySelector('#settings-cursor-dot').click()`); await saved('cursor', 'ring-dot');
+    await slide(1.5); await saved('cursorScale', 1.5);
+    const puts = await evaluate('window.__cursorPuts') as [string, string][];
+    assert.ok(puts.length >= 2 && puts.every(([method]) => method === 'PUT'), `the changes go to the live cursor route (${JSON.stringify(puts)})`);
+    assert.deepEqual(JSON.parse(puts.at(-1)![1]), { cursor: 'ring-dot', cursorScale: 1.5 });
+    // The running app's read is scoped to its run: a bare project id gets nothing.
+    assert.equal((await f.request('GET', '/api/app-cursor?project=launcher')).status, 404);
+    const idle = { ...run, phase: 'idle' };
+    (f.server.panel.runner as any).s = idle; f.server.hub.send('run', idle);
   });
 });
