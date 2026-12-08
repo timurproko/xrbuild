@@ -2671,9 +2671,18 @@ const cursorDotKey = (p) => `panel.cursorDot.${p.id}`;
 /** Ring's last Dot choice for this app, so Ring -> System -> Ring keeps it. */
 const rememberedCursorDot = (p) => { try { return localStorage.getItem(cursorDotKey(p)) === '1'; } catch { return false; } };
 const rememberCursorDot = (p, on) => { try { localStorage.setItem(cursorDotKey(p), on ? '1' : '0'); } catch { /* this view only */ } };
+/**
+ * Whether the Build tab packages this app for a WebXR platform: a platform whose packager declares the WebXR target
+ * (the panel lists those as headsetPlatforms; today Headset). Such a package runs in a headset browser with no mouse
+ * cursor, so Settings has no MOUSE there. Browser (WebXR without a platform), Desktop, Station, Run and Publish keep it.
+ */
+function buildsForHeadset(p) {
+  const m = p.manifest;
+  return m?.target === 'webxr' && !!m.platform && (pluginsView()?.headsetPlatforms ?? []).includes(m.platform) && projectSurface(p) === 'build';
+}
 function cursorSettingsField(p) {
   const m = p.manifest;
-  if (m?.kind !== 'app' || !currentRunValues(p).inputs.includes('mouse')) return '';
+  if (m?.kind !== 'app' || !currentRunValues(p).inputs.includes('mouse') || buildsForHeadset(p)) return '';
   if (!cursorChoices) void loadCursorChoices();
   const styles = (cursorChoices?.styles ?? []).filter((style) => style.value !== 'ring-dot');
   const label = (value) => cursorChoices?.styles.find((style) => style.value === value)?.label ?? value;
