@@ -670,8 +670,20 @@ When `mesh.json` names a runtime archive, the host SHALL never run from the inst
 - **THEN** mesh fails with a skeleton-only reason and a logged cause, and no generation is published
 
 #### Scenario: Not enough disk space
-- **WHEN** the copy volume has less free space than the unpacked runtime plus a fixed margin
+- **WHEN** the copy volume has less free space than the runtime to unpack or copy plus a fixed margin, for an archive or a hard-linked loose install
 - **THEN** the host writes nothing, fails the mesh with a disk-space cause and retries on the next start
+
+#### Scenario: Prerequisite of an archived runtime
+- **WHEN** an archived mesh declares a prerequisite
+- **THEN** its prerequisite store reads the runtime files only from the copy a mesh run verified, waiting cancellably until then, and fails with `integrity` only when a still-current run cannot verify the copy
+
+#### Scenario: Stopped run leaves the prerequisite waiting
+- **WHEN** a mesh run is stopped or retired, for example by a page reload, before its copy is verified
+- **THEN** the prerequisite store keeps waiting, and the next run's verified copy lets its check and the mesh's prerequisite snapshot complete
+
+#### Scenario: Runtime file named like the archive
+- **WHEN** an archived runtime's inventory has a file named `runtime.zip` or `mesh.json` in any case
+- **THEN** Build refuses to write the archive, the package gate refuses the member and the host refuses the manifest
 
 #### Scenario: Unpack cancelled
 - **WHEN** Stop, page retirement, a watchdog or the allowance ends the unpack
