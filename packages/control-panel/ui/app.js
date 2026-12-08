@@ -2468,7 +2468,33 @@ const surfaceChoiceKey = (p, surface) => `panel.surfaceChoice.${surface}.${prefe
 const choicesForSurface = (p, surface) => platformChoices(p.manifest, pluginsView(), surface).options;
 /** Publish stays a tab while a component rebuild is pending: its publishers load only after the rebuild, so the tab shows locked instead of vanishing. */
 const publishTabShown = p => hasProjectPublishers(p) || !!componentsPending(p);
+/**
+ * A run started from Build or Publish keeps that tab: the app runs on the Run tab's platform (saved, as a run needs),
+ * while the tab the person is on stays selected for the length of the run. Choosing a tab ends the pin; when the run
+ * ends, Build gets its own platform back.
+ */
+const runSurfacePins = new Map();
+async function releaseRunSurfacePins() {
+  for (const [id, pin] of [...runSurfacePins]) {
+    if (state.run && state.run.phase !== 'idle' && state.run.projectId === id) continue;
+    // A run waiting in the job queue (or starting from it) reads the platform when it starts: the pin holds until then.
+    if ([...state.jobs.values()].some((job) => ['run', 'preview-run'].includes(job.kind) && job.projectId === id && ['queued', 'running'].includes(job.state))) continue;
+    if (pin.releasing) continue;
+    pin.releasing = true;
+    // Build gets its platform back while the tab is still pinned, so no render in between reads the Run platform
+    // as Build's (or the Build platform as Run's) remembered choice.
+    try {
+      const p = allProjects().find((project) => project.id === id);
+      if (p?.manifest && pin.surface === 'build' && platformChoiceOf(p.manifest) !== pin.choice && choicesForSurface(p, 'build').includes(pin.choice)) await savePlatformChoice(p, pin.choice);
+    } finally {
+      if (runSurfacePins.get(id) === pin) runSurfacePins.delete(id);
+      if (selected()?.id === id) renderDetail(true);
+    }
+  }
+}
 function projectSurface(p) {
+  const pinned = runSurfacePins.get(p.id);
+  if (pinned) return pinned.surface;
   const current = platformChoiceOf(p.manifest);
   const stored = localStorage.getItem(surfaceKey()) ?? localStorage.getItem(`panel.surface.${p.id}`);
   if (stored === 'publish' && p.manifest?.kind === 'app' && publishTabShown(p)) return 'publish';
@@ -2490,6 +2516,7 @@ async function useRunPlatform(p) {
   await savePlatformChoice(p, remembered && options.includes(remembered) ? remembered : options[0]);
 }
 async function selectProjectSurface(p, surface) {
+  runSurfacePins.delete(p.id);
   if (surface === 'publish') {
     if (!publishTabShown(p)) return;
     localStorage.setItem(surfaceKey(), surface);
@@ -2913,7 +2940,8 @@ function renderDetail(force = false) {
     : `<button type="button" class="xrb-icon-button" id="open-dir" data-tooltip="Open project folder" aria-label="Open project folder">${iconSvg('folder')}</button>`}${manifestButton}`;
   if (m) {
     localStorage.setItem(surfaceKey(), surface);
-    localStorage.setItem(surfaceChoiceKey(p, surface), platformChoiceOf(m));
+    // A pinned tab shows the Run tab's platform for the run; its own remembered choice stays.
+    if (!runSurfacePins.has(p.id)) localStorage.setItem(surfaceChoiceKey(p, surface), platformChoiceOf(m));
   }
   // The app's icon, name and Run live in the header (#run-dock); the card starts at its workflow tabs,
   // which also carry the Folder/JSON actions. A manifest with errors has no tabs, so its actions stand alone.
@@ -4961,7 +4989,7 @@ function connect() {
     // Starting or stopping changes which settings are editable and drops a stopped run's temporary values.
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
-    if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; }
+    if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (runSurfacePins.size) void releaseRunSurfacePins().catch(report); }
     renderRun();
     renderDetail(toggled);
     // Whatever the render kept, the saved-settings lock follows the run state.
@@ -4977,7 +5005,7 @@ function connect() {
     // launching -> running: the list and the project header show the run state too.
     if (!wasUp && s.pageFps != null) { renderProjects(); renderDetail(); }
   });
-  es.addEventListener('job', () => renderJobsSoon());
+  es.addEventListener('job', () => { renderJobsSoon(); if (runSurfacePins.size && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
   es.addEventListener('job-line', () => renderJobsSoon());
   on('packages-changed', () => loadPackages().catch(report));
   on('projects-changed', () => {
@@ -5120,12 +5148,20 @@ $('#run-dock button:not([data-run-pause])').addEventListener('click', action(asy
   const p = selected();
   if (!p) return;
   if (projectRunning(p)) return stopManagedRun();
-  // From Build or Publish the app runs what Run selects: switch to Run (restoring its platform) first.
+  // From Build or Publish the app runs what Run selects (its platform and preset), and the tab stays where it is.
   if (!choicesForSurface(p, 'display').includes(platformChoiceOf(p.manifest))) {
-    await selectProjectSurface(p, 'display');
+    runSurfacePins.set(p.id, { surface: projectSurface(p), choice: platformChoiceOf(p.manifest) });
+    // A platform save still in progress (a choice just made) queues this one: the run reads the saved platform, so
+    // it starts only when every save has landed.
+    try { await useRunPlatform(p); while (state.savingPlatform === p.id) await state.platformSaveDone; }
+    catch (error) { await releaseRunSurfacePins(); throw error; }
     const current = selected();
-    if (current?.id !== p.id) return;
-    return startProjectRun(current);
+    if (current?.id !== p.id) return releaseRunSurfacePins();
+    try { return await startProjectRun(current); }
+    finally { if (!state.run || state.run.phase === 'idle' || state.run.projectId !== p.id) await releaseRunSurfacePins(); }
   }
-  return startProjectRun(p);
+  while (state.savingPlatform === p.id) await state.platformSaveDone;
+  const current = selected();
+  if (current?.id !== p.id) return;
+  return startProjectRun(current);
 }));
