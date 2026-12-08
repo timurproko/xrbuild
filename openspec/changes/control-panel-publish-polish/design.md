@@ -32,9 +32,10 @@ the Input list.
 - **A locked Build keeps its choice.** Until the packagers load, Build's platforms are unknown; pressing Build only shows
   the locked tab, and Settings is drawn from Build's saved choice instead of the app's current (Run) platform.
 - **Live list like Builds.** The Publish tab lists the live publishers with the Builds list's section, rows and
-  folding, one line each in the Builds row's title style; the served state is a dot before the address. A row's
-  delete button is the Builds one and unpublishes from that row's publisher, so the form has no Unpublish. The job
-  keeps the form's publication and carries its target publisher apart, so the form never switches publisher.
+  folding, one line each in the Builds row's title style: the address, version and age; the edge bar is the served
+  state. A row's delete button is the Builds one and unpublishes from that row's publisher, so the form has no
+  Unpublish. The job keeps the form's publication and carries its target publisher apart, so the form never switches
+  publisher.
 - **A version's menu.** The action row is Publish or Activate alone. Open… and Delete are the shared context menu of
   a version in Live version (right-click, or the context-menu key or Shift+F10), not buttons beside Activate.
 

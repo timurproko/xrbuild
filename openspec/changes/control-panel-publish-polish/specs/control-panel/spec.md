@@ -74,7 +74,7 @@ An app card SHALL show Live while the app is published, and its publication work
 
 ### Requirement: Publish tab Live list
 
-The Publish tab SHALL list, after its actions as Builds does on Build, every publisher where the app is published now, whatever publisher the form selects, with a count, and no list when it is published nowhere. A row SHALL be one line in the Builds row's style: the publisher, live version and age, then the address as a new-tab link after a dot for whether it is served. The project header SHALL show no published address.
+The Publish tab SHALL list, after its actions as Builds does on Build, every publisher where the app is published now, whatever publisher the form selects, with a count, and no list when it is published nowhere. A row SHALL be one line in the Builds row's style: the address without its scheme as an underlined new-tab link, then the live version and age; its edge bar alone says whether it is served. The project header SHALL show no published address.
 
 #### Scenario: Two publishers live
 - **WHEN** the app is live on two publishers and the form selects either one
@@ -82,11 +82,11 @@ The Publish tab SHALL list, after its actions as Builds does on Build, every pub
 
 #### Scenario: Not served right now
 - **WHEN** a publisher has the app published but cannot serve it right now
-- **THEN** its row shows an amber dot whose tooltip, reachable by keyboard, gives the reason, and the address stays shown
+- **THEN** its row has the warning-tone edge bar and its tooltip, also on its address for the keyboard, gives the reason
 
 #### Scenario: Same look as a Builds row
 - **WHEN** a Live row and a Builds row are shown
-- **THEN** they have the same height, title font, size, weight, colour and separator, and a long address is cut short on one line
+- **THEN** they have the same height, title font, size, weight, colour and separator, and a long address is cut short on one line, never the version or age
 
 #### Scenario: Published nowhere
 - **WHEN** the app is not published on any publisher
@@ -94,7 +94,7 @@ The Publish tab SHALL list, after its actions as Builds does on Build, every pub
 
 ### Requirement: Unpublish from a Live row
 
-Unpublishing SHALL be the Builds row's delete button on a Live row, shown on hover or keyboard focus, an icon with the tooltip Unpublish that takes the danger tone. After the confirmation Unpublish had, it SHALL unpublish from that row's publisher, whatever the form selects, with the row busy until it resolves. The form SHALL have no Unpublish.
+Unpublishing SHALL be the Builds row's delete button, alone on a Live row's right, shown on hover or keyboard focus, an icon with the tooltip Unpublish that takes the danger tone. After the confirmation Unpublish had, it SHALL unpublish from that row's publisher, whatever the form selects, with the row busy until it resolves. The form SHALL have no Unpublish.
 
 #### Scenario: Another publisher than the form's
 - **WHEN** the person confirms the row button of a publisher the form does not select
