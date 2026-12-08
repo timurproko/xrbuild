@@ -2048,6 +2048,10 @@ async function startPublicationJob(p, operation, body) {
   try {
     const job = await api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true } : body);
     view.jobId = job.id;
+    // Publish and Update follow their job in the job dialog until it ends: never a silent return to the form.
+    if (operation === 'publish' || operation === 'update') publishRetryOperation = operation;
+    if ((operation === 'publish' || operation === 'update') && !$('#job-progress').open) showProgressDialog('publish', job);
+    else if ($('#job-progress').open && progressKind === 'publish' && progressJobId === null) { progressJobId = job.id; renderProgressDialog(); }
     // SSE can finish a fast operation before its HTTP start response arrives.
     const streamed = state.jobs.get(job.id);
     const accepted = ['done', 'failed', 'cancelled'].includes(streamed?.state) || (streamed?.state === 'running' && job.state === 'queued') ? streamed : job;
@@ -4837,6 +4841,39 @@ async function finishPackageSetup(job) {
 let progressJobId = null;
 let progressError = null;
 let progressKind = 'package';
+/** What Retry repeats in a publish's job dialog: Publish or Update. */
+let publishRetryOperation = 'publish';
+/**
+ * A publish always ends visibly, in the same job dialog as Build: while it runs its progress; then either the version
+ * that is live and where it is reachable, or the reason it failed with Retry and the log.
+ */
+function publishedAddress(job) {
+  const p = allProjects().find((project) => project.id === job?.projectId), publisher = p?.manifest?.publication?.publisher;
+  const status = (publisher && p?.publicationDestinations?.[publisher]?.status) ?? p?.publication?.status ?? null;
+  return job?.result?.url ?? status?.deployedUrl ?? status?.selectedUrl ?? null;
+}
+function renderPublishProgress(job, running, failed) {
+  const queued = queuedJobText(job), version = job?.result?.version ?? null, url = publishedAddress(job);
+  $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
+  setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running ? 'Publishing' : failed ? 'Publish failed' : 'Published', running ? jobLineProgress(job?.lines, job?.stage) : null);
+  $('#job-progress-message').textContent = progressError || queued || (running ? activityText(job) ?? progressText(job) ?? 'Preparing the app…'
+    : failed ? failureSummary(job?.error, 'See job output below.')
+      : `${version ? `Version ${version} is live` : 'The app is live'}${url ? ` at ${url}` : ''}.`);
+  $('#job-progress-message').title = $('#job-progress-message').textContent;
+  const output = followLog($('#job-progress-output'));
+  if ($('#job-progress-output').dataset.job !== String(progressJobId)) { $('#job-progress-output').dataset.job = String(progressJobId); output.toEnd(); }
+  output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : progressError || 'Waiting for output…');
+  $('#job-progress-restart').hidden = true;
+  $('#job-progress-retry').hidden = running || !failed;
+  const cancel = $('#job-progress-cancel');
+  cancel.hidden = !running; cancel.disabled = !job?.cancellable || !!job?.cancelling;
+  $('#job-progress-close').hidden = running || failed;
+  $('#job-progress-close').classList.add('primary');
+  $('#job-progress-actions').classList.toggle('is-building', running);
+  $('#job-progress-autoclose').closest('label').hidden = false;
+  // Closing on success is the person's choice; the form then shows the live version and its address.
+  if (job?.state === 'done' && $('#job-progress-autoclose').checked) $('#job-progress').close();
+}
 function renderProgressDialog() {
   const dialog = $('#job-progress');
   if (!dialog.open) return;
@@ -4845,6 +4882,7 @@ function renderProgressDialog() {
   const failed = !!progressError || job?.state === 'failed';
   const setup = progressKind === 'setup';
   const source = progressKind === 'source';
+  if (progressKind === 'publish') return renderPublishProgress(job, running, failed);
   $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
   // A running job's progress, from its own output, follows the title as in every progress dialog.
   const queued = queuedJobText(job);
@@ -4927,10 +4965,13 @@ $('#job-progress-cancel').addEventListener('click', action(async () => {
 }));
 $('#job-progress-restart').addEventListener('click', () => { $('#job-progress').close(); void restartPanel().catch(report); });
 $('#job-progress-retry').addEventListener('click', () => {
-  const job = state.jobs.get(progressJobId);
+  const job = state.jobs.get(progressJobId), kind = progressKind;
   $('#job-progress').close();
   if (job?.projectId === selected()?.id) {
-    if (progressKind === 'source') void startSourceExport(selected()).catch(report);
+    const p = selected();
+    if (kind === 'source') void startSourceExport(p).catch(report);
+    // The publish again, as its button does (with the same version question), not a click on a button that may be busy.
+    else if (kind === 'publish') void (async () => { if (await confirmNewVersion(p)) await startPublicationJob(p, publishRetryOperation, releaseRequest(p)); })().catch(report);
     else $('#act-package-setup, #act-package')?.click();
   }
 });
