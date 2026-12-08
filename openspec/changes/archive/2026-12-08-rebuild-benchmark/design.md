@@ -91,6 +91,10 @@ Decisions taken during implementation, in the spirit of D1–D3:
   need building and `rebuildHostInWorker` (the panel's native builder), as the panel does under `force`. Panel-only
   parts are not measured: workspace packages (the benchmark workspace has none), `plugin services reload` and the
   panel restart. A run that changes nothing in the components therefore skips them, as Rebuild does.
+- **Producer pin re-reviewed.** `host-build.ts` is an input of the reviewed prerequisite producer pin
+  (`REVIEWED_PREREQUISITE_PRODUCER` in `prerequisite-producer.ts`), so wrapping its steps in duration lines moved the
+  computed identity. The pin was re-reviewed and moved with a note, as every host-build change does: no recipe change,
+  and the producer fingerprint function itself is unchanged.
 - **Before/after check.** The benchmark compares `git status` of the checkout and a stamp (names, sizes, times) of the
   native library folder before and after, and fails when either changed.
 
