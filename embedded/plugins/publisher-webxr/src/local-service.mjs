@@ -70,11 +70,14 @@ export async function createPublisher(context,dependencies={}){
       if(dependencies.startServer){server=await dependencies.startServer({key,cert,port,handle,scheme});return;}
       const candidate=scheme==='https'?https.createServer({key,cert},handle):http.createServer(handle);
       await new Promise((resolve,reject)=>{candidate.once('error',reject);candidate.listen(port,'127.0.0.1',resolve);}).catch(error=>{candidate.close();
-        throw error?.code==='EADDRINUSE'?Error(`Port ${port} on 127.0.0.1 is in use by another program: close it, or choose another Loopback port in Settings > WebXR`)
-          :error?.code==='EACCES'?Error(`Port ${port} on 127.0.0.1 cannot be opened: choose another Loopback port in Settings > WebXR`):error;});
+        throw error?.code==='EADDRINUSE'?Error(`Port ${port} on 127.0.0.1 is used by another program. Close it, or choose another Loopback port in Settings > WebXR`)
+          :error?.code==='EACCES'?Error(`Port ${port} on 127.0.0.1 cannot be opened. Choose another Loopback port in Settings > WebXR`):error;});
       candidate.unref();server=candidate;
     })().catch(error=>{starting=null;throw error;});return starting;
   }
+  // What was live before the panel restarted is served again by itself: the first status or release read after a start
+  // opens the loopback server when this workspace has a recorded publication. The reason is kept when it cannot be served.
+  async function resume(){if(server)return null;try{await ensureServer();return null;}catch(error){return error.message;}}
   async function handle(req,res){try{
     await readable();const pathname=decodeURIComponent((req.url??'/').split('?')[0]);
     if(pathname==='/.app-publications.json'||pathname==='/.xrb-publications.json'){const data=await getInventory();res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({version:1,publications:data.publications.map(p=>({id:p.id,slug:p.slug,publishedMs:p.publishedMs,...cardOf(p.card)}))}));return;}
@@ -110,13 +113,15 @@ export async function createPublisher(context,dependencies={}){
   const result={name:'local-test',label:'Localhost',origin,routePrefix:'apps',
     validate(p){try{identity(p);return [];}catch{return[{field:'slug',message:'Local publication requires a valid ID and a non-reserved named route'}];}},
     async status(p){identity(p);try{await readable();const data=await getInventory(),current=data.publications.find(item=>item.id===p.id);if(!current)return{state:'unpublished',selectedUrl:url(p.slug)};
-      if((await tree(route(current.slug))).digest!==current.digest)throw Error('Local publication output changed');return{state:server?'published':'pending',selectedUrl:url(p.slug),deployedUrl:url(current.slug),deployedSlug:current.slug,publishedMs:current.publishedMs,...(!server?{error:'Not served since the panel started: activate the live version or publish again to serve it'}:{})};
+      if((await tree(route(current.slug))).digest!==current.digest)throw Error('Local publication output changed');const problem=await resume();
+      // Recorded but not served (the port is taken, for example): still published, with why it is not reachable.
+      return{state:server?'published':'failed',selectedUrl:url(p.slug),deployedUrl:url(current.slug),deployedSlug:current.slug,publishedMs:current.publishedMs,...(problem?{error:`${problem}, then reload this page.`}:{})};
     }catch(error){return{state:'unavailable',selectedUrl:url(p.slug),error:error.message};}},
     async publish({app,publication:p,card,log}){identity(p);return mutate(async begin=>{const data=await getInventory(),c=await getCatalog(p.id);if(c.releases.length||c.requested)throw Error('Publication has versioned release history; publish a version');const current=await prior(data,p),source=await tree(app);await ensureServer();await begin();await place(p,app,source.digest,current);
       await writeJson(inventoryFile,{version:1,publications:[...data.publications.filter(item=>item.id!==p.id),{id:p.id,slug:p.slug,digest:source.digest,publishedMs:Date.now(),...cardOf(card)}]});log?.('Local publication updated');return{url:url(p.slug)};});},
     async unpublish({publication:p,log}){identity(p);return mutate(async begin=>{const data=await getInventory(),c=await getCatalog(p.id),current=await prior(data,p);if(!current&&!c.requested)return{};await begin();if(current)await fs.rm(route(current.slug),{recursive:true});await writeJson(inventoryFile,{version:1,publications:data.publications.filter(item=>item.id!==p.id)});await writeJson(catalogFile(p.id),{...c,requested:null});log?.('Local publication withdrawn; releases retained');return{};});},
     releases:{
-      async catalog(p){identity(p);await readable();const c=await getCatalog(p.id),data=await getInventory(),current=data.publications.find(item=>item.id===p.id),valid=!!server&&!!current&&(await tree(route(current.slug))).digest===current.digest;
+      async catalog(p){identity(p);await readable();const c=await getCatalog(p.id),data=await getInventory(),current=data.publications.find(item=>item.id===p.id);if(current)await resume();const valid=!!server&&!!current&&(await tree(route(current.slug))).digest===current.digest;
         return{revision:revision(c),releases:c.releases.map(r=>({releaseId:r.releaseId,version:r.version,digest:r.digest,createdMs:r.createdMs,url:`${origin}/releases/${p.id}/${r.releaseId}/`})),requestedReleaseId:c.requested?.releaseId??null,liveReleaseId:valid&&current.releaseId&&c.releases.some(r=>r.releaseId===current.releaseId)?current.releaseId:null,legacyLive:valid&&!current.releaseId};},
       async publish({app,publication:p,version,expectedRevision,card,log}){identity(p);if(!stable(version))throw Error('Publication version must be stable three-part');return mutate(async begin=>{
         let c=await getCatalog(p.id);checkRevision(c,expectedRevision);const data=await getInventory(),current=await prior(data,p),source=await tree(app);let r=c.releases.find(r=>r.version===version);

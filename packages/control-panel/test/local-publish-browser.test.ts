@@ -29,12 +29,15 @@ test('Publish to Localhost works on a fresh workspace over loopback http, and th
   await fs.mkdir(config, { recursive: true });
   const defaults = Object.fromEntries(JSON.parse(await fs.readFile(path.join(root, 'embedded/plugins/publisher-webxr/xrb-plugin.json'), 'utf8')).config.map((f: { key: string; default: unknown }) => [f.key, f.default]));
   await fs.writeFile(path.join(config, 'config.json'), JSON.stringify({ ...defaults, localPort }));
+  // Production on too, unconfigured, so there is another publisher to switch to.
+  await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: [], settings: { 'publisher-webxr': { production: true } }, panelSettings: {} }));
   const port = await freePort(), panel = createServer({ repo: root, workspace, port });
   panel.panel.awaitPublicationStatus = true;
   panel.panel.publicationStatusMaxAgeMs = 0;
   // The bundled publishers, as the panel loads them at start.
   await panel.panel.loadPublishers();
   assert.ok(panel.panel.publishers.found.some(f => f.publisher.name === 'local-test'), `the Localhost publisher loads: ${panel.panel.publishers.problems.join('; ')}`);
+  const localPublisher = () => panel.panel.publishers.found.find(f => f.publisher.name === 'local-test')!.publisher as any;
   assert.match(panel.panel.publishers.found.find(f => f.publisher.name === 'local-test')!.publisher.origin, /^http:\/\/127\.0\.0\.1:\d+$/, 'with no certificate it serves http on loopback');
   // The browser build is not what this checks: the built output is the fixture's dist.
   (panel.panel as any).ensureBrowserBuild = async () => {}; (panel.panel as any).rebuildBrowserOutput = async () => {};
@@ -62,6 +65,34 @@ ${live}.`, 'the question names the loopback address on its own line');
       // One destination: the header's address is a direct new-tab link with a tooltip, and the only way to open the app.
       assert.deepEqual(await evaluate(`(a => a && [a.href, a.target, !!a.dataset.tooltip, a.tabIndex])(document.querySelector('#publication-address'))`), [live, '_blank', true, 0], 'the header address opens the live app in a new tab');
       assert.equal(await evaluate(`!!document.querySelector('#open-live')`), false, 'no separate open icon');
+
+      // A panel restart stops the loopback server. Reloading the page with no job running leaves Publish enabled: the
+      // publisher serves the live version again by itself, with no "pending" lock and no failure box.
+      await localPublisher().close();
+      await navigate(panel.url, `!!document.querySelector('[data-id="sample"]') && !document.body.classList.contains('workspace-pending')`);
+      await evaluate(`document.querySelector('[data-id="sample"]').click()`);
+      await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
+      await until(`!!document.querySelector('#act-update:not(:disabled)')`, 'after a restart and a reload Publish is enabled');
+      assert.equal(await evaluate(`[...document.querySelectorAll('#detail [aria-busy="true"], .project-actions .xrb-busy-after')].length`), 0, 'nothing is shown busy');
+      assert.equal(await evaluate(`!!document.querySelector('[data-publication-status]') || /Publication failed|Not served/.test(document.querySelector('#detail').textContent)`), false, 'no failure box');
+      assert.equal(await evaluate(`document.querySelector('#publication-address')?.href`), live, 'the address links to the live app');
+      assert.equal(await (await fetch(live)).text(), '<!doctype html><title>Sample</title><p id="app">Sample app</p>', 'the live version is served again');
+
+      // Switching to another publisher and back shows no failure from anything earlier.
+      const choosePublisher = async (name: string) => {
+        await evaluate(`document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
+        // Options show the destination: the loopback address for Localhost, another label for Production.
+        const pick = name === 'local-test' ? `o => o.textContent.includes('127.0.0.1')` : `o => !o.textContent.includes('127.0.0.1')`;
+        await until(`[...document.querySelectorAll('.dropdown-list [role="option"]')].some(${pick})`, `the ${name} option is listed`);
+        await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(${pick}).click()`);
+        await until(`document.querySelector('[name="publication.publisher"]').value === '${name}'`, `${name} is chosen`);
+      };
+      await choosePublisher('production-web');
+      await sleep(500);
+      assert.equal(await evaluate(`/Publication failed/.test(document.querySelector('#detail').textContent)`), false, 'the other publisher shows no failure');
+      await choosePublisher('local-test');
+      await until(`!!document.querySelector('#act-update:not(:disabled)')`, 'back on Localhost Publish is enabled');
+      assert.equal(await evaluate(`!!document.querySelector('[data-publication-status]') || /Publication failed/.test(document.querySelector('#detail').textContent)`), false, 'and no failure box');
 
       // The published app, as the browser opens it.
       await navigate(live, `document.querySelector('#app')?.textContent === 'Sample app'`);

@@ -64,8 +64,21 @@ test('with no certificate the local publisher serves over http on loopback; one 
 test('a busy loopback port is a clear error, not a half-made publication',async t=>{const f=await fixture(t),net=await import('node:net'),blocker=net.createServer();
   await new Promise(r=>blocker.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>blocker.close(r)));f.context.config.values={...defaults,localPort:blocker.address().port};
   const p=await local(f.context);t.after(()=>p.close());
-  await assert.rejects(p.publish({app:f.app,publication:pub()}),new RegExp(`Port ${blocker.address().port} on 127\.0\.0\.1 is in use by another program: close it, or choose another Loopback port in Settings > WebXR`));
+  await assert.rejects(p.publish({app:f.app,publication:pub()}),new RegExp(`Port ${blocker.address().port} on 127\.0\.0\.1 is used by another program\. Close it, or choose another Loopback port in Settings > WebXR`));
   await absent(path.join(f.state,'transaction.json'));assert.equal((await p.status(pub())).state,'unpublished');});
+
+// After a panel restart nothing listens until something starts it: the first status or release read serves what was live
+// again by itself, so the app is published and reachable, never "pending". A port another program took meanwhile leaves
+// the app published, not served, with why and what to do.
+test('after a restart the local publisher serves the live release again by itself, or says why it cannot',async t=>{const f=await fixture(t),port=await freePort();f.context.config.values={...defaults,localPort:port};
+  const p=await local(f.context);t.after(()=>p.close());const c=await p.releases.catalog(pub());const done=await p.releases.publish({app:f.app,publication:pub(),version:'0.1.0',expectedRevision:c.revision});
+  await p.close();await assert.rejects(fetch(done.url),'nothing listens after the restart');
+  const after=await p.status(pub());assert.equal(after.state,'published');assert.equal(after.error,undefined);assert.equal(after.deployedUrl,done.url);
+  assert.equal(await (await fetch(done.url)).text(),'one','the live release is served again');assert.equal((await p.releases.catalog(pub())).liveReleaseId,done.releaseId);
+  await p.close();const net=await import('node:net'),blocker=net.createServer();await new Promise(r=>blocker.listen(port,'127.0.0.1',r));t.after(()=>new Promise(r=>blocker.close(r)));
+  const blocked=await p.status(pub());assert.equal(blocked.state,'failed','still published, not served');
+  assert.equal(blocked.error,`Port ${port} on 127.0.0.1 is used by another program. Close it, or choose another Loopback port in Settings > WebXR, then reload this page.`);
+});
 
 test('local versioned release, retry, rollback selection and unpublish retain immutable history',async t=>{const f=await fixture(t),{publisher:p,starts}=await wired(t,f);await p.publish({app:f.app,publication:pub()});let c=await p.releases.catalog(pub());const v1=await p.releases.publish({app:f.app,publication:pub(),version:'1.0.0',expectedRevision:c.revision});c=await p.releases.catalog(pub());assert.deepEqual(c.releases.map(r=>r.version),[null,'1.0.0']);await fs.writeFile(path.join(f.app,'index.html'),'two');const v2=await p.releases.publish({app:f.app,publication:pub(),version:'2.0.0',expectedRevision:c.revision});c=await p.releases.catalog(pub());assert.equal(c.liveReleaseId,v2.releaseId);await assert.rejects(p.releases.activate({publication:pub(),releaseId:v1.releaseId,expectedRevision:'stale'}),/history changed/);await p.releases.activate({publication:pub(),releaseId:v1.releaseId,expectedRevision:c.revision});assert.equal(await fs.readFile(path.join(f.state,'site/apps/demo-1/index.html'),'utf8'),'one');assert.equal(await fs.readFile(path.join(f.state,'releases',pub().id,v2.releaseId,'index.html'),'utf8'),'two');c=await p.releases.catalog(pub());await assert.rejects(p.releases.delete({publication:pub(),releaseId:v1.releaseId,expectedRevision:c.revision}),/live or requested/);await p.unpublish({publication:pub()});c=await p.releases.catalog(pub());assert.equal(c.releases.length,3);assert.equal(c.requestedReleaseId,null);await p.releases.delete({publication:pub(),releaseId:v2.releaseId,expectedRevision:c.revision});assert.equal((await p.releases.catalog(pub())).releases.length,2);assert.equal(starts(),1);});
 
