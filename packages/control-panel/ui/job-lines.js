@@ -13,7 +13,9 @@ const DONE = /^(resolve|stage|verify|target): ([a-z][a-z ]*?) done: /;
 export const JOB_LINE_QUIET_MS = 10000;
 /** When each job's lines last kept a packager entry. */
 const keptAt = new WeakMap();
-const ARCHIVE_ENTRY = /^\[\s*(\d+)\/(\d+)\]/;
+/** `[n/N]`, the counts with or without thousands separators, padded inside or after the brackets. */
+const ARCHIVE_ENTRY = /^\s*\[\s*([\d,]+)\/([\d,]+)\]/;
+const number = (text) => Number(text.replaceAll(',', ''));
 const LABELS = {
   'checking mesh runtime': 'Checking the mesh runtime',
   'checking payloads': 'Checking plugin payloads',
@@ -32,7 +34,7 @@ export const keptJobLine = (text) => KEPT.test(String(text));
 function archiveEntry(text) {
   const entry = ARCHIVE_ENTRY.exec(String(text));
   if (!entry) return null;
-  const at = Number(entry[1]), total = Number(entry[2]);
+  const at = number(entry[1]), total = number(entry[2]);
   return total > 0 ? { total, percent: Math.floor(at * 100 / total) } : null;
 }
 
@@ -92,7 +94,7 @@ export function lineProgress(text, stage = null) {
   if (own) return { phase: own[1], activity: own[2], at: Number(own[3].replaceAll(',', '')), total: own[4] ? Number(own[4].replaceAll(',', '')) : null };
   if (DONE.test(line)) return null;
   const entry = stage === 'target' ? ARCHIVE_ENTRY.exec(line) : null;
-  if (entry) return { phase: 'target', activity: 'writing the archive', at: Number(entry[1]), total: Number(entry[2]) };
+  if (entry) return { phase: 'target', activity: 'writing the archive', at: number(entry[1]), total: number(entry[2]) };
   return undefined;
 }
 

@@ -13,13 +13,13 @@ test('progress lines follow the packaging line: count of total, whole percent, M
   const report = progressReport({ log: line => lines.push(line), phase: 'stage', activity: 'copying', files: 22900, bytes: 22900 * MB, now: () => clock });
   for (let i = 1; i <= 22900; i++) { clock += 10; report.add(MB, `runtime/file-${i}.bin`); }
   report.finish();
-  assert.equal(lines[0], 'stage: copying [1/22,900]  0%  1 MB  100 MB/s  ~229 s left  runtime/file-1.bin', 'the first file is reported at once');
-  assert.equal(lines[1], 'stage: copying [229/22,900]  1%  229 MB  100 MB/s  ~227 s left  runtime/file-229.bin', 'then when the whole percent goes up');
+  assert.equal(lines[0], 'stage: copying [1/22,900]         0%       1 MB    100 MB/s     ~229 s left  runtime/file-1.bin', 'the first file is reported at once');
+  assert.equal(lines[1], 'stage: copying [229/22,900]       1%     229 MB    100 MB/s     ~227 s left  runtime/file-229.bin', 'then when the whole percent goes up');
   const progress = lines.slice(0, -1);
   assert.equal(progress.length, 101, 'the first line and one line for each whole percent, 1 to 100');
   assert.deepEqual(progress.map(line => Number(/  (\d+)%  /.exec(line)![1])), Array.from({ length: 101 }, (_, i) => i), 'each whole percent once, in order');
-  assert.ok(progress.every(line => !line.includes('\n') && /^stage: copying \[[\d,]+\/22,900\]  \d+%  [\d,]+ MB  [\d,]+ MB\/s  ~[\d,]+ s left  runtime\/file-\d+\.bin$/.test(line)), 'one line each, an integer percent, same fields and order');
-  assert.equal(progress.at(-1), 'stage: copying [22,900/22,900]  100%  22,900 MB  100 MB/s  ~0 s left  runtime/file-22900.bin');
+  assert.ok(progress.every(line => !line.includes('\n') && /^stage: copying \[[\d,]+\/22,900\] +\d+%  +[\d,]+ MB  +[\d,]+ MB\/s  +~[\d,]+ s left  runtime\/file-\d+\.bin$/.test(line)), 'one line each, an integer percent, same fields and order');
+  assert.equal(progress.at(-1), 'stage: copying [22,900/22,900]  100%  22,900 MB    100 MB/s       ~0 s left  runtime/file-22900.bin');
   assert.equal(lines.at(-1), 'stage: copying done: 22,900 files, 22,900 MB in 229 s');
   report.add(MB, 'late'); report.finish();
   assert.equal(lines.at(-1), 'stage: copying done: 22,900 files, 22,900 MB in 229 s', 'nothing after the closing line');
@@ -46,7 +46,7 @@ test('progress lines follow the packaging line: count of total, whole percent, M
   const counted = progressReport({ log: line => lines.push(line), phase: 'verify', activity: 'fingerprinting', files: 400, now: () => clock });
   for (let i = 1; i <= 400; i++) counted.add(0, `f-${i}`);
   assert.equal(lines.length, 101);
-  assert.equal(lines[1], 'verify: fingerprinting [4/400]  1%  0 MB  0 MB/s  ~0 s left  f-4');
+  assert.equal(lines[1], 'verify: fingerprinting [4/400]      1%       0 MB      0 MB/s       ~0 s left  f-4');
 
   // Without totals there is no percent: the count, MB and MB/s, at most every 10 s.
   clock = 0; lines.length = 0;
@@ -55,11 +55,55 @@ test('progress lines follow the packaging line: count of total, whole percent, M
   for (let i = 2; i <= 30; i++) { clock += 1000; open.add(MB, `tools/${i}.dll`); }
   clock += 1000; open.finish();
   assert.deepEqual(lines, [
-    'resolve: checking payloads [1]  3 MB  3 MB/s  tools/run.exe',
-    'resolve: checking payloads [11]  13 MB  1 MB/s  tools/11.dll',
-    'resolve: checking payloads [21]  23 MB  1 MB/s  tools/21.dll',
+    'resolve: checking payloads [1]             3 MB      3 MB/s  tools/run.exe',
+    'resolve: checking payloads [11]           13 MB      1 MB/s  tools/11.dll',
+    'resolve: checking payloads [21]           23 MB      1 MB/s  tools/21.dll',
     'resolve: checking payloads done: 30 files, 32 MB in 31 s',
   ]);
+});
+
+test('progress lines keep fixed columns: the counter left-aligned, every number right-aligned, the item always at one column', () => {
+  const MB_ = 1024 * 1024;
+  // Counters 1, 87 and 13,400 of 22,626, with 0 to 3,299 MB done of 3,299 MB: every column starts at the same offset.
+  const at = (wanted: number[], files: number, bytes: number, sizes: (i: number) => number) => {
+    let clock = 0;
+    const lines: string[] = [];
+    const report = progressReport({ log: line => lines.push(line), phase: 'stage', activity: 'copying', files, bytes, intervalMs: 0, now: () => clock });
+    for (let i = 1; i <= Math.max(...wanted); i++) { clock += 1; report.add(sizes(i), `runtime/file-${i}.bin`); }
+    return wanted.map(i => lines.find(line => line.includes(`[${i.toLocaleString('en-US')}/`) && line.endsWith(`file-${i}.bin`))!);
+  };
+  const total = 3299 * MB_, files = 22626;
+  const lines = at([1, 87, 13400, 22626], files, total, i => i === 1 ? 0 : i === files ? total - 3298 * MB_ : i <= 3299 ? MB_ : 0);
+  assert.ok(lines.every(Boolean), JSON.stringify(lines));
+  const columns = (line: string) => {
+    const counter = line.indexOf('['), percent = line.search(/\d+%/), mb = line.indexOf(' MB '), rate = line.indexOf(' MB/s'), left = line.indexOf(' s left'), item = line.indexOf('runtime/');
+    return { counter, percentEnd: line.indexOf('%') + 1, mbEnd: mb, rateEnd: rate, leftEnd: left, item, percentStart: percent };
+  };
+  const shapes = lines.map(columns);
+  for (const key of ['counter', 'percentEnd', 'mbEnd', 'rateEnd', 'leftEnd', 'item'] as const)
+    assert.equal(new Set(shapes.map(s => s[key])).size, 1, `${key} lines up: ${lines.join(' | ')}`);
+  assert.match(lines[0], /^stage: copying \[1\/22,626\] {9}0% {6}0 MB {6}0 MB\/s/, 'the counter left-aligned with a tight bracket, padded after it to [22,626/22,626]');
+  assert.match(lines[3], /\[22,626\/22,626\]  100%  3,299 MB/, 'the widest values fill their columns');
+  // A pass without totals lines up too: `[1]  0 MB  0 MB/s  boot.py`.
+  let clock = 0;
+  const open: string[] = [];
+  const counts = progressReport({ log: line => open.push(line), phase: 'resolve', activity: 'checking payloads', intervalMs: 0, now: () => clock });
+  for (let i = 1; i <= 1200; i++) { clock += 1; counts.add(i === 1 ? 0 : MB_ * 3, i === 1 ? 'boot.py' : `lib/${i}.py`); }
+  const picked = [open[0], open[86], open[1199]];
+  assert.equal(new Set(picked.map(line => line.indexOf(' MB '))).size, 1, picked.join(' | '));
+  assert.equal(new Set(picked.map(line => line.indexOf(' MB/s'))).size, 1);
+  assert.equal(new Set(picked.map(line => line.search(/(?:boot|lib\/)/))).size, 1);
+  assert.match(picked[0], /^resolve: checking payloads \[1\] +0 MB +0 MB\/s  boot\.py$/);
+  // The page still reads them: the dialog subtitle and its log lines.
+  for (const [line, i] of [[lines[0], 1], [lines[1], 87], [lines[2], 13400]] as const) {
+    assert.deepEqual(lineProgress(line), { phase: 'stage', activity: 'copying', at: i, total: 22626 });
+    assert.equal(progressText({ progress: lineProgress(line) }), `Staging files: ${i.toLocaleString('en-US')} of 22,626`);
+    assert.equal(displayJobLine(line), line.slice('stage: copying '.length), 'the dialog log keeps the columns');
+  }
+  assert.deepEqual(lineProgress(picked[0]), { phase: 'resolve', activity: 'checking payloads', at: 1, total: null });
+  // A packager line in the same format (thousands separators, padding after the bracket) is read as an archive entry.
+  assert.deepEqual(lineProgress('[87/8,618]         1%  1,969 MB    676 MB/s     ~286 s left  runtime/a.pyd', 'target'), { phase: 'target', activity: 'writing the archive', at: 87, total: 8618 });
+  assert.deepEqual(lineProgress('  [  18/8087]   0%       4 MB     1 MB/s  ~ 90 s left  x', 'target'), { phase: 'target', activity: 'writing the archive', at: 18, total: 8087 });
 });
 
 test('plugin checks say how long they took, or after how long they failed', async () => {
