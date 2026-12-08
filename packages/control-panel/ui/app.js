@@ -2684,6 +2684,8 @@ function projectSurface(p) {
   const stored = localStorage.getItem(surfaceKey()) ?? localStorage.getItem(`panel.surface.${p.id}`);
   if (stored === 'publish' && p.manifest?.kind === 'app' && publishTabShown(p)) return 'publish';
   const saved = stored;
+  // A Build tab locked until rebuild stays Build whatever the app's platform is meanwhile (Browser has no Build).
+  if (saved === 'build' && componentsPending(p)) return 'build';
   if ((saved === 'display' || saved === 'build') && choicesForSurface(p, saved).includes(current)) return saved;
   if (choicesForSurface(p, 'display').includes(current)) return 'display';
   if (choicesForSurface(p, 'build').includes(current)) return 'build';
@@ -2715,6 +2717,13 @@ async function selectProjectSurface(p, surface) {
         publisher.dispatchEvent(new Event('change', { bubbles: true }));
       }
     }
+    return;
+  }
+  // Until a pending rebuild loads the packagers, Build's platforms are not known: the tab shows locked, and neither the
+  // app's platform nor Build's saved choice changes (it would fall back to Desktop and forget a Headset or Station).
+  if (surface === 'build' && componentsPending(p)) {
+    localStorage.setItem(surfaceKey(), surface);
+    animateDetailHeights(() => renderDetail(true));
     return;
   }
   const options = choicesForSurface(p, surface);
@@ -2918,9 +2927,14 @@ function buildsForHeadset(p) {
   const m = p.manifest;
   return m?.target === 'webxr' && !!m.platform && (pluginsView()?.headsetPlatforms ?? []).includes(m.platform) && projectSurface(p) === 'build';
 }
-function cursorSettingsField(p) {
+/** The app's manifest as it is on another platform choice, with that choice's own Display and Input. */
+function settingsManifestFor(m, choice) {
+  if (choice === platformChoiceOf(m)) return m;
+  try { return switchRunSettings(m, selectPlatform(m, choice), choice); } catch { return m; }
+}
+function cursorSettingsField(p, headsetBuild = buildsForHeadset(p)) {
   const m = p.manifest;
-  if (m?.kind !== 'app' || !currentRunValues(p).inputs.includes('mouse') || buildsForHeadset(p)) return '';
+  if (m?.kind !== 'app' || !currentRunValues(p).inputs.includes('mouse') || headsetBuild) return '';
   if (!cursorChoices) void loadCursorChoices();
   const styles = (cursorChoices?.styles ?? []).filter((style) => style.value !== 'ring-dot');
   const label = (value) => cursorChoices?.styles.find((style) => style.value === value)?.label ?? value;
@@ -3093,6 +3107,11 @@ function renderDetail(force = false) {
   const publishSurface = surface === 'publish';
   const headset = isHeadset(m);
   const packagedHeadset = headset && !!m?.platform;
+  // Until a pending rebuild loads the packagers, Build cannot switch the app to its platform. Its Settings card still
+  // shows the sections Build shows unlocked: those of the saved Build choice (else Desktop, Build's first platform).
+  const buildLockedByRebuild = !!m && m.kind === 'app' && !(state.run && state.run.phase !== 'idle') && !!componentsPending(p) && projectSurface(p) === 'build';
+  const sm = buildLockedByRebuild ? settingsManifestFor(m, localStorage.getItem(surfaceChoiceKey(p, 'build')) ?? 'host:') : m;
+  const sp = sm === m ? p : { ...p, manifest: sm };
   const controls = m && displaySurface ? (packagedHeadset ? null : headset ? headsetButtons(p, busy) : runButtons(p, busy)) : null;
   const packageControl = m && surface === 'build' ? packageAction(p) : { button: '', details: '' };
   const publicationControl = m && publishSurface ? publicationFields(p) : { button: '', fields: '' };
@@ -3115,7 +3134,8 @@ function renderDetail(force = false) {
   if (m) {
     localStorage.setItem(surfaceKey(), surface);
     // A pinned tab shows the Run tab's platform for the run; its own remembered choice stays.
-    if (!runSurfacePins.has(p.id)) localStorage.setItem(surfaceChoiceKey(p, surface), platformChoiceOf(m));
+    // A Build tab locked until rebuild cannot switch to its platform, so the app's platform is not Build's choice then.
+    if (!runSurfacePins.has(p.id) && !buildLockedByRebuild) localStorage.setItem(surfaceChoiceKey(p, surface), platformChoiceOf(m));
   }
   // The app's icon, name and Run live in the header (#run-dock); the card starts at its workflow tabs,
   // which also carry the Folder/JSON actions. A manifest with errors has no tabs, so its actions stand alone.
@@ -3159,19 +3179,19 @@ function renderDetail(force = false) {
   // (a packaged WebXR platform) tracks hands itself, so the panel's Hands preset does not apply and is not offered.
   // Where the platform cannot run the preset's hands (Browser with a native-only preset), the Input list has no Hands
   // and this section is not present either; a compact view that had it open shows the first remaining tab.
-  const usesHands = appInputs(m).includes('hand') && handsRunOnPlatform(p, m) && !packagedHeadset;
+  const usesHands = appInputs(sm).includes('hand') && handsRunOnPlatform(sp, sm) && !(isHeadset(sm) && !!sm.platform);
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
   const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId)}${moreChipHtml()}</span>` : '' })}</div></div>` : '';
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). It applies where
   // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
-  const debugApplies = m.kind === 'app' && !isHeadset(m) && activity.debug.available;
+  const debugApplies = m.kind === 'app' && !isHeadset(sm) && activity.debug.available;
   const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}</div></div>` : '';
   // RUN leads Settings on every tab for apps that run on the host; a WebXR app (Browser preview or Headset) has no Run values.
-  const runField = m.kind === 'app' && !headset ? runSettingsField(p) : '';
+  const runField = m.kind === 'app' && !isHeadset(sm) ? runSettingsField(p) : '';
   // CURSOR follows RUN (Mouse is one of RUN's inputs); together they lead the card.
-  const cursorField = cursorSettingsField(p);
+  const cursorField = buildLockedByRebuild ? cursorSettingsField(sp, isHeadset(sm) && !!sm.platform) : cursorSettingsField(p);
   const leadField = runField + (runField ? cursorField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : cursorField);
   const appSettings = leadField || handsField || debugField || componentFields;
   const collapsed = settingsCollapsed();
