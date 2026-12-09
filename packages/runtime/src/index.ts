@@ -848,7 +848,7 @@ export class Runtime {
     // Hands' rays after the controllers and before the touch update, which then skips a hand whose ray holds a target.
     const handRayList = xr ? this.handRays.update(this.xrHandRayStates.map((h) => ({ handId: h.handId, ray: h.ray && this.worldRay(h.ray) })), this.sceneHands) : [];
     // A tap counts once, even when the next frame has no new controller read.
-    for (const c of this.xrControllerStates) c.taps = {};
+    for (const c of this.xrControllerStates) { c.taps = {}; c.repressed = {}; }
     this.interaction.update(this.sceneHands, this.metre);
     this.controllersObject.update(handRayList.length ? [...this.controllerFrameList, ...handRayList] : this.controllerFrameList, this.interaction, this.metre);
     this.returnControl?.update(now);
@@ -964,7 +964,7 @@ export class Runtime {
 
   /** The tracked controllers as frames for the controller actions: their rays in world coordinates. */
   private controllerFrames(): ControllerFrame[] {
-    return this.xrControllerStates.map((c) => ({ id: c.id, hand: c.handedness, ray: c.ray && this.worldRay(c.ray), pressed: c.pressed, taps: c.taps, axes: c.axes }));
+    return this.xrControllerStates.map((c) => ({ id: c.id, hand: c.handedness, ray: c.ray && this.worldRay(c.ray), pressed: c.pressed, taps: c.taps, repressed: c.repressed, axes: c.axes }));
   }
 
   /** Both eyes through the headset; the XR camera's parent puts the virtual panel where the mapping puts the panel. */
