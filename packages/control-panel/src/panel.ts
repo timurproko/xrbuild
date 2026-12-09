@@ -55,6 +55,7 @@ import { rebuildHostInWorker } from './host-build-worker.ts';
 import { staleContributions } from './plugin-native-rebuild.ts';
 import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
+import { closeServices, pluginReloadMode, STATUS_DRAIN_MS, within, type LoadedFrom, type LoadedService } from './plugin-reload.ts';
 import { openSetupHelp } from './setup-help.ts';
 import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
 import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, MeshSetupUnavailable, receiveMeshSetupInput } from './hand-mesh-setup.ts';
@@ -62,7 +63,7 @@ import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-f
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
-import { pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
+import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
@@ -95,6 +96,8 @@ import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
 
 /** Providers compiled into app-host: never shipped as plugin folders. */
+/** How long Run and Preview wait for a plugin services update already in flight before refusing. */
+export const PLUGIN_CHANGE_WAIT_MS = 60_000;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 
@@ -431,10 +434,34 @@ export class Panel {
   readonly projects: string;
   /** User workspaces created by the panel may create their initial lockfile on first install. */
   readonly bootstrapPackageLock: boolean;
+  private packagerState: PackagerDiscovery = { found: [], problems: [] };
+  private publisherState: PublisherDiscovery = { found: [], problems: [] };
   /** packager plugins found in the workspace (loadPackagers) */
-  packagers: PackagerDiscovery = { found: [], problems: [] };
+  get packagers(): PackagerDiscovery { return this.packagerState; }
+  set packagers(value: PackagerDiscovery) { this.packagerState = value; this.retainServices('packager', value.found.map(f => ({ name: f.packager?.name, owner: f.plugin?.meta?.title ?? f.plugin?.key ?? f.dir, loaded: f.loaded, service: f.packager, entry: f }))); }
   /** publisher plugins found in the workspace (loadPublishers) */
-  publishers: PublisherDiscovery = { found: [], problems: [] };
+  get publishers(): PublisherDiscovery { return this.publisherState; }
+  set publishers(value: PublisherDiscovery) { this.publisherState = value; this.retainServices('publisher', value.found.map(f => ({ name: f.publisher?.name, owner: f.plugin?.meta?.title ?? f.plugin?.key ?? f.dir, loaded: f.loaded, service: f.publisher, entry: f }))); }
+  /**
+   * Every plugin service instance created and not yet closed, by kind, name and the generation it came from. Lists
+   * emptied while services are pending keep them here, so a later swap still closes what the old generation holds.
+   */
+  private readonly retainedServices = new Map<string, LoadedService>();
+  /** When a found service from a generation was loaded: freshness counts that generation's files from then. */
+  private readonly serviceLoadedMs = new WeakMap<object, number>();
+  /** The plugin services the last swap loaded in place, for the job that ran it. */
+  private lastPluginReload: { ctx: JobContext; names: string[] } | null = null;
+  /** Why the last plugin services swap fell back to a restart; null when it did not. */
+  private reloadFallback: string | null = null;
+  private retainServices(kind: LoadedService['kind'], found: Array<{ name: string; owner: string; loaded?: LoadedFrom; service: object; entry: object }>): void {
+    const now = Date.now();
+    for (const item of found) {
+      if (!item.service || typeof item.service !== 'object') continue;
+      const runtimeRoot = item.loaded?.runtimeRoot ?? null;
+      this.retainedServices.set(`${kind}\0${item.name}\0${runtimeRoot ?? ''}`, { kind, name: item.name, owner: item.owner, runtimeRoot, inPlace: !!item.loaded?.inPlace, service: item.service as LoadedService['service'] });
+      if (runtimeRoot) this.serviceLoadedMs.set(item.entry, now);
+    }
+  }
   /** last status and release catalog per publisher and publication (publisher \n id \n slug); see cachedStatus */
   // `generation` counts publication jobs that ended: a status read begun before one ended is never kept as fresh.
   private readonly publicationStatuses = new Map<string, { status: PublisherStatus | null; catalog: PublisherReleaseCatalog | null; catalogError: string | null; checkedMs: number; refresh: Promise<void> | null; generation: number }>();
@@ -677,11 +704,22 @@ export class Panel {
           try {
             if (build) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx);
             throwIfJobCancelled(ctx);
-            // Changed plugin code is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
+            // A new generation's services replace the old ones in place (refreshPluginServices). Code that cannot be
+            // swapped is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
+            this.pluginsSwapped = [];
             await timed(text => ctx.line(text), 'plugin services reload', () => this.refreshPluginServices()).catch((error: unknown) => { if (!(freshProcessAfter && this.servicesPending && this.servicesNeedRestart)) throw error; });
             this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
           } finally { this.changingPlugins = false; }
+          if (this.reloadFallback) ctx.line(`Plugin services were not swapped in place: ${this.reloadFallback}.`);
           ctx.line('Application components are ready.');
+          if (!this.servicesPending && this.pluginsSwapped.length) {
+            if (freshProcessAfter && pluginReloadMode() === 'restart') {
+              ctx.line('XRB_PLUGIN_RELOAD=restart: the panel restarts after the rebuild to load the changed plugin code.');
+              return { restart: true };
+            }
+            ctx.line(`Plugin services reloaded in place: ${this.pluginsSwapped.join(', ')}.`);
+            this.lastPluginReload = { ctx, names: this.pluginsSwapped };
+          }
           if (!this.servicesPending) return {};
           // Rebuild does what it can and then restarts by itself to load changed plugin code, instead of failing with Restart.
           if (!(freshProcessAfter && this.servicesNeedRestart)) throw this.servicesRefusal();
@@ -864,11 +902,47 @@ export class Panel {
     return this.servicesSync;
   }
 
+  /**
+   * The loaded services whose application component generation is no longer the current one: a refresh replaces them
+   * with the new generation's services. Unknown when the current generation cannot be read (discovery reports why).
+   */
+  private async retiringServices(): Promise<LoadedService[]> {
+    const current = await embeddedServiceRuntime(this.repo, this.workspace).then(runtime => runtime.root, () => undefined);
+    if (current === undefined) return [];
+    return [...this.retainedServices.values()].filter(entry => entry.runtimeRoot && entry.runtimeRoot !== current);
+  }
+
+  /** A swap that cannot be done safely: the refresh stops and only a restart loads the new generation. */
+  private swapFallback(reason: string): HttpError {
+    this.reloadFallback = reason;
+    this.servicesPending = true; this.servicesNeedRestart = true; this.servicesProblem = `Plugin services could not be swapped in place (${reason}); restart the panel to load them`;
+    this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
+    return this.servicesRefusal();
+  }
+
   private async refreshPluginServices(expected?: string): Promise<void> {
+    this.reloadFallback = null;
+    // Services of a previous generation are released before the new generation's are created (plugin-reload.ts).
+    const retiring = await this.retiringServices(), swap = retiring.length > 0 && pluginReloadMode() === 'in-place';
+    if (swap) {
+      const undeclared = [...new Set(retiring.filter(entry => !entry.inPlace).map(entry => entry.owner))].sort();
+      if (undeclared.length) throw this.swapFallback(`${undeclared.join(', ')} ${undeclared.length === 1 ? 'does' : 'do'} not declare xrBuild.reload "in-place"`);
+    }
+    const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []);
     // Never retain the previous source as fallback after a committed selection change.
     this.packagers = { found: [], problems: ['Plugin services are refreshing'] };
     this.publishers = { found: [], problems: ['Plugin services are refreshing'] };
     this.publicationStatuses.clear(); this.freshness = null; clearProviderCache();
+    if (swap) {
+      // A status read already started still runs on an old publisher: let it end before that publisher closes.
+      try { await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read'); }
+      catch (error) { throw this.swapFallback((error as Error).message); }
+      const closeFailure = await closeServices(retiring, this.serviceCloseMs);
+      for (const [key, entry] of this.retainedServices) if (retiring.includes(entry)) this.retainedServices.delete(key);
+      const roots = [...new Set(retiring.map(entry => entry.runtimeRoot!))];
+      for (const file of [...this.executedPluginCode.keys()]) if (roots.some(root => file.startsWith(`${root}${path.sep}`))) this.executedPluginCode.delete(file);
+      if (closeFailure) throw this.swapFallback(closeFailure);
+    }
     const before = await this.catalogFingerprint(await resolvePluginCatalog(this.workspace, this.repo, true));
     if (expected && before !== expected) throw new HttpError(409, 'Plugin declarations changed; reload and select the source again');
     const snapshot = await pluginDiscoverySnapshot(this.repo, this.workspace);
@@ -881,10 +955,27 @@ export class Panel {
     if (before !== await this.catalogFingerprint(await resolvePluginCatalog(this.workspace, this.repo, true))) throw new HttpError(409, 'Plugin sources changed during refresh; reload and select the source again');
     const after = await pluginDiscoverySnapshot(this.repo, this.workspace);
     if (after.revision !== snapshot.revision) { this.servicesPending = true; this.servicesProblem = 'Plugin sources changed during refresh; restart or set up services again'; throw new HttpError(409, this.servicesProblem); }
+    if (swap) {
+      // Every service the previous generation offered must load again from the new one; otherwise only a restart
+      // shows the person a clean state (and the same problem lines when the new code is broken).
+      const loaded = new Set([...packagers.found.map(f => `packager\0${f.packager.name}`), ...publishers.found.map(f => `publisher\0${f.publisher.name}`)]);
+      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.name}`));
+      if (lost.length) {
+        const owners = new Set(lost.map(entry => entry.owner)), problems = [...packagers.problems, ...publishers.problems].filter(problem => [...owners].some(owner => problem.includes(owner)) || lost.some(entry => problem.includes(entry.name)));
+        this.packagers = packagers; this.publishers = publishers;
+        throw this.swapFallback(`${[...new Set(lost.map(entry => `${entry.kind} ${entry.name}`))].sort().join(', ')} did not load from the new generation${problems.length ? `: ${problems.join('; ')}` : ''}`);
+      }
+    }
     this.packagers = packagers; this.publishers = publishers;
     this.servicesRevision = after.revision; this.servicesPending = false; this.servicesNeedRestart = false; this.servicesProblem = null; this.servicesCheckedMs = Date.now();
+    this.pluginsSwapped = retiring.length ? [...new Set(retiring.map(entry => entry.owner))].sort() : [];
     await this.onPluginSourcesChanged();
   }
+  /** Owners of the services the last refresh replaced with a new generation's; empty when it replaced none. */
+  private pluginsSwapped: string[] = [];
+  /** Bounds of a swap: started status reads, then each old service's close. Tests shorten them. */
+  statusDrainMs = STATUS_DRAIN_MS;
+  serviceCloseMs = 5_000;
 
   /**
    * A Run being prepared can be cancelled: its current build step stops, and whatever it already started (dev server,
@@ -919,7 +1010,11 @@ export class Panel {
         const restartRequired = !!preparation && await this.prepareFor(ctx, preparation, undefined, steps);
         throwIfJobCancelled(ctx);
         const result = await originalWork(ctx);
-        return restartRequired && result && typeof result === 'object' ? { ...result, restartRequired: true } : result;
+        // Plugin services this job's preparation swapped in place: the dialog says so instead of restarting.
+        const reloaded = this.lastPluginReload?.ctx === ctx ? this.lastPluginReload.names : null;
+        if (reloaded) this.lastPluginReload = null;
+        const marked = reloaded && !restartRequired && result && typeof result === 'object' ? { ...result, pluginsReloaded: reloaded } : result;
+        return restartRequired && marked && typeof marked === 'object' ? { ...marked, restartRequired: true } : marked;
       } catch (error) {
         if (error instanceof HttpError && typeof error.details === 'object' && error.details !== null)
           throw new JobFailure(error.message, error.details, error.message);
@@ -1098,7 +1193,7 @@ export class Panel {
       if (provider.path && catalog.selected.some(plugin => !pluginEnabled(plugin, prefs) && pluginOwnsPath(plugin, provider.path!)))
         disabled.add(provider.name);
     }
-    for (const reference of prefs.disabled) {
+    for (const reference of disabledPluginReferences(catalog, prefs)) {
       const folder = pluginByReference(catalog, reference)?.id ?? reference;
       for (const prefix of ['input-', 'display-', 'platform-'])
         if (folder.startsWith(prefix)) disabled.add(folder.slice(prefix.length));
@@ -1206,8 +1301,11 @@ export class Panel {
     assertWritablePath(this.repo, this.workspace, config);
     await fs.mkdir(state, { recursive: true });
     const selection = effective ?? await this.effectiveSelection(m, 'native');
-    // A run shows the version the manifest gives its Build platform (host info `appVersion`); none when it has none.
-    const appVersion = (m.plugins?.[this.packagingOf(m).platform] as Record<string, unknown> | undefined)?.version;
+    // A run shows the version its package would be built with (host info `appVersion`): the one app.json gives its Build
+    // platform, else the version the Build tab shows for it (the packager's default). None when nothing is packaged.
+    const packaging = this.packagingOf(m);
+    const appVersion = packaging.available ? packageIdentityOf(m, packaging.platform, packaging.fields).version
+      : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.version;
     await fs.writeFile(config, JSON.stringify({ ...await this.runtimeConfig(m, selection, desktop), ...(isAppVersion(appVersion) ? { appVersion } : {}) }, null, 2));
     const providers = await this.nativeProviders(this.repo, this.workspace);
     if (providers.unsafe || providers.error && (await resolvedPluginBinDirs(this.repo, this.workspace)).length)
@@ -1575,7 +1673,8 @@ export class Panel {
   /** Whether panel server code or a loaded packager or publisher changed after this process started. */
   panelFreshness(): PanelFreshness {
     if (this.freshness && Date.now() - this.freshness.checkedMs < this.freshnessMaxAgeMs) return this.freshness.value;
-    const pluginDirs = [...this.packagers.found.map((f) => f.dir), ...this.publishers.found.map((f) => f.dir)];
+    // A service loaded from an application component generation is judged by that generation from its load on.
+    const pluginDirs = [...this.packagers.found, ...this.publishers.found].map((f) => f.loaded?.dir ? { dir: f.loaded.dir, sinceMs: this.serviceLoadedMs.get(f) ?? this.startedMs } : f.dir);
     const value = panelFreshness(panelSourceRoots(this.repo, this.workspace, pluginDirs), this.startedMs);
     this.freshness = { value, checkedMs: Date.now() };
     return value;
@@ -2352,6 +2451,7 @@ ${target.identity.slug}`;
     if (!prepared && await this.preparationNeeded({ action: 'browser' }))
       return this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await this.preview(p, mode, flat, token, options, ctx) })));
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
+    await this.waitForPluginChange();
     await this.synchronizePluginServices(true);
     this.refuseIfLaunchBlocked(p, this.launchState(p));
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before running');
@@ -2472,6 +2572,7 @@ ${target.identity.slug}`;
       }));
     }
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
+    await this.waitForPluginChange();
     await this.synchronizePluginServices(true);
     const desktopSetupBusy = await this.desktopSetup.isBusy();
     this.refuseIfLaunchBlocked(p, this.launchState(p));
@@ -2559,6 +2660,16 @@ ${target.identity.slug}`;
       const output = last?.projectId === p.id && last.endedMs >= attemptedAt ? last.lines : null;
       throw new HttpError(400, (e as Error).message, output?.length ? output.join('\n') : undefined);
     }
+  }
+
+  /**
+   * A plugin services update in flight (after a plugin setting or enable change) ends within moments: Run and Preview
+   * wait for it instead of refusing. A restart, or an update still running after the limit, is refused as before.
+   */
+  pluginChangeWaitMs = PLUGIN_CHANGE_WAIT_MS;
+  private async waitForPluginChange(limitMs = this.pluginChangeWaitMs): Promise<void> {
+    const until = Date.now() + limitMs;
+    while ((this.changingPlugins || this.preparingRebuild) && !this.restartPending && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 200));
   }
 
   private launchState(p: Project): LaunchState {
@@ -3011,7 +3122,10 @@ ${target.identity.slug}`;
         const update = () => updatePluginPrefs(this.workspace, prefs => {
           if (body.enabled !== undefined) {
             if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean');
-            prefs.disabled = body.enabled ? prefs.disabled.filter((item) => item !== plugin.id && item !== plugin.key) : [...new Set([...prefs.disabled, preferenceKey])];
+            const other = (item: string) => item !== plugin.id && item !== plugin.key;
+            prefs.disabled = body.enabled ? prefs.disabled.filter(other) : [...new Set([...prefs.disabled, preferenceKey])];
+            // A plugin off by default remembers that the user turned it on; turning it off forgets that.
+            if (plugin.meta.enabledByDefault === false) prefs.enabled = body.enabled ? [...new Set([...(prefs.enabled ?? []).filter(other), preferenceKey])] : (prefs.enabled ?? []).filter(other);
           }
           if (body.settings !== undefined) {
             try { prefs.settings[preferenceKey] = validateSettings(meta.settings ?? [], body.settings); }
@@ -3335,14 +3449,15 @@ ${target.identity.slug}`;
         const all = await this.nativeProviders(this.repo, this.workspace, true);
         const disabled = all.providers.filter((p) => p.path && catalog.selected.some(plugin => !pluginEnabled(plugin, prefs) && pluginOwnsPath(plugin, p.path!))).map(presentProvider);
         const disabledNames: Array<{ name: string; role: string }> = [];
-        for (const id of prefs.disabled) {
+        const offReferences = disabledPluginReferences(catalog, prefs);
+        for (const id of offReferences) {
           const meta = pluginByReference(catalog, id)?.meta, role = meta?.type;
           if (role && ['input', 'display', 'platform'].includes(role) && meta?.panelProviderNames)
             disabledNames.push(...Object.values(meta.panelProviderNames).map((name) => ({ name, role })));
           else for (const candidate of ['input', 'display', 'platform']) if (id.startsWith(`${candidate}-`)) disabledNames.push({ name: id.slice(candidate.length + 1), role: candidate });
         }
         // Packager-only folders need not have a role prefix or a native provider.
-        if (prefs.disabled.length) for (const plugin of await this.managedPlugins()) {
+        if (offReferences.length) for (const plugin of await this.managedPlugins()) {
           if (!plugin.enabled && plugin.packager) disabledNames.push({ name: plugin.name, role: 'platform' });
         }
         const available = await this.nativeProviders(this.repo, this.workspace, false);

@@ -45,7 +45,7 @@ const COMPONENT_WORK = 'application component rebuild';
 async function componentInputs(core: string) {
   const plan = await embeddedWorkspacePlan(core), inputs = await embeddedInputs(core, plan.excluded, plan.packages);
   if (plan.sourceFingerprint !== inputs.sourceFingerprint) throw new Error('Embedded service inputs changed during validation');
-  return { fingerprint: componentFingerprint(inputs, plan.packages), whole: inputs.fingerprint, scope: inputs.scope };
+  return { fingerprint: componentFingerprint(inputs, plan.packages), whole: inputs.fingerprint, scope: inputs.scope, plan, inputs };
 }
 const sourceFingerprint = async (core: string) => (await componentInputs(core)).fingerprint;
 /** Whether a receipt holds the one fingerprint of before per-package fingerprints, so this rebuild happens once. */
@@ -62,14 +62,17 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
   try {
     if (await preparedWithOneFingerprint(path.join(root, SERVICE_RECEIPT), current)) ctx.line(`Application components were ${UPGRADE_NOTE}`);
     await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'building' }, core, workspace); started = true;
-    const built = await runEmbeddedWorkspace(core, workspace, 'build', ctx, { reserveRuntime: true, components: current.scope === 'units' });
-    const relative = path.relative(canonicalFuturePath(workspace), built.workspace).split(path.sep).join('/');
-    const runtime = await containedPath(canonicalFuturePath(workspace), relative);
-    const output = await timed(line, 'component output check', async () => {
-      const output = await installedFingerprint(runtime);
-      if (inputs !== await sourceFingerprint(core) || output !== await installedFingerprint(runtime)) throw new Error('Service inputs/output changed during setup; retry');
-      return output;
-    });
+    // The plan and inputs computed above are used for the whole rebuild. The output is fingerprinted twice (a change while
+    // it is walked fails), then the whole input fingerprint, which covers every component input, is rechecked once.
+    const built = await runEmbeddedWorkspace(core, workspace, 'build', ctx, { reserveRuntime: true, components: current.scope === 'units', prepared: { plan: current.plan, before: current.inputs },
+      output: async snapshot => {
+        // The path readiness checks use, so the fingerprints compare alike.
+        const relative = path.relative(canonicalFuturePath(workspace), snapshot).split(path.sep).join('/');
+        const runtime = await containedPath(canonicalFuturePath(workspace), relative), output = await installedFingerprint(runtime);
+        if (output !== await installedFingerprint(runtime)) throw new Error('Service inputs/output changed during setup; retry');
+        return { relative, runtime, output };
+      } });
+    const { relative, runtime, output } = built.output;
     await writeBuildReceipt(path.dirname(runtime), '.xrb-service-runtime.json', { ...identity, status: 'complete', runtime: 'workspace', output }, core, workspace);
     await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'complete', runtime: relative, output }, core, workspace);
     return { runtime, packages: built.packages };

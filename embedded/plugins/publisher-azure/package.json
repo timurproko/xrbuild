@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": { "test": "node --test --test-concurrency=1 test/*.test.mjs" },
   "xrBuild": {
+    "reload": "in-place",
     "publishers": [
-      { "module": "./src/service.mjs", "setting": "azure" }
+      { "module": "./src/service.mjs" }
     ]
   }
 }

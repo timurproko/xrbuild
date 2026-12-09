@@ -72,8 +72,8 @@ test('button: the cap follows the fingertip in, clicks at the press depth, keeps
   const { frame } = board(b, [0.1, 0.05, 0]);
   const got = events(b, ['click', 'release']);
   const cap = (b as unknown as { cap: THREE.Group }).cap;
-  const top = 0.01;  // REST + CAP_DEPTH: the face, 1 cm out
-  const face = () => cap.position.z + 0.01 * cap.scale.z;
+  const top = 0.017;  // REST + CAP_DEPTH: the face, 17 mm out (as deep as the dial)
+  const face = () => cap.position.z + 0.017 * cap.scale.z;
   frame([hand(1, { tip: [0.1, 0.05, 0.08] })]);
   frame([hand(1, { tip: [0.1, 0.05, top - 0.002] })]);
   assert.ok(Math.abs(face() - (top - 0.002)) < 1e-9, 'the face follows the finger in 2 mm, before the click (60 % of 4.5 mm)');

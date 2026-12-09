@@ -156,7 +156,13 @@ export function pluginOwnsPath(plugin: ResolvedPlugin, file: string): boolean {
   catch { const absolute = path.resolve(file); return withinRoot(plugin.sourceRoot, absolute) || !plugin.nativeProblem && withinRoot(plugin.binaryRoot, absolute); }
 }
 export function pluginEnabled(plugin: ResolvedPlugin, prefs: PluginPrefs): boolean {
-  return !prefs.disabled.includes(plugin.id) && !prefs.disabled.includes(plugin.key);
+  const named = (list: string[] | undefined) => !!list?.includes(plugin.id) || !!list?.includes(plugin.key);
+  // A plugin off by default (Azure) is on only once the user enables it; every other plugin is on until disabled.
+  return plugin.meta.enabledByDefault === false ? named(prefs.enabled) && !named(prefs.disabled) : !named(prefs.disabled);
+}
+/** Every plugin reference that is off: those the user disabled and those off by default the user never enabled. */
+export function disabledPluginReferences(catalog: { selected: ResolvedPlugin[] }, prefs: PluginPrefs): string[] {
+  return [...new Set([...prefs.disabled, ...catalog.selected.filter(plugin => !pluginEnabled(plugin, prefs)).map(plugin => plugin.key)])];
 }
 export function pluginByReference(catalog: PluginCatalog, reference: string): ResolvedPlugin | null {
   const qualified = catalog.plugins.find(plugin => plugin.key === reference);

@@ -119,6 +119,11 @@ async function walk(root: string, prefix = '', omitRootMetadata = false): Promis
   }
   return result;
 }
+/** The host pins its browser locale (native/host/src/main.cpp sets en-US), so only that locale and its gendered
+ * variants ship. The other locales would never load, and their identical 18-byte variants (165 per package) exhaust
+ * the 1024 hard links a Windows file allows on station agents that link every installed version to one cached file. */
+export const HOST_LOCALE = 'en-US';
+const HOST_LOCALE_FILE = new RegExp(`^${HOST_LOCALE}(?:_[A-Z]+)?\\.pak$`);
 async function hostContentPass(root: string): Promise<ContentPlan> {
   await plainPath(root);
   const files: string[] = [];
@@ -129,7 +134,7 @@ async function hostContentPass(root: string): Promise<ContentPlan> {
     } else if (name === 'locales') {
       await plainPath(file);
       for (const locale of await fs.readdir(file)) {
-        if (!/^[a-zA-Z0-9_-]+\.pak$/.test(locale)) continue;
+        if (!HOST_LOCALE_FILE.test(locale)) continue;
         files.push(`locales/${locale}`);
       }
     } else if (name.toLowerCase() === 'licenses') {
