@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { buildJson, buildStateDirectory, PACKAGE_STORE_NAME, workspacePackageStoreKey } from './embedded-inputs.ts';
+import { buildJson, buildStateDirectory, lockPackageStore, packageStoreLock, PACKAGE_STORE_NAME, workspacePackageStoreKey } from './embedded-inputs.ts';
 import { embeddedStateRoot, EMBEDDED_LOCK, EMBEDDED_RECEIPT } from './embedded-workspace.ts';
 import { projectBuildRoot, PROJECT_BUILD_LOCK, PROJECT_BUILD_RECEIPT } from './project-build.ts';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
@@ -78,6 +78,7 @@ async function inspect(scope: CacheScope, ownLock = false): Promise<CacheReview 
         if (name === currentStore) { retained.push({ name, reason: 'package store of the current lock file' }); continue; }
         const candidate = await containedPath(target.root, name), stat = await fs.lstat(candidate);
         if (!stat.isDirectory() || stat.isSymbolicLink()) { retained.push({ name, reason: 'not a plain package store directory' }); continue; }
+        if (await exists(packageStoreLock(candidate))) { retained.push({ name, reason: 'in use by an install' }); continue; }
         try { const state = await tree(candidate); fingerprints[name] = state.fingerprint; candidates.push({ name, bytes: state.bytes, files: state.files }); }
         catch (error) { retained.push({ name, reason: (error as Error).message }); }
         continue;
@@ -115,10 +116,14 @@ export async function cleanWorkingCache(scope: CacheScope, request: { revision?:
     if (current.problem || current.revision !== request.revision) throw new HttpError(409, 'Cache changed after review; no deletion started');
     for (const name of request.generations) {
       const source = await containedPath(target.root, name), expected = reviewed.fingerprints[name];
-      if ((await tree(source)).fingerprint !== expected) throw new HttpError(409, 'Working generation changed; cleanup stopped');
+      // An install from a package store holds the store's own lock: cleanup takes it too and never waits for one.
+      const release = PACKAGE_STORE_NAME.test(name) ? await lockPackageStore(source, { line() {} }, { wait: false }).catch((error: Error) => { throw new HttpError(409, `${error.message}; cleanup stopped`); }) : null;
       const quarantine = path.join(target.root, `q-${randomUUID()}`);
-      assertWritablePath(scope.core, scope.workspace, quarantine);
-      await fs.rename(source, quarantine);
+      try {
+        if ((await tree(source)).fingerprint !== expected) throw new HttpError(409, 'Working generation changed; cleanup stopped');
+        assertWritablePath(scope.core, scope.workspace, quarantine);
+        await fs.rename(source, quarantine);
+      } finally { await release?.(); }
       // Never follow links: absolute pnpm junction targets still name the original generation after rename.
       if ((await tree(quarantine, source)).fingerprint !== expected) throw new HttpError(409, 'Quarantined generation changed; retained for manual review');
       await ancestorProtection(target.root, scope);

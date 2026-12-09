@@ -6,7 +6,7 @@ import { REPO } from '../src/env.ts';
 import { runEmbeddedWorkspace, embeddedStateRoot, EMBEDDED_LOCK } from '../src/embedded-workspace.ts';
 import { setupEmbeddedServices } from '../src/service-artifacts.ts';
 import { reviewWorkingCache, cleanWorkingCache } from '../src/cache-maintenance.ts';
-import { packageStoreKey } from '../src/embedded-inputs.ts';
+import { lockPackageStore, packageStoreKey } from '../src/embedded-inputs.ts';
 import { Panel } from '../src/panel.ts';
 import { EventHub } from '../src/http.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
@@ -143,6 +143,14 @@ test('cleanup keeps the package store of the current lock file and offers the st
   assert.ok(review.retained.some(item => item.name === current && /current lock file/.test(item.reason)));
   await assert.rejects(cleanWorkingCache(f.scope, { revision: review.revision, generations: [current], confirm: true }), /stale|unsafe/);
   await assert.rejects(cleanWorkingCache(f.scope, { revision: review.revision, generations: ['store-../x'], confirm: true }), /Confirm/);
+  // A store an install holds is never offered, and one taken after the review is not removed.
+  const release = await lockPackageStore(path.join(root, obsolete), { line() {} });
+  const busy = await reviewWorkingCache(f.scope);
+  assert.ok(!busy.candidates.some(item => item.name === obsolete));
+  assert.ok(busy.retained.some(item => item.name === obsolete && item.reason === 'in use by an install'));
+  await assert.rejects(cleanWorkingCache(f.scope, { revision: review.revision, generations: [obsolete], confirm: true }), /stale|changed after review|in use/);
+  await fs.access(path.join(root, obsolete, 'v3/files/aa/package'));
+  await release();
   const fresh = await reviewWorkingCache(f.scope);
   const removed = await cleanWorkingCache(f.scope, { revision: fresh.revision, generations: [obsolete], confirm: true });
   assert.deepEqual(removed.removed, [obsolete]);

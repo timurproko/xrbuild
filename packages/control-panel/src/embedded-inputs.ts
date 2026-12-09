@@ -7,6 +7,8 @@ import { canonicalFuturePath, nativeDirectory } from './plugin-artifacts.ts';
 import { containedPath, withinRoot } from './extension-catalog.ts';
 import { assertWritablePath } from './project-access.ts';
 import type { JobContext } from './jobs.ts';
+import { readOwnedLock, takeOwnedLock } from './owned-lock.ts';
+import { setTimeout as delay } from 'node:timers/promises';
 import { assertAppRuntime, copyAppRuntime, RUNTIME_PACKAGE } from './app-runtime.ts';
 
 const OMIT = new Set(['.app-runtime', '.git', '.gitmodules', '.xrbuild', '.artifacts', '.xrb', 'node_modules', 'dist', 'build', 'builds', 'coverage', '.cache', '.vite', 'recordings', 'logs', 'third_party']);
@@ -145,6 +147,38 @@ function lstatQuiet(file: string) {
  * is named by the SHA-512 of its content (an `-exec` suffix marks an executable; `-index.json` files are the indexes).
  * A file the store lacks is not found here: the offline install then fails and the store is renewed.
  */
+/** pnpm's in-progress files in a store: `<content address><pid><thread>` (`x` before the pid for executables) and `_tmp_*`. */
+const pnpmTemporary = (name: string) => name.includes('_tmp_') || name.length > 126 && /^[a-f0-9]{126}x?\d+$/.test(name);
+/** The lock beside a shared package store (`store-<key>.lock`), so renewing the store never removes it. */
+export const packageStoreLock = (store: string) => `${store}.lock`;
+/**
+ * Holds a shared package store for one install (its damage scan, install, renewal and complete marker) or for its
+ * cleanup. Installs of other jobs and panels, which hold other operation locks, wait for it instead of failing; cleanup
+ * passes `wait: false`. A lock left by a process that is no longer running is replaced, an unreadable one fails.
+ */
+export async function lockPackageStore(store: string, ctx: Pick<JobContext, 'line' | 'signal'>, { wait = true, timeoutMs = 15 * 60_000 } = {}): Promise<() => Promise<void>> {
+  const file = packageStoreLock(store), name = path.basename(store), started = Date.now();
+  let told = false;
+  for (;;) {
+    ctx.signal?.throwIfAborted();
+    const held = await readOwnedLock(file);
+    if (held.kind === 'unknown') throw new Error(`An unreadable lock blocks package store ${name}: close other XR Build panels, delete ${file}, then retry`);
+    if (held.kind === 'active') {
+      if (!wait) throw new Error(`Package store ${name} is in use by an install`);
+      if (Date.now() - started > timeoutMs) throw new Error(`Package store ${name} stayed in use by process ${held.pid}; retry later`);
+      if (!told) { ctx.line(`Waiting for package store ${name}, in use by another install…`); told = true; }
+      await delay(200, undefined, { signal: ctx.signal });
+      continue;
+    }
+    try {
+      const handle = await takeOwnedLock(file, 'package install', ctx.line);
+      return async () => { await handle.close(); await fs.unlink(file); };
+    } catch (error) {
+      // Another install took it between the read and the open: wait for that one.
+      if ((await readOwnedLock(file)).kind !== 'active') throw error;
+    }
+  }
+}
 export async function packageStoreDamage(store: string, signal?: AbortSignal): Promise<string | null> {
   for (const version of (await fs.readdir(store)).filter(name => /^v\d+$/.test(name))) {
     const files = path.join(store, version, 'files');
@@ -153,7 +187,7 @@ export async function packageStoreDamage(store: string, signal?: AbortSignal): P
     for (const prefix of prefixes) {
       if (!/^[a-f0-9]{2}$/.test(prefix)) return `unexpected entry ${version}/files/${prefix}`;
       for (const name of await fs.readdir(path.join(files, prefix))) {
-        if (name.endsWith('-index.json')) continue;
+        if (name.endsWith('-index.json') || pnpmTemporary(name)) continue;
         signal?.throwIfAborted();
         const file = path.join(files, prefix, name), stat = await fs.lstat(file);
         if (!stat.isFile() || stat.nlink !== 1) return `${version}/files/${prefix}/${name} is not a plain file`;
@@ -216,42 +250,47 @@ export function embeddedSnapshotRunner(core: string, workspace: string, work: st
       await verifyRuntime();
       ctx.line('Installing the frozen public embedded workspace in a writable snapshot (dependency lifecycle scripts disabled).');
       const install = ['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'];
-      if (shared) { assertWritablePath(core, workspace, store); await fs.mkdir(store, { recursive: true }); }
-      // A store an earlier install of the same lock file completed holds every package: install without the network.
-      // pnpm copies a stored file it does not re-hash, so every stored file is checked against its content address first.
-      const renew = async (reason: string) => {
-        // A missing or damaged package: start that store again and install online once; a second failure fails the job.
-        ctx.line(`${reason}; removing package store ${path.basename(store)} and installing online once.`);
-        assertWritablePath(core, workspace, store);
-        await fs.rm(store, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-        await fs.mkdir(store, { recursive: true });
-        await pnpm(ctx, install, snapshot);
-      };
-      const complete = shared && await completeStore(store, key!);
-      const damage = complete ? await packageStoreDamage(store, ctx.signal) : null;
-      const offline = complete && !damage;
-      if (damage) await renew(`The shared package store is damaged (${damage})`);
-      else {
-        if (offline) ctx.line(`Installing offline from the shared package store ${path.basename(store)}.`);
-        try { await pnpm(ctx, offline ? [...install, '--offline'] : install, snapshot); }
-        catch (error) {
-          if (!offline || ctx.signal?.aborted) throw error;
-          await renew(`The offline install failed (${(error as Error).message})`);
+      if (shared) { assertWritablePath(core, workspace, store); assertWritablePath(core, workspace, packageStoreLock(store)); await fs.mkdir(store, { recursive: true }); }
+      // Another job may install from the same store under another operation lock: the store's own lock covers the
+      // scan, install, renewal and marker, so no store is removed under a running install.
+      const release = shared ? await lockPackageStore(store, ctx) : async () => {};
+      try {
+        // A store an earlier install of the same lock file completed holds every package: install without the network.
+        // pnpm copies a stored file it does not re-hash, so every stored file is checked against its content address first.
+        const renew = async (reason: string) => {
+          // A missing or damaged package: start that store again and install online once; a second failure fails the job.
+          ctx.line(`${reason}; removing package store ${path.basename(store)} and installing online once.`);
+          assertWritablePath(core, workspace, store);
+          await fs.rm(store, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+          await fs.mkdir(store, { recursive: true });
+          await pnpm(ctx, install, snapshot);
+        };
+        const complete = shared && await completeStore(store, key!);
+        const damage = complete ? await packageStoreDamage(store, ctx.signal) : null;
+        const offline = complete && !damage;
+        if (damage) await renew(`The shared package store is damaged (${damage})`);
+        else {
+          if (offline) ctx.line(`Installing offline from the shared package store ${path.basename(store)}.`);
+          try { await pnpm(ctx, offline ? [...install, '--offline'] : install, snapshot); }
+          catch (error) {
+            if (!offline || ctx.signal?.aborted) throw error;
+            await renew(`The offline install failed (${(error as Error).message})`);
+          }
         }
-      }
-      const inspect = async (dir: string) => {
-        assertWritablePath(core, workspace, dir);
-        for (const name of await fs.readdir(dir)) {
-          const file = path.join(dir, name), stat = await fs.lstat(file);
-          if (stat.isSymbolicLink()) {
-            if (!withinRoot(work, await fs.realpath(file))) throw new Error('Installed dependency link escapes the build generation');
-          } else if (stat.isDirectory()) await inspect(file);
-          else if (!stat.isFile() || stat.nlink !== 1) throw new Error('Installed dependency contains a hard link or unsupported entry');
-        }
-      };
-      await inspect(snapshot);
-      await verifyRuntime();
-      if (shared) await writeBuildReceipt(store, PACKAGE_STORE_COMPLETE, { version: 1, key, status: 'complete' }, core, workspace);
+        const inspect = async (dir: string) => {
+          assertWritablePath(core, workspace, dir);
+          for (const name of await fs.readdir(dir)) {
+            const file = path.join(dir, name), stat = await fs.lstat(file);
+            if (stat.isSymbolicLink()) {
+              if (!withinRoot(work, await fs.realpath(file))) throw new Error('Installed dependency link escapes the build generation');
+            } else if (stat.isDirectory()) await inspect(file);
+            else if (!stat.isFile() || stat.nlink !== 1) throw new Error('Installed dependency contains a hard link or unsupported entry');
+          }
+        };
+        await inspect(snapshot);
+        await verifyRuntime();
+        if (shared) await writeBuildReceipt(store, PACKAGE_STORE_COMPLETE, { version: 1, key, status: 'complete' }, core, workspace);
+      } finally { await release(); }
     },
     async run(ctx: JobContext, relative: string, script: string) {
       if (!scriptName(script)) throw new Error('Invalid embedded package script');

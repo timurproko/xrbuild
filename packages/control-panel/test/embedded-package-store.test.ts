@@ -127,3 +127,47 @@ test('a changed lock file uses another store, and a generation with its own stor
   await fs.mkdir(path.join(generation.work, 'store'));
   assert.equal(embeddedSnapshotRunner(f.core, f.workspace, generation.work, generation.snapshot).env.npm_config_store_dir, path.join(generation.work, 'store'));
 });
+
+test('an install waits for another install of the same store, so a renewal never removes a store in use', async t => {
+  const f = await fixture(t);
+  const [first, second] = [await f.generation(), await f.generation()];
+  await fs.mkdir(f.store, { recursive: true });
+  await fs.writeFile(path.join(f.store, PACKAGE_STORE_COMPLETE), JSON.stringify({ version: 1, key: f.key, status: 'complete' }));
+  const order: string[] = [], lines: string[] = [];
+  let releaseFirst!: () => void; const held = new Promise<void>(resolve => { releaseFirst = resolve; });
+  let firstStarted!: () => void; const started = new Promise<void>(resolve => { firstStarted = resolve; });
+  // The first install's offline attempt fails while the second waits: its renewal removes the store with nobody using it.
+  const ctx = (name: string, block?: Promise<void>): JobContext => ({ line: text => { lines.push(`${name}: ${text}`); }, async run(_cmd, args) {
+    order.push(`${name} ${args.join(' ').includes('--offline') ? 'offline' : 'online'} start`);
+    if (block) { firstStarted(); await block; }
+    if (name === 'first' && args.join(' ').includes('--offline')) { order.push('first offline failed'); throw new Error('ERR_PNPM_NO_OFFLINE_TARBALL'); }
+    await fs.mkdir(f.store, { recursive: true }); order.push(`${name} end`);
+  } });
+  const one = first.runner.install(ctx('first', held));
+  await started;
+  const two = second.runner.install(ctx('second'));
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.deepEqual(order, ['first offline start'], 'the second install has not started while the first holds the store');
+  assert.ok(lines.includes(`second: Waiting for package store store-${f.key}, in use by another install…`), lines.join('\n'));
+  await fs.access(`${f.store}.lock`);
+  releaseFirst(); await one; await two;
+  assert.deepEqual(order, ['first offline start', 'first offline failed', 'first online start', 'first end', 'second offline start', 'second end']);
+  await assert.rejects(fs.access(`${f.store}.lock`), 'the lock is released');
+});
+
+test('pnpm\'s in-progress files are not store damage; a lock left by a stopped process is replaced', async t => {
+  const f = await fixture(t);
+  const prefix = path.join(f.store, 'v3/files/ab'); await fs.mkdir(prefix, { recursive: true });
+  const { packageStoreDamage, lockPackageStore } = await import('../src/embedded-inputs.ts');
+  await fs.writeFile(path.join(prefix, `${'c'.repeat(126)}123451`), 'partial');
+  await fs.writeFile(path.join(prefix, `${'c'.repeat(126)}x123451`), 'partial');
+  await fs.writeFile(path.join(prefix, '_tmp_12345_abcdef'), 'partial');
+  assert.equal(await packageStoreDamage(f.store), null);
+  await fs.writeFile(path.join(prefix, 'c'.repeat(126)), 'wrong content');
+  assert.match(String(await packageStoreDamage(f.store)), /does not match its content address/);
+  await fs.writeFile(`${f.store}.lock`, JSON.stringify({ pid: 2 ** 30, started: 'earlier' }));
+  const lines: string[] = [], release = await lockPackageStore(f.store, { line: text => { lines.push(text); } });
+  assert.ok(lines.some(line => /Removed a leftover lock/.test(line)));
+  await assert.rejects(lockPackageStore(f.store, { line() {} }, { wait: false }), /in use by an install/);
+  await release();
+});
