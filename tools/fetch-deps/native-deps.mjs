@@ -1,0 +1,89 @@
+// Where the core's fetched native dependencies live, and the one-time move out of the old third_party/ location.
+// This is the only place the path is spelled in JavaScript; TypeScript callers import coreNativeDepsDir.
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** The core native dependency root of a checkout: `<repo>/.cache/native-deps` (git-ignored). */
+export function coreNativeDepsDir(repo) {
+  return path.join(repo, '.cache', 'native-deps');
+}
+
+/** The fetch-deps download cache inside the core native dependency root. */
+export function coreDownloadsDir(repo) {
+  return path.join(coreNativeDepsDir(repo), '.downloads');
+}
+
+const LEGACY = 'third_party';
+/** The new name of a legacy third_party/ entry: the old download cache `.cache` becomes `.downloads`. */
+const newName = (name) => (name === '.cache' ? '.downloads' : name);
+
+/** Paths under third_party/ that Git tracks, as `third_party/...` with forward slashes. */
+function trackedLegacyPaths(repo) {
+  try {
+    const out = execFileSync('git', ['ls-files', '-z', '--', LEGACY], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return out.split('\0').filter(Boolean);
+  } catch {
+    // Not a Git checkout: only the folder's README.md was ever ours.
+    return [`${LEGACY}/README.md`];
+  }
+}
+
+const plainTarget = (link) => fs.readlinkSync(link).replace(/^\\\\\?\\/, '');
+
+/**
+ * Moves each untracked entry of `<repo>/third_party/` (other than README.md) into `.cache/native-deps/`, renaming on
+ * the same volume so nothing is downloaded again. A link (an old task worktree's junction) is recreated under the
+ * new root, pointing at the linked checkout's new location. When an entry exists in both places nothing changes and a
+ * warning names both. Nothing is ever deleted and tracked paths are never touched.
+ */
+export function migrateLegacyNativeDeps(repo, { log = console.log, warn = console.warn, depth = 0 } = {}) {
+  const result = { moved: [], relinked: [], conflicts: [] };
+  const legacy = path.join(repo, LEGACY);
+  let entries;
+  try { entries = fs.readdirSync(legacy, { withFileTypes: true }); } catch { return result; }
+  entries = entries.filter((entry) => entry.name !== 'README.md');
+  if (!entries.length) return result;
+  const tracked = trackedLegacyPaths(repo);
+  const root = coreNativeDepsDir(repo);
+  for (const entry of entries) {
+    const prefix = `${LEGACY}/${entry.name}`;
+    if (tracked.some((file) => file === prefix || file.startsWith(`${prefix}/`))) continue;
+    const from = path.join(legacy, entry.name), name = newName(entry.name), to = path.join(root, name);
+    const shown = { from: `${LEGACY}/${entry.name}`, to: `.cache/native-deps/${name}` };
+    if (fs.existsSync(to) || isLink(to)) {
+      warn(`${shown.from} and ${shown.to} both exist; nothing was moved. Keep one of them: fetched dependencies now live in .cache/native-deps/`);
+      result.conflicts.push(entry.name);
+      continue;
+    }
+    fs.mkdirSync(root, { recursive: true });
+    if (entry.isSymbolicLink()) {
+      const target = relinkTarget(plainTarget(from), { log, warn, depth });
+      fs.symlinkSync(target, to, fs.statSync(target, { throwIfNoEntry: false })?.isFile() ? 'file' : 'junction');
+      // Removes the old link itself, never what it points to.
+      try { fs.unlinkSync(from); } catch { fs.rmdirSync(from); }
+      log(`relinked ${shown.from} as ${shown.to}: fetched dependencies no longer live in third_party/`);
+      result.relinked.push(entry.name);
+      continue;
+    }
+    fs.renameSync(from, to);
+    log(`moved ${shown.from} to ${shown.to}: fetched dependencies no longer live in third_party/`);
+    result.moved.push(entry.name);
+  }
+  return result;
+}
+
+function isLink(file) {
+  try { return fs.lstatSync(file).isSymbolicLink(); } catch { return false; }
+}
+
+/** Where a recreated link points: a legacy `<checkout>/third_party/<name>` target moves with its checkout's migration. */
+function relinkTarget(target, { log, warn, depth }) {
+  const parent = path.dirname(target);
+  if (path.basename(parent).toLowerCase() !== LEGACY) return target;
+  const checkout = path.dirname(parent);
+  if (depth === 0) migrateLegacyNativeDeps(checkout, { log, warn, depth: 1 });
+  const moved = path.join(coreNativeDepsDir(checkout), newName(path.basename(target)));
+  return fs.existsSync(moved) ? moved : target;
+}

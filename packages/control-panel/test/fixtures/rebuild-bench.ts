@@ -20,7 +20,7 @@
  *   5 host source changed   one comment line appended to native/host/src/app_icon.cpp
  * Each case runs XRB_BENCH_RUNS times (default 3; case 1 in a new workspace each time) and reports the median.
  * XRB_BENCH_CASES selects cases (for example 2,3). XRB_BENCH_NATIVE_DEPS names a folder holding the fetched core native
- * libraries (cef/, nlohmann/); otherwise the checkout's third_party/ or a fetched generation under the user workspace's
+ * libraries (cef/, nlohmann/); otherwise the checkout's .cache/native-deps/ or a fetched generation under the user workspace's
  * build/native-deps/ is used; it is copied into the core copy (about 0.6 GB), because Rebuild refuses links there. Without a native toolchain or those libraries the host step
  * and case 5 are skipped and the output says why. XRB_BENCH_OUT names a JSON result file outside the root.
  * XRB_BENCH_KEEP=1 keeps <root>; otherwise it is deleted at the end. XRB_REBUILD_SCOPE=units measures per-package
@@ -103,7 +103,7 @@ function findNativeLibraries(): { dir: string | null; reason: string } {
     const dir = path.resolve(process.env.XRB_BENCH_NATIVE_DEPS);
     return matches(dir) ? { dir, reason: 'XRB_BENCH_NATIVE_DEPS' } : { dir: null, reason: `XRB_BENCH_NATIVE_DEPS (${dir}) does not hold the pinned core native libraries` };
   }
-  const candidates = [path.join(CHECKOUT, 'third_party')], cache = path.join(workspaceDir(), 'build', 'native-deps');
+  const candidates = [path.join(CHECKOUT, '.cache', 'native-deps')], cache = path.join(workspaceDir(), 'build', 'native-deps');
   try {
     for (const owner of readdirSync(cache).sort()) for (const generation of readdirSync(path.join(cache, owner)).filter(name => name.startsWith('n-')).sort()) candidates.push(path.join(cache, owner, generation));
   } catch { /* no fetched generation in the user workspace */ }
@@ -154,8 +154,8 @@ for (const relative of [...new Set(files)]) {
   await fs.mkdir(path.dirname(to), { recursive: true });
   await fs.copyFile(from, to);
 }
-// The fetched native libraries are copied, not linked: Rebuild refuses links under third_party/.
-if (libraries.dir) await fs.cp(libraries.dir, path.join(core, 'third_party'), { recursive: true, force: false, errorOnExist: true });
+// The fetched native libraries are copied, not linked: Rebuild refuses links under .cache/native-deps/.
+if (libraries.dir) await fs.cp(libraries.dir, path.join(core, '.cache', 'native-deps'), { recursive: true, force: false, errorOnExist: true });
 console.log(`Core copy: ${files.length} files${libraries.dir ? ' and the native libraries' : ''} in ${core}`);
 
 // ---------------------------------------------------------------------------------------------------------------

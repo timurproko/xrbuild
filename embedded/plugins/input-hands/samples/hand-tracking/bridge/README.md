@@ -4,9 +4,9 @@ Authored Windows x64 C++17 acquisition/geometry source plus a Node loopback serv
 
 ## Explicit dependency/build setup
 
-The bridge requires core headers/JSON, the pinned public BSD-2-Clause marker source (`marker-assets.json`), and a separately reviewed device SDK with source/build provenance and notices. All dependency files must be under core `third_party/hand-tracking`, never an implicitly discovered private workspace or machine install.
+The bridge requires core headers/JSON, the pinned public BSD-2-Clause marker source (`marker-assets.json`), and a separately reviewed device SDK with source/build provenance and notices. All dependency files must be under core `.cache/native-deps/hand-tracking`, never an implicitly discovered private workspace or machine install.
 
-The optional SDK descriptor is `third_party/hand-tracking/sensor/dependency.json` (not a shipped private configuration). Version 1 declares:
+The optional SDK descriptor is `.cache/native-deps/hand-tracking/sensor/dependency.json` (not a shipped private configuration). Version 1 declares:
 
 - `upstreamVersion`, `source: {url, sha256}`, an explicitly reviewed open-source `license`;
 - relative `include`, `cppHeader`, `geometryHeader`, `library`, `runtime`, and nonempty `notices` paths;
@@ -14,7 +14,7 @@ The optional SDK descriptor is `third_party/hand-tracking/sensor/dependency.json
 
 The explicit builder verifies the descriptor and all listed files before invoking CMake; it does not fetch an unknown SDK, grant redistribution rights, copy a private binary or install globally. Upstream source/build instructions and actual artifact provenance still require review before supplying this optional input or distributing its output.
 
-With `XRB_CORE`/`XRB_HOME` explicitly selected, run `bridge:build`; `bridge:stage` also publishes an immutable source-bound runtime in selected user `build/hand-tracking/bridge`. This performs only framing/geometry/marker self-tests; it never enumerates or opens a camera. Marker preparation fetches its pinned verified public archive into core third_party; existing foreign/changed/incomplete dependency stores are refused, not removed. Missing SDK configuration is explicit and does not prevent core Hands or legacy recording playback from opening.
+With `XRB_CORE`/`XRB_HOME` explicitly selected, run `bridge:build`; `bridge:stage` also publishes an immutable source-bound runtime in selected user `build/hand-tracking/bridge`. This performs only framing/geometry/marker self-tests; it never enumerates or opens a camera. Marker preparation fetches its pinned verified public archive into core `.cache/native-deps/hand-tracking`; existing foreign/changed/incomplete dependency stores are refused, not removed. Missing SDK configuration is explicit and does not prevent core Hands or legacy recording playback from opening.
 
 Normal full **Rebuild** now rebuilds/stages a missing or source-stale bridge when this reviewed SDK is configured, including after an update changes the source digest. It uses the validated CMake/generator and selected integration workspace, and does not enumerate cameras. A missing SDK is named and skipped; invalid dependency/runtime files and leftover build locks are preserved and refused. Explicit `bridge:build` / `bridge:stage` remain available for standalone setup.
 

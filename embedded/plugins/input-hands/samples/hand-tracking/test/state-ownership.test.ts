@@ -51,7 +51,7 @@ test('invalid busy and linked calibration preferences are preserved, never reset
 test('retained future-provider vision setup stays explicit, verifies runtime and never downloads a model', async t => {
   const { options } = await fixture(t), original = globalThis.fetch; globalThis.fetch = async () => { throw Error('Network setup is forbidden in this test'); };
   try {
-    assert.equal(await runtimeAssets(options), null); const folder = await prepareAssets(options); assert.ok(folder.startsWith(path.join(options.core, 'third_party'))); assert.equal((await runtimeAssets(options))!.size, 3);
+    assert.equal(await runtimeAssets(options), null); const folder = await prepareAssets(options); assert.ok(folder.startsWith(path.join(options.core, '.cache', 'native-deps'))); assert.equal((await runtimeAssets(options))!.size, 3);
     assert.deepEqual(await fs.readdir(options.workspace), []); assert.equal(await prepareAssets(options), folder);
     const app = await serve(t, [visionAssetsPlugin(options)]); globalThis.fetch = original;
     assert.deepEqual(await (await app.request('/__handtracking/assets')).json(), { runtime: true, model: false, modelRedistributed: false }); assert.equal((await app.request('/vendor/vision/hand_landmarker.task')).status, 503);
@@ -68,7 +68,7 @@ test('recording contribution serves only format modules and cannot serve the old
   assert.deepEqual(await fs.readdir(options.workspace), []);
 });
 test('native calibration runtime staging verifies ownership and refuses tampering without execution', async t => {
-  const { root, options } = await fixture(t), build = path.join(root, 'build'), marker = path.join(options.core, 'third_party/hand-tracking/markers/apriltag-3.4.5'), sdk = path.join(options.core, 'third_party/hand-tracking/sensor');
+  const { root, options } = await fixture(t), build = path.join(root, 'build'), marker = path.join(options.core, '.cache/native-deps/hand-tracking/markers/apriltag-3.4.5'), sdk = path.join(options.core, '.cache/native-deps/hand-tracking/sensor');
   await fs.mkdir(build); await fs.mkdir(marker, { recursive: true }); await fs.mkdir(sdk, { recursive: true }); await fs.writeFile(path.join(build, 'hand-tracking-rgbd.exe'), 'NONEXECUTABLE TEST DATA'); await fs.writeFile(path.join(marker, 'LICENSE.md'), 'test marker notice');
   const runtime = path.join(sdk, 'sensor.dll'), notice = path.join(sdk, 'LICENSE.txt'); await fs.writeFile(runtime, 'NONEXECUTABLE TEST DATA'); await fs.writeFile(notice, 'test sensor notice');
   const dependency = { sha256: 'a'.repeat(64), runtime, notices: [notice] }; await stageRuntime(build, options, dependency); await verifyRuntime(options);

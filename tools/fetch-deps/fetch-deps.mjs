@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Collects native dependencies and checks every file against its pinned SHA-256. The core's sources
-// (sources.mjs, pinned in deps.lock.json here) go into the core's third_party/. Plugins live in the
+// (sources.mjs, pinned in deps.lock.json here) go into the core's .cache/native-deps/ (git-ignored, downloads in
+// its .downloads/). An older checkout's untracked third_party/ entries are moved there first. Plugins live in the
 // user's workspace: each plugin folder with a deps.json (<workspace>/plugins/<plugin>/deps.json) brings
 // its own sources, pinned in its own deps.lock.json, collected into <workspace>/third_party/.
 //
@@ -23,6 +24,9 @@ import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { coreDownloadsDir, coreNativeDepsDir, migrateLegacyNativeDeps } from './native-deps.mjs';
+
+export { coreDownloadsDir, coreNativeDepsDir, migrateLegacyNativeDeps };
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, '../..');
@@ -100,7 +104,7 @@ async function installFile({ key, from, to }, lock, updateLock, log, fresh = fal
   return 'copied';
 }
 
-async function installArchive(src, root, lock, updateLock, log, fresh = false) {
+async function installArchive(src, root, lock, updateLock, log, fresh = false, downloads = path.join(root, '.cache')) {
   const key = `archive:${src.id}`;
   const destDir = path.join(root, src.dest);
   if (fresh && await exists(destDir)) throw new Error('Fresh dependency output changed; preserve and review it');
@@ -108,7 +112,7 @@ async function installArchive(src, root, lock, updateLock, log, fresh = false) {
   if (!updateLock && lock[key] && await exists(marker)
       && (await fs.readFile(marker, 'utf8')).trim() === lock[key]) return 'kept';
 
-  const cacheDir = fresh ? await fs.mkdtemp(path.join(root, '.cache-')) : path.join(root, '.cache');
+  const cacheDir = fresh ? await fs.mkdtemp(path.join(root, '.cache-')) : downloads;
   if (!fresh) await fs.mkdir(cacheDir, { recursive: true });
   const file = path.join(cacheDir, decodeURIComponent(path.basename(new URL(src.url).pathname)));
   if (!await exists(file)) {
@@ -205,11 +209,12 @@ export async function pluginDeps(workspace, env = process.env) {
 }
 
 /**
- * The groups to fetch, each with the third_party folder it fills (`root`). Without a workspace: the
+ * The groups to fetch, each with the folder it fills (`root`) and, for the core, its download cache (`downloads`).
+ * Without a workspace: the
  * core. With one: its plugins (all of them, or the ones named in `plugins`). Unknown names are an error.
  */
 export async function depGroups(repoRoot, coreSources, { workspace = null, plugins = null } = {}, env = process.env) {
-  if (!workspace) return [{ name: 'core', sources: coreSources, lockPath: LOCK_PATH, root: path.join(repoRoot, 'third_party') }];
+  if (!workspace) return [{ name: 'core', sources: coreSources, lockPath: LOCK_PATH, root: coreNativeDepsDir(repoRoot), downloads: coreDownloadsDir(repoRoot) }];
   const all = await pluginDeps(workspace, env);
   if (plugins) {
     const unknown = plugins.filter((n) => !all.some((p) => p.name === n));
@@ -228,7 +233,7 @@ export async function syncGroup(group, { updateLock = false, only = null, log = 
   const lock = await exists(group.lockPath) ? JSON.parse(await fs.readFile(group.lockPath, 'utf8')) : {};
   let summary;
   try {
-    summary = await syncSources(sources, { root: group.root, lock, updateLock, log, fresh });
+    summary = await syncSources(sources, { root: group.root, downloads: group.downloads, lock, updateLock, log, fresh });
   } catch (e) {
     e.message = `[${group.name}] ${e.message}`;
     throw e;
@@ -245,12 +250,12 @@ export async function syncGroup(group, { updateLock = false, only = null, log = 
  * Install `sources` into `root`, verifying against `lock` (mutated when
  * updateLock is set). Throws HashMismatchError on any mismatch.
  */
-export async function syncSources(sources, { root, lock, updateLock = false, log = () => {}, fresh = false }) {
+export async function syncSources(sources, { root, downloads = path.join(root, '.cache'), lock, updateLock = false, log = () => {}, fresh = false }) {
   const summary = {};
   for (const src of sources) {
     log(`[${src.id}]`);
     if (src.kind === 'archive') {
-      summary[src.id] = await installArchive(src, root, lock, updateLock, log, fresh);
+      summary[src.id] = await installArchive(src, root, lock, updateLock, log, fresh, downloads);
       continue;
     }
     if (src.kind === 'download') {
@@ -307,6 +312,7 @@ async function main() {
   try {
     if (workspace) console.log(`workspace ${workspace}`);
     const output = outputs.length ? await freshOutputRoot(outputs[0].slice('--output='.length)) : null;
+    if (!output && !workspace) migrateLegacyNativeDeps(REPO_ROOT);
     for (const group of await depGroups(REPO_ROOT, SOURCES, { workspace, plugins })) {
       if (output) group.root = output;
       console.log(`== ${group.name}`);

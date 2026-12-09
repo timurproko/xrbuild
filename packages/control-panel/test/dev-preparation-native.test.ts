@@ -4,7 +4,7 @@ import { installMissingNativeLibraries } from '../src/dev-preparation.ts';
 import type { NativeDependencyStatus } from '../src/native-dependencies.ts';
 import type { JobContext } from '../src/jobs.ts';
 
-const status = (value: Partial<NativeDependencyStatus>): NativeDependencyStatus => ({ ready: false, root: 'third_party', revision: 'r', problem: null, blocked: false, ...value });
+const status = (value: Partial<NativeDependencyStatus>): NativeDependencyStatus => ({ ready: false, root: '.cache/native-deps', revision: 'r', problem: null, blocked: false, ...value });
 function harness(state: NativeDependencyStatus) {
   const lines: string[] = [], installs: string[][] = [];
   const ctx = { line: (text: string) => lines.push(text) } as unknown as JobContext;

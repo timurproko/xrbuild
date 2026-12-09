@@ -2,10 +2,13 @@ cmake_minimum_required(VERSION 3.21)
 project(xrb_host LANGUAGES C CXX)
 
 # XR Build host: shows a web app on a 3D display (or a window), with hands, through plugins.
-# Third-party binaries come from third_party/ (run `pnpm fetch-deps` first).
+# Fetched native dependencies come from .cache/native-deps/ (run `pnpm fetch-deps` first).
 
 set(XRB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." CACHE PATH "Repository root")
-set(XRB_THIRD_PARTY "${XRB_ROOT}/third_party" CACHE PATH "Core native dependency root")
+set(XRB_THIRD_PARTY "${XRB_ROOT}/.cache/native-deps" CACHE PATH "Core native dependency root")
+if(NOT EXISTS "${XRB_THIRD_PARTY}/nlohmann/nlohmann/json.hpp")
+  message(FATAL_ERROR "Native dependencies not found in ${XRB_THIRD_PARTY} - run `pnpm fetch-deps` at the repo root")
+endif()
 set(THIRD_PARTY "${XRB_THIRD_PARTY}")
 set(CEF_ROOT "${THIRD_PARTY}/cef")
 if(NOT EXISTS "${CEF_ROOT}/cmake/FindCEF.cmake")

@@ -7,7 +7,9 @@ build/
 builds/
 *.log
 .vite/
-# fetched / built native binaries (see tools/fetch-deps)
+# fetched native binaries (pnpm fetch-deps fills .cache/native-deps/; see tools/fetch-deps)
+.cache/
+# older checkouts fetched into third_party/; pnpm fetch-deps moves those entries into .cache/native-deps/
 third_party/*
 !third_party/README.md
 # Independent private workspace clone; never stage its files or Git metadata in core.
