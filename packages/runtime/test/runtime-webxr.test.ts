@@ -209,3 +209,24 @@ test('setAnimationLoop hands the loop to the renderer (the headset drives it in 
   runtime.setAnimationLoop(fn);
   assert.equal(renderer.loop, fn);
 });
+
+test('a headset page asks for hand tracking from its declared inputs, and leaves it out when hands are turned off', async t => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  for (const [policy, declared, features, inputs] of [
+    ['webxr', { hands: true, controllers: true }, ['hand-tracking'], { hands: true, controllers: true }],
+    ['webxr', { hands: true, controllers: false }, ['hand-tracking'], { hands: true, controllers: false }],
+    ['off', { hands: false, controllers: true }, [], { hands: false, controllers: true }],
+    // A page without a declaration (not a headset build) keeps the hand policy's rule.
+    ['off', undefined, [], { hands: false, controllers: true }],
+  ] as const) {
+    g.__APP_HAND_POLICY__ = policy;
+    if (declared) g.__APP_XR_INPUTS__ = declared; else delete g.__APP_XR_INPUTS__;
+    const requests = setXr(['immersive-ar']);
+    const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+    await tick();
+    assert.deepEqual(runtime.xrInputs, inputs);
+    await runtime.enterXR();
+    assert.deepEqual(requests, [{ mode: 'immersive-ar', init: { optionalFeatures: features } }], `${policy} ${JSON.stringify(declared)}`);
+    await runtime.exitXR();
+  }
+});

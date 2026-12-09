@@ -5,8 +5,8 @@
 
 ## 2. Headset pages carry the hands and controllers settings to the runtime
 
-- [ ] 2.1 Stamp `__APP_XR_INPUTS__` in headset packages and headset-app publications through `handPolicyDocument`, with tests.
-- [ ] 2.2 Read the stamp with `headsetInputs()` in the runtime and request `hand-tracking` from it in `enterXR`, with fake-session tests for default, hands off and an unstamped host page.
+- [x] 2.1 Stamp `__APP_XR_INPUTS__` in headset packages and headset-app publications through `handPolicyDocument`, with tests.
+- [x] 2.2 Read the stamp with `headsetInputs()` in the runtime and request `hand-tracking` from it in `enterXR`, with fake-session tests for default, hands off and an unstamped host page.
 
 ## 3. The headset Build tab offers Hands and Controllers
 

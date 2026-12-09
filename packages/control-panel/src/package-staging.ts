@@ -213,7 +213,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
     if (generatedIcon) tag = tag.replace(/(["'])\.\/xrb-app-icon\.png(\?[^"']*)?\1/i, (_match, quote, query = '') => `${quote}./app-icon.png${query}${quote}`);
     return tag.replace(/\bdata-xrb-app-icon\b/gi, 'data-app-icon');
   }).replace(/<meta\b[^>]*>/gi, tag => tag.replace(/(\bname=["'])xrb-app-card(["'])/gi, '$1app-card$2').replace(/\bdata-xrb-description\b/gi, 'data-app-description'));
-  if (options.handPolicy) document = handPolicyDocument(document, options.handPolicy, snapshot, true, true);
+  if (options.handPolicy) document = handPolicyDocument(document, options.handPolicy, snapshot, true, true, options.headsetInputs);
   await fs.writeFile(index, document);
   assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
   if (runtime) await copyContent(runtime, path.join(folder, 'runtime'), options.signal, copying);
@@ -268,6 +268,6 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   const files = Object.freeze(inventory);
   return { stagedTree: Object.freeze({ root: folder, fingerprint: '', files }), app: path.join(folder, 'app'), runtimeDir: hosted ? path.join(folder, 'runtime') : '',
     ...(hosted ? { pluginDirs } : {}), plugins: [...options.plugins], selection: { input: options.selection.input, ...(options.selection.inputs ? { inputs: [...options.selection.inputs] } : {}), display: options.selection.display, platform: options.selection.platform },
-    handPolicy: options.handPolicy, handProfile: snapshot, projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig && frozenHostConfig(stagedConfig), embed: options.embed !== false, launchUrl: options.launchUrl,
+    handPolicy: options.handPolicy, handProfile: snapshot, ...(options.headsetInputs ? { headsetInputs: { ...options.headsetInputs } } : {}), projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig && frozenHostConfig(stagedConfig), embed: options.embed !== false, launchUrl: options.launchUrl,
     icon, iconColor: options.iconColor, out: options.out, workDir: options.workDir, log: options.log };
 }

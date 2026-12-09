@@ -8,6 +8,8 @@ import { readHandsState, resolveHeadsetInput, saveHandsState } from '../src/hand
 import { headsetInputsOf, isHeadsetBuild, validateManifest, type Manifest } from '../src/projects.ts';
 import type { HandProvider, HandRegistry } from '../src/hand-providers.ts';
 import type { ProviderList } from '../src/host-build.ts';
+import { handPolicyDocument } from '../src/hand-policy-document.ts';
+import { stagePackagerInputs } from '../src/package-staging.ts';
 
 const webxr: HandProvider = { owner: 'core', id: 'webxr', label: 'WebXR hands', transport: 'webxr', purpose: 'tracked', available: true, reason: '', aliases: [] };
 const native: HandProvider = { owner: 'workspace:input-example', id: 'live', label: 'Desktop tracker', transport: 'native', runtimeName: 'live', purpose: 'tracked', available: true, reason: '', aliases: ['live'] };
@@ -43,7 +45,7 @@ test('a headset build gets WebXR hands by default without touching Hands; host a
   const panel = new Panel(core, workspace, { send() {} } as ConstructorParameters<typeof Panel>[2]);
   panel.nativeProviders = async () => list;
   t.after(async () => { await panel.dispose(); await fs.rm(root, { recursive: true, force: true }); });
-  const select = (m: Manifest, context: 'webxr' | 'native') => (panel as unknown as { effectiveSelection(m: Manifest, c: string): Promise<{ handPolicy: string; handSource: unknown; handSkipped?: string; inputs?: string[] }> }).effectiveSelection(m, context);
+  const select = (m: Manifest, context: 'webxr' | 'native') => (panel as unknown as { effectiveSelection(m: Manifest, c: string): Promise<{ handPolicy: string; handSource: unknown; handSkipped?: string; inputs?: string[]; headsetInputs?: unknown }> }).effectiveSelection(m, context);
 
   // A fresh app (Mouse only) built for the headset, with no Hands choice saved yet.
   const fresh: Manifest = { name: 'Fresh', kind: 'app', inputs: ['mouse'], target: 'webxr', platform: 'headset' };
@@ -52,6 +54,8 @@ test('a headset build gets WebXR hands by default without touching Hands; host a
   assert.equal(selected.handPolicy, 'webxr');
   assert.deepEqual(selected.handSource, { owner: 'core', id: 'webxr' });
   assert.equal(selected.handSkipped, undefined);
+  assert.deepEqual(selected.headsetInputs, { hands: true, controllers: true });
+  assert.deepEqual((await select({ ...fresh, headset: { controllers: false } }, 'webxr')).headsetInputs, { hands: true, controllers: false });
   assert.deepEqual(await readHandsState(core, workspace), before, 'a headset build never pins or writes the Hands choice');
 
   // The Hands preset names a desktop-only tracker: the headset still takes WebXR hands, without a skipped notice.
@@ -65,9 +69,31 @@ test('a headset build gets WebXR hands by default without touching Hands; host a
   assert.equal((await select({ ...fresh, inputs: ['mouse', 'hand'], headset: { hands: false } }, 'webxr')).handPolicy, 'off');
 
   // Not a headset: the Browser target and host targets resolve exactly as before.
-  assert.equal((await select({ name: 'Browser', kind: 'app', inputs: ['mouse'], target: 'webxr' }, 'webxr')).handPolicy, 'off');
+  const plain = await select({ name: 'Browser', kind: 'app', inputs: ['mouse'], target: 'webxr', headset: { hands: true } }, 'webxr');
+  assert.equal(plain.handPolicy, 'off'); assert.equal(plain.headsetInputs, undefined, 'only a headset build declares headset inputs');
   const browser = await select({ name: 'Browser', kind: 'app', inputs: ['mouse', 'hand'], target: 'webxr' }, 'webxr');
   assert.equal(browser.handPolicy, 'off'); assert.match(browser.handSkipped ?? '', /does not run in the browser/);
   assert.equal((await select({ name: 'Host', kind: 'app', inputs: ['mouse'] }, 'native')).handPolicy, 'off');
   assert.equal((await select({ name: 'Host', kind: 'app', inputs: ['mouse', 'hand'], headset: { hands: true } }, 'native')).handPolicy, 'native');
+});
+
+test('headset pages stamp their declared inputs next to the hand policy; other pages carry none', async t => {
+  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'headset-stamp-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const html = '<!doctype html><html><head><script type="module" src="main.js"></script></head><body></body></html>';
+  const stamped = handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: false });
+  assert.ok(stamped.includes('__APP_HAND_POLICY__="webxr";globalThis.__APP_XR_INPUTS__={"hands":true,"controllers":false};'));
+  assert.ok(stamped.indexOf('__APP_XR_INPUTS__') < stamped.indexOf('type="module"'), 'declared before the app module runs');
+  assert.equal(handPolicyDocument(stamped, 'webxr', undefined, true, true, { hands: true, controllers: false }), stamped, 'restaging is idempotent');
+  assert.equal(handPolicyDocument(stamped, 'webxr').includes('__APP_XR_INPUTS__'), false, 'restaging without it removes the declaration');
+  assert.throws(() => handPolicyDocument(html, 'off', undefined, true, true, { hands: 'no' } as never), /Invalid headset inputs/);
+  const app = path.join(root, 'source'); await fs.mkdir(app);
+  await fs.writeFile(path.join(app, 'index.html'), html); await fs.writeFile(path.join(app, 'main.js'), 'export const app=true;');
+  const stage = (name: string, extra: object) => stagePackagerInputs({ app, runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: 'off',
+    projectName: 'Example', identity: {}, out: path.join(root, name, 'out'), workDir: path.join(root, name, 'work'), log() {}, ...extra }, path.join(root, name, 'snapshot'));
+  const headset = await stage('headset', { headsetInputs: { hands: false, controllers: true } });
+  assert.ok((await fs.readFile(path.join(headset.app, 'index.html'), 'utf8')).includes('__APP_XR_INPUTS__={"hands":false,"controllers":true}'));
+  assert.deepEqual(headset.headsetInputs, { hands: false, controllers: true });
+  const host = await stage('host', {});
+  assert.equal((await fs.readFile(path.join(host.app, 'index.html'), 'utf8')).includes('__APP_XR_INPUTS__'), false);
 });
