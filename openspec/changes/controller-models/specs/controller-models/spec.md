@@ -1,6 +1,6 @@
 ## Purpose
 
-Realistic controller models in headset sessions: which apps carry them, how they are fetched, staged and loaded
+Realistic controller models in headset sessions: which apps carry them, how they are vendored, staged and loaded
 offline, how a tracked controller is matched to a model, and how the model moves and hides.
 
 ## ADDED Requirements
@@ -27,19 +27,19 @@ resolved value into the page, and the runtime SHALL offer no way to change it in
 - **WHEN** a page has no stamped controller-model value and a headset session starts
 - **THEN** the runtime uses `simple` and requests no model file
 
-### Requirement: Headset builds carry the pinned models unmodified
+### Requirement: Headset builds carry the vendored models unmodified
 
-The repository SHALL hold the pinned profiles' files, the upstream licence and a notice byte for byte as recorded
-in their lock. A headset package or publication with `realistic` SHALL contain them in `xr-controllers/` with a
-manifest; other values and host builds SHALL contain none. No install, build or run step SHALL download them.
+The chosen profiles and their licence SHALL be the vendored package `controller-profiles`. A headset package or
+publication with `realistic` SHALL contain them in `xr-controllers/`, staged through `stageVendored` with its notice
+and a manifest; other values and host builds SHALL contain none. No install, build or run step SHALL download them.
 
-#### Scenario: Committed files match their lock
-- **WHEN** the repository is checked out on any machine
-- **THEN** every file of the vendored models has the size and SHA-256 recorded in the lock and no unlisted file is present
+#### Scenario: Vendored package verifies
+- **WHEN** `pnpm vendored verify --upstream controller-profiles` runs
+- **THEN** every file of the package equals its entry in the pinned upstream archive
 
 #### Scenario: Realistic headset package contains the models
 - **WHEN** a headset app with `realistic` is packaged or published
-- **THEN** its built app holds `xr-controllers/manifest.json`, `NOTICE.md`, `LICENSE.md` and each locked profile file with its locked hash
+- **THEN** its built app holds `xr-controllers/manifest.json`, the notice, the licence and every vendored profile file with its manifest hash
 
 #### Scenario: Host build carries no models
 - **WHEN** an app whose target is not the headset is packaged, also with a `headset` object in its manifest

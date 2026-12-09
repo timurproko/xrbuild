@@ -1,45 +1,38 @@
-Implementation starts only after `controller-input` and `headset-input-default` are merged: rebase first.
+Prerequisites `controller-input`, `headset-input-default` and `third-party-vendored` are merged; rebase on the
+default branch before starting.
 
-## 1. Narrow name-guard exception for vendored files
+## 1. Vendored controller profiles and their headset stager
 
-- [ ] 1.1 `tools/name-guard/vendored.json` and `readVendored()`; `checkFile` skips contents only for an exact listed path with matching SHA-256 (working file for `check`, staged blob for `--staged`); stale entries fail `check`; `hookDecision` passes no exception
-- [ ] 1.2 Name-guard tests: listed unmodified file passes, edited bytes are reported, banned path still reported, stale entry fails, editor hook refuses
-- [ ] 1.3 `docs/confidentiality.md` states the exception: third-party files shipped unmodified, exact path and hash, contents only, reviewed like code
+- [ ] 1.1 `pnpm vendored add controller-profiles` from the pinned 1.0.20 registry archive with `--root package/`, the three chosen profile folders and `LICENSE.md`; commit only what the tool wrote; `pnpm vendored verify` and `verify --upstream controller-profiles` pass
+- [ ] 1.2 `packages/control-panel/src/controller-models.ts`: folder and package constants, `stageControllerModels(appFolder, { repo })` calling `stageVendored` and writing `manifest.json` from the staged `profile.json` files, with relative-path checks
+- [ ] 1.3 Tests on the real package: staged bytes equal the manifest hashes, licence and notice present, manifest ids, fallbacks and hands equal each `profile.json`, every visual response of every profile finds its nodes in the GLB, the leak gate accepts the staged tree
 
-## 2. Committed controller models and their headset-only stager
+## 2. Headset controller-model setting
 
-- [ ] 2.1 `packages/xr-controller-models`: `vendor/` with the upstream licence and three profiles in neutral folders, byte for byte from 1.0.20; `vendor.lock.json` with version, tarball integrity, sizes and SHA-256; `NOTICE.md`; `.gitattributes` `-text` rule for `vendor/**`; the licence entry in `vendored.json`
-- [ ] 2.2 `scripts/revendor.mjs`: from a downloaded tarball, copy the profiles found by `profileId` and the licence, rewrite the lock and the guard entry
-- [ ] 2.3 `stageControllerModels` writing `manifest.json` from the committed `profile.json` files, `NOTICE.md`, `LICENSE.md` and byte-identical files, with relative-path checks
-- [ ] 2.4 Package tests on the real files: every file under `vendor/` matches the lock and nothing else is there; staged bytes equal the committed ones; manifest ids and fallbacks equal each `profile.json`; every visual response of every profile finds its nodes in the GLB
+- [ ] 2.1 `headset.controllerModels` in the manifest type, `validateManifest` and `headsetInputsOf`
+- [ ] 2.2 `XrInputs.controllerModels` validated and stamped by `handPolicyDocument`; previews stamp `simple`; runtime `headsetInputs()` returns it with `simple` for absent or invalid values
+- [ ] 2.3 Headset Build tab: Controller models dropdown (Realistic, Simple ray, Off), headset apps only, disabled while Controllers is unchecked, stores only non-default values
+- [ ] 2.4 Tests: validation, stamp contents, runtime default without a stamp, panel browser test for visibility, disabling and saved values
 
-## 3. Headset controller-model setting
+## 3. Headset packages and publications carry the models
 
-- [ ] 3.1 `headset.controllerModels` in the manifest type and `validateManifest`, listed with `headset` in `embedded-source-refresh.ts`
-- [ ] 3.2 `handPolicyDocument` stamps `controllerModels` in `__APP_XR_INPUTS__`; previews stamp `simple`; `headsetInputs()` returns it with `simple` for absent or invalid values
-- [ ] 3.3 Headset Build tab: Controller models dropdown (Realistic, Simple ray, Off), headset apps only, disabled while Controllers is unchecked, stores only non-default values
-- [ ] 3.4 Tests: validation, stamp contents, runtime default without a stamp, panel browser test for visibility, disabling and saved values
+- [ ] 3.1 `stageResolvedInputs` calls `stageControllerModels` for headset inputs with controllers on and `realistic`, counted in the closure totals and the `app/` inventory; a clash with an app's own folder stops the build
+- [ ] 3.2 Tests: realistic headset package and publication staging contain the models with manifest hashes; simple, off and host builds contain none; no output file contains a CDN host or a remote profile-list request
 
-## 4. Headset packages and publications carry the models
+## 4. Runtime profile resolution and lazy loading
 
-- [ ] 4.1 `stageResolvedInputs` stages `app/xr-controllers/` for headset builds with `realistic`, counted in the closure totals and inventory; a clash with an app's own folder stops the build
-- [ ] 4.2 Tests: realistic headset package and publication staging contain the models with locked hashes; simple, off and host builds contain none; the staged tree passes the delivery leak gate; no output file contains a CDN host or `profilesList.json`
+- [ ] 4.1 `xr-controller-models.ts`: manifest fetch relative to the page with shape and path checks, lazy imports of three.js `GLTFLoader` and `motion-controllers`, per-profile-and-hand cache with disposal at session end
+- [ ] 4.2 `resolveControllerProfile` with the D6 order, failed-set retries through the profile's own fallbacks, generic ids and `none` handedness never matched
+- [ ] 4.3 Tests with made-up ids, plus real chains built from the vendored `profile.json` files: staged device id, unstaged newer id falling back, unknown and generic-only lists, missing hand, failed load retrying a fallback, manifest 404 giving one warning and the ray, nothing fetched before a controller appears
 
-## 5. Runtime profile resolution and lazy loading
+## 5. Models follow the grip and animate
 
-- [ ] 5.1 `xr-controller-models.ts`: manifest fetch relative to the page with shape and path checks, lazy imports of three.js `GLTFLoader` and `motion-controllers`, per-profile-and-hand cache with disposal at session end
-- [ ] 5.2 `resolveControllerProfile` with the D7 order, failed-set retries through the profile's own fallbacks, generic ids and `none` handedness never matched
-- [ ] 5.3 Tests with made-up ids, plus the real chains built from the committed `profile.json` files: device id staged, newer unstaged id falling back, unknown and generic-only lists, missing hand, failed load retrying a fallback, manifest 404 giving one warning and the ray, nothing fetched before a controller appears
+- [ ] 5.1 `XrControllerState.gamepad` snapshot from `XrControllers.read`; `index.ts` creates the models group only in realistic headset sessions
+- [ ] 5.2 Models placed at the grip pose each frame, not pickable, removed when the source leaves; visual responses applied from `MotionController.updateFromGamepad()`, missing nodes skipped with one warning
+- [ ] 5.3 Visibility: hidden when not realistic, without a grip pose, or while any hand is tracked; `ControllerRays` draws no beam with `off` and keeps the cursor
+- [ ] 5.4 Fake-session tests: trigger and thumbstick move their nodes, hand tracking hides and restores models, `off` still clicks a Button, a ray passes through a model to its target
 
-## 6. Models follow the grip and animate
+## 6. Documentation
 
-- [ ] 6.1 Add the MODIFIED delta of the `controller-input` requirement "Controllers show a ray and a hit cursor" so models are allowed when the setting asks
-- [ ] 6.2 `XrControllers.read` exposes `profiles` and the gamepad if not already; `xr-controllers.ts` creates, places and removes models at the grip pose and keeps them out of picking
-- [ ] 6.3 Visual responses applied each frame from `MotionController.updateFromGamepad()`; missing nodes skipped with one warning
-- [ ] 6.4 Visibility: hidden when not realistic, without a grip pose, or while any hand is tracked; `off` hides the ray line and keeps the cursor
-- [ ] 6.5 Fake-session tests: trigger and thumbstick move their nodes, hand tracking hides and restores models, `off` still clicks a Button, a ray passes through a model to its target
-
-## 7. Documentation
-
-- [ ] 7.1 Runtime README and the headset packager README describe the setting, the three modes, offline loading and the fallback to the ray
-- [ ] 7.2 `docs/controller-models.md`: the pinned version and licence, the committed files, the name-guard exception, the size impact and how to update the pin with `revendor.mjs`
+- [ ] 6.1 Runtime README and the headset packager README describe the setting, the three modes, offline loading and the fallback to the ray
+- [ ] 6.2 `docs/controller-models.md`: the vendored package by id, its pinned version and licence, the staged layout, the size impact and how to update the pin with `pnpm vendored update`
