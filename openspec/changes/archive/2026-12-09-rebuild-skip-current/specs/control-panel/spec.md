@@ -12,6 +12,10 @@ Rebuild SHALL compile the host and the selected native plugins only when the fre
 - **WHEN** Rebuild is pressed after an embedded plugin file changed and no native source changed
 - **THEN** application components are rebuilt and the native step is skipped
 
+#### Scenario: Only a plugin contribution is not current
+- **WHEN** Rebuild is pressed while the host and plugins are current but a plugin's native-rebuild contribution, such as the camera bridge, reports that it is not current
+- **THEN** only that plugin's contributions run, the host and plugins are not compiled, and the log says the host and plugins are current
+
 #### Scenario: Rebuild all
 - **WHEN** Rebuild all is chosen while everything is current
 - **THEN** components are built into a new generation and the host and plugins are compiled
@@ -43,3 +47,7 @@ Installs of the embedded workspace SHALL share one package store per lock file a
 #### Scenario: Damaged store
 - **WHEN** an offline install fails because the store is incomplete or damaged
 - **THEN** the store is removed, the install runs online once, and the job fails only if that fails too
+
+#### Scenario: Two installs of one store
+- **WHEN** a second job installs from a store while another install from it is running
+- **THEN** it waits for that install, so a store is never removed or cleaned up while an install uses it

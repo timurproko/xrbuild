@@ -126,6 +126,27 @@ Decisions taken during implementation, in the spirit of D1–D4:
   `resolvedHostFreshness` reports missing or outdated output, as `nativeRebuildNeeded` does, and writes the same
   skipped lines. Rebuild all's native step is measured separately below.
 
+Added in the review fix round (after finalization):
+
+- **Plain Rebuild keeps plugin contributions current.** A plugin's `native-rebuild` contribution (the camera bridge of
+  `input-hands`) used to run on every Rebuild, inside the native step. Its readiness (bridge missing or built for other
+  sources) is not part of the host and plugin freshness, and the Cameras page's recovery points at Rebuild, so skipping
+  the native step left that recovery doing nothing. A contribution module may now export a passive
+  `nativeCurrent(context)` (`{ current, reason }`); for Rebuild only, when the host and plugins are current, the native
+  entry asks each selected contribution in a fresh worker (`staleContributions`, no toolchain discovery) and, if one is
+  not current, runs the contributions alone (`RebuildOptions.contributionsOnly`: no host configure or compile, no
+  native plugins) after the toolchain step. A contribution without `nativeCurrent`, or whose check fails, counts as not
+  current, so it still runs on every Rebuild as before. Run, Build and startup do not ask contributions: their checks
+  are unchanged. The producer pin was re-reviewed for `contributionsOnly`.
+- **A shared store has its own lock.** Project builds and working copies hold other operation locks than the core's, so
+  two jobs can install from one store. An install now holds `store-<key>.lock` (an owned lock beside the store, so
+  renewing the store never removes it) around the damage scan, the install, the renewal and the complete marker; a
+  second install waits for it (with a log line, cancellable, at most 15 minutes) instead of failing. A lock left by a
+  process that no longer runs is replaced; an unreadable one fails. Cache cleanup lists a locked store as retained ("in
+  use by an install") and takes the store's lock, without waiting, before it moves a store into quarantine. The damage
+  scan skips pnpm's in-progress files (`<content address><pid><thread>`, with `x` for executables, and `_tmp_*`), which
+  an interrupted install can leave behind.
+
 ## Measured results
 
 `XRB_BENCH_ROOT=<empty folder> node packages/control-panel/test/fixtures/rebuild-bench.ts`, all five cases, three runs
@@ -154,6 +175,11 @@ Runs of one case varied by at most 3.5 s (case 5 run 1, the first compile after 
 - A changed host source still compiles and publishes a new runtime (see the implementation note on D2); it costs what
   it did, plus the new native check.
 - Case 1 is unchanged: an empty workspace has no store and no runtime to reuse.
+
+After the review fix, case 2 was measured again (`XRB_BENCH_CASES=1,2`, three runs each, same machine and settings, at
+`572a9609` with the fix): case 1 220.4 s, case 2 **2.7 s** (2.7, 2.7, 2.7; checks only). The 0.6 s over 2.1 s is the
+contribution check (one worker per selected contribution, here the camera bridge, current or without its device SDK).
+Cases 3 and 4 run the same check after components and were not measured again.
 
 Rebuild all with nothing changed, measured on the same copy after the benchmark (three runs of the forced native step,
 what Rebuild all runs after the components): host and plugins 11.2, 11.4 and 11.4 s, each run logging
