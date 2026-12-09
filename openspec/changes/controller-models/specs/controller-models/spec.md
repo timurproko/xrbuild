@@ -29,9 +29,13 @@ resolved value into the page, and the runtime SHALL offer no way to change it in
 
 ### Requirement: Headset builds carry the pinned models unmodified
 
-A headset package or publication with `realistic` SHALL contain `xr-controllers/` with the pinned profiles' files
-byte for byte as locked, the upstream licence and a notice. Other values and host builds SHALL contain none. A
-missing or changed fetched copy SHALL stop the build with the fetch command, never degrade silently.
+The repository SHALL hold the pinned profiles' files, the upstream licence and a notice byte for byte as recorded
+in their lock. A headset package or publication with `realistic` SHALL contain them in `xr-controllers/` with a
+manifest; other values and host builds SHALL contain none. No install, build or run step SHALL download them.
+
+#### Scenario: Committed files match their lock
+- **WHEN** the repository is checked out on any machine
+- **THEN** every file of the vendored models has the size and SHA-256 recorded in the lock and no unlisted file is present
 
 #### Scenario: Realistic headset package contains the models
 - **WHEN** a headset app with `realistic` is packaged or published
@@ -44,10 +48,6 @@ missing or changed fetched copy SHALL stop the build with the fetch command, nev
 #### Scenario: Simple and off carry no models
 - **WHEN** a headset app with `simple` or `off` is packaged
 - **THEN** its output contains no `xr-controllers/` folder
-
-#### Scenario: Unfetched models stop the build
-- **WHEN** a realistic headset build starts and a locked file is missing or its hash differs
-- **THEN** the job stops before staging with a message naming the fetch command and the Simple ray alternative
 
 ### Requirement: Models load only from the app's own files
 
