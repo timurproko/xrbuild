@@ -2,6 +2,8 @@
 
 One `headset`/`webxr` packager offers two modes. **Embed** (the default) runs the built app offline in an Android WebView from the secure `https://appassets.androidplatform.net/app/` asset origin. With Embed off, a Trusted Web Activity opens the canonical HTTPS app route supplied by the selected publisher; publishing is required before Build. It never publishes a second site, changes hosting, runs deployment Git commands, installs global tools or generates/adopts signing keys during discovery.
 
+**Input.** On a Meta Quest both hand tracking and controllers are the system's default input, so a headset build takes both by default. Hand resolves to the core WebXR hands, whatever the app's Input list and Hands preset say, and the immersive session requests the optional `hand-tracking` feature. The Build tab's **Hands** and **Controllers** checkboxes (app.json `headset: { hands, controllers }`, stored only as `false`) turn either off. The built page and a publication of a headset app carry both values. Controller pointing and buttons are not read by the runtime yet.
+
 The default is **unconfigured**. Discovery reads no global mobile-tool configuration, signing directory or environment override. Product source is read-only; service factories receive explicit core, selected user workspace and effective config. Configure only that workspace's `config/plugins/platform-headset/config.json` after reviewing the external toolchain; unknown config fields are preserved by the core.
 
 ## Explicit user toolchain

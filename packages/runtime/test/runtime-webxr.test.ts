@@ -429,6 +429,29 @@ test('ending the session drops controllers and their holds', async () => {
   assert.equal(s.runtime.controllers.length, 0);
   assert.equal(s.runtime.interaction.rayPointers().length, 0);
 });
+test('a page stamped without controllers neither reads nor draws them', async (t) => {
+  g.__APP_XR_INPUTS__ = { hands: true, controllers: false };
+  t.after(() => { delete g.__APP_XR_INPUTS__; });
+  const s = await controllerSession();
+  assert.deepEqual(s.runtime.xrInputs.controllers, false);
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  s.frame();
+  const passes = s.renderer.rendered.length;
+  const c = s.controller();
+  c.aim(0.005); s.frame();
+  c.press(0, true); s.frame();
+  c.press(0, false); s.frame();
+  for (const type of ['selectstart', 'selectend']) s.session.dispatchEvent(Object.assign(new Event(type), { inputSource: c.source }));
+  s.frame();
+  assert.equal(s.runtime.controllers.length, 0, 'no controller is read');
+  assert.equal(s.runtime.interaction.rayPointers().length, 0, 'no ray pointer');
+  assert.equal(clicks, 0, 'the trigger does nothing');
+  assert.equal(s.runtime.controllersObject.children.length, 0, 'no ray or cursor is drawn');
+  assert.equal(s.renderer.rendered.length - passes, 4, 'one pass a frame: no ray pass');
+  await s.runtime.exitXR();
+});
 test('each tracked controller shows a ray in an uncropped second pass, gone with the controller', async () => {
   const s = await controllerSession();
   s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
@@ -449,4 +472,25 @@ test('each tracked controller shows a ray in an uncropped second pass, gone with
   s.frame();
   assert.equal(s.runtime.controllersObject.children.length, 0);
   await s.runtime.exitXR();
+});
+
+test('a headset page asks for hand tracking from its declared inputs, and leaves it out when hands are turned off', async t => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  for (const [policy, declared, features, inputs] of [
+    ['webxr', { hands: true, controllers: true }, ['hand-tracking'], { hands: true, controllers: true }],
+    ['webxr', { hands: true, controllers: false }, ['hand-tracking'], { hands: true, controllers: false }],
+    ['off', { hands: false, controllers: true }, [], { hands: false, controllers: true }],
+    // A page without a declaration (not a headset build) keeps the hand policy's rule.
+    ['off', undefined, [], { hands: false, controllers: true }],
+  ] as const) {
+    g.__APP_HAND_POLICY__ = policy;
+    if (declared) g.__APP_XR_INPUTS__ = declared; else delete g.__APP_XR_INPUTS__;
+    const requests = setXr(['immersive-ar']);
+    const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+    await tick();
+    assert.deepEqual(runtime.xrInputs, inputs);
+    await runtime.enterXR();
+    assert.deepEqual(requests, [{ mode: 'immersive-ar', init: { optionalFeatures: features } }], `${policy} ${JSON.stringify(declared)}`);
+    await runtime.exitXR();
+  }
 });

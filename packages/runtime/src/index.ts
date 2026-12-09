@@ -44,7 +44,7 @@ import { handProfile, type HandProfile } from './hand-profile.ts';
 import { HandProfileReceiver, type HandProfileAck, type HandProfileEnvelope, type HandDrawing } from './hand-profile-control.ts';
 import { HandCorrectionLoader } from './hand-correction-loader.ts';
 import { previewHandScope, subscribeHandProfile } from './hand-profile-preview.ts';
-import { HandFrameIngress, handSourcePolicy } from './hand-source.ts';
+import { HandFrameIngress, handSourcePolicy, headsetInputs, type HeadsetInputs } from './hand-source.ts';
 import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
@@ -231,6 +231,11 @@ export class Runtime {
   readonly controllersObject = new ControllerRays();
   private readonly controllerOverlay = new THREE.Scene();
   private readonly handIngress: HandFrameIngress;
+  /**
+   * What the headset session takes as input: WebXR hands (asked for as the optional `hand-tracking` feature) and
+   * controllers. A headset build declares both, on unless the app turned one off; other pages follow the hand policy.
+   */
+  readonly xrInputs: HeadsetInputs;
   private correctionLoader: HandCorrectionLoader | null = null;
   private correctionConfiguration = '';
   private correctionReported = '';
@@ -307,6 +312,7 @@ export class Runtime {
     this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs() }) : null;
     this.hands = new HandInput(options.hands);
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
+    this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
     this.interaction = new Interactor(options.interaction);
     this.controllerActions = new ControllerActions(this.interaction, { recenterPanel: () => this.recenter(), movePanel: (deltaM) => { this.xrPanel.moveBy(deltaM); } });
     this.handIngress.onReset = () => {
@@ -467,7 +473,7 @@ export class Runtime {
     const xr = navigatorXr();
     if (!xr || !this.xrMode || this.presenting) return;
     let session: XrSessionLike;
-    try { session = await xr.requestSession(this.xrMode, { optionalFeatures: this.handIngress.policy === 'webxr' ? ['hand-tracking'] : [] }); }
+    try { session = await xr.requestSession(this.xrMode, { optionalFeatures: this.xrInputs.hands ? ['hand-tracking'] : [] }); }
     catch (error) { this.showHandProblem(`Hand provider failed: ${(error as Error).message}`); throw error; }
     if (this.disposed) { await session.end(); return; }
     this.handProblemNotice?.remove(); this.handProblemNotice = null;
@@ -478,7 +484,7 @@ export class Runtime {
     if (this.disposed) { await session.end(); this.renderer.xr.enabled = false; return; }
     // After the renderer's own end handler, so the page is no longer presenting when the view is reported.
     session.addEventListener('end', () => this.xrEnded());
-    this.xrControllers.attach(session);
+    if (this.xrInputs.controllers) this.xrControllers.attach(session);
     // The headset moved its origin (the user recentred the headset): place the panel in front of them again.
     this.renderer.xr.getReferenceSpace()?.addEventListener('reset', () => this.recenter());
     if (this.xrButton) this.xrButton.style.display = 'none';
@@ -932,7 +938,7 @@ export class Runtime {
     if (!this.xrPanel.anchored) return;
     if (pose) this.currentEyes = eyesInPanel(pose, this.xrPanel);
     if (!this.disposed) this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now), now);
-    this.xrControllerStates = this.disposed ? [] : this.xrControllers.read(frame, space, this.xrPanel);
+    this.xrControllerStates = this.disposed || !this.xrInputs.controllers ? [] : this.xrControllers.read(frame, space, this.xrPanel);
   }
 
   /** The tracked controllers as frames for the controller actions: their rays in world coordinates. */

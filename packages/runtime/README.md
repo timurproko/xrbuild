@@ -12,6 +12,8 @@ React controls live at `@app/runtime/ui/react`. The runtime owns the renderer, c
 
 `getAppVersion()` gives the app's version to show: inside the native host the host info's `appVersion`; on a published page in a plain browser the release version publication stamped into the page (`<meta name="app-version">`); otherwise undefined. `getHostInfo()` stays null outside the host.
 
+A headset build declares what its immersive session takes as input in the page (`__APP_XR_INPUTS__`, stamped with the hand policy): `{ hands, controllers }`, both on unless the app's `headset` setting turns one off. `runtime.xrInputs` gives the result. The session asks for the optional `hand-tracking` feature only when `xrInputs.hands` is on. A page without the declaration (any other target) keeps its hand policy, with controllers on. When `xrInputs.controllers` is off, the runtime neither reads nor draws tracked controllers (see below).
+
 For an offline source distribution, copy this complete directory into the app as `runtime/` and declare `"@app/runtime": "file:./runtime"`. Install dependencies and run the app's ordinary Vite dev/build scripts. No imports leave this package. The panel supplies the same package in its managed dependency snapshot.
 
 ## Controllers in a headset session

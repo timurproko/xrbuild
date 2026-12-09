@@ -11,6 +11,7 @@ import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithS
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
+import { headsetInputs, withHeadsetInput } from './headset-inputs.js';
 import { runPresetStore, mountRunPresets, runValues, sameRunValues } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
@@ -3273,7 +3274,7 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>${headsetInputToggles(p, m)}` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
   // An app's own Custom values (`p.handCustomPreset`, made by an edit in its Hands dialog) show as Custom too.
@@ -3502,6 +3503,14 @@ function renderDetail(force = false) {
     try { await saveEmbed(p, platform, checked); }
     finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }));
+  for (const toggle of document.querySelectorAll('[data-headset-input]')) toggle.addEventListener('change', action(async (event) => {
+    const key = event.target.dataset.headsetInput, checked = event.target.checked;
+    // One press, one save, as Embed: a press while a package choice saves is undone.
+    if (state.embedSaving) { event.target.checked = !checked; return; }
+    const busy = state.embedSaving = { projectId: p.id, platform: p.packaging.platform, key };
+    try { await savePackageChoice(p, (manifest) => withHeadsetInput(manifest, key, checked)); }
+    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
+  }));
   $('#act-dev')?.addEventListener('change', (e) => setDevMode(p, e.target.checked));
   $('#act-fullscreen')?.addEventListener('change', (e) => {
     setAppRunOption('fullscreen', p, e.target.checked);
@@ -3672,6 +3681,16 @@ async function savePackageChoice(p, change) {
   renderDetail(true);
   await saving;
   await loadProjects();
+}
+/** A headset build's Hands and Controllers inputs, both on by default (a Meta Quest uses both). */
+const HEADSET_INPUT_TIPS = {
+  hands: 'Use the headset\'s hand tracking (WebXR hands). Uncheck to build without hands.',
+  controllers: 'Take the headset controllers as input. Uncheck to build without controllers. Controller pointing and buttons are not read yet.',
+};
+function headsetInputToggles(p, m) {
+  if (!isHeadset(m) || !m.platform) return '';
+  const on = headsetInputs(m);
+  return ['hands', 'controllers'].map(key => `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, key) ? 'aria-busy="true"' : ''} data-tooltip="${esc(HEADSET_INPUT_TIPS[key])}"><input type="checkbox" id="act-headset-${key}" data-headset-input="${key}" ${on[key] ? 'checked' : ''}> ${key === 'hands' ? 'Hands' : 'Controllers'}</label>`).join('');
 }
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
   ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);
