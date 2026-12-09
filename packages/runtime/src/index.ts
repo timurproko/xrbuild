@@ -48,7 +48,9 @@ import { HandFrameIngress, handSourcePolicy } from './hand-source.ts';
 import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
-import { detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, XrHands, type XrFrameLike, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
+import { detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
+import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
+import type { ControllerMapping } from './controller-mapping.ts';
 
 export * from './protocol.ts';
 export { HostChannel } from './channel.ts';
@@ -75,7 +77,7 @@ export { loadReturnOverlay, returnTargetFromLaunch } from './return-overlay.ts';
 export { OneEuro, DEFAULT_ONE_EURO } from './one-euro.ts';
 export { PointerEmulation, projectToPanel, choosePointerHand } from './pointer.ts';
 export { offAxisProjection, panelCropPlanes, PanelFrame, StereoRenderer, NOMINAL_EYE, type AppCamera, type PanelMapping } from './stereo.ts';
-export { detectXrMode, VirtualPanel, wantsAutoEnter, XrHands, XR_JOINTS, XR_PANEL_DEFAULTS, type XrMode, type XrOptions, type XrPanelOptions } from './webxr.ts';
+export { detectXrMode, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, XR_JOINTS, XR_PANEL_DEFAULTS, XR_PANEL_DISTANCE_LIMITS, type XrControllerState, type XrMode, type XrOptions, type XrPanelOptions } from './webxr.ts';
 export { APP_ACTION_ID, boundAction, CONTROLLER_INPUTS, controllerInputInfo, controllerInputsFor, CORE_CONTROLLER_ACTIONS, DEFAULT_CONTROLLER_MAPPING, isCoreControllerAction, parseControllerMapping, type ControllerActionId, type ControllerAxisInput, type ControllerBindings, type ControllerButtonInput, type ControllerHand, type ControllerInput, type ControllerInputInfo, type ControllerInputKind, type ControllerMapping, type CoreControllerAction, type CoreControllerActionInfo } from './controller-mapping.ts';
 export { ControllerActions, MOVE_PANEL_SPEED, STEP_REPEAT, THUMBSTICK, type ControllerActionEvent, type ControllerActionListener, type ControllerFrame, type ControllerPanelControl } from './controller-actions.ts';
 
@@ -215,6 +217,10 @@ export class Runtime {
   private readonly xrOptions: XrOptions;
   private readonly xrPanel: VirtualPanel;
   private readonly xrHands = new XrHands();
+  private readonly xrControllers = new XrControllers();
+  private xrControllerStates: XrControllerState[] = [];
+  /** Tracked controllers' inputs -> actions through the controller mapping (headset sessions). */
+  private readonly controllerActions: ControllerActions;
   private readonly handIngress: HandFrameIngress;
   private correctionLoader: HandCorrectionLoader | null = null;
   private correctionConfiguration = '';
@@ -292,6 +298,7 @@ export class Runtime {
     this.hands = new HandInput(options.hands);
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
     this.interaction = new Interactor(options.interaction);
+    this.controllerActions = new ControllerActions(this.interaction, { recenterPanel: () => this.recenter(), movePanel: (deltaM) => { this.xrPanel.moveBy(deltaM); } });
     this.handIngress.onReset = () => {
       this.pointer?.reset(); this.currentHands = []; this.sceneHands = [];
       this.interaction.update([], this.metre); this.meshClient?.invalidate();
@@ -461,6 +468,7 @@ export class Runtime {
     if (this.disposed) { await session.end(); this.renderer.xr.enabled = false; return; }
     // After the renderer's own end handler, so the page is no longer presenting when the view is reported.
     session.addEventListener('end', () => this.xrEnded());
+    this.xrControllers.attach(session);
     // The headset moved its origin (the user recentred the headset): place the panel in front of them again.
     this.renderer.xr.getReferenceSpace()?.addEventListener('reset', () => this.recenter());
     if (this.xrButton) this.xrButton.style.display = 'none';
@@ -479,6 +487,29 @@ export class Runtime {
   /** Places the virtual panel in front of the user again (next frame). */
   recenter(): void {
     this.xrPanel.reset();
+  }
+
+  /** What each input of a tracked controller does in a headset session (see CONTROLLER_INPUTS, CORE_CONTROLLER_ACTIONS). */
+  get controllerMapping(): ControllerMapping {
+    return this.controllerActions.mapping;
+  }
+
+  /**
+   * Replaces the controller mapping from the next frame. Throws, keeping the current one, when it is not valid. A hold
+   * whose binding the new mapping changes ends.
+   */
+  setControllerMapping(mapping: ControllerMapping | string): void {
+    this.controllerActions.setMapping(mapping);
+  }
+
+  /** App actions: controller inputs the mapping binds to an action id that is not a core action. Returns an unsubscribe. */
+  onControllerAction(listener: ControllerActionListener): () => void {
+    return this.controllerActions.onAction(listener);
+  }
+
+  /** The tracked controllers of the current headset frame, in the virtual panel's frame (empty outside a session). */
+  get controllers(): readonly XrControllerState[] {
+    return this.xrControllerStates;
   }
 
   private async detectXr(): Promise<void> {
@@ -528,6 +559,9 @@ export class Runtime {
 
   private xrEnded(): void {
     this.handIngress.reset();
+    this.xrControllers.detach();
+    this.xrControllerStates = [];
+    this.controllerActions.reset();
     this.renderer.xr.enabled = false;
     if (this.xrButton) this.xrButton.style.display = '';
     this.setSize();
@@ -782,6 +816,7 @@ export class Runtime {
       this.view.panel.update(this.view.mapping, camera);
       this.sceneHands = this.currentHands.map((h) => toSceneHand(h, this.view.panel));
     }
+    if (xr) this.controllerActions.update(this.controllerFrames(), this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60);
     this.interaction.update(this.sceneHands, this.metre);
     this.returnControl?.update(now);
     this.applyCursorStyle();  // follows mounting of cursorObject (idempotent)
@@ -881,6 +916,22 @@ export class Runtime {
     if (!this.xrPanel.anchored) return;
     if (pose) this.currentEyes = eyesInPanel(pose, this.xrPanel);
     if (!this.disposed) this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now), now);
+    this.xrControllerStates = this.disposed ? [] : this.xrControllers.read(frame, space, this.xrPanel);
+  }
+
+  /** The tracked controllers as frames for the controller actions: their rays in world coordinates. */
+  private controllerFrames(): ControllerFrame[] {
+    const panel = this.view.panel;
+    return this.xrControllerStates.map((c) => {
+      let ray: THREE.Ray | null = null;
+      if (c.ray) {
+        const origin = panel.pointToWorld(c.ray.origin, new THREE.Vector3());
+        const [ox, oy, oz] = c.ray.origin, [dx, dy, dz] = c.ray.direction;
+        const ahead = panel.pointToWorld([ox + dx, oy + dy, oz + dz], new THREE.Vector3());
+        ray = new THREE.Ray(origin, ahead.sub(origin).normalize());
+      }
+      return { id: c.id, hand: c.handedness, ray, pressed: c.pressed, taps: c.taps, axes: c.axes };
+    });
   }
 
   /** Both eyes through the headset; the XR camera's parent puts the virtual panel where the mapping puts the panel. */
@@ -1000,6 +1051,7 @@ export class Runtime {
     this.handIngress.close();
     this.pointer?.reset();
     this.currentHands = []; this.sceneHands = [];
+    this.xrControllers.detach(); this.xrControllerStates = []; this.controllerActions.reset();
     this.interaction.update([], this.metre);
     this.unbindMouse?.();
     this.componentPointer.clear();

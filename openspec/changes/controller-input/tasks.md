@@ -19,9 +19,9 @@
 
 ## 4. The runtime reads tracked controllers and drives the UI
 
-- [ ] 4.1 Type controller input sources in `webxr.ts` and add `XrControllers.read` with stable ids, panel-frame rays and grip poses, `xr-standard` inputs, and `select`/`squeeze` edges recorded between frames.
-- [ ] 4.2 Wire controllers into the XR frame in `index.ts` after the hands; add `runtime.controllerMapping`, `runtime.setControllerMapping` and `runtime.onControllerAction`; move and recenter the virtual panel; leave pointers of vanished or hand-replaced sources.
-- [ ] 4.3 Fake-session tests in `packages/runtime/test/runtime-webxr.test.ts`: Button click from a controller, Slider drag with trigger held, a hand and a controller holding different targets, a short tap between frames, hand/controller switching, a replaced mapping, an app action event.
+- [x] 4.1 Type controller input sources in `webxr.ts` and add `XrControllers.read` with stable ids, panel-frame rays and grip poses, `xr-standard` inputs, and `select`/`squeeze` edges recorded between frames.
+- [x] 4.2 Wire controllers into the XR frame in `index.ts` after the hands; add `runtime.controllerMapping`, `runtime.setControllerMapping` and `runtime.onControllerAction`; move and recenter the virtual panel; leave pointers of vanished or hand-replaced sources.
+- [x] 4.3 Fake-session tests in `packages/runtime/test/runtime-webxr.test.ts`: Button click from a controller, Slider drag with trigger held, a hand and a controller holding different targets, a short tap between frames, hand/controller switching, a replaced mapping, an app action event.
 
 ## 5. Each tracked controller shows a ray and a hit cursor
 
