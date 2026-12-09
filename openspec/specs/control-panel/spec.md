@@ -2329,7 +2329,7 @@ Rebuild SHALL compile the host and the selected native plugins only when the fre
 
 ### Requirement: Unchanged host output keeps its runtime
 
-When a host build produces output whose content fingerprint equals the published runtime's, and that runtime still matches its receipt, the panel SHALL keep that runtime and record the new source fingerprint, without copying or re-verifying it. Any difference, a missing receipt or a changed runtime SHALL publish a new verified runtime.
+When a host build produces output whose content fingerprint equals the published runtime's, and that runtime still matches its receipt and was verified with the current roots, reviewed supplier hashes and verifier version, the panel SHALL keep that runtime and record the new source fingerprint, without copying or re-verifying it. Any difference, a missing receipt or a changed runtime SHALL publish a new verified runtime.
 
 #### Scenario: Comment-only source change
 - **WHEN** a host source changes and the compiled files are byte-identical to the published runtime
@@ -2337,6 +2337,10 @@ When a host build produces output whose content fingerprint equals the published
 
 #### Scenario: Published runtime was altered
 - **WHEN** the published runtime no longer matches its receipt
+- **THEN** a new runtime is published and verified before it is used
+
+#### Scenario: Roots changed since verification
+- **WHEN** the compiled files equal the published runtime but its receipt records verification with other roots or no verification record
 - **THEN** a new runtime is published and verified before it is used
 
 ### Requirement: Component installs reuse a package store
@@ -2398,3 +2402,55 @@ A file that belongs to no workspace package, the lock file, the dependency pins 
 #### Scenario: Recipe changed without a decision
 - **WHEN** a panel source file of the build recipe changes and neither the recipe version nor its recorded hash is updated
 - **THEN** the guard test fails
+
+### Requirement: Host portable verification reuses verified files
+
+Host portable verification SHALL skip the author-path scans of a native file only when its relative path and content hash equal a file of the previous runtime, whose files still match its receipt and whose receipt records verification with the same roots, reviewed supplier hashes and verifier version. Any other file SHALL be scanned. Every file SHALL be re-hashed after verification.
+
+#### Scenario: Host source edit
+- **WHEN** a host source edit changes only the host executable and the previous runtime was verified with the same roots and verifier version
+- **THEN** only the changed executable is scanned, the unchanged supplier libraries are not, and the log names how many files were reused
+
+#### Scenario: Same bytes, other verification
+- **WHEN** an unchanged supplier library contains a root that the previous runtime's verification did not search for, or was verified by another verifier version
+- **THEN** the library is scanned and the build fails naming it
+
+#### Scenario: No usable previous runtime
+- **WHEN** there is no previous runtime, its receipt has no verification record, or its files no longer match the receipt
+- **THEN** every native file is scanned
+
+### Requirement: Host root search runs in parallel with the same verdict
+
+The search for author and build roots in a native file SHALL give the same verdict as the sequential search over the same windows, overlap, decodings and matcher. Large files MAY be searched on worker threads; cancellation SHALL stop the search with the cancellation reason and a worker error SHALL fail it.
+
+#### Scenario: Root at a window boundary
+- **WHEN** a root is planted across a window boundary in any of the searched decodings
+- **THEN** the parallel and the sequential search both report it
+
+#### Scenario: Cancelled search
+- **WHEN** a large file's search is cancelled
+- **THEN** it stops with the cancellation reason and leaves no worker running
+
+### Requirement: Component installs hold only what components use
+
+When application components are rebuilt per package and the package store is complete, the install SHALL put only the plugin packages, the workspace packages they depend on and their external dependencies into the new generation. It SHALL stay frozen against every importer of the lock file, with scripts disabled and files copied. Otherwise everything SHALL be installed, as before.
+
+#### Scenario: Plugin file changed with a complete store
+- **WHEN** a plugin file changes and application components are rebuilt per package from a complete package store
+- **THEN** the generation holds no dependencies that only embedded apps use, and every plugin service loads from it
+
+#### Scenario: An app manifest does not match the lock file
+- **WHEN** an embedded app's manifest no longer matches the lock file and application components are rebuilt
+- **THEN** the install fails as a frozen install does, although no app dependency is installed
+
+#### Scenario: Store incomplete
+- **WHEN** the package store has no complete marker for this lock file
+- **THEN** everything is installed, without renewing the store, as before
+
+#### Scenario: Store damaged or narrowed install failed
+- **WHEN** the package store is damaged, or the narrowed offline install fails
+- **THEN** the store is renewed and everything is installed online once, as before
+
+#### Scenario: One fingerprint for everything
+- **WHEN** the setting selects one fingerprint for everything
+- **THEN** every package is built and everything is installed, as before

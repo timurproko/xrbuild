@@ -115,7 +115,10 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   const editActive = (fn, redraw = true) => {
     const id = active, forked = id !== CUSTOM;
     if (forked) { active = CUSTOM; try { localStorage.setItem(activeKey, CUSTOM); } catch { /* ignore */ } }
-    return save(document => fn(forked ? forkCustom(document, id) : document), redraw || forked);
+    const saved = save(document => fn(forked ? forkCustom(document, id) : document), redraw);
+    // A width or camera edit keeps the mounted widgets (live charts keep their history): forking a preset into the
+    // custom values only changes what the presets menu shows.
+    return forked && !redraw ? saved.then(() => { if (!disposed && store && active === CUSTOM) { root.dataset.debugPreset = active; renderPresets(); } }) : saved;
   };
   const editCards = (fn) => editActive(document => setCards(document, CUSTOM, fn(document.custom.cards)));
   const paletteOver = event => { if (incoming) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; } };

@@ -4,16 +4,19 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
-import { checkoutFetchedCommit, resumeProtectedCheckout, CHECKOUT_JOURNAL } from '../src/update-checkout.ts';
-import { fixture, git, ENV } from './helpers/update-fixture.ts';
+import { checkoutFetchedCommit, resumeProtectedCheckout, CHECKOUT_JOURNAL } from '../../src/update-checkout.ts';
+import { fixture, git, ENV } from './update-fixture.ts';
 
 const points = ['prepare', 'partial-manifest', 'manifest-synced', 'publish-before', 'publish-after', 'lease-before', 'lease-after',
   'source-before', 'source-after', 'ref-before', 'ref-after', 'index-before', 'index-after', 'retire-before', 'retire-after', 'cleanup',
   'legacy-initial-next', 'legacy-initial-partial', 'legacy-ready-next', 'legacy-ready-partial'];
 const reusePoints = ['win32', 'linux'].includes(process.platform) ? ['prepare-reused-pid', 'ref-before-reused-pid'] : [];
 
-test('every protected-checkout publication resumes or rolls back without Git metadata surgery', { concurrency: 2 }, async t => {
-  const cases = ['file-edit', 'file-to-directory', 'directory-to-file'].flatMap(layout => [...points, ...reusePoints].map(point => ({ layout, point })));
+// One file per layout (update-publication-<layout>.test.ts), so the cases spread over parallel test processes.
+export type PublicationLayout = 'file-edit' | 'file-to-directory' | 'directory-to-file';
+
+export const publicationTest = (layout: PublicationLayout) => test(`every protected-checkout publication resumes or rolls back without Git metadata surgery: ${layout}`, { concurrency: 2 }, async t => {
+  const cases = [...points, ...reusePoints].map(point => ({ layout, point }));
   await Promise.all(cases.map(({ layout, point }) => t.test(`${layout}: ${point}`, async t => {
     const f = await fixture(t), dir = f.workspace.checkout;
     if (layout === 'directory-to-file') {
@@ -36,8 +39,8 @@ test('every protected-checkout publication resumes or rolls back without Git met
     const target = await f.workspace.publish('other.txt', 'incoming sibling\n');
     git(dir, 'fetch', '-q', 'origin');
     const script = `import fs from 'node:fs/promises';
-      import {checkoutFetchedCommit} from ${JSON.stringify(new URL('../src/update-checkout.ts', import.meta.url).href)};
-      import {runGit} from ${JSON.stringify(new URL('../src/update.ts', import.meta.url).href)};
+      import {checkoutFetchedCommit} from ${JSON.stringify(new URL('../../src/update-checkout.ts', import.meta.url).href)};
+      import {runGit} from ${JSON.stringify(new URL('../../src/update.ts', import.meta.url).href)};
       const point=${JSON.stringify(point.replace('-reused-pid', ''))},dir=${JSON.stringify(dir)},root=${JSON.stringify(path.join(dir, '.git', CHECKOUT_JOURNAL))};
       const exit=()=>process.exit(88),rename=fs.rename.bind(fs),link=fs.link.bind(fs),open=fs.open.bind(fs),mkdir=fs.mkdtemp.bind(fs),rm=fs.rm.bind(fs);
       const legacy=async(initial,partial)=>{const file=root+'/journal.json',value={...JSON.parse(await fs.readFile(file,'utf8')),version:1,phase:'checkout'};
