@@ -95,11 +95,11 @@ test('a plugin DLL with former xrb_ module or export names fails Build and Expor
   for (const profile of ['package', 'source'] as const) {
     const f = await fixture(t), name = 'xrb_input_tracker.dll';
     await f.write(`plugins/tracker/${name}`, peFixture(['KERNEL32.dll'], [], name));
-    assert.ok((await deliveryFindings(f.root, f.declared, profile)).some(x => x.path === `plugins/tracker/${name}` && /build-tool marker/.test(x.reason) && !x.severity));
+    assert.ok((await deliveryFindings(f.root, f.declared, profile)).some(x => x.path === `plugins/tracker/${name}` && /build-tool marker.*in the file name: rename the file, or remove it if it is a leftover/.test(x.reason) && !x.severity), 'a marker in the name says how to clear it');
     const g = await fixture(t), renamed = peFixture([], [], 'app_input_tracker.dll');
     renamed.write('xrb_plugin_query\0xrb_input_create\0', 3000);
     await g.write('plugins/tracker/app_input_tracker.dll', renamed);
-    assert.ok((await deliveryFindings(g.root, g.declared, profile)).some(x => x.path === 'plugins/tracker/app_input_tracker.dll' && /build-tool marker/.test(x.reason)));
+    assert.ok((await deliveryFindings(g.root, g.declared, profile)).some(x => x.path === 'plugins/tracker/app_input_tracker.dll' && /build-tool marker/.test(x.reason) && !/file name/.test(x.reason)), 'a marker inside the file is not blamed on its name');
   }
 });
 
