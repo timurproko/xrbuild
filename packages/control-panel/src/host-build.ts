@@ -471,7 +471,7 @@ async function cmakeBuild(cmake: string, generator: string, sourceDir: string, b
   await step('compile', () => ctx.run(cmake, ['--build', buildDir, '--config', 'Release']));
 }
 
-export interface RebuildOptions { coreOnly?: boolean; pluginsOnly?: boolean; includeDisabled?: boolean; cmake?: string; generator?: string; pluginOrigin?: 'bundled' | 'workspace' }
+export interface RebuildOptions { coreOnly?: boolean; pluginsOnly?: boolean; /** Only the plugins' native-rebuild contributions: the host and plugins are current. */ contributionsOnly?: boolean; includeDisabled?: boolean; cmake?: string; generator?: string; pluginOrigin?: 'bundled' | 'workspace' }
 
 async function plainNativeTree(dir: string): Promise<void> {
   const entries = await fs.readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; });
@@ -597,9 +597,9 @@ export async function rebuildHost(repo: string, workspace: string, ctx: JobConte
   const generator = options.generator ?? visualStudioGenerator(cmake);
   ctx.line(`using ${generator} (${cmake})`);
   const line = (text: string) => ctx.line(text);
-  if (!options.pluginsOnly) await timed(line, 'host', () => rebuildCoreHost(repo, workspace, ctx, cmake, generator));
+  if (!options.pluginsOnly && !options.contributionsOnly) await timed(line, 'host', () => rebuildCoreHost(repo, workspace, ctx, cmake, generator));
   if (!options.coreOnly) {
-    await timed(line, 'native plugins', () => rebuildNativePlugins(repo, workspace, ctx, cmake, generator, options.includeDisabled, options.pluginOrigin));
+    if (!options.contributionsOnly) await timed(line, 'native plugins', () => rebuildNativePlugins(repo, workspace, ctx, cmake, generator, options.includeDisabled, options.pluginOrigin));
     await timed(line, 'plugin contributions', () => rebuildPluginContributions(repo, workspace, ctx, { cmake, generator }, options.includeDisabled, options.pluginOrigin));
   }
   return resolvedHostFreshness(repo, workspace, options.coreOnly, options.pluginOrigin);

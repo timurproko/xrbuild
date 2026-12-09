@@ -48,7 +48,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // verifiedHostRuntime), the rebuild keeps that runtime and writes a receipt with the new source fingerprint; the receipt
 // write checks the runtime against both fingerprints again. Any other output is copied and verified as before. The
 // compiler invocation and this metadata are unchanged. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '90b5de776ca156dc5a086a2822db11abbae6ddddb79eddaa1c31ed41bf566dc6';
+// Reviewed after rebuild-skip-current's review fix: RebuildOptions gains contributionsOnly, which runs only the plugins'
+// native-rebuild contributions and skips the host and native plugins; a normal build runs the same steps as before.
+// No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '098aa93f4cf37a73cb19d045e805f68bcb1ba1aa729e0bfac66803baeca45f22';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

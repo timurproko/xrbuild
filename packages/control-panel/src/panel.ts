@@ -52,6 +52,7 @@ import { launchBlocker, restartBlocker, type LaunchState } from './launch-blocke
 import { log } from './env.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
+import { staleContributions } from './plugin-native-rebuild.ts';
 import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
 import { openSetupHelp } from './setup-help.ts';
@@ -598,6 +599,7 @@ export class Panel {
 
   /** Explicit Rebuild and automatic action preparation share this recipe. Discovery never installs. */
   rebuildDeps = { setupServices: setupEmbeddedServices, rebuildNative: rebuildHostInWorker,
+    staleContributions: (core: string, workspace: string, signal?: AbortSignal) => staleContributions(core, workspace, signal),
     installWorkspace: (ctx: Pick<JobContext, 'run' | 'line'>) => this.ensurePackageRoot(this.workspace, ctx) };
 
   /** The workspace's installed packages no longer match its lockfile or package manifests, so plugin packagers may not load. */
@@ -689,16 +691,26 @@ export class Panel {
       },
       {
         id: 'native', label: 'host and plugins', exclusive: true, current: 'Host and plugins are current: skipped.',
-        check: async request => !request.native || request.action === 'notice' ? READY
-          : request.force ? { ready: false, reason: 'Rebuild all compiles the host and selected plugins.' }
-          : await this.nativeRebuildNeeded() ? { ready: false, reason: 'The host or a selected plugin is missing or outdated; Rebuild compiles them.' } : READY,
+        // Rebuild also brings the plugins' native-rebuild contributions (the camera bridge) up to date: their own
+        // recovery points at Rebuild. Only Rebuild asks them; Run and Build keep the host and plugin check alone.
+        check: async (request, signal) => {
+          if (!request.native || request.action === 'notice') return READY;
+          if (request.force) return { ready: false, reason: 'Rebuild all compiles the host and selected plugins.' };
+          if (await this.nativeRebuildNeeded()) return { ready: false, reason: 'The host or a selected plugin is missing or outdated; Rebuild compiles them.' };
+          if (request.action !== 'rebuild') return READY;
+          const stale = await this.rebuildDeps.staleContributions(this.repo, this.workspace, signal);
+          return stale.length ? { ready: false, reason: `Not current: ${stale.join('; ')}` } : READY;
+        },
         preparedBy: request => request.action !== 'notice',
-        prepare: async (_request, ctx) => {
-          ctx.line('Rebuild: compile the host and selected plugins…');
+        prepare: async (request, ctx) => {
+          // A current host and plugins are not compiled again when only a contribution is stale.
+          const contributionsOnly = request.action === 'rebuild' && !request.force && !await this.nativeRebuildNeeded();
+          if (contributionsOnly) ctx.line('Host and plugins are current: skipped.');
+          ctx.line(contributionsOnly ? 'Rebuild: prepare plugin contributions…' : 'Rebuild: compile the host and selected plugins…');
           const tools = await timed(text => ctx.line(text), 'toolchain', () => this.desktopSetup.deps.tools());
           throwIfJobCancelled(ctx);
           if (!tools.cmake) throw new HttpError(409, 'Desktop prerequisites are missing; open Rebuild to complete Desktop setup.', { needsRebuild: true });
-          await this.rebuildDeps.rebuildNative(this.repo, this.workspace, ctx, { cmake: tools.cmake, generator: tools.generator });
+          await this.rebuildDeps.rebuildNative(this.repo, this.workspace, ctx, { cmake: tools.cmake, generator: tools.generator, ...(contributionsOnly ? { contributionsOnly } : {}) });
         },
       },
       {

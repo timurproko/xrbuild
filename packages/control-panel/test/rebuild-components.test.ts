@@ -362,6 +362,34 @@ test('Rebuild after a component change rebuilds components and skips the current
   assert.equal(f.server.panel.publishers.found[0]!.publisher.label, 'after');
 });
 
+test('Rebuild runs a plugin contribution that is not current while the current host and plugins stay skipped', async t => {
+  const f = await components(t); nativeFreshness(f, false);
+  let stale = ['camera: Native bridge is not built.']; const asked: string[] = [], options: unknown[] = [];
+  f.server.panel.rebuildDeps.staleContributions = async () => { asked.push('asked'); return stale; };
+  f.server.panel.rebuildDeps.rebuildNative = async (_core, _workspace, _ctx, option) => { options.push(option); stale = []; return {} as never; };
+  const done = await rebuild(f);
+  assert.deepEqual(options, [{ cmake: 'checked', generator: 'checked', contributionsOnly: true }], 'only the contributions run, with checked tools');
+  assert.ok(done.lines.includes('Host and plugins are current: skipped.'));
+  assert.ok(done.lines.includes('Rebuild: prepare plugin contributions…'));
+  assert.ok(!done.lines.some(line => line.includes('compile the host')));
+  // Current contributions: nothing runs, the skipped line stays.
+  const again = await rebuild(f);
+  assert.equal(options.length, 1); assert.ok(again.lines.includes('Host and plugins are current: skipped.'));
+  // A stale host is compiled whole, contributions included, without asking them first.
+  nativeFreshness(f, true); stale = ['camera: Native bridge is not built.']; asked.length = 0;
+  await rebuild(f);
+  assert.deepEqual(options.at(-1), { cmake: 'checked', generator: 'checked' }); assert.equal(asked.length, 0);
+  // Run keeps its own check: contributions are Rebuild's, never a reason for Run to compile.
+  nativeFreshness(f, false);
+  const project = path.join(f.user, 'projects/unsorted/demo'); await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist' }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<html><head></head><body>demo</body></html>');
+  const run = await f.request('/api/projects/demo/run', 'POST', { mode: 'built' });
+  assert.ok(run.status < 300, JSON.stringify(run.body));
+  await Promise.all(f.server.panel.jobs.list().map(job => f.server.panel.jobs.wait(job)));
+  assert.equal(asked.length, 0); assert.equal(options.length, 2, "Run compiled nothing");
+});
+
 test('Rebuild all prepares components and compiles the host and plugins although everything is current', async t => {
   const f = await components(t); nativeFreshness(f, false);
   const before = f.counts(), first = (await embeddedServiceReadiness(f.core, f.user));

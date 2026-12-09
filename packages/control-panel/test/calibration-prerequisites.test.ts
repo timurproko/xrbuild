@@ -7,7 +7,7 @@ import { REPO } from '../src/env.ts';
 import { bridgeReadiness } from '../../../embedded/plugins/input-hands/samples/hand-tracking/bridge/readiness.mjs';
 import { runtimePaths, sourceSha256, assertRuntimeSync, runtimeValueSha256 } from '../../../embedded/plugins/input-hands/samples/hand-tracking/bridge/runtime.mjs';
 import { sensorDependency } from '../../../embedded/plugins/input-hands/samples/hand-tracking/bridge/sensor-dependency.mjs';
-import { rebuildNative } from '../../../embedded/plugins/input-hands/native-rebuild.mjs';
+import { rebuildNative, nativeCurrent } from '../../../embedded/plugins/input-hands/native-rebuild.mjs';
 import { calibrationCapture } from '../../../embedded/plugins/input-hands/samples/hand-tracking/calibration-capture.mjs';
 import { CalibrationTools } from '../src/calibration-tools.ts';
 
@@ -75,6 +75,7 @@ test('explicit rebuild stages current bridge after source update using checked t
   const f = await fixture(t); await f.dependency();
   await f.write(path.join(path.dirname(runtimePaths(f.context).runtimeRoot), 'r-0000000000000000/manifest.json'), 'old');
   let calls = 0; const lines: string[] = [];
+  assert.deepEqual(await nativeCurrent(f.context), { current: false, reason: 'Native bridge needs rebuilding for this version.' }, 'a stale bridge makes plain Rebuild run the contribution');
   await rebuildNative(f.context, { line: (line: string) => lines.push(line), async run(cmd: string, args: string[], options: any) {
     calls++; assert.equal(cmd, process.execPath); assert.equal(args.at(-1), '--stage-runtime'); assert.match(args[0], /bridge[\\/]build.mjs$/);
     assert.equal(options.env.XRB_HOME, f.context.workspace); assert.equal(options.env.XRB_CORE, f.context.core);
@@ -83,7 +84,9 @@ test('explicit rebuild stages current bridge after source update using checked t
   } }, { cmake: 'checked-cmake', generator: 'checked-generator' });
   assert.equal(calls, 1); assert.ok(lines.includes('Camera bridge is ready.')); assertRuntimeSync(f.context);
   await rebuildNative(f.context, { line() {}, async run() { assert.fail('current bridge must not rebuild'); } }, {});
+  assert.deepEqual(await nativeCurrent(f.context), { current: true });
   await fs.unlink(path.join(f.sensor, 'dependency.json'));
+  assert.deepEqual(await nativeCurrent(f.context), { current: true }, 'a missing SDK leaves nothing for Rebuild to do');
   await rebuildNative(f.context, { line: (line: string) => lines.push(line), async run() { assert.fail('missing SDK must not install or compile'); } }, {});
   assert.equal(lines.at(-1), 'Camera device SDK is missing; add the reviewed SDK under third_party/hand-tracking/sensor.');
 });

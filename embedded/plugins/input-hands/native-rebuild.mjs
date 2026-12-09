@@ -3,6 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bridgeReadiness } from './samples/hand-tracking/bridge/readiness.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
+/** Passive: whether rebuildNative would do nothing now. Plain Rebuild runs the contribution only when this is false. */
+export async function nativeCurrent(context, { readiness = bridgeReadiness } = {}) {
+  const ready = await readiness(context, { services() {} });
+  if (ready.available || ready.code === 'device-dependency-missing') return { current: true };
+  return { current: false, reason: ready.reason };
+}
 export async function rebuildNative(context, job, tools, { readiness = bridgeReadiness } = {}) {
   const ready = await readiness(context, { services() {} });
   if (ready.available) { job.line('Camera bridge is current.'); return; }
