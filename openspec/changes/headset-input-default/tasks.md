@@ -10,5 +10,5 @@
 
 ## 3. The headset Build tab offers Hands and Controllers
 
-- [ ] 3.1 Show Hands and Controllers checkboxes in the headset Build tab, both checked when unset, writing `false` only, with a UI test.
-- [ ] 3.2 Describe the headset input default in `packages/runtime/README.md` and `embedded/plugins/platform-headset/README.md`.
+- [x] 3.1 Show Hands and Controllers checkboxes in the headset Build tab, both checked when unset, writing `false` only, with a UI test.
+- [x] 3.2 Describe the headset input default in `packages/runtime/README.md` and `embedded/plugins/platform-headset/README.md`.
