@@ -93,8 +93,7 @@ test('only core dependencies are linked; the private workspace is never shared',
 });
 
 test('linking first moves legacy third_party/ entries of the primary checkout and an old worktree', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'worktree-'));
-  const primary = path.join(tmp, 'primary'), wt = path.join(tmp, 'wt'), lines = [];
+  const { root: primary, g } = repoWith(['chore/old-task']), wt = path.join(primary, '.worktrees', 'old-task'), lines = [];
   fs.mkdirSync(path.join(primary, 'third_party', 'cef'), { recursive: true });
   fs.writeFileSync(path.join(primary, 'third_party', 'cef', 'libcef.dll'), 'cef');
   fs.mkdirSync(path.join(primary, 'third_party', 'nlohmann'), { recursive: true });
@@ -107,7 +106,8 @@ test('linking first moves legacy third_party/ entries of the primary checkout an
   assert.equal(fs.readFileSync(path.join(wt, '.cache', 'native-deps', 'cef', 'libcef.dll'), 'utf8'), 'cef');
   assert.deepEqual(fs.readdirSync(path.join(wt, 'third_party')), []);
   assert.ok(lines.some((line) => line.startsWith('moved third_party/cef to .cache/native-deps/cef')));
-  fs.rmSync(tmp, { recursive: true, force: true });
+  unlinkWorktreeDependencies(wt); g('worktree', 'remove', '--force', wt);
+  fs.rmSync(primary, { recursive: true, force: true });
 });
 
 /** A primary checkout with one task worktree per given branch under .worktrees/. */

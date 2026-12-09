@@ -59,7 +59,7 @@ export function migrateLegacyNativeDeps(repo, { log = console.log, warn = consol
     }
     fs.mkdirSync(root, { recursive: true });
     if (entry.isSymbolicLink()) {
-      const target = relinkTarget(plainTarget(from), { log, warn, depth });
+      const target = relinkTarget(repo, plainTarget(from), { log, warn, depth });
       fs.symlinkSync(target, to, fs.statSync(target, { throwIfNoEntry: false })?.isFile() ? 'file' : 'junction');
       // Removes the old link itself, never what it points to.
       try { fs.unlinkSync(from); } catch { fs.rmdirSync(from); }
@@ -78,11 +78,31 @@ function isLink(file) {
   try { return fs.lstatSync(file).isSymbolicLink(); } catch { return false; }
 }
 
-/** Where a recreated link points: a legacy `<checkout>/third_party/<name>` target moves with its checkout's migration. */
-function relinkTarget(target, { log, warn, depth }) {
+/** The real path of a checkout's shared Git folder, or null when it is not a Git checkout. */
+function gitCommonDir(dir) {
+  try {
+    const out = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return fs.realpathSync.native(path.resolve(dir, out)).toLowerCase();
+  } catch { return null; }
+}
+
+/** A checkout of this same repository (another worktree of it, or the primary checkout), never any other folder. */
+function sameRepository(repo, checkout) {
+  const own = gitCommonDir(repo);
+  if (!own || !fs.existsSync(path.join(checkout, '.git'))) return false;
+  return gitCommonDir(checkout) === own;
+}
+
+/**
+ * Where a recreated link points. A target `<checkout>/third_party/<name>` in a checkout of this same repository moves
+ * with that checkout's migration; any other target (a private workspace's third_party/, any other folder) is linked as
+ * it is and nothing there is touched.
+ */
+function relinkTarget(repo, target, { log, warn, depth }) {
   const parent = path.dirname(target);
   if (path.basename(parent).toLowerCase() !== LEGACY) return target;
   const checkout = path.dirname(parent);
+  if (!sameRepository(repo, checkout)) return target;
   if (depth === 0) migrateLegacyNativeDeps(checkout, { log, warn, depth: 1 });
   const moved = path.join(coreNativeDepsDir(checkout), newName(path.basename(target)));
   return fs.existsSync(moved) ? moved : target;

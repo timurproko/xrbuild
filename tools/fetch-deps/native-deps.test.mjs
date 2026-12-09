@@ -58,8 +58,17 @@ test('an entry in both places is left alone with one warning, and tracked entrie
   assert.match(out.lines[0], /third_party\/cef and \.cache\/native-deps\/cef both exist/);
 });
 
+/** A checkout with one commit and a linked worktree of it (the shape of the primary checkout and a task worktree). */
+function withWorktree(t) {
+  const primary = checkout(t), worktree = `${primary}-wt`;
+  t.after(() => fs.rmSync(worktree, { recursive: true, force: true }));
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'init'], { cwd: primary });
+  execFileSync('git', ['worktree', 'add', '-q', '--detach', worktree], { cwd: primary });
+  return { primary, worktree };
+}
+
 test('an old worktree junction is recreated under .cache/native-deps pointing at the primary checkout\'s new location', (t) => {
-  const primary = checkout(t), worktree = checkout(t), out = quiet();
+  const { primary, worktree } = withWorktree(t), out = quiet();
   write(path.join(primary, 'third_party/cef/libcef.dll'), 'cef');
   fs.symlinkSync(path.join(primary, 'third_party/cef'), path.join(worktree, 'third_party/cef'), 'junction');
   const result = migrateLegacyNativeDeps(worktree, out);
@@ -70,4 +79,18 @@ test('an old worktree junction is recreated under .cache/native-deps pointing at
   assert.equal(fs.readFileSync(path.join(link, 'libcef.dll'), 'utf8'), 'cef');
   assert.ok(!fs.existsSync(path.join(worktree, 'third_party/cef')), 'the old link is gone');
   assert.equal(fs.readFileSync(path.join(coreNativeDepsDir(primary), 'cef/libcef.dll'), 'utf8'), 'cef', 'the primary checkout moved, nothing deleted');
+});
+
+test('a junction into a third_party folder outside this repository is relinked as it is and nothing there moves', (t) => {
+  const core = checkout(t), workspace = checkout(t), out = quiet();
+  write(path.join(workspace, 'third_party/tracker/model.bin'), 'private');
+  write(path.join(workspace, 'third_party/hand-tracking/sensor/sdk.dll'), 'sdk');
+  fs.symlinkSync(path.join(workspace, 'third_party/hand-tracking'), path.join(core, 'third_party/hand-tracking'), 'junction');
+  const result = migrateLegacyNativeDeps(core, out);
+  assert.deepEqual(result, { moved: [], relinked: ['hand-tracking'], conflicts: [] });
+  assert.deepEqual(fs.readdirSync(path.join(workspace, 'third_party')).sort(), ['README.md', 'hand-tracking', 'tracker'], 'the other folder is untouched');
+  assert.ok(!fs.existsSync(coreNativeDepsDir(workspace)), 'nothing is created in the other folder');
+  const link = path.join(coreNativeDepsDir(core), 'hand-tracking');
+  assert.equal(fs.realpathSync.native(link).toLowerCase(), fs.realpathSync.native(path.join(workspace, 'third_party/hand-tracking')).toLowerCase());
+  assert.equal(fs.readFileSync(path.join(link, 'sensor/sdk.dll'), 'utf8'), 'sdk');
 });
