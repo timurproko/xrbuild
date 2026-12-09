@@ -3,7 +3,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { REPO } from '../src/env.ts';
-import { nativeBuildRootLeak, verifyPortableNativeRuntime } from '../src/portable-native.ts';
+import { createHash } from 'node:crypto';
+import { nativeBuildRootLeak, portableNativeFiles, verifyPortableNativeRuntime } from '../src/portable-native.ts';
+import { PORTABLE_VERIFIER, portableFileLeaks, portableVerificationKey, RootScanPool, rootLeak } from '../src/portable-scan.ts';
+import { REVIEWED_RUNTIME_PATH_HASHES } from '../src/delivery-gates.ts';
+import { SCAN_WINDOW, scanOverlap } from '../src/portable-scan-worker.ts';
+import { containsProtectedAuthorPath } from '../src/vendor-path-reviews.ts';
+import { digest, plainPath } from '../src/package-content.ts';
 
 async function scratch() {
   const base = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(base, { recursive: true });
@@ -42,4 +48,129 @@ test('native producer scans package selection, not development/test output, with
   await fs.writeFile(path.join(root, 'mesh-supervisor.exe'), 'clean helper');
   await fs.writeFile(path.join(root, 'app-host.exe'), Buffer.from('C:\\Users\\build-author\\static-library\\assert.cc', 'utf16le'));
   await assert.rejects(verifyPortableNativeRuntime(root, []), /app-host.exe: absolute author\/build path/);
+});
+
+// The streaming loop nativeBuildRootLeak used before the windows moved to portable-scan.ts, kept verbatim as the oracle.
+async function previousRootLeak(file: string, roots: readonly string[], signal?: AbortSignal): Promise<boolean> {
+  signal?.throwIfAborted();
+  await plainPath(file);
+  const handle = await fs.open(file, 'r');
+  let tail = Buffer.alloc(0);
+  const overlap = Math.max(16384, ...roots.map(root => Buffer.byteLength(root, 'utf8') * 12 + 16));
+  try {
+    for await (const chunk of handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024 })) {
+      signal?.throwIfAborted();
+      const bytes = Buffer.concat([tail, chunk]);
+      for (const text of [bytes.toString('utf8'), bytes.toString('latin1'), bytes.toString('utf16le'), bytes.subarray(1).toString('utf16le')])
+        if (containsProtectedAuthorPath(text, roots)) return true;
+      tail = Buffer.from(bytes.subarray(-overlap));
+    }
+    signal?.throwIfAborted();
+    return false;
+  } finally { await handle.close(); }
+}
+
+/** Deterministic noise with NUL bytes, '/' and '\\' runs, so the matcher meets real candidates. */
+function noise(size: number, seed: number) {
+  const bytes = Buffer.alloc(size); let state = seed;
+  for (let i = 0; i < size; i++) { state = (state * 1103515245 + 12345) >>> 0; bytes[i] = state >>> 24; }
+  return bytes;
+}
+
+test('the windowed search, inline and on workers, gives the previous loop\'s verdict at every window boundary and decoding', async t => {
+  const root = await scratch(); t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const author = 'C:/Users/Build-Author/checkouts/engine', unicode = 'C:/Users/Exämple/checkouts', roots = [author, unicode];
+  const overlap = scanOverlap(roots), size = 6 * SCAN_WINDOW + 4321, pool = new RootScanPool(3);
+  t.after(() => pool.close());
+  const spellings: [string, Buffer][] = [
+    ['utf8', Buffer.from('c:\\USERS\\build-author\\checkouts\\engine\\object.cpp', 'utf8')],
+    ['latin1', Buffer.from(unicode + '/source.cpp', 'latin1')],
+    ['utf8 unicode', Buffer.from(unicode + '/source.cpp', 'utf8')],
+    ['utf16le', Buffer.from(author + '/object.cpp', 'utf16le')],
+    ['utf16le shifted', Buffer.concat([Buffer.from([0x41]), Buffer.from(author + '/object.cpp', 'utf16le')])],
+    ['percent', Buffer.from(encodeURIComponent(author) + '%2Fobject.cpp', 'utf8')],
+  ];
+  const file = path.join(root, 'sample.dll');
+  const verdicts = async (label: string) => {
+    const expected = await previousRootLeak(file, roots);
+    assert.equal(await rootLeak(file, roots), expected, `inline ${label}`);
+    assert.equal(await rootLeak(file, roots, undefined, pool), expected, `pool ${label}`);
+    assert.equal(await nativeBuildRootLeak(file, roots), expected, `exported ${label}`);
+    return expected;
+  };
+  for (const boundary of [1, 4, 6]) for (const [name, value] of spellings) for (const [where, at] of [
+    ['across the edge', boundary * SCAN_WINDOW - Math.floor(value.length / 2)],
+    ['ending at the edge', boundary * SCAN_WINDOW - value.length],
+    ['starting at the edge', boundary * SCAN_WINDOW],
+    ['across the overlap start', boundary * SCAN_WINDOW - overlap - Math.floor(value.length / 2)],
+  ] as const) {
+    if (at + value.length > size) continue;
+    const bytes = Buffer.alloc(size); value.copy(bytes, at);
+    await fs.writeFile(file, bytes);
+    assert.equal(await verdicts(`${name} ${where} of window ${boundary}`), true, `${name} ${where} of window ${boundary}`);
+  }
+  // Noisy content: many candidates, a root in the last window only, then none.
+  const noisy = noise(size, 7);
+  await fs.writeFile(file, noisy);
+  assert.equal(await verdicts('noise'), false);
+  spellings[3][1].copy(noisy, size - 200);
+  await fs.writeFile(file, noisy);
+  assert.equal(await verdicts('noise with a root at the end'), true);
+  await fs.writeFile(file, Buffer.alloc(0));
+  assert.equal(await verdicts('empty'), false);
+});
+
+test('a worker search stops on cancellation and on a read error, leaving no worker running', async t => {
+  const root = await scratch(); t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const file = path.join(root, 'large.dll'), roots = ['C:/Users/Build-Author/checkouts/engine'];
+  await fs.writeFile(file, noise(8 * SCAN_WINDOW, 11));
+  const pool = new RootScanPool(2); t.after(() => pool.close());
+  const cancelled = new AbortController(); setTimeout(() => cancelled.abort(new Error('stop native scan')), 20);
+  await assert.rejects(rootLeak(file, roots, cancelled.signal, pool), /stop native scan/);
+  assert.equal(pool.workers, 0, 'cancellation ends the workers');
+  const already = new AbortController(); already.abort(new Error('stop before start'));
+  await assert.rejects(rootLeak(file, roots, already.signal, pool), /stop before start/);
+  const size = (await fs.stat(file)).size;
+  await assert.rejects(pool.scan(1 << 28, size, roots), /EBADF|bad file descriptor/i, 'a read error fails the scan');
+  assert.equal(await rootLeak(file, roots, undefined, pool), await previousRootLeak(file, roots), 'the pool starts again after a failure');
+});
+
+test('a reviewed supplier hash still allows its marker-scan path, never a root', async t => {
+  const root = await scratch(); t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const file = path.join(root, 'libcef.dll'), relative = 'runtime/libcef.dll';
+  await fs.writeFile(file, 'C:\\Users\\supplier-builder\\chromium\\src\\base.cc');
+  const hash = await digest(file);
+  assert.equal(await portableFileLeaks(file, relative, hash, [], undefined, undefined, {}), true, 'an unreviewed path blocks');
+  assert.equal(await portableFileLeaks(file, relative, hash, [], undefined, undefined, { [relative]: hash }), false, 'the reviewed hash allows it');
+  assert.equal(await portableFileLeaks(file, relative, hash, ['C:/Users/supplier-builder'], undefined, undefined, { [relative]: hash }), true, 'a root blocks reviewed bytes');
+});
+
+test('verification skips only files verified with the same path, bytes, roots, reviewed hashes and verifier', async t => {
+  const root = await scratch(); t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const runtime = path.join(root, 'r-second'), rootA = 'C:/Users/Build-Author/checkouts/engine', rootB = 'D:/Dependencies/third_party';
+  await fs.mkdir(runtime);
+  await fs.writeFile(path.join(runtime, 'app-host.exe'), 'host bytes v2');
+  // Percent-encoded, so only the root search can find it: the marker scan sees no drive path.
+  await fs.writeFile(path.join(runtime, 'dxcompiler.dll'), `supplier ${encodeURIComponent(rootB)}%2Fshader.cc`);
+  const files = await portableNativeFiles(runtime), key = (roots: string[], verifier = PORTABLE_VERIFIER, reviewed: object = REVIEWED_RUNTIME_PATH_HASHES) =>
+    createHash('sha256').update(JSON.stringify({ verifier, roots, reviewed: Object.entries(reviewed).sort() })).digest('hex');
+  assert.equal(portableVerificationKey([rootA, rootB]), key([rootA, rootB]), 'the test spells the key as the verifier does');
+  const caught = /runtime\/dxcompiler.dll: absolute author\/build path/;
+  await assert.rejects(verifyPortableNativeRuntime(runtime, [rootA, rootB]), caught, 'no record: scanned');
+  for (const [label, record] of [
+    ['other roots', { check: key([rootA]), files }],
+    ['another verifier version', { check: key([rootA, rootB], PORTABLE_VERIFIER + 1), files }],
+    ['another reviewed table', { check: key([rootA, rootB], PORTABLE_VERIFIER, {}), files }],
+    ['no recorded key', { check: null, files }],
+    ['other bytes at the path', { check: key([rootA, rootB]), files: files.map(([relative, hash]): [string, string] => [relative, relative === 'dxcompiler.dll' ? '0'.repeat(64) : hash]) }],
+    ['the bytes at another path', { check: key([rootA, rootB]), files: files.map(([relative, hash]): [string, string] => [relative === 'dxcompiler.dll' ? 'vulkan-1.dll' : relative, hash]) }],
+  ] as const) await assert.rejects(verifyPortableNativeRuntime(runtime, [rootA, rootB], undefined, record), caught, label);
+  // Clean supplier bytes: with an equal record only the changed host executable is scanned.
+  await fs.writeFile(path.join(runtime, 'dxcompiler.dll'), 'supplier bytes');
+  const clean = await portableNativeFiles(runtime), hostless = clean.filter(([relative]) => relative !== 'app-host.exe');
+  assert.deepEqual(await verifyPortableNativeRuntime(runtime, [rootA, rootB]), { scanned: 2, reused: 0 });
+  assert.deepEqual(await verifyPortableNativeRuntime(runtime, [rootA, rootB], undefined, { check: key([rootA, rootB]), files: [...hostless, ['app-host.exe', '0'.repeat(64)]] }), { scanned: 1, reused: 1 });
+  // A reused file is still re-hashed: bytes that change after planning fail as before.
+  await fs.writeFile(path.join(runtime, 'app-host.exe'), Buffer.from(`host ${rootA}/main.cc`, 'utf16le'));
+  await assert.rejects(verifyPortableNativeRuntime(runtime, [rootA, rootB], undefined, { check: key([rootA, rootB]), files: clean }), /app-host.exe: absolute author\/build path/, 'a changed executable is scanned');
 });
