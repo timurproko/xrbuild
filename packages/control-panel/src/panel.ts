@@ -1301,8 +1301,11 @@ export class Panel {
     assertWritablePath(this.repo, this.workspace, config);
     await fs.mkdir(state, { recursive: true });
     const selection = effective ?? await this.effectiveSelection(m, 'native');
-    // A run shows the version the manifest gives its Build platform (host info `appVersion`); none when it has none.
-    const appVersion = (m.plugins?.[this.packagingOf(m).platform] as Record<string, unknown> | undefined)?.version;
+    // A run shows the version its package would be built with (host info `appVersion`): the one app.json gives its Build
+    // platform, else the version the Build tab shows for it (the packager's default). None when nothing is packaged.
+    const packaging = this.packagingOf(m);
+    const appVersion = packaging.available ? packageIdentityOf(m, packaging.platform, packaging.fields).version
+      : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.version;
     await fs.writeFile(config, JSON.stringify({ ...await this.runtimeConfig(m, selection, desktop), ...(isAppVersion(appVersion) ? { appVersion } : {}) }, null, 2));
     const providers = await this.nativeProviders(this.repo, this.workspace);
     if (providers.unsafe || providers.error && (await resolvedPluginBinDirs(this.repo, this.workspace)).length)
