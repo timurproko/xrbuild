@@ -1,7 +1,7 @@
 ## 1. Headset apps resolve Hand to WebXR hands by default
 
-- [ ] 1.1 Add `headset: { hands?, controllers? }` to the manifest type and validation, and list it as personal app configuration, with tests.
-- [ ] 1.2 Add `resolveHeadsetInput` and use it in `effectiveSelection` for `target: "webxr"`, without writing the Hands preset, with tests for a fresh app, a native-provider preset and hands turned off, and a host-target test that is unchanged.
+- [x] 1.1 Add `headset: { hands?, controllers? }` to the manifest type and validation, and list it as personal app configuration, with tests.
+- [x] 1.2 Add `resolveHeadsetInput` and use it in `effectiveSelection` for `target: "webxr"`, without writing the Hands preset, with tests for a fresh app, a native-provider preset and hands turned off, and a host-target test that is unchanged.
 
 ## 2. Headset pages carry the hands and controllers settings to the runtime
 
