@@ -14,5 +14,5 @@
 
 ## 3. The producer pin and the measurements are recorded
 
-- [ ] 3.1 Re-pin `REVIEWED_PREREQUISITE_PRODUCER` with a review note.
-- [ ] 3.2 Run the rebuild benchmark before and after and record `host portable verification` and case 5 in `design.md`.
+- [x] 3.1 Re-pin `REVIEWED_PREREQUISITE_PRODUCER` with a review note.
+- [x] 3.2 Run the rebuild benchmark before and after and record `host portable verification` and case 5 in `design.md`.

@@ -106,6 +106,57 @@ None. Old receipts stay valid for running and packaging; they only do not qualif
 
 None.
 
+## Implementation notes
+
+- **An import cycle reaches `portable-scan.ts` from a worker.** The worker module imports the matcher, whose module
+  graph leads back to `portable-scan.ts` before `portable-scan-worker.ts` has finished evaluating. So nothing at
+  `portable-scan.ts`'s top level reads the worker module's bindings (`PARALLEL_SCAN_BYTES` is a literal), and a comment
+  says why.
+- **A file's windows are read by position, not streamed.** The test keeps the previous streaming loop verbatim as the
+  oracle, so the claim that window *k* is `[max(0, k·1 MiB − overlap), min((k+1)·1 MiB, s))` is checked, not assumed.
+  A short read (the file shrank) fails the file as changed; the final re-hash would have failed it too.
+- **Errors settle in file order.** A window that fails (a read error, the matcher's oversized-inventory error) and a
+  window that leaks both end the dispatch; the scan settles with the first of them in file order, which is the one the
+  sequential loop would have met first. A worker that crashes or exits fails the scan.
+- **The reviewed-hash allowance takes its table as a parameter** (`portableFileLeaks(..., reviewed)`, defaulting to
+  `REVIEWED_RUNTIME_PATH_HASHES`) so a test can show that a reviewed hash still allows a marker-scan path and never a
+  root, without a real 285 MB `libcef.dll`.
+- **The producer pin** (`REVIEWED_PREREQUISITE_PRODUCER`) was re-reviewed with a note that the recipe's implementation
+  changed while its rules did not, and that the kept-runtime shortcut now keeps fewer runtimes, never more.
+
+## Equivalence evidence
+
+- `portable-runtime.test.ts`: for six spellings (UTF-8, latin1 with a non-ASCII root, UTF-8 of that root, UTF-16LE at
+  both alignments, percent-encoded) planted across, ending at, starting at and across the overlap start of window edges
+  1, 4 and 6 of a 6 MiB file, plus noisy content with and without a root and an empty file, the previous loop, the new
+  inline search, the new search on a 3-worker pool and the exported `nativeBuildRootLeak` give the same verdict.
+- Reuse: an "unchanged" supplier library (same path and hash) holding a root the record did not search for is scanned
+  and caught under other roots, another verifier version, another reviewed table and no recorded key; so are other bytes
+  at the path and the same bytes at another path. A host rebuild without `portableCheck`, or with a key the current
+  roots and rules do not give, neither keeps nor reuses the runtime (`host-runtime-reuse.test.ts`).
+- On the real supplier files of the fetched CEF (`scratch/real-equiv.ts` in the task folder, roots of a real build and
+  two paths the suppliers' builds left in the files): previous loop, inline and 12-worker pool agree for `libcef.dll`,
+  `dxcompiler.dll`, `vk_swiftshader.dll`, `d3dcompiler_47.dll`, `chrome_elf.dll` and `dxil.dll`, including the two
+  files where a root is found. `libcef.dll`: 26.0-33.1 s by the previous loop, 3.1-6.5 s on the pool.
+
 ## Measured results
 
-To be filled in by task 3.2.
+`XRB_BENCH_ROOT=<empty folder> node packages/control-panel/test/fixtures/rebuild-bench.ts`, all five cases, three runs
+per case, medians in seconds (Intel Core Ultra 9 275HX, 24 logical cores, Windows 11 10.0.26300, Visual Studio 2022
+Build Tools, Node v24.21.0, Microsoft Defender real-time protection off). Before is `225b8c14` (main with #157), after is
+`5b06e6bf` (this change, before merging #159). The machine was busier than in earlier benchmarks: runs of one case
+varied by up to 40 s (case 5 before) and the before numbers are higher than the ~31 s measured in `rebuild-benchmark`.
+
+| Step | 1 first build | 2 nothing changed | 3 plugin file | 4 app file | 5 host source |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **host and plugins** | 243.5 → 230.3 | — | — | — | 74.5 → **18.6** |
+| host compile | 193.8 → 199.8 | — | — | — | 10.5 → 8.6 |
+| host runtime publication | 3.5 → 2.4 | — | — | — | 3.1 → 1.9 |
+| host portable verification | 42.0 → **11.6** | — | — | — | 44.9 → **1.8** |
+| **total** | 282.4 → 268.9 | 6.4 → 3.5 | 40.7 → 37.5 | 44.8 → 40.0 | 76.5 → **20.5** |
+
+Per run, `host portable verification` was 42.0, 31.8, 44.9 → 10.9, 11.6, 14.2 s in case 1 (no previous runtime: the
+parallel search only) and 34.1, 52.5, 44.9 → 1.8, 1.7, 1.8 s in case 5 (the supplier libraries are reused;
+the benchmark does not keep the job's `Portable verification scanned …` line, but 1.8 s is what searching only the
+changed executables and re-hashing every file costs). Cases 2-4 do not run the host step; their
+differences are machine noise.
