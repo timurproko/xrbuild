@@ -12,8 +12,8 @@ export function plainPath(file){
 export function statePaths({core=process.env.XRB_CORE,workspace=process.env.XRB_HOME||path.join(process.env.USERPROFILE||os.homedir(),'.xrbuild')}={}){
   if(!core||!path.isAbsolute(core)||!workspace||!path.isAbsolute(workspace))throw new Error('Explicit absolute core/user workspace paths required');
   core=plainPath(core);workspace=plainPath(workspace);
-  if(core===workspace||['embedded','native','packages','tools','templates','third_party'].some(name=>inside(path.join(core,name),workspace)))throw new Error('Hand diagnostic user state must be outside product sources/dependencies');
-  return{core,workspace,configRoot:plainPath(path.join(workspace,'config/plugins/input-hands')),stateRoot:plainPath(path.join(workspace,'.xrb/hand-tracking')),cacheRoot:plainPath(path.join(workspace,'build/hand-tracking',createHash('sha256').update(process.platform==='win32'?core.toLowerCase():core).digest('hex').slice(0,12))),dependencies:plainPath(path.join(core,'third_party/hand-tracking'))};
+  if(core===workspace||['embedded','native','packages','tools','templates','third_party','.cache'].some(name=>inside(path.join(core,name),workspace)))throw new Error('Hand diagnostic user state must be outside product sources/dependencies');
+  return{core,workspace,configRoot:plainPath(path.join(workspace,'config/plugins/input-hands')),stateRoot:plainPath(path.join(workspace,'.xrb/hand-tracking')),cacheRoot:plainPath(path.join(workspace,'build/hand-tracking',createHash('sha256').update(process.platform==='win32'?core.toLowerCase():core).digest('hex').slice(0,12))),dependencies:plainPath(path.join(core,'.cache/native-deps/hand-tracking'))};
 }
 export function userPath(options,kind,relative='',create=false){
   const roots=statePaths(options),root=roots[kind];if(!root||!['configRoot','stateRoot','cacheRoot'].includes(kind)||path.isAbsolute(relative)||relative.split(/[\\/]/).some(x=>x==='..'||x==='.'||x.includes(':')))throw new Error('Invalid hand diagnostic state path');

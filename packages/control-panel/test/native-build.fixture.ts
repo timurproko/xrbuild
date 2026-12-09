@@ -18,8 +18,8 @@ test('real native compiler builds cached host and both origins against selected 
   async function write(file: string, text: string) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, text); }
   await write(path.join(core, 'native/plugin-sdk/include/fixture-sdk.h'), '#define FIXTURE_SDK 7\n');
   await fs.copyFile(path.join(REPO, 'native/plugin-sdk/include/xrb_plugin.h'), path.join(core, 'native/plugin-sdk/include/xrb_plugin.h'));
-  await write(path.join(core, 'third_party/fixture-core.h'), '#define FIXTURE_CORE 11\n');
-  await write(path.join(core, 'third_party/fixture-plugin.h'), '#define FIXTURE_PLUGIN 1\n');
+  await write(path.join(core, '.cache/native-deps/fixture-core.h'), '#define FIXTURE_CORE 11\n');
+  await write(path.join(core, '.cache/native-deps/fixture-plugin.h'), '#define FIXTURE_PLUGIN 1\n');
   await write(path.join(workspace, 'third_party/fixture-plugin.h'), '#define FIXTURE_PLUGIN 2\n');
   const cmakeSource = `cmake_minimum_required(VERSION 3.20)
 project(native_fixture LANGUAGES CXX)
@@ -37,7 +37,7 @@ set_target_properties(xrb_fixture PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE "\
   await write(path.join(core, 'native/host/CMakeLists.txt'), `cmake_minimum_required(VERSION 3.20)
 project(host_fixture LANGUAGES CXX)
 add_executable(app-host src/host.cpp)
-target_include_directories(app-host PRIVATE "\${XRB_ROOT}/native/plugin-sdk/include" "\${XRB_ROOT}/third_party")
+target_include_directories(app-host PRIVATE "\${XRB_ROOT}/native/plugin-sdk/include" "\${XRB_ROOT}/.cache/native-deps")
 `);
   await write(path.join(core, 'native/host/src/host.cpp'), String.raw`#include "fixture-sdk.h"
 #include "fixture-core.h"

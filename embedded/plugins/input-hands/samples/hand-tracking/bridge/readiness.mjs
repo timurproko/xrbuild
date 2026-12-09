@@ -10,7 +10,7 @@ export async function bridgeReadiness(context, { dependency = sensorDependency, 
   try { await dependency(context); }
   catch (error) {
     const code = ['device-dependency-missing', 'device-runtime-missing'].includes(error.code) ? error.code : 'device-dependency-invalid';
-    const reason = code === 'device-dependency-missing' ? 'Camera device SDK is missing; add the reviewed SDK under third_party/hand-tracking/sensor.' : code === 'device-runtime-missing' ? 'Camera device runtime is missing; restore the reviewed SDK runtime.' : 'Camera device SDK files are incomplete or invalid; restore the reviewed dependency.';
+    const reason = code === 'device-dependency-missing' ? 'Camera device SDK is missing; add the reviewed SDK under .cache/native-deps/hand-tracking/sensor.' : code === 'device-runtime-missing' ? 'Camera device runtime is missing; restore the reviewed SDK runtime.' : 'Camera device SDK files are incomplete or invalid; restore the reviewed dependency.';
     return { available: false, code, reason, detail: error.message };
   }
   try { runtime(context); }

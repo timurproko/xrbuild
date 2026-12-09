@@ -57,7 +57,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // verified with the same roots, reviewed supplier hashes and verifier version (the receipt's new portableCheck), is not
 // searched again, and every file is still re-hashed. The kept-runtime shortcut now also requires an equal portableCheck,
 // so it keeps fewer runtimes, never more. Compiler invocation, metadata and the files a runtime contains are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '764ef8460d2ec77245d895be0286a1607c6362e98556417bb05523af31f9b01c';
+// Reviewed after native-deps-cache: fetched core native dependencies moved from third_party/ to .cache/native-deps/.
+// The host and provider-session CMake defaults of XRB_THIRD_PARTY name the new folder and stop early with "run pnpm
+// fetch-deps" when the JSON header is missing; host-build.ts passes the core root from coreNativeDepsDir. The panel
+// still passes XRB_THIRD_PARTY explicitly, the pinned files are the same, and the sources, flags and metadata of a
+// compiled host are unchanged. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'ef3ccee452cd073a146497ba016578a5347fda055e4774e77a6f47173a97d365';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

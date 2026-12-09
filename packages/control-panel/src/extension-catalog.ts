@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
+import { coreNativeDepsDir } from '../../../tools/fetch-deps/native-deps.mjs';
 import { pluginMeta, readPluginPrefs, type PluginMeta, type PluginPrefs } from './plugin-manager.ts';
 import { projectManifest, manifestFile, discoverAll, type Project } from './projects.ts';
 import { nativeArtifacts, type NativeArtifacts } from './plugin-artifacts.ts';
@@ -123,7 +124,7 @@ export async function resolvePluginCatalog(workspace: string, core?: string, inc
           const meta = await pluginMeta(workspaceRoot, id);
           const artifacts = await nativeArtifacts(core ?? workspace, workspace, sourceRoot, origin, { handMesh: !!meta.handMesh });
           plugins.push({ ...artifacts, id, key, origin, workspaceRoot, sourceRoot, installRoot: workspaceRoot,
-            dependencyRoot: path.join(origin === 'bundled' ? core! : workspaceRoot, 'third_party'),
+            dependencyRoot: origin === 'bundled' ? coreNativeDepsDir(core!) : path.join(workspaceRoot, 'third_party'),
             configDir: path.resolve(workspace, 'config', 'plugins', id), readOnly: origin === 'bundled', legacyPreferences: false, meta });
         } catch (error) { invalid.add(id.toLowerCase()); problems.push(`${key}: ${(error as Error).message}`); }
       }

@@ -304,6 +304,8 @@ export interface XrControllerState {
   pressed: Partial<Record<ControllerButtonInput, boolean>>;
   /** presses that started and ended since the last read (session events), per button */
   taps: Partial<Record<ControllerButtonInput, number>>;
+  /** the press held at the last read ended and a new one started since (session events), per button */
+  repressed: Partial<Record<ControllerButtonInput, boolean>>;
   /** thumbstick, -1..1, x right and y up positive */
   axes: { x: number; y: number };
   profiles: readonly string[];
@@ -316,6 +318,10 @@ interface ControllerRecord {
   /** a start event since the last read, per button: a following end counts as a tap */
   started: { trigger: boolean; squeeze: boolean };
   taps: { trigger: number; squeeze: number };
+  /** an end event since the last read for a press that started before it */
+  endedHeld: { trigger: boolean; squeeze: boolean };
+  /** a start event that followed such an end: a release edge plus a new press */
+  repressed: { trigger: boolean; squeeze: boolean };
 }
 
 /** xr-standard gamepad buttons other than trigger and squeeze (which also come from session events). */
@@ -341,9 +347,12 @@ export class XrControllers {
     if (!source || source.hand) return;
     const r = this.recordOf(source);
     const button = e.type.startsWith('select') ? 'trigger' : 'squeeze';
-    if (e.type.endsWith('start')) { r.eventDown[button] = true; r.started[button] = true; }
-    else if (e.type.endsWith('end')) {
+    if (e.type.endsWith('start')) {
+      if (r.endedHeld[button]) r.repressed[button] = true;
+      r.eventDown[button] = true; r.started[button] = true;
+    } else if (e.type.endsWith('end')) {
       if (r.started[button]) r.taps[button]++;
+      else r.endedHeld[button] = true;
       r.eventDown[button] = false;
       r.started[button] = false;
     }
@@ -389,10 +398,15 @@ export class XrControllers {
       const taps: Partial<Record<ControllerButtonInput, number>> = {};
       if (r.taps.trigger) taps.trigger = r.taps.trigger;
       if (r.taps.squeeze) taps.squeeze = r.taps.squeeze;
+      const repressed: Partial<Record<ControllerButtonInput, boolean>> = {};
+      if (r.repressed.trigger) repressed.trigger = true;
+      if (r.repressed.squeeze) repressed.squeeze = true;
       r.taps.trigger = r.taps.squeeze = 0;
       r.started.trigger = r.started.squeeze = false;
+      r.endedHeld.trigger = r.endedHeld.squeeze = false;
+      r.repressed.trigger = r.repressed.squeeze = false;
       out.push({
-        id: r.id, handedness: source.handedness, pressed, taps, axes, profiles: source.profiles ?? [],
+        id: r.id, handedness: source.handedness, pressed, taps, repressed, axes, profiles: source.profiles ?? [],
         ray: rayPose ? panelRay(rayPose, panel) : null,
         grip: gripPose ? panelPose(gripPose, panel) : null,
       });
@@ -403,7 +417,8 @@ export class XrControllers {
   private recordOf(source: object): ControllerRecord {
     let r = this.records.get(source);
     if (!r) {
-      r = { id: this.nextId--, eventDown: { trigger: false, squeeze: false }, started: { trigger: false, squeeze: false }, taps: { trigger: 0, squeeze: 0 } };
+      r = { id: this.nextId--, eventDown: { trigger: false, squeeze: false }, started: { trigger: false, squeeze: false }, taps: { trigger: 0, squeeze: 0 },
+        endedHeld: { trigger: false, squeeze: false }, repressed: { trigger: false, squeeze: false } };
       this.records.set(source, r);
     }
     return r;
