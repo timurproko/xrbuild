@@ -9,10 +9,10 @@ default branch before starting.
 
 ## 2. Headset controller-model setting
 
-- [ ] 2.1 `headset.controllerModels` in the manifest type, `validateManifest` and `headsetInputsOf`
-- [ ] 2.2 `XrInputs.controllerModels` validated and stamped by `handPolicyDocument`; previews stamp `simple`; runtime `headsetInputs()` returns it with `simple` for absent or invalid values
-- [ ] 2.3 Headset Build tab: Controller models dropdown (Realistic, Simple ray, Off), headset apps only, disabled while Controllers is unchecked, stores only non-default values
-- [ ] 2.4 Tests: validation, stamp contents, runtime default without a stamp, panel browser test for visibility, disabling and saved values
+- [x] 2.1 `headset.controllerModels` in the manifest type, `validateManifest` and `headsetInputsOf`
+- [x] 2.2 `XrInputs.controllerModels` validated and stamped by `handPolicyDocument`; previews carry no stamp and exported source stamps `simple`; runtime `headsetInputs()` returns it with `simple` for absent or invalid values
+- [x] 2.3 Headset Build tab: Controller models dropdown (Realistic, Simple ray, Off), headset apps only, disabled while Controllers is unchecked, stores only non-default values
+- [x] 2.4 Tests: validation, stamp contents, runtime default without a stamp, panel browser test for visibility, disabling and saved values
 
 ## 3. Headset packages and publications carry the models
 

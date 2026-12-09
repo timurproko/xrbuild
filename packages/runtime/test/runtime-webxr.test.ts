@@ -508,15 +508,19 @@ test('each tracked controller shows a ray in an uncropped second pass, gone with
 test('a headset page asks for hand tracking from its declared inputs, and leaves it out when hands are turned off', async t => {
   t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
   for (const [policy, declared, features, inputs] of [
-    ['webxr', { hands: true, controllers: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: false }],
-    ['webxr', { hands: true, controllers: false }, ['hand-tracking'], { hands: true, controllers: false, handRay: false }],
-    ['webxr', { hands: true, controllers: true, handRay: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: true }],
+    ['webxr', { hands: true, controllers: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
+    ['webxr', { hands: true, controllers: false }, ['hand-tracking'], { hands: true, controllers: false, handRay: false, controllerModels: 'simple' }],
+    ['webxr', { hands: true, controllers: true, handRay: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: true, controllerModels: 'simple' }],
     // The hand ray never runs without hands.
-    ['off', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false }],
-    ['webxr', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false }],
+    ['off', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }],
+    ['webxr', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }],
     // A page without a declaration (not a headset build) keeps the hand policy's rule, and has no hand ray.
-    ['off', undefined, [], { hands: false, controllers: true, handRay: false }],
-    ['webxr', undefined, ['hand-tracking'], { hands: true, controllers: true, handRay: false }],
+    ['off', undefined, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }],
+    ['webxr', undefined, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
+    // Controller models are drawn only as declared; an unknown value draws the simple ray.
+    ['webxr', { hands: true, controllers: true, controllerModels: 'realistic' }, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' }],
+    ['webxr', { hands: true, controllers: true, controllerModels: 'off' }, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'off' }],
+    ['webxr', { hands: true, controllers: true, controllerModels: 'cdn' }, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
   ] as const) {
     g.__APP_HAND_POLICY__ = policy;
     if (declared) g.__APP_XR_INPUTS__ = declared; else delete g.__APP_XR_INPUTS__;
