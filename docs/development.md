@@ -84,6 +84,10 @@ Related: [Confidentiality](confidentiality.md) for what must stay out of this re
 - `tools/fetch-deps` - native binaries with pinned SHA-256s: the core's into `third_party/`, the workspace
   plugins' (`--workspace`) into `<workspace>/third_party/`.
 - `tools/name-guard` - the name guard (hashes in `banned.sha256`).
+- `tools/vendored` - `pnpm vendored`: committed upstream material in `third_party/<id>/`. `verify` checks every
+  package against its `vendored.json` offline, `verify --upstream` byte-compares it with the pinned public archive
+  (CI: packages a PR changes; pushes to `main` and nightly: all), `add`/`update`/`remove` are the only writers.
+  Builds copy vendored files only with `stageVendored()` (`tools/vendored/stage.mjs`).
 - `tools/worktree` - `pnpm worktree add|enter`: a task checkout in `.worktrees/` shares only the fetched core
   dependencies; its builds stay local to it. A private workspace is cloned into it independently, never linked.
   `pnpm task:repos` provisions such an independent private clone when a task needs one.
@@ -339,8 +343,8 @@ and selected bundled native rebuilds keep the nightly/manual lane. Never describ
 Tests: `node --test "test/**/*.test.ts"` in `packages/sdk`, `packages/ui-kit`, `packages/app-icon`,
 `packages/control-panel` (Node runs the .ts directly; no TypeScript parameter properties, type stripping refuses
 them). The control-panel package's `pnpm test` bounds file parallelism to two workers without changing test deadlines
-or within-test competing writers; `node --test` in `tools/fetch-deps`, `tools/name-guard`, `tools/worktree`, `tools/pr-automation`
-and `tools/public-history` (`pnpm test` runs them all); `pnpm check:names`. The `tools/pr-automation` tests validate
+or within-test competing writers; `node --test` in `tools/fetch-deps`, `tools/name-guard`, `tools/vendored`, `tools/worktree`,
+`tools/pr-automation` and `tools/public-history` (`pnpm test` runs them all); `pnpm check:names`. The `tools/pr-automation` tests validate
 generated OpenSpec changes with the shared workflow's pinned OpenSpec, read from `XRB_WORKFLOW_HOME` or `~/.workflow`.
 
 The [offline hand stability benchmark](hand-stability-bench.md) compares recorded raw and SDK poses, all 20 bone

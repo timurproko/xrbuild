@@ -209,8 +209,8 @@ as today. There is no per-file exception list, and `tools/name-guard/vendored.js
 - Only publicly downloadable open-source material under an allowed licence is added. Each addition, update or
   removal is a reviewed pull request step (a consumer PR may include it, as long as the area diff is only what the
   tool wrote).
-- `pnpm vendored add <id> --archive <https URL> --root <prefix> --include <glob>... --licence-id <SPDX>
-  [--licence <path>]` downloads the archive, records its SHA-256, copies the selected entries byte for byte into
+- `pnpm vendored add <id> --archive <https URL> --name <name> --home <https URL> --version <v> --licence-id <SPDX>
+  [--root <prefix/>] [--include <glob>]... [--licence <path>]` downloads the archive, records its SHA-256, copies the selected entries byte for byte into
   `files/`, always includes the licence file (`--licence`, else the first of `LICENSE*`, `LICENCE*`, `COPYING*` at
   the root), and writes `vendored.json`. `pnpm vendored update <id> --archive <url>` re-runs the recorded selection
   against a new archive and rewrites the manifest. `pnpm vendored remove <id>` deletes the folder. The tool never
@@ -229,8 +229,8 @@ for a text-looking path in a package (`git check-attr text`).
 
 - New helper `stageVendored(id, destination, { include })` in `tools/vendored/stage.mjs`: verifies the package
   (D3), copies the selected listed files plus the licence file into `destination` (a consumer-chosen neutral
-  folder, never a `third_party` segment, which packages refuse), and writes `NOTICE.txt` generated from the
-  manifest (upstream name, version, URL, licence id, "unmodified"). It returns the written files with hashes for
+  folder, never a `third_party` segment, which packages refuse), and writes `VENDORED-NOTICE.txt` generated from
+  the manifest (a name no upstream notice uses) (upstream name, version, URL, licence id, "unmodified"). It returns the written files with hashes for
   the staging inventory. Consumers never copy area files by other means.
 - The package leak gate and `package-content.ts` checks stay unchanged and get no exception: staged vendored files
   must pass them like any other output. A test stages a fixture package and runs the gate over it.

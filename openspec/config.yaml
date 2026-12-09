@@ -14,4 +14,6 @@ context: |
   workspaces share manifest/layout contracts. The engine remains generic; concrete modules use neutral plugin
   contracts. User configuration/state stays in the selected writable workspace. Public promotion requires an
   exact reviewed source/asset allowlist, confidentiality/license checks and separate export approval; no private
-  ancestry is imported. `pnpm check:names` must pass.
+  ancestry is imported. Unmodified public open-source material may live, byte for byte, in `third_party/<id>/`
+  with a verified `vendored.json` (tools/vendored); never put our own or private files there, and refer to a vendored
+  package only by its neutral id and role. `pnpm check:names` must pass.

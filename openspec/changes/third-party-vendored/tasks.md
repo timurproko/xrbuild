@@ -33,6 +33,6 @@
 
 ## 6. Docs and project rules describe the vendored area
 
-- [ ] 6.1 `docs/confidentiality.md`: the vendored-area bullet (verified unmodified public open-source material only; never our files, never private material; no per-file exceptions).
-- [ ] 6.2 `openspec/config.yaml` context: the same rule in one sentence.
+- [x] 6.1 `docs/confidentiality.md`: the vendored-area bullet (verified unmodified public open-source material only; never our files, never private material; no per-file exceptions).
+- [x] 6.2 `openspec/config.yaml` context: the same rule in one sentence.
 - [ ] 6.3 `README.md` Dependencies, `third_party/README.md`, `docs/development.md`: `third_party/` committed and not ours, `.cache/` fetched; `pnpm vendored` commands, addition rules, size guideline, focused tests.
