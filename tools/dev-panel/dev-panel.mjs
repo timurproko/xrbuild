@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnapshotPaths, lockDevSnapshot, prepareDevSnapshot } from '../../packages/control-panel/src/dev-workspace.ts';
 import { probe } from '../../packages/control-panel/src/server.ts';
-import { startPreparingPage } from './preparing.mjs';
+import { failureReason, startPreparingPage } from './preparing.mjs';
 import { devWorkspaceSource } from './selection.mjs';
 import { runProcess } from '../../packages/control-panel/src/jobs.ts';
 
@@ -48,10 +48,10 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
     try {
       unlock = await lockDevSnapshot(root); snapshot = await prepareDevSnapshot(options);
       preparing.phase(3);
-      let lastLine = '';
+      const recent = [];
       const code = await runProcess(process.execPath, [path.join(checkout, 'packages/control-panel/src/dev-preparation.ts'), core, snapshot.workspace],
-        line => { lastLine = line; options.log(line); }, { env: devSnapshotEnv(snapshot), cancellation: 'ipc' });
-      if (code !== 0) throw Error(lastLine || `Workspace runtime preparation failed (${code})`);
+        line => { recent.push(line); if (recent.length > 60) recent.shift(); options.log(line); }, { env: devSnapshotEnv(snapshot), cancellation: 'ipc' });
+      if (code !== 0) throw Error(failureReason(recent, `Workspace runtime preparation failed (${code})`));
     } catch (error) { await preparing.fail(error.message); throw error; }
     preparing.phase(4);
     // The panel binds the same port next, so the page and its open connections go first.

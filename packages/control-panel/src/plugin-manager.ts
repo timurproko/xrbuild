@@ -50,8 +50,8 @@ export const PLUGIN_TYPES = ['display', 'input', 'platform', 'publisher', 'post-
 export type PluginType = typeof PLUGIN_TYPES[number];
 export const PLUGIN_PANEL_TARGETS = ['webxr'] as const;
 export type PluginPanelTarget = typeof PLUGIN_PANEL_TARGETS[number];
-export interface PluginMeta { handCorrection?: HandCorrectionDeclaration; debugTopics?: PluginDebugTopic[]; debugWarnings?: string[]; handMesh?: HandMeshDeclaration; /** Core-provisioned Python environment the plugin's setup may ask for. */ python?: PythonDeclaration; handProviders?: HandProviderDeclaration[]; title?: string; type?: PluginType; version?: string; hidden?: boolean; /** legacy display title */ name?: string; description?: string; settingsDescription?: string; icon?: string; glyph?: string; screenName?: string; displayMode?: string; settings?: PluginSetting[]; panelSettings?: PluginSetting[]; panelTools?: unknown[]; panelTargets?: PluginPanelTarget[]; panelProviderNames?: Record<string, string>; panelHiddenProviders?: string[]; panelSamples?: PluginSample[]; /** User-owned config/plugins/<id>/config.json schema. */ config?: PluginSetting[]; exports?: Record<string, string>; references?: Record<string, { plugin: string; export: string }> }
-export interface PluginPrefs { disabled: string[]; settings: Record<string, Record<string, SettingValue>>; panelSettings: Record<string, Record<string, SettingValue>>; origins?: Record<string, 'bundled' | 'workspace'> }
+export interface PluginMeta { /** False: the plugin starts disabled until the user enables it. */ enabledByDefault?: boolean; handCorrection?: HandCorrectionDeclaration; debugTopics?: PluginDebugTopic[]; debugWarnings?: string[]; handMesh?: HandMeshDeclaration; /** Core-provisioned Python environment the plugin's setup may ask for. */ python?: PythonDeclaration; handProviders?: HandProviderDeclaration[]; title?: string; type?: PluginType; version?: string; hidden?: boolean; /** legacy display title */ name?: string; description?: string; settingsDescription?: string; icon?: string; glyph?: string; screenName?: string; displayMode?: string; settings?: PluginSetting[]; panelSettings?: PluginSetting[]; panelTools?: unknown[]; panelTargets?: PluginPanelTarget[]; panelProviderNames?: Record<string, string>; panelHiddenProviders?: string[]; panelSamples?: PluginSample[]; /** User-owned config/plugins/<id>/config.json schema. */ config?: PluginSetting[]; exports?: Record<string, string>; references?: Record<string, { plugin: string; export: string }> }
+export interface PluginPrefs { disabled: string[]; /** Plugins off by default that the user turned on. */ enabled?: string[]; settings: Record<string, Record<string, SettingValue>>; panelSettings: Record<string, Record<string, SettingValue>>; origins?: Record<string, 'bundled' | 'workspace'> }
 const empty = (): PluginPrefs => ({ disabled: [], settings: {}, panelSettings: {} });
 
 export function pluginFolders(workspace: string): string[] {
@@ -84,6 +84,7 @@ function parsePreferences(data: Buffer | null): Record<string, any> {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${PLUGIN_PREFS} must contain an object`);
   return parsed as Record<string, any>;
 }
+const preferenceIds = (value: unknown): string[] => Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string' && (ID.test(id) || /^(bundled|workspace):[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id))) : [];
 export async function readPluginPrefs(workspace: string): Promise<PluginPrefs> {
   const parsed: unknown = parsePreferences(await preferenceBytes(workspace));
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${PLUGIN_PREFS} must contain an object`);
@@ -93,7 +94,8 @@ export async function readPluginPrefs(workspace: string): Promise<PluginPrefs> {
     throw new Error(`${PLUGIN_PREFS}: origins must map lowercase plugin IDs to bundled or workspace`);
   return {
     ...(raw.origins ? { origins: raw.origins } : {}),
-    disabled: Array.isArray(raw.disabled) ? raw.disabled.filter((id): id is string => typeof id === 'string' && (ID.test(id) || /^(bundled|workspace):[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id))) : [],
+    disabled: preferenceIds(raw.disabled),
+    ...(Array.isArray(raw.enabled) ? { enabled: preferenceIds(raw.enabled) } : {}),
     settings: raw.settings && typeof raw.settings === 'object' && !Array.isArray(raw.settings) ? raw.settings : {},
     panelSettings: raw.panelSettings && typeof raw.panelSettings === 'object' && !Array.isArray(raw.panelSettings) ? raw.panelSettings : {},
   };
@@ -258,6 +260,7 @@ export async function pluginMeta(workspace: string, id: string): Promise<PluginM
   if (raw.type !== undefined && !PLUGIN_TYPES.includes(raw.type)) throw new Error(`${id}: invalid plugin type`);
   if (typeof raw.version !== 'string' || !VERSION.test(raw.version)) throw new Error(`${id}: invalid plugin version`);
   if (raw.hidden !== undefined && typeof raw.hidden !== 'boolean') throw new Error(`${id}: hidden must be boolean`);
+  if (raw.enabledByDefault !== undefined && typeof raw.enabledByDefault !== 'boolean') throw new Error(`${id}: enabledByDefault must be boolean`);
   if (raw.glyph !== undefined && (typeof raw.glyph !== 'string' || !raw.glyph.trim() || raw.glyph !== raw.glyph.trim() || raw.glyph.length > 16 || /[\x00-\x1f\x7f]/.test(raw.glyph) || [...graphemes.segment(raw.glyph)].length !== 1))
     throw new Error(`${id}: glyph must be one bounded visible character`);
   const panel = (raw as PluginMeta & { panel?: unknown }).panel;
@@ -314,6 +317,7 @@ export async function pluginMeta(workspace: string, id: string): Promise<PluginM
     title: typeof raw.title === 'string' ? raw.title.trim() : undefined,
     type: raw.type,
     version: raw.version,
+    ...(raw.enabledByDefault === false ? { enabledByDefault: false } : {}),
     hidden: raw.hidden === true,
     name: typeof raw.name === 'string' ? raw.name : undefined,
     description: typeof raw.description === 'string' ? raw.description : undefined,

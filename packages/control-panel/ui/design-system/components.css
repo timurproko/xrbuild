@@ -4,7 +4,6 @@
 .component-catalog .xrb-media-stage { max-width: 400px; }
 .component-checker { height: 72px; }
 .component-catalog .xrb-swatch-group { --c-blue: var(--accent); --c-green: var(--ok); --c-amber: var(--warn); --c-red: var(--err); --c-purple: var(--rebuild); --c-teal: var(--test); --c-grey: var(--muted); }
-#example-dialog { width: min(460px, calc(100vw - 32px)); }
 @media (max-width: 600px) {
   .component-catalog .xrb-field-grid, .component-catalog .xrb-toggle-grid { grid-template-columns: minmax(0, 1fr); }
   .component-catalog .xrb-tab-toolbar { grid-template-columns: minmax(0, 1fr) auto; }

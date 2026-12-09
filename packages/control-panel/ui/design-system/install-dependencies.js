@@ -2,8 +2,7 @@ import {rebuildHostInPlace, rebuildProgressDialog} from '/rebuild-dialog.js';
 import {desktopSetupBeforeRebuild} from '/desktop-setup.js';
 import {enhanceHelpText} from '/design-system.js';
 const selected = new URLSearchParams(location.search).get('state') ?? 'ready';
-const view = selected.startsWith('progress-') ? 'progress' : 'checklist';
-const scenario = view === 'progress' ? selected.slice('progress-'.length) : selected;
+const scenario = selected;
 const steps = [
   {id:'cmake',label:'CMake 3.21+',state:'missing',detail:'Included in the desktop build-tools workload.',action:'toolchain'},
   {id:'compiler',label:'C++ build tools',state:'missing',detail:'Included in the desktop build-tools workload.',action:'toolchain'},
@@ -39,7 +38,7 @@ window.fetch=async(input,options={})=>{
   const route=new URL(input,location.href).pathname,method=options.method??'GET';
   if(method==='GET'&&route==='/api/host/setup'){
     if(setupReads>0)await new Promise(resolve=>setTimeout(resolve,650));
-    const data=status();if(setupReads++===0&&view==='checklist')data.canBuild=false;return json(data);
+    const data=status();if(setupReads++===0)data.canBuild=false;return json(data);
   }
   if(method==='GET'&&route==='/api/jobs'){
     if(scenario==='connection')throw new TypeError('Simulated status connection interruption');
@@ -68,14 +67,7 @@ window.fetch=async(input,options={})=>{
 };
 const progress=rebuildProgressDialog({storage:null});
 enhanceHelpText(document);
-function showProgress(){
-  let job=jobs.at(-1)??makeJob('toolchain','running');
-  if(scenario==='installing')job=makeJob('toolchain','running');
-  if(scenario==='complete')job={id:42,kind:'host-rebuild',title:'rebuild desktop host',state:'done',lines:['[DESIGN SYSTEM — SIMULATED OUTPUT]','Host runtime built successfully (simulation).'],error:null};
-  progress.show(job);
-}
 async function open(){
-  if(view==='progress'){showProgress();document.documentElement.dataset.fixtureReady='true';return;}
   // Preview the checklist itself, not maintenance's additional pending-progress modal behind it.
   const opening=desktopSetupBeforeRebuild(location.origin,{progress});
   for(let i=0;i<100&&!document.querySelector('[data-desktop-setup]')?.open;i++)await new Promise(resolve=>setTimeout(resolve,20));

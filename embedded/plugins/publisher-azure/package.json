@@ -7,7 +7,7 @@
   "xrBuild": {
     "reload": "in-place",
     "publishers": [
-      { "module": "./src/service.mjs", "setting": "azure" }
+      { "module": "./src/service.mjs" }
     ]
   }
 }

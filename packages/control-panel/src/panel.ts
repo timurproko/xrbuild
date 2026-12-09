@@ -63,7 +63,7 @@ import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-f
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
-import { pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
+import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
@@ -96,6 +96,8 @@ import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
 
 /** Providers compiled into app-host: never shipped as plugin folders. */
+/** How long Run and Preview wait for a plugin services update already in flight before refusing. */
+export const PLUGIN_CHANGE_WAIT_MS = 60_000;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 
@@ -1191,7 +1193,7 @@ export class Panel {
       if (provider.path && catalog.selected.some(plugin => !pluginEnabled(plugin, prefs) && pluginOwnsPath(plugin, provider.path!)))
         disabled.add(provider.name);
     }
-    for (const reference of prefs.disabled) {
+    for (const reference of disabledPluginReferences(catalog, prefs)) {
       const folder = pluginByReference(catalog, reference)?.id ?? reference;
       for (const prefix of ['input-', 'display-', 'platform-'])
         if (folder.startsWith(prefix)) disabled.add(folder.slice(prefix.length));
@@ -1299,8 +1301,11 @@ export class Panel {
     assertWritablePath(this.repo, this.workspace, config);
     await fs.mkdir(state, { recursive: true });
     const selection = effective ?? await this.effectiveSelection(m, 'native');
-    // A run shows the version the manifest gives its Build platform (host info `appVersion`); none when it has none.
-    const appVersion = (m.plugins?.[this.packagingOf(m).platform] as Record<string, unknown> | undefined)?.version;
+    // A run shows the version its package would be built with (host info `appVersion`): the one app.json gives its Build
+    // platform, else the version the Build tab shows for it (the packager's default). None when nothing is packaged.
+    const packaging = this.packagingOf(m);
+    const appVersion = packaging.available ? packageIdentityOf(m, packaging.platform, packaging.fields).version
+      : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.version;
     await fs.writeFile(config, JSON.stringify({ ...await this.runtimeConfig(m, selection, desktop), ...(isAppVersion(appVersion) ? { appVersion } : {}) }, null, 2));
     const providers = await this.nativeProviders(this.repo, this.workspace);
     if (providers.unsafe || providers.error && (await resolvedPluginBinDirs(this.repo, this.workspace)).length)
@@ -2446,6 +2451,7 @@ ${target.identity.slug}`;
     if (!prepared && await this.preparationNeeded({ action: 'browser' }))
       return this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await this.preview(p, mode, flat, token, options, ctx) })));
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
+    await this.waitForPluginChange();
     await this.synchronizePluginServices(true);
     this.refuseIfLaunchBlocked(p, this.launchState(p));
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before running');
@@ -2566,6 +2572,7 @@ ${target.identity.slug}`;
       }));
     }
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
+    await this.waitForPluginChange();
     await this.synchronizePluginServices(true);
     const desktopSetupBusy = await this.desktopSetup.isBusy();
     this.refuseIfLaunchBlocked(p, this.launchState(p));
@@ -2653,6 +2660,16 @@ ${target.identity.slug}`;
       const output = last?.projectId === p.id && last.endedMs >= attemptedAt ? last.lines : null;
       throw new HttpError(400, (e as Error).message, output?.length ? output.join('\n') : undefined);
     }
+  }
+
+  /**
+   * A plugin services update in flight (after a plugin setting or enable change) ends within moments: Run and Preview
+   * wait for it instead of refusing. A restart, or an update still running after the limit, is refused as before.
+   */
+  pluginChangeWaitMs = PLUGIN_CHANGE_WAIT_MS;
+  private async waitForPluginChange(limitMs = this.pluginChangeWaitMs): Promise<void> {
+    const until = Date.now() + limitMs;
+    while ((this.changingPlugins || this.preparingRebuild) && !this.restartPending && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 200));
   }
 
   private launchState(p: Project): LaunchState {
@@ -3105,7 +3122,10 @@ ${target.identity.slug}`;
         const update = () => updatePluginPrefs(this.workspace, prefs => {
           if (body.enabled !== undefined) {
             if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean');
-            prefs.disabled = body.enabled ? prefs.disabled.filter((item) => item !== plugin.id && item !== plugin.key) : [...new Set([...prefs.disabled, preferenceKey])];
+            const other = (item: string) => item !== plugin.id && item !== plugin.key;
+            prefs.disabled = body.enabled ? prefs.disabled.filter(other) : [...new Set([...prefs.disabled, preferenceKey])];
+            // A plugin off by default remembers that the user turned it on; turning it off forgets that.
+            if (plugin.meta.enabledByDefault === false) prefs.enabled = body.enabled ? [...new Set([...(prefs.enabled ?? []).filter(other), preferenceKey])] : (prefs.enabled ?? []).filter(other);
           }
           if (body.settings !== undefined) {
             try { prefs.settings[preferenceKey] = validateSettings(meta.settings ?? [], body.settings); }
@@ -3429,14 +3449,15 @@ ${target.identity.slug}`;
         const all = await this.nativeProviders(this.repo, this.workspace, true);
         const disabled = all.providers.filter((p) => p.path && catalog.selected.some(plugin => !pluginEnabled(plugin, prefs) && pluginOwnsPath(plugin, p.path!))).map(presentProvider);
         const disabledNames: Array<{ name: string; role: string }> = [];
-        for (const id of prefs.disabled) {
+        const offReferences = disabledPluginReferences(catalog, prefs);
+        for (const id of offReferences) {
           const meta = pluginByReference(catalog, id)?.meta, role = meta?.type;
           if (role && ['input', 'display', 'platform'].includes(role) && meta?.panelProviderNames)
             disabledNames.push(...Object.values(meta.panelProviderNames).map((name) => ({ name, role })));
           else for (const candidate of ['input', 'display', 'platform']) if (id.startsWith(`${candidate}-`)) disabledNames.push({ name: id.slice(candidate.length + 1), role: candidate });
         }
         // Packager-only folders need not have a role prefix or a native provider.
-        if (prefs.disabled.length) for (const plugin of await this.managedPlugins()) {
+        if (offReferences.length) for (const plugin of await this.managedPlugins()) {
           if (!plugin.enabled && plugin.packager) disabledNames.push({ name: plugin.name, role: 'platform' });
         }
         const available = await this.nativeProviders(this.repo, this.workspace, false);

@@ -10,8 +10,15 @@ const cases = {
     groups: [['Components', [
       ['all', 'All components'], ['typography', 'Typography'], ['actions', 'Buttons and actions'],
       ['fields', 'Fields and controls'], ['navigation', 'Navigation'], ['status', 'Statuses and feedback'],
-      ['dialogs', 'Dialogs and progress'], ['layout', 'Layout and content'], ['media', 'Media and output'],
+      ['layout', 'Layout and content'], ['media', 'Media and output'],
     ]]],
+  },
+  dialogs: {
+    title: 'Dialogs', preview: '/design-system/dialogs.html', defaultState: 'confirmation',
+    groups: [
+      ['Dialogs', [['confirmation', 'Confirmation'], ['question', 'Question'], ['message', 'Message']]],
+      ['Progress', [['loading', 'Loading'], ['progress', 'Progress'], ['success', 'Success'], ['failure', 'Failure']]],
+    ],
   },
   'prerequisite-setup': {
     title: 'Prerequisite setup', preview: '/design-system/prerequisite-setup.html', defaultState: 'first-start',
@@ -29,12 +36,6 @@ const cases = {
       ['Publish tab', [['result-warning', 'Not configured (warning)'], ['result-error', 'Failure (error)'], ['dropdown', 'Publisher marks']]],
     ],
   },
-  rebuild: {
-    title: 'Rebuild', preview: '/design-system/rebuild.html', defaultState: 'menu',
-    groups: [['Rebuild', [
-      ['menu', 'Rebuild all in the menu'], ['current', 'Nothing to rebuild'], ['components', 'Only components changed'], ['all', 'Rebuild all running'],
-    ]]],
-  },
   'install-dependencies': {
     title: 'Install dependencies', preview: '/design-system/install-dependencies.html', defaultState: 'ready',
     groups: [
@@ -42,9 +43,6 @@ const cases = {
         ['missing', 'Everything missing'], ['libraries-ready', 'Libraries ready'], ['partial', 'Some tools installed'],
         ['installing', 'Installing in another session'], ['ready', 'Ready to rebuild'], ['complete', 'All ready'],
         ['failed', 'Installation failed'], ['restart', 'Restart required'], ['blocked', 'Blocked / unsafe state'], ['connection', 'Connection interrupted'],
-      ]],
-      ['Progress', [
-        ['progress-installing', 'Installing'], ['progress-failed', 'Failed'], ['progress-restart', 'Restart required'], ['progress-complete', 'Complete'],
       ]],
     ],
   },
@@ -90,7 +88,6 @@ picker.replaceChildren(...Object.entries(cases).map(([id, entry]) => {
 }));
 picker.value = Object.hasOwn(cases, query.get('case')) ? query.get('case') : query.has('state') ? 'install-dependencies' : 'main';
 let selected = query.get('state') === 'manual' ? 'libraries-ready' : query.get('state') ?? cases[picker.value].defaultState;
-if (query.get('view') === 'progress' && ['installing', 'failed', 'restart', 'complete'].includes(selected)) selected = `progress-${selected}`;
 let catalog, catalogWork, renderSequence = 0;
 async function mainCatalog() {
   if (catalog) return catalog;

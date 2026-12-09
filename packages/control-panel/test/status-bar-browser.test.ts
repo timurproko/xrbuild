@@ -44,6 +44,16 @@ test('the status bar holds Restart, Rebuild and Update on every page: coloured a
     // Not needed: not shown at all; with nothing needed the left side is empty and the console items keep their place.
     await evaluate(`ran.length=0;for(const id of ['restart','rebuild','update'])document.xrbStatusBar.set(id,{needed:false})`);
     assert.deepEqual(await shown(), ['hidden', 'hidden', 'hidden']);
+    // More stays first on the left even with nothing needed: its menu offers Rebuild all, greyed while Rebuild is blocked.
+    assert.equal(await evaluate(`(()=>{const more=document.querySelector('.xrb-status-bar > :first-child');return more.dataset.statusMenu+':'+more.hidden+':'+more.getAttribute('aria-label')})()`), 'more:false:More actions');
+    await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{rebuildAll:()=>ran.push('rebuild-all')}});document.querySelector('[data-status-menu="more"]').click()`);
+    assert.deepEqual(await evaluate(`[document.querySelector('.xrb-status-more-menu').hidden,[...document.querySelectorAll('.xrb-status-more-menu [role=menuitem]')].map(i=>i.textContent)]`), [false, ['Rebuild all']]);
+    await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').click()`);
+    assert.deepEqual(await evaluate(`[ran, document.querySelector('.xrb-status-more-menu').hidden]`), [['rebuild-all'], true], 'Rebuild all runs and the menu closes');
+    await evaluate(`ran.length=0;document.xrbStatusBar.set('rebuild',{needed:false,disabled:true,disabledReason:'Stop the running app first'});document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-more="rebuildAll"]').click()`);
+    assert.deepEqual(await evaluate(`[ran,document.querySelector('[data-status-more="rebuildAll"]').getAttribute('aria-disabled'),document.querySelector('[data-status-more="rebuildAll"]').dataset.tooltip]`), [[], 'true', 'Stop the running app first'], 'blocked like Rebuild, with its reason');
+    await evaluate(`document.xrbStatusBar.set('rebuild',{needed:false,disabled:null});document.body.click()`);
+    assert.equal(await evaluate(`document.querySelector('.xrb-status-more-menu').hidden`), true, 'a click outside closes the menu');
     assert.ok(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar').getBoundingClientRect(),d=document.querySelector('[data-console-item="debug"]').getBoundingClientRect();return bar.height===30&&bar.right-d.right<60})()`), 'the bar keeps its height and the console items on the right');
     // The bar's top line stays visible: the page's bottom fade ends above the border instead of painting over it.
     assert.deepEqual(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar'),style=getComputedStyle(bar),fade=getComputedStyle(bar,'::before');return [style.borderTopWidth,style.borderTopStyle,parseFloat(fade.bottom)>=bar.offsetHeight]})()`), ['1px', 'solid', true]);

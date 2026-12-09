@@ -51,7 +51,7 @@ test('the passive update hint and local eligibility remain read-only until the e
   assert.doesNotMatch(index,/id="update-chip"/);
   assert.match(app,/renderRemoteUpdate\(\$\('#panel-menu'\), state\.remoteUpdates/);
   assert.match(app,/api\('GET', '\/api\/update\/available'\)/);
-  assert.match(app,/mountStatusBar\(document, \{ origin: location\.origin, actions: \{ restart: \(\) => restartPanel\(\), rebuild: \(\) => rebuildHost\(\), update: \(\) => updateBoth\(\) \},\r?\n  console: \{ jobs: state\.jobs, events: false \} \}\)/,'the status bar runs the explicit actions');
+  assert.match(app,/mountStatusBar\(document, \{ origin: location\.origin, actions: \{ restart: \(\) => restartPanel\(\), rebuild: \(\) => rebuildHost\(\), rebuildAll: \(\) => rebuildHost\(true\), update: \(\) => updateBoth\(\) \},\r?\n  console: \{ jobs: state\.jobs, events: false \} \}\)/,'the status bar runs the explicit actions');
   assert.match(app,/api\('GET', '\/api\/update'\)/);
   assert.doesNotMatch(app,/api\('POST', '\/api\/update'\)/,'only the explicit menu action starts an update');
   const [dialog,setup]=await Promise.all(['rebuild-dialog.js','desktop-setup.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
