@@ -17,5 +17,5 @@
 
 ## 4. Incremental results equal a build from zero
 
-- [ ] 4.1 Add the equivalence test for the four cases and run it in the public Node CI lane.
+- [x] 4.1 Add the equivalence test for the four cases and run it in the public Node CI lane.
 - [ ] 4.2 Run the rebuild benchmark before and after, record the cases in `design.md`, and update `docs/development.md`.

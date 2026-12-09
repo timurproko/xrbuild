@@ -23,7 +23,9 @@
  * libraries (cef/, nlohmann/); otherwise the checkout's third_party/ or a fetched generation under the user workspace's
  * build/native-deps/ is used; it is copied into the core copy (about 0.6 GB), because Rebuild refuses links there. Without a native toolchain or those libraries the host step
  * and case 5 are skipped and the output says why. XRB_BENCH_OUT names a JSON result file outside the root.
- * XRB_BENCH_KEEP=1 keeps <root>; otherwise it is deleted at the end.
+ * XRB_BENCH_KEEP=1 keeps <root>; otherwise it is deleted at the end. XRB_REBUILD_SCOPE=units measures per-package
+ * fingerprints (the development panel's default), whole one fingerprint for everything (the user panel's); without
+ * it the benchmark runs `whole`, as the user panel does. The header names the scope.
  *
  * Output: a header (machine, Node, real-time virus scanning), then per case one Markdown table with a row per step
  * label in order of appearance (top-level steps in bold, their parts indented) and one column per run plus the median,
@@ -42,6 +44,7 @@ import { findCmake, resolvedHostFreshness, visualStudioGenerator } from '../../s
 import { rebuildHostInWorker } from '../../src/host-build-worker.ts';
 import { staleContributions } from '../../src/plugin-native-rebuild.ts';
 import { workspaceDir } from '../../src/env.ts';
+import { rebuildScope } from '../../src/embedded-inputs.ts';
 import { parseDurationLine, rebuildSummaryLine, timed, type StepDuration } from '../../src/step-timing.ts';
 
 const CHECKOUT = path.resolve(import.meta.dirname, '../../../..');
@@ -125,6 +128,7 @@ const header = [
   `Toolchain: ${cmake ? `${generator} (${cmake})` : 'none'}`,
   `Native libraries: ${libraries.dir ?? 'none'}`,
   `Runs per case: ${RUNS}`,
+  `Rebuild scope: ${rebuildScope()} (XRB_REBUILD_SCOPE; units is the development panel's default, whole the user panel's)`,
 ];
 for (const line of header) console.log(line);
 if (hostSkip) console.log(`Skipped: the host and plugins step and case 5, because ${hostSkip}.`);
