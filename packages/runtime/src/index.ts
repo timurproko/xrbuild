@@ -830,6 +830,8 @@ export class Runtime {
     }
     this.controllerFrameList = xr ? this.controllerFrames() : [];
     if (xr) this.controllerActions.update(this.controllerFrameList, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60);
+    // A tap counts once, even when the next frame has no new controller read.
+    for (const c of this.xrControllerStates) c.taps = {};
     this.interaction.update(this.sceneHands, this.metre);
     this.controllersObject.update(this.controllerFrameList, this.interaction, this.metre);
     this.returnControl?.update(now);

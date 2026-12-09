@@ -21,7 +21,7 @@ session features are requested or the control panel's input policy; scrolling, f
 A ray pointer is `{ id, source, ray, down, target, hit }`, kept in a map by id. The mouse is the pointer with id
 `MOUSE_ID` and source `mouse`; its existing methods (`pointerMove`, `pointerDown`, `pointerUp`, `pointerLeave`,
 `pointer`, `bindMouse`) delegate to the generic ones and keep their exact behaviour and event order. New methods:
-`rayMove(id, ray, source)`, `rayDown(id, ray, { kinds })`, `rayUp(id)`, `rayLeave(id)`, `rays()`. Controller ids are
+`rayMove(id, ray, source)`, `rayDown(id, ray, { kinds })`, `rayUp(id)`, `rayLeave(id)`, `rayStep(id, delta)`, `rayPointer(id)`, `rayPointers()`. Controller ids are
 negative and below the mouse (`-2`, `-3`, ...), so they never collide with hand ids (non-negative) or the mouse.
 `kinds` filters what a press may take: the default mapping's press takes every kind like the mouse, grab takes only
 `grab` and `volume` targets. Capture, hover and modal rules are the mouse's, per pointer: a held target is exclusive
@@ -92,12 +92,13 @@ in WebXR, so its controller pointer leaves (ending any hold) and the hand appear
 
 ### D5. Runtime wiring and visuals
 
-`xr-controllers.ts` holds per-controller state and, each XR frame after the hands, converts each ray to the scene
+`controller-actions.ts` (`ControllerActions`) holds per-controller state and, each XR frame after the hands, converts each ray to the scene
 (`view.panel.pointToWorld`), feeds `rayMove`, applies the mapping to the input edges and calls `rayDown`/`rayUp`/
 `rayStep`, the panel actions or the app action listeners. Controllers that vanish call `rayLeave`. `move-panel`
-moves the virtual panel along its facing direction at up to 0.5 m/s, keeping it 0.2 m to 1.5 m in front of the head\nposition it was anchored at; `recenter-panel` is the runtime's existing `recenter()`, which keeps that distance.\nIt draws one thin line and a small hit disc per controller
-(three.js `Line` and `Mesh`, no textures, no network), from the ray origin to the hit point or a fixed length; hidden
-when the controller is not tracked. Outside a session nothing is created.
+moves the virtual panel along its facing direction at up to 0.5 m/s, keeping it 0.2 m to 1.5 m in front of the head\nposition it was anchored at; `recenter-panel` is the runtime's existing `recenter()`, which keeps that distance.\n`xr-controller-rays.ts` (`ControllerRays`, `runtime.controllersObject`) draws one thin beam and a small hit disc per
+controller (three.js meshes, no textures, no network), from the ray origin to the hit point or a fixed length; hidden
+when the controller has no pose. The beam starts at the hand, outside the panel, so it is drawn in a second pass over
+the same depth without the panel's crop, only while a ray is shown. Outside a session nothing is drawn.
 
 ## Risks / Trade-offs
 

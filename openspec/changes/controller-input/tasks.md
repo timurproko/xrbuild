@@ -30,4 +30,4 @@
 
 ## 6. Docs describe controller input
 
-- [ ] 6.1 Describe controller input, the inputs and actions, the default mapping and `setControllerMapping` in `packages/runtime/README.md` and `docs/ui-components.md`.
+- [x] 6.1 Describe controller input, the inputs and actions, the default mapping and `setControllerMapping` in `packages/runtime/README.md` and the UI library guide `packages/ui-kit/README.md`.

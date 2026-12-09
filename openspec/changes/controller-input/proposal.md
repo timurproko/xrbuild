@@ -38,10 +38,12 @@ None. Mouse, hand and hand-pointer-emulation behaviour and their event traces st
 ## Impact
 
 - `packages/runtime/src/interaction/core`: `interactor.ts` (N ray pointers), `targets.ts` (source `controller`, a
-  target's optional step handler, a ray-hover flag), `cursor.ts` (mouse cursor reads the mouse pointer only).
+  target's optional step handler, a ray-hover flag); the mouse cursor keeps reading the mouse pointer only.
 - `packages/runtime/src/webxr.ts` (controller input sources), a new `controller-mapping.ts` (inputs, actions,
-  default mapping) and `xr-controllers.ts` (per-frame dispatch and drawn rays), `index.ts` (wiring, public API).
+  default mapping), `controller-actions.ts` (per-frame dispatch), `xr-controller-rays.ts` (drawn rays), `index.ts`
+  (wiring, public API).
 - `packages/runtime/src/ui`: Button, Switch, Segmented, Slider, Dial, Trackball, Dialog accept the new source and
   register step handlers; `packages/ui-kit` re-exports them unchanged.
 - Tests in `packages/runtime/test`, `packages/sdk/test/interaction-core.test.ts` and `packages/ui-kit/test`.
+- Docs: `packages/runtime/README.md` and the UI library guide `packages/ui-kit/README.md`.
 - Not touched: `packages/control-panel`, the `hand-input` spec and which session features are requested.
