@@ -16,13 +16,25 @@ export function coreDownloadsDir(repo) {
 }
 
 const LEGACY = 'third_party';
+// Variables that make Git use another repository than the folder it runs in; cleared so each folder answers for itself.
+const REPOSITORY_SELECTORS = ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_CEILING_DIRECTORIES', 'GIT_DISCOVERY_ACROSS_FILESYSTEM',
+  'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT'];
+/** Git in `cwd` with the repository-selecting variables (and indexed GIT_CONFIG_KEY_n/VALUE_n entries) cleared. */
+function gitIn(cwd, args) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => {
+    const name = key.toUpperCase();
+    return !REPOSITORY_SELECTORS.includes(name) && !/^GIT_CONFIG_(?:KEY|VALUE)_\d+$/.test(name);
+  }));
+  return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+}
 /** The new name of a legacy third_party/ entry: the old download cache `.cache` becomes `.downloads`. */
 const newName = (name) => (name === '.cache' ? '.downloads' : name);
 
 /** Paths under third_party/ that Git tracks, as `third_party/...` with forward slashes. */
 function trackedLegacyPaths(repo) {
   try {
-    const out = execFileSync('git', ['ls-files', '-z', '--', LEGACY], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = gitIn(repo, ['ls-files', '-z', '--', LEGACY]);
     return out.split('\0').filter(Boolean);
   } catch {
     // Not a Git checkout: only the folder's README.md was ever ours.
@@ -81,7 +93,7 @@ function isLink(file) {
 /** The real path of a checkout's shared Git folder, or null when it is not a Git checkout. */
 function gitCommonDir(dir) {
   try {
-    const out = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const out = gitIn(dir, ['rev-parse', '--git-common-dir']).trim();
     return fs.realpathSync.native(path.resolve(dir, out)).toLowerCase();
   } catch { return null; }
 }

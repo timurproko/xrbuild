@@ -81,8 +81,13 @@ test('an old worktree junction is recreated under .cache/native-deps pointing at
   assert.equal(fs.readFileSync(path.join(coreNativeDepsDir(primary), 'cef/libcef.dll'), 'utf8'), 'cef', 'the primary checkout moved, nothing deleted');
 });
 
-test('a junction into a third_party folder outside this repository is relinked as it is and nothing there moves', (t) => {
+for (const selector of [null, 'GIT_DIR', 'GIT_COMMON_DIR']) test(`a junction into a third_party folder outside this repository is relinked as it is and nothing there moves${selector ? ` (with ${selector} set to this repository)` : ''}`, (t) => {
   const core = checkout(t), workspace = checkout(t), out = quiet();
+  if (selector) {
+    const saved = process.env[selector];
+    process.env[selector] = path.join(core, '.git');
+    t.after(() => { if (saved === undefined) delete process.env[selector]; else process.env[selector] = saved; });
+  }
   write(path.join(workspace, 'third_party/tracker/model.bin'), 'private');
   write(path.join(workspace, 'third_party/hand-tracking/sensor/sdk.dll'), 'sdk');
   fs.symlinkSync(path.join(workspace, 'third_party/hand-tracking'), path.join(core, 'third_party/hand-tracking'), 'junction');
