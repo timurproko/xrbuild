@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 
 /**
@@ -11,7 +12,9 @@ export async function readOwnedLock(file: string): Promise<OwnedLock> {
   const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (!stat) return { kind: 'none' };
   if (!stat.isFile()) return { kind: 'unknown' };
-  const text = await fs.readFile(file, 'utf8').catch(() => null);
+  // A lock released between the two reads is simply gone.
+  const text = await fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => error.code === 'ENOENT' ? undefined : null);
+  if (text === undefined) return { kind: 'none' };
   if (text === null) return { kind: 'unknown' };
   let pid: unknown;
   try { pid = JSON.parse(text)?.pid; } catch { return { kind: 'unknown' }; }
@@ -37,11 +40,33 @@ export function ownedLockAdvice(lock: OwnedLock, file: string): string {
 }
 
 /**
+ * Creates `file` holding `text`, failing with EEXIST when it already exists. The text goes to a private temporary file
+ * first, which is then hard-linked into place, so a reader never sees the lock empty or half-written (it would read it
+ * as unreadable and fail instead of waiting). A file system without hard links falls back to an exclusive create
+ * followed by the write.
+ */
+async function createLockFile(file: string, text: string): Promise<fs.FileHandle> {
+  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  await fs.writeFile(temporary, text, { flag: 'wx', mode: 0o600 });
+  try {
+    await fs.link(temporary, file);
+  } catch (error) {
+    if (!['EPERM', 'ENOTSUP', 'ENOSYS', 'EXDEV', 'EINVAL'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    const handle = await fs.open(file, 'wx', 0o600);
+    await handle.writeFile(text);
+    return handle;
+  } finally {
+    await fs.unlink(temporary).catch(() => {});
+  }
+  return fs.open(file, 'r');
+}
+
+/**
  * Takes the lock exclusively and records this process. A leftover from a process that is no longer running is replaced
  * (only if it is still that same file), with a line in the job output; anything else fails with `ownedLockError`.
  */
 export async function takeOwnedLock(file: string, work: string, line: (text: string) => void): Promise<fs.FileHandle> {
-  const open = () => fs.open(file, 'wx', 0o600);
+  const open = () => createLockFile(file, JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
   const refuse = (lock: OwnedLock) => { line(ownedLockAdvice(lock, file)); return ownedLockError(lock); };
   const handle = await open().catch(async (error: NodeJS.ErrnoException) => {
     if (error.code !== 'EEXIST') throw error;
@@ -52,6 +77,5 @@ export async function takeOwnedLock(file: string, work: string, line: (text: str
     line(`Removed a leftover lock from an interrupted ${work} (process ${held.pid} is no longer running).`);
     return open().catch((again: NodeJS.ErrnoException) => { if (again.code === 'EEXIST') throw refuse({ kind: 'unknown' }); throw again; });
   });
-  await handle.writeFile(JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
   return handle;
 }
