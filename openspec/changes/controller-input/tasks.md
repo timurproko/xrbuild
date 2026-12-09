@@ -6,10 +6,10 @@
 
 ## 2. UI controls accept controller rays
 
-- [ ] 2.1 Treat any ray source like the mouse in Slider, Dial and Trackball, return `controller` from `sourceOf`, add `controller` to `SliderMode` and the event payload types, and read `holder >= 0` for hand holds.
-- [ ] 2.2 Light hover for `rayOver` as for `mouseOver` in Button, Switch, Segmented, Slider, Dial and the return control.
-- [ ] 2.3 Add the optional target `step` handler and set it on Slider, Dial and Segmented targets.
-- [ ] 2.4 Control tests in `packages/ui-kit/test/controls.test.ts`: Button click, Switch toggle, Slider drag and step, Dial step, Segmented step from a controller pointer.
+- [x] 2.1 Treat any ray source like the mouse in Slider, Dial and Trackball, return `controller` from `sourceOf`, add `controller` to `SliderMode` and the event payload types, and read `holder >= 0` for hand holds.
+- [x] 2.2 Light hover for `rayOver` as for `mouseOver` in Button, Switch, Segmented, Slider, Dial and the return control.
+- [x] 2.3 Add the optional target `step` handler and set it on Slider, Dial and Segmented targets.
+- [x] 2.4 Control tests in `packages/ui-kit/test/controls.test.ts`: Button click, Switch toggle, Slider drag and step, Dial step, Segmented step from a controller pointer.
 
 ## 3. A replaceable controller mapping binds inputs to core or app actions
 

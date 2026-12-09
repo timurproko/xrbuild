@@ -3,7 +3,7 @@
 // the finger through sideways drift. Two shapes with the same look: a pill with text and a round icon button.
 import * as THREE from 'three';
 import { PokeTarget } from '../index.ts';
-import { Control, placeCursor, sourceOf, touchCursor } from './control.ts';
+import { Control, placeCursor, sourceOf, touchCursor, type InputSource } from './control.ts';
 import type { IconNode } from './icon.ts';
 import { buttonVisual } from './default-visuals.ts';
 import { play } from './sound.ts';
@@ -67,7 +67,7 @@ export class Button extends Control {
     this.shown = depth > this.shown ? depth : approach(this.shown, depth, dt);
     this.cap.position.z = REST;
     this.cap.scale.z = (CAP_DEPTH - this.shown) / CAP_DEPTH;
-    const hoverTarget = this.enabled ? Math.max(s.proximity, s.mouseOver ? 0.6 : 0) : 0;
+    const hoverTarget = this.enabled ? Math.max(s.proximity, s.mouseOver || s.rayOver ? 0.6 : 0) : 0;
     this.hover = approach(this.hover, hoverTarget, dt);
     this.refreshTheme();
     placeCursor(this.cursor, this.poke, this.top - this.shown, this.enabled);
@@ -81,7 +81,7 @@ export class Button extends Control {
     this.fade(0);
   }
 
-  private click(source: 'hand' | 'mouse'): void {
+  private click(source: InputSource): void {
     this.clicks++;
     play('press');
     this.status.set(`Clicks: ${this.clicks}`);
