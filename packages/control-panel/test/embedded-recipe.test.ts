@@ -14,8 +14,11 @@ import { REPO } from '../src/env.ts';
  * - it cannot: record the new hash here, with a note why, as the entries below do.
  *
  * Recipe 1 (rebuild-changed-part): the files as they are when per-package fingerprints were introduced.
+ * Recipe 1, files changed (headset-input-default): embedded-source-refresh.ts lists `headset` among the personal app.json
+ *   fields, so a local Hands/Controllers choice is kept when a bundled app's source is refreshed. That only decides how
+ *   app.json merges; it builds nothing, so built output cannot differ.
  */
-const RECORDED = { recipe: 1, files: '583ae2097030ca68752565b3b06f3b531fb57dbf998196966b9ecb6631912c52' };
+const RECORDED = { recipe: 1, files: 'b51e823f8b89e15d4aa505f42ca97a6aeeebf1e03c74cdf2f1da40fa7c682737' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');
