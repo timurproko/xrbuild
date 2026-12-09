@@ -20,9 +20,9 @@
 
 ## 4. Every WebXR output carries the app's resolved controller mapping
 
-- [ ] 4.1 Add `resolveAppControllerMapping` (missing schema to Default, notices for undeclared or wrong-kind app actions, revision) and `controller-mapping-document.ts` with the escaped, idempotent head block.
-- [ ] 4.2 Stamp it for `webxr` apps in `package-staging.ts` (through `packageRunInputs`), `source-staging.ts`, `publicationApp` and the preview document route in `server.ts`; write the summary and notices to the job log.
-- [ ] 4.3 Tests: stamping is idempotent and escapes `</script>` and U+2028 in a name; a Headset package, a publication and a preview carry the mapping; a host app does not; a deleted schema builds with Default and logs the notice.
+- [x] 4.1 Add `resolveAppControllerMapping` (missing schema to Default, notices for undeclared or wrong-kind app actions, revision) and `controller-mapping-document.ts` with the escaped, idempotent head block.
+- [x] 4.2 Stamp it for `webxr` apps in `package-staging.ts` (through `packageRunInputs`), `source-staging.ts`, `publicationApp` and the preview document route in `server.ts`; write the summary and notices to the job log.
+- [x] 4.3 Tests: stamping is idempotent and escapes `</script>` and U+2028 in a name; a Headset package, a publication and a preview carry the mapping; a host app does not; a deleted schema builds with Default and logs the notice.
 
 ## 5. A shared controller map component draws both controllers with colour-coded callouts
 

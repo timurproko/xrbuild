@@ -2,6 +2,7 @@
 // XR Build control panel: a local server (127.0.0.1 only) with a browser UI for the
 // projects in the user's workspace (projects/<section>/<project>): settings, web and package builds, runs on the
 // display, live status and debug views. Start: start.vbs (no console) or `pnpm panel`.
+import { controllerMappingDocument } from './controller-mapping-document.ts';
 import { execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { createRequire, stripTypeScriptTypes } from 'node:module';
@@ -513,7 +514,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const document = await projectFile({ ...p, dir: entry }, 'index.html');
         const policy = await panel.previewHandPolicy(p, url);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(previewNoticesDocument(handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false))); return;
+        let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false);
+        const controllers = await panel.previewControllerMapping(p);
+        if (controllers) html = controllerMappingDocument(html, controllers);
+        res.end(previewNoticesDocument(html)); return;
       }
       return serveStatic(res, entry, file);
     }

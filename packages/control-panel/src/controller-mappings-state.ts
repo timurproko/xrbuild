@@ -54,7 +54,7 @@ export async function readControllerMappings(core: string, workspace: string): P
   if (!stat) return { version: 1, schemas: [], revision: hash(null) };
   if (!stat.isFile() || stat.size > MAX_BYTES) throw new HttpError(409, `Controller mapping store is unsafe or oversized; review ${CONTROLLER_MAPPINGS_FILE}`);
   const bytes = await fs.readFile(file);
-  try { return { ...validate(JSON.parse(bytes.toString('utf8').replace(/^﻿/, ''))), revision: hash(bytes) }; }
+  try { return { ...validate(JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''))), revision: hash(bytes) }; }
   catch { throw new HttpError(409, `Controller mapping store is invalid; review ${CONTROLLER_MAPPINGS_FILE}`); }
 }
 

@@ -9,6 +9,7 @@ import { createVendorReviewContext, type VendorReviewBinding } from './vendor-pa
 import { bindTargetMachinePaths } from './target-machine-paths.ts';
 import { verifyDelivery } from './delivery-gates.ts';
 import { writeSourceStart } from './source-start.ts';
+import { controllerMappingDocument } from './controller-mapping-document.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { sourceInputs, assertSourceEntries } from './source-inputs.ts';
 import { planSourcePayload, packagePayloadPaths, sourceAppName } from './source-payload.ts';
@@ -31,6 +32,7 @@ export interface SourceDeliveryOptions {
   handPolicy?: PackagerBuildOptions['handPolicy'];
   handProfile?: PackagerBuildOptions['handProfile'];
   headsetInputs?: PackagerBuildOptions['headsetInputs'];
+  controllerMapping?: PackagerBuildOptions['controllerMapping'];
   /** The app's title (the Desktop package title, else its name); the export's file name follows it. Default: app.json name. */
   title?: string;
   /** Optional target destinations checked against every resolved source package. */
@@ -186,10 +188,12 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
         return [original, finalPath];
       })) })), roots: [...reviews.roots, source, owner, ...packages.map(item => item.from)] };
   }
-  const policy = options.handPolicy ?? options.native?.handPolicy;
-  if (policy) {
+  const policy = options.handPolicy ?? options.native?.handPolicy, controllers = options.controllerMapping ?? options.native?.controllerMapping;
+  if (policy || controllers) {
     const index = path.join(folder, 'index.html');
-    const document = handPolicyDocument(await fs.readFile(index, 'utf8'), policy, options.handProfile ?? options.native?.handProfile ?? options.native?.selection.handProfile, true, true, options.headsetInputs);
+    let document = await fs.readFile(index, 'utf8');
+    if (policy) document = handPolicyDocument(document, policy, options.handProfile ?? options.native?.handProfile ?? options.native?.selection.handProfile, true, true, options.headsetInputs);
+    if (controllers) document = controllerMappingDocument(document, controllers);
     await fs.writeFile(index, document); declared['index.html'] = inputHash(document);
   }
   for (const item of packages) {
