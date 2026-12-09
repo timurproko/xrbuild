@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findNames, HASH_FILE } from '../name-guard/name-guard.mjs';
+import { inArea, packageOf, verifyArea } from '../vendored/manifest.mjs';
 
 const MAX_OUTPUT = 256 * 1024 * 1024;
 const MAX_OBJECT = 16 * 1024 * 1024;
@@ -74,6 +75,9 @@ export function audit(repo, refs, { banned = policyHashes(), maxObjectBytes = MA
     counts.findings++;
     if (findings.length < 100) findings.push({ kind, object });
   };
+  // Pass 1: read every object; commits name the root trees.
+  const blobs = new Map();
+  const scanned = [];
   let cursor = 0, processed = 0;
   while (cursor < data.length) {
     const end = data.indexOf(10, cursor);
@@ -85,29 +89,23 @@ export function audit(repo, refs, { banned = policyHashes(), maxObjectBytes = MA
     if (bytes.length !== size || data[end + 1 + size] !== 10) throw new Error('Incomplete batch object');
     cursor = end + size + 2;
     processed++;
-    // Scan ASCII/UTF-8 and wide strings in binary objects; do not silently exempt binary contents.
-    const text = bytes.toString('utf8');
-    const texts = [text];
-    if (bytes.includes(0)) {
-      for (const offset of [0, 1]) {
-        const even = bytes.subarray(offset, offset + Math.floor((bytes.length - offset) / 2) * 2);
-        texts.push(even.toString('utf16le'), Buffer.from(even).swap16().toString('utf16le'));
-      }
-    }
-    if (texts.some((value) => findNames(value, banned).length)) found('prohibited-name', oid);
-    if (/^version https:\/\/git-lfs.github.com\/spec\/v1\r?$/m.test(text) && /\boid sha256:[0-9a-f]{64}\b/.test(text)) found('lfs-pointer', oid);
     if (type === 'commit') {
-      const tree = /^tree ([0-9a-f]{40,64})\n/.exec(text)?.[1];
+      const tree = /^tree ([0-9a-f]{40,64})\n/.exec(bytes.toString('utf8'))?.[1];
       if (!tree) throw new Error('Malformed commit tree');
       trees.add(tree);
       counts.commits++;
-    } else if (type === 'blob') counts.blobs++;
+    } else if (type === 'blob') { counts.blobs++; blobs.set(oid, bytes); }
     else if (type === 'tag') counts.tags++;
     else throw new Error('Unexpected batch type');
+    scanned.push({ oid, bytes });
   }
   if (processed !== contents.length) throw new Error('Incomplete reachable contents');
+  // Pass 2: every root tree's paths. Vendored files in third_party/<id>/ are exempt from name checks only where that
+  // tree's own manifest verifies them; a blob's contents are exempt only when every path it has is such a verified path.
+  const appearances = new Map();
   for (const tree of trees) {
     const entries = git(repo, ['ls-tree', '-r', '-t', '-z', '--full-tree', tree], undefined, null);
+    const list = [];
     for (const entry of entries.toString('binary').split('\0').filter(Boolean)) {
       const tab = entry.indexOf('\t');
       if (tab < 0) throw new Error('Invalid tree entry');
@@ -115,11 +113,45 @@ export function audit(repo, refs, { banned = policyHashes(), maxObjectBytes = MA
       let name;
       try { name = decoder.decode(Buffer.from(entry.slice(tab + 1), 'binary')); }
       catch { throw new Error('Unsupported path encoding; audit incomplete'); }
-      if (/(^|\/)\.xrbuild(?:\/|$)/i.test(name)) found('private-workspace-path', tree);
-      if (findNames(name, banned).length) found('prohibited-path', tree);
       if (mode === '160000' || type === 'commit') found('unverifiable-gitlink', tree);
       else if (!['blob', 'tree'].includes(type) || !/^[0-9a-f]{40,64}$/.test(oid)) throw new Error('Unsupported tree entry');
+      list.push({ mode, type, oid, name });
     }
+    const area = list.filter((e) => e.type !== 'tree' && inArea(e.name));
+    const { verified, failures } = verifyArea(area.map((e) => ({ path: e.name, mode: e.mode, bytes: blobs.get(e.oid) ?? null })));
+    if (failures.length) found('vendored-unverified', tree);
+    const verifiedDirs = new Set();
+    for (const p of verified) {
+      const id = packageOf(p), parts = p.split('/');
+      for (let i = 3; i < parts.length; i++) verifiedDirs.add(parts.slice(0, i).join('/'));
+      verifiedDirs.delete(`third_party/${id}`); // the package folder name is ours and stays checked
+    }
+    for (const e of list) {
+      const exempt = e.type === 'tree' ? verifiedDirs.has(e.name) : verified.has(e.name);
+      if (/(^|\/)\.xrbuild(?:\/|$)/i.test(e.name)) found('private-workspace-path', tree);
+      if (!exempt && findNames(e.name, banned).length) found('prohibited-path', tree);
+      if (e.type === 'blob') {
+        const a = appearances.get(e.oid) ?? { total: 0, exempt: 0 };
+        a.total++; if (exempt) a.exempt++;
+        appearances.set(e.oid, a);
+      }
+    }
+  }
+  // Pass 3: contents. Scan ASCII/UTF-8 and wide strings in binary objects; do not silently exempt binary contents.
+  for (const { oid, bytes } of scanned) {
+    const text = bytes.toString('utf8');
+    const a = appearances.get(oid);
+    if (!(a && a.total > 0 && a.exempt === a.total)) {
+      const texts = [text];
+      if (bytes.includes(0)) {
+        for (const offset of [0, 1]) {
+          const even = bytes.subarray(offset, offset + Math.floor((bytes.length - offset) / 2) * 2);
+          texts.push(even.toString('utf16le'), Buffer.from(even).swap16().toString('utf16le'));
+        }
+      }
+      if (texts.some((value) => findNames(value, banned).length)) found('prohibited-name', oid);
+    }
+    if (/^version https:\/\/git-lfs.github.com\/spec\/v1\r?$/m.test(text) && /\boid sha256:[0-9a-f]{64}\b/.test(text)) found('lfs-pointer', oid);
   }
   counts.rootTrees = trees.size;
   for (const selected of resolved) {

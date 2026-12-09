@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { portableNativeFingerprint, verifyPortableNativeRuntime } from './portable-native.ts';
+import { portableVerificationKey } from './portable-scan.ts';
 import type { JobContext } from './jobs.ts';
 import { containedPath, resolvePluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { canonicalFuturePath, nativeDirectory, nativeBinaryFingerprint, NATIVE_RECEIPT, writeNativeReceipt } from './plugin-artifacts.ts';
@@ -18,6 +19,7 @@ export { hostPaths, hostCachePaths, resolvedHostPaths } from './host-artifacts.t
 export { nativeBinaryFingerprint } from './plugin-artifacts.ts';
 import { mergeProviderProbes, providerQuery } from './native-provider-validation.ts';
 import { nativeDependencyRoot } from './native-dependencies.ts';
+import { coreNativeDepsDir } from '../../../tools/fetch-deps/native-deps.mjs';
 import { rebuildPluginContributions } from './plugin-native-rebuild.ts';
 import { acquireHostBuildLock } from './host-build-lock.ts';
 import { timed } from './step-timing.ts';
@@ -99,7 +101,7 @@ export function pluginCmakeVars(repo: string, workspace: string, top: string): s
     `-DXRB_PLUGIN_SDK=${p(path.join(repo, 'native', 'plugin-sdk'))}`,
     `-DXRB_THIRD_PARTY=${p(path.join(workspace, 'third_party'))}`,
     // The core's own header-only dependencies (nlohmann/json), fetched by the core's fetch-deps.
-    `-DXRB_CORE_THIRD_PARTY=${p(path.join(repo, 'third_party'))}`,
+    `-DXRB_CORE_THIRD_PARTY=${p(coreNativeDepsDir(repo))}`,
     `-DXRB_PLUGIN_BIN_DIR=${p(pluginBinDir(workspace, top))}`,
   ];
 }
@@ -228,9 +230,9 @@ export async function nativePluginPlan(repo: string, workspace: string, includeD
   return { projects, problems };
 }
 
-export function resolvedPluginCmakeVars(repo: string, project: NativePluginProject, coreDependencies = path.join(repo, 'third_party')): string[] {
+export function resolvedPluginCmakeVars(repo: string, project: NativePluginProject, coreDependencies = coreNativeDepsDir(repo)): string[] {
   const p = (value: string) => value.split(path.sep).join('/');
-  const dependencies = canonicalFuturePath(project.plugin.dependencyRoot) === canonicalFuturePath(path.join(repo, 'third_party')) ? coreDependencies : project.plugin.dependencyRoot;
+  const dependencies = canonicalFuturePath(project.plugin.dependencyRoot) === canonicalFuturePath(coreNativeDepsDir(repo)) ? coreDependencies : project.plugin.dependencyRoot;
   return [`-DXRB_PLUGIN_SDK=${p(path.join(repo, 'native/plugin-sdk'))}`, `-DXRB_THIRD_PARTY=${p(dependencies)}`,
     `-DXRB_CORE_THIRD_PARTY=${p(coreDependencies)}`, `-DXRB_PLUGIN_BIN_DIR=${p(project.outputDir)}`];
 }
@@ -537,6 +539,8 @@ async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext,
     // Read before this build marks its receipt as building: the runtime it may keep when the output does not change.
     return { dependencies, inputs, previous: await reusableHostRuntime(repo, workspace) };
   });
+  // The roots the portable verification searches for, and the key a receipt records for a runtime verified with them.
+  const roots = [os.homedir(), canonicalFuturePath(repo), canonicalFuturePath(workspace), dependencies, hp.buildDir], check = portableVerificationKey(roots);
   const lockFile = path.join(hp.stateRoot, HOST_LOCK);
   const release = await acquireHostBuildLock(lockFile, ctx.line);
   let started = false;
@@ -558,14 +562,16 @@ async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext,
       await writePrerequisiteHostMetadata(repo, hp.releaseDir);
       const output = nativeBinaryFingerprint(hp.releaseDir);
       const portableOutput = await portableNativeFingerprint(hp.releaseDir, ctx.signal);
-      // The same content as the published runtime, which was verified when it was published and still matches its
-      // receipt: keep it. The receipt records the new sources; writeHostReceipt checks the runtime against it again.
-      if (previous && previous.portableOutput === portableOutput) {
+      // The same content as the published runtime, which was verified with these roots and rules when it was published
+      // and still matches its receipt: keep it. The receipt records the new sources; writeHostReceipt checks the runtime
+      // against it again.
+      if (previous && previous.portableOutput === portableOutput && previous.portableCheck === check) {
         if (output !== nativeBinaryFingerprint(hp.releaseDir) || inputs !== hostSourceFingerprint(repo)) throw new Error('Host inputs or output changed during rebuild; rebuild again');
         ctx.line(`Host output is unchanged: keeping runtime ${previous.runtime}.`);
-        await writeHostReceipt(repo, workspace, 'complete', inputs, previous.runtime, previous.output, previous.portableOutput, ctx.signal);
+        await writeHostReceipt(repo, workspace, 'complete', inputs, previous.runtime, previous.output, previous.portableOutput, ctx.signal, check);
         return null;
       }
+      if (previous && previous.portableOutput === portableOutput) ctx.line(`Host output is unchanged, but runtime ${previous.runtime} was not verified with the current roots and rules: publishing a new runtime.`);
       const runtime = await fs.mkdtemp(path.join(hp.stateRoot, 'r-'));
       for (const name of await fs.readdir(hp.releaseDir)) {
         ctx.signal?.throwIfAborted();
@@ -578,10 +584,11 @@ async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext,
     const { runtime, portableOutput, copiedOutput } = published;
     ctx.line('Verifying portable native output before runtime activation');
     await timed(line, 'host portable verification', async () => {
-      await verifyPortableNativeRuntime(runtime, [os.homedir(), canonicalFuturePath(repo), canonicalFuturePath(workspace), dependencies, hp.buildDir], ctx.signal);
+      const { scanned, reused } = await verifyPortableNativeRuntime(runtime, roots, ctx.signal, previous && { check: previous.portableCheck, files: previous.files });
+      ctx.line(`Portable verification scanned ${scanned} native files${reused ? ` and reused ${reused} verified in runtime ${previous!.runtime}` : ''}.`);
       if (copiedOutput !== nativeBinaryFingerprint(runtime) || inputs !== hostSourceFingerprint(repo)) throw new Error('Host inputs or output changed during portable verification; rebuild again');
       ctx.signal?.throwIfAborted();
-      await writeHostReceipt(repo, workspace, 'complete', inputs, path.basename(runtime), copiedOutput, portableOutput, ctx.signal);
+      await writeHostReceipt(repo, workspace, 'complete', inputs, path.basename(runtime), copiedOutput, portableOutput, ctx.signal, check);
     });
   } catch (error) {
     if (started) await writeHostReceipt(repo, workspace, 'failed', inputs);

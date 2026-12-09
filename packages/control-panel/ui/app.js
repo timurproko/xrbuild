@@ -11,6 +11,7 @@ import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithS
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
+import { HEADSET_INPUT_KEYS, headsetInputs, withHeadsetInput } from './headset-inputs.js';
 import { runPresetStore, mountRunPresets, runValues, sameRunValues } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
@@ -34,6 +35,9 @@ const initialNavigationRequest = requestedNavigation(location.href);
 
 const state = {
   projects: [],
+  // The list is drawn only after the panel answered once; until then the sidebar stays empty, never "0 projects".
+  projectsLoaded: false,
+  projectsLoadError: null,
   projectProblems: [],
   unregistered: [],
   /** the workspace: { path, exists } */
@@ -52,6 +56,8 @@ const state = {
   publicationOverrides: new Map(),
   publicationEffects: new Map(),
   savingPublication: new Map(),
+  // Publish/Update clicked: the button spins until its question opens, as reading the release list takes a moment.
+  preparingPublication: new Set(),
   publicationJobViews: new Map(),
   /** verified release results shown until the publisher's catalog converges (project \n publisher) */
   releaseOverrides: new Map(),
@@ -106,7 +112,7 @@ class ApiError extends Error {
 // jobs appear in Jobs here; the bar also refreshes itself from the status routes.
 // The console (Jobs, Logs, Debug) comes with the bar. It shares this page's jobs store and listens to this page's event
 // stream (connect), so the page and the console never disagree about a job.
-const statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuild: () => rebuildHost(), update: () => updateBoth() },
+const statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuild: () => rebuildHost(), rebuildAll: () => rebuildHost(true), update: () => updateBoth() },
   console: { jobs: state.jobs, events: false } });
 const activity = statusBar.console;
 
@@ -422,12 +428,36 @@ async function loadProjects() {
   await load;
   while (latestProjectsLoad !== load) { load = latestProjectsLoad; await load; }
 }
+/** How long the first load waits for a panel that is still starting or restarting before it shows the failure. */
+const PROJECTS_UNAVAILABLE_WAIT_MS = 30000;
+/**
+ * The projects, read once. Before the first answer a panel that does not answer yet (starting, restarting) is waited
+ * for quietly, keeping the page in its loading state; any other failure, or a panel still silent after the wait, throws.
+ */
+async function firstProjectsAnswer() {
+  const started = Date.now();
+  for (;;) {
+    try { return await api('GET', '/api/projects'); }
+    catch (error) {
+      if (state.projectsLoaded || !isPanelUnavailable(error) || Date.now() - started > PROJECTS_UNAVAILABLE_WAIT_MS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+}
 async function loadProjectsOnce() {
   const sequence = ++projectsLoadSequence;
   const previousSelection = selected()?.id ?? null;
   // A failed first load must still reveal the dashboard and its recovery messages.
-  const r = await api('GET', '/api/projects').catch((error) => { $('#dashboard').removeAttribute('data-loading'); throw error; });
+  let r;
+  try { r = await firstProjectsAnswer(); }
+  catch (error) {
+    // A failed first load reveals the dashboard with a Retry state in the sidebar, never an empty project list.
+    if (!state.projectsLoaded && sequence === projectsLoadSequence) { state.projectsLoadError = String(error?.message ?? error); renderProjects(); }
+    $('#dashboard').removeAttribute('data-loading');
+    throw error;
+  }
   if (sequence !== projectsLoadSequence) return;
+  state.projectsLoaded = true; state.projectsLoadError = null;
   const incomingProjects = [...r.projects, ...(r.archived ?? [])];
   const restoredProjects = new Set();
   const activePublicationJobs = [...state.jobs.values()].filter((job) => job.kind === 'publication' && (job.state === 'queued' || job.state === 'running'))
@@ -640,6 +670,13 @@ function renderProjects() {
       <div class="text"><div class="name">${esc(m?.name ?? p.id)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div>${pill ? `<div class="pill">${pill}</div>` : ''}${published ? `<div class="published">${published}</div>` : ''}
     </button>`;
   };
+  if (!state.projectsLoaded) {
+    // Nothing is known yet: no tabs or counts. A failed first load says so and offers Retry instead of an empty list.
+    if (!state.projectsLoadError) { nav.replaceChildren(); return; }
+    nav.innerHTML = `<div class="xrb-workspace-sidebar-content"><div class="xrb-stack"><div class="empty-note">Projects could not be loaded: ${esc(state.projectsLoadError)}</div><button type="button" class="xrb-add-action" id="projects-retry">Retry</button></div></div>`;
+    nav.querySelector('#projects-retry').addEventListener('click', action(async () => { state.projectsLoadError = null; renderProjects(); await loadProjects(); }));
+    return;
+  }
   let body;
   if (emptyUserProjectWorkspace()) {
     body = '<div class="xrb-stack"><div class="empty-note">No project yet.</div><button type="button" class="xrb-add-action" id="empty-projects">+ New project</button></div>';
@@ -960,10 +997,10 @@ function openMenu(x, y, projectId) {
   placeMenu(menu, x, y);
 }
 // A dropdown's option list closes itself: don't hide the list the same click opened.
-// Presets menus (Run, Hands) close themselves on an outside press, Escape and resize: a page-wide close would hide one
-// on the very click that opened it.
+// Presets menus (Run, Hands) and the status bar's More menu close themselves on an outside press, Escape and resize:
+// a page-wide close would hide one on the very click that opened it.
 const closeMenu = () => {
-  document.querySelectorAll('.menu:not(.dropdown-list):not(.xrb-preset-menu):not(.xrb-preset-context)').forEach((m) => { m.hidden = true; });
+  document.querySelectorAll('.menu:not(.dropdown-list):not(.xrb-preset-menu):not(.xrb-preset-context):not(.xrb-status-more-menu)').forEach((m) => { m.hidden = true; });
   $('#panel-menu-button')?.setAttribute('aria-expanded', 'false');
   $('#project-tools')?.setAttribute('aria-expanded', 'false');
   $('#ctx-menu [data-act="favicon"]')?.setAttribute('aria-expanded', 'false');
@@ -2104,8 +2141,14 @@ async function freshProject(p) {
   return allProjects().find((project) => project.id === p.id) ?? p;
 }
 async function publishFromPage(p, operation) {
+  if (state.preparingPublication.has(p.id)) return;
   const input = $('#build-settings [name="publication.version"]'), typed = input?.value.trim() ?? '';
-  const current = await freshProject(p);
+  // The click answers at once: the button spins and stays disabled until the question opens or the attempt ends.
+  state.preparingPublication.add(p.id);
+  renderDetail(true);
+  let current;
+  try { current = await freshProject(p); }
+  finally { state.preparingPublication.delete(p.id); renderDetail(true); }
   const request = releaseRequest(current, typed);
   const problem = request ? versionFieldProblem(request.version, { kind: 'publication', published: publishedVersions(current) }) : null;
   if (problem) {
@@ -2479,12 +2522,14 @@ function publicationFields(p) {
   const versionValid = !versioned || !!bumpPackageVersion(nextVersion, 'patch');
   const locked = pending || checking || savingDestination;
   const actionEnabled = !savingDestination && !checking && (actionName === 'publish' || actionName === 'update' ? canPublish && versionValid : !!selectedPublisher && info.available);
-  const actionLabel = checking ? 'Checking…' : ACTION_LABELS[actionName];
-  const primaryBusy = checking || busyOperation === 'publish' || busyOperation === 'update';
+  // The button keeps its name while the publisher is checked: disabled, with the spinner after it saying Checking…
+  const actionLabel = ACTION_LABELS[actionName];
+  const preparing = state.preparingPublication.has(p.id);
+  const primaryBusy = preparing || checking || busyOperation === 'publish' || busyOperation === 'update';
   const busy = (on) => (on ? 'aria-busy="true" ' : '');
-  const actionButton = `<button type="button" id="act-${actionName}" class="action-button" ${busy(primaryBusy)}${!pending && actionEnabled ? '' : 'disabled'}>${actionLabel}</button>`;
+  const actionButton = `<button type="button" id="act-${actionName}" class="action-button" ${busy(primaryBusy)}${!pending && !preparing && actionEnabled ? '' : 'disabled'}>${actionLabel}</button>`;
   // An unpublish shows busy on its Live row, not here.
-  const spinnerAfter = pending && busyOperation !== 'unpublish' ? busyAfter(OPERATION_LABELS[busyOperation] ?? 'Working…') : checking ? busyAfter('Checking…') : '';
+  const spinnerAfter = pending && busyOperation !== 'unpublish' ? busyAfter(OPERATION_LABELS[busyOperation] ?? 'Working…') : checking ? busyAfter('Checking…') : preparing ? busyAfter('Preparing…') : '';
   // A status problem is a state of the publisher, not a failed action: a calm note saying why and what to do. A failed
   // publish, activation or deletion is reported by its own job (its dialog), never here, so it never outlives that attempt.
   const statusTitle = status?.state === 'unavailable' ? 'Publisher unavailable' : status?.state === 'failed' ? 'Not served right now' : 'Publisher status';
@@ -3229,7 +3274,7 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>${headsetInputToggles(p, m)}` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
   // An app's own Custom values (`p.handCustomPreset`, made by an edit in its Hands dialog) show as Custom too.
@@ -3458,6 +3503,14 @@ function renderDetail(force = false) {
     try { await saveEmbed(p, platform, checked); }
     finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }));
+  for (const toggle of document.querySelectorAll('[data-headset-input]')) toggle.addEventListener('change', action(async (event) => {
+    const key = event.target.dataset.headsetInput, checked = event.target.checked;
+    // One press, one save, as Embed: a press while a package choice saves is undone.
+    if (state.embedSaving) { event.target.checked = !checked; return; }
+    const busy = state.embedSaving = { projectId: p.id, platform: p.packaging.platform, key };
+    try { await savePackageChoice(p, (manifest) => withHeadsetInput(manifest, key, checked)); }
+    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
+  }));
   $('#act-dev')?.addEventListener('change', (e) => setDevMode(p, e.target.checked));
   $('#act-fullscreen')?.addEventListener('change', (e) => {
     setAppRunOption('fullscreen', p, e.target.checked);
@@ -3628,6 +3681,22 @@ async function savePackageChoice(p, change) {
   renderDetail(true);
   await saving;
   await loadProjects();
+}
+/** A headset build's Hands and Controllers inputs, both on by default (a Meta Quest uses both), and the hand ray, off by default. */
+const HEADSET_INPUT_TIPS = {
+  hands: 'Use the headset\'s hand tracking (WebXR hands). Uncheck to build without hands.',
+  controllers: 'Take the headset controllers as input. Uncheck to build without controllers.',
+  handRay: 'Point at controls out of reach with a hand\'s ray and pinch to press. The ray hides while a finger is near a control.',
+};
+const HEADSET_INPUT_LABELS = { hands: 'Hands', controllers: 'Controllers', handRay: 'Hand ray' };
+function headsetInputToggles(p, m) {
+  if (!isHeadset(m) || !m.platform) return '';
+  const on = headsetInputs(m);
+  return HEADSET_INPUT_KEYS.map(key => {
+    // The hand ray needs hands: unavailable while Hands is unchecked.
+    const off = key === 'handRay' && !on.hands;
+    return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, key) ? 'aria-busy="true"' : ''} data-tooltip="${esc(off ? 'Needs Hands.' : HEADSET_INPUT_TIPS[key])}"><input type="checkbox" id="act-headset-${key}" data-headset-input="${key}" ${on[key] ? 'checked' : ''} ${off ? 'disabled' : ''}> ${HEADSET_INPUT_LABELS[key]}</label>`;
+  }).join('');
 }
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
   ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);
@@ -4656,13 +4725,13 @@ function renderManagedPlugins() {
   </form>` : ''}
   <div class="card"><p class="plugin-description">${esc(description)}</p>
     ${(p.warnings ?? []).map(warning => `<p class="xrb-help" role="status"><span class="state warn">Warning</span> ${esc(warning)}</p>`).join('')}</div>
-  ${hasSettings && !p.problem ? pluginSettingsCard(p).replace(/^(\s*<div class="card[^>]*>)/, `$1<div class="settings-owner-heading xrb-card-heading"><h2>Settings</h2>${configDirtyLabel(p)}</div>`) : ''}
+  ${hasSettings && !p.problem ? pluginSettingsCard(p).replace(/^(\s*<div class="card[^>]*>)/, `$1<div class="settings-owner-heading xrb-card-heading" data-settings-heading="${esc(p.id)}"><h2>Settings</h2>${configDirtyLabel(p)}${settingsSavingSpinner(p.id)}</div>`) : ''}
   ${samples.length ? `<div class="card"><h2>Sample projects</h2><div class="plugin-sample-list">${samples.map((sample) =>
     `<div class="plugin-sample"><div><h3>${esc(sample.name)}</h3>${sample.description ? `<p class="xrb-help">${esc(sample.description)}</p>` : ''}</div>
       <button type="button" class="action-button" data-import-sample="${esc(sample.id)}">Import</button></div>`).join('')}</div></div>` : ''}`;
   el.querySelectorAll('[data-plugin-settings]').forEach((form) => form.addEventListener('change', action((event) => {
     if (event.target.form !== form) return;
-    return savePluginSettings(form);
+    return whilePluginSaving(form.dataset.pluginSettings, () => savePluginSettings(form));
   })));
   el.querySelectorAll('[data-plugin-config]').forEach(bindPluginConfig);
   if (!el.dataset.configDrafts) { el.dataset.configDrafts = '1'; el.addEventListener('input', rememberConfigDraft); el.addEventListener('change', rememberConfigDraft); }
@@ -4687,12 +4756,12 @@ function renderManagedPlugins() {
   const enable = el.querySelector('.plugin-enable');
   pendingSwitch(enable, { label: enable.parentElement.querySelector('span'), labels: ['Disabled', 'Enabled'],
     onError: error => toast({ title: managerName(p), message: error.message, tone: 'err' }),
-    commit: async next => {
+    commit: next => whilePluginSaving(p.id, async () => {
       await api('PUT', `/api/plugins/manage/${encodeURIComponent(p.id)}`, { enabled: next });
       await loadHost();
       await loadProjects();
       await loadManagedPlugins();
-    } });
+    }) });
 }
 
 import { installShortcutCapture } from './shortcut.js';
@@ -4915,7 +4984,7 @@ function configControlValue(setting, input) {
 }
 
 function bindPluginConfig(form) {
-  form.addEventListener('submit', action((event) => { event.preventDefault(); return savePluginConfig(form); }));
+  form.addEventListener('submit', action((event) => { event.preventDefault(); return whilePluginSaving(form.dataset.pluginConfig, () => savePluginConfig(form)); }));
 }
 
 /** Remembers typed configuration so a switch change or redraw keeps it. */
@@ -4973,8 +5042,33 @@ async function savePluginConfig(form) {
   }
 }
 
+/**
+ * A plugin change that the panel applies with a delay (settings, configuration, enabling) shows a spinner at the right
+ * end of that plugin's settings heading, on the Plugins and the Settings page alike. Quick changes show none.
+ */
+const SETTINGS_SAVING_DELAY_MS = 300;
+const settingsSaving = new Map();
+const settingsSavingSpinner = (id) => settingsSaving.has(id) ? '<span class="xrb-spinner xrb-spinner-small xrb-spinner-accent settings-saving" role="status" aria-label="Saving"></span>' : '';
+function syncSettingsSaving(id) {
+  for (const heading of document.querySelectorAll('.settings-owner-heading[data-settings-heading]')) {
+    if (heading.dataset.settingsHeading !== id) continue;
+    const spinner = heading.querySelector(':scope > .settings-saving');
+    if (settingsSaving.has(id) && !spinner) heading.insertAdjacentHTML('beforeend', settingsSavingSpinner(id));
+    else if (!settingsSaving.has(id)) spinner?.remove();
+  }
+}
+async function whilePluginSaving(id, work) {
+  let shown = false;
+  const timer = setTimeout(() => { shown = true; settingsSaving.set(id, (settingsSaving.get(id) ?? 0) + 1); syncSettingsSaving(id); }, SETTINGS_SAVING_DELAY_MS);
+  try { return await work(); }
+  finally {
+    clearTimeout(timer);
+    if (shown) { const left = settingsSaving.get(id) - 1; if (left > 0) settingsSaving.set(id, left); else settingsSaving.delete(id); syncSettingsSaving(id); }
+  }
+}
+
 function settingsOwnerSection(id, title, card, status = '') {
-  const heading = `<div class="settings-owner-heading xrb-card-heading"><h2>${esc(title)}</h2>${status}</div>`;
+  const heading = `<div class="settings-owner-heading xrb-card-heading" data-settings-heading="${esc(id)}"><h2>${esc(title)}</h2>${status}${settingsSavingSpinner(id)}</div>`;
   // The title is the card's first row; a card-less body still gets it above.
   const titled = /^\s*<div class="card[^>]*>/.test(card) ? card.replace(/^(\s*<div class="card[^>]*>)/, `$1${heading}`) : heading + card;
   return `<section class="settings-owner-section" data-settings-module="${esc(id)}">${titled}</section>`;
@@ -5034,7 +5128,7 @@ function renderGlobalSettings() {
   $('#panel-appearance')?.addEventListener('change', event => window.xrbTheme.set(event.currentTarget.elements.namedItem('theme').value));
   $('#settings-content').querySelectorAll('[data-plugin-settings]').forEach((form) => form.addEventListener('change', action((event) => {
     if (event.target.form !== form) return; // a configuration field inside a destination row
-    return savePluginSettings(form);
+    return whilePluginSaving(form.dataset.pluginSettings, () => savePluginSettings(form));
   })));
   $('#settings-content').addEventListener('input', rememberConfigDraft);
   $('#settings-content').addEventListener('change', rememberConfigDraft);
@@ -5051,16 +5145,11 @@ async function savePluginSettings(form) {
     return [setting.key, setting.type === 'boolean' ? input.checked : setting.type === 'number' ? Number(input.value) : input.value];
   }));
   form.querySelectorAll('input[name],button').forEach((control) => { if (!control.form || control.form === form) control.disabled = true; });
-  const status = document.getElementById(`plugin-settings-status-${plugin.id}`), timerKey = plugin.id;
+  // The Plugins page's settings card has no status label (Settings has one): save there all the same, without it.
+  const status = document.getElementById(`plugin-settings-status-${plugin.id}`) ?? document.createElement('span'), timerKey = plugin.id;
   clearTimeout(pluginSettingsTimers.get(timerKey));
   status.hidden = true;
   status.textContent = '';
-  pluginSettingsTimers.set(timerKey, setTimeout(() => {
-    status.hidden = false;
-    status.className = 'state busy';
-    status.textContent = 'saving';
-    pluginSettingsTimers.delete(timerKey);
-  }, 300));
   try {
     await api('PUT', `/api/plugins/manage/${encodeURIComponent(plugin.id)}`, { [scope]: values });
     clearTimeout(pluginSettingsTimers.get(timerKey));

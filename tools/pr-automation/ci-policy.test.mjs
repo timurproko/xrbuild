@@ -75,7 +75,8 @@ test('the full host build is scheduled only at night or by explicit dispatch', (
   assert.match(ci, /cron: '17 1 \* \* \*'/);
   assert.match(ci, /^  workflow_dispatch:$/m);
   assert.match(native, /uses: actions\/cache@/);
-  assert.ok(native.includes('key: third-party-${{ hashFiles('));
+  assert.match(native, /^          path: \.cache\/native-deps$/m, 'the fetched core native dependencies are cached from .cache/native-deps');
+  assert.ok(native.includes('key: native-deps-${{ hashFiles('));
   for (const step of [
     'node tools/fetch-deps/fetch-deps.mjs',
     'pnpm host --workspace=.artifacts/native-ci --core-only --tests',
@@ -147,7 +148,19 @@ test('control-panel runs as four independent shards of its own test command, out
   assert.ok(shards.includes(`- run: ${sharded}\n        working-directory: packages/control-panel`), sharded);
   for (const step of ['pnpm install --frozen-lockfile', 'cmake --build .artifacts/mesh-supervisor --config Release', 'corepack install']) assert.ok(shards.includes(step), step);
   assert.match(shards, /XRB_TEST_MESH_SUPERVISOR:/);
-  assert.ok(job('node').includes("- run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' test"));
+  assert.ok(job('node').includes("run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' --filter '!@xr-build/panel-bootstrap' test"));
+});
+
+test('panel-bootstrap runs alone before the recursive run, which still reports when it fails', () => {
+  const node = job('node');
+  const alone = node.indexOf("      - id: panel-bootstrap\n        run: pnpm --filter @xr-build/panel-bootstrap test\n");
+  const recursive = node.indexOf("      - if: success() || steps.panel-bootstrap.outcome == 'failure'\n        run: pnpm -r --no-bail");
+  assert.ok(alone >= 0, 'panel-bootstrap has its own step');
+  assert.ok(recursive > alone, 'the recursive run follows it and also runs after a panel-bootstrap failure');
+  assert.ok(node.indexOf('- run: corepack install') < alone, 'Corepack is ready before the timed suite');
+  // The step runs the package's own test command, so every panel-bootstrap test still runs once.
+  const script = JSON.parse(readFileSync(new URL('../panel-bootstrap/package.json', import.meta.url), 'utf8')).scripts.test;
+  assert.equal(script, 'node --test "test/*.test.mjs"');
 });
 
 test('public targets run even on drafts and docs-only PRs and cannot silently skip the aggregate', () => {
@@ -172,7 +185,7 @@ test('public targets run even on drafts and docs-only PRs and cannot silently sk
 });
 
 test('Node CI prepares the pinned Corepack manager before timed fixtures', () => {
-  for (const [name, command] of [['node', '- run: pnpm -r --no-bail'], ['control-panel', '- run: node --test']]) {
+  for (const [name, command] of [['node', 'run: pnpm --filter @xr-build/panel-bootstrap test'], ['node', 'run: pnpm -r --no-bail'], ['control-panel', '- run: node --test']]) {
     const steps = job(name);
     const bootstrap = steps.indexOf('- run: corepack install');
     const suites = steps.indexOf(command);

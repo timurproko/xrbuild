@@ -64,14 +64,14 @@ A missing, disabled, unconfigured, incompatible or failed selected source SHALL 
 
 ### Requirement: Consistent execution and package resolution
 
-Managed native runs, development runs, browser previews and packages SHALL resolve logical Hand before execution or dependency staging. Only one source SHALL feed logical Hand. A native context with a source that does not support it SHALL fail explicitly; a browser context SHALL follow per-platform Hand availability. Packages SHALL freeze a portable resolved selection without requiring the author's panel or workspace at runtime.
+Managed native runs, development runs, browser previews and packages SHALL resolve logical Hand before execution or dependency staging. Only one source SHALL feed logical Hand. A native context with a source that does not support it SHALL fail explicitly; a browser context SHALL follow per-platform Hand availability, except headset builds, which follow the headset default. Packages SHALL freeze a portable resolved selection without requiring the author's panel or workspace at runtime.
 
 #### Scenario: Native built and dev runs
 - **WHEN** the same Hand-enabled app is launched in built and development modes
 - **THEN** both receive the same selected concrete provider and effective provider settings
 
 #### Scenario: Browser context mismatch
-- **WHEN** a Hand-enabled browser preview or publication selects a native-only source
+- **WHEN** a Hand-enabled browser preview or publication of an app not built for the headset selects a native-only source
 - **THEN** it runs without Hand input, logs once that the selected source does not run in the browser, and neither starts a native worker nor selects WebXR
 
 #### Scenario: WebXR source
@@ -843,3 +843,84 @@ Hand availability SHALL be decided per platform by one shared rule from the sele
 #### Scenario: Panel offers Hand per platform
 - **WHEN** an app is set to a platform the selected Hand source does not support
 - **THEN** the Input choice does not offer Hands for that platform and the app's saved Hand input is kept for the other platform
+
+### Requirement: Headset builds receive WebXR hands by default
+
+An app built for the headset SHALL resolve Hand to the core WebXR hands source, whatever its Input list and Hands preset name, unless its headset setting turns hands off. Its WebXR session SHALL request hand tracking as an optional feature. Resolving it SHALL NOT change the workspace Hands choice.
+
+#### Scenario: Fresh app built for the headset
+- **WHEN** a new app whose inputs are only Mouse is packaged or published for the headset
+- **THEN** its page uses WebXR hands and its session requests the optional hand-tracking feature
+
+#### Scenario: Hands preset names a desktop tracker
+- **WHEN** a headset app is built while the Hands preset selects a native-only provider
+- **THEN** the build uses WebXR hands, reports no skipped Hand notice and leaves the Hands preset unchanged
+
+#### Scenario: Author turns hands off
+- **WHEN** a headset app's headset setting turns hands off
+- **THEN** its page runs without Hand and its session does not request hand tracking
+
+#### Scenario: Host target unchanged
+- **WHEN** an app with the host target and inputs of only Mouse is previewed, run or packaged
+- **THEN** Hand stays off exactly as before
+
+### Requirement: Tracked hands point at far controls when the hand ray is on
+
+When a headset app turns the hand ray on, the runtime SHALL make each tracked WebXR hand with a target ray pose a ray
+pointer of source `hand-ray`: its ray hovers controls, a pinch presses and drags Buttons, Switches, Segmented, Slider
+and Dial handles, and opening the pinch releases. With the hand ray off, hands SHALL have no ray pointer.
+
+#### Scenario: Off by default
+- **WHEN** a headset app that does not turn the hand ray on runs a session with tracked hands
+- **THEN** no hand ray pointer exists and hands reach controls only by direct poke, pinch and grab
+
+#### Scenario: Pinch clicks a far Button
+- **WHEN** the hand ray is on and a hand's ray points at a Button out of reach and the hand pinches and opens
+- **THEN** the Button emits `click` with source `hand-ray`
+
+#### Scenario: Pinch drags a far Slider
+- **WHEN** the hand ray is on and a hand pinches with its ray on a Slider handle and moves the ray along the track
+- **THEN** the Slider follows the ray and stops when the pinch opens
+
+#### Scenario: A lost hand ends its hold
+- **WHEN** a hand whose ray holds a target stops being tracked or is replaced by a controller
+- **THEN** the hold ends with reason `lost` and its ray and cursor disappear
+
+#### Scenario: Grab targets stay direct
+- **WHEN** a hand pinches with its ray on a grab or volume target
+- **THEN** the ray does not take it
+
+### Requirement: Direct touch takes precedence over the hand ray
+
+A hand's ray SHALL be off while its index fingertip or pinch point is within 0.10 m of an enabled control, or while
+the hand hovers or holds one directly, and SHALL return only after 0.15 s beyond 0.13 m. Only a pinch that starts with
+the ray on SHALL press through it; a hold so taken SHALL last until the pinch opens.
+
+#### Scenario: Finger near a control
+- **WHEN** the hand ray is on and the index fingertip comes within 0.10 m of a Button and pokes it
+- **THEN** the hand's ray and cursor are hidden, the Button clicks with a hand source, and no `hand-ray` event occurs
+
+#### Scenario: Hysteresis at the edge
+- **WHEN** a hand whose ray was switched off by nearness moves to 0.12 m from the nearest control
+- **THEN** the ray stays off, and it returns once the hand has stayed beyond 0.13 m for 0.15 s
+
+#### Scenario: Pinch begun near does not press through the ray
+- **WHEN** a hand pinches with its ray off near a control and moves away beyond 0.13 m while still pinching
+- **THEN** the ray returns without pressing anything until a new pinch starts
+
+#### Scenario: A ray drag survives coming near
+- **WHEN** a hand drags a Slider with its ray and moves within 0.10 m of another control while still pinching
+- **THEN** the drag continues and the hand takes no other control directly until the pinch opens
+
+### Requirement: A pointing hand shows a ray and a hit cursor
+
+While a hand's ray is on, the runtime SHALL draw the same simple line and hit cursor as for a controller, ending at
+the hit point or at the fixed length. A hand ray that is off, lost or untracked SHALL show neither.
+
+#### Scenario: Ray ends on the hit
+- **WHEN** a pointing hand's ray meets a Button
+- **THEN** its line ends at the hit point and its cursor shows there
+
+#### Scenario: Suppressed ray is hidden
+- **WHEN** a hand's ray is switched off because the hand is near a control
+- **THEN** its line and cursor are hidden

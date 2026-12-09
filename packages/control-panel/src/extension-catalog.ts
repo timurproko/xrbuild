@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
+import { coreNativeDepsDir } from '../../../tools/fetch-deps/native-deps.mjs';
 import { pluginMeta, readPluginPrefs, type PluginMeta, type PluginPrefs } from './plugin-manager.ts';
 import { projectManifest, manifestFile, discoverAll, type Project } from './projects.ts';
 import { nativeArtifacts, type NativeArtifacts } from './plugin-artifacts.ts';
@@ -123,7 +124,7 @@ export async function resolvePluginCatalog(workspace: string, core?: string, inc
           const meta = await pluginMeta(workspaceRoot, id);
           const artifacts = await nativeArtifacts(core ?? workspace, workspace, sourceRoot, origin, { handMesh: !!meta.handMesh });
           plugins.push({ ...artifacts, id, key, origin, workspaceRoot, sourceRoot, installRoot: workspaceRoot,
-            dependencyRoot: path.join(origin === 'bundled' ? core! : workspaceRoot, 'third_party'),
+            dependencyRoot: origin === 'bundled' ? coreNativeDepsDir(core!) : path.join(workspaceRoot, 'third_party'),
             configDir: path.resolve(workspace, 'config', 'plugins', id), readOnly: origin === 'bundled', legacyPreferences: false, meta });
         } catch (error) { invalid.add(id.toLowerCase()); problems.push(`${key}: ${(error as Error).message}`); }
       }
@@ -156,7 +157,13 @@ export function pluginOwnsPath(plugin: ResolvedPlugin, file: string): boolean {
   catch { const absolute = path.resolve(file); return withinRoot(plugin.sourceRoot, absolute) || !plugin.nativeProblem && withinRoot(plugin.binaryRoot, absolute); }
 }
 export function pluginEnabled(plugin: ResolvedPlugin, prefs: PluginPrefs): boolean {
-  return !prefs.disabled.includes(plugin.id) && !prefs.disabled.includes(plugin.key);
+  const named = (list: string[] | undefined) => !!list?.includes(plugin.id) || !!list?.includes(plugin.key);
+  // A plugin off by default (Azure) is on only once the user enables it; every other plugin is on until disabled.
+  return plugin.meta.enabledByDefault === false ? named(prefs.enabled) && !named(prefs.disabled) : !named(prefs.disabled);
+}
+/** Every plugin reference that is off: those the user disabled and those off by default the user never enabled. */
+export function disabledPluginReferences(catalog: { selected: ResolvedPlugin[] }, prefs: PluginPrefs): string[] {
+  return [...new Set([...prefs.disabled, ...catalog.selected.filter(plugin => !pluginEnabled(plugin, prefs)).map(plugin => plugin.key)])];
 }
 export function pluginByReference(catalog: PluginCatalog, reference: string): ResolvedPlugin | null {
   const qualified = catalog.plugins.find(plugin => plugin.key === reference);

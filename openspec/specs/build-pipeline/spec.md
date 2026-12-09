@@ -634,3 +634,49 @@ A packager target that declares `meshArchive: { version: 1 }` SHALL receive the 
 #### Scenario: Gates see archive members
 - **WHEN** an archive member contains a reserved build-tool name or an unreviewed vendor path
 - **THEN** the verify gate refuses it as it refuses the same loose file
+
+### Requirement: A marker in a file name says how to clear it
+
+When package or source verification finds the build-tool marker in a shipped file's name, the finding SHALL say that the marker is in the file name and that the file is to be renamed, or removed when it is a leftover of an earlier build. A marker found only inside a file SHALL keep the plain finding.
+
+#### Scenario: Leftover plugin library
+- **WHEN** a plugin folder still holds a library whose name carries the marker from before a rename
+- **THEN** the build fails naming that file and saying to rename it or remove it as a leftover
+
+#### Scenario: Marker inside a file
+- **WHEN** a correctly named file contains the marker in its bytes
+- **THEN** the build fails with the build-tool marker finding and does not blame the file name
+
+### Requirement: Packages ship only the host's locale
+
+A package SHALL ship only the browser locale the native host sets and that locale's gendered variants, never the other locale files. The shipped locale SHALL match the host's locale setting.
+
+#### Scenario: Station install of many versions
+- **WHEN** a station agent installs several versions of an app by linking identical files to one cached copy
+- **THEN** each version adds three links for the gendered placeholder instead of 165, so installs stay below the Windows link limit
+
+#### Scenario: Host locale changes
+- **WHEN** the native host's locale setting differs from the locale packages ship
+- **THEN** the test suite fails until both name the same locale
+
+### Requirement: Fetched core native dependencies live in the ignored cache
+`pnpm fetch-deps` SHALL place hash-pinned core native dependencies and their download cache under the git-ignored `.cache/native-deps/`, and every core build, panel and worktree reader SHALL take that root from one helper. Workspace plugins SHALL keep `<workspace>/third_party/`.
+
+#### Scenario: Fresh checkout
+- **WHEN** `pnpm fetch-deps` runs in a checkout without native dependencies
+- **THEN** `cef/`, `nlohmann/` and the `.downloads/` cache appear under `.cache/native-deps/` and nothing is written to `third_party/`
+
+#### Scenario: Default CMake configure
+- **WHEN** the host is configured without `-DXRB_THIRD_PARTY`
+- **THEN** it uses `.cache/native-deps`, and fails with a message naming `pnpm fetch-deps` when the dependencies are missing
+
+### Requirement: Existing native dependencies move without a re-download
+`pnpm fetch-deps`, `pnpm worktree add` and the panel's native dependency resolution SHALL first move each untracked legacy `third_party/` dependency entry into `.cache/native-deps/` when its target is absent. The move SHALL never delete, never touch tracked files and SHALL recreate a junction as a link.
+
+#### Scenario: Checkout with legacy dependencies
+- **WHEN** `third_party/cef` and `third_party/.cache` exist and `.cache/native-deps/` does not
+- **THEN** they are renamed to `.cache/native-deps/cef` and `.cache/native-deps/.downloads`, one line is printed for each, and hash verification reuses them without downloading
+
+#### Scenario: Entry in both places
+- **WHEN** `third_party/nlohmann` and `.cache/native-deps/nlohmann` both exist
+- **THEN** neither is changed or deleted and one warning names both paths

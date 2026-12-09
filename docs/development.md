@@ -36,7 +36,7 @@ Related: [Confidentiality](confidentiality.md) for what must stay out of this re
 - `embedded/` - core-owned product workspace for approved public plugins/projects; no independent `.git`.
   Same root-relative manifests and `plugins/`, `projects/<section>/<id>/`, `docs/`, `third_party/` structure as a user
   workspace. Product sources/defaults are read-only in ordinary panel use; user config belongs in
-  `<selected-workspace>/config/plugins/<id>/`. Developer public dependency fetches use core `third_party/`; explicit
+  `<selected-workspace>/config/plugins/<id>/`. Developer public dependency fetches use core `.cache/native-deps/`; explicit
   desktop setup can provision checked user-owned core native dependencies without changing product sources.
   Embedded project IDs are origin-qualified and retain stable logical identity through organization changes. Embedded
   apps use the normal compact Develop/Publish/Build UI and support ordinary settings/name/icon edits, development,
@@ -81,9 +81,16 @@ Related: [Confidentiality](confidentiality.md) for what must stay out of this re
   Reviewed cache cleanup removes only owned obsolete working generations, preserving reserved/published/current/unknown/
   Git/private/KEEP data and all user configuration/recordings. It never auto-removes stale locks.
   See `docs/embedded-extensions.md` for implemented contracts and remaining rollout work.
-- `tools/fetch-deps` - native binaries with pinned SHA-256s: the core's into `third_party/`, the workspace
-  plugins' (`--workspace`) into `<workspace>/third_party/`.
+- `tools/fetch-deps` - native binaries with pinned SHA-256s: the core's into the git-ignored `.cache/native-deps/`
+  (`coreNativeDepsDir`, downloads in `.downloads/`), the workspace plugins' (`--workspace`) into
+  `<workspace>/third_party/`. An older checkout's fetched `third_party/` entries are moved there first, never deleted.
+  A CMake build folder configured by hand keeps the old cached `XRB_THIRD_PARTY`: delete its `CMakeCache.txt` or
+  pass `-DXRB_THIRD_PARTY=` once.
 - `tools/name-guard` - the name guard (hashes in `banned.sha256`).
+- `tools/vendored` - `pnpm vendored`: committed upstream material in `third_party/<id>/`. `verify` checks every
+  package against its `vendored.json` offline, `verify --upstream` byte-compares it with the pinned public archive
+  (CI: packages a PR changes; pushes to `main` and nightly: all), `add`/`update`/`remove` are the only writers.
+  Builds copy vendored files only with `stageVendored()` (`tools/vendored/stage.mjs`).
 - `tools/worktree` - `pnpm worktree add|enter`: a task checkout in `.worktrees/` shares only the fetched core
   dependencies; its builds stay local to it. A private workspace is cloned into it independently, never linked.
   `pnpm task:repos` provisions such an independent private clone when a task needs one.
@@ -101,7 +108,7 @@ Related: [Confidentiality](confidentiality.md) for what must stay out of this re
 ## Build and run (Windows, VS 2022 Build Tools)
 
 ```
-pnpm fetch-deps                                   # once; the core's third_party/
+pnpm fetch-deps                                   # once; the core's .cache/native-deps/
 pnpm fetch-deps:repo                              # refresh .xrbuild assets from external sources when available;
                                               # a Git LFS clone already has the pinned binaries
 pnpm fetch-deps --workspace                       # user workspace plugins (XRB_HOME or home default)
@@ -138,6 +145,12 @@ workspace, Copying workspace, Copying prepared runtimes, Preparing application r
 below names the phase (or the existing Rebuild recipe's current named step), not a file-count estimate. File counts
 remain available in diagnostics. It moves into the panel only after every phase succeeds, or shows why preparation failed.
 `--open` still opens the browser once the panel is ready.
+
+When the host must be compiled and neither the snapshot nor the checkout's `.cache/native-deps/` has the pinned core native
+libraries (a fresh worktree has not run `pnpm fetch-deps`), Preparing application runtime first downloads them into the
+snapshot's own user-owned generation, exactly like Desktop setup; the checkout is not written. A failure names the
+actual error (for example the compiler's or CMake's message, not only "Command exited with 1") in the shared progress
+dialog's failed state, with the latest preparation output and **Copy log**, which copies the reason and that output together.
 
 Run from the development checkout (equivalently `pnpm panel:dev --open`). An optional `--from` overrides the
 read-only source selection. The server/core always come from this checkout. Port 5192 is the fresh-copy/snapshot default;
@@ -234,7 +247,16 @@ Rebuild prepares only the entries the preparation checks report missing or outda
 the development startup use: workspace packages, application components (their input fingerprint) and the host with
 the selected plugins (`nativeRebuildNeeded`: the host receipt's source fingerprint and each plugin's source times
 against its last successful build). Each entry it skips writes `Application components are current: skipped.` or
-`Host and plugins are current: skipped.`; the restart after the job and the working-copy refresh happen as before.
+`Host and plugins are current: skipped.`; the working-copy refresh happens as before. When application components
+were rebuilt, the new generation's publishers, packagers and bundled panel tools replace the old ones in place: the
+old services are closed first, the log says `Plugin services reloaded in place: <plugins>.` and the panel does not
+restart (see [publisher plugins](publisher-plugins.md#loading-new-code-without-a-restart) for the `xrBuild.reload`
+declaration). The panel's own code is checked against the process start, a service loaded from a generation against
+its load (`/api/panel` `outdated`). Rebuild still restarts after workspace packages were installed, when the panel's
+own code or a workspace-origin plugin's executed code changed, and when a swap falls back (its log line says why).
+`XRB_PLUGIN_RELOAD=restart` restores the restart after every plugin services reload, in either panel. Focused checks:
+`node --test packages/control-panel/test/plugin-reload.test.ts packages/control-panel/test/panel-freshness.test.ts`
+and the swap cases in `rebuild-components.test.ts`.
 When the host and plugins are current, Rebuild also asks each selected plugin's `native-rebuild` contribution whether
 it is current (its optional `nativeCurrent(context)` export, in a fresh worker; one without it is never current) and
 runs only the contributions when one is not, such as a missing or outdated camera bridge. Run and Build do not ask.
@@ -250,13 +272,20 @@ file: `build/embedded/e-<core key>/store-<key>` in the workspace, where `<key>` 
 pinned package manager. The install stays frozen with scripts and pnpmfiles disabled and files copied into the
 generation. Once an install from a store succeeded it writes `.xrb-store-complete.json`, and later installs run
 `--offline` after checking every stored file against its content address; a damaged store or a failed offline install
-removes that store and installs online once. An install holds the store's lock (`store-<key>.lock`) for all of this,
+removes that store and installs online once. In `units` scope a component rebuild from a complete store installs only
+the plugin packages, the workspace packages they depend on and the workspace root (`--filter=<name>...`,
+`--include-workspace-root`, logged as `Installing only …`):
+pnpm still checks every importer against the frozen lock file, nothing reads app dependencies from the service
+runtime, and a failed narrowed install renews the store and installs everything. A first install, a damaged store and
+`whole` scope install everything. An install holds the store's lock (`store-<key>.lock`) for all of this,
 so another job installing from the same store waits; cleanup never removes a locked store. A generation that already
 had its own `store` keeps it. Cache cleanup
 (`GET`/`DELETE /api/plugins/cache`) keeps the current lock file's store and offers the others with their size.
 Focused checks: `node --test packages/control-panel/test/rebuild-components.test.ts
 packages/control-panel/test/host-runtime-reuse.test.ts packages/control-panel/test/embedded-package-store.test.ts
-packages/control-panel/test/cache-maintenance.test.ts`.
+packages/control-panel/test/cache-maintenance.test.ts`; `packages/control-panel/test/component-install-real.test.ts`
+installs the real core twice (network for the first install) and imports every bundled plugin service module from the
+narrowed generation.
 
 What makes embedded output stale depends on the rebuild scope (`XRB_REBUILD_SCOPE`). With `units`, the default of the
 development panel (`XRB_DEV_SNAPSHOT`), every workspace package has its own fingerprint: its files, the shared inputs
@@ -280,7 +309,9 @@ disposable benchmark, which is not part of `pnpm test` and never writes to the c
 `XRB_BENCH_ROOT=<new empty folder outside the checkout> node packages/control-panel/test/fixtures/rebuild-bench.ts`.
 Its header comment lists the cases, options and output format; speed changes compare against the same cases. Set
 `XRB_REBUILD_SCOPE=units` to measure the development panel's per-package fingerprints; the header names the scope. It runs
-plain Rebuild's recipe (the native step only when it is outdated); the measured results of each speed change are in
+plain Rebuild's recipe (the native step only when it is outdated), including the panel's in-place `plugin services
+reload` after application components, and once per run times a `panel restart` (a new panel process until its first
+`/api/panel` answer; `XRB_BENCH_RESTART=0` skips it), the cost that reload saves; the measured results of each speed change are in
 its OpenSpec design file.
 
 ### Development reload of the panel UI
@@ -315,8 +346,8 @@ and selected bundled native rebuilds keep the nightly/manual lane. Never describ
 Tests: `node --test "test/**/*.test.ts"` in `packages/sdk`, `packages/ui-kit`, `packages/app-icon`,
 `packages/control-panel` (Node runs the .ts directly; no TypeScript parameter properties, type stripping refuses
 them). The control-panel package's `pnpm test` bounds file parallelism to two workers without changing test deadlines
-or within-test competing writers; `node --test` in `tools/fetch-deps`, `tools/name-guard`, `tools/worktree`, `tools/pr-automation`
-and `tools/public-history` (`pnpm test` runs them all); `pnpm check:names`. The `tools/pr-automation` tests validate
+or within-test competing writers; `node --test` in `tools/fetch-deps`, `tools/name-guard`, `tools/vendored`, `tools/worktree`,
+`tools/pr-automation` and `tools/public-history` (`pnpm test` runs them all); `pnpm check:names`. The `tools/pr-automation` tests validate
 generated OpenSpec changes with the shared workflow's pinned OpenSpec, read from `XRB_WORKFLOW_HOME` or `~/.workflow`.
 
 The [offline hand stability benchmark](hand-stability-bench.md) compares recorded raw and SDK poses, all 20 bone

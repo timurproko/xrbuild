@@ -1,6 +1,5 @@
 import {enhanceSelects, enhanceHelpText, installDropdowns, installNumberSteppers, installRanges, installTabs, installTooltips, installIcons, openFloating, setRevealed} from '/design-system.js';
 import {menuKeyboard} from '/navigation.js';
-import {rebuildProgressDialog} from '/rebuild-dialog.js';
 import {mountPresetMenu} from '/preset-menu.js';
 import {copyWithStatus} from '/job-log.js';
 const documents = new WeakMap();
@@ -61,26 +60,12 @@ export function mountComponentCatalog(root) {
   on(menu, 'keydown', event => menuKeyboard(event, menu, () => {closeMenu();menuButton.focus();}));
   on(menu, 'click', () => {closeMenu();menuButton.focus();});
   on(doc, 'click', event => {if (!menu.contains(event.target) && !menuButton.contains(event.target)) closeMenu();});
-  const dialog = query('#example-dialog');
-  for (const button of all('[data-demo-dialog]')) on(button, 'click', () => {
-    const kind = button.dataset.demoDialog;query('#example-dialog-title').textContent = button.textContent;
-    query('#example-dialog-description').textContent = kind === 'confirm' ? 'Confirm this local example?' : kind === 'question' ? 'Enter an example value.' : 'This is a message dialog.';
-    query('#example-dialog-field').hidden = kind !== 'question';dialog.showModal();
-  });
-  for (const button of dialog.querySelectorAll('[data-close-dialog]')) on(button, 'click', () => dialog.close());
-  // Mock progress has its own shared component instance and IDs, never shell job callbacks or backend requests.
-  const progress = rebuildProgressDialog({document:doc, container:root, idPrefix:'xrb-example', storage:null}), timers = new Set();
-  for (const button of all('[data-demo-progress]')) on(button, 'click', () => {
-    const job = {id:1,state:button.dataset.demoProgress,kind:'desktop-setup',title:'install example components',lines:['Local component example. No process is running.'],error:button.dataset.demoProgress === 'failed' ? 'Example operation could not complete.' : null};
-    progress.show(job);
-    if (job.state === 'running') {const timer = win.setTimeout(() => {timers.delete(timer);progress.render({...job,state:'done'});}, 1200);timers.add(timer);}
-  });
   on(query('#example-reveal'), 'click', event => {const button = event.currentTarget, visible = button.getAttribute('aria-expanded') !== 'true';button.setAttribute('aria-expanded', String(visible));setRevealed(query('#example-reveal-content'), visible);});
   on(query('#example-copy'), 'click', () => copyWithStatus(query('#example-copy'), async () => query('#example-output').textContent));
   return {
     select(section) {root.dataset.state = section;if (section === 'all') win.scrollTo(0, 0);else query(`#${CSS.escape(section)}`)?.scrollIntoView();},
-    hide() {closeMenu();dialog.close();progress.close();},
-    dispose() {events.abort();for (const timer of timers) win.clearTimeout(timer);progress.dispose();},
+    hide() {closeMenu();},
+    dispose() {events.abort();},
   };
 }
 if (typeof document !== 'undefined' && document.querySelector('.component-catalog')) {

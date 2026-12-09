@@ -12,7 +12,7 @@ const cases = {
   'plugin-conflict': { available: false, reason: 'Calibration plugin owners conflict; select one in Plugins.', recovery: 'plugins' },
   'services-stale': { available: false, reason: 'Calibration components need rebuilding.', recovery: 'rebuild' },
   'component-unsafe': { available: false, reason: 'Installed application component output changed or is unsafe; inspect preserved files before retrying Rebuild', detail: 'Preserved fixture component output differs.' },
-  'device-missing': { available: false, reason: 'Camera device SDK is missing; add the reviewed SDK under third_party/hand-tracking/sensor.' },
+  'device-missing': { available: false, reason: 'Camera device SDK is missing; add the reviewed SDK under .cache/native-deps/hand-tracking/sensor.' },
   'device-invalid': { available: false, reason: 'Camera device SDK files are incomplete or invalid; restore the reviewed dependency.' },
   'device-runtime-missing': { available: false, reason: 'Camera device runtime is missing; restore the reviewed SDK runtime.' },
   'bridge-missing': { available: false, reason: 'Native bridge is not built.', recovery: 'rebuild' },

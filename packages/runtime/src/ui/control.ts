@@ -3,7 +3,7 @@
 // come through the SDK's interaction core: a control registers targets (poke, pinch, volume) in
 // its own frame and reads their state each frame; it has no hand code of its own.
 import * as THREE from 'three';
-import { PokeTarget, type AnyTarget, type EventSource, type Interactor } from '../index.ts';
+import { isHandId, isRaySource, PokeTarget, type AnyTarget, type EventSource, type Interactor } from '../index.ts';
 import { Label } from './label.ts';
 import { COLORS } from './theme.ts';
 import { VisualResources } from './resources.ts';
@@ -14,8 +14,10 @@ const DISABLED_STRENGTH = 0.35;
 const DISABLED_TINT = new THREE.Color('#5a606b');
 
 export type Listener = (detail: Record<string, unknown>) => void;
-/** Where an event came from: a hand (any mode) or the mouse. */
-export const sourceOf = (s: EventSource): 'hand' | 'mouse' => (s === 'mouse' ? 'mouse' : 'hand');
+/** Where an input event came from. */
+export type InputSource = 'hand' | 'mouse' | 'controller' | 'hand-ray';
+/** Where an event came from: a hand's touch (any mode), the mouse, a controller's ray or a hand's ray. */
+export const sourceOf = (s: EventSource): InputSource => (isRaySource(s) ? s : 'hand');
 
 export abstract class Control extends THREE.Group {
   enabled = true;
@@ -83,6 +85,11 @@ export abstract class Control extends THREE.Group {
   /** The mouse points at one of the control's targets. */
   get mouseOver(): boolean {
     return this.targets.some((t) => t.state.mouseOver);
+  }
+
+  /** The mouse or a controller's ray points at one of the control's targets. */
+  get pointedAt(): boolean {
+    return this.targets.some((t) => t.state.mouseOver || t.state.rayOver);
   }
 
   on(type: string, fn: Listener): this {
@@ -188,7 +195,7 @@ export function touchCursor(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicM
 /** Places the touch cursor from a poke target's hover state (fingertip position and proximity). */
 export function placeCursor(cursor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>, poke: PokeTarget, z: number, enabled: boolean): void {
   const s = poke.state;
-  const p = enabled && (s.hovering || (s.held && s.holder !== -1)) ? Math.max(s.proximity, s.held ? 1 : 0) : 0;
+  const p = enabled && (s.hovering || (s.held && isHandId(s.holder))) ? Math.max(s.proximity, s.held ? 1 : 0) : 0;
   cursor.visible = p > 0.01;
   cursor.position.set(s.cursor.x, s.cursor.y, z + 0.0004);
   cursor.scale.setScalar(2.2 - 1.2 * p);

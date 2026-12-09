@@ -2,7 +2,7 @@
 // Selection stays lit; caps latch by default or spring back with latchSelected: false.
 import * as THREE from 'three';
 import { PokeTarget } from '../index.ts';
-import { Control, placeCursor, sourceOf, touchCursor } from './control.ts';
+import { Control, placeCursor, sourceOf, touchCursor, type InputSource } from './control.ts';
 import { Label } from './label.ts';
 import { boxVisual, segmentVisual } from './default-visuals.ts';
 import { play } from './sound.ts';
@@ -52,6 +52,8 @@ export class Segmented extends Control {
         centre: new THREE.Vector2(x, 0), top: REST + DEPTH, travel: TRAVEL,
       }));
       this.listen(poke, (e) => { if (e.type === 'start') this.select(i, sourceOf(e.source)); });
+      // A controller's step action moves the selection to the next or previous segment.
+      poke.step = (d) => { const next = Math.min(this.options.length - 1, Math.max(0, this.index + d)); if (next !== this.index) this.select(next, 'controller'); };
       return { cap, material: m, label, poke, cursor, x, shown: 0, hover: 0 };
     });
     this.showStatus();
@@ -59,7 +61,7 @@ export class Segmented extends Control {
     if (behavior.theme) this.setTheme(behavior.theme);
   }
 
-  select(i: number, source: 'hand' | 'mouse' | 'code' = 'code'): void {
+  select(i: number, source: InputSource | 'code' = 'code'): void {
     if (source !== 'code' && !this.enabled) return;
     if (!Number.isInteger(i) || i < 0 || i >= this.options.length) return;
     if (source !== 'code' && i === this.index && this.reselectIndex !== undefined) i = this.reselectIndex;
@@ -80,7 +82,7 @@ export class Segmented extends Control {
       const pushed = Math.max(this.enabled ? st.depth : 0, this.latchSelected && i === this.index ? LATCHED : 0);
       s.shown = pushed > s.shown ? pushed : approach(s.shown, pushed, dt);
       s.cap.position.z = REST - s.shown;
-      s.hover = approach(s.hover, this.enabled ? Math.max(st.proximity, st.mouseOver ? 0.6 : 0) : 0, dt);
+      s.hover = approach(s.hover, this.enabled ? Math.max(st.proximity, st.mouseOver || st.rayOver ? 0.6 : 0) : 0, dt);
       this.paintSegment(s, i);
       placeCursor(s.cursor, s.poke, REST + DEPTH - s.shown, this.enabled);
     });

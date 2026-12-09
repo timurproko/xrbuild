@@ -108,8 +108,11 @@ freezes that provider in `app.json` next to the exe. Hosted Hand packages also f
 
 ## Dependencies
 
-Core native binaries live in the ignored `third_party/` folder. `pnpm fetch-deps` fills it
-and checks every file against a pinned SHA-256. The core needs only two public downloads
+Core native binaries live in the git-ignored `.cache/native-deps/` folder (downloads in its `.downloads/`).
+`pnpm fetch-deps` fills it and checks every file against a pinned SHA-256. A checkout that still has fetched
+entries in `third_party/` gets them moved there, without a new download, the first time `pnpm fetch-deps`,
+`pnpm worktree add` or the panel runs. A CMake build folder you configured by hand keeps the old cached path:
+delete its `CMakeCache.txt` or pass `-DXRB_THIRD_PARTY=` once. The core needs only two public downloads
 ([`tools/fetch-deps/sources.mjs`](tools/fetch-deps/sources.mjs), pinned in
 [`tools/fetch-deps/deps.lock.json`](tools/fetch-deps/deps.lock.json)):
 
@@ -139,6 +142,18 @@ Fetch only some sources (ids matched by prefix), or re-pin after a deliberate up
 ```text
 pnpm fetch-deps --only cef,nlohmann
 pnpm fetch-deps --update-lock
+```
+
+Small open-source material that is not ours (models, licences, data) is committed instead, byte for byte as its
+authors published it, in `third_party/<id>/` with a `vendored.json` manifest that pins the public upstream archive and
+the licence. `pnpm vendored` is the only writer and checks it; builds copy it with its licence and a notice. Rules and
+size limits: [Confidentiality](docs/confidentiality.md#vendored-material).
+
+```text
+pnpm vendored verify [--upstream]
+pnpm vendored add <id> --archive <https url> --name <name> --home <https url> --version <v> --licence-id <SPDX> [--root <prefix/>] [--include <glob>]...
+pnpm vendored update <id> --archive <https url> --version <v>
+pnpm vendored remove <id>
 ```
 
 JS dependencies (three.js, Vite, lucide, ...) come from the package registry through pnpm: `pnpm install`
@@ -186,7 +201,7 @@ A workspace plugin by hand (from the workspace, with `XRB_CORE` set to this repo
 passes:
 
 ```text
-cmake -S plugins/<p> -B plugins/<p>/build -G "Visual Studio 17 2022" -A x64 -DXRB_PLUGIN_SDK=%XRB_CORE%/native/plugin-sdk -DXRB_THIRD_PARTY=third_party -DXRB_CORE_THIRD_PARTY=%XRB_CORE%/third_party -DXRB_PLUGIN_BIN_DIR=plugins/<p>/bin
+cmake -S plugins/<p> -B plugins/<p>/build -G "Visual Studio 17 2022" -A x64 -DXRB_PLUGIN_SDK=%XRB_CORE%/native/plugin-sdk -DXRB_THIRD_PARTY=third_party -DXRB_CORE_THIRD_PARTY=%XRB_CORE%/.cache/native-deps -DXRB_PLUGIN_BIN_DIR=plugins/<p>/bin
 cmake --build plugins/<p>/build --config Release
 ```
 
@@ -365,7 +380,7 @@ pnpm preview:readme
 ### Changes and pull requests
 
 Each task works in its own checkout under `.worktrees/`. The helper creates it on a new branch from
-`origin/main`, links only the untracked core `third_party/` entries into it and installs its dependencies. For
+`origin/main`, links only the fetched core `.cache/native-deps/` entries into it and installs its dependencies. For
 private integration work, provision an independent `.xrbuild/` clone in that checkout; never junction the primary
 workspace into it. To preview this worktree's core with an existing workspace's installed plugins, native assets,
 hand-processing runtimes and projects, use the [isolated development launcher](docs/development.md#development-panel-with-an-existing-workspace):

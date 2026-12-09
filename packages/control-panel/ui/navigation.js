@@ -65,9 +65,9 @@ export function navigationItems(origin,tools=[],current='projects',{maintenance=
     {id:'settings',label:'Settings',href:panelDestination(origin,'settings')},
     {id:'calibration',label:'Cameras',href:panelDestination(origin,'calibration')},
     ...(design?[{id:'design-system',label:'Design',href:panelDestination(origin,'design-system')}]:[]),
-    // Restart, Rebuild and Update live in the status bar along the bottom (status-bar.js), not in the menu. Only Rebuild
-    // all, which prepares everything even when nothing is stale (the status bar then shows no Rebuild), ends the menu.
-    ...(maintenance?[{separator:true},{id:'rebuild-all',label:'Rebuild all',href:panelDestination(origin,'rebuild-all')}]:[])]
+    // Restart, Rebuild and Update live in the status bar along the bottom (status-bar.js), and Rebuild all in its More
+    // menu (the three dots first on its left), not in this menu.
+    ]
     .map(item=>({...item,current:item.id===current}));
 }
 export function renderNavigationMenu(menu,{origin,tools=[],current='projects',indicators=false,maintenance=true}={}) {
@@ -165,7 +165,7 @@ export function mountToolNavigation(button,menu,{origin,tools,current,maintenanc
   renderNavigationMenu(menu,{origin,tools,current,indicators:maintenance,maintenance:local});
   // Restart, Rebuild and Update: the status bar along the bottom, kept current from the panel's status routes.
   const statusBar = maintenance && safe === location.origin
-    ? mountStatusBar(document,{origin:safe,actions:{restart:()=>restartPanelInPlace(origin),rebuild:()=>rebuildHostInPlace(origin),update:()=>updateInPlace(origin)}})
+    ? mountStatusBar(document,{origin:safe,actions:{restart:()=>restartPanelInPlace(origin),rebuild:()=>rebuildHostInPlace(origin),rebuildAll:()=>rebuildHostInPlace(origin,{all:true}),update:()=>updateInPlace(origin)}})
     : null;
   // Every tool page shows a running app's status and Stop in its header.
   const disposeAppRun = maintenance && safe === location.origin ? mountAppRunHeader(button.closest('.xrb-app-bar, .top')) : () => {};

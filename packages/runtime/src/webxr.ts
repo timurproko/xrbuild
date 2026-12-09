@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { launchParameters } from './launch-parameters.ts';
 import type { DisplayInfo } from './host.ts';
 import { MSG_HANDS, NUM_KEYPOINTS, PROTOCOL_VERSION, type HandCapabilities, type HandsMessage, type Vec3, type WireHand } from './protocol.ts';
+import { FIRST_CONTROLLER_ID } from './interaction/core/interactor.ts';
+import type { ControllerButtonInput } from './controller-mapping.ts';
 
 export type XrMode = 'immersive-ar' | 'immersive-vr';
 
@@ -19,10 +21,26 @@ export interface XrView extends XrPose {
 export interface XrViewerPose extends XrPose {
   views: readonly XrView[];
 }
+/** A controller's gamepad; xr-standard mapping: 0 trigger, 1 squeeze, 3 thumbstick click, 4/5 face buttons, axes 2/3 thumbstick. */
+export interface XrGamepadLike {
+  mapping: string;
+  buttons: readonly { pressed: boolean; value?: number }[];
+  axes: readonly number[];
+}
 export interface XrInputSource {
   handedness: 'left' | 'right' | 'none';
   /** XRHand: joint name -> joint space */
   hand?: { get(joint: string): unknown } | null;
+  /** 'tracked-pointer' for controllers and hands; 'gaze', 'screen' and 'transient-pointer' are not controllers */
+  targetRayMode?: string;
+  targetRaySpace?: unknown;
+  gripSpace?: unknown;
+  gamepad?: XrGamepadLike | null;
+  profiles?: readonly string[];
+}
+/** A select or squeeze session event. */
+export interface XrInputSourceEventLike extends Event {
+  inputSource?: XrInputSource;
 }
 export interface XrSessionLike extends EventTarget {
   inputSources: Iterable<XrInputSource>;
@@ -32,6 +50,7 @@ export interface XrFrameLike {
   session: XrSessionLike;
   getViewerPose(space: unknown): XrViewerPose | null | undefined;
   getJointPose?(joint: unknown, space: unknown): XrPose | null | undefined;
+  getPose?(space: unknown, base: unknown): XrPose | null | undefined;
 }
 export interface XrSystemLike {
   addEventListener?(type: 'sessiongranted', fn: () => void): void;
@@ -66,6 +85,8 @@ export interface XrOptions {
 }
 
 export const XR_PANEL_DEFAULTS = { distanceM: 0.45, dropM: 0.15 };
+/** How near and far the move-panel action may place the panel, metres in front of the head. */
+export const XR_PANEL_DISTANCE_LIMITS = { minM: 0.2, maxM: 1.5 };
 
 /**
  * WebXR hand joints in the SDK's keypoint order (wrist, then thumb, index, middle, ring, pinky from the
@@ -121,6 +142,8 @@ export class VirtualPanel {
   anchored = false;
   private readonly distanceM: number;
   private readonly dropM: number;
+  /** metres added to the anchoring distance by moving the panel (kept by a recenter) */
+  private offsetM = 0;
 
   constructor(options: XrPanelOptions = {}) {
     this.distanceM = options.distanceM ?? XR_PANEL_DEFAULTS.distanceM;
@@ -134,11 +157,34 @@ export class VirtualPanel {
     if (forward.lengthSq() < 1e-8) forward.set(0, 0, -1);  // looking straight up or down: keep the reference heading
     forward.normalize();
     const yaw = Math.atan2(-forward.x, -forward.z);
-    const centre = headPosition.clone().addScaledVector(forward, this.distanceM);
+    const centre = headPosition.clone().addScaledVector(forward, this.distance);
     centre.y -= this.dropM;
     this.pose.compose(centre, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
     this.toPanel.copy(this.pose).invert();
     this.anchored = true;
+  }
+
+  /** Distance in front of the head the panel is anchored at, metres. */
+  get distance(): number {
+    return this.distanceM + this.offsetM;
+  }
+
+  /**
+   * Moves the panel this many metres farther from the head it was anchored to (negative: nearer), along its facing
+   * direction, keeping it between XR_PANEL_DISTANCE_LIMITS. Returns the metres actually moved.
+   */
+  moveBy(deltaM: number): number {
+    const min = Math.min(XR_PANEL_DISTANCE_LIMITS.minM, this.distanceM), max = Math.max(XR_PANEL_DISTANCE_LIMITS.maxM, this.distanceM);
+    const next = THREE.MathUtils.clamp(this.distance + deltaM, min, max);
+    const moved = next - this.distance;
+    if (moved === 0) return 0;
+    this.offsetM += moved;
+    if (this.anchored) {
+      // The panel faces the head along its +z: farther is -z in its own frame.
+      this.pose.multiply(new THREE.Matrix4().makeTranslation(0, 0, -moved));
+      this.toPanel.copy(this.pose).invert();
+    }
+    return moved;
   }
 
   /** Forgets the anchor: the next frame places the panel in front of the head again. */
@@ -199,6 +245,31 @@ export class XrHands {
     }
     return { type: MSG_HANDS, version: PROTOCOL_VERSION, seq: this.seq++, hostTimeMs: timeMs, captureTimeMs: timeMs, trackingHz: 0, capabilities: XR_HAND_CAPABILITIES, hands };
   }
+
+  /**
+   * Each hand's target ray (the headset's system ray for that hand) in the panel frame, by the hand id `read` gave
+   * it; null without a pose this frame. Hands `read` has not seen are left out.
+   */
+  readRays(frame: XrFrameLike, space: unknown, panel: VirtualPanel): XrHandRayState[] {
+    const out: XrHandRayState[] = [];
+    for (const source of frame.session.inputSources) {
+      if (!source.hand) continue;
+      const handId = this.ids.get(source);
+      if (handId === undefined) continue;
+      const pose = source.targetRaySpace ? frame.getPose?.(source.targetRaySpace, space) ?? null : null;
+      out.push({ handId, handedness: source.handedness, ray: pose ? panelRay(pose, panel) : null });
+    }
+    return out;
+  }
+}
+
+/** A tracked hand's target ray in one frame, in the virtual panel's frame (metres). */
+export interface XrHandRayState {
+  /** the hand's id, as in the hands `XrHands.read` gives */
+  handId: number;
+  handedness: XrInputSource['handedness'];
+  /** null without a pose this frame */
+  ray: { origin: Vec3; direction: Vec3 } | null;
 }
 
 /** Eye positions of a viewer pose in the panel frame (left, right); both at the head without per-eye views. */
@@ -219,4 +290,152 @@ export function headOf(pose: XrPose): { position: THREE.Vector3; quaternion: THR
  */
 export function rigMatrix(panelToWorld: THREE.Matrix4, panel: VirtualPanel, out = new THREE.Matrix4()): THREE.Matrix4 {
   return out.multiplyMatrices(panelToWorld, panel.toPanel);
+}
+
+/** A tracked controller in one frame, in the virtual panel's frame (metres). */
+export interface XrControllerState {
+  /** ray pointer id: FIRST_CONTROLLER_ID and below, stable per input source */
+  id: number;
+  handedness: XrInputSource['handedness'];
+  /** the target ray; null without a pose this frame */
+  ray: { origin: Vec3; direction: Vec3 } | null;
+  /** the grip pose; null without one */
+  grip: { position: Vec3; orientation: [number, number, number, number] } | null;
+  pressed: Partial<Record<ControllerButtonInput, boolean>>;
+  /** presses that started and ended since the last read (session events), per button */
+  taps: Partial<Record<ControllerButtonInput, number>>;
+  /** the press held at the last read ended and a new one started since (session events), per button */
+  repressed: Partial<Record<ControllerButtonInput, boolean>>;
+  /** thumbstick, -1..1, x right and y up positive */
+  axes: { x: number; y: number };
+  profiles: readonly string[];
+}
+
+interface ControllerRecord {
+  id: number;
+  /** held down according to the session's select / squeeze events */
+  eventDown: { trigger: boolean; squeeze: boolean };
+  /** a start event since the last read, per button: a following end counts as a tap */
+  started: { trigger: boolean; squeeze: boolean };
+  taps: { trigger: number; squeeze: number };
+  /** an end event since the last read for a press that started before it */
+  endedHeld: { trigger: boolean; squeeze: boolean };
+  /** a start event that followed such an end: a release edge plus a new press */
+  repressed: { trigger: boolean; squeeze: boolean };
+}
+
+/** xr-standard gamepad buttons other than trigger and squeeze (which also come from session events). */
+const XR_STANDARD_BUTTONS: readonly [number, ControllerButtonInput, XrInputSource['handedness'] | null][] = [
+  [3, 'thumbstick-click', null],
+  [4, 'button-a', 'right'], [5, 'button-b', 'right'],
+  [4, 'button-x', 'left'], [5, 'button-y', 'left'],
+  // Not part of xr-standard: read when a browser exposes it.
+  [6, 'menu', null],
+];
+
+/**
+ * Reads the session's tracked controllers each frame: every tracked-pointer input source without a hand. Ids stay
+ * stable per input source; a source that turns into a hand (or back) is a new source object, so its pointer leaves.
+ * Trigger and squeeze also follow the session's select / squeeze events, so a press shorter than a frame counts.
+ */
+export class XrControllers {
+  private readonly records = new WeakMap<object, ControllerRecord>();
+  private nextId = FIRST_CONTROLLER_ID;
+  private session: XrSessionLike | null = null;
+  private readonly onEvent = (e: Event): void => {
+    const source = (e as XrInputSourceEventLike).inputSource;
+    if (!source || source.hand) return;
+    const r = this.recordOf(source);
+    const button = e.type.startsWith('select') ? 'trigger' : 'squeeze';
+    if (e.type.endsWith('start')) {
+      if (r.endedHeld[button]) r.repressed[button] = true;
+      r.eventDown[button] = true; r.started[button] = true;
+    } else if (e.type.endsWith('end')) {
+      if (r.started[button]) r.taps[button]++;
+      else r.endedHeld[button] = true;
+      r.eventDown[button] = false;
+      r.started[button] = false;
+    }
+  };
+
+  /** A new ray pointer id from the controllers' range, for another ray pointer such as a hand's ray. */
+  allocateId(): number {
+    return this.nextId--;
+  }
+
+  /** Listens to a session's select and squeeze events (until detach). */
+  attach(session: XrSessionLike): void {
+    this.detach();
+    this.session = session;
+    for (const type of CONTROLLER_EVENTS) session.addEventListener(type, this.onEvent);
+  }
+
+  detach(): void {
+    if (this.session) for (const type of CONTROLLER_EVENTS) this.session.removeEventListener(type, this.onEvent);
+    this.session = null;
+  }
+
+  read(frame: XrFrameLike, space: unknown, panel: VirtualPanel): XrControllerState[] {
+    const out: XrControllerState[] = [];
+    for (const source of frame.session.inputSources) {
+      if (source.hand || (source.targetRayMode ?? 'tracked-pointer') !== 'tracked-pointer' || !source.targetRaySpace) continue;
+      const r = this.recordOf(source);
+      const rayPose = frame.getPose?.(source.targetRaySpace, space) ?? null;
+      const gripPose = source.gripSpace ? frame.getPose?.(source.gripSpace, space) ?? null : null;
+      const pad = source.gamepad ?? null;
+      const standard = pad?.mapping === 'xr-standard';
+      const pressed: Partial<Record<ControllerButtonInput, boolean>> = {
+        trigger: r.eventDown.trigger || (standard && !!pad!.buttons[0]?.pressed),
+        squeeze: r.eventDown.squeeze || (standard && !!pad!.buttons[1]?.pressed),
+      };
+      if (standard) {
+        for (const [index, input, hand] of XR_STANDARD_BUTTONS) {
+          if (hand && hand !== source.handedness && !(hand === 'right' && source.handedness === 'none')) continue;
+          if (pad!.buttons[index]?.pressed) pressed[input] = true;
+        }
+      }
+      const axes = standard ? { x: pad!.axes[2] ?? 0, y: -(pad!.axes[3] ?? 0) } : { x: 0, y: 0 };
+      const taps: Partial<Record<ControllerButtonInput, number>> = {};
+      if (r.taps.trigger) taps.trigger = r.taps.trigger;
+      if (r.taps.squeeze) taps.squeeze = r.taps.squeeze;
+      const repressed: Partial<Record<ControllerButtonInput, boolean>> = {};
+      if (r.repressed.trigger) repressed.trigger = true;
+      if (r.repressed.squeeze) repressed.squeeze = true;
+      r.taps.trigger = r.taps.squeeze = 0;
+      r.started.trigger = r.started.squeeze = false;
+      r.endedHeld.trigger = r.endedHeld.squeeze = false;
+      r.repressed.trigger = r.repressed.squeeze = false;
+      out.push({
+        id: r.id, handedness: source.handedness, pressed, taps, repressed, axes, profiles: source.profiles ?? [],
+        ray: rayPose ? panelRay(rayPose, panel) : null,
+        grip: gripPose ? panelPose(gripPose, panel) : null,
+      });
+    }
+    return out;
+  }
+
+  private recordOf(source: object): ControllerRecord {
+    let r = this.records.get(source);
+    if (!r) {
+      r = { id: this.nextId--, eventDown: { trigger: false, squeeze: false }, started: { trigger: false, squeeze: false }, taps: { trigger: 0, squeeze: 0 },
+        endedHeld: { trigger: false, squeeze: false }, repressed: { trigger: false, squeeze: false } };
+      this.records.set(source, r);
+    }
+    return r;
+  }
+}
+
+const CONTROLLER_EVENTS = ['selectstart', 'selectend', 'squeezestart', 'squeezeend'] as const;
+
+/** A target ray pose (looking down its -z) in the panel frame. */
+function panelRay(pose: XrPose, panel: VirtualPanel): { origin: Vec3; direction: Vec3 } {
+  const q = quat(pose.transform.orientation);
+  const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(q).transformDirection(panel.toPanel);
+  return { origin: panel.pointToPanel(pose.transform.position), direction: [direction.x, direction.y, direction.z] };
+}
+
+function panelPose(pose: XrPose, panel: VirtualPanel): { position: Vec3; orientation: [number, number, number, number] } {
+  const rotation = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(panel.toPanel));
+  const q = rotation.multiply(quat(pose.transform.orientation));
+  return { position: panel.pointToPanel(pose.transform.position), orientation: [q.x, q.y, q.z, q.w] };
 }

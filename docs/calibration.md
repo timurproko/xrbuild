@@ -14,7 +14,7 @@ After updating, choose **Rebuild** in the module menu (or the availability notic
 | --- | --- |
 | Calibration plugin missing, disabled or conflicting | Enable/install the contribution or select one owner in Plugins. |
 | Application components missing, stale or unfinished | Rebuild. Current immutable contribution generations refresh while idle. |
-| Camera device SDK missing | Supply the reviewed `dependency.json` and its verified headers, library, runtime and notices under core `third_party/hand-tracking/sensor`, then Rebuild. No machine-global/private SDK discovery or automatic device download occurs. |
+| Camera device SDK missing | Supply the reviewed `dependency.json` and its verified headers, library, runtime and notices under core `.cache/native-deps/hand-tracking/sensor`, then Rebuild. No machine-global/private SDK discovery or automatic device download occurs. |
 | Device SDK files invalid/incomplete | Restore the reviewed dependency; diagnostic details identify the validation failure. |
 | Camera device runtime missing from the dependency | Restore the reviewed SDK runtime file; it is named separately from an unconfigured SDK. |
 | Native bridge absent or from an older source version | Rebuild with the configured reviewed device SDK. |

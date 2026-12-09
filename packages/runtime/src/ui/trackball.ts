@@ -4,7 +4,7 @@
 // a hand is inside (6 keypoints in, 4 out); the SDK's Trackball3D port turns the object from
 // those points. The mouse drags an arcball on the sphere.
 import * as THREE from 'three';
-import { DotShell, Trackball as SdkTrackball, VolumeTarget, type TrackballAxis } from '../index.ts';
+import { DotShell, isRaySource, Trackball as SdkTrackball, VolumeTarget, type TrackballAxis } from '../index.ts';
 import { Control } from './control.ts';
 import { COLORS, approach, material } from './theme.ts';
 import { styleMesh, type ThemeOptions } from './visual-theme.ts';
@@ -40,7 +40,7 @@ export class Trackball extends Control {
     this.ball = new SdkTrackball(this.object, { radius, axis: 'free', engageCount: 1, releaseCount: 0 });
     this.volume = this.target(new VolumeTarget(this, { radius }));
     this.listen(this.volume, (e) => {
-      if (e.source === 'mouse') {
+      if (isRaySource(e.source)) {
         if (e.type === 'start') { this.ball.stop(); this.mouse = e.ray ? this.sphereHit(e.ray) : null; this.showStatus(); }
         else if (e.type === 'move' && e.ray) this.mouseDrag(e.ray);
         else if (e.type === 'end') { this.mouse = null; this.showStatus(); }

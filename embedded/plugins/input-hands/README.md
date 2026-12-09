@@ -30,7 +30,7 @@ workflows are removed from UI and code. Pure format/calibration/provider unit da
 - Calibration/preferences/models: selected workspace `config/plugins/input-hands/`.
 - Existing CSV recordings: `.xrb/hand-tracking/recordings/`; exports stay wherever saved.
 - Native/tool/typecheck/build caches: user `build/hand-tracking/` or checked origin/source-scoped caches.
-- Public native/vision assets: core `third_party/hand-tracking/`, explicit pinned verified setup only.
+- Public native/vision assets: core `.cache/native-deps/hand-tracking/`, explicit pinned verified setup only.
 
 Use explicit `XRB_CORE` and the selected user workspace. Nothing walks source ancestors to guess ownership, imports or
 moves user files, starts a runtime or silently replaces missing/invalid state. Root embedded commands build/test

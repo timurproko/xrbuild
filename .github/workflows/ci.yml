@@ -71,10 +71,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - run: node tools/name-guard/name-guard.mjs check
+      # Vendored packages must equal their pinned public upstream archive byte for byte: a PR re-downloads the packages it
+      # changes; pushes to main, the nightly run and dispatch check every package.
+      - env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            node tools/vendored/vendored.mjs verify --upstream --changed "$BASE"
+          else
+            node tools/vendored/vendored.mjs verify --upstream
+          fi
 
   openspec:
     name: OpenSpec
@@ -116,9 +129,15 @@ jobs:
       # pnpm/action-setup does not populate Corepack's separate cache. Bootstrap the root-pinned
       # manager here, not during a timed fixture's first real frozen install (even an empty graph).
       - run: corepack install
-      # --no-bail: every suite reports, not only the first that fails. control-panel runs in the shard jobs below,
-      # and the embedded suite in Embedded public boundaries.
-      - run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' test
+      # panel-bootstrap runs alone first: its tests ask Windows which program owns a port through a fresh PowerShell
+      # that compiles a small C# helper, under the product's fixed 10 s limit. Beside the other packages on this 4-vCPU
+      # runner that cold start reached the limit (main went red after #164), so it gets the runner to itself.
+      - id: panel-bootstrap
+        run: pnpm --filter @xr-build/panel-bootstrap test
+      # --no-bail: every suite reports, not only the first that fails; this step also runs when panel-bootstrap failed.
+      # control-panel runs in the shard jobs below, and the embedded suite in Embedded public boundaries.
+      - if: success() || steps.panel-bootstrap.outcome == 'failure'
+        run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' --filter '!@xr-build/panel-bootstrap' test
         env:
           XRB_WORKFLOW_HOME: ${{ github.workspace }}/.artifacts/workflow
 
@@ -220,10 +239,8 @@ jobs:
           node-version: 24
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            third_party/*
-            !third_party/README.md
-          key: third-party-${{ hashFiles('tools/fetch-deps/deps.lock.json', 'tools/fetch-deps/sources.mjs') }}
+          path: .cache/native-deps
+          key: native-deps-${{ hashFiles('tools/fetch-deps/deps.lock.json', 'tools/fetch-deps/sources.mjs') }}
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node tools/fetch-deps/fetch-deps.mjs

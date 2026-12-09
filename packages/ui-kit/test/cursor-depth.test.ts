@@ -72,6 +72,6 @@ test('the cursor scale never moves the tip: Arrow and System scale about their t
       tips.push(cursor.localToWorld(new THREE.Vector3()).toArray());
     }
     for (const tip of tips) assert.ok(new THREE.Vector3(...tip).distanceTo(new THREE.Vector3(...tips[0]!)) < 1e-9, `${style}: the tip stays put at every scale`);
-    assert.ok(Math.abs(tips[0]![2]! - faceUnder(control, 0.025, 0.008)) < 1e-6 && Math.abs(tips[0]![2]! - 0.01) < 1e-6, `${style}: on the pill's 1 cm face (${tips[0]![2]})`);
+    assert.ok(Math.abs(tips[0]![2]! - faceUnder(control, 0.025, 0.008)) < 1e-6 && Math.abs(tips[0]![2]! - 0.017) < 1e-6, `${style}: on the pill's 17 mm face (${tips[0]![2]})`);
   }
 });
