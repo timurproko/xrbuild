@@ -10,6 +10,13 @@ This repository is public. The private workspace (`.xrbuild/`) is not. These rul
   private `.xrbuild/` clone is outside the core naming rule: plugin paths, project samples, manifests and
   pinned LFS dependency filenames may use external names. No `.xrbuild/` exception applies to core contents.
   Do not publish `.xrbuild/` or its LFS objects as part of a public export.
+- Unmodified public open-source material that is not ours (models, licences, data) lives in `third_party/<id>/`,
+  byte for byte as its authors published it, with a `vendored.json` manifest. Its upstream bytes and paths may spell
+  external names; the package folder id is ours and stays neutral. Only `pnpm vendored add|update|remove` writes a
+  package; the name guard exempts a file there only when it matches its manifest, CI checks that it matches the pinned
+  public archive, and any other file there fails. Never put our own files, patched files or private material there:
+  this is not an exception mechanism, and no per-file exception exists. Our code, docs, specs, commits and pull
+  requests refer to a vendored package by its id and its role. See [Vendored material](#vendored-material).
 - `pnpm check:names` (`tools/name-guard`) enforces that boundary from hashes only (`banned.sha256`, no plain list anywhere);
   an editor hook refuses such edits and installing dependencies enables a pre-commit check. To ban another name:
   `pnpm names add <name>` (`--exact` for one whose lower-case form is an ordinary word), then commit the hash file.
@@ -34,6 +41,21 @@ A package is the customer's app, so nothing it ships names the build tool (`xrb`
   to pass a check.
 - Two checks enforce this. `test/native-literal-names.test.ts` checks the string literals of the shipped native
   sources on every pull request, without a native build. The package leak gate checks the built files.
+
+## Vendored material
+
+- Only publicly downloadable open-source material under a permissive licence is vendored: MIT, BSD-2-Clause,
+  BSD-3-Clause, Apache-2.0, ISC, Zlib, BSL-1.0, CC0-1.0, CC-BY-4.0, OFL-1.1 or Unlicense, from an https archive on
+  registry.npmjs.org, codeload.github.com, github.com or objects.githubusercontent.com. The manifest pins that archive
+  by SHA-256 and lists the licence file, which is always vendored.
+- Each addition, update or removal is a reviewed pull request step made with `pnpm vendored`; the pull request's
+  vendored diff is only what the tool wrote.
+- Size guideline (enforced): at most 4 MiB per file, 8 MiB per package and 32 MiB for all of `third_party/`.
+  Anything larger, platform-specific native binaries and anything only some machines need stay fetched
+  dependencies (`pnpm fetch-deps`), never committed.
+- Whatever ships copies vendored files with `stageVendored()`, which adds the licence file and a generated notice.
+  The package leak gates apply to them unchanged. Source export leaves `third_party/` out.
+- The public-history audit exempts a vendored file only where that commit's manifest verifies it.
 
 ## What belongs where
 

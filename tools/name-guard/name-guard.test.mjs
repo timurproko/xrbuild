@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { sha256 } from '../vendored/manifest.mjs';
 import { addKeys, checkRepo, checksContents, findNames, hashOf, hookDecision, nameKeys, words } from './name-guard.mjs';
 
 // Made-up names: the guard's own tests name nothing real.
@@ -79,4 +80,114 @@ test('the agent hook enforces neutral core boundaries and permits the private wo
   assert.equal(hookDecision({ tool_name: 'Write', tool_input: { file_path: path.join(repo, '.xrbuild', 'plugins', 'input-tracker', 'src', 'adapter.cpp'), content: 'AcmecorpApiStart();' } }, repo, banned), null);
   assert.equal(hookDecision({ tool_name: 'Write', tool_input: { file_path: path.join(repo, 'src', 'a.ts'), content: 'clean' } }, repo, banned), null);
   assert.equal(hookDecision({ tool_name: 'Write', tool_input: { file_path: path.resolve('/workspace/plugins/acmecorp/a.cpp'), content: 'acmecorp' } }, repo, banned), null, 'files outside the repository are out of scope');
+});
+
+// A vendored package whose upstream bytes spell a banned name in a path and in contents (made-up upstream).
+const UPSTREAM_LICENCE = Buffer.from('Copyright (c) AcmeCorp contributors\nPermission is hereby granted\n');
+const UPSTREAM_DATA = Buffer.from('{ "profileId": "acmecorp-widget" }\r\n');
+function vendoredManifest(id = 'sample-assets', files = { 'LICENSE.md': UPSTREAM_LICENCE, 'acmecorp/profile.json': UPSTREAM_DATA }) {
+  return {
+    version: 1, id,
+    upstream: { name: 'example', url: 'https://example.org/', version: '1.0.0',
+      archive: { url: 'https://registry.npmjs.org/example/-/example-1.0.0.tgz', sha256: 'a'.repeat(64), root: 'package/' } },
+    licence: { id: 'MIT', file: 'LICENSE.md' },
+    files: Object.fromEntries(Object.entries(files).map(([p, b]) => [p, { size: b.length, sha256: sha256(b) }])),
+  };
+}
+async function vendoredRepo({ id = 'sample-assets', manifest = vendoredManifest(id), files = { 'LICENSE.md': UPSTREAM_LICENCE, 'acmecorp/profile.json': UPSTREAM_DATA }, extra = {} } = {}) {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'name-guard-vendored-'));
+  const w = (rel, t) => fs.mkdir(path.dirname(path.join(repo, rel)), { recursive: true }).then(() => fs.writeFile(path.join(repo, rel), t));
+  await w('third_party/README.md', 'Committed upstream material.\n');
+  if (manifest) await w(`third_party/${id}/vendored.json`, typeof manifest === 'string' ? manifest : JSON.stringify(manifest, null, 2));
+  for (const [p, b] of Object.entries(files)) await w(`third_party/${id}/files/${p}`, b);
+  for (const [p, b] of Object.entries(extra)) await w(p, b);
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: repo });
+  execFileSync('git', ['add', '.'], { cwd: repo });
+  return repo;
+}
+const shown = (hits) => hits.map((h) => (h.reason ? `${h.file}: ${h.reason}` : `${h.file}:${h.line}:${h.word}`)).sort();
+
+test('verified vendored files pass with banned names in their path and contents, in both modes', async () => {
+  const repo = await vendoredRepo();
+  assert.deepEqual(await checkRepo(repo, banned), []);
+  assert.deepEqual(await checkRepo(repo, banned, { staged: true }), []);
+});
+
+test('the third_party README and files outside the area are still name-checked', async () => {
+  const repo = await vendoredRepo({ extra: { 'third_party/README.md': 'About AcmeCorp.\n', 'src/a.ts': '// acmecorp\n' } });
+  assert.deepEqual(shown(await checkRepo(repo, banned)), ['src/a.ts:1:acmecorp', 'third_party/README.md:1:AcmeCorp']);
+});
+
+test('an unlisted vendored file fails and is name-checked', async () => {
+  const repo = await vendoredRepo({ extra: { 'third_party/sample-assets/files/notes.txt': 'acmecorp notes\n' } });
+  assert.deepEqual(shown(await checkRepo(repo, banned)), [
+    'third_party/sample-assets/files/notes.txt: not listed in third_party/sample-assets/vendored.json',
+    'third_party/sample-assets/files/notes.txt:1:acmecorp',
+    'third_party/sample-assets/vendored.json:23:acmecorp',
+  ], 'a failing package exempts nothing, its manifest included');
+});
+
+test('changed bytes or a changed size fail and the file is checked like any other', async () => {
+  const same = Buffer.from(UPSTREAM_DATA); same[2] = 0x21;
+  const repo = await vendoredRepo({ files: { 'LICENSE.md': UPSTREAM_LICENCE, 'acmecorp/profile.json': same } });
+  assert.deepEqual(shown(await checkRepo(repo, banned)), [
+    'third_party/sample-assets/files/acmecorp/profile.json: SHA-256 differs from the manifest',
+    'third_party/sample-assets/files/acmecorp/profile.json:0:acmecorp',
+    'third_party/sample-assets/files/acmecorp/profile.json:1:acmecorp',
+    'third_party/sample-assets/vendored.json:23:acmecorp',
+  ]);
+  const lf = await vendoredRepo({ files: { 'LICENSE.md': UPSTREAM_LICENCE, 'acmecorp/profile.json': Buffer.from(UPSTREAM_DATA.toString().replace('\r\n', '\n')) } });
+  assert.ok(shown(await checkRepo(lf, banned)).some((x) => /profile\.json: size \d+ differs from the manifest/.test(x)));
+});
+
+test('a package without a manifest or with an invalid one fails', async () => {
+  const none = await vendoredRepo({ manifest: null });
+  assert.ok(shown(await checkRepo(none, banned)).includes('third_party/sample-assets/vendored.json: package "sample-assets" has no vendored.json'));
+  const bad = await vendoredRepo({ manifest: { ...vendoredManifest(), note: 'ours' } });
+  assert.ok(shown(await checkRepo(bad, banned)).includes('third_party/sample-assets/vendored.json: manifest has unknown key "note"'));
+});
+
+test('a missing or unlisted licence fails', async () => {
+  const m = vendoredManifest('sample-assets', { 'acmecorp/profile.json': UPSTREAM_DATA });
+  m.licence.file = 'LICENSE.md';
+  const repo = await vendoredRepo({ manifest: m, files: { 'acmecorp/profile.json': UPSTREAM_DATA } });
+  assert.ok(shown(await checkRepo(repo, banned)).includes('third_party/sample-assets/vendored.json: licence.file must be one of the listed files'));
+});
+
+test('our own files in a package folder or directly in third_party fail', async () => {
+  const repo = await vendoredRepo({ extra: { 'third_party/sample-assets/stage.ts': 'export {};\n', 'third_party/notes.md': 'ours\n' } });
+  const out = shown(await checkRepo(repo, banned));
+  assert.ok(out.some((x) => x.startsWith('third_party/sample-assets/stage.ts: only vendored.json and files/ belong in a package folder')));
+  assert.ok(out.includes('third_party/notes.md: only third_party/README.md and package folders third_party/<id>/ belong in third_party/'));
+});
+
+test('a banned name in the package id is reported', async () => {
+  const repo = await vendoredRepo({ id: 'acmecorp-assets' });
+  assert.deepEqual(shown(await checkRepo(repo, banned)), ['third_party/acmecorp-assets:0:acmecorp']);
+});
+
+test('an oversized vendored file fails', async () => {
+  const big = Buffer.alloc(4 * 1024 * 1024 + 1, 1);
+  const files = { 'LICENSE.md': UPSTREAM_LICENCE, 'big.bin': big };
+  const repo = await vendoredRepo({ manifest: vendoredManifest('sample-assets', files), files });
+  assert.ok(shown(await checkRepo(repo, banned)).some((x) => x.startsWith('third_party/sample-assets/files/big.bin: file is larger than 4 MiB')));
+});
+
+test('staged mode verifies the whole package from the index', async () => {
+  const repo = await vendoredRepo();
+  execFileSync('git', ['rm', '-q', '--cached', 'third_party/sample-assets/files/LICENSE.md'], { cwd: repo });
+  assert.ok(shown(await checkRepo(repo, banned, { staged: true })).includes('third_party/sample-assets/files/LICENSE.md: listed file is missing'));
+  execFileSync('git', ['add', '.'], { cwd: repo });
+  await fs.writeFile(path.join(repo, 'third_party/sample-assets/files/LICENSE.md'), 'edited in the working tree only');
+  assert.deepEqual(await checkRepo(repo, banned, { staged: true }), [], 'staged mode reads the index, not the working tree');
+});
+
+test('the editor hook refuses every hand write into a package folder, and checks the README', () => {
+  const repo = path.resolve('/core');
+  for (const rel of ['third_party/sample-assets/files/LICENSE.md', 'third_party/sample-assets/vendored.json', 'third_party/new-package/files/a.txt']) {
+    assert.match(hookDecision({ tool_name: 'Write', tool_input: { file_path: path.join(repo, ...rel.split('/')), content: 'clean' } }, repo, banned), /never edited by hand.*pnpm vendored/, rel);
+  }
+  assert.equal(hookDecision({ tool_name: 'Edit', tool_input: { file_path: path.join(repo, 'third_party', 'README.md'), old_string: 'a', new_string: 'clean' } }, repo, banned), null);
+  assert.match(hookDecision({ tool_name: 'Edit', tool_input: { file_path: path.join(repo, 'third_party', 'README.md'), old_string: 'a', new_string: 'AcmeCorp' } }, repo, banned), /banned name/);
 });

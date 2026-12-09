@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Name guard: core paths and contents outside the private .xrbuild/ workspace must stay neutral
-// (the rule: docs/confidentiality.md, openspec/config.yaml). The entire private workspace is excluded. The banned names exist
+// (the rule: docs/confidentiality.md, openspec/config.yaml). The entire private workspace is excluded. Vendored
+// upstream material in third_party/<id>/ is exempt only file by file, when its bytes verify against the package
+// manifest (tools/vendored); every unverified file there fails, and the editor hook refuses hand writes there. The banned names exist
 // only as hashes (banned.sha256); no plain
 // list is kept anywhere. Text and paths are split into words (on non-alphanumerics and camel-case
 // boundaries); every word, run of 2-3 words, and their concatenation is hashed and looked up. A word inside
@@ -21,6 +23,8 @@ import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AREA, inArea, packageOf, verifyArea } from '../vendored/manifest.mjs';
+import { trackedAreaEntries } from '../vendored/vendored.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(HERE, '../..');
@@ -142,15 +146,32 @@ export function checkFile(rel, content, banned) {
   return out;
 }
 
+/**
+ * The vendored area's verdict for a repo: verified paths, and failures as hits ({ file, line: 0, reason }). Package
+ * folder names are ours, so a banned name in one is reported like any path.
+ */
+export function checkVendored(repo, banned, { staged = false } = {}) {
+  const entries = trackedAreaEntries(repo, { staged });
+  const { verified, failures } = verifyArea(entries);
+  const hits = failures.map((f) => ({ file: f.path, line: 0, reason: f.reason }));
+  for (const id of new Set(entries.map((e) => packageOf(e.path)).filter(Boolean))) {
+    hits.push(...findNames(id, banned).map((h) => ({ file: `${AREA}/${id}`, line: 0, word: h.word })));
+  }
+  return { verified, hits };
+}
+
 /** Every tracked file (or the staged ones) of a repo. The hash list itself is skipped. */
 export async function checkRepo(repo, banned, { staged = false } = {}) {
   const list = staged
     ? git(['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'], repo)
     : git(['ls-files', '-z'], repo);
   const files = list.toString('utf8').split('\0').filter(Boolean);
-  const hits = [];
+  const vendored = checkVendored(repo, banned, { staged });
+  const hits = [...vendored.hits];
   for (const rel of files) {
     if (path.resolve(repo, rel) === HASH_FILE || !checksContents(rel)) continue;
+    // A verified vendored file is upstream bytes: its path and contents are not ours to name-check.
+    if (inArea(rel) && vendored.verified.has(rel)) continue;
     let content = null;
     try {
       content = staged ? git(['show', `:${rel}`], repo) : await fs.readFile(path.join(repo, rel));
@@ -160,7 +181,7 @@ export async function checkRepo(repo, banned, { staged = false } = {}) {
   return hits;
 }
 
-const report = (hits) => hits.map((h) => `${h.file}${h.line ? `:${h.line}` : ' (path)'}: ${h.word}`).join('\n');
+const report = (hits) => hits.map((h) => (h.reason ? `${h.file}: ${h.reason}` : `${h.file}${h.line ? `:${h.line}` : ' (path)'}: ${h.word}`)).join('\n');
 
 /** A path in its canonical long form (8.3 short names expanded), also for a file that does not exist yet. */
 export function canonical(p) {
@@ -184,6 +205,11 @@ export function hookDecision(input, repo, banned) {
   const rel = path.relative(canonical(repo), file);
   if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
   if (file === canonical(HASH_FILE)) return null;
+  const posix = rel.split(path.sep).join('/');
+  if (packageOf(posix)) {
+    return `name guard: ${posix} is vendored upstream material; it is never edited by hand. `
+      + 'Add, update or remove a package with `pnpm vendored add|update|remove` (tools/vendored).';
+  }
   const texts = [ti.content, ti.new_string, ...(ti.edits ?? []).map((e) => e.new_string)].filter((t) => typeof t === 'string');
   const hits = checkFile(rel.split(path.sep).join('/'), Buffer.from(texts.join('\n')), banned);
   if (!hits.length) return null;
@@ -204,7 +230,7 @@ async function main(argv) {
     const hits = await checkRepo(REPO, banned, { staged: rest.includes('--staged') });
     if (!banned.size) console.warn('name guard: banned.sha256 is empty; add names with `pnpm names add <name>`');
     if (hits.length) {
-      console.error(`name guard: ${hits.length} banned name(s) in the repository:\n${report(hits)}`);
+      console.error(`name guard: ${hits.length} problem(s) (banned names or unverified vendored files):\n${report(hits)}`);
       return 1;
     }
     console.log(`name guard: no banned names (${banned.size} hashes)`);

@@ -165,3 +165,48 @@ test('local rehearsal retains private subtree history and LFS bytes while filter
   assert.equal(audit(fresh, ['refs/heads/main'], options).clean, true);
   assert.equal(g('rev-parse', `${split}^{tree}`), subtree, 'source private history unchanged');
 });
+
+// A vendored package (made-up upstream) whose bytes spell a banned name in a path and in contents.
+function vendor(write, files, id = 'sample-assets') {
+  const sha = (b) => createHash('sha256').update(b).digest('hex');
+  const manifest = {
+    version: 1, id,
+    upstream: { name: 'example', url: 'https://example.org/', version: '1.0.0',
+      archive: { url: 'https://registry.npmjs.org/example/-/example-1.0.0.tgz', sha256: 'a'.repeat(64), root: 'package/' } },
+    licence: { id: 'MIT', file: 'LICENSE.md' },
+    files: Object.fromEntries(Object.entries(files).map(([p, b]) => [p, { size: Buffer.byteLength(b), sha256: sha(Buffer.from(b)) }])),
+  };
+  write(`third_party/${id}/vendored.json`, JSON.stringify(manifest, null, 2));
+  for (const [p, b] of Object.entries(files)) write(`third_party/${id}/files/${p}`, b);
+}
+const UPSTREAM = { 'LICENSE.md': 'Copyright RestrictedFixture authors\n', 'restrictedfixture/profile.json': '{"id":"restrictedfixture-a"}\n' };
+
+test('verified vendored files may spell prohibited names in paths and contents', (t) => {
+  const { repo, write, commit } = fixture(t);
+  vendor(write, UPSTREAM); commit();
+  const result = audit(repo, ['refs/heads/main'], options);
+  assert.deepEqual(result.findings, []);
+  assert.equal(result.clean, true);
+});
+
+test('the same bytes outside a verified vendored path are still reported', (t) => {
+  const { repo, write, commit } = fixture(t);
+  vendor(write, UPSTREAM);
+  write('docs/copied.md', UPSTREAM['LICENSE.md']); commit();
+  assert.ok(kinds(audit(repo, ['refs/heads/main'], options)).includes('prohibited-name'));
+});
+
+test('unverified vendored files are reported in any commit of the history', (t) => {
+  const { repo, write, commit } = fixture(t);
+  vendor(write, UPSTREAM);
+  write('third_party/sample-assets/files/notes.txt', 'restrictedfixture notes\n'); commit();
+  const result = audit(repo, ['refs/heads/main'], options);
+  assert.ok(kinds(result).includes('vendored-unverified'));
+  assert.ok(kinds(result).includes('prohibited-name'), 'the unlisted file is scanned like any other');
+});
+
+test('a vendored package folder name is ours and stays checked', (t) => {
+  const { repo, write, commit } = fixture(t);
+  vendor(write, { 'LICENSE.md': 'MIT\n' }, 'restrictedfixture-assets'); commit();
+  assert.ok(kinds(audit(repo, ['refs/heads/main'], options)).includes('prohibited-path'));
+});

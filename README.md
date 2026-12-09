@@ -144,6 +144,18 @@ pnpm fetch-deps --only cef,nlohmann
 pnpm fetch-deps --update-lock
 ```
 
+Small open-source material that is not ours (models, licences, data) is committed instead, byte for byte as its
+authors published it, in `third_party/<id>/` with a `vendored.json` manifest that pins the public upstream archive and
+the licence. `pnpm vendored` is the only writer and checks it; builds copy it with its licence and a notice. Rules and
+size limits: [Confidentiality](docs/confidentiality.md#vendored-material).
+
+```text
+pnpm vendored verify [--upstream]
+pnpm vendored add <id> --archive <https url> --name <name> --home <https url> --version <v> --licence-id <SPDX> [--root <prefix/>] [--include <glob>]...
+pnpm vendored update <id> --archive <https url> --version <v>
+pnpm vendored remove <id>
+```
+
 JS dependencies (three.js, Vite, lucide, ...) come from the package registry through pnpm: `pnpm install`
 here (`packages/*`, `tools/*`), and in the workspace (the panel runs it there when needed).
 The core-owned `embedded/` package workspace stays separate. Root `setup:embedded`, `build:embedded` and `test:embedded`
