@@ -1,3 +1,6 @@
-Fetched core native binaries no longer live here: `pnpm fetch-deps` puts them in the git-ignored
-`.cache/native-deps/` and moves an older checkout's entries from this folder there. Workspace plugins keep the
-workspace's own `third_party/`. Nothing here is committed except this file.
+Committed upstream material that is not ours, byte for byte as its authors published it: one folder per package,
+`third_party/<id>/`, with a `vendored.json` manifest (upstream, pinned archive, licence, size and SHA-256 of every file)
+and the upstream files under `files/`. Only `pnpm vendored add|update|remove` writes a package, and the name guard
+fails any file here that does not match its manifest. This README is the only file of ours in the folder. Fetched
+native binaries live in the git-ignored `.cache/native-deps/` (`pnpm fetch-deps`). Rules:
+[Confidentiality](../docs/confidentiality.md#vendored-material).

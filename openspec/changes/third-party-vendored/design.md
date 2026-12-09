@@ -118,7 +118,12 @@ generations under `build/native-deps/`.
 .cache/
 ```
 
-- The `third_party/*` and `!third_party/README.md` lines are removed: `third_party/` is tracked.
+- The `third_party/*` and `!third_party/README.md` lines are removed: `third_party/` is tracked. Only the four
+  legacy fetched names (`/third_party/.cache/`, `cef/`, `nlohmann/`, `hand-tracking/`) stay ignored, so a checkout
+  that has not run the migration yet cannot stage them; they are never valid package ids for that reason.
+- The legacy migration (`tools/fetch-deps/native-deps.mjs`) never moves an entry holding `vendored.json`, moves
+  nothing when Git cannot list the checkout's tracked files, and keeps Git configuration passed through the
+  environment (such as `safe.directory`).
 - `third_party/README.md` is our only file in the folder and is name-checked like any core file. Every other
   entry must be a package folder `third_party/<id>/`.
 - Fetch-deps no longer writes into `third_party/` (D0), and a leftover untracked entry there is reported by

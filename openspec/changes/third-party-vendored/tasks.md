@@ -1,10 +1,10 @@
 ## 1. Git tracks third_party as committed upstream material without line-ending conversion
 
-- [ ] 1.1 Precondition: `native-deps-cache` is merged (fetched binaries live in `.cache/native-deps/`); rebase on it.
-- [ ] 1.2 `.gitignore`: remove `third_party/*` and `!third_party/README.md`; keep `.cache/` ignored with a comment stating the rule.
+- [x] 1.1 Precondition: `native-deps-cache` is merged (fetched binaries live in `.cache/native-deps/`); rebase on it.
+- [x] 1.2 `.gitignore`: remove `third_party/*` and `!third_party/README.md`; keep `.cache/` ignored with a comment stating the rule; keep only the four legacy fetched names in `third_party/` ignored until migrated.
 - [x] 1.3 `.gitattributes`: add `third_party/*/** -text`.
-- [ ] 1.4 Tests: `git check-attr text` is unset in a package folder and set for `third_party/README.md`; `.cache/` paths are ignored.
-- [ ] 1.5 `tools/fetch-deps/native-deps.mjs` (from `native-deps-cache`): `gitIn` clears only repository-selecting variables and keeps `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT` and `GIT_CONFIG_KEY_n`/`VALUE_n` (a `safe.directory` passed by environment survives); `trackedLegacyPaths` tells "no `.git`" apart from "Git failed", and on failure the migration moves nothing and warns; independent of Git, an entry holding `vendored.json` is never moved. Tests for each case.
+- [x] 1.4 Tests: `git check-attr text` is unset in a package folder and unspecified for `third_party/README.md`; `.cache/` paths are ignored.
+- [x] 1.5 `tools/fetch-deps/native-deps.mjs` (from `native-deps-cache`): `gitIn` clears only repository-selecting variables and keeps `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT` and `GIT_CONFIG_KEY_n`/`VALUE_n` (a `safe.directory` passed by environment survives); `trackedLegacyPaths` tells "no `.git`" apart from "Git failed", and on failure the migration moves nothing and warns; independent of Git, an entry holding `vendored.json` is never moved. Tests for each case.
 
 ## 2. The vendored tool verifies, checks upstream and re-vendors packages
 
@@ -36,4 +36,4 @@
 
 - [x] 6.1 `docs/confidentiality.md`: the vendored-area bullet (verified unmodified public open-source material only; never our files, never private material; no per-file exceptions).
 - [x] 6.2 `openspec/config.yaml` context: the same rule in one sentence.
-- [ ] 6.3 `README.md` Dependencies, `third_party/README.md`, `docs/development.md`: `third_party/` committed and not ours, `.cache/` fetched; `pnpm vendored` commands, addition rules, size guideline, focused tests.
+- [x] 6.3 `README.md` Dependencies, `third_party/README.md`, `docs/development.md`: `third_party/` committed and not ours, `.cache/` fetched; `pnpm vendored` commands, addition rules, size guideline, focused tests.

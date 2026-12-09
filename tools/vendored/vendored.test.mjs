@@ -238,3 +238,13 @@ test('the repository never converts line endings in a vendored package, but does
   assert.equal(attr('third_party/sample-assets/vendored.json'), 'third_party/sample-assets/vendored.json: text: unset');
   assert.equal(attr('third_party/README.md'), 'third_party/README.md: text: unspecified');
 });
+
+test('third_party packages are tracked while fetched dependencies stay ignored', () => {
+  const ignored = (p) => {
+    try { execFileSync('git', ['check-ignore', '-q', '--no-index', '--', p], { cwd: path.resolve(import.meta.dirname, '../..') }); return true; }
+    catch { return false; }
+  };
+  for (const p of ['third_party/README.md', 'third_party/sample-assets/vendored.json', 'third_party/sample-assets/files/LICENSE.md']) assert.equal(ignored(p), false, p);
+  for (const p of ['.cache/native-deps/cef/libcef.dll', '.cache/vendored/abc', 'third_party/cef/libcef.dll', 'third_party/nlohmann/json.hpp',
+    'third_party/.cache/x.tar.bz2', 'third_party/hand-tracking/sensor/dependency.json']) assert.equal(ignored(p), true, p);
+});
