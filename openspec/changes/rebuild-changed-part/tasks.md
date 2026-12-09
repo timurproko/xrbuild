@@ -1,8 +1,8 @@
 ## 1. Inputs have a shared fingerprint and one per package
 
-- [ ] 1.1 Return `shared` and `units` from `embeddedInputs`, assigning each file to its deepest package and unknown files to shared, with tests for each kind of file and for dependency propagation.
-- [ ] 1.2 Add `COMPONENT_RECIPE` and the guard test over the panel's build source files.
-- [ ] 1.3 Add the `XRB_REBUILD_SCOPE` switch with `units` in the development panel and `whole` in user mode, with tests that `whole` reproduces today's fingerprints.
+- [x] 1.1 Return `shared` and `units` from `embeddedInputs`, assigning each file to its deepest package and unknown files to shared, with tests for each kind of file and for dependency propagation.
+- [x] 1.2 Add `COMPONENT_RECIPE` and the guard test over the panel's build source files.
+- [x] 1.3 Add the `XRB_REBUILD_SCOPE` switch with `units` in the development panel and `whole` in user mode, with tests that `whole` reproduces today's fingerprints.
 
 ## 2. Application components follow plugin packages only
 
