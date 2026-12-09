@@ -2,7 +2,7 @@
 
 ### Requirement: Rebuild skips current native output
 
-Rebuild SHALL compile the host and the selected native plugins only when the freshness check used before Run reports them missing or outdated, and SHALL name each skipped step in its log. Rebuild all SHALL prepare every entry regardless of its state, including application components whose inputs are unchanged, with the same dialog, guards and cancellation as Rebuild.
+Rebuild SHALL compile the host and the selected native plugins only when the freshness check used before Run reports them missing or outdated, and SHALL name each skipped step in its log. Rebuild all SHALL rebuild application components and compile the host and plugins regardless of their state, as Rebuild did before, with the same dialog, guards and cancellation as Rebuild.
 
 #### Scenario: Nothing changed
 - **WHEN** Rebuild is pressed while components, host and plugins are current

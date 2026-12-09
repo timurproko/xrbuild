@@ -80,9 +80,85 @@ with their generation, as today.
 - A damaged shared store → D3's retry with a fresh store, and the installed tree is fingerprinted as today.
 - People expect Rebuild to redo everything → the log names each skipped step, and Rebuild all is one menu entry away.
 
+## Implementation notes
+
+Decisions taken during implementation, in the spirit of D1–D4:
+
+- **Rebuild all lives at the end of the panel menu.** Since #151 the menu holds no Restart, Rebuild or Update (they live
+  in the status bar), so there is no Rebuild entry to put it under. Rebuild all ends the menu after a separator, on the
+  panel's own origin only (a tool on another origin shows no Rebuild all); its `?maintenance=rebuild-all` link works
+  like the other maintenance links. It is the one maintenance entry in the menu because the status bar shows Rebuild
+  only while something is stale, and Rebuild all is wanted exactly when nothing is.
+- **What `force` means now.** `force` is set only by Rebuild all. Behaviour that used to hang on `force` but belongs to
+  every Rebuild keys on `action: 'rebuild'` instead: installing components that are declared but not installed, and
+  restarting the panel after the job to load changed plugin code. Skipped steps are named through a `current` line on
+  the preparation entry: `Application components are current: skipped.` and `Host and plugins are current: skipped.`
+- **Rebuild all forces components and native output, not workspace packages.** The proposal defines Rebuild all as
+  what Rebuild did before, and that never reinstalled current workspace packages (doing so would also restart the panel
+  after every Rebuild all). The spec requirement now says "application components and the host and plugins" instead
+  of "every entry".
+- **D2 compares the portable fingerprint read before the build.** `rebuildCoreHost` reads the runtime it may keep
+  (`reusableHostRuntime`: a complete receipt for this core, source and portable recipe whose runtime still matches its
+  output and portable fingerprints) before it marks the receipt as building. The checks are the ones
+  `resolvedHostPaths` makes, now shared as `completeHostReceipt` and `verifiedHostRuntime`; only the source fingerprint
+  may differ. The final `writeHostReceipt` checks the kept runtime against both fingerprints again. The producer pin
+  (`REVIEWED_PREREQUISITE_PRODUCER`) was re-reviewed for this, with a note: no recipe change.
+- **D2 does not apply to a comment-only host source change.** Benchmark case 5 publishes a new runtime on every run:
+  `app-host.exe`, its PDB and map, and `host-tests.exe` differ after a comment is appended to `app_icon.cpp`, because
+  the PDB records source checksums and the exe carries the PDB's signature. Changing link options to avoid this would
+  change the build recipe, which this change does not do. D2 does apply whenever the compiled bytes are equal, which
+  is the case for Rebuild all with unchanged sources (measured below) and for input changes that compile to the same
+  files.
+- **pnpm installs a damaged stored file.** As D3 anticipated, the test that damages a stored file showed that pnpm 9's
+  offline install copies it without re-hashing. So before an offline install the runner checks every stored file
+  against its content address (pnpm names each file under `v3/files/<2 hex>/` by the SHA-512 of its content; `-exec`
+  marks executables, `-index.json` files are the indexes). A mismatch, an unexpected entry or a non-plain file counts
+  as damage: the store is removed and the install runs online once, as for a failed offline install. A file the store
+  lacks makes the offline install fail, with the same recovery.
+- **Generations made before this change keep their own store.** A working generation that already has `<work>/store`
+  (an existing working copy) keeps installing from it, so its `node_modules` keep matching the store pnpm recorded.
+  New generations use `store-<key>` of the embedded state root of the workspace they are installed for; an embedded
+  working copy's root is its projects workspace. The complete marker is `.xrb-store-complete.json` with the key.
+- **Cache cleanup names stores with generations.** `GET plugins/cache` lists other lock files' `store-*` folders as
+  candidates and the current one as retained; `DELETE plugins/cache` accepts their names in `generations` beside
+  `w-*` names, with the same review revision, lock and quarantine rules.
+- **The benchmark follows plain Rebuild.** `rebuild-bench.ts` now runs the native step only when
+  `resolvedHostFreshness` reports missing or outdated output, as `nativeRebuildNeeded` does, and writes the same
+  skipped lines. Rebuild all's native step is measured separately below.
+
 ## Measured results
 
-Added during implementation: the benchmark's five cases before and after each decision.
+`XRB_BENCH_ROOT=<empty folder> node packages/control-panel/test/fixtures/rebuild-bench.ts`, all five cases, three runs
+per case, medians in seconds; same machine and settings as the `rebuild-benchmark` baseline (Intel Core Ultra 9 275HX,
+Windows 11 10.0.26300, Visual Studio 2022 Build Tools, Node v24.21.0, Microsoft Defender real-time protection off).
+Before is the #154 baseline at `cd24a549`; after is this change at `c83a4f6e`.
+
+| Step | 1 first build | 2 nothing changed | 3 plugin file | 4 app file | 5 host source |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **checks** | 0.0 → 0.0 | 1.5 → 2.1 | 1.4 → 2.1 | 1.4 → 2.0 | 1.4 → 1.5 |
+| **application components** | 24.7 → 25.3 | — | 24.3 → 22.8 | 24.0 → 22.5 | — |
+| component install | 8.6 → 8.7 | — | 8.7 → 6.5 | 8.4 → 6.4 | — |
+| **host and plugins** | 193.9 → 191.2 | 42.5 → skipped | 42.5 → skipped | 43.1 → skipped | 43.8 → 45.9 |
+| host compile | 144.9 → 143.0 | 4.2 → — | 4.1 → — | 4.0 → — | 6.2 → 6.3 |
+| host portable verification | 31.9 → 32.8 | 31.5 → — | 31.6 → — | 32.5 → — | 30.7 → 32.3 |
+| **total** | 218.6 → 216.2 | 44.0 → **2.1** | 68.3 → **24.8** | 68.3 → **24.6** | 45.2 → 47.3 |
+
+Runs of one case varied by at most 3.5 s (case 5 run 1, the first compile after the edit). What the numbers say:
+
+- With nothing changed, a Rebuild now ends in about 2 s: only the checks run. The checks grew by about 0.6 s because
+  they now include the native freshness check (host source fingerprint and plugin times), which Rebuild used to skip
+  under `force`.
+- A changed plugin or app file no longer pays the host step (about 42 s); the offline install from the shared store
+  saves about 2 s of the 8.6 s install. The rest of the install is pnpm linking and copying files into the generation,
+  which `rebuild-changed-part` addresses.
+- A changed host source still compiles and publishes a new runtime (see the implementation note on D2); it costs what
+  it did, plus the new native check.
+- Case 1 is unchanged: an empty workspace has no store and no runtime to reuse.
+
+Rebuild all with nothing changed, measured on the same copy after the benchmark (three runs of the forced native step,
+what Rebuild all runs after the components): host and plugins 11.2, 11.4 and 11.4 s, each run logging
+`Host output is unchanged: keeping runtime r-…` (host compile 4.1–4.4 s, runtime publication 1.3–1.4 s, no portable
+verification, native plugins 1.5 s). Before this change the same step took 42.5 s.
 
 ## Order
 

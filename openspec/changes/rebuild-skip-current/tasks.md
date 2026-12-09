@@ -20,5 +20,5 @@
 
 ## 5. Docs describe the new Rebuild
 
-- [ ] 5.1 Run the rebuild benchmark before and after and record the five cases in `design.md`.
-- [ ] 5.2 Update `docs/development.md` and the README's Rebuild description.
+- [x] 5.1 Run the rebuild benchmark before and after and record the five cases in `design.md`.
+- [x] 5.2 Update `docs/development.md` and the README's Rebuild description.
