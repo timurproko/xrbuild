@@ -51,7 +51,13 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed after rebuild-skip-current's review fix: RebuildOptions gains contributionsOnly, which runs only the plugins'
 // native-rebuild contributions and skips the host and native plugins; a normal build runs the same steps as before.
 // No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '098aa93f4cf37a73cb19d045e805f68bcb1ba1aa729e0bfac66803baeca45f22';
+// Reviewed after host-verification-fast: the implementation of the portable verification recipe changed, its rules did
+// not. The root search moved to portable-scan.ts and portable-scan-worker.ts with the same windows, overlap, decodings and
+// matcher, searched on worker threads for large files; a file whose path and bytes equal a file of the previous runtime,
+// verified with the same roots, reviewed supplier hashes and verifier version (the receipt's new portableCheck), is not
+// searched again, and every file is still re-hashed. The kept-runtime shortcut now also requires an equal portableCheck,
+// so it keeps fewer runtimes, never more. Compiler invocation, metadata and the files a runtime contains are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = '764ef8460d2ec77245d895be0286a1607c6362e98556417bb05523af31f9b01c';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
