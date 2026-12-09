@@ -110,19 +110,46 @@ export async function resolvedHostPaths(repo: string, workspace: string): Promis
       return { ...base, ...packaged };
     }
     if (lstatSync(path.join(hp.stateRoot, HOST_LOCK), { throwIfNoEntry: false })) throw new Error('Host rebuild lock exists; wait for completion or verify the previous builder stopped');
-    const { receipt, builtMs } = await readReceipt(path.join(hp.stateRoot, HOST_RECEIPT));
-    if (receipt?.core !== canonicalFuturePath(repo) || receipt.source !== hp.hostDir || receipt.status !== 'complete')
-      throw new Error('Host rebuild is incomplete, failed or belongs to another core/source; rebuild the host');
-    if (receipt.version !== 2 || receipt.portablePolicy !== HOST_PORTABLE_POLICY)
-      throw new Error('Host portable build recipe is obsolete or missing; rebuild the host');
-    if (typeof receipt.inputs !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.inputs) || typeof receipt.runtime !== 'string' || !/^r-[a-zA-Z0-9]{6}$/.test(receipt.runtime)) throw new Error('Invalid host runtime receipt');
+    const { receipt, builtMs } = await completeHostReceipt(repo, hp);
     if (receipt.inputs !== hostSourceFingerprint(repo)) throw new Error('Host source, dependency pins or portable recipe changed; rebuild the host');
-    const releaseDir = path.join(hp.stateRoot, receipt.runtime), exe = path.join(releaseDir, 'app-host.exe');
-    await nativeDirectory(workspace, releaseDir);
-    if (!(await fs.lstat(exe)).isFile() || nativeBinaryFingerprint(releaseDir) !== receipt.output
-      || typeof receipt.portableOutput !== 'string' || await portableNativeFingerprint(releaseDir) !== receipt.portableOutput) throw new Error('Host runtime output is missing, changed or unsafe; rebuild the host');
+    const { releaseDir, exe } = await verifiedHostRuntime(workspace, hp, receipt);
     return { ...base, releaseDir, exe, rebuilt: true, inputs: receipt.inputs, builtMs };
   } catch (error) { return { ...base, problem: (error as Error).message }; }
+}
+
+/** The receipt of a complete host build of this core and source with the current portable recipe; throws otherwise. */
+async function completeHostReceipt(repo: string, hp: ReturnType<typeof hostCachePaths>) {
+  const { receipt, builtMs } = await readReceipt(path.join(hp.stateRoot, HOST_RECEIPT));
+  if (receipt?.core !== canonicalFuturePath(repo) || receipt.source !== hp.hostDir || receipt.status !== 'complete')
+    throw new Error('Host rebuild is incomplete, failed or belongs to another core/source; rebuild the host');
+  if (receipt.version !== 2 || receipt.portablePolicy !== HOST_PORTABLE_POLICY)
+    throw new Error('Host portable build recipe is obsolete or missing; rebuild the host');
+  if (typeof receipt.inputs !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.inputs) || typeof receipt.runtime !== 'string' || !/^r-[a-zA-Z0-9]{6}$/.test(receipt.runtime)) throw new Error('Invalid host runtime receipt');
+  return { receipt, builtMs };
+}
+
+/** The receipt's published runtime, when its files still match the receipt's output and portable fingerprints. */
+async function verifiedHostRuntime(workspace: string, hp: ReturnType<typeof hostCachePaths>, receipt: { runtime: string; output?: unknown; portableOutput?: unknown }) {
+  const releaseDir = path.join(hp.stateRoot, receipt.runtime), exe = path.join(releaseDir, 'app-host.exe');
+  await nativeDirectory(workspace, releaseDir);
+  if (!(await fs.lstat(exe)).isFile() || typeof receipt.output !== 'string' || nativeBinaryFingerprint(releaseDir) !== receipt.output
+    || typeof receipt.portableOutput !== 'string' || await portableNativeFingerprint(releaseDir) !== receipt.portableOutput) throw new Error('Host runtime output is missing, changed or unsafe; rebuild the host');
+  return { releaseDir, exe };
+}
+
+/**
+ * The published runtime a host rebuild may keep when its new output is the same: the current receipt is complete for
+ * this core, source and portable recipe, and its runtime still matches the receipt. The source fingerprint may differ
+ * (that is why the host is rebuilding). Null when there is none to keep; the rebuild then publishes a new runtime.
+ */
+export async function reusableHostRuntime(repo: string, workspace: string): Promise<{ runtime: string; output: string; portableOutput: string } | null> {
+  try {
+    const hp = hostCachePaths(repo, workspace);
+    await validateHostCache(repo, workspace);
+    const { receipt } = await completeHostReceipt(repo, hp);
+    await verifiedHostRuntime(workspace, hp, receipt);
+    return { runtime: receipt.runtime, output: receipt.output, portableOutput: receipt.portableOutput };
+  } catch { return null; }
 }
 
 export async function writeHostReceipt(repo: string, workspace: string, status: 'building' | 'complete' | 'failed', inputs: string, runtime?: string, verifiedOutput?: string, portableOutput?: string, signal?: AbortSignal): Promise<void> {

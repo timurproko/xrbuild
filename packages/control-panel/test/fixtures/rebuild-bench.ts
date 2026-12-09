@@ -3,8 +3,10 @@
  *
  * Copies the core inputs of the checkout it is started from (embedded/, packages/, native/, tools/, templates/ and the
  * root pins) into <root>/core, uses <root>/workspace as the workspace and drives the same recipe as an explicit Rebuild
- * (panel.ts preparation list with `force`): the checks, application components when they need building
- * (setupEmbeddedServices) and the host with the selected plugins in the native builder worker (rebuildHostInWorker).
+ * (panel.ts preparation list, action 'rebuild'): the checks, application components when they need building
+ * (setupEmbeddedServices) and, when the freshness check Run trusts reports them missing or outdated
+ * (resolvedHostFreshness), the host with the selected plugins in the native builder worker (rebuildHostInWorker), or,
+ * when only a plugin's native-rebuild contribution is not current (staleContributions), that contribution alone.
  * The panel code is imported from the checkout; only the copy is passed as `core`. Step times are read from the
  * duration lines the recipe writes to its job log (src/step-timing.ts), so they are the numbers a Rebuild reports.
  *
@@ -36,8 +38,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { runProcess, type JobContext } from '../../src/jobs.ts';
 import { embeddedServiceReadiness, setupEmbeddedServices } from '../../src/service-artifacts.ts';
-import { findCmake, visualStudioGenerator } from '../../src/host-build.ts';
+import { findCmake, resolvedHostFreshness, visualStudioGenerator } from '../../src/host-build.ts';
 import { rebuildHostInWorker } from '../../src/host-build-worker.ts';
+import { staleContributions } from '../../src/plugin-native-rebuild.ts';
 import { workspaceDir } from '../../src/env.ts';
 import { parseDurationLine, rebuildSummaryLine, timed, type StepDuration } from '../../src/step-timing.ts';
 
@@ -141,7 +144,7 @@ if (libraries.dir) await fs.cp(libraries.dir, path.join(core, 'third_party'), { 
 console.log(`Core copy: ${files.length} files${libraries.dir ? ' and the native libraries' : ''} in ${core}`);
 
 // ---------------------------------------------------------------------------------------------------------------
-// One Rebuild: the recipe of panel.ts `preparations` for an explicit Rebuild (action 'rebuild', native, force).
+// One Rebuild: the recipe of panel.ts `preparations` for an explicit Rebuild (action 'rebuild', native).
 // ---------------------------------------------------------------------------------------------------------------
 interface RunResult { steps: StepDuration[]; totalMs: number; log: string }
 const embeddedDeclared = statSync(path.join(core, 'embedded/package.json'), { throwIfNoEntry: false })?.isFile() ?? false;
@@ -156,11 +159,22 @@ async function rebuild(workspace: string, name: string): Promise<RunResult> {
   } };
   const log = path.join(logs, `${name}.log`), start = performance.now();
   try {
-    // The panel's checks: application components (readiness) and, under force, the host always rebuilds.
-    const services = await timed(line, 'checks', () => embeddedServiceReadiness(core, workspace), steps);
+    // The panel's checks: application components (readiness), the host and plugins (nativeRebuildNeeded) and, when
+    // those are current, the plugins' native-rebuild contributions.
+    const { services, native, contributions } = await timed(line, 'checks', async () => {
+      const services = await embeddedServiceReadiness(core, workspace);
+      const fresh = hostSkip ? null : await resolvedHostFreshness(core, workspace);
+      const native = !!fresh && (!fresh.exists || fresh.outdated);
+      return { services, native, contributions: hostSkip || native ? [] : await staleContributions(core, workspace) };
+    }, steps);
     if (embeddedDeclared && (services.needsBuild || !services.installed))
       await timed(line, 'application components', () => setupEmbeddedServices(core, workspace, ctx), steps);
-    if (!hostSkip) await timed(line, 'host and plugins', () => rebuildHostInWorker(core, workspace, ctx, { cmake: cmake!, generator: generator! }), steps);
+    else line('Application components are current: skipped.');
+    if (native) await timed(line, 'host and plugins', () => rebuildHostInWorker(core, workspace, ctx, { cmake: cmake!, generator: generator! }), steps);
+    else if (!hostSkip) {
+      line('Host and plugins are current: skipped.');
+      if (contributions.length) await timed(line, 'host and plugins', () => rebuildHostInWorker(core, workspace, ctx, { cmake: cmake!, generator: generator!, contributionsOnly: true }), steps);
+    }
   } catch (error) {
     await fs.writeFile(log, lines.join('\n'));
     throw new Error(`${name} failed: ${(error as Error).message}\n${lines.slice(-30).join('\n')}\nFull log: ${log}`);

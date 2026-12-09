@@ -339,7 +339,8 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
     progress.show(placeholder);
     if (!await desktopSetupBeforeRebuild(safe, {progress,onJob:options.onJob,action:setupAction})) { progress.close(); return null; }
     if (globalThis.document?.xrbPanelRestarting) { progress.close({ restart: false }); return null; }
-    const response = await fetch(new URL(route, safe), {method: 'POST'});
+    // Rebuild all asks the same route to prepare every entry, not only the stale ones.
+    const response = await fetch(new URL(route, safe), options.all ? {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({all: true})} : {method: 'POST'});
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || `${label} failed (${response.status})`);
     started = body;
@@ -399,6 +400,7 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
   return null;
 }
 
+/** Rebuild: prepares what is missing or outdated. With `all: true`, Rebuild all: every entry from zero, same dialog and job. */
 export function rebuildHostInPlace(origin = globalThis.location?.origin, options = {}) {
   return followJobInPlace(origin, '/api/host/rebuild', null, options, 'Rebuild');
 }

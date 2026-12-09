@@ -109,9 +109,11 @@ test('explicit Rebuild installs missing service dependencies and refreshes idle 
   const initial = await f.request('/api/host/rebuild');
   const done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(initial.body.id)!);
   assert.equal(done.state, 'done', done.lines.join('\n')); assert.ok(f.counts().installs > before);
-  for (const part of ['component inputs', 'component plan', 'component copy', 'component install', 'component output check', 'plugin services reload', 'application components', 'toolchain', 'host and plugins'])
+  for (const part of ['component inputs', 'component plan', 'component copy', 'component install', 'component output check', 'plugin services reload', 'application components'])
     assert.ok(done.lines.some(line => line.startsWith(`${part}: `) && / s$/.test(line)), `${part} duration line`);
-  assert.match(done.lines.find(line => line.startsWith('Rebuild took '))!, /^Rebuild took \d+\.\d s: checks \d+\.\d s, application components \d+\.\d s, host and plugins \d+\.\d s$/);
+  // The fixture core has no native host source: the native step is current and skipped, so it writes no duration.
+  assert.ok(done.lines.includes('Host and plugins are current: skipped.'));
+  assert.match(done.lines.find(line => line.startsWith('Rebuild took '))!, /^Rebuild took \d+\.\d s: checks \d+\.\d s, application components \d+\.\d s$/);
   assert.equal((await f.request('/api/calibration', 'GET')).body.available, true);
 });
 
@@ -136,7 +138,8 @@ for (const origin of ['workspace', 'bundled']) for (const action of ['rebuild', 
   assert.notEqual((await embeddedServiceRuntime(f.core, f.user)).root, f.first.runtime);
   assert.equal((await f.request('/api/host', 'GET')).body.componentsNeedRebuild, false);
   assert.equal(f.counts().launches, action === 'run' ? 1 : 0);
-  assert.equal(f.counts().nativeBuilds, action === 'rebuild' ? 1 : 0);
+  // The fixture has no native host source, so no action compiles: Rebuild skips current native output (see below).
+  assert.equal(f.counts().nativeBuilds, 0);
 });
 
 for (const [mode, preparation] of [['native', 'current'], ['native', 'services'], ['native', 'native'], ['browser', 'current'], ['browser', 'services']] as const)
@@ -304,8 +307,100 @@ test('Rebuild installs workspace packages that no longer match the lockfile, the
   assert.equal(workspaceInstalls, 1);
   assert.ok(done.lines.some(line => /install workspace packages/.test(line)), done.lines.join('\n'));
   assert.equal((done.result as { restartRequired?: boolean }).restartRequired, true, 'a restart loads packagers whose import failed before the install');
+  assert.ok(done.lines.includes('Host and plugins are current: skipped.'), 'the restart follows also when the native step is skipped');
   await fs.rm(path.join(f.user, 'package.json'));
   const again = await f.request('/api/host/rebuild');
   assert.equal((await f.server.panel.jobs.wait(f.server.panel.jobs.get(again.body.id)!)).state, 'done');
   assert.equal(workspaceInstalls, 1, 'a workspace without packages installs nothing');
+});
+
+/** The native step's freshness, as nativeRebuildNeeded (the check before Run) reports it. */
+function nativeFreshness(f: Awaited<ReturnType<typeof components>>, needed: boolean) {
+  (f.server.panel as unknown as { nativeRebuildNeeded: () => Promise<boolean> }).nativeRebuildNeeded = async () => needed;
+}
+async function rebuild(f: Awaited<ReturnType<typeof components>>, body?: unknown) {
+  const started = await f.request('/api/host/rebuild', 'POST', body);
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  const done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(started.body.id)!);
+  assert.equal(done.state, 'done', done.lines.join('\n'));
+  return done;
+}
+
+test('Rebuild with nothing stale compiles and installs nothing and names each skipped step', async t => {
+  const f = await components(t); nativeFreshness(f, false);
+  const before = f.counts(), refreshed: string[] = [];
+  (f.server.panel as unknown as { refreshEmbeddedWorkingCopies: (reason: string) => Promise<null> }).refreshEmbeddedWorkingCopies = async reason => { refreshed.push(reason); return null; };
+  const done = await rebuild(f);
+  assert.deepEqual(f.counts(), before, 'no compiler or package manager runs');
+  assert.ok(done.lines.includes('Application components are current: skipped.'));
+  assert.ok(done.lines.includes('Host and plugins are current: skipped.'));
+  assert.ok(!done.lines.some(line => /compile the host|prepare application components/.test(line)));
+  assert.match(done.lines.find(line => line.startsWith('Rebuild took '))!, /^Rebuild took \d+\.\d s: checks \d+\.\d s$/);
+  assert.equal(done.title, 'rebuild app-host');
+  assert.deepEqual(refreshed, ['after Rebuild'], 'working copies are still refreshed after a Rebuild that skipped everything');
+});
+
+test('Rebuild compiles the host and plugins when they are outdated or missing', async t => {
+  const f = await components(t); nativeFreshness(f, true);
+  const outdated = await rebuild(f);
+  assert.equal(f.counts().nativeBuilds, 1); assert.ok(!outdated.lines.includes('Host and plugins are current: skipped.'));
+  assert.ok(outdated.lines.some(line => line.includes('compile the host')));
+  // The real check: a host source without a built host is missing output.
+  delete (f.server.panel as unknown as { nativeRebuildNeeded?: unknown }).nativeRebuildNeeded;
+  await fs.mkdir(path.join(f.core, 'native/host'), { recursive: true });
+  await fs.writeFile(path.join(f.core, 'native/host/CMakeLists.txt'), 'project(fixture)');
+  await rebuild(f);
+  assert.equal(f.counts().nativeBuilds, 2);
+});
+
+test('Rebuild after a component change rebuilds components and skips the current native step', async t => {
+  const f = await components(t); nativeFreshness(f, false); await f.change();
+  const before = f.counts(), done = await rebuild(f);
+  assert.ok(f.counts().installs > before.installs); assert.equal(f.counts().nativeBuilds, 0);
+  assert.ok(done.lines.includes('Host and plugins are current: skipped.'));
+  assert.ok(!done.lines.includes('Application components are current: skipped.'));
+  assert.equal(f.server.panel.publishers.found[0]!.publisher.label, 'after');
+});
+
+test('Rebuild runs a plugin contribution that is not current while the current host and plugins stay skipped', async t => {
+  const f = await components(t); nativeFreshness(f, false);
+  let stale = ['camera: Native bridge is not built.']; const asked: string[] = [], options: unknown[] = [];
+  f.server.panel.rebuildDeps.staleContributions = async () => { asked.push('asked'); return stale; };
+  f.server.panel.rebuildDeps.rebuildNative = async (_core, _workspace, _ctx, option) => { options.push(option); stale = []; return {} as never; };
+  const done = await rebuild(f);
+  assert.deepEqual(options, [{ cmake: 'checked', generator: 'checked', contributionsOnly: true }], 'only the contributions run, with checked tools');
+  assert.ok(done.lines.includes('Host and plugins are current: skipped.'));
+  assert.ok(done.lines.includes('Rebuild: prepare plugin contributions…'));
+  assert.ok(!done.lines.some(line => line.includes('compile the host')));
+  // Current contributions: nothing runs, the skipped line stays.
+  const again = await rebuild(f);
+  assert.equal(options.length, 1); assert.ok(again.lines.includes('Host and plugins are current: skipped.'));
+  // A stale host is compiled whole, contributions included, without asking them first.
+  nativeFreshness(f, true); stale = ['camera: Native bridge is not built.']; asked.length = 0;
+  await rebuild(f);
+  assert.deepEqual(options.at(-1), { cmake: 'checked', generator: 'checked' }); assert.equal(asked.length, 0);
+  // Run keeps its own check: contributions are Rebuild's, never a reason for Run to compile.
+  nativeFreshness(f, false);
+  const project = path.join(f.user, 'projects/unsorted/demo'); await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist' }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<html><head></head><body>demo</body></html>');
+  const run = await f.request('/api/projects/demo/run', 'POST', { mode: 'built' });
+  assert.ok(run.status < 300, JSON.stringify(run.body));
+  await Promise.all(f.server.panel.jobs.list().map(job => f.server.panel.jobs.wait(job)));
+  assert.equal(asked.length, 0); assert.equal(options.length, 2, "Run compiled nothing");
+});
+
+test('Rebuild all prepares components and compiles the host and plugins although everything is current', async t => {
+  const f = await components(t); nativeFreshness(f, false);
+  const before = f.counts(), first = (await embeddedServiceReadiness(f.core, f.user));
+  assert.equal(first.needsBuild, false);
+  const done = await rebuild(f, { all: true });
+  assert.ok(f.counts().installs > before.installs, 'components are built again'); assert.equal(f.counts().nativeBuilds, 1);
+  assert.ok(!done.lines.some(line => /: skipped\.$/.test(line)), 'Rebuild all skips nothing');
+  assert.equal(done.kind, 'host-rebuild'); assert.equal(done.title, 'rebuild all');
+  assert.notEqual((await embeddedServiceRuntime(f.core, f.user)).root, f.first.runtime, 'a new component generation');
+  for (const body of [{ all: 'yes' }, { all: 1 }]) assert.equal((await f.request('/api/host/rebuild', 'POST', body)).status, 400);
+  // Plain Rebuild after it has nothing left to do.
+  const after = f.counts(); await rebuild(f, { all: false });
+  assert.deepEqual(f.counts(), after);
 });

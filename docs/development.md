@@ -230,12 +230,42 @@ as a failed build, and real Rebuild failures wrap their full summary.
 Focused regression commands: `node --test packages/control-panel/test/dev-launch.test.ts packages/control-panel/test/dev-workspace.test.ts packages/control-panel/test/env.test.ts` and `node --test tools/panel-bootstrap/test/runtime.test.mjs`.
 Lock/restart checks: `node --test packages/control-panel/test/host-build-lock.test.ts packages/control-panel/test/rebuild-restart.test.ts` and the opt-in `packages/control-panel/test/rebuild-restart-browser.test.ts` with Chrome configured.
 
+Rebuild prepares only the entries the preparation checks report missing or outdated, the same checks Run, Build and
+the development startup use: workspace packages, application components (their input fingerprint) and the host with
+the selected plugins (`nativeRebuildNeeded`: the host receipt's source fingerprint and each plugin's source times
+against its last successful build). Each entry it skips writes `Application components are current: skipped.` or
+`Host and plugins are current: skipped.`; the restart after the job and the working-copy refresh happen as before.
+When the host and plugins are current, Rebuild also asks each selected plugin's `native-rebuild` contribution whether
+it is current (its optional `nativeCurrent(context)` export, in a fresh worker; one without it is never current) and
+runs only the contributions when one is not, such as a missing or outdated camera bridge. Run and Build do not ask.
+**Rebuild all** (the last entry of the app menu, `POST /api/host/rebuild` with `{ "all": true }`) is the same job kind,
+dialog, guards and Cancel, with `force`: it rebuilds application components into a new generation and compiles the
+host and plugins even when they are current. A host build whose portable fingerprint equals the published runtime's,
+while that runtime still matches its receipt, keeps the runtime (`Host output is unchanged: keeping runtime r-…`)
+instead of copying and verifying it again; any other output publishes a new verified runtime. A comment-only source
+change still changes `app-host.exe` (its PDB records source checksums), so it publishes a new runtime.
+
+Embedded installs (application components, embedded project builds and working copies) share one pnpm store per lock
+file: `build/embedded/e-<core key>/store-<key>` in the workspace, where `<key>` hashes the lock file's bytes and the
+pinned package manager. The install stays frozen with scripts and pnpmfiles disabled and files copied into the
+generation. Once an install from a store succeeded it writes `.xrb-store-complete.json`, and later installs run
+`--offline` after checking every stored file against its content address; a damaged store or a failed offline install
+removes that store and installs online once. An install holds the store's lock (`store-<key>.lock`) for all of this,
+so another job installing from the same store waits; cleanup never removes a locked store. A generation that already
+had its own `store` keeps it. Cache cleanup
+(`GET`/`DELETE /api/plugins/cache`) keeps the current lock file's store and offers the others with their size.
+Focused checks: `node --test packages/control-panel/test/rebuild-components.test.ts
+packages/control-panel/test/host-runtime-reuse.test.ts packages/control-panel/test/embedded-package-store.test.ts
+packages/control-panel/test/cache-maintenance.test.ts`.
+
 Rebuild writes how long each step and its main parts took as job lines `<label>: <seconds> s` (also for a step that
 fails or is cancelled) and ends with `Rebuild took <seconds> s: <label> <seconds> s, …`. To measure Rebuild in five
 fixed cases (first build, nothing changed, one plugin file, one app file, one host source changed), run the
 disposable benchmark, which is not part of `pnpm test` and never writes to the checkout:
 `XRB_BENCH_ROOT=<new empty folder outside the checkout> node packages/control-panel/test/fixtures/rebuild-bench.ts`.
-Its header comment lists the cases, options and output format; speed changes compare against the same cases.
+Its header comment lists the cases, options and output format; speed changes compare against the same cases. It runs
+plain Rebuild's recipe (the native step only when it is outdated); the measured results of each speed change are in
+its OpenSpec design file.
 
 ### Development reload of the panel UI
 

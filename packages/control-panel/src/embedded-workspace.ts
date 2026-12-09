@@ -4,7 +4,8 @@ import path from 'node:path';
 import { parseDocument } from 'yaml';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath } from './extension-catalog.ts';
-import { buildJson, metadataText, buildInventory, embeddedDeclaration, embeddedInputs, inputHash, outputDirectory, scriptName, buildStateDirectory, prepareEmbeddedSnapshot, writeBuildReceipt } from './embedded-inputs.ts';
+import { buildJson, metadataText, buildInventory, embeddedDeclaration, embeddedInputs, embeddedStateRoot, inputHash, outputDirectory, scriptName, buildStateDirectory, prepareEmbeddedSnapshot, writeBuildReceipt } from './embedded-inputs.ts';
+export { embeddedStateRoot } from './embedded-inputs.ts';
 import type { JobContext } from './jobs.ts';
 import { assertAppRuntime, RUNTIME_PACKAGE, runtimeDeclaration } from './app-runtime.ts';
 import { timed } from './step-timing.ts';
@@ -161,10 +162,6 @@ export function embeddedPrerequisites(plan: Awaited<ReturnType<typeof embeddedWo
 }
 export const EMBEDDED_LOCK = 'operation.lock';
 export const EMBEDDED_RECEIPT = 'operation.json';
-export function embeddedStateRoot(core: string, workspace: string) {
-  const canonical = canonicalFuturePath(core), key = inputHash(process.platform === 'win32' ? canonical.toLowerCase() : canonical).slice(0, 20);
-  return path.join(canonicalFuturePath(workspace), 'build', 'embedded', `e-${key}`);
-}
 export type EmbeddedOperation = 'setup' | 'build' | 'test';
 export async function runEmbeddedWorkspace(core: string, workspace: string, operation: EmbeddedOperation, ctx: JobContext, options: { reserveRuntime?: boolean } = {}) {
   if (!['setup', 'build', 'test'].includes(operation)) throw new Error('Unknown embedded operation');

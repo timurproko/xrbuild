@@ -6,6 +6,7 @@ import { REPO } from '../src/env.ts';
 import { runEmbeddedWorkspace, embeddedStateRoot, EMBEDDED_LOCK } from '../src/embedded-workspace.ts';
 import { setupEmbeddedServices } from '../src/service-artifacts.ts';
 import { reviewWorkingCache, cleanWorkingCache } from '../src/cache-maintenance.ts';
+import { lockPackageStore, packageStoreKey } from '../src/embedded-inputs.ts';
 import { Panel } from '../src/panel.ts';
 import { EventHub } from '../src/http.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
@@ -127,4 +128,32 @@ importers:
     assert.equal((await fetch(server.url + projectPreviewRoute(p, pinned).slice(1))).status, 200);
     assert.equal(await fs.readFile(path.join(f.workspace, 'config/projects/keep/run.json'), 'utf8'), '{"private":"preserve"}');
   } finally { await server.close(); }
+});
+
+test('cleanup keeps the package store of the current lock file and offers the stores of other lock files', async t => {
+  const f = await fixture(t), root = embeddedStateRoot(f.core, f.workspace);
+  const current = `store-${packageStoreKey(await fs.readFile(path.join(f.core, 'embedded/pnpm-lock.yaml')), 'pnpm@9.15.9')}`;
+  await fs.access(path.join(root, current)); // made by the fixture's installs
+  const obsolete = 'store-0123456789abcdef0123';
+  await f.write(path.join(root, obsolete, 'v3/files/aa/package'), 'a package of an older lock file');
+  const review = await reviewWorkingCache(f.scope);
+  assert.equal(review.problem, null);
+  assert.ok(review.candidates.some(item => item.name === obsolete && item.bytes > 0));
+  assert.ok(!review.candidates.some(item => item.name === current));
+  assert.ok(review.retained.some(item => item.name === current && /current lock file/.test(item.reason)));
+  await assert.rejects(cleanWorkingCache(f.scope, { revision: review.revision, generations: [current], confirm: true }), /stale|unsafe/);
+  await assert.rejects(cleanWorkingCache(f.scope, { revision: review.revision, generations: ['store-../x'], confirm: true }), /Confirm/);
+  // A store an install holds is never offered, and one taken after the review is not removed.
+  const release = await lockPackageStore(path.join(root, obsolete), { line() {} });
+  const busy = await reviewWorkingCache(f.scope);
+  assert.ok(!busy.candidates.some(item => item.name === obsolete));
+  assert.ok(busy.retained.some(item => item.name === obsolete && item.reason === 'in use by an install'));
+  await assert.rejects(cleanWorkingCache(f.scope, { revision: review.revision, generations: [obsolete], confirm: true }), /stale|changed after review|in use/);
+  await fs.access(path.join(root, obsolete, 'v3/files/aa/package'));
+  await release();
+  const fresh = await reviewWorkingCache(f.scope);
+  const removed = await cleanWorkingCache(f.scope, { revision: fresh.revision, generations: [obsolete], confirm: true });
+  assert.deepEqual(removed.removed, [obsolete]);
+  await assert.rejects(fs.access(path.join(root, obsolete)));
+  await fs.access(path.join(root, current));
 });

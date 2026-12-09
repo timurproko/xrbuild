@@ -25,7 +25,7 @@ export function panelDestination(origin,page) {
   else if(page==='calibration')u.pathname='/calibration/';
   else if(page==='debug')u.pathname='/debug/';
   else if(page==='design-system')u.pathname='/design';
-  else if(['rebuild','restart','update'].includes(page))u.searchParams.set('maintenance',page);
+  else if(['rebuild','rebuild-all','restart','update'].includes(page))u.searchParams.set('maintenance',page);
   else throw new Error('Unknown panel destination');return u.href;
 }
 export function toolDestination(url,origin,passPanelOrigin=true) {
@@ -50,7 +50,7 @@ export function requestedNavigation(url) {
   const u=new URL(url),legacyPage=u.searchParams.get('page'),maintenance=u.searchParams.get('maintenance'),jobValue=u.searchParams.get('job');
   u.searchParams.delete('page');u.searchParams.delete('maintenance');u.searchParams.delete('job');
   const routePage=u.pathname==='/plugins'||u.pathname==='/plugins/'?'plugins':u.pathname==='/settings'||u.pathname==='/settings/'?'settings':u.pathname==='/'?'projects':null;
-  return {page:['projects','plugins','settings'].includes(legacyPage)?legacyPage:routePage,maintenance:['rebuild','restart','update'].includes(maintenance)?maintenance:null,job:/^[1-9]\d*$/.test(jobValue??'')?Number(jobValue):null,cleanUrl:u.href};
+  return {page:['projects','plugins','settings'].includes(legacyPage)?legacyPage:routePage,maintenance:['rebuild','rebuild-all','restart','update'].includes(maintenance)?maintenance:null,job:/^[1-9]\d*$/.test(jobValue??'')?Number(jobValue):null,cleanUrl:u.href};
 }
 /** One menu model for the panel and every standalone workspace tool. */
 export function navigationItems(origin,tools=[],current='projects',{maintenance=true}={}) {
@@ -64,14 +64,16 @@ export function navigationItems(origin,tools=[],current='projects',{maintenance=
     {id:'plugins',label:'Plugins',href:panelDestination(origin,'plugins')},
     {id:'settings',label:'Settings',href:panelDestination(origin,'settings')},
     {id:'calibration',label:'Cameras',href:panelDestination(origin,'calibration')},
-    ...(design?[{id:'design-system',label:'Design',href:panelDestination(origin,'design-system')}]:[])]
-    // Restart, Rebuild and Update live in the status bar along the bottom (status-bar.js), not in the menu.
+    ...(design?[{id:'design-system',label:'Design',href:panelDestination(origin,'design-system')}]:[]),
+    // Restart, Rebuild and Update live in the status bar along the bottom (status-bar.js), not in the menu. Only Rebuild
+    // all, which prepares everything even when nothing is stale (the status bar then shows no Rebuild), ends the menu.
+    ...(maintenance?[{separator:true},{id:'rebuild-all',label:'Rebuild all',href:panelDestination(origin,'rebuild-all')}]:[])]
     .map(item=>({...item,current:item.id===current}));
 }
 export function renderNavigationMenu(menu,{origin,tools=[],current='projects',indicators=false,maintenance=true}={}) {
   const items = navigationItems(origin,tools,current,{maintenance});
   menu.replaceChildren();
-  const ids={projects:'panel-home',plugins:'plugin-manager-open',settings:'settings-open','design-system':'design-system-open',rebuild:'host-rebuild',restart:'panel-restart',update:'panel-update'};
+  const ids={projects:'panel-home',plugins:'plugin-manager-open',settings:'settings-open','design-system':'design-system-open',rebuild:'host-rebuild','rebuild-all':'host-rebuild-all',restart:'panel-restart',update:'panel-update'};
   for(const item of items){
     const el=document.createElement(item.separator?'hr':'a');
     if(item.separator)el.setAttribute('role','separator');
@@ -157,9 +159,10 @@ export function menuKeyboard(event,menu,close) {
 /** Standalone tools keep native-camera framing/CORS policy unchanged: ordinary same-tab links. */
 export function mountToolNavigation(button,menu,{origin,tools,current,maintenance=true,discover=true}) {
   const events=new AbortController(),signal=events.signal;
-  renderNavigationMenu(menu,{origin,tools,current,indicators:maintenance,maintenance});
-  // Registered tools share the panel's full navigation (including Dev-only entries), not a hardcoded subset.
-  const safe=panelOrigin(origin);
+  // Registered tools share the panel's full navigation (including Dev-only entries), not a hardcoded subset. A tool on
+  // another origin shows no Rebuild all: maintenance is reached on the panel itself.
+  const safe=panelOrigin(origin),local=maintenance&&safe===location.origin;
+  renderNavigationMenu(menu,{origin,tools,current,indicators:maintenance,maintenance:local});
   // Restart, Rebuild and Update: the status bar along the bottom, kept current from the panel's status routes.
   const statusBar = maintenance && safe === location.origin
     ? mountStatusBar(document,{origin:safe,actions:{restart:()=>restartPanelInPlace(origin),rebuild:()=>rebuildHostInPlace(origin),update:()=>updateInPlace(origin)}})
@@ -170,7 +173,7 @@ export function mountToolNavigation(button,menu,{origin,tools,current,maintenanc
     if(!response.ok)return;
     const data=await response.json();if(signal.aborted||!Array.isArray(data.tools))return;
     const focused=menu.contains(document.activeElement)?document.activeElement?.dataset.navigation:null;
-    renderNavigationMenu(menu,{origin,tools:data.tools,current,indicators:maintenance,maintenance});
+    renderNavigationMenu(menu,{origin,tools:data.tools,current,indicators:maintenance,maintenance:local});
     if(focused)menu.querySelector(`[data-navigation="${CSS.escape(focused)}"]`)?.focus();
   }).catch(()=>{/* Existing local links remain usable when discovery is unavailable. */});
   const close=()=>{menu.hidden=true;button.setAttribute('aria-expanded','false');};
@@ -178,7 +181,7 @@ export function mountToolNavigation(button,menu,{origin,tools,current,maintenanc
   button.addEventListener('click',()=>{if(!menu.hidden){close();return;}openFloating(menu,{anchor:button});button.setAttribute('aria-expanded','true');menu.querySelector('[aria-current="page"]')?.focus();},{signal});
   button.addEventListener('keydown',e=>{if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();if(menu.hidden)button.click();menu.querySelector('[role="menuitem"]')?.focus();}},{signal});
   menu.addEventListener('keydown',e=>menuKeyboard(e,menu,dismiss),{signal});
-  menu.addEventListener('click',e=>{const item=e.target.closest('[data-navigation]'),action=item?.dataset.navigation;if(['restart','rebuild','update'].includes(action)&&safe!==location.origin){close();return;}if(action==='update'){e.preventDefault();if(item.getAttribute('aria-disabled')==='true')return;close();void updateInPlace(origin);return;}if(action==='restart'||action==='rebuild'){e.preventDefault();close();void (action==='restart'?restartPanelInPlace(origin):rebuildHostInPlace(origin));return;}if(e.target.closest('[aria-current="page"]'))e.preventDefault();close();},{signal});
+  menu.addEventListener('click',e=>{const item=e.target.closest('[data-navigation]'),action=item?.dataset.navigation;if(['restart','rebuild','rebuild-all','update'].includes(action)&&safe!==location.origin){close();return;}if(action==='rebuild-all'){e.preventDefault();close();void rebuildHostInPlace(origin,{all:true});return;}if(action==='update'){e.preventDefault();if(item.getAttribute('aria-disabled')==='true')return;close();void updateInPlace(origin);return;}if(action==='restart'||action==='rebuild'){e.preventDefault();close();void (action==='restart'?restartPanelInPlace(origin):rebuildHostInPlace(origin));return;}if(e.target.closest('[aria-current="page"]'))e.preventDefault();close();},{signal});
   document.addEventListener('click',e=>{if(!button.contains(e.target)&&!menu.contains(e.target))close();},{signal});
   addEventListener('resize',close,{signal});return ()=>{events.abort();disposeAppRun();statusBar?.dispose();menu.replaceChildren();close();};
 }

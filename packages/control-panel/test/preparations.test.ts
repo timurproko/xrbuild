@@ -69,3 +69,16 @@ test('with timing, each prepared entry writes its duration, also when it fails, 
   await list.prepare(await list.pending(request, ['never']), request, quiet);
   assert.deepEqual(quiet, ['never'], 'without timing nothing is written');
 });
+
+test('skipped names each current entry with a current line, and only those the request asked for', async () => {
+  const calls: string[] = [];
+  const list = new PreparationList([
+    entry('services', { ready: true, calls }, { current: 'Services are current: skipped.' }),
+    entry('native', { ready: false, calls }, { current: 'Native is current: skipped.' }),
+    entry('plain', { ready: true, calls }),
+    entry('host', { ready: true, calls }, { current: 'Host is current: skipped.' }),
+  ]);
+  const pending = await list.pending({ action: 'rebuild' });
+  assert.deepEqual(list.skipped(pending), ['Services are current: skipped.', 'Host is current: skipped.']);
+  assert.deepEqual(list.skipped(pending, ['host', 'native']), ['Host is current: skipped.']);
+});

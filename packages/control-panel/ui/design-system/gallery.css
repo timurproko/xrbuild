@@ -3,18 +3,18 @@
 .design-layout { width: 100%; }
 .design-stage, #design-main { min-width: 0; min-height: 0; }
 /* Only mocked workflow cases need a viewport-bounded iframe; Main uses ordinary document scrolling. */
-html:has(.design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"])) { overflow: hidden; }
-.design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"]) { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
-.design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"]) .design-layout { flex: 1; min-height: 0; align-items: stretch; }
+html:has(.design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="rebuild"])) { overflow: hidden; }
+.design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="rebuild"]) { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="rebuild"]) .design-layout { flex: 1; min-height: 0; align-items: stretch; }
 #preview { display: block; width: 100%; height: 100%; border: 0; }
 /* Only isolated Design case documents omit modal dimming; product dialogs keep their real backdrop. */
 .design-dialog-preview dialog::backdrop { background: transparent; }
 #case-error { padding: var(--xrb-workspace-inline); }
 @media (max-width: 700px) {
-  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"]) .xrb-workspace-sidebar-content { flex-direction: row; gap: var(--xrb-workspace-gap); }
-  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"]) .design-scenarios { display: flex; align-items: center; flex: none; margin: 0; }
-  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"]) .design-scenarios .xrb-choice-list { display: flex; }
-  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"]) .design-scenarios button, .design-scenarios h2 { flex: none; white-space: nowrap; }
+  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="rebuild"]) .xrb-workspace-sidebar-content { flex-direction: row; gap: var(--xrb-workspace-gap); }
+  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="rebuild"]) .design-scenarios { display: flex; align-items: center; flex: none; margin: 0; }
+  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="rebuild"]) .design-scenarios .xrb-choice-list { display: flex; }
+  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="rebuild"]) .design-scenarios button, .design-scenarios h2 { flex: none; white-space: nowrap; }
 }
 /* Publisher account case: one card on the page background, like a Settings or Publish tab section. */
 .design-publisher-preview { margin: 0; padding: var(--xrb-workspace-inline); background: var(--bg); }
