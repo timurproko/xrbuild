@@ -1,19 +1,21 @@
 ## Context
 
-PR 163 (`controller-input`, branch `feature/controller-input`) adds `packages/runtime/src/controller-mapping.ts`:
+PR 163 (`controller-input`) is merged; its spec is `openspec/specs/controller-input/spec.md`. It added
+`packages/runtime/src/controller-mapping.ts` and `controller-actions.ts`:
 
-- `CONTROLLER_INPUTS`: `trigger`, `squeeze`, `thumbstick-up`, `thumbstick-down`, `thumbstick-left`,
-  `thumbstick-right`, `thumbstick-click`, `button-a`, `button-b` (right), `button-x`, `button-y` (left), `menu`
-  (left); each with the hands that have it.
-- `CONTROLLER_ACTIONS`: `press`, `grab` (held), `step-up`, `step-down`, `recenter`, `none` (edge, thumbstick
-  auto-repeat).
-- `ControllerMapping = { version: 1, name, bindings: { left: Partial<Record<Input, Action>>, right: … } }`,
-  `DEFAULT_CONTROLLER_MAPPING`, `parseControllerMapping(json)`, and `runtime.controllerMapping` /
+- `CONTROLLER_INPUTS` (id, kind, hands, label): buttons `trigger`, `squeeze`, `thumbstick-up`, `thumbstick-down`,
+  `thumbstick-left`, `thumbstick-right`, `thumbstick-click`, `button-a`, `button-b` (right), `button-x`, `button-y`
+  (left), `menu` (both hands); axes `thumbstick-x`, `thumbstick-y`.
+- `CORE_CONTROLLER_ACTIONS` (id, kind, held, label): `press`, `grab` (button, held), `step-up`, `step-down`
+  (button, repeat while held), `recenter-panel` (button), `move-panel` (axis: nearer or farther by stick
+  deflection), `none` (any).
+- An open action set: any other id matching `APP_ACTION_ID` (`^[A-Za-z][A-Za-z0-9._:-]{0,63}$`) is an app action and
+  reaches `runtime.onControllerAction(listener)` as `ControllerActionEvent` (`pressed`/`released` for a button input,
+  `value` for an axis input).
+- `ControllerMapping = { version: 1, name, bindings: { left: Partial<Record<Input, ActionId>>, right: … } }`,
+  `DEFAULT_CONTROLLER_MAPPING` (both hands: trigger press, squeeze grab, thumbstick directions step),
+  `parseControllerMapping` (checks hands and action kinds, errors name the path), `runtime.controllerMapping`,
   `runtime.setControllerMapping(mapping)`.
-
-The coordinator brief for this task states that the merged PR 163 also has an **open action set** (an action id the
-runtime does not know is delivered to the app as an `action` event) and **move-panel actions** for the thumbstick
-(`panel-nearer`, `panel-farther`). Neither is in PR 163's plan text at the time of writing; see "Dependency on PR 163".
 
 What exists in the panel to build on:
 
@@ -53,50 +55,45 @@ button; showing live button presses from a connected headset; host (non-WebXR) a
 
 ## Dependency on PR 163
 
-This change starts only after PR 163 is merged. Implementation begins by rebasing this branch on the default branch.
-
-It relies on these PR 163 parts: `CONTROLLER_INPUTS` with hands, `ControllerMapping`, `parseControllerMapping`,
-`DEFAULT_CONTROLLER_MAPPING`, `setControllerMapping`, and app delivery of unknown action ids. If the merged PR 163
-lacks any of the following, task group 1 adds it in `controller-mapping.ts` before anything else and records it in
-the `controller-input` MODIFIED delta:
-
-1. Open action set: an action id that matches `^[a-z][a-z0-9-]{0,31}$` and is not a core action is accepted by
-   `parseControllerMapping` and delivered through `runtime.on('action', { action, hand, input, phase })`, with
-   `phase` `down`/`up` for buttons and one `down` per edge (with auto-repeat) for thumbstick directions.
-2. `panel-nearer` and `panel-farther`: edge actions that move the panel along the view direction by a fixed step,
-   clamped to the panel's allowed distance.
-
-If PR 163's names differ (for example `recenter-panel`), this change uses PR 163's names everywhere. The ids below
-are this plan's working names.
+Satisfied: PR 163 is merged and this branch contains it. This change uses its names unchanged (`recenter-panel`,
+`move-panel`, `APP_ACTION_ID`, `onControllerAction`) and adds no runtime action. Its only change to PR 163's
+behaviour is the default mapping (D2), recorded as a MODIFIED delta of `controller-input` (D10).
 
 ## Decisions
 
 ### D1. Editor slots over the PR 163 inputs
 
-The file format stores PR 163's per-direction inputs unchanged. The editor groups them into slots:
+The file format stores PR 163's inputs unchanged. The editor groups them into slots:
 
-| Slot | Inputs | Kind | Left label / Right label |
+| Slot | Inputs written | Kind | Left label / Right label |
 | --- | --- | --- | --- |
 | `trigger` | `trigger` | button | Trigger |
 | `squeeze` | `squeeze` | button | Grip |
-| `stick-vertical` | `thumbstick-up`, `thumbstick-down` | axis | Thumbstick up / down |
-| `stick-horizontal` | `thumbstick-right`, `thumbstick-left` | axis | Thumbstick left / right |
+| `stick-vertical` | `thumbstick-up` + `thumbstick-down`, or `thumbstick-y` | axis | Thumbstick up / down |
+| `stick-horizontal` | `thumbstick-right` + `thumbstick-left`, or `thumbstick-x` | axis | Thumbstick left / right |
 | `stick-press` | `thumbstick-click` | button | Thumbstick press |
 | `face-upper` | `button-y` / `button-b` | button | Y button / B button |
 | `face-lower` | `button-x` / `button-a` | button | X button / A button |
-| `menu` | `menu` (left only) | button | Menu button |
-| `system` (right only) | none | reserved | System button: "Reserved by the system", never editable |
+| `menu` (left only) | `menu` | button | Menu button |
+| `system` (right only) | right `menu` | reserved | System button: "Reserved by the system", never editable |
 
-Choices offered per kind (`CORE_EDITOR_CHOICES` in `controller-schemas.ts`, each with a label):
+PR 163 lists `menu` on both hands; on the right controller it is the system button, which the system keeps. The
+editor shows it as reserved and the store and manifest validation refuse a binding of `bindings.right.menu`
+(`schemaBindingsErrors`). The runtime's `parseControllerMapping` stays as PR 163 made it.
+
+Choices offered per kind (`CORE_EDITOR_CHOICES` in `controller-schemas.ts`, labels from the brief's wording):
 
 - Button slots: `press` "Press / drag", `grab` "Grab", `step-up` "Step value up", `step-down` "Step value down",
-  `recenter` "Recenter panel", the app's `button` actions, `none` "None".
-- Axis slots: `step` "Step value" (positive direction, up or right, to `step-up`; negative to `step-down`),
-  `panel-distance` "Panel nearer / farther" (vertical slot only: up to `panel-farther`, down to `panel-nearer`), the
-  app's `axis` actions (same id on both directions), `none`.
+  `recenter-panel` "Recenter panel", the app's `button` actions, `none` "None". One id written to the slot's input.
+- Axis slots, each written as shown and clearing the slot's other inputs:
+  - `step` "Step value": `thumbstick-up`/`thumbstick-right` to `step-up`, `thumbstick-down`/`thumbstick-left` to
+    `step-down` (PR 163's direction buttons, so repeat while held works as today).
+  - `move-panel` "Panel nearer / farther" (vertical slot only): `thumbstick-y` to `move-panel`.
+  - an app `axis` action: `thumbstick-y` or `thumbstick-x` to its id.
+  - `none`: nothing.
 
-An axis slot whose two directions hold anything else (possible only by hand-editing the file) shows "Mixed" and
-keeps the file values until a choice is made. No back or menu actions exist.
+A slot whose stored inputs match none of these (possible only by hand-editing the file or by an app-set mapping)
+shows "Mixed" and keeps the stored values until a choice is made. No back or menu actions exist.
 
 ### D2. Built-in schemas
 
@@ -105,12 +102,15 @@ ids reserved:
 
 | Id | Name | Left | Right |
 | --- | --- | --- | --- |
-| `default` | Default | trigger press, grip grab, stick vertical panel nearer/farther, stick press recenter, rest none | trigger press, grip grab, stick vertical and horizontal step, rest none |
-| `left-handed` | Left-handed mirror | Right's Default bindings (B to Y, A to X) | Left's Default bindings (Y to B, X to A; menu has no counterpart and becomes none) |
+| `default` | Default | trigger press, grip grab, `thumbstick-y` move-panel, stick press recenter-panel, rest none | trigger press, grip grab, stick directions step (PR 163's default), rest none |
+| `left-handed` | Left-handed mirror | Right's Default bindings (B to Y, A to X) | Left's Default bindings (Y to B, X to A; left `menu` has no counterpart, the right one is reserved) |
 | `trigger-only` | Trigger only | trigger press, rest none | trigger press, rest none |
 
-`DEFAULT_CONTROLLER_MAPPING` in `controller-mapping.ts` becomes `toControllerMapping(BUILT_IN_SCHEMAS.default)`, so an
-app that has no baked mapping (for example run by its own dev server) behaves like one built with Default (D10).
+The Default differs from PR 163's symmetric default on the left hand only, so that panel placement is reachable
+without app code and the mirror actually differs from Default. `DEFAULT_CONTROLLER_MAPPING` becomes
+`toControllerMapping(BUILT_IN_SCHEMAS.default)`, so an app with no baked mapping (for example run by its own dev
+server) behaves like one built with Default. If the person prefers PR 163's symmetric default, only this table, the
+mirror and the D10 delta change.
 
 ### D3. Store format and rules
 
@@ -125,7 +125,7 @@ File `<workspace>/config/controllers/mappings.json`; missing file means no user 
       "name": "Seated demo",
       "basedOn": "default",
       "bindings": {
-        "left":  { "trigger": "press", "squeeze": "grab", "thumbstick-up": "panel-farther", "thumbstick-down": "panel-nearer", "thumbstick-click": "recenter" },
+        "left":  { "trigger": "press", "squeeze": "grab", "thumbstick-y": "move-panel", "thumbstick-click": "recenter-panel" },
         "right": { "trigger": "press", "squeeze": "grab", "thumbstick-up": "step-up", "thumbstick-down": "step-down", "thumbstick-right": "step-up", "thumbstick-left": "step-down", "button-a": "fire" }
       }
     }
@@ -135,9 +135,10 @@ File `<workspace>/config/controllers/mappings.json`; missing file means no user 
 
 - `id`: `c-` plus a random UUID; `name`: 1 to 40 printable characters, unique across user schemas and the built-in
   names; `basedOn`: optional built-in or user id it was duplicated from (information only).
-- `bindings.<hand>`: keys must be inputs that hand has; a missing key means `none`; values are a core action or an
-  app action id (`^[a-z][a-z0-9-]{0,31}$`). The store cannot know which app declares an id, so any well-formed id is
-  accepted.
+- `bindings.<hand>`: keys must be inputs that hand has, never the right `menu` (system button); a missing key means
+  `none`; values are a core action of the input's kind or an app action id (`APP_ACTION_ID`). The store cannot know
+  which app declares an id, so any well-formed id is accepted. Checked with PR 163's `parseControllerMapping` plus the
+  system-button rule.
 - Caps: 64 schemas, 128 KB. Validation shared with the runtime: `schemaBindingsErrors(bindings)` in
   `controller-schemas.ts`.
 - Revision: SHA-256 of the file bytes (missing file: of `missing`), as `run-presets-state.ts`. Every mutation sends
@@ -173,9 +174,9 @@ In `Manifest` (`projects.ts`) and `validateManifest`:
 
 - `controllerMapping?: string`: `default`, `left-handed`, `trigger-only` or `^c-[0-9a-f-]{36}$`; else field error
   "controllerMapping must be a built-in or saved schema id". Unset reads as `default`.
-- `controllerActions?: { id: string; label: string; kind: 'button' | 'axis' }[]`: at most 32; `id` as above, unique,
-  not a core action or editor choice id (`press`, `grab`, `step-up`, `step-down`, `recenter`, `panel-nearer`,
-  `panel-farther`, `step`, `panel-distance`, `none`); `label` 1 to 40 printable characters. Errors name the entry, for
+- `controllerActions?: { id: string; label: string; kind: 'button' | 'axis' }[]`: at most 32; `id` matches
+  `APP_ACTION_ID`, unique, not a core action id and not the editor-only choice `step`; `label` 1 to 40 printable
+  characters. Errors name the entry, for
   example `controllerActions[2].kind`. Validation lives in `controller-schemas.ts` (`appActionsErrors`) so the runtime
   docs and the panel agree.
 - Bundled apps: `controllerMapping` is a personal run setting (`ProjectRunValues.controllerMapping`,
@@ -210,8 +211,9 @@ New `controller-mapping-document.ts`, sibling of `hand-policy-document.ts`:
 
 ### D7. Runtime applies the baked mapping at start
 
-In `packages/runtime/src/index.ts`, where `__APP_HAND_POLICY__` is read: when `__APP_CONTROLLER_MAPPING__` is
-present, `parseControllerMapping` it and call `setControllerMapping`. If it is invalid, log
+In `packages/runtime/src/index.ts`, where `__APP_HAND_POLICY__` is read (constructor): when
+`__APP_CONTROLLER_MAPPING__` is present, hand it to `this.controllerActions.setMapping` (which parses it) before the
+first frame. If it is invalid, log
 `[runtime] baked controller mapping ignored: <path>` once and keep the default. `runtime.controllerSchema` exposes
 `{ id, name, revision }` or `null`. An app calling `setControllerMapping` later still wins, as PR 163 defines.
 
@@ -278,14 +280,14 @@ places it in the Settings card.
 - New capability `controller-mappings` (delta with `## Purpose`): schemas, built-ins, manifest fields, resolution,
   stamping, start-up application.
 - `control-panel`: ADDED requirements for the Controllers section and the drawn controllers.
-- `controller-input`: a MODIFIED delta of "Controllers act through a replaceable mapping" (default equals the Default
-  schema; open action ids if PR 163 lacks them). It can only be written after PR 163's change is finalized into
-  `openspec/specs/controller-input`, so task 1.1 adds it after the rebase. Until then this change has no delta for it.
+- `controller-input`: a MODIFIED delta of "Controllers act through a replaceable mapping": the default equals the
+  Default schema (left stick moves the panel, left stick press recenters it). All existing scenarios are kept; only
+  "Default mapping" changes its outcome.
 
 ## Risks / Trade-offs
 
-- [PR 163 lands with different names or without the open action set or move-panel actions] -> task 1.1 aligns names
-  and fills the gap in `controller-mapping.ts` with tests, before the panel work.
+- [PR 163 lists the right `menu` as an input] -> the panel refuses it and shows it reserved; the runtime keeps
+  accepting it for app code, where the system normally never reports it.
 - [Changing the runtime default changes behaviour for apps without a baked mapping (left thumbstick moves the panel
   instead of stepping)] -> it only affects apps run outside the panel's builds; the change is named in the
   `controller-input` delta and the runtime README.

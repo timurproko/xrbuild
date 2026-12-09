@@ -1,6 +1,6 @@
 ## Why
 
-The `controller-input` change (PR 163) gives the runtime a typed, replaceable controller mapping: each controller
+The merged `controller-input` change (PR 163) gives the runtime a typed, replaceable controller mapping: each controller
 input of each hand is bound to a named action, and the runtime exports the lists of inputs and actions for a later
 settings screen. Nothing lets a person choose or edit that mapping. Every headset app gets the same built-in default
 unless its own code calls `setControllerMapping`, and an app cannot offer its own actions to a person who sets it up.
@@ -37,9 +37,8 @@ highlight of pressed buttons from a connected headset.
 ### Modified Capabilities
 
 - `control-panel`: a Controllers section in the app Settings card of headset apps (added requirements).
-- `controller-input` (introduced by PR 163, not yet in `openspec/specs`): its default mapping becomes the Default
-  schema. The MODIFIED delta is added once PR 163 is merged and finalized, because a delta needs the main spec it
-  modifies (see design D10).
+- `controller-input`: its default mapping becomes the Default schema, whose left thumbstick moves the panel and
+  whose left stick press recenters it (design D2, D10).
 
 ## Impact
 
@@ -53,6 +52,6 @@ highlight of pressed buttons from a connected headset.
 - `packages/control-panel/ui`: new `controller-art.js` and `controller-mapping.js`; `app.js` (Settings section),
   `preset-menu.js` (read-only ids, no custom values), `design-system.css` / `design-system.js` and the gallery
   (`xrb-controller-map`), `DESIGN-SYSTEM.md`.
-- Specs: new `controller-mappings`; added requirements in `control-panel`; later MODIFIED `controller-input`.
+- Specs: new `controller-mappings`; added requirements in `control-panel`; MODIFIED `controller-input` (default mapping).
 - Docs: `packages/runtime/README.md`, `docs/ui-components.md`, a new `docs/controller-mappings.md`, `README.md` line.
-- Depends on PR 163 (`feature/controller-input`) being merged first; see design "Dependency on PR 163".
+- Builds on PR 163 (`controller-input`), now merged; see design "Dependency on PR 163".

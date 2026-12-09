@@ -33,6 +33,10 @@ A schema SHALL bind, per hand, only inputs that hand has to a core action or an 
 - **WHEN** a schema binds the A button on the left hand
 - **THEN** the schema is refused with the path of that binding
 
+#### Scenario: Right system button
+- **WHEN** a schema binds the right controller's `menu` input
+- **THEN** the schema is refused with the path of that binding
+
 #### Scenario: Any well-formed app action id
 - **WHEN** a schema binds a button to `fire`, which no core action uses
 - **THEN** the schema is accepted
