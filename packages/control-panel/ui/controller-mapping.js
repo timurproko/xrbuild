@@ -23,12 +23,28 @@ export function loadControllerMappings(api, force = false) {
     .finally(() => { if (loading === request) loading = null; });
   return request;
 }
-/** Another page changed the schemas: read them again and redraw a section on screen. */
-export async function controllerMappingsChanged(api) {
+// This page's writes under way. Their change events arrive before or after their answers; while any is under way the
+// answers are the newest state, so an event only marks the schemas to be read again once the writes settle.
+let writing = 0, changedMeanwhile = false;
+async function written(request) {
+  writing++;
+  try { return await request; } finally {
+    // After the caller has stored the answer (it does so as soon as this returns), not before.
+    setTimeout(() => { if (--writing === 0 && changedMeanwhile) { changedMeanwhile = false; void refreshAfterChange(); } });
+  }
+}
+let changeApi = null;
+async function refreshAfterChange() {
   const before = store?.revision;
-  await loadControllerMappings(api, true).catch(() => {});
+  await loadControllerMappings(changeApi, true).catch(() => {});
   // This page's own save already shows (and an open menu stays open); only another page's change is drawn.
   if (store?.revision !== before) mounted?.redraw();
+}
+/** The schemas changed (on this page or another): read them again and redraw a section on screen if they differ. */
+export async function controllerMappingsChanged(api) {
+  changeApi = api;
+  if (writing) { changedMeanwhile = true; return; }
+  await refreshAfterChange();
 }
 /** Called once the first read lands, so a section drawn before it can be drawn with the schemas. */
 export const onControllerMappingsLoaded = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
@@ -85,6 +101,7 @@ export function controllerSettingsHtml(p, { running = false, divider = false } =
  * app's choice (the same path as the Schema field); `report` shows an error.
  */
 export async function mountControllerSettings(section, p, { api, selectSchema, report = () => {}, running = false }) {
+  changeApi = api;
   mounted?.dispose();
   mounted = null;
   if (!section) return;
@@ -122,7 +139,7 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
   async function apply(next) { store = next; }
   async function duplicate(from) {
     try {
-      const saved = await api('POST', ROUTE, { from, revision: store.revision });
+      const saved = await written(api('POST', ROUTE, { from, revision: store.revision }));
       await apply(saved);
       await selectSchema(saved.id);
     } catch (e) { report(e); await loadControllerMappings(api, true).catch(() => {}); draw(); }
@@ -141,7 +158,7 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
     store = { ...store, schemas: store.schemas.map((s) => (s.id === id ? { ...s, bindings } : s)) };
     showError('');
     try {
-      await apply(await api('PUT', `${ROUTE}/${encodeURIComponent(id)}/bindings`, { revision: store.revision, bindings }));
+      await apply(await written(api('PUT', `${ROUTE}/${encodeURIComponent(id)}/bindings`, { revision: store.revision, bindings })));
     } catch (e) {
       await loadControllerMappings(api, true).catch(() => {});
       draw(); showError(e.message);
@@ -159,14 +176,14 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
       load: async () => { await loadControllerMappings(api, true); return listed(); },
       mutate: async (operation, args) => {
         if (operation === 'select') { await selectSchema(args.id); return { ...listed(), selected: args.id }; }
-        if (operation === 'duplicate') { const saved = await api('POST', ROUTE, { from: args.id, name: args.name, revision: store.revision }); await apply(saved); return listed(); }
-        if (operation === 'rename') await apply(await api('PATCH', `${ROUTE}/${encodeURIComponent(args.id)}`, { name: args.name, revision: store.revision }));
-        if (operation === 'delete') await apply(await api('DELETE', `${ROUTE}/${encodeURIComponent(args.id)}`, { revision: store.revision }));
+        if (operation === 'duplicate') { const saved = await written(api('POST', ROUTE, { from: args.id, name: args.name, revision: store.revision })); await apply(saved); return listed(); }
+        if (operation === 'rename') await apply(await written(api('PATCH', `${ROUTE}/${encodeURIComponent(args.id)}`, { name: args.name, revision: store.revision })));
+        if (operation === 'delete') await apply(await written(api('DELETE', `${ROUTE}/${encodeURIComponent(args.id)}`, { revision: store.revision })));
         if (operation === 'reorder') {
           const users = store.schemas.map((s) => s.id).filter((id) => id !== args.id);
           const before = schemasOf(store).filter((s) => s.id !== args.id).slice(0, args.index).filter((s) => !builtIns.has(s.id)).length;
           users.splice(before, 0, args.id);
-          await apply(await api('PUT', `${ROUTE}/order`, { order: users, revision: store.revision }));
+          await apply(await written(api('PUT', `${ROUTE}/order`, { order: users, revision: store.revision })));
         }
         return listed();
       },
