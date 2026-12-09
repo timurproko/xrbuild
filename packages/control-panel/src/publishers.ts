@@ -5,6 +5,7 @@ import { effectiveSettings, type SettingValue } from './plugin-manager.ts';
 import { containedModule, containedPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
+import { loadedFrom, type LoadedFrom } from './plugin-reload.ts';
 
 export interface PublicationIdentity { id: string; slug: string }
 /**
@@ -241,6 +242,8 @@ export function normalizeReleaseCatalog(value: unknown): PublisherReleaseCatalog
 /** `setting` is the plugin runtime setting that enables this publisher, when its declaration names one. */
 export interface PublisherDiscovery {
   found: Array<{ publisher: Publisher; dir: string; plugin?: ResolvedPlugin; setting?: string;
+    /** Where it was loaded from: the plugin folder inside an application component generation, or null from source. */
+    loaded?: LoadedFrom;
     /** Prerequisite and sign-in as read at discovery; the panel discovers again after Install, Sign in or Sign out. */
     setup?: PublisherSetupStatus; account?: PublisherAccountStatus;
     /** Options of the plugin's `choice` config fields, from its service module's `configChoices`. */
@@ -269,7 +272,7 @@ export async function discoverPublishers(workspace: string, core?: string): Prom
   const candidates = (await Promise.all(catalog.selected.map(async plugin => (await pluginPackageDirs(plugin)).map(dir => ({ plugin, dir }))))).flat();
   const conflicts = new Set<string>();
   for (const { plugin, dir } of candidates) {
-    let config: { publisher?: unknown; publishers?: unknown };
+    let config: { publisher?: unknown; publishers?: unknown; reload?: unknown };
     try { config = (JSON.parse(await fs.readFile(await containedPath(dir, 'package.json'), 'utf8')) as { xrBuild?: { publisher?: unknown; publishers?: unknown } }).xrBuild ?? {}; }
     catch { continue; }
     if (config.publisher === undefined && config.publishers === undefined) continue;
@@ -305,6 +308,7 @@ export async function discoverPublishers(workspace: string, core?: string): Prom
         const account = await readAccountStatus(publisher);
         const choices = typeof mod.configChoices === 'function' ? mod.configChoices : null;
         found.push({ publisher: withReadiness(publisher, setup, account), dir, plugin, ...(declaration.setting ? { setting: declaration.setting } : {}),
+          loaded: loadedFrom(plugin, dir, resolved.runtimeRoot, config),
           ...(setup ? { setup } : {}), ...(account ? { account } : {}),
           ...(choices ? { configChoices: async (key: string, values: Record<string, SettingValue>) => choices(await pluginServiceContext(plugin, workspace, core, resolved.runtimeRoot), key, values) } : {}) });
       } catch (error) { problems.push(`${where}: ${(error as Error).message}`); }

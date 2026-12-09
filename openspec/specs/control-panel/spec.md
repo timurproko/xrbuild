@@ -1651,7 +1651,7 @@ While Publish and Build are locked until a rebuild, the status bar SHALL show Re
 #### Scenario: Rebuild after plugin code changed
 - **GIVEN** plugin code changed since the panel started
 - **WHEN** the person presses Rebuild
-- **THEN** the rebuild finishes and the panel shows Restarting and restarts by itself, without a Restart needed failure
+- **THEN** the rebuild finishes without a Restart needed failure, and the panel either loads the changed plugin services in place or shows Restarting and restarts by itself when they cannot be swapped
 
 ### Requirement: The chosen platform answers hover
 The chosen platform segment and a checked toggle pill such as Embedded SHALL answer hover with the same lighter fill as the selected app in the list, with an accent edge.
@@ -2454,3 +2454,147 @@ When application components are rebuilt per package and the package store is com
 #### Scenario: One fingerprint for everything
 - **WHEN** the setting selects one fingerprint for everything
 - **THEN** every package is built and everything is installed, as before
+
+### Requirement: Rebuild loads changed plugin services in place
+
+When a Rebuild changed only application components and every loaded bundled service package declares in-place reload, the panel SHALL load the new generation's packagers, publishers and panel tools without restarting, keeping every freshness and integrity check. The panel's own code, workspace-origin plugin code, installed workspace packages, native output and any failed swap SHALL still restart the panel.
+
+#### Scenario: Publisher edited
+- **GIVEN** a bundled publisher's module changed and the panel is idle
+- **WHEN** the person presses Rebuild
+- **THEN** the job ends without a restart, its log names the services loaded in place, the dialog says plugin code was loaded without a restart, and the publisher answers with its new code from the same panel instance
+
+#### Scenario: Panel code changed too
+- **WHEN** a Rebuild finishes after the panel's own server code also changed
+- **THEN** the panel restarts by itself as before
+
+#### Scenario: Workspace plugin code changed
+- **WHEN** an executed module of a workspace-origin plugin changed and Rebuild finishes
+- **THEN** the panel restarts by itself as before
+
+#### Scenario: New code fails to load
+- **WHEN** a swapped publisher's new module fails to import or its factory throws
+- **THEN** the Rebuild log names the reason and the panel restarts by itself, never serving the previous generation
+
+#### Scenario: Restart chosen by setting
+- **GIVEN** `XRB_PLUGIN_RELOAD=restart`
+- **WHEN** a Rebuild reloads plugin services
+- **THEN** the panel restarts by itself after it, as before this change
+
+### Requirement: A swap releases the previous generation
+
+Before creating services from a new generation, the panel SHALL wait for status reads already started on the previous services and close every previous service that offers closing, each within a bounded time. A package that does not declare in-place reload SHALL NOT be swapped. Panel freshness SHALL judge a service loaded from a generation by that generation, not by its source folder.
+
+#### Scenario: Localhost publisher served
+- **GIVEN** the Localhost publisher serves a published app on its loopback port
+- **WHEN** a Rebuild swaps it for a new generation
+- **THEN** the previous server is closed and the new publisher serves the live version on the same port
+
+#### Scenario: Undeclared package
+- **WHEN** a loaded bundled service comes from a package that does not declare in-place reload and Rebuild changes components
+- **THEN** the services are not swapped in place and the panel restarts by itself
+
+#### Scenario: Close does not finish
+- **WHEN** a previous service's close throws or does not finish in time
+- **THEN** the panel restarts by itself after the Rebuild and the log says which service did not close
+
+#### Scenario: Panel tool open
+- **GIVEN** a bundled panel tool was started from the previous generation
+- **WHEN** a Rebuild swaps plugin services
+- **THEN** the tool is closed and its next request starts it from the new generation without a restart
+
+### Requirement: Rebuild benchmark measures reload and restart
+
+The Rebuild benchmark SHALL report, for the plugin-file case, how long the in-place plugin services reload took and, once per run, how long a panel restart takes on the benchmark workspace, so the time a reload saves is measured.
+
+#### Scenario: Plugin file case
+- **WHEN** the benchmark runs the plugin file changed case
+- **THEN** its table has a plugin services reload row and the output names the panel restart time
+
+### Requirement: Development preparation failure can be read and closed
+
+When development preparation fails, the browser SHALL show the failure in a progress dialog with the real error and a copyable log, closable by its corner button or Escape. After closing, the preparation card SHALL show the failure and a button that reopens the dialog.
+
+#### Scenario: Closing the failure
+- **WHEN** preparation fails and the person closes the dialog
+- **THEN** the card reads Preparation failed with the reason and offers Show log, which opens the same dialog again
+
+#### Scenario: Fresh worktree
+- **WHEN** a development panel starts in a fresh worktree whose native libraries are missing
+- **THEN** preparation installs them before building instead of failing on their absence
+
+### Requirement: The project list waits for projects
+
+The Apps page SHALL NOT show an empty project list while projects are loading. While the panel is briefly unavailable on first load it SHALL retry for up to 30 seconds, and when projects cannot be loaded it SHALL say why and offer Retry.
+
+#### Scenario: Slow first load
+- **WHEN** the project list takes several seconds to load
+- **THEN** no empty-list state shows in the meantime
+
+#### Scenario: Load fails
+- **WHEN** the projects cannot be loaded
+- **THEN** the sidebar shows Projects could not be loaded with the reason and a Retry button
+
+### Requirement: Plugin changes show that they are applying
+
+A plugin settings, configuration or enable change that takes longer than 300 ms SHALL show a spinner at the right of that plugin's settings heading until it is applied, on the Plugins page and in app Settings. Saving plugin settings SHALL work on both pages.
+
+#### Scenario: Switching a hand library
+- **WHEN** the person switches a hand tracking library and the plugin services take seconds to reload
+- **THEN** a spinner shows at the right of that plugin's heading until the change is applied
+
+#### Scenario: Quick change
+- **WHEN** a plugin change applies within 300 ms
+- **THEN** no spinner flashes
+
+### Requirement: Run waits for a plugin services update
+
+Run and preview SHALL wait up to 60 seconds for a plugin services update or a rebuild being prepared to finish, then start, instead of refusing while the update runs.
+
+#### Scenario: Run right after a plugin change
+- **WHEN** the person presses Run while a plugin setting change is still reloading plugin services
+- **THEN** the run starts once the update finishes, without a Plugin services are being updated error
+
+### Requirement: A run shows the package version
+
+A run SHALL report the same app version the Build tab shows for the selected platform's package, and the platform plugin's version when no packager is available.
+
+#### Scenario: Loading screen version
+- **WHEN** an app runs on a platform whose package version is 0.1.6
+- **THEN** its loading screen shows v0.1.6
+
+### Requirement: Advanced actions in the status bar More menu
+
+The status bar SHALL always show a More button with vertical dots at its far left, before Restart, Update and Rebuild. It SHALL open a menu of advanced actions holding Rebuild all, disabled with its reason while a rebuild cannot start. The header menu SHALL NOT offer Rebuild all.
+
+#### Scenario: Rebuilding everything
+- **WHEN** the person opens More and chooses Rebuild all
+- **THEN** a full rebuild starts as it did from the header menu
+
+#### Scenario: Restart needed
+- **WHEN** a restart, update or rebuild is needed
+- **THEN** its label appears after the More button, which stays in place
+
+### Requirement: Publish answers its click at once
+
+Publish and Update SHALL become disabled with a Preparing spinner after them as soon as they are clicked, until the publish question opens or the attempt ends, and a second click SHALL do nothing meanwhile. While the publisher is being checked the button SHALL keep its name, disabled, with Checking on the spinner after it.
+
+#### Scenario: Slow release list
+- **WHEN** reading the publisher's release list takes several seconds after Publish is clicked
+- **THEN** Publish is disabled with a spinner during that time and the question then opens
+
+#### Scenario: Publisher being checked
+- **WHEN** the selected publisher is being checked
+- **THEN** the button still reads Publish, disabled, with a spinner after it
+
+### Requirement: A plugin can start disabled
+
+A plugin manifest MAY set `enabledByDefault` to false. Such a plugin SHALL be disabled until the user enables it, SHALL stay enabled once enabled, and SHALL be disabled again when the user disables it. Every other plugin SHALL keep starting enabled.
+
+#### Scenario: New workspace
+- **WHEN** a workspace has no preference for a plugin declared off by default
+- **THEN** the Plugins page lists it disabled and its providers and publishers are inactive
+
+#### Scenario: Enabled by the user
+- **WHEN** the user enables that plugin
+- **THEN** it stays enabled across restarts until the user disables it

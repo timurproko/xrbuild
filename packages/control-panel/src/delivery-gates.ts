@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { digest, entriesFingerprint, inPool, plainPath, runtimePortableFile, withPathPass } from './package-content.ts';
 import { peImports, systemLibrary } from './pe-imports.ts';
-import { scanDeliveryFile, containsDeliveryPath } from './delivery-scan.ts';
+import { scanDeliveryFile, containsDeliveryPath, MARKER } from './delivery-scan.ts';
 import { targetMachineConfigView } from './target-machine-paths.ts';
 import { checkedVendorReviewContext, summarizePathFindings } from './vendor-path-reviews.ts';
 import { checkedPrerequisiteResources } from './prerequisite-resources.ts';
@@ -65,7 +65,12 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
       if (targetConfig && leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content in configuration' });
       if (targetConfig) await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig);
       if (resources.has(relative) && (leaks.author || leaks.sensitive || leaks.protectedAuthor)) findings.push({ path: relative, reason: 'unsafe core prerequisite resource content' });
-      if (leaks.marker && !resources.has(relative)) findings.push({ path: relative, reason: profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker (packages have no branding exceptions)' });
+      if (leaks.marker && !resources.has(relative)) {
+        const base = profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker (packages have no branding exceptions)';
+        // A marker in the name is often a file left behind by a rename: say how to clear it.
+        const named = MARKER.test(path.posix.basename(relative));
+        findings.push({ path: relative, reason: named ? `${base}; the marker is in the file name: rename the file, or remove it if it is a leftover of an earlier build` : base });
+      }
       let reviewed = false;
       if (review) {
         used = relative.toLowerCase();

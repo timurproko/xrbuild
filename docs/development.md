@@ -139,6 +139,12 @@ below names the phase (or the existing Rebuild recipe's current named step), not
 remain available in diagnostics. It moves into the panel only after every phase succeeds, or shows why preparation failed.
 `--open` still opens the browser once the panel is ready.
 
+When the host must be compiled and neither the snapshot nor the checkout's `third_party/` has the pinned core native
+libraries (a fresh worktree has not run `pnpm fetch-deps`), Preparing application runtime first downloads them into the
+snapshot's own user-owned generation, exactly like Desktop setup; the checkout is not written. A failure names the
+actual error (for example the compiler's or CMake's message, not only "Command exited with 1") in the shared progress
+dialog's failed state, with the latest preparation output and **Copy log**, which copies the reason and that output together.
+
 Run from the development checkout (equivalently `pnpm panel:dev --open`). An optional `--from` overrides the
 read-only source selection. The server/core always come from this checkout. Port 5192 is the fresh-copy/snapshot default;
 choose another free `XRB_PANEL_PORT` to keep existing panels running. An occupied port is refused: this command
@@ -234,7 +240,16 @@ Rebuild prepares only the entries the preparation checks report missing or outda
 the development startup use: workspace packages, application components (their input fingerprint) and the host with
 the selected plugins (`nativeRebuildNeeded`: the host receipt's source fingerprint and each plugin's source times
 against its last successful build). Each entry it skips writes `Application components are current: skipped.` or
-`Host and plugins are current: skipped.`; the restart after the job and the working-copy refresh happen as before.
+`Host and plugins are current: skipped.`; the working-copy refresh happens as before. When application components
+were rebuilt, the new generation's publishers, packagers and bundled panel tools replace the old ones in place: the
+old services are closed first, the log says `Plugin services reloaded in place: <plugins>.` and the panel does not
+restart (see [publisher plugins](publisher-plugins.md#loading-new-code-without-a-restart) for the `xrBuild.reload`
+declaration). The panel's own code is checked against the process start, a service loaded from a generation against
+its load (`/api/panel` `outdated`). Rebuild still restarts after workspace packages were installed, when the panel's
+own code or a workspace-origin plugin's executed code changed, and when a swap falls back (its log line says why).
+`XRB_PLUGIN_RELOAD=restart` restores the restart after every plugin services reload, in either panel. Focused checks:
+`node --test packages/control-panel/test/plugin-reload.test.ts packages/control-panel/test/panel-freshness.test.ts`
+and the swap cases in `rebuild-components.test.ts`.
 When the host and plugins are current, Rebuild also asks each selected plugin's `native-rebuild` contribution whether
 it is current (its optional `nativeCurrent(context)` export, in a fresh worker; one without it is never current) and
 runs only the contributions when one is not, such as a missing or outdated camera bridge. Run and Build do not ask.
@@ -287,7 +302,9 @@ disposable benchmark, which is not part of `pnpm test` and never writes to the c
 `XRB_BENCH_ROOT=<new empty folder outside the checkout> node packages/control-panel/test/fixtures/rebuild-bench.ts`.
 Its header comment lists the cases, options and output format; speed changes compare against the same cases. Set
 `XRB_REBUILD_SCOPE=units` to measure the development panel's per-package fingerprints; the header names the scope. It runs
-plain Rebuild's recipe (the native step only when it is outdated); the measured results of each speed change are in
+plain Rebuild's recipe (the native step only when it is outdated), including the panel's in-place `plugin services
+reload` after application components, and once per run times a `panel restart` (a new panel process until its first
+`/api/panel` answer; `XRB_BENCH_RESTART=0` skips it), the cost that reload saves; the measured results of each speed change are in
 its OpenSpec design file.
 
 ### Development reload of the panel UI

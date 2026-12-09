@@ -51,7 +51,7 @@ test('the passive update hint and local eligibility remain read-only until the e
   assert.doesNotMatch(index,/id="update-chip"/);
   assert.match(app,/renderRemoteUpdate\(\$\('#panel-menu'\), state\.remoteUpdates/);
   assert.match(app,/api\('GET', '\/api\/update\/available'\)/);
-  assert.match(app,/mountStatusBar\(document, \{ origin: location\.origin, actions: \{ restart: \(\) => restartPanel\(\), rebuild: \(\) => rebuildHost\(\), update: \(\) => updateBoth\(\) \},\r?\n  console: \{ jobs: state\.jobs, events: false \} \}\)/,'the status bar runs the explicit actions');
+  assert.match(app,/mountStatusBar\(document, \{ origin: location\.origin, actions: \{ restart: \(\) => restartPanel\(\), rebuild: \(\) => rebuildHost\(\), rebuildAll: \(\) => rebuildHost\(true\), update: \(\) => updateBoth\(\) \},\r?\n  console: \{ jobs: state\.jobs, events: false \} \}\)/,'the status bar runs the explicit actions');
   assert.match(app,/api\('GET', '\/api\/update'\)/);
   assert.doesNotMatch(app,/api\('POST', '\/api\/update'\)/,'only the explicit menu action starts an update');
   const [dialog,setup]=await Promise.all(['rebuild-dialog.js','desktop-setup.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
@@ -151,4 +151,17 @@ test('running job progress comes from its recent output: the package pipeline st
   assert.equal(jobLineProgress(['pipeline: stage',...Array.from({length:20},(_,i)=>`line ${i}`)]),null,'an old pipeline stage does not stay in the title');
   assert.equal(rebuildPresentation({kind:'host-rebuild',state:'running',lines:['fetch (25%)']}).progress,null,'a rebuild percentage is log output only');
   assert.equal(rebuildPresentation({kind:'host-rebuild',state:'done',lines:['fetch (25%)']}).progress,null);
+});
+
+test('a Rebuild that loaded plugin services in place says so and does not restart', () => {
+  const job = {kind:'host-rebuild',state:'done',lines:['Plugin services reloaded in place: Demo.'],result:{pluginsReloaded:['Demo']}};
+  const view = rebuildPresentation(job);
+  assert.equal(view.title,'Rebuilt'); assert.equal(view.succeeded,true);
+  assert.equal(view.message,'The host and workspace plugins are ready. Plugin code loaded without a restart.');
+  assert.equal(restartsOnClose(job),false);
+  assert.equal(rebuildRestartsAfter(job),false,'loaded in place: no restart');
+  assert.equal(rebuildRestartsAfter(job,{panelOutdated:true}),true,'the panel\'s own changed code still restarts');
+  const fallback = {kind:'host-rebuild',state:'done',lines:[],result:{restartRequired:true}};
+  assert.equal(rebuildPresentation(fallback).title,'Restart needed'); assert.equal(rebuildRestartsAfter(fallback),true);
+  assert.equal(rebuildPresentation({kind:'host-rebuild',state:'done',lines:[],result:{}}).message,'The host and workspace plugins are ready.');
 });

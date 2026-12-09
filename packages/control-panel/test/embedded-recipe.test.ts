@@ -22,8 +22,11 @@ import { REPO } from '../src/env.ts';
  * Recipe 1, new hash (headset-input-default): embedded-source-refresh.ts lists `headset` among the personal app.json
  *   fields, so a local Hands/Controllers choice is kept when a bundled app's source is refreshed. That only decides how
  *   app.json merges; it builds nothing, so built output cannot differ.
+ * Recipe 1, new hash (panel-polish-and-station-fixes): plugin-manager.ts reads an optional enabledByDefault manifest flag
+ * and an optional enabled preference list. Which plugins are on is a runtime preference, as before; build commands,
+ * installed dependencies and built output are unchanged.
  */
-const RECORDED = { recipe: 1, files: 'e3a57e8bed2144647ceef7e9a65df9b8c5b74601c77e000459e6db399579bba2' };
+const RECORDED = { recipe: 1, files: '3b3bbff26901110498b4a51616b59d9412f3e1eb9e0f3ab2a6257f2fed24bfd7' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

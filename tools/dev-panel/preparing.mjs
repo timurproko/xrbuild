@@ -10,16 +10,41 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 /** How long a failure stays readable for a page that is watching, before the command exits. */
 export const FAILURE_HOLD_MS = 3000;
 const WATCHING_MS = 2500;
+/** The output a failed page shows and copies: enough to hand the error to someone, bounded for the poll. */
+export const LOG_LINES = 400;
 /** The step Rebuild's named lines refine. */
 const RUNTIME_STEP = PREPARATION_STEPS.indexOf('Preparing application runtime.') + 1;
+
+const GENERIC = /^Command exited with \d+\.?$/;
+const ERROR = /\b(error|failed|not found|cannot|unable)\b/i;
+/**
+ * The reason a preparation failed, from its last output lines: the last error line with its indented continuation
+ * (a CMake or compiler message spans several), rather than a generic "Command exited with 1".
+ */
+export function failureReason(lines, fallback = 'Workspace runtime preparation failed') {
+  const text = lines.map(line => String(line).trimEnd()).filter(Boolean);
+  for (let at = text.length - 1; at >= 0; at--) {
+    const line = text[at];
+    // CMake's own status lines (`-- …errors occurred!`) and the generic exit line only repeat that something failed.
+    if (GENERIC.test(line.trim()) || line.startsWith('-- ') || /^\s/.test(line) || !ERROR.test(line)) continue;
+    let end = at + 1;
+    while (end < text.length && /^\s/.test(text[end])) end++;
+    const reason = text.slice(at, end).map(part => part.trim()).join(' ');
+    return reason.length > 400 ? `${reason.slice(0, 399)}…` : reason;
+  }
+  return text.findLast(line => !GENERIC.test(line.trim()))?.trim() || text.at(-1)?.trim() || fallback;
+}
 
 /** Starts the page on `port`. `ui` is the panel's UI folder (design system). The caller closes it before the panel binds the port. */
 export async function startPreparingPage({ port, ui, host = '127.0.0.1', failureHoldMs = FAILURE_HOLD_MS }) {
   const state = { preparing: true, at: 1, total: PREPARATION_STEPS.length, step: CHECKING_STEP, files: 0, failed: null };
+  // The output stays in the command; the page receives it only with a failure.
+  const output = [];
   let lastPoll = 0, failureRead = () => {};
   const routes = new Map([
     ['/preparing.js', [path.join(here, 'ui/preparing.js'), 'text/javascript; charset=utf-8']],
     ['/preparation-progress.js', [path.join(ui, 'preparation-progress.js'), 'text/javascript; charset=utf-8']],
+    ['/job-log.js', [path.join(ui, 'job-log.js'), 'text/javascript; charset=utf-8']],
     ...['design-system.js', 'scrollbars.js', 'workspace-layout.js', 'range-control.js', 'tab-reorder.js', 'dom-controls.js']
       .map(name => [`/${name}`, [path.join(ui, name), 'text/javascript; charset=utf-8']]),
     ['/design-system.css', [path.join(ui, 'design-system.css'), 'text/css; charset=utf-8']],
@@ -38,7 +63,7 @@ export async function startPreparingPage({ port, ui, host = '127.0.0.1', failure
       const url = new URL(req.url, `http://${req.headers.host}`);
       if (url.pathname === '/api/preparing') {
         lastPoll = Date.now();
-        reply(200, state);
+        reply(200, state.failed ? { ...state, log: output.join('\n') } : state);
         if (state.failed) failureRead();
         return;
       }
@@ -62,6 +87,7 @@ export async function startPreparingPage({ port, ui, host = '127.0.0.1', failure
     },
     /** Rebuild's existing named steps refine the runtime phase without putting counts in the subtitle. */
     step(line) {
+      output.push(String(line)); if (output.length > LOG_LINES) output.shift();
       const match = /^Rebuild:\s*(.+?)[….]*$/.exec(String(line));
       if (state.at === RUNTIME_STEP && match) state.step = match[1].charAt(0).toUpperCase() + match[1].slice(1).replace(/[….]+$/, '') + '.';
     },

@@ -13,8 +13,13 @@ export interface PanelFreshness {
   newestSource: string | null;
 }
 
-/** A folder to scan; `base` names its files in `newestSource`. */
-export interface PanelSourceRoot { dir: string; base: string }
+/**
+ * A folder to scan; `base` names its files in `newestSource`. `sinceMs` is when its code was loaded, when that was
+ * after the process start: a service loaded from an application component generation counts from its load.
+ */
+export interface PanelSourceRoot { dir: string; base: string; sinceMs?: number }
+/** A loaded plugin folder: a path loaded at the process start, or one loaded later from a generation. */
+export type PanelPluginDir = string | { dir: string; sinceMs: number }
 
 const SKIP = new Set(['node_modules', 'bin', 'build', 'dist', 'test']);
 const MODULE = /\.(ts|mts|cts|js|mjs|cjs)$/i;
@@ -39,15 +44,25 @@ function newest(p: string, inConfig = false): { file: string; ms: number } | nul
   return best;
 }
 
-/** The core's panel server code and the folders of the loaded packagers and publishers. */
-export function panelSourceRoots(repo: string, workspace: string, pluginDirs: string[]): PanelSourceRoot[] {
+/**
+ * The core's panel server code and the folders of the loaded packagers and publishers. A service loaded from an
+ * application component generation is judged by that generation, not its source folder: whether the source moved on
+ * is the components' own freshness (Rebuild needed), and a generation is complete and verified before it is loaded.
+ */
+export function panelSourceRoots(repo: string, workspace: string, pluginDirs: PanelPluginDir[]): PanelSourceRoot[] {
   const core = ['control-panel', 'app-icon'].map((p) => ({ dir: path.join(repo, 'packages', p, 'src'), base: repo }));
   const canonical = (dir: string) => { try { return realpathSync.native(dir); } catch { return path.resolve(dir); } };
   const userRoot = canonical(workspace);
-  const plugins = [...new Set(pluginDirs.map(canonical))].map((dir) => {
+  const since = new Map<string, number | undefined>();
+  for (const item of pluginDirs) {
+    const dir = canonical(typeof item === 'string' ? item : item.dir), sinceMs = typeof item === 'string' ? undefined : item.sinceMs;
+    // The same folder loaded at start and again later keeps the earlier time: the earlier code may still answer.
+    since.set(dir, since.has(dir) ? (since.get(dir) === undefined || sinceMs === undefined ? undefined : Math.min(since.get(dir)!, sinceMs)) : sinceMs);
+  }
+  const plugins = [...since].map(([dir, sinceMs]) => {
     const relative = path.relative(userRoot, dir);
     const inWorkspace = relative === '' || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-    return { dir, base: inWorkspace ? userRoot : canonical(repo) };
+    return { dir, base: inWorkspace ? userRoot : canonical(repo), ...(sinceMs === undefined ? {} : { sinceMs }) };
   });
   return [...core, ...plugins];
 }
@@ -56,8 +71,8 @@ export function panelFreshness(roots: PanelSourceRoot[], startedMs: number, pid 
   let best: { file: string; ms: number; base: string } | null = null;
   for (const root of roots) {
     const n = newest(root.dir);
-    if (n && (!best || n.ms > best.ms)) best = { ...n, base: root.base };
+    if (n && n.ms > Math.max(startedMs, root.sinceMs ?? startedMs) && (!best || n.ms > best.ms)) best = { ...n, base: root.base };
   }
-  const outdated = !!best && best.ms > startedMs;
+  const outdated = !!best;
   return { pid, startedMs, outdated, newestSource: outdated ? path.relative(best!.base, best!.file) : null };
 }
