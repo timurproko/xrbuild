@@ -15,4 +15,4 @@
 
 ## 4. The controller-input spec states repeat, diagonal, double-press and no-controllers rules
 
-- [ ] 4.1 Delta spec for `controller-input` with the four scenarios; pinned strict validation passes.
+- [x] 4.1 Delta spec for `controller-input` with the four scenarios; pinned strict validation passes.
