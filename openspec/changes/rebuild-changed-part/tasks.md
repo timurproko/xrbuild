@@ -6,8 +6,8 @@
 
 ## 2. Application components follow plugin packages only
 
-- [ ] 2.1 Compute the component fingerprint from shared and the plugin units, and build only those packages for the service runtime, with tests that an app change leaves components current and a plugin change rebuilds them.
-- [ ] 2.2 Add the test that no service load or package build opens a file under `projects/` in the service runtime.
+- [x] 2.1 Compute the component fingerprint from shared and the plugin units, and build only those packages for the service runtime, with tests that an app change leaves components current and a plugin change rebuilds them.
+- [x] 2.2 Add the test that no service load or package build opens a file under `projects/` in the service runtime.
 
 ## 3. An embedded app's build and working copy follow its own unit
 
