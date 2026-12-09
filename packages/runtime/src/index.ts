@@ -48,10 +48,11 @@ import { HandFrameIngress, handSourcePolicy, headsetInputs, type HeadsetInputs }
 import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
-import { detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
+import { detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
 import { ControllerRays } from './xr-controller-rays.ts';
+import { HandRays } from './xr-hand-rays.ts';
 
 export * from './protocol.ts';
 export { HostChannel } from './channel.ts';
@@ -78,9 +79,10 @@ export { loadReturnOverlay, returnTargetFromLaunch } from './return-overlay.ts';
 export { OneEuro, DEFAULT_ONE_EURO } from './one-euro.ts';
 export { PointerEmulation, projectToPanel, choosePointerHand } from './pointer.ts';
 export { offAxisProjection, panelCropPlanes, PanelFrame, StereoRenderer, NOMINAL_EYE, type AppCamera, type PanelMapping } from './stereo.ts';
-export { detectXrMode, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, XR_JOINTS, XR_PANEL_DEFAULTS, XR_PANEL_DISTANCE_LIMITS, type XrControllerState, type XrMode, type XrOptions, type XrPanelOptions } from './webxr.ts';
+export { detectXrMode, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, XR_JOINTS, XR_PANEL_DEFAULTS, XR_PANEL_DISTANCE_LIMITS, type XrControllerState, type XrHandRayState, type XrMode, type XrOptions, type XrPanelOptions } from './webxr.ts';
 export { APP_ACTION_ID, boundAction, CONTROLLER_INPUTS, controllerInputInfo, controllerInputsFor, CORE_CONTROLLER_ACTIONS, DEFAULT_CONTROLLER_MAPPING, isCoreControllerAction, parseControllerMapping, type ControllerActionId, type ControllerAxisInput, type ControllerBindings, type ControllerButtonInput, type ControllerHand, type ControllerInput, type ControllerInputInfo, type ControllerInputKind, type ControllerMapping, type CoreControllerAction, type CoreControllerActionInfo } from './controller-mapping.ts';
 export { ControllerRays, CONTROLLER_RAY_LOOK, type ControllerRayInput } from './xr-controller-rays.ts';
+export { HandRays, HAND_RAY, HAND_RAY_KINDS, type HandRayInput } from './xr-hand-rays.ts';
 export { ControllerActions, MOVE_PANEL_SPEED, STEP_REPEAT, THUMBSTICK, type ControllerActionEvent, type ControllerActionListener, type ControllerFrame, type ControllerPanelControl } from './controller-actions.ts';
 
 export interface RuntimeOptions {
@@ -224,6 +226,10 @@ export class Runtime {
   /** Tracked controllers' inputs -> actions through the controller mapping (headset sessions). */
   private readonly controllerActions: ControllerActions;
   private controllerFrameList: ControllerFrame[] = [];
+  /** Tracked hands' target rays (only with the headset's hand ray on). */
+  private xrHandRayStates: XrHandRayState[] = [];
+  /** Far pointing with tracked hands: their target rays as ray pointers, giving way to touch. */
+  readonly handRays: HandRays;
   /**
    * Each tracked controller's beam and hit cursor in a headset session. Drawn in its own pass after the scene, without
    * the panel's crop (a ray starts at the hand, outside the panel); hide it with isible = false.
@@ -314,6 +320,7 @@ export class Runtime {
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
     this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
     this.interaction = new Interactor(options.interaction);
+    this.handRays = new HandRays(this.interaction, () => this.xrControllers.allocateId());
     this.controllerActions = new ControllerActions(this.interaction, { recenterPanel: () => this.recenter(), movePanel: (deltaM) => { this.xrPanel.moveBy(deltaM); } });
     this.handIngress.onReset = () => {
       this.pointer?.reset(); this.currentHands = []; this.sceneHands = [];
@@ -579,6 +586,8 @@ export class Runtime {
     this.xrControllerStates = [];
     this.controllerFrameList = [];
     this.controllerActions.reset();
+    this.xrHandRayStates = [];
+    this.handRays.reset();
     this.controllersObject.clearRays();
     this.renderer.xr.enabled = false;
     if (this.xrButton) this.xrButton.style.display = '';
@@ -836,10 +845,12 @@ export class Runtime {
     }
     this.controllerFrameList = xr ? this.controllerFrames() : [];
     if (xr) this.controllerActions.update(this.controllerFrameList, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60);
+    // Hands' rays after the controllers and before the touch update, which then skips a hand whose ray holds a target.
+    const handRayList = xr ? this.handRays.update(this.xrHandRayStates.map((h) => ({ handId: h.handId, ray: h.ray && this.worldRay(h.ray) })), this.sceneHands) : [];
     // A tap counts once, even when the next frame has no new controller read.
     for (const c of this.xrControllerStates) { c.taps = {}; c.repressed = {}; }
     this.interaction.update(this.sceneHands, this.metre);
-    this.controllersObject.update(this.controllerFrameList, this.interaction, this.metre);
+    this.controllersObject.update(handRayList.length ? [...this.controllerFrameList, ...handRayList] : this.controllerFrameList, this.interaction, this.metre);
     this.returnControl?.update(now);
     this.applyCursorStyle();  // follows mounting of cursorObject (idempotent)
     if (!this.mouseEnabled) this.cursorObject.visible = false;
@@ -939,21 +950,21 @@ export class Runtime {
     if (pose) this.currentEyes = eyesInPanel(pose, this.xrPanel);
     if (!this.disposed) this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now), now);
     this.xrControllerStates = this.disposed || !this.xrInputs.controllers ? [] : this.xrControllers.read(frame, space, this.xrPanel);
+    this.xrHandRayStates = this.disposed || !this.xrInputs.handRay ? [] : this.xrHands.readRays(frame, space, this.xrPanel);
+  }
+
+  /** A panel-frame ray in world coordinates. */
+  private worldRay(ray: { origin: Vec3; direction: Vec3 }): THREE.Ray {
+    const panel = this.view.panel;
+    const origin = panel.pointToWorld(ray.origin, new THREE.Vector3());
+    const [ox, oy, oz] = ray.origin, [dx, dy, dz] = ray.direction;
+    const ahead = panel.pointToWorld([ox + dx, oy + dy, oz + dz], new THREE.Vector3());
+    return new THREE.Ray(origin, ahead.sub(origin).normalize());
   }
 
   /** The tracked controllers as frames for the controller actions: their rays in world coordinates. */
   private controllerFrames(): ControllerFrame[] {
-    const panel = this.view.panel;
-    return this.xrControllerStates.map((c) => {
-      let ray: THREE.Ray | null = null;
-      if (c.ray) {
-        const origin = panel.pointToWorld(c.ray.origin, new THREE.Vector3());
-        const [ox, oy, oz] = c.ray.origin, [dx, dy, dz] = c.ray.direction;
-        const ahead = panel.pointToWorld([ox + dx, oy + dy, oz + dz], new THREE.Vector3());
-        ray = new THREE.Ray(origin, ahead.sub(origin).normalize());
-      }
-      return { id: c.id, hand: c.handedness, ray, pressed: c.pressed, taps: c.taps, repressed: c.repressed, axes: c.axes };
-    });
+    return this.xrControllerStates.map((c) => ({ id: c.id, hand: c.handedness, ray: c.ray && this.worldRay(c.ray), pressed: c.pressed, taps: c.taps, repressed: c.repressed, axes: c.axes }));
   }
 
   /** Both eyes through the headset; the XR camera's parent puts the virtual panel where the mapping puts the panel. */
@@ -1080,6 +1091,7 @@ export class Runtime {
     this.pointer?.reset();
     this.currentHands = []; this.sceneHands = [];
     this.xrControllers.detach(); this.xrControllerStates = []; this.controllerActions.reset();
+    this.xrHandRayStates = []; this.handRays.reset();
     this.interaction.update([], this.metre);
     this.unbindMouse?.();
     this.componentPointer.clear();

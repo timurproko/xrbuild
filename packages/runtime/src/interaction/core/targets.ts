@@ -6,18 +6,18 @@ import type { SceneHand } from '../../scene-hands.ts';
 import type { InteractionTuning } from './tuning.ts';
 
 export type TargetKind = 'poke' | 'pinch' | 'grab' | 'volume';
-/** A ray pointer's kind: the mouse, or a tracked controller's ray. */
-export type RaySource = 'mouse' | 'controller';
+/** A ray pointer's kind: the mouse, a tracked controller's ray, or a tracked hand's ray (far pointing with a pinch). */
+export type RaySource = 'mouse' | 'controller' | 'hand-ray';
 export type EventSource = TargetKind | RaySource;
-/** Whether an event came from a ray pointer (the mouse or a controller), not a hand. */
-export const isRaySource = (s: EventSource): s is RaySource => s === 'mouse' || s === 'controller';
+/** Whether an event came from a ray pointer (the mouse, a controller or a hand's ray), not a hand's touch. */
+export const isRaySource = (s: EventSource): s is RaySource => s === 'mouse' || s === 'controller' || s === 'hand-ray';
 
 export interface TargetEvent {
   type: 'start' | 'move' | 'end';
   target: Target;
-  /** which input took the target: the hand kind, the mouse or a controller */
+  /** which input took the target: the hand kind, the mouse, a controller or a hand's ray */
   source: EventSource;
-  /** hand id (>= 0), -1 for the mouse, -2 and below for controllers */
+  /** hand id (>= 0), -1 for the mouse, -2 and below for controllers and hand rays */
   handId: number;
   hand: SceneHand | null;
   /** position in the target's local frame, metres: fingertip (poke), pinch point (pinch, grab), contact mean (volume) */
@@ -28,7 +28,7 @@ export interface TargetEvent {
   depth: number;
   /** volume: the hand keypoints inside, world coordinates */
   points: THREE.Vector3[];
-  /** ray pointers (mouse, controller): the pointer ray in world coordinates */
+  /** ray pointers (mouse, controller, hand ray): the pointer ray in world coordinates */
   ray: THREE.Ray | null;
   /** end: why the capture ended */
   reason?: 'release' | 'lost' | 'disabled' | 'removed';
@@ -45,11 +45,11 @@ export interface TargetState {
   held: boolean;
   /** poke: how far the surface is pushed in, 0..travel; follows the hovering fingertip before the press too */
   depth: number;
-  /** who holds it: hand id, -1 mouse, -2 and below a controller, null nobody */
+  /** who holds it: hand id, -1 mouse, -2 and below a controller or a hand's ray, null nobody */
   holder: number | null;
   /** the mouse points at the target (browser) */
   mouseOver: boolean;
-  /** a controller's ray points at (or holds) the target */
+  /** a controller's or a hand's ray points at (or holds) the target */
   rayOver: boolean;
 }
 
