@@ -24,12 +24,11 @@ elsewhere, or anything in `packages/control-panel`.
   the y axis, the step axis of the default mapping). Hysteresis stays per direction: a held direction keeps its
   release threshold while its axis stays dominant. Switching dominance releases the old direction and presses the new
   one through the normal edge path.
-- **Double press: an end of an earlier press is reported.** `XrControllers` records, per button, that a press held
-  at the last read ended since (`released`), next to the existing `taps`. `ControllerActions.update` then orders one
-  frame's edges as: release of the held press if it ended, the complete taps, then the press held now. So held,
-  `selectend`, `selectstart`, read gives up then down (two clicks over the two presses), and a start-end-start between
-  reads no longer drops the middle tap. Squeeze works the same way. Thumbstick directions have no events and keep
-  the plain was/is edges.
+- **Double press: an end then a start of a held press is reported.** `XrControllers` records, per button, that a
+  press held at the last read ended and a new one started since (`repressed`), next to the existing `taps`; it is only
+  set when the start follows, so a lagging gamepad state on a plain release cannot fake a second press.
+  `ControllerActions.update` turns a held-and-still-pressed input with `repressed` into a release edge and a new press.
+  Trigger and squeeze work the same way. Thumbstick directions have no events and keep the plain was/is edges.
 
 ## Risks / Trade-offs
 

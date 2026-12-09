@@ -837,7 +837,7 @@ export class Runtime {
     this.controllerFrameList = xr ? this.controllerFrames() : [];
     if (xr) this.controllerActions.update(this.controllerFrameList, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60);
     // A tap counts once, even when the next frame has no new controller read.
-    for (const c of this.xrControllerStates) c.taps = {};
+    for (const c of this.xrControllerStates) { c.taps = {}; c.repressed = {}; }
     this.interaction.update(this.sceneHands, this.metre);
     this.controllersObject.update(this.controllerFrameList, this.interaction, this.metre);
     this.returnControl?.update(now);
@@ -952,7 +952,7 @@ export class Runtime {
         const ahead = panel.pointToWorld([ox + dx, oy + dy, oz + dz], new THREE.Vector3());
         ray = new THREE.Ray(origin, ahead.sub(origin).normalize());
       }
-      return { id: c.id, hand: c.handedness, ray, pressed: c.pressed, taps: c.taps, axes: c.axes };
+      return { id: c.id, hand: c.handedness, ray, pressed: c.pressed, taps: c.taps, repressed: c.repressed, axes: c.axes };
     });
   }
 

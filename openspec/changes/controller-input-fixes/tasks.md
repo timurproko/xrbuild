@@ -10,8 +10,8 @@
 
 ## 3. A fast double press between two reads gives two clicks
 
-- [ ] 3.1 Change `XrControllers.onEvent` and `read` in `packages/runtime/src/webxr.ts` so an end followed by a start between two reads yields a release edge and a new press, for trigger and squeeze.
-- [ ] 3.2 Regression test with the fake XR session: `selectstart`, frame, `selectend`, `selectstart`, frame, `selectend`, frame gives two clicks on a Button.
+- [x] 3.1 Change `XrControllers.onEvent` and `read` in `packages/runtime/src/webxr.ts` so an end followed by a start between two reads yields a release edge and a new press, for trigger and squeeze.
+- [x] 3.2 Regression test with the fake XR session: `selectstart`, frame, `selectend` + `selectstart`, frame, `selectend`, frame gives two presses and two releases on a Button, for trigger and squeeze.
 
 ## 4. The controller-input spec states repeat, diagonal, double-press and no-controllers rules
 

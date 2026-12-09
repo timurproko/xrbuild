@@ -20,6 +20,8 @@ export interface ControllerFrame {
   pressed: Partial<Record<ControllerButtonInput, boolean>>;
   /** presses that started and ended since the last frame (a tap shorter than a frame), per button */
   taps?: Partial<Record<ControllerButtonInput, number>>;
+  /** the press held at the last frame ended and a new one started since (a fast double press), per button */
+  repressed?: Partial<Record<ControllerButtonInput, boolean>>;
   /** thumbstick, -1..1: x right positive, y up positive */
   axes: { x: number; y: number };
 }
@@ -109,7 +111,8 @@ export class ControllerActions {
       for (const input of BUTTONS) {
         const was = mem.down.has(input), is = now.has(input);
         const taps = was || is ? 0 : c.taps?.[input] ?? 0;
-        if (!was && is) this.buttonDown(c, mem, input);
+        if (was && is && c.repressed?.[input]) { this.buttonUp(c, mem, input); this.buttonDown(c, mem, input); }
+        else if (!was && is) this.buttonDown(c, mem, input);
         else if (was && !is) this.buttonUp(c, mem, input);
         else if (was && is) this.buttonRepeat(c, mem, input, dt);
         for (let i = 0; i < taps; i++) { this.buttonDown(c, mem, input); this.buttonUp(c, mem, input); }

@@ -329,6 +329,28 @@ test('a short trigger tap between two frames still clicks', async () => {
   await s.runtime.exitXR();
 });
 
+test('a release and a new press between two frames give two clicks, for trigger and squeeze', async () => {
+  const s = await controllerSession();
+  s.runtime.setControllerMapping({ version: 1, name: 'Both press', bindings: { left: {}, right: { trigger: 'press', squeeze: 'press' } } });
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0, releases = 0;
+  button.on('click', () => clicks++);
+  button.on('release', () => releases++);
+  const c = s.controller();
+  const send = (...types: string[]) => { for (const type of types) s.session.dispatchEvent(Object.assign(new Event(type), { inputSource: c.source })); };
+  c.aim(0.005); s.frame();
+  for (const [button, start, end] of [['trigger', 'selectstart', 'selectend'], ['squeeze', 'squeezestart', 'squeezeend']]) {
+    clicks = releases = 0;
+    send(start); s.frame();
+    assert.deepEqual([clicks, releases], [1, 0], `${button}: the first press`);
+    send(end, start); s.frame();
+    assert.deepEqual([clicks, releases], [2, 1], `${button}: released and pressed again within one frame`);
+    send(end); s.frame();
+    assert.deepEqual([clicks, releases], [2, 2], `${button}: the second press is released`);
+  }
+  await s.runtime.exitXR();
+});
+
 test('a hand and a controller each hold a different Slider', async () => {
   const s = await controllerSession();
   const left = s.place(new Slider({ title: 'l', value: 0.5, length: 0.1 }), -0.12);
