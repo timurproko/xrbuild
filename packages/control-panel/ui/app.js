@@ -109,7 +109,7 @@ class ApiError extends Error {
 // jobs appear in Jobs here; the bar also refreshes itself from the status routes.
 // The console (Jobs, Logs, Debug) comes with the bar. It shares this page's jobs store and listens to this page's event
 // stream (connect), so the page and the console never disagree about a job.
-const statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuild: () => rebuildHost(), update: () => updateBoth() },
+const statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuild: () => rebuildHost(), rebuildAll: () => rebuildHost(true), update: () => updateBoth() },
   console: { jobs: state.jobs, events: false } });
 const activity = statusBar.console;
 
@@ -994,10 +994,10 @@ function openMenu(x, y, projectId) {
   placeMenu(menu, x, y);
 }
 // A dropdown's option list closes itself: don't hide the list the same click opened.
-// Presets menus (Run, Hands) close themselves on an outside press, Escape and resize: a page-wide close would hide one
-// on the very click that opened it.
+// Presets menus (Run, Hands) and the status bar's More menu close themselves on an outside press, Escape and resize:
+// a page-wide close would hide one on the very click that opened it.
 const closeMenu = () => {
-  document.querySelectorAll('.menu:not(.dropdown-list):not(.xrb-preset-menu):not(.xrb-preset-context)').forEach((m) => { m.hidden = true; });
+  document.querySelectorAll('.menu:not(.dropdown-list):not(.xrb-preset-menu):not(.xrb-preset-context):not(.xrb-status-more-menu)').forEach((m) => { m.hidden = true; });
   $('#panel-menu-button')?.setAttribute('aria-expanded', 'false');
   $('#project-tools')?.setAttribute('aria-expanded', 'false');
   $('#ctx-menu [data-act="favicon"]')?.setAttribute('aria-expanded', 'false');

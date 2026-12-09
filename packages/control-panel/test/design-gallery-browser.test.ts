@@ -135,8 +135,8 @@ test('registered tool navigation discovers the full Dev menu and retains links w
     })()`);
     await until(evaluate,`!!document.querySelector('#discovery-menu [data-navigation="design-system"]')`);
     assert.equal(await evaluate(`document.querySelector('#discovery-menu [data-navigation="design-system"]').previousElementSibling.dataset.navigation`),'calibration');
-    assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'rebuild-all','Rebuild all ends the menu after a separator; Restart, Rebuild and Update stay in the status bar');
-    assert.equal(await evaluate(`document.querySelector('#discovery-menu [data-navigation="design-system"]').nextElementSibling.getAttribute('role')`),'separator');
+    assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'design-system','Design ends the menu: Rebuild all is in the status bar\'s More menu, with Restart, Rebuild and Update beside it');
+    assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [role=separator],#discovery-menu [data-navigation="rebuild-all"]')`),false);
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [data-navigation="restart"],#discovery-menu [data-navigation="rebuild"],#discovery-menu [data-navigation="update"]')`),false);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['restart','rebuild','update'],'maintenance lives in the status bar');
     await evaluate(`window.__disposeTool()`);
@@ -148,7 +148,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
       window.__disposeTool=mountToolNavigation(button,document.querySelector('#discovery-menu'),{origin:location.origin,tools:[],current:'projects'});
       window.fetch=original;
     })()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#discovery-menu [data-navigation]')].map(item=>item.dataset.navigation)`),['projects','hands','plugins','settings','calibration','rebuild-all']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#discovery-menu [data-navigation]')].map(item=>item.dataset.navigation)`),['projects','hands','plugins','settings','calibration']);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['restart','rebuild','update'],'the status bar survives failed discovery');
     await evaluate(`window.__disposeTool()`);
   });
@@ -285,8 +285,7 @@ test('Design system offers dependency cases on the normal page background with s
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(f.url,`!!document.querySelector('#panel-menu [data-navigation="design-system"]')`);
     assert.equal(await evaluate(`document.querySelector('#design-system-open').previousElementSibling.dataset.navigation`),'calibration');
-    assert.equal(await evaluate(`document.querySelector('#panel-menu').lastElementChild.id`),'host-rebuild-all','Rebuild all ends the menu, after a separator below the Dev entry');
-    assert.equal(await evaluate(`document.querySelector('#design-system-open').nextElementSibling.getAttribute('role')`),'separator');
+    assert.equal(await evaluate(`document.querySelector('#panel-menu').lastElementChild.id`),'design-system-open','the Dev entry ends the menu; Rebuild all is in the status bar\'s More menu');
     await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('#panel-menu [data-navigation="design-system"]').click()`);
     await until(evaluate,frameReady);
     f.apiRequests.length=0;
@@ -306,9 +305,7 @@ test('Design system offers dependency cases on the normal page background with s
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem+':'+item.textContent)`),['restart:Restart','rebuild:Rebuild','update:Update'],'the Design shell carries the shared status bar');
     assert.equal(await evaluate(`(()=>{const resolve=name=>{const sample=document.createElement('span');sample.style.color=getComputedStyle(document.documentElement).getPropertyValue(name).trim();document.body.append(sample);const value=getComputedStyle(sample).color;sample.remove();return value;};const bar=document.xrbStatusBar,colour=id=>getComputedStyle(document.querySelector('[data-status-item="'+id+'"]')).color;bar.set('restart',{needed:true,reason:'Panel code changed'});bar.set('rebuild',{needed:false});const result=colour('restart')===resolve('--warn')&&colour('rebuild')===resolve('--muted')&&document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Panel code changed';bar.set('restart',{needed:false});return result;})()`),true,'idle status items stay muted while needed ones carry their status colour and reason');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});
-    assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'rebuild-all','the separator is skipped');
-    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});
-    assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'projects','keyboard wraps from the last entry (Rebuild all) to the first');
+    assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'projects','keyboard wraps from the last entry (Design) to the first');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     assert.equal(await evaluate(`document.querySelector('#panel-menu').hidden&&document.activeElement.id==='panel-menu-button'`),true);
     assert.equal(await evaluate(`document.querySelector('#case').value`),'install-dependencies');

@@ -4,14 +4,20 @@
 // needed and a successful Rebuild restarts. After a failed Update the next lower step shows beside it, so what did
 // arrive can still be loaded. Pending browser-asset changes show Restart first so maintenance uses the new UI, unless a
 // Rebuild is needed: then Rebuild shows (it restarts the panel), and Restart only once it is done and still needed.
-// The left side may be empty; the console items keep their place on the right. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
+// The bar always starts with More (three dots), a permanent menu of advanced actions such as Rebuild all; the needed
+// steps follow it. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
 import { mountConsole, whenPageReady } from './console.js';
+import { iconSvg, openFloating } from './design-system.js';
 
 /** In bar order, with the colour each takes when needed. */
 export const STATUS_ITEMS = Object.freeze([
   Object.freeze({ id: 'restart', label: 'Restart', idle: 'Panel is up to date', idleRuns: false }),
   Object.freeze({ id: 'rebuild', label: 'Rebuild', idle: 'Host is up to date', idleRuns: false }),
   Object.freeze({ id: 'update', label: 'Update', idle: 'Core and workspace are up to date', idleRuns: false }),
+]);
+/** The More menu's advanced actions; each runs `actions[id]` and is unavailable while `blockedBy` is. */
+export const MORE_ITEMS = Object.freeze([
+  Object.freeze({ id: 'rebuildAll', label: 'Rebuild all', hint: 'Prepare every host entry from zero, even when nothing changed', blockedBy: 'rebuild' }),
 ]);
 const POLL_MS = 30000;
 
@@ -89,6 +95,37 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   bar.setAttribute('aria-label', 'Status bar');
   let current = { ...actions };
   const items = new Map();
+  // More: always first on the left, whatever maintenance shows after it.
+  const more = doc.createElement('button');
+  more.type = 'button'; more.className = 'xrb-status-item xrb-status-more'; more.dataset.statusMenu = 'more';
+  more.setAttribute('aria-label', 'More actions'); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
+  more.dataset.tooltip = 'More actions';
+  more.innerHTML = iconSvg('more');
+  const moreMenu = doc.createElement('div');
+  moreMenu.className = 'menu xrb-menu xrb-status-more-menu'; moreMenu.setAttribute('role', 'menu'); moreMenu.setAttribute('aria-label', 'More actions'); moreMenu.hidden = true;
+  const moreButtons = new Map();
+  for (const entry of MORE_ITEMS) {
+    const button = doc.createElement('button');
+    button.type = 'button'; button.setAttribute('role', 'menuitem'); button.dataset.statusMore = entry.id; button.textContent = entry.label; button.dataset.tooltip = entry.hint;
+    button.addEventListener('click', () => {
+      if (button.getAttribute('aria-disabled') === 'true') return;
+      closeMore();
+      const run = current[entry.id]; if (run) void Promise.resolve(run()).catch(() => {});
+    });
+    moreButtons.set(entry.id, { button, entry });
+    moreMenu.append(button);
+  }
+  const closeMore = () => { moreMenu.hidden = true; more.setAttribute('aria-expanded', 'false'); };
+  more.addEventListener('click', () => {
+    if (!moreMenu.hidden) { closeMore(); return; }
+    openFloating(moreMenu, { anchor: more }); more.setAttribute('aria-expanded', 'true');
+  });
+  moreMenu.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeMore(); more.focus(); } });
+  const outside = event => { if (!more.contains(event.target) && !moreMenu.contains(event.target)) closeMore(); };
+  doc.addEventListener('click', outside);
+  doc.defaultView?.addEventListener('resize', closeMore);
+  bar.append(more);
+  doc.body.append(moreMenu);
   for (const item of STATUS_ITEMS) {
     const button = doc.createElement('button');
     button.type = 'button'; button.className = 'xrb-status-item'; button.dataset.statusItem = item.id; button.dataset.needed = 'false';
@@ -131,7 +168,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (id === 'update' && doc.xrbUpdateUnavailable) { needed = false; reason = ''; }
     entry.needed = !!needed; entry.reason = reason;
     if (disabled !== undefined) entry.forced = disabled === null ? null : { disabled: !!disabled, reason: disabledReason };
-    paint(entry); syncVisible();
+    paint(entry); syncVisible(); paintMore();
   };
   /** Re-reads the blockers from the console's jobs and run state (called as they change). */
   const syncBlocked = () => {
@@ -140,10 +177,20 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
     updateFailed = latestUpdateFailed(shared ? shared.jobs.values() : []);
     for (const [id, entry] of items) { entry.blocked = blockers[id] ?? ''; paint(entry); }
-    syncVisible();
+    syncVisible(); paintMore();
+  };
+  /** More's actions are unavailable for the reason their step is (Rebuild all waits as Rebuild does). */
+  const paintMore = () => {
+    for (const { button, entry } of moreButtons.values()) {
+      const step = items.get(entry.blockedBy);
+      const blocked = step ? (step.forced ? (step.forced.disabled ? step.forced.reason || 'Not available now' : '') : step.blocked) : '';
+      button.setAttribute('aria-disabled', String(!!blocked));
+      button.dataset.tooltip = blocked || entry.hint;
+    }
   };
   for (const entry of items.values()) paint(entry);
   syncVisible();
+  paintMore();
   let timer = 0, source = null;
   const read = route => fetch(new URL(route, source), { cache: 'no-store' }).then(response => response.ok ? response.json() : null).catch(() => null);
   // A server that went away into preparation (a launcher refresh or relaunch) is followed, not offered a Restart.
@@ -185,7 +232,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
   };
   let mounts = 0;
-  const remove = () => { clearInterval(timer); doc.removeEventListener('xrb-events', watchStream); drawer?.dispose(); drawer = null; bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
+  const remove = () => { clearInterval(timer); doc.removeEventListener('xrb-events', watchStream); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); moreMenu.remove(); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
   const api = { bar, set, refresh, configure, syncBlocked,
     /** The console mounted with this bar (null until the bar knows the panel's origin). */
     get console() { return drawer; },
