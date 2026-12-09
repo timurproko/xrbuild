@@ -171,9 +171,11 @@ export class ControllerActions {
     const action = boundAction(this.current, c.hand, input);
     if (action !== 'step-up' && action !== 'step-down') { mem.repeat.delete(input); return; }
     let next = left - dt;
-    while (next <= 0) {
+    if (next <= 0) {
+      // at most one step per frame: a long frame (a hitch, a hidden tab) must not throw the control across its range
       this.interaction.rayStep(c.id, action === 'step-up' ? 1 : -1);
       next += STEP_REPEAT.INTERVAL;
+      if (next <= 0) next = STEP_REPEAT.INTERVAL;
     }
     mem.repeat.set(input, next);
   }

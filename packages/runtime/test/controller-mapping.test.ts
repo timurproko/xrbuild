@@ -120,6 +120,22 @@ test('actions: the thumbstick steps the target under the ray, with repeat while 
   assert.deepEqual(steps, [1, 1, -1], 'left steps down');
 });
 
+test('actions: one long frame steps at most once, then repeat goes on at the normal rate', () => {
+  const { ix, step } = rig();
+  const t = ix.add(new PinchTarget(new THREE.Object3D(), { radius: 0.05 }));
+  const steps: number[] = [];
+  t.step = (d) => steps.push(d);
+  step([frame()]);
+  step([frame({ axes: { x: 0, y: 0.9 } })]);
+  assert.deepEqual(steps, [1]);
+  step([frame({ axes: { x: 0, y: 0.9 } })], 5);
+  assert.deepEqual(steps, [1, 1], 'a 5 s frame steps once, not dt / interval times');
+  step([frame({ axes: { x: 0, y: 0.9 } })], 1 / 60);
+  assert.deepEqual(steps, [1, 1], 'no burst on the frame after the hitch');
+  step([frame({ axes: { x: 0, y: 0.9 } })], STEP_REPEAT.INTERVAL);
+  assert.deepEqual(steps, [1, 1, 1], 'the next repeat comes one interval later');
+});
+
 test('actions: replacing the mapping changes behaviour from the next frame and releases a lost hold', () => {
   const { ix, actions, step } = rig();
   const t = ix.add(new PokeTarget(new THREE.Object3D(), { inside: square(0.02), top: 0.02, travel: 0.008 }));

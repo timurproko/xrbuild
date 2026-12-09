@@ -1,7 +1,7 @@
 ## 1. Thumbstick auto-repeat fires at most one step per frame
 
-- [ ] 1.1 Change `buttonRepeat` in `packages/runtime/src/controller-actions.ts` to step at most once per frame and never carry more than one interval of debt.
-- [ ] 1.2 Regression test: a held `thumbstick-up` over a step target with one 5 s frame steps once.
+- [x] 1.1 Change `buttonRepeat` in `packages/runtime/src/controller-actions.ts` to step at most once per frame and never carry more than one interval of debt.
+- [x] 1.2 Regression test: a held `thumbstick-up` over a step target with one 5 s frame steps once.
 
 ## 2. A diagonal thumbstick presses only its dominant direction
 
