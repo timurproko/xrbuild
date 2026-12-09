@@ -21,11 +21,13 @@ async function fixture(t: TestContext) {
     await fs.mkdir(hp.releaseDir, { recursive: true });
     await fs.writeFile(path.join(hp.releaseDir, 'app-host.exe'), output);
     await fs.writeFile(path.join(hp.releaseDir, 'helper.dll'), 'helper bytes');
+    await fs.writeFile(path.join(hp.releaseDir, 'dxcompiler.dll'), 'supplier bytes');
   } };
   const rebuild = async () => { lines = []; await rebuildHost(core, workspace, ctx, { cmake: process.execPath, generator: 'Fixture', coreOnly: true }); return lines; };
   const runtimes = async () => (await fs.readdir(hp.stateRoot)).filter(name => /^r-/.test(name)).sort();
   const receipt = async () => JSON.parse(await fs.readFile(path.join(hp.stateRoot, '.app-host-build.json'), 'utf8'));
-  return { core, workspace, hp, rebuild, runtimes, receipt, setOutput(value: string) { output = value; } };
+  const writeReceipt = async (value: object) => fs.writeFile(path.join(hp.stateRoot, '.app-host-build.json'), JSON.stringify(value));
+  return { core, workspace, hp, rebuild, runtimes, receipt, writeReceipt, setOutput(value: string) { output = value; } };
 }
 
 test('a host rebuild whose output equals the published runtime keeps it and records the new sources', async t => {
@@ -69,8 +71,42 @@ test('a published runtime that no longer matches its receipt is replaced by a ne
   const lines = await f.rebuild();
   assert.ok(!lines.some(line => line.startsWith('Host output is unchanged')), 'the damaged runtime is never kept');
   assert.ok(lines.some(line => line.startsWith('host portable verification: ')));
+  assert.ok(lines.includes('Portable verification scanned 2 native files.'), 'nothing of a damaged runtime is reused');
   const current = (await f.receipt()).runtime;
   assert.notEqual(current, first);
   assert.equal(await fs.readFile(path.join(f.hp.stateRoot, current, 'helper.dll'), 'utf8'), 'helper bytes');
   assert.equal((await resolvedHostPaths(f.core, f.workspace)).problem, null);
+});
+
+test('a new runtime scans only the files the previous runtime did not verify with the same roots and rules', async t => {
+  const f = await fixture(t);
+  const first = await f.rebuild();
+  assert.ok(first.includes('Portable verification scanned 2 native files.'), first.join('\n'));
+  const recorded = await f.receipt();
+  assert.match(recorded.portableCheck, /^[a-f0-9]{64}$/, 'the receipt records the verification key');
+  const [published] = await f.runtimes();
+  f.setOutput('host bytes v2');
+  const second = await f.rebuild();
+  assert.ok(second.includes(`Portable verification scanned 1 native files and reused 1 verified in runtime ${published}.`), second.join('\n'));
+  assert.equal((await f.receipt()).portableCheck, recorded.portableCheck);
+  assert.equal((await resolvedHostPaths(f.core, f.workspace)).problem, null);
+});
+
+test('a runtime without a recorded verification is neither kept nor reused', async t => {
+  const f = await fixture(t);
+  await f.rebuild(); const [first] = await f.runtimes();
+  const { portableCheck: _dropped, ...older } = await f.receipt();
+  await f.writeReceipt(older);
+  assert.equal((await resolvedHostPaths(f.core, f.workspace)).problem, null, 'an older receipt stays valid for running');
+  const lines = await f.rebuild();
+  assert.ok(lines.includes(`Host output is unchanged, but runtime ${first} was not verified with the current roots and rules: publishing a new runtime.`), lines.join('\n'));
+  assert.ok(lines.includes('Portable verification scanned 2 native files.'), 'every file is scanned');
+  const current = (await f.receipt()).runtime;
+  assert.notEqual(current, first);
+  assert.match((await f.receipt()).portableCheck, /^[a-f0-9]{64}$/);
+  // A key the current roots and rules do not produce: the same.
+  await f.writeReceipt({ ...(await f.receipt()), portableCheck: 'f'.repeat(64) });
+  const again = await f.rebuild();
+  assert.ok(again.some(line => line.startsWith('Host output is unchanged, but runtime')), again.join('\n'));
+  assert.ok(again.includes('Portable verification scanned 2 native files.'));
 });
