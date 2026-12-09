@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="760" viewBox="0 0 980 760" role="img" aria-label="Mock of the Controllers section in an app's Settings card">
+<rect width="980" height="760" fill="#f4f6f9"/>
+<rect x="10.5" y="10.5" width="959" height="739" rx="10" fill="#ffffff" stroke="#d7dce5"/>
+<text x="32" y="46" font-size="16" font-weight="600" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Settings</text>
+<g font-size="13" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">
+  <text x="32" y="82" fill="#5b6677">Cursor</text>
+  <text x="96" y="82" fill="#1a2230" font-weight="600">Controllers</text>
+  <rect x="96" y="90" width="72" height="2" rx="1" fill="#2c58cf"/>
+  <text x="192" y="82" fill="#5b6677">Interface</text>
+</g>
+<line x1="20" y1="92.5" x2="960" y2="92.5" stroke="#d7dce5"/>
+<g font-size="13" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">
+  <text x="32" y="132" fill="#1a2230">Schema</text>
+  <rect x="96.5" y="113.5" width="230" height="30" rx="6" fill="#ffffff" stroke="#d7dce5"/>
+  <text x="108" y="133" fill="#1a2230">Seated demo</text>
+  <path d="M 308 125 l 5 5 l 5 -5" fill="none" stroke="#5b6677" stroke-width="1.6" stroke-linecap="round"/>
+  <rect x="334.5" y="113.5" width="30" height="30" rx="6" fill="#ffffff" stroke="#d7dce5"/>
+  <g stroke="#5b6677" stroke-width="1.6" stroke-linecap="round"><path d="M 342 123 h 14 M 342 129 h 14 M 342 135 h 14"/><circle cx="346" cy="123" r="1.8" fill="#ffffff"/><circle cx="353" cy="129" r="1.8" fill="#ffffff"/><circle cx="348" cy="135" r="1.8" fill="#ffffff"/></g>
+  <text x="380" y="133" fill="#5b6677" font-size="12">Your copy of Default. Used by 2 apps; each gets a change at its next build.</text>
+</g>
+<g font-size="11" font-weight="600" letter-spacing="0.06em" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">
+  <text x="32" y="186">LEFT CONTROLLER</text><text x="948" y="186" text-anchor="end">RIGHT CONTROLLER</text>
+</g>
+<polyline points="230,245 244,245 327.5,264.4" fill="none" stroke="#0b7285" stroke-width="1.3"/><circle cx="327.5" cy="264.4" r="2.6" fill="#0b7285"/>
+<polyline points="230,293 244,293 381.9,252.5" fill="none" stroke="#8054b7" stroke-width="1.3"/><circle cx="381.9" cy="252.5" r="2.6" fill="#8054b7"/>
+<polyline points="230,341 244,341 400.6,271.2" fill="none" stroke="#8054b7" stroke-width="1.3"/><circle cx="400.6" cy="271.2" r="2.6" fill="#8054b7"/>
+<polyline points="230,389 244,389 381.9,271.2" fill="none" stroke="#8054b7" stroke-width="1.3"/><circle cx="381.9" cy="271.2" r="2.6" fill="#8054b7"/>
+<polyline points="230,437 244,437 342.8,295.0" fill="none" stroke="#0b7285" stroke-width="1.3"/><circle cx="342.8" cy="295.0" r="2.6" fill="#0b7285"/>
+<polyline points="230,485 244,485 368.3,301.8" fill="none" stroke="#5b6677" stroke-width="1.3"/><circle cx="368.3" cy="301.8" r="2.6" fill="#5b6677"/>
+<polyline points="230,533 244,533 327.2,506.4" fill="none" stroke="#2c58cf" stroke-width="1.3"/><circle cx="327.2" cy="506.4" r="2.6" fill="#2c58cf"/>
+<polyline points="230,581 244,581 356.0,532.0" fill="none" stroke="#3b7a20" stroke-width="1.3"/><circle cx="356.0" cy="532.0" r="2.6" fill="#3b7a20"/>
+<polyline points="750,245 736,245 652.1,264.4" fill="none" stroke="#0b7285" stroke-width="1.3"/><circle cx="652.1" cy="264.4" r="2.6" fill="#0b7285"/>
+<polyline points="750,293 736,293 597.7,252.5" fill="none" stroke="#8054b7" stroke-width="1.3"/><circle cx="597.7" cy="252.5" r="2.6" fill="#8054b7"/>
+<polyline points="750,341 736,341 579.0,271.2" fill="none" stroke="#8054b7" stroke-width="1.3"/><circle cx="579.0" cy="271.2" r="2.6" fill="#8054b7"/>
+<polyline points="750,389 736,389 597.7,271.2" fill="none" stroke="#8054b7" stroke-width="1.3"/><circle cx="597.7" cy="271.2" r="2.6" fill="#8054b7"/>
+<polyline points="750,437 736,437 636.8,295.0" fill="none" stroke="#0b7285" stroke-width="1.3"/><circle cx="636.8" cy="295.0" r="2.6" fill="#0b7285"/>
+<polyline points="750,485 736,485 611.3,301.8" fill="none" stroke="#5b6677" stroke-width="1.3" stroke-dasharray="3 3"/><circle cx="611.3" cy="301.8" r="2.6" fill="#5b6677"/>
+<polyline points="750,533 736,533 652.8,506.4" fill="none" stroke="#2c58cf" stroke-width="1.3"/><circle cx="652.8" cy="506.4" r="2.6" fill="#2c58cf"/>
+<polyline points="750,581 736,581 624.0,532.0" fill="none" stroke="#3b7a20" stroke-width="1.3"/><circle cx="624.0" cy="532.0" r="2.6" fill="#3b7a20"/>
+<g transform="translate(268 210) scale(0.85)" fill="none" stroke="#1a2230" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <g transform="matrix(-1 0 0 1 216 0)"><path d="M 52 46 C 70 18, 140 14, 166 40 C 186 60, 184 102, 160 122 C 146 134, 136 140, 132 156 L 124 238 C 122 252, 108 258, 96 258 C 84 258, 74 250, 74 238 L 70 160 C 68 142, 56 132, 46 118 C 28 96, 32 66, 52 46 Z" fill="#ffffff"/><path d="M 78 170 C 90 176, 112 176, 126 168" stroke="#d7dce5"/></g>
+    <ellipse cx="108" cy="80" rx="60" ry="44" stroke="#d7dce5" stroke-width="1.6"/>
+    <g id="ctl-left-thumbstick" data-input="left.thumbstick">
+      <circle cx="134" cy="72" r="22" fill="#8054b7" fill-opacity="0.12" stroke="#8054b7"/>
+      <circle cx="134" cy="72" r="13" fill="#ffffff" stroke="#8054b7"/>
+      <path d="M 134 44 v -5 M 134 100 v 5 M 106 72 h -5 M 162 72 h 5" stroke="#8054b7" stroke-width="1.6"/>
+    </g>
+    <g id="ctl-left-button-y" data-input="left.button-y"><circle cx="70" cy="64" r="13" fill="#0b7285" fill-opacity="0.12" stroke="#0b7285"/>
+      <text x="70" y="68.5" text-anchor="middle" font-size="13" font-weight="600" fill="#0b7285" stroke="none" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Y</text></g>
+    <g id="ctl-left-button-x" data-input="left.button-x"><circle cx="88" cy="100" r="13" fill="#0b7285" fill-opacity="0.12" stroke="#0b7285"/>
+      <text x="88" y="104.5" text-anchor="middle" font-size="13" font-weight="600" fill="#0b7285" stroke="none" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">X</text></g>
+    <g id="ctl-left-menu" data-input="left.menu">
+      <circle cx="118" cy="108" r="7" fill="#5b6677" fill-opacity="0.12" stroke="#5b6677"/>
+      <path d="M 115 106 h 6 M 115 109 h 6" stroke="#5b6677" stroke-width="1.3"/></g>
+  </g><g transform="translate(300 452) scale(0.8)" fill="none" stroke="#1a2230" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M 28 22 C 46 8, 90 8, 100 22 C 106 32, 102 44, 90 50 L 86 148 C 85 160, 74 166, 64 163 C 55 160, 52 152, 52 144 L 48 62 C 34 56, 20 36, 28 22 Z" fill="#ffffff"/>
+    <rect x="58" y="3" width="16" height="10" rx="3" stroke="#8054b7" fill="#ffffff"/>
+    <path id="ctl-left-trigger" data-input="left.trigger" d="M 40 52 C 26 56, 22 72, 30 82 C 36 80, 42 70, 46 62 Z" fill="#2c58cf" fill-opacity="0.16" stroke="#2c58cf"/>
+    <rect id="ctl-left-squeeze" data-input="left.squeeze" x="60" y="72" width="20" height="56" rx="10" fill="#3b7a20" fill-opacity="0.16" stroke="#3b7a20"/>
+  </g><g transform="translate(528 210) scale(0.85)" fill="none" stroke="#1a2230" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <g><path d="M 52 46 C 70 18, 140 14, 166 40 C 186 60, 184 102, 160 122 C 146 134, 136 140, 132 156 L 124 238 C 122 252, 108 258, 96 258 C 84 258, 74 250, 74 238 L 70 160 C 68 142, 56 132, 46 118 C 28 96, 32 66, 52 46 Z" fill="#ffffff"/><path d="M 78 170 C 90 176, 112 176, 126 168" stroke="#d7dce5"/></g>
+    <ellipse cx="108" cy="80" rx="60" ry="44" stroke="#d7dce5" stroke-width="1.6"/>
+    <g id="ctl-right-thumbstick" data-input="right.thumbstick">
+      <circle cx="82" cy="72" r="22" fill="#8054b7" fill-opacity="0.12" stroke="#8054b7"/>
+      <circle cx="82" cy="72" r="13" fill="#ffffff" stroke="#8054b7"/>
+      <path d="M 82 44 v -5 M 82 100 v 5 M 54 72 h -5 M 110 72 h 5" stroke="#8054b7" stroke-width="1.6"/>
+    </g>
+    <g id="ctl-right-button-b" data-input="right.button-b"><circle cx="146" cy="64" r="13" fill="#0b7285" fill-opacity="0.12" stroke="#0b7285"/>
+      <text x="146" y="68.5" text-anchor="middle" font-size="13" font-weight="600" fill="#0b7285" stroke="none" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">B</text></g>
+    <g id="ctl-right-button-a" data-input="right.button-a"><circle cx="128" cy="100" r="13" fill="#0b7285" fill-opacity="0.12" stroke="#0b7285"/>
+      <text x="128" y="104.5" text-anchor="middle" font-size="13" font-weight="600" fill="#0b7285" stroke="none" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">A</text></g>
+    <g id="ctl-right-system" data-input="right.system" data-reserved="true">
+      <circle cx="98" cy="108" r="7" fill="#5b6677" fill-opacity="0.25" stroke="#5b6677" stroke-dasharray="2 2.4"/>
+      </g>
+  </g><g transform="translate(680 452) scale(-0.8 0.8)" fill="none" stroke="#1a2230" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M 28 22 C 46 8, 90 8, 100 22 C 106 32, 102 44, 90 50 L 86 148 C 85 160, 74 166, 64 163 C 55 160, 52 152, 52 144 L 48 62 C 34 56, 20 36, 28 22 Z" fill="#ffffff"/>
+    <rect x="58" y="3" width="16" height="10" rx="3" stroke="#8054b7" fill="#ffffff"/>
+    <path id="ctl-right-trigger" data-input="right.trigger" d="M 40 52 C 26 56, 22 72, 30 82 C 36 80, 42 70, 46 62 Z" fill="#2c58cf" fill-opacity="0.16" stroke="#2c58cf"/>
+    <rect id="ctl-right-squeeze" data-input="right.squeeze" x="60" y="72" width="20" height="56" rx="10" fill="#3b7a20" fill-opacity="0.16" stroke="#3b7a20"/>
+  </g>
+<circle cx="36" cy="245" r="5" fill="#0b7285"/><text x="48" y="226" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Y button</text><rect x="48.5" y="232.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="58" y="249.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">None</text><path d="M 212 243 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="36" cy="293" r="5" fill="#8054b7"/><text x="48" y="274" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Thumbstick up / down</text><rect x="48.5" y="280.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="58" y="297.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Panel nearer / farther</text><path d="M 212 291 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="36" cy="341" r="5" fill="#8054b7"/><text x="48" y="322" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Thumbstick left / right</text><rect x="48.5" y="328.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="58" y="345.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">None</text><path d="M 212 339 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="36" cy="389" r="5" fill="#8054b7"/><text x="48" y="370" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Thumbstick press</text><rect x="48.5" y="376.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="58" y="393.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Recenter panel</text><path d="M 212 387 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="36" cy="437" r="5" fill="#0b7285"/><text x="48" y="418" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">X button</text><rect x="48.5" y="424.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="58" y="441.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">None</text><path d="M 212 435 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="36" cy="485" r="5" fill="#5b6677"/><text x="48" y="466" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Menu button</text><rect x="48.5" y="472.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="58" y="489.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">None</text><path d="M 212 483 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="36" cy="533" r="5" fill="#2c58cf"/><text x="48" y="514" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Trigger</text><rect x="48.5" y="520.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="58" y="537.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Press / drag</text><path d="M 212 531 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="36" cy="581" r="5" fill="#3b7a20"/><text x="48" y="562" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Grip</text><rect x="48.5" y="568.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="58" y="585.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Grab</text><path d="M 212 579 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="944" cy="245" r="5" fill="#0b7285"/><text x="750" y="226" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">B button</text><rect x="750.5" y="232.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="760" y="249.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">None</text><path d="M 914 243 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="944" cy="293" r="5" fill="#8054b7"/><text x="750" y="274" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Thumbstick up / down</text><rect x="750.5" y="280.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="760" y="297.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Step value</text><path d="M 914 291 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="944" cy="341" r="5" fill="#8054b7"/><text x="750" y="322" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Thumbstick left / right</text><rect x="750.5" y="328.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="760" y="345.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Step value</text><path d="M 914 339 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="944" cy="389" r="5" fill="#8054b7"/><text x="750" y="370" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Thumbstick press</text><rect x="750.5" y="376.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="760" y="393.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">None</text><path d="M 914 387 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="944" cy="437" r="5" fill="#0b7285"/><text x="750" y="418" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">A button</text><rect x="750.5" y="424.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="760" y="441.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Fire</text><path d="M 914 435 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="944" cy="485" r="5" fill="#5b6677"/><text x="750" y="466" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">System button</text><rect x="750.5" y="472.5" width="182" height="26" rx="6" fill="#edf0f5" stroke="#d7dce5" stroke-dasharray="3 3"/><text x="760" y="489.5" font-size="12.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Reserved by the system</text>
+<circle cx="944" cy="533" r="5" fill="#2c58cf"/><text x="750" y="514" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Trigger</text><rect x="750.5" y="520.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="760" y="537.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Press / drag</text><path d="M 914 531 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="944" cy="581" r="5" fill="#3b7a20"/><text x="750" y="562" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Grip</text><rect x="750.5" y="568.5" width="182" height="26" rx="6" fill="#ffffff" stroke="#d7dce5"/><text x="760" y="585.5" font-size="12.5" fill="#1a2230" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Grab</text><path d="M 914 579 l 4.5 4.5 l 4.5 -4.5" fill="none" stroke="#5b6677" stroke-width="1.5" stroke-linecap="round"/>
+<g font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif" font-size="12.5"><rect x="752" y="457" width="182.5" height="251" rx="8" fill="#1a2230" fill-opacity="0.08"/><rect x="750.5" y="454.5" width="182.5" height="251" rx="8" fill="#ffffff" stroke="#d7dce5"/><text x="762" y="474.5" fill="#1a2230">Press / drag</text><text x="762" y="500.5" fill="#1a2230">Grab</text><text x="762" y="526.5" fill="#1a2230">Step value up</text><text x="762" y="552.5" fill="#1a2230">Step value down</text><text x="762" y="578.5" fill="#1a2230">Recenter panel</text><text x="762" y="605" font-size="10.5" font-weight="600" letter-spacing="0.06em" fill="#5b6677">APP ACTIONS</text><rect x="754" y="614" width="174.5" height="24" rx="5" fill="#e5ebfb"/><path d="M 908.5 626 l 4 4 l 7 -8" fill="none" stroke="#2c58cf" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="762" y="630.5" fill="#1a2230">Fire</text><text x="762" y="656.5" fill="#1a2230">Reload</text><line x1="758" y1="670.5" x2="924.5" y2="670.5" stroke="#d7dce5"/><text x="762" y="691.5" fill="#1a2230">None</text></g>
+<text x="32" y="734" font-size="11.5" fill="#5b6677" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif">Mock, light theme. Colours: trigger (accent), grip (green), thumbstick (violet), face buttons (teal), menu and system (muted). Art is drawn for this project.</text>
+</svg>
