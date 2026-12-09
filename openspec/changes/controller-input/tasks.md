@@ -13,9 +13,9 @@
 
 ## 3. A replaceable controller mapping binds inputs to core or app actions
 
-- [ ] 3.1 Add `controller-mapping.ts` with `CONTROLLER_INPUTS` (button and axis inputs), `CORE_CONTROLLER_ACTIONS` (press, grab, step-up, step-down, recenter-panel, move-panel, none), open app action ids, the `ControllerMapping` type, `DEFAULT_CONTROLLER_MAPPING` and `parseControllerMapping`, exported from `@app/runtime`.
-- [ ] 3.2 Add the mapping dispatcher: held actions (`press`, `grab`), edge actions (`step-up`, `step-down`, `recenter-panel`) with thumbstick thresholds and auto-repeat, the `move-panel` axis, and app action events (pressed, released, axis value); release holds whose binding disappears.
-- [ ] 3.3 Mapping tests: default bindings, JSON round trip, invalid input, action id or input kind refused, a replaced mapping changes what each input does, app actions delivered as button and axis events.
+- [x] 3.1 Add `controller-mapping.ts` with `CONTROLLER_INPUTS` (button and axis inputs), `CORE_CONTROLLER_ACTIONS` (press, grab, step-up, step-down, recenter-panel, move-panel, none), open app action ids, the `ControllerMapping` type, `DEFAULT_CONTROLLER_MAPPING` and `parseControllerMapping`, exported from `@app/runtime`.
+- [x] 3.2 Add the mapping dispatcher: held actions (`press`, `grab`), edge actions (`step-up`, `step-down`, `recenter-panel`) with thumbstick thresholds and auto-repeat, the `move-panel` axis, and app action events (pressed, released, axis value); release holds whose binding disappears.
+- [x] 3.3 Mapping tests: default bindings, JSON round trip, invalid input, action id or input kind refused, a replaced mapping changes what each input does, app actions delivered as button and axis events.
 
 ## 4. The runtime reads tracked controllers and drives the UI
 
