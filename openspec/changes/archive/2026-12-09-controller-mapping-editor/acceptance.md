@@ -19,7 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-09-controller-mapping-editor/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-09-controller-mapping-editor/acceptance.md",
   "finalizedDate": "2026-12-09",
-  "specBaseSha": "4a7d75efed329258edf5cd6ce437ef452b31364e",
+  "specBaseSha": "9bd08dafe23d257668c39da25d9879a259c75aff",
   "acceptanceScenarios": [
     "Default, Left-handed mirror and Trigger only ship as read-only built-in schemas; Default moves the panel with the left stick and steps values with the right.",
     "A headset app's Settings card shows Controllers with both controllers drawn; host apps show no Controllers section.",
@@ -29,7 +29,7 @@ The maintainer integration decision accepts these scenarios:
     "A deleted or unreadable schema builds with Default and a warning in the build log."
   ],
   "archiveDigest": "68ebf95ada186a0a8918ba81d270a48fdc5af0872aca8c80e8ef96e7e44173f6",
-  "specDigest": "8e6709a4246ed83c131d02dd0c57da237c20c9e5eb4e366923ccbffaa79233bd",
+  "specDigest": "db56f135637d9a562710f90b2dc8e877f8b55c6f6faa29037fa2b7ac8ac7ac9f",
   "tasksDigest": "dd35277b06a3c304f188e433c847c67fa7e276969d2b664cfa0522776cb1cbc1",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
