@@ -25,7 +25,8 @@ async function fixture(t: TestContext) {
   const dependency = path.join(root, 'dependency');
   await write(path.join(dependency, 'package.json'), { name: 'fixture-dep', version: '1.0.0', main: 'index.js' });
   await write(path.join(dependency, 'index.js'), 'module.exports = "original package content";\n');
-  await write(path.join(template, 'package.json'), { private: true, packageManager: MANAGER });
+  // The root depends on the package too, as a shared tool would: a narrowed install keeps the root's dependencies.
+  await write(path.join(template, 'package.json'), { private: true, packageManager: MANAGER, devDependencies: { 'fixture-dep': 'file:vendor/fixture-dep-1.0.0.tgz' } });
   await write(path.join(template, 'pnpm-workspace.yaml'), "packages:\n  - 'projects/*/*'\n");
   await write(path.join(template, 'projects/core/demo/package.json'), { name: 'demo', private: true, dependencies: { 'fixture-dep': 'file:../../../vendor/fixture-dep-1.0.0.tgz' } });
   // A second package without the dependency, for narrowed installs (`install(ctx, ['plug'])`).
@@ -107,9 +108,10 @@ test('a narrowed install from a complete store installs only the named packages 
   const narrowed = await f.generation(), lines: string[] = [];
   await narrowed.runner.install(f.job(lines, commands), ['plug']);
   const command = commands.at(-1)!.join(' ');
-  for (const flag of ['--offline', '--filter=plug...', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy']) assert.ok(command.includes(flag), `${flag} in ${command}`);
+  for (const flag of ['--offline', '--filter=plug...', '--include-workspace-root', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy']) assert.ok(command.includes(flag), `${flag} in ${command}`);
   assert.ok(lines.includes('Installing only plug and their dependencies.'), lines.join('\n'));
   await assert.rejects(f.installed(narrowed.snapshot), 'the package that was not named gets no dependencies');
+  assert.equal(await fs.readFile(path.join(narrowed.snapshot, 'node_modules/fixture-dep/index.js'), 'utf8'), 'module.exports = "original package content";\n', 'the workspace root keeps its dependencies');
 
   const named = await f.generation();
   await named.runner.install(f.job([], commands), ['demo']);

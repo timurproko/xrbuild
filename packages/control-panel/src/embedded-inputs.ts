@@ -346,9 +346,10 @@ export function embeddedSnapshotRunner(core: string, workspace: string, work: st
   };
   return { work, snapshot, env,
     /**
-     * `only` names workspace packages: from a complete store, only they, the workspace packages they depend on and their
-     * dependencies are installed (`--filter=<name>...`; pnpm still checks every importer against the frozen lock file).
-     * An incomplete or damaged store, or a failed narrowed install, installs everything.
+     * `only` names workspace packages: from a complete store, only they, the workspace packages they depend on, the
+     * workspace root and their dependencies are installed (`--filter=<name>...`, `--include-workspace-root`; pnpm still
+     * checks every importer against the frozen lock file). An incomplete or damaged store, or a failed narrowed install,
+     * installs everything.
      */
     async install(ctx: JobContext, only: readonly string[] = []) {
       if (only.some(name => !/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name))) throw new Error('Invalid embedded package name');
@@ -373,7 +374,8 @@ export function embeddedSnapshotRunner(core: string, workspace: string, work: st
         const complete = shared && await completeStore(store, key!);
         const damage = complete ? await packageStoreDamage(store, ctx.signal) : null;
         const offline = complete && !damage;
-        const narrowed = offline ? only.map(name => `--filter=${name}...`) : [];
+        // The root's own dependencies (shared tools a package script may call) are kept with the named packages.
+        const narrowed = offline && only.length ? [...only.map(name => `--filter=${name}...`), '--include-workspace-root'] : [];
         if (damage) await renew(`The shared package store is damaged (${damage})`);
         else {
           if (offline) ctx.line(`Installing offline from the shared package store ${path.basename(store)}.`);

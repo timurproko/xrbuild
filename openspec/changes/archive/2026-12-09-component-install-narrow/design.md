@@ -192,3 +192,19 @@ What the numbers say:
   each case before was 15–40 s slower than the others).
 - Single slow runs (case 3 run 3 before, 47.9 s for components; case 1 run 1 after) are outliers of the machine, not
   of the code: medians are reported.
+
+## Review follow-ups
+
+- **Workspace root.** `--filter=<name>...` does not select the root importer (`.`), so a root dependency (a shared tool a
+  plugin build script calls) would be missing from a narrowed generation and fail the package build, past the install
+  fallback. The narrowed install now adds `--include-workspace-root`: the embedded root declares no dependencies today,
+  so the install stays as small; `embedded-package-store.test.ts` gives its fixture root a dependency and requires it in
+  the narrowed generation. Recipe 1 keeps; its recorded hash is renewed with a note.
+- **Spec wording.** The scenario "Store incomplete or damaged" became two: an incomplete store (no complete marker for
+  the lock file) installs everything without renewing the store; a damaged store or a failed narrowed offline install
+  renews it and installs everything online once. That is what the code did; only the wording was wrong.
+- **Real-core test.** `component-install-real.test.ts` compares the declared service modules with the expected set of
+  eight instead of requiring at least six.
+- **Left for later.** A failed narrowed install renews the store even when pnpm refused the lock file
+  (`ERR_PNPM_OUTDATED_LOCKFILE`), which is not store damage: a full download that then fails the same way. As before
+  this change for any failed offline install.

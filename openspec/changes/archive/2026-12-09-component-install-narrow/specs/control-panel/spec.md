@@ -12,8 +12,12 @@ When application components are rebuilt per package and the package store is com
 - **WHEN** an embedded app's manifest no longer matches the lock file and application components are rebuilt
 - **THEN** the install fails as a frozen install does, although no app dependency is installed
 
-#### Scenario: Store incomplete or damaged
-- **WHEN** the package store is incomplete, damaged, or the narrowed install fails
+#### Scenario: Store incomplete
+- **WHEN** the package store has no complete marker for this lock file
+- **THEN** everything is installed, without renewing the store, as before
+
+#### Scenario: Store damaged or narrowed install failed
+- **WHEN** the package store is damaged, or the narrowed offline install fails
 - **THEN** the store is renewed and everything is installed online once, as before
 
 #### Scenario: One fingerprint for everything

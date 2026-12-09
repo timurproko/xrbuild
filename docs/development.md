@@ -251,7 +251,8 @@ pinned package manager. The install stays frozen with scripts and pnpmfiles disa
 generation. Once an install from a store succeeded it writes `.xrb-store-complete.json`, and later installs run
 `--offline` after checking every stored file against its content address; a damaged store or a failed offline install
 removes that store and installs online once. In `units` scope a component rebuild from a complete store installs only
-the plugin packages and the workspace packages they depend on (`--filter=<name>...`, logged as `Installing only …`):
+the plugin packages, the workspace packages they depend on and the workspace root (`--filter=<name>...`,
+`--include-workspace-root`, logged as `Installing only …`):
 pnpm still checks every importer against the frozen lock file, nothing reads app dependencies from the service
 runtime, and a failed narrowed install renews the store and installs everything. A first install, a damaged store and
 `whole` scope install everything. An install holds the store's lock (`store-<key>.lock`) for all of this,
