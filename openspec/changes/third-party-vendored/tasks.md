@@ -4,6 +4,7 @@
 - [ ] 1.2 `.gitignore`: remove `third_party/*` and `!third_party/README.md`; keep `.cache/` ignored with a comment stating the rule.
 - [x] 1.3 `.gitattributes`: add `third_party/*/** -text`.
 - [ ] 1.4 Tests: `git check-attr text` is unset in a package folder and set for `third_party/README.md`; `.cache/` paths are ignored.
+- [ ] 1.5 `tools/fetch-deps/native-deps.mjs` (from `native-deps-cache`): `gitIn` clears only repository-selecting variables and keeps `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT` and `GIT_CONFIG_KEY_n`/`VALUE_n` (a `safe.directory` passed by environment survives); `trackedLegacyPaths` tells "no `.git`" apart from "Git failed", and on failure the migration moves nothing and warns; independent of Git, an entry holding `vendored.json` is never moved. Tests for each case.
 
 ## 2. The vendored tool verifies, checks upstream and re-vendors packages
 
