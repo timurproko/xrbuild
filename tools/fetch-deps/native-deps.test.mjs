@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { coreNativeDepsDir, coreDownloadsDir, migrateLegacyNativeDeps } from './native-deps.mjs';
+import { coreNativeDepsDir, coreDownloadsDir, gitEnv, migrateLegacyNativeDeps } from './native-deps.mjs';
 import { sha256File, syncSources } from './fetch-deps.mjs';
 
 const quiet = () => { const lines = []; return { lines, log: (l) => lines.push(l), warn: (l) => lines.push(`warn: ${l}`) }; };
@@ -40,7 +40,7 @@ test('legacy entries are renamed into .cache/native-deps and verified files are 
   const lock = { 'nlohmann/nlohmann/json.hpp': await sha256File(src) };
   const summary = await syncSources([{ id: 'nlohmann', kind: 'file', from: src, dest: 'nlohmann/nlohmann/json.hpp' }], { root, lock });
   assert.deepEqual(summary.nlohmann, { kept: 1 }, 'the moved file passes its hash and is kept');
-  assert.deepEqual(migrateLegacyNativeDeps(repo, quiet()), { moved: [], relinked: [], conflicts: [] }, 'a second run does nothing');
+  assert.deepEqual(migrateLegacyNativeDeps(repo, quiet()), { moved: [], relinked: [], conflicts: [], failed: false }, 'a second run does nothing');
 });
 
 test('an entry in both places is left alone with one warning, and tracked entries are never touched', (t) => {
@@ -50,7 +50,7 @@ test('an entry in both places is left alone with one warning, and tracked entrie
   write(path.join(repo, 'third_party/vendor-pkg/file.txt'), 'tracked');
   execFileSync('git', ['add', 'third_party/vendor-pkg/file.txt'], { cwd: repo });
   const result = migrateLegacyNativeDeps(repo, out);
-  assert.deepEqual(result, { moved: [], relinked: [], conflicts: ['cef'] });
+  assert.deepEqual(result, { moved: [], relinked: [], conflicts: ['cef'], failed: false });
   assert.equal(fs.readFileSync(path.join(repo, 'third_party/cef/old.txt'), 'utf8'), 'old');
   assert.equal(fs.readFileSync(path.join(coreNativeDepsDir(repo), 'cef/new.txt'), 'utf8'), 'new');
   assert.ok(fs.existsSync(path.join(repo, 'third_party/vendor-pkg/file.txt')));
@@ -92,10 +92,64 @@ for (const selector of [null, 'GIT_DIR', 'GIT_COMMON_DIR']) test(`a junction int
   write(path.join(workspace, 'third_party/hand-tracking/sensor/sdk.dll'), 'sdk');
   fs.symlinkSync(path.join(workspace, 'third_party/hand-tracking'), path.join(core, 'third_party/hand-tracking'), 'junction');
   const result = migrateLegacyNativeDeps(core, out);
-  assert.deepEqual(result, { moved: [], relinked: ['hand-tracking'], conflicts: [] });
+  assert.deepEqual(result, { moved: [], relinked: ['hand-tracking'], conflicts: [], failed: false });
   assert.deepEqual(fs.readdirSync(path.join(workspace, 'third_party')).sort(), ['README.md', 'hand-tracking', 'tracker'], 'the other folder is untouched');
   assert.ok(!fs.existsSync(coreNativeDepsDir(workspace)), 'nothing is created in the other folder');
   const link = path.join(coreNativeDepsDir(core), 'hand-tracking');
   assert.equal(fs.realpathSync.native(link).toLowerCase(), fs.realpathSync.native(path.join(workspace, 'third_party/hand-tracking')).toLowerCase());
   assert.equal(fs.readFileSync(path.join(link, 'sensor/sdk.dll'), 'utf8'), 'sdk');
+});
+
+test('a checkout Git cannot read moves nothing and warns', (t) => {
+  const repo = checkout(t), out = quiet();
+  write(path.join(repo, 'third_party/cef/libcef.dll'), 'cef');
+  fs.rmSync(path.join(repo, '.git'), { recursive: true, force: true });
+  fs.writeFileSync(path.join(repo, '.git'), 'gitdir: ./missing-git-dir\n');
+  const result = migrateLegacyNativeDeps(repo, out);
+  assert.deepEqual(result, { moved: [], relinked: [], conflicts: [], failed: true });
+  assert.ok(fs.existsSync(path.join(repo, 'third_party/cef/libcef.dll')), 'nothing was moved');
+  assert.match(out.lines.join('\n'), /^warn: Git could not list the tracked files of third_party\/.*nothing was moved/m);
+});
+
+test('a folder that is not a checkout still moves its fetched entries', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-deps-plain-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  write(path.join(dir, 'third_party/README.md'), 'ours');
+  write(path.join(dir, 'third_party/nlohmann/json.hpp'), 'json');
+  const result = migrateLegacyNativeDeps(dir, quiet());
+  assert.deepEqual(result.moved, ['nlohmann']);
+  assert.ok(fs.existsSync(path.join(coreNativeDepsDir(dir), 'nlohmann/json.hpp')));
+});
+
+test('a vendored package is never moved, tracked or not, and even when Git fails', (t) => {
+  const repo = checkout(t), out = quiet();
+  write(path.join(repo, 'third_party/sample-assets/vendored.json'), '{}');
+  write(path.join(repo, 'third_party/sample-assets/files/LICENSE.md'), 'MIT');
+  write(path.join(repo, 'third_party/nlohmann/json.hpp'), 'json');
+  assert.deepEqual(migrateLegacyNativeDeps(repo, out).moved, ['nlohmann'], 'the untracked package stays');
+  assert.ok(fs.existsSync(path.join(repo, 'third_party/sample-assets/vendored.json')));
+  fs.rmSync(path.join(repo, '.git'), { recursive: true, force: true });
+  fs.writeFileSync(path.join(repo, '.git'), 'gitdir: ./missing-git-dir\n');
+  assert.deepEqual(migrateLegacyNativeDeps(repo, quiet()), { moved: [], relinked: [], conflicts: [], failed: false }, 'only packages are left: Git is not asked');
+  assert.ok(fs.existsSync(path.join(repo, 'third_party/sample-assets/files/LICENSE.md')));
+});
+
+test('Git keeps configuration passed through the environment and loses only repository selectors', () => {
+  const env = gitEnv({ PATH: '/bin', GIT_DIR: '/elsewhere', git_work_tree: '/w', GIT_INDEX_FILE: 'i', GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: '*', GIT_CONFIG_PARAMETERS: "'safe.directory'='*'" });
+  assert.deepEqual(env, { PATH: '/bin', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: '*',
+    GIT_CONFIG_PARAMETERS: "'safe.directory'='*'" });
+});
+
+test('configuration passed through the environment (such as safe.directory) reaches Git', (t) => {
+  const repo = checkout(t);
+  write(path.join(repo, 'third_party/cef/libcef.dll'), 'cef');
+  const saved = { ...process.env };
+  t.after(() => { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved); });
+  // An invalid value given the same way makes Git fail: proof that the environment's configuration is applied.
+  Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.bare', GIT_CONFIG_VALUE_0: 'not-a-boolean' });
+  const out = quiet();
+  assert.equal(migrateLegacyNativeDeps(repo, out).failed, true);
+  process.env.GIT_CONFIG_VALUE_0 = 'false';
+  assert.deepEqual(migrateLegacyNativeDeps(repo, quiet()).moved, ['cef']);
 });
