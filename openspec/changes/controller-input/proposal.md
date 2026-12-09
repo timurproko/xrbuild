@@ -17,7 +17,10 @@ picks up the controllers cannot press a Button, drag a Slider or move anything.
 - A small action layer sits between controller inputs and the UI: a typed, serialisable mapping, replaceable at run
   time, binds each input of each hand to a named action. The default binds trigger to press (press and drag the ray
   target), squeeze to grab (grab and volume targets) and the thumbstick to stepping the hovered Slider, Dial or
-  Segmented. The list of inputs and actions is exported for a later settings screen. No button meaning is hard-coded.
+  Segmented. Core actions also move the virtual panel nearer or farther and recenter it (unbound by default). The
+  action set is open: an input bound to an action id the runtime does not know reaches the app as an action event
+  (pressed and released, or an axis value). The lists of inputs and core actions are exported for a later settings
+  screen. No button meaning is hard-coded.
 - Each controller shows a simple drawn ray and hit cursor while it is tracked and no hand replaces it. No controller
   models.
 

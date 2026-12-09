@@ -29,12 +29,12 @@ press, drag, release, capture and modal rules the mouse has. The mouse SHALL be 
 ### Requirement: Controllers act through a replaceable mapping
 
 Controller inputs SHALL reach the UI only through named actions chosen by a mapping that is plain, serialisable data.
-The runtime SHALL export the list of controller inputs and actions and a default mapping, expose the current mapping,
-and accept a replacement at run time that applies from the next frame. No control SHALL depend on a physical button.
+The runtime SHALL export the inputs, the core actions (press, grab, step-up, step-down, recenter-panel, move-panel,
+none) and a default mapping, expose the current mapping and accept a replacement at run time from the next frame.
 
 #### Scenario: Default mapping
 - **WHEN** an app starts a headset session without setting a mapping
-- **THEN** trigger presses and drags the ray target, squeeze grabs grab and volume targets, and the thumbstick steps the hovered Slider, Dial or Segmented
+- **THEN** trigger presses and drags the ray target, squeeze grabs grab and volume targets without clicking anything else, the thumbstick steps the hovered Slider, Dial or Segmented, and menu, the face buttons and the panel actions are unbound
 
 #### Scenario: Replacing the mapping changes behaviour
 - **WHEN** an app sets a mapping that binds squeeze to press and trigger to none
@@ -44,9 +44,31 @@ and accept a replacement at run time that applies from the next frame. No contro
 - **WHEN** a mapping names an unknown input or action
 - **THEN** parsing or setting it throws with the offending path and the current mapping stays in force
 
+#### Scenario: Panel actions
+- **WHEN** a mapping binds `thumbstick-y` to `move-panel` and a button to `recenter-panel`
+- **THEN** the stick moves the virtual panel nearer or farther within bounds and the button places it in front of the user again
+
 #### Scenario: A removed binding releases its hold
 - **WHEN** the mapping is replaced while a controller holds a target through an action the new mapping no longer binds
 - **THEN** that hold ends with reason `release`
+
+### Requirement: App actions reach the app
+
+A mapping MAY bind an input to an action id that is not a core action. The runtime SHALL deliver such an app action
+to the app's action listeners instead of dropping it: `pressed` and `released` for a button input, the value for an
+axis input while it is not zero and once more at zero. It SHALL NOT emit other app events, such as menu or back.
+
+#### Scenario: Button input bound to an app action
+- **WHEN** a mapping binds `button-a` to `fire` and the user presses and releases A
+- **THEN** the app's action listeners receive `fire` pressed and then `fire` released, with the hand
+
+#### Scenario: Axis input bound to an app action
+- **WHEN** a mapping binds `thumbstick-x` to `turn` and the user pushes the stick right and lets go
+- **THEN** the listeners receive `turn` with positive values while it is pushed and one value of zero after it returns
+
+#### Scenario: Wrong input kind is refused
+- **WHEN** a mapping binds `thumbstick-y` to `press` or `trigger` to `move-panel`
+- **THEN** parsing or setting it throws with the offending path
 
 ### Requirement: Headset sessions read tracked controllers
 

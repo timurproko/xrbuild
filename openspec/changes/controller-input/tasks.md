@@ -1,8 +1,8 @@
 ## 1. The Interactor drives any number of ray pointers
 
-- [ ] 1.1 Replace the single mouse ray state with a map of ray pointers; add `rayMove`, `rayDown` (with a target-kind filter), `rayUp`, `rayLeave` and `rays()`, and make the mouse methods delegate with unchanged behaviour.
-- [ ] 1.2 Add the `controller` event source and `TargetState.rayOver`, set the event ray for every ray pointer, and end a leaving pointer's hold with reason `lost`.
-- [ ] 1.3 Interactor tests in `packages/sdk/test/interaction-core.test.ts`: two pointers hold two targets, exclusivity across pointers and hands, modal, removal, leave, kind filter, and a mouse trace recorded before the change.
+- [x] 1.1 Replace the single mouse ray state with a map of ray pointers; add `rayMove`, `rayDown` (with a target-kind filter), `rayUp`, `rayLeave`, `rayStep`, `rayPointer` and `rayPointers`, and make the mouse methods delegate with unchanged behaviour.
+- [x] 1.2 Add the `controller` event source and `TargetState.rayOver`, set the event ray for every ray pointer, and end a leaving pointer's hold with reason `lost`.
+- [x] 1.3 Interactor tests in `packages/sdk/test/interaction-core.test.ts`: two pointers hold two targets, exclusivity across pointers and hands, modal, removal, leave, kind filter, step, and a full mouse trace.
 
 ## 2. UI controls accept controller rays
 
@@ -11,17 +11,17 @@
 - [ ] 2.3 Add the optional target `step` handler and set it on Slider, Dial and Segmented targets.
 - [ ] 2.4 Control tests in `packages/ui-kit/test/controls.test.ts`: Button click, Switch toggle, Slider drag and step, Dial step, Segmented step from a controller pointer.
 
-## 3. A replaceable controller mapping binds inputs to actions
+## 3. A replaceable controller mapping binds inputs to core or app actions
 
-- [ ] 3.1 Add `controller-mapping.ts` with `CONTROLLER_INPUTS`, `CONTROLLER_ACTIONS`, the `ControllerMapping` type, `DEFAULT_CONTROLLER_MAPPING` and `parseControllerMapping`, exported from `@app/runtime`.
-- [ ] 3.2 Add the mapping dispatcher: held actions (`press`, `grab`) and edge actions (`step-up`, `step-down`, `recenter`) with thumbstick thresholds and auto-repeat, releasing holds whose binding disappears.
-- [ ] 3.3 Mapping tests: default bindings, JSON round trip, invalid input or action refused, a replaced mapping changes what each input does.
+- [ ] 3.1 Add `controller-mapping.ts` with `CONTROLLER_INPUTS` (button and axis inputs), `CORE_CONTROLLER_ACTIONS` (press, grab, step-up, step-down, recenter-panel, move-panel, none), open app action ids, the `ControllerMapping` type, `DEFAULT_CONTROLLER_MAPPING` and `parseControllerMapping`, exported from `@app/runtime`.
+- [ ] 3.2 Add the mapping dispatcher: held actions (`press`, `grab`), edge actions (`step-up`, `step-down`, `recenter-panel`) with thumbstick thresholds and auto-repeat, the `move-panel` axis, and app action events (pressed, released, axis value); release holds whose binding disappears.
+- [ ] 3.3 Mapping tests: default bindings, JSON round trip, invalid input, action id or input kind refused, a replaced mapping changes what each input does, app actions delivered as button and axis events.
 
 ## 4. The runtime reads tracked controllers and drives the UI
 
 - [ ] 4.1 Type controller input sources in `webxr.ts` and add `XrControllers.read` with stable ids, panel-frame rays and grip poses, `xr-standard` inputs, and `select`/`squeeze` edges recorded between frames.
-- [ ] 4.2 Wire controllers into the XR frame in `index.ts` after the hands; add `runtime.controllerMapping` and `runtime.setControllerMapping`; leave pointers of vanished or hand-replaced sources.
-- [ ] 4.3 Fake-session tests in `packages/runtime/test/runtime-webxr.test.ts`: Button click from a controller, Slider drag with trigger held, a hand and a controller holding different targets, a short tap between frames, hand/controller switching, a replaced mapping.
+- [ ] 4.2 Wire controllers into the XR frame in `index.ts` after the hands; add `runtime.controllerMapping`, `runtime.setControllerMapping` and `runtime.onControllerAction`; move and recenter the virtual panel; leave pointers of vanished or hand-replaced sources.
+- [ ] 4.3 Fake-session tests in `packages/runtime/test/runtime-webxr.test.ts`: Button click from a controller, Slider drag with trigger held, a hand and a controller holding different targets, a short tap between frames, hand/controller switching, a replaced mapping, an app action event.
 
 ## 5. Each tracked controller shows a ray and a hit cursor
 

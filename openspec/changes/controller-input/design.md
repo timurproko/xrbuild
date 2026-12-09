@@ -11,7 +11,7 @@ schemas, a settings screen with a drawn controller, and controller models; this 
 **Goals:** controllers press, drag and grab UI controls in a headset session; N ray pointers in the `Interactor`;
 button meanings in data, not code; a minimal visible ray; mouse and hand behaviour and traces unchanged.
 
-**Non-Goals:** controller models; a settings screen or stored mappings; a far ray for tracked hands; changing which
+**Non-Goals:** controller models; mapping schemas stored or declared in pp.json and an editor for them; a far ray for tracked hands; changing which
 session features are requested or the control panel's input policy; scrolling, focus navigation or DOM events.
 
 ## Decisions
@@ -45,24 +45,39 @@ mouse trace stays `mouse`.
 
 `controller-mapping.ts` exports, as plain constants:
 
-- `CONTROLLER_INPUTS`: `trigger`, `squeeze`, `thumbstick-up`, `thumbstick-down`, `thumbstick-left`,
-  `thumbstick-right`, `thumbstick-click`, `button-a`, `button-b`, `button-x`, `button-y`, `menu`; each with the hands
-  that have it (A/B right, X/Y left).
-- `CONTROLLER_ACTIONS`: `press`, `grab`, `step-up`, `step-down`, `recenter`, `none`; with a held action (`press`,
-  `grab`: down on the input's press edge, up on its release) or an edge action (the others: once per press, with
-  thumbstick auto-repeat while held past a threshold).
-- `ControllerMapping`: `{ version: 1, name: string, bindings: { left: Partial<Record<Input, Action>>, right: ... } }`,
-  JSON-serialisable. `DEFAULT_CONTROLLER_MAPPING` binds, on both hands, trigger to `press`, squeeze to `grab`,
-  thumbstick up/right to `step-up`, down/left to `step-down`; the rest to `none`. `parseControllerMapping(json)`
-  validates and returns a mapping or throws with the offending path.
-- The runtime exposes `controllerMapping` and `setControllerMapping(mapping)`; a change applies from the next frame,
-  and a held action whose binding disappears is released.
+- `CONTROLLER_INPUTS`, each with its kind and the hands that have it:
+  - button inputs: `trigger`, `squeeze`, `thumbstick-up`, `thumbstick-down`, `thumbstick-left`, `thumbstick-right`
+    (the stick pushed past a threshold), `thumbstick-click`, `button-a`, `button-b` (right), `button-x`, `button-y`
+    (left), `menu`;
+  - axis inputs: `thumbstick-x`, `thumbstick-y` (-1..1, right and up positive, with a dead zone).
+- `CORE_CONTROLLER_ACTIONS`, each with its kind:
+  - held button actions: `press` (press and drag the ray target, every target kind, like the mouse) and `grab`
+    (only `grab` and `volume` targets; never clicks a Button);
+  - edge button actions, once per press with auto-repeat while held: `step-up`, `step-down` (step the target the
+    ray holds or hovers), `recenter-panel` (place the virtual panel in front of the user again);
+  - axis action: `move-panel` (move the virtual panel nearer for negative values and farther for positive ones, at
+    a bounded speed and distance);
+  - `none`.
+- The action set is open. A binding's action is any id: a core action id, or an app action id (letters, digits, `.`,
+  `-`, `_` and `:`, starting with a letter, at most 64 characters, not a core id). The runtime does not drop an app
+  action. It delivers it as an app action event: a button input gives `pressed` and `released`, an axis input
+  gives its `value` each frame while it is not zero and once more with `0`. Declaring app actions in `app.json` and
+  editing them belong to a later task; this change adds the runtime side and the types.
+- A core button action bound to an axis input, or `move-panel` bound to a button input, is invalid.
+- `ControllerMapping`: `{ version: 1, name: string, bindings: { left: Partial<Record<Input, ActionId>>, right: ... } }`,
+  JSON-serialisable. An input missing from a hand's bindings means `none`. `DEFAULT_CONTROLLER_MAPPING` binds the
+  same on both hands: `trigger` to `press`, `squeeze` to `grab`, `thumbstick-up` and `thumbstick-right` to
+  `step-up`, `thumbstick-down` and `thumbstick-left` to `step-down`. Nothing else is bound: `menu`, the face
+  buttons, `thumbstick-click` and the axis inputs (`move-panel` and `recenter-panel` are available, unbound).
+- `parseControllerMapping(json)` validates and returns a mapping or throws with the offending path.
+- The runtime exposes `controllerMapping`, `setControllerMapping(mapping)` (validated; an invalid one throws and
+  the current mapping stays) and `onControllerAction(listener)` for app action events, which returns an unsubscribe
+  function. A change applies from the next frame. A held action whose binding disappears is released.
+- There are no menu or back app events beyond what a mapping binds.
 
 Stepping: a target may carry an optional `step(delta: 1 | -1)` handler. Slider (one step, or 1/20 of the range
-without steps), Dial (1/20 of a turn) and Segmented (next or previous segment) set it on their targets. `step-up`
-and `step-down` call it on the target the controller's ray hovers, or the target it holds. `recenter` calls the
-runtime's existing recenter.
-
+without steps), Dial (1/20 of its range) and Segmented (next or previous segment) set it on their targets. `step-up`
+and `step-down` call it on the target the controller's ray holds or hovers.
 ### D4. Reading controllers
 
 `webxr.ts` types `targetRayMode`, `targetRaySpace`, `gripSpace`, `gamepad` (`mapping`, `buttons[].pressed/value`,
@@ -79,7 +94,8 @@ in WebXR, so its controller pointer leaves (ending any hold) and the hand appear
 
 `xr-controllers.ts` holds per-controller state and, each XR frame after the hands, converts each ray to the scene
 (`view.panel.pointToWorld`), feeds `rayMove`, applies the mapping to the input edges and calls `rayDown`/`rayUp`/
-`step`/recenter. Controllers that vanish call `rayLeave`. It draws one thin line and a small hit disc per controller
+`rayStep`, the panel actions or the app action listeners. Controllers that vanish call `rayLeave`. `move-panel`
+moves the virtual panel along its facing direction at up to 0.5 m/s, keeping it 0.2 m to 1.5 m in front of the head\nposition it was anchored at; `recenter-panel` is the runtime's existing `recenter()`, which keeps that distance.\nIt draws one thin line and a small hit disc per controller
 (three.js `Line` and `Mesh`, no textures, no network), from the ray origin to the hit point or a fixed length; hidden
 when the controller is not tracked. Outside a session nothing is created.
 
