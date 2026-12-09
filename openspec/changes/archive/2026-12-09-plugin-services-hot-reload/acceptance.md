@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-09-plugin-services-hot-reload/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-09-plugin-services-hot-reload/acceptance.md",
   "finalizedDate": "2026-12-09",
-  "specBaseSha": "a7a11c8ea4f655f6a4db9abbbb72a894427eb07c",
+  "specBaseSha": "fa6e754cc2f19db952649d2f9734d240ef0d0a7d",
   "acceptanceScenarios": [
     "A changed bundled publisher answers with its new code through the HTTP API after Rebuild, from the same panel instance.",
     "The old publisher closes once before the new module loads, and the Localhost publisher serves on the same port again.",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "Rebuild of case 3 measured 8.4 s plugin services reload against a 9.2 s panel restart; discovery itself dominates both."
   ],
   "archiveDigest": "46dca93c6087054ceeec23b689a66279bb1ed8d091ffdf008d61ba987e652a3c",
-  "specDigest": "896fd24bbfcf699e49296cac40961051a0c1a63ffeb0c2d62258d9cd5e25e2ab",
+  "specDigest": "e8e661c8540c2979c90f7aaa1d70fe800f56f0b1d0dbc48e327e92f1ef100361",
   "tasksDigest": "57697bfabd9aa960759816e3f30950acfb04712dc41b25fa9461753bbbcf5ce9",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []

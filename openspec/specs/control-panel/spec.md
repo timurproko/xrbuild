@@ -2403,6 +2403,34 @@ A file that belongs to no workspace package, the lock file, the dependency pins 
 - **WHEN** a panel source file of the build recipe changes and neither the recipe version nor its recorded hash is updated
 - **THEN** the guard test fails
 
+### Requirement: Host portable verification reuses verified files
+
+Host portable verification SHALL skip the author-path scans of a native file only when its relative path and content hash equal a file of the previous runtime, whose files still match its receipt and whose receipt records verification with the same roots, reviewed supplier hashes and verifier version. Any other file SHALL be scanned. Every file SHALL be re-hashed after verification.
+
+#### Scenario: Host source edit
+- **WHEN** a host source edit changes only the host executable and the previous runtime was verified with the same roots and verifier version
+- **THEN** only the changed executable is scanned, the unchanged supplier libraries are not, and the log names how many files were reused
+
+#### Scenario: Same bytes, other verification
+- **WHEN** an unchanged supplier library contains a root that the previous runtime's verification did not search for, or was verified by another verifier version
+- **THEN** the library is scanned and the build fails naming it
+
+#### Scenario: No usable previous runtime
+- **WHEN** there is no previous runtime, its receipt has no verification record, or its files no longer match the receipt
+- **THEN** every native file is scanned
+
+### Requirement: Host root search runs in parallel with the same verdict
+
+The search for author and build roots in a native file SHALL give the same verdict as the sequential search over the same windows, overlap, decodings and matcher. Large files MAY be searched on worker threads; cancellation SHALL stop the search with the cancellation reason and a worker error SHALL fail it.
+
+#### Scenario: Root at a window boundary
+- **WHEN** a root is planted across a window boundary in any of the searched decodings
+- **THEN** the parallel and the sequential search both report it
+
+#### Scenario: Cancelled search
+- **WHEN** a large file's search is cancelled
+- **THEN** it stops with the cancellation reason and leaves no worker running
+
 ### Requirement: Rebuild loads changed plugin services in place
 
 When a Rebuild changed only application components and every loaded bundled service package declares in-place reload, the panel SHALL load the new generation's packagers, publishers and panel tools without restarting, keeping every freshness and integrity check. The panel's own code, workspace-origin plugin code, installed workspace packages, native output and any failed swap SHALL still restart the panel.
@@ -2458,31 +2486,3 @@ The Rebuild benchmark SHALL report, for the plugin-file case, how long the in-pl
 #### Scenario: Plugin file case
 - **WHEN** the benchmark runs the plugin file changed case
 - **THEN** its table has a plugin services reload row and the output names the panel restart time
-
-### Requirement: Host portable verification reuses verified files
-
-Host portable verification SHALL skip the author-path scans of a native file only when its relative path and content hash equal a file of the previous runtime, whose files still match its receipt and whose receipt records verification with the same roots, reviewed supplier hashes and verifier version. Any other file SHALL be scanned. Every file SHALL be re-hashed after verification.
-
-#### Scenario: Host source edit
-- **WHEN** a host source edit changes only the host executable and the previous runtime was verified with the same roots and verifier version
-- **THEN** only the changed executable is scanned, the unchanged supplier libraries are not, and the log names how many files were reused
-
-#### Scenario: Same bytes, other verification
-- **WHEN** an unchanged supplier library contains a root that the previous runtime's verification did not search for, or was verified by another verifier version
-- **THEN** the library is scanned and the build fails naming it
-
-#### Scenario: No usable previous runtime
-- **WHEN** there is no previous runtime, its receipt has no verification record, or its files no longer match the receipt
-- **THEN** every native file is scanned
-
-### Requirement: Host root search runs in parallel with the same verdict
-
-The search for author and build roots in a native file SHALL give the same verdict as the sequential search over the same windows, overlap, decodings and matcher. Large files MAY be searched on worker threads; cancellation SHALL stop the search with the cancellation reason and a worker error SHALL fail it.
-
-#### Scenario: Root at a window boundary
-- **WHEN** a root is planted across a window boundary in any of the searched decodings
-- **THEN** the parallel and the sequential search both report it
-
-#### Scenario: Cancelled search
-- **WHEN** a large file's search is cancelled
-- **THEN** it stops with the cancellation reason and leaves no worker running
