@@ -166,13 +166,16 @@ export type EmbeddedOperation = 'setup' | 'build' | 'test';
 /**
  * Copies, installs and runs package scripts in a new generation. `components` builds only the plugin packages and the
  * packages they depend on (application components); the snapshot and the frozen install still hold every package,
- * because the lock file needs every importer.
+ * because the lock file needs every importer, but from a complete package store only those packages are installed.
+ * `prepared` passes a plan and inputs the caller computed just before, so they are not computed twice; the snapshot copy
+ * still checks them against the live inputs. `output` runs on the finished workspace before the one input recheck, and
+ * its result is returned as `output`.
  */
-export async function runEmbeddedWorkspace(core: string, workspace: string, operation: EmbeddedOperation, ctx: JobContext, options: { reserveRuntime?: boolean; components?: boolean } = {}) {
+export async function runEmbeddedWorkspace<T = undefined>(core: string, workspace: string, operation: EmbeddedOperation, ctx: JobContext, options: { reserveRuntime?: boolean; components?: boolean; prepared?: { plan: Awaited<ReturnType<typeof embeddedWorkspacePlan>>; before: Awaited<ReturnType<typeof embeddedInputs>> }; output?: (workspace: string) => Promise<T> } = {}) {
   if (!['setup', 'build', 'test'].includes(operation)) throw new Error('Unknown embedded operation');
   // Each main part writes `<label>: <seconds> s` when it ends (step-timing.ts); the labels are read by the rebuild benchmark.
   const line = (text: string) => ctx.line(text);
-  const { plan, before } = await timed(line, 'component plan', async () => {
+  const { plan, before } = options.prepared ?? await timed(line, 'component plan', async () => {
     const plan = await embeddedWorkspacePlan(core);
     return { plan, before: await embeddedInputs(core, plan.excluded) };
   });
@@ -187,9 +190,9 @@ export async function runEmbeddedWorkspace(core: string, workspace: string, oper
     stage = await timed(line, 'component copy', () => prepareEmbeddedSnapshot(core, workspace, root, before, plan.excluded));
     const snapshot = stage;
     await writeBuildReceipt(root, EMBEDDED_RECEIPT, { ...identity, status: 'running', working: path.basename(stage.work) }, core, workspace);
-    await timed(line, 'component install', () => snapshot.install(ctx));
-    let built = 0, tested = 0;
     const builds = options.components ? componentPackages(plan.packages) : plan.packages;
+    await timed(line, 'component install', () => snapshot.install(ctx, options.components ? builds.map(pkg => pkg.name) : []));
+    let built = 0, tested = 0;
     if (options.components && operation !== 'setup') ctx.line(`Building plugin packages and their dependencies: ${builds.length} of ${plan.packages.length} packages (apps are built per app).`);
     if (operation !== 'setup') for (const pkg of builds) {
       if (!pkg.build) { ctx.line(`No build script: ${pkg.name}`); continue; }
@@ -199,6 +202,7 @@ export async function runEmbeddedWorkspace(core: string, workspace: string, oper
       if (!pkg.test) { ctx.line(`No test script: ${pkg.name}`); continue; }
       ctx.line(`Test ${pkg.name}`); await stage.run(ctx, pkg.relative, pkg.test); tested++;
     }
+    const output = options.output ? await timed(line, 'component output check', () => options.output!(snapshot.snapshot)) : undefined as T;
     const after = await timed(line, 'component input recheck', () => embeddedInputs(core, plan.excluded));
     if (before.fingerprint !== after.fingerprint) throw new Error('Embedded inputs changed during operation; retry');
     const result = { ...identity, status: 'complete', working: path.basename(stage.work), packages: plan.packages.length, built, tested };
@@ -206,7 +210,7 @@ export async function runEmbeddedWorkspace(core: string, workspace: string, oper
     await stage.markWorking('complete');
     await writeBuildReceipt(root, EMBEDDED_RECEIPT, result, core, workspace);
     ctx.line(`Embedded ${operation}: ${result.packages} packages, ${built} builds, ${tested} tests (package scripts).`);
-    return { ...result, root, workspace: stage.snapshot };
+    return { ...result, root, workspace: stage.snapshot, output };
   } catch (error) {
     if (stage) await stage.markWorking('failed');
     if (started) await writeBuildReceipt(root, EMBEDDED_RECEIPT, { ...identity, status: 'failed', working: stage ? path.basename(stage.work) : undefined }, core, workspace);

@@ -14,8 +14,11 @@ import { REPO } from '../src/env.ts';
  * - it cannot: record the new hash here, with a note why, as the entries below do.
  *
  * Recipe 1 (rebuild-changed-part): the files as they are when per-package fingerprints were introduced.
+ * Recipe 1, new hash (component-install-narrow): a component rebuild installs only the plugin packages' dependencies from
+ * a complete store and computes its plan and input checks once. The plugin folders and built output are the same
+ * (rebuild-equivalence.test.ts); only app dependencies, which nothing reads from the service runtime, are left out.
  */
-const RECORDED = { recipe: 1, files: '583ae2097030ca68752565b3b06f3b531fb57dbf998196966b9ecb6631912c52' };
+const RECORDED = { recipe: 1, files: '2f93cc95aafc81c2d59dab1b99631680c4ca5a8c879047d8cff02ac894a74a94' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

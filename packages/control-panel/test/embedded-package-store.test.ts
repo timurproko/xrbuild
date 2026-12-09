@@ -28,6 +28,8 @@ async function fixture(t: TestContext) {
   await write(path.join(template, 'package.json'), { private: true, packageManager: MANAGER });
   await write(path.join(template, 'pnpm-workspace.yaml'), "packages:\n  - 'projects/*/*'\n");
   await write(path.join(template, 'projects/core/demo/package.json'), { name: 'demo', private: true, dependencies: { 'fixture-dep': 'file:../../../vendor/fixture-dep-1.0.0.tgz' } });
+  // A second package without the dependency, for narrowed installs (`install(ctx, ['plug'])`).
+  await write(path.join(template, 'projects/core/plug/package.json'), { name: 'plug', private: true });
   await fs.mkdir(path.join(template, 'vendor'));
   corepack(['pack', '--pack-destination', path.join(template, 'vendor')], dependency);
   const isolated = { ...process.env, npm_config_store_dir: path.join(root, 'lock-store'), COREPACK_ENABLE_STRICT: '1' };
@@ -87,10 +89,64 @@ test('a damaged stored file is repaired or refused, never installed', { timeout:
     await fs.chmod(file, 0o666); await fs.writeFile(file, 'module.exports = "damaged";\n'); damaged.push(file);
   }
   assert.ok(damaged.length > 0, 'the stored copy of the package file was found');
-  const next = await f.generation(), lines: string[] = [];
-  await next.runner.install(f.job(lines));
+  // A narrowed install asked of a damaged store installs everything, online.
+  const next = await f.generation(), lines: string[] = [], commands: string[][] = [];
+  await next.runner.install(f.job(lines, commands), ['plug']);
   assert.equal(await f.installed(next.snapshot), 'module.exports = "original package content";\n', lines.join('\n'));
   assert.ok(lines.some(line => /shared package store is damaged .*does not match its content address.*installing online once/.test(line)), lines.join('\n'));
+  assert.equal(commands.length, 1); assert.ok(!commands[0].join(' ').includes('--filter') && !commands[0].join(' ').includes('--offline'), commands[0].join(' '));
+});
+
+test('a narrowed install from a complete store installs only the named packages and their dependencies', { timeout: 240_000 }, async t => {
+  const f = await fixture(t);
+  const first = await f.generation(), commands: string[][] = [];
+  await first.runner.install(f.job([], commands), ['plug']);
+  assert.ok(!commands.at(-1)!.join(' ').includes('--filter'), 'an incomplete store installs everything');
+  assert.equal(await f.installed(first.snapshot), 'module.exports = "original package content";\n');
+
+  const narrowed = await f.generation(), lines: string[] = [];
+  await narrowed.runner.install(f.job(lines, commands), ['plug']);
+  const command = commands.at(-1)!.join(' ');
+  for (const flag of ['--offline', '--filter=plug...', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy']) assert.ok(command.includes(flag), `${flag} in ${command}`);
+  assert.ok(lines.includes('Installing only plug and their dependencies.'), lines.join('\n'));
+  await assert.rejects(f.installed(narrowed.snapshot), 'the package that was not named gets no dependencies');
+
+  const named = await f.generation();
+  await named.runner.install(f.job([], commands), ['demo']);
+  assert.ok(commands.at(-1)!.join(' ').includes('--filter=demo...'));
+  assert.equal(await f.installed(named.snapshot), 'module.exports = "original package content";\n');
+  await assert.rejects(named.runner.install(f.job([]), ['bad name;']), /Invalid embedded package name/);
+});
+
+test('a narrowed install refuses a lock file that does not match a package it does not install', { timeout: 240_000 }, async t => {
+  const f = await fixture(t);
+  await (await f.generation()).runner.install(f.job([]));
+  const changed = await f.generation(), lines: string[] = [], commands: string[][] = [];
+  const manifest = path.join(changed.snapshot, 'projects/core/demo/package.json'), pkg = JSON.parse(await fs.readFile(manifest, 'utf8'));
+  await fs.writeFile(manifest, JSON.stringify({ ...pkg, dependencies: { ...pkg.dependencies, 'left-pad': '1.3.0' } }));
+  await assert.rejects(changed.runner.install(f.job(lines, commands), ['plug']));
+  assert.ok(lines.some(line => /ERR_PNPM_OUTDATED_LOCKFILE/.test(line)), lines.join('\n'));
+  assert.ok(lines.some(line => /narrowed offline install failed/.test(line)), lines.join('\n'));
+  assert.equal(commands.length, 2, 'the narrowed attempt and the one full online attempt');
+  assert.ok(commands[0].join(' ').includes('--filter=plug...')); assert.ok(!commands[1].join(' ').includes('--filter') && !commands[1].join(' ').includes('--offline'));
+});
+
+test('a failed narrowed install renews the store and installs everything online once', { timeout: 240_000 }, async t => {
+  const f = await fixture(t);
+  await (await f.generation()).runner.install(f.job([]));
+  const generation = await f.generation(), lines: string[] = [], commands: string[] = [];
+  const real = f.job(lines);
+  const ctx: JobContext = { line: real.line, async run(cmd, args, options) {
+    commands.push(args.join(' '));
+    if (args.join(' ').includes('--filter=')) throw new Error('narrowed install crashed');
+    await real.run(cmd, args, options);
+  } };
+  await generation.runner.install(ctx, ['plug']);
+  assert.equal(commands.length, 2); assert.ok(commands[0].includes('--filter=plug...') && commands[0].includes('--offline'));
+  assert.ok(!commands[1].includes('--filter') && !commands[1].includes('--offline'), commands[1]);
+  assert.ok(lines.some(line => /narrowed offline install failed \(narrowed install crashed\); removing package store store-[a-f0-9]{20} and installing online once/.test(line)), lines.join('\n'));
+  assert.equal(await f.installed(generation.snapshot), 'module.exports = "original package content";\n');
+  assert.equal(JSON.parse(await fs.readFile(path.join(f.store, PACKAGE_STORE_COMPLETE), 'utf8')).status, 'complete');
 });
 
 test('a failed offline install removes that store and installs online once; a second failure fails', async t => {

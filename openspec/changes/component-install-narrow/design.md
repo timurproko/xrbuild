@@ -124,6 +124,34 @@ Case 1 starts with an empty store, so it installs everything (D1 does not apply)
 - The equivalence test (#156 D6) compares plugin folders without `node_modules`; it keeps passing unchanged. A fixture
   package with an external dependency is not added, because the fixture installs nothing from a registry.
 
-## Open questions
+## Open questions (decided)
 
-- Should the damage scan be narrowed (Considered, last item) in this change or a later one? Proposed: later.
+- The damage scan stays as it is; narrowing it is a later change, because it would replace an integrity check.
+- A first install (empty or renewed store) stays a full install; no `pnpm fetch` step.
+
+## Implementation notes
+
+- **Where the narrowing lives.** `embeddedSnapshotRunner().install(ctx, only)` takes package names (checked against
+  the package-name pattern) and adds `--filter=<name>...` only to an offline install from a complete store that passed
+  the damage scan. A failed narrowed install goes through the existing renewal: the store is removed and everything is
+  installed online once; the job log says `The narrowed offline install failed (…)`. `runEmbeddedWorkspace` passes the
+  component packages (plugin packages and their workspace dependencies) when `components` is set, which
+  `setupEmbeddedServices` does in `units` scope only. The job log names them: `Installing only … and their dependencies.`
+- **Tests.** `embedded-package-store.test.ts` (local tarball, no network): a narrowed install leaves the unnamed
+  package without dependencies and installs the named one's; a damaged store and an incomplete store install
+  everything; an app manifest that does not match the lock file fails the narrowed install and the one full retry
+  (`ERR_PNPM_OUTDATED_LOCKFILE`); a failed narrowed install renews the store and installs everything.
+  `component-scope.test.ts`: plugin services load from a narrowed generation without opening anything under
+  `projects/`; `whole` scope installs everything also from a complete store; no second plan step, and the output check
+  comes before the one input recheck; an edit right after planning fails the copy check and an edit during a package
+  build fails the rebuild. `rebuild-components.test.ts` no longer expects a `component plan` duration line.
+- **Real core.** `component-install-real.test.ts` copies the real core's `embedded/` and `packages/`, prepares
+  components twice in `units` scope (the first install fills the store from the network) and checks on the narrowed
+  generation: every declared dependency of the four installed plugin packages is installed inside the generation, no
+  app has `node_modules`, and every declared plugin service module imports (debug, three of Hands, Azure, both WebXR
+  publishers, the headset packager: 8 modules). It passed locally in 54 s; it runs in the public Node lane.
+- **D2 and D3 in code.** `runEmbeddedWorkspace` takes `prepared: { plan, before }` and an `output` callback that runs
+  after the package builds and before its one whole-fingerprint recheck; `setupEmbeddedServices` passes both and no
+  longer recomputes the component inputs. The output is still fingerprinted twice, at the path readiness checks use.
+- **Recipe guard.** The recipe files changed; the recipe stays 1 and the recorded hash is renewed with a note: the
+  plugin folders and built output are unchanged (equivalence test), only app dependencies nobody reads are left out.
