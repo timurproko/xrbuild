@@ -19,6 +19,7 @@ export { hostPaths, hostCachePaths, resolvedHostPaths } from './host-artifacts.t
 export { nativeBinaryFingerprint } from './plugin-artifacts.ts';
 import { mergeProviderProbes, providerQuery } from './native-provider-validation.ts';
 import { nativeDependencyRoot } from './native-dependencies.ts';
+import { coreNativeDepsDir } from '../../../tools/fetch-deps/native-deps.mjs';
 import { rebuildPluginContributions } from './plugin-native-rebuild.ts';
 import { acquireHostBuildLock } from './host-build-lock.ts';
 import { timed } from './step-timing.ts';
@@ -100,7 +101,7 @@ export function pluginCmakeVars(repo: string, workspace: string, top: string): s
     `-DXRB_PLUGIN_SDK=${p(path.join(repo, 'native', 'plugin-sdk'))}`,
     `-DXRB_THIRD_PARTY=${p(path.join(workspace, 'third_party'))}`,
     // The core's own header-only dependencies (nlohmann/json), fetched by the core's fetch-deps.
-    `-DXRB_CORE_THIRD_PARTY=${p(path.join(repo, 'third_party'))}`,
+    `-DXRB_CORE_THIRD_PARTY=${p(coreNativeDepsDir(repo))}`,
     `-DXRB_PLUGIN_BIN_DIR=${p(pluginBinDir(workspace, top))}`,
   ];
 }
@@ -229,9 +230,9 @@ export async function nativePluginPlan(repo: string, workspace: string, includeD
   return { projects, problems };
 }
 
-export function resolvedPluginCmakeVars(repo: string, project: NativePluginProject, coreDependencies = path.join(repo, 'third_party')): string[] {
+export function resolvedPluginCmakeVars(repo: string, project: NativePluginProject, coreDependencies = coreNativeDepsDir(repo)): string[] {
   const p = (value: string) => value.split(path.sep).join('/');
-  const dependencies = canonicalFuturePath(project.plugin.dependencyRoot) === canonicalFuturePath(path.join(repo, 'third_party')) ? coreDependencies : project.plugin.dependencyRoot;
+  const dependencies = canonicalFuturePath(project.plugin.dependencyRoot) === canonicalFuturePath(coreNativeDepsDir(repo)) ? coreDependencies : project.plugin.dependencyRoot;
   return [`-DXRB_PLUGIN_SDK=${p(path.join(repo, 'native/plugin-sdk'))}`, `-DXRB_THIRD_PARTY=${p(dependencies)}`,
     `-DXRB_CORE_THIRD_PARTY=${p(coreDependencies)}`, `-DXRB_PLUGIN_BIN_DIR=${p(project.outputDir)}`];
 }

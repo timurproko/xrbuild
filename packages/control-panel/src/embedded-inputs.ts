@@ -223,7 +223,7 @@ export function workspacePackageStoreKey(root: string): string | null {
 export async function buildStateDirectory(core: string, workspace: string, root: string, create = false) {
   assertWritablePath(core, workspace, root);
   const relative = path.relative(canonicalFuturePath(core), canonicalFuturePath(workspace));
-  if (!relative || /^(native|embedded|packages|templates|tools|third_party)(?:[\\/]|$)/i.test(relative)) throw new Error('Build workspace must be outside product sources');
+  if (!relative || /^(native|embedded|packages|templates|tools|third_party|\.cache)(?:[\\/]|$)/i.test(relative)) throw new Error('Build workspace must be outside product sources');
   await nativeDirectory(workspace, root, create);
   return root;
 }

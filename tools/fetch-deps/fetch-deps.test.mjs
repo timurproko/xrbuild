@@ -131,7 +131,7 @@ test('groups: the core alone, or the workspace plugins with a deps.json (or the 
   const core = [{ id: 'core', kind: 'file', from: 'c', dest: 'c' }];
 
   const plain = await depGroups(repo, core, {}, {});
-  assert.deepEqual(plain.map((g) => [g.name, g.root]), [['core', path.join(repo, 'third_party')]], 'plain: the core only');
+  assert.deepEqual(plain.map((g) => [g.name, g.root, g.downloads]), [['core', path.join(repo, '.cache', 'native-deps'), path.join(repo, '.cache', 'native-deps', '.downloads')]], 'plain: the core only, in the ignored cache');
   const all = await depGroups(repo, core, { workspace: ws }, {});
   assert.deepEqual(all.map((g) => g.name), ['display-test', 'input-test']);
   assert.equal(all[0].sources[0].from, 'D:/Git/r/d.dll');
