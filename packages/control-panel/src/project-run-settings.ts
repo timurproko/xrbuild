@@ -1,4 +1,5 @@
 // Personal run choices, never edits to the product manifest or executable configuration.
+import { isControllerSchemaId } from '../../runtime/src/controller-schemas.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -21,6 +22,8 @@ export interface ProjectRunValues {
   /** Debug preset: absent uses the global default, a preset id selects it, `none` shows no Debug card. */
   debugPreset?: string;
   handPreset?: string;
+  /** The headset app's controller mapping schema id (a bundled app keeps it here, as its personal choice). */
+  controllerMapping?: string;
   /** The app's cursor style (a bundled app keeps it here, as its personal choice). */
   cursor?: string;
   /** The app's cursor scale, kept here the same way. */
@@ -60,6 +63,7 @@ export function validateRunOverrides(value: unknown): ProjectRunOverrides {
     let valid = false;
     if (key === 'inputs') valid = Array.isArray(field) && field.length <= 16 && field.every(input => typeof input === 'string' && PROVIDER.test(input) && input !== 'none') && new Set(field).size === field.length;
     if (key === 'handPreset') valid = validAppHandPreset(field);
+    if (key === 'controllerMapping') valid = isControllerSchemaId(field);
     if (key === 'cursor') valid = isCursorStyle(field);
     if (key === 'cursorScale') valid = isStoredCursorScale(field);
     if (key === 'display') valid = typeof field === 'string' && PROVIDER.test(field);
@@ -77,7 +81,7 @@ export function validateRunOverrides(value: unknown): ProjectRunOverrides {
 }
 function defaultsOf(m: Manifest): ProjectRunValues {
   const selection = selectionOf(m), desktop = m.plugins?.desktop;
-  return { inputs: [...selection.inputs ?? []], display: selection.display, handPreset: m.handPreset ?? 'default', ...(isCursorStyle(m.cursor) ? { cursor: m.cursor } : {}), ...(isCursorScale(m.cursorScale) ? { cursorScale: m.cursorScale } : {}),
+  return { inputs: [...selection.inputs ?? []], display: selection.display, handPreset: m.handPreset ?? 'default', ...(isControllerSchemaId(m.controllerMapping) ? { controllerMapping: m.controllerMapping } : {}), ...(isCursorStyle(m.cursor) ? { cursor: m.cursor } : {}), ...(isCursorScale(m.cursorScale) ? { cursorScale: m.cursorScale } : {}),
     monitor: Number.isInteger(desktop?.monitor) && Number(desktop?.monitor) >= 0 && Number(desktop?.monitor) <= 255 ? Number(desktop!.monitor) : 0,
     fullscreen: desktop?.fullscreen === true, flat: false, cameraView: false };
 }
@@ -180,6 +184,7 @@ export function withRunSettings(p: Project, settings: ProjectRunSettings): Proje
   const plugins = { ...m.plugins };
   for (const [provider, record] of Object.entries(settings.values.providerSettings ?? {})) if (selected.has(provider)) plugins[provider] = { ...plugins[provider], ...record.values };
   return { ...p, manifest: { ...m, inputs: [...settings.values.inputs], display: settings.values.display, handPreset: settings.values.handPreset ?? 'default',
+    ...(settings.values.controllerMapping ?? m.controllerMapping ? { controllerMapping: settings.values.controllerMapping ?? m.controllerMapping } : {}),
     ...(settings.values.cursor ?? m.cursor ? { cursor: settings.values.cursor ?? m.cursor } : {}),
     ...(settings.values.cursorScale ?? m.cursorScale ? { cursorScale: settings.values.cursorScale ?? m.cursorScale } : {}),
     plugins: { ...plugins, desktop: { ...plugins.desktop, fullscreen: settings.values.fullscreen, monitor: settings.values.monitor } } } };

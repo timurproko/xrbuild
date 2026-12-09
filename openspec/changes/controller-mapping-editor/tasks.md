@@ -14,9 +14,9 @@
 
 ## 3. App manifests choose a schema and declare their own actions
 
-- [ ] 3.1 Add `controllerMapping` and `controllerActions` to `Manifest` and `validateManifest` in `projects.ts`, using `appActionsErrors`.
-- [ ] 3.2 Keep a bundled app's `controllerMapping` as a personal run setting in `project-run-settings.ts` and list it as personal in `embedded-source-refresh.ts`.
-- [ ] 3.3 Tests in `app-manifest.test.ts` and the run-settings tests: valid and invalid ids; duplicate, reserved, overlong and wrong-kind actions with field paths; a bundled app's choice saved in run settings, not the product manifest.
+- [x] 3.1 Add `controllerMapping` and `controllerActions` to `Manifest` and `validateManifest` in `projects.ts`, using `appActionsErrors`.
+- [x] 3.2 Keep a bundled app's `controllerMapping` as a personal run setting in `project-run-settings.ts` and list it as personal in `embedded-source-refresh.ts`.
+- [x] 3.3 Tests in `app-manifest.test.ts` and the run-settings tests: valid and invalid ids; duplicate, reserved, overlong and wrong-kind actions with field paths; a bundled app's choice saved in run settings, not the product manifest.
 
 ## 4. Every WebXR output carries the app's resolved controller mapping
 

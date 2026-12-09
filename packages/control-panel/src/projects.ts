@@ -11,7 +11,7 @@ import { validAppHandPreset } from './hand-preset-id.ts';
 import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isCursorStyle, isStoredCursorScale } from '../../runtime/src/cursor-style.ts';
 import { componentMetadataErrors, type ComponentMetadata } from '../../runtime/src/component-settings.ts';
 
-import type { AppControllerAction } from '../../runtime/src/controller-schemas.ts';
+import { appActionsErrors, isControllerSchemaId, type AppControllerAction } from '../../runtime/src/controller-schemas.ts';
 export const MANIFEST = 'app.json';
 export const LEGACY_MANIFEST = 'xrb-project.json';
 /** Prefer the neutral file even when invalid; never silently fall back to older settings. */
@@ -140,6 +140,8 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
   const o = m as Record<string, unknown>;
   if (typeof o.name !== 'string' || !o.name.trim()) err('name', 'name is required');
   if (o.handPreset !== undefined && !validAppHandPreset(o.handPreset)) err('handPreset', 'handPreset must be Default, custom or a stable preset id');
+  if (o.controllerMapping !== undefined && !isControllerSchemaId(o.controllerMapping)) err('controllerMapping', 'controllerMapping must be a built-in or saved schema id');
+  if (o.controllerActions !== undefined) for (const e of appActionsErrors(o.controllerActions)) err(e.path, `${e.path}: ${e.message}`);
   if (o.cursor !== undefined && !isCursorStyle(o.cursor)) err('cursor', `cursor must be one of ${CURSOR_STYLES.join(', ')}`);
   if (o.cursorScale !== undefined && !isStoredCursorScale(o.cursorScale)) err('cursorScale', `cursorScale must be a number from ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
   if (o.catalog !== undefined && typeof o.catalog !== 'boolean') err('catalog', 'catalog must be a boolean');
