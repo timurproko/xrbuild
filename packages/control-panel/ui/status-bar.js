@@ -6,8 +6,11 @@
 // Rebuild is needed: then Rebuild shows (it restarts the panel), and Restart only once it is done and still needed.
 // The bar always starts with More (three vertical dots), a permanent menu of advanced actions such as Rebuild all; the needed
 // steps follow it. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
+// When the panel stops answering and nothing is restarting or preparing it, the session is closed: the bar shows the
+// Session closed dialog (session-closed.js) instead of offering maintenance that needs the stopped server.
 import { mountConsole, whenPageReady } from './console.js';
 import { iconSvg, openFloating } from './design-system.js';
+import { showSessionClosed } from './session-closed.js';
 
 /** In bar order, with the colour each takes when needed. */
 export const STATUS_ITEMS = Object.freeze([
@@ -20,6 +23,8 @@ export const MORE_ITEMS = Object.freeze([
   Object.freeze({ id: 'rebuildAll', label: 'Rebuild all', hint: 'Prepare every host entry from zero, even when nothing changed', blockedBy: 'rebuild' }),
 ]);
 const POLL_MS = 30000;
+/** A failed read is confirmed after this pause, so a brief hiccup or the gap before a preparer is not a closed session. */
+export const SESSION_CONFIRM_MS = 1500;
 
 /**
  * Why each action cannot run now, from the queued and running job kinds and the run state (the rules the panel's routes
@@ -192,24 +197,46 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   syncVisible();
   paintMore();
   let timer = 0, source = null;
-  const read = route => fetch(new URL(route, source), { cache: 'no-store' }).then(response => response.ok ? response.json() : null).catch(() => null);
+  const read = (route, signal) => fetch(new URL(route, source), { cache: 'no-store', signal }).then(response => response.ok ? response.json() : null).catch(() => null);
   // A server that went away into preparation (a launcher refresh or relaunch) is followed, not offered a Restart.
-  let following = false, lostChecked = 0;
-  const followPreparation = async () => {
-    if (!source || following || doc.xrbPanelRestarting) return;
-    const state = await read('/api/preparing');
-    if (state?.preparing !== true || following || doc.xrbPanelRestarting) return;
+  let following = false, lostChecked = 0, checking = false, closed = false;
+  const follow = async state => {
     following = true;
     try { await (await import('./navigation.js')).followPanelPreparation(source, state); } catch {} finally { following = false; }
   };
+  /** The page's own work (a restart or a followed preparation) owns the dialog while it runs. */
+  const busy = () => following || !!doc.xrbPanelRestarting;
+  /** The panel stopped: show Session closed (again, when it already is). */
+  const closeSession = () => {
+    if (!source) return;
+    closed = true; doc.xrbSessionClosed = true;
+    showSessionClosed(doc, source);
+  };
+  // After a lost stream or a failed poll: a preparation that answers is followed; a panel that answers is fine; neither,
+  // twice with a pause between, and no restart or preparation under way, means the session is closed.
+  const checkLost = async () => {
+    if (!source || checking || closed || busy()) return;
+    checking = true;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt) await new Promise(resolve => setTimeout(resolve, SESSION_CONFIRM_MS));
+        if (busy() || closed) return;
+        const [panel, state] = await Promise.all([read('/api/panel', AbortSignal.timeout(5000)), read('/api/preparing', AbortSignal.timeout(5000))]);
+        if (busy() || closed) return;
+        if (state?.preparing === true) { void follow(state); return; }
+        if (panel) return;
+      }
+      closeSession();
+    } finally { checking = false; }
+  };
   // The page's live stream drops as soon as the server goes: check then (at most every two seconds) as well as on polls.
-  const onLost = () => { const now = Date.now(); if (now - lostChecked < 2000) return; lostChecked = now; void followPreparation(); };
+  const onLost = () => { const now = Date.now(); if (now - lostChecked < 2000) return; lostChecked = now; void checkLost(); };
   const watchStream = event => event.detail?.addEventListener?.('error', onLost);
   doc.addEventListener('xrb-events', watchStream);
   const refresh = async () => {
     if (!source) return;
     const [panel, host, update] = await Promise.all([read('/api/panel'), read('/api/host'), read('/api/update/available')]);
-    if (!panel) void followPreparation();
+    if (!panel) void checkLost();
     if (panel) set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
     if (host) set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) });
     if (update?.devSnapshot) doc.xrbUpdateUnavailable = true;
@@ -233,7 +260,9 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   };
   let mounts = 0;
   const remove = () => { clearInterval(timer); doc.removeEventListener('xrb-events', watchStream); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); moreMenu.remove(); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
-  const api = { bar, set, refresh, configure, syncBlocked,
+  const api = { bar, set, refresh, configure, syncBlocked, closeSession,
+    /** Whether the panel stopped and the page shows Session closed. */
+    get sessionClosed() { return closed; },
     /** The console mounted with this bar (null until the bar knows the panel's origin). */
     get console() { return drawer; },
     /** A handle for one more mount: its dispose releases only that mount. */

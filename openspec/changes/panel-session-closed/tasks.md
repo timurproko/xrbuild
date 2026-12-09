@@ -1,8 +1,8 @@
 ## 1. Session closed dialog
 
-- [ ] 1.1 Add a power icon to the shared icon set
-- [ ] 1.2 Detect a stopped panel after a lost stream or failed poll, confirmed by a second read and no preparation
-- [ ] 1.3 Show the Session closed dialog with the icon, the panel address, Close and Reload, and no spinner
+- [x] 1.1 Add a power icon to the shared icon set
+- [x] 1.2 Detect a stopped panel after a lost stream or failed poll, confirmed by a second read and no preparation
+- [x] 1.3 Show the Session closed dialog with the icon, the panel address, Close and Reload, and no spinner
 
 ## 2. Status bar while closed and recovery
 
