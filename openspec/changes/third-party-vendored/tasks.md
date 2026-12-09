@@ -23,8 +23,8 @@
 
 ## 4. The public-history audit applies the same verification per commit
 
-- [ ] 4.1 `audit.mjs`: walk root trees first, run `verifyArea` per tree on its area blobs, then exempt a blob's contents only when every audited path of it is verified, and a path only when it is verified; report `vendored-unverified` otherwise.
-- [ ] 4.2 Tests: verified vendored blob with a banned name passes; the same blob at an unverified path is reported; an unlisted area blob is reported; existing findings unchanged.
+- [x] 4.1 `audit.mjs`: walk root trees first, run `verifyArea` per tree on its area blobs, then exempt a blob's contents only when every audited path of it is verified, and a path only when it is verified; report `vendored-unverified` otherwise.
+- [x] 4.2 Tests: verified vendored blob with a banned name passes; the same blob at an unverified path is reported; an unlisted area blob is reported; existing findings unchanged.
 
 ## 5. Builds stage vendored files with their licence and notice
 
