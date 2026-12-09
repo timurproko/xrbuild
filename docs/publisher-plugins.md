@@ -97,6 +97,28 @@ reason, so the Publish tab shows the usual warning block with its Configure link
 After an account or setup job the panel re-discovers publishers, so the destination updates without a restart. A
 publisher without an enabling setting shows its account row in its plugin's general Settings section.
 
+## Loading new code without a restart
+
+A bundled plugin's publishers and packagers are loaded from the application component generation that Rebuild
+prepares. When Rebuild prepares a new generation, the panel can load the new code in place instead of restarting,
+but only for a package that declares it can be swapped:
+
+```json
+{
+  "xrBuild": { "reload": "in-place", "publishers": [{ "module": "./src/service.mjs" }] }
+}
+```
+
+Declaring `"reload": "in-place"` promises that each service object the package creates either holds nothing between
+calls, or releases all of it in an optional `close()` (a loopback server, a timer, a child process). Before the new
+generation's services are created, the panel waits for status reads already started on the old ones (at most 10 s)
+and then calls `close()` on each old service, at most 5 s each. `close()` must be safe to call more than once. State
+kept at module level starts empty in the new generation. A package without the declaration, a `close()` that throws
+or takes too long, or a new module that fails to load makes Rebuild restart the panel, as before, and its log says
+why. Every bundled package with a publisher or packager declares `in-place` (a test checks this), so a new one
+decides explicitly. Workspace-origin plugins load from their source folder and still need a restart for changed
+code. `XRB_PLUGIN_RELOAD=restart` makes the panel restart after every plugin services reload.
+
 ## Required behavior
 
 A publisher must own route assignment by stable publication ID rather than project folder. It must preserve unrelated routes and root files, serialize conflicts, avoid force-overwriting newer state, verify the public result, and preserve or restore the last-known-good complete site after failure. Status must not claim success before public verification.

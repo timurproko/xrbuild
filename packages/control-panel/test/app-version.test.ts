@@ -10,7 +10,7 @@ import { portableHostConfig } from '../src/package-content.ts';
 import { isAppVersion } from '../../runtime/src/host.ts';
 
 // The app's version reaches the runtime's host info (`appVersion`) through the host configuration: a package carries
-// the version it is built with, a run from the panel the version its manifest gives the Build platform, else none.
+// the version it is built with, a run from the panel the version its package would be built with (app.json, else the Build tab's default), else none.
 
 test('an app version is 1 to 32 letters, digits, dots, dashes and pluses, starting with a letter or digit', () => {
   for (const version of ['0.1.5', '2.0.0-beta.1', '1.0+build.7', 'X']) assert.ok(isAppVersion(version), version);
@@ -51,8 +51,11 @@ test('a run carries the manifest version of its Build platform; a package build 
     return JSON.parse(await fs.readFile(args.find(arg => arg.startsWith('--config='))!.slice('--config='.length), 'utf8'));
   };
   assert.equal((await runConfig({ ...app, plugins: { [platform]: { version: '0.1.6' } } })).appVersion, '0.1.6', 'a run shows the Build platform version from app.json');
-  assert.equal((await runConfig({ ...app, plugins: { other: { version: '9.9.9' } } })).appVersion, undefined, "another platform's version is not the run's");
-  assert.equal((await runConfig(app)).appVersion, undefined, 'no version known: none');
+  assert.equal((await runConfig({ ...app, plugins: { other: { version: '9.9.9' } } })).appVersion, '0.1.0', "another platform's version is not the run's: the Build tab's default shows");
+  assert.equal((await runConfig(app)).appVersion, '0.1.0', 'no version saved: the version the Build tab shows (0.1.0)');
+  const unpackaged = panel.packagers; panel.packagers = { found: [], problems: [] };
+  assert.equal((await runConfig(app)).appVersion, undefined, 'no packager, so no package version: none');
+  panel.packagers = unpackaged;
 
   // A package build: the version it builds goes into the configuration it packages (the build itself stops later,
   // at the host this workspace does not have).

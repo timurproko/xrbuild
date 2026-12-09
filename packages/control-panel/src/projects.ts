@@ -42,6 +42,8 @@ export interface Manifest extends ComponentMetadata {
   iconShape?: IconShape;
   /** what the app is built for: `host` (unset; app-host on a display) or `webxr` (a standalone headset, no host or providers) */
   target?: BuildTarget;
+  /** Headset build inputs (`target: "webxr"` only): hands and controllers, each on unless set to `false`. */
+  headset?: HeadsetSettings;
   /** providers per role, built in or plugin names (`app-host --list-plugins`); unset: none, desktop, standalone */
   /** Logical methods: mouse, keyboard, hand. Historical provider names are read as hand. */
   inputs?: string[];
@@ -104,6 +106,14 @@ export interface Project {
   manifestMtimeMs: number;
 }
 
+/** What a headset build declares as input. Unset fields are on: a Meta Quest uses both by default. */
+export interface HeadsetSettings { hands?: boolean; controllers?: boolean }
+export interface HeadsetInputs { hands: boolean; controllers: boolean }
+/** The headset inputs of an app; only an explicit `false` turns one off. */
+export function headsetInputsOf(m: Pick<Manifest, 'headset'>): HeadsetInputs {
+  return { hands: m.headset?.hands !== false, controllers: m.headset?.controllers !== false };
+}
+
 const VERSION = /^\d+(\.\d+){1,3}$/;
 const PROVIDER = /^[a-z0-9-]*$/;
 
@@ -140,6 +150,14 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
   if (o.iconColor !== undefined && !isIconColor(o.iconColor)) err('iconColor', `iconColor must be one of ${Object.keys(ICON_COLORS).join(', ')}`);
   if (o.iconShape !== undefined && !isIconShape(o.iconShape)) err('iconShape', `iconShape must be one of ${ICON_SHAPES.join(', ')}`);
   if (o.target !== undefined && !BUILD_TARGETS.includes(o.target as BuildTarget)) err('target', `target must be one of ${BUILD_TARGETS.join(', ')}`);
+  if (o.headset !== undefined) {
+    const h = o.headset as Record<string, unknown>;
+    if (!h || typeof h !== 'object' || Array.isArray(h)) err('headset', 'headset must be an object');
+    else for (const k of Object.keys(h)) {
+      if (k !== 'hands' && k !== 'controllers') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands or controllers`);
+      else if (typeof h[k] !== 'boolean') err(`headset.${k}`, `headset.${k} must be true or false`);
+    }
+  }
   if (o.scripts !== undefined) {
     const s = o.scripts as Record<string, unknown>;
     if (!s || typeof s !== 'object') err('scripts', 'scripts must be an object');
@@ -220,6 +238,11 @@ export function selectionOf(m: Manifest): RoleSelection {
 /** What the project is built for (`host` when unset). */
 export function buildTargetOf(m: Manifest): BuildTarget {
   return m.target ?? 'host';
+}
+
+/** Built for a headset: the WebXR target with a headset platform. The Browser target (no platform) is not a headset. */
+export function isHeadsetBuild(m: Pick<Manifest, 'target' | 'platform'>): boolean {
+  return buildTargetOf(m as Manifest) === 'webxr' && !!m.platform;
 }
 
 /** The package identity: the platform's section of `plugins` (null standalone or without one). */

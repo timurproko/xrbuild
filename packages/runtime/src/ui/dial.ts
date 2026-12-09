@@ -6,7 +6,7 @@
 //  - mouse: a straight drag, up or right turns it up, down or left turns it down.
 import * as THREE from 'three';
 import { KP } from '../hands.ts';
-import { PinchTarget, PokeTarget, type TargetEvent } from '../index.ts';
+import { isHandId, isRaySource, PinchTarget, PokeTarget, type TargetEvent } from '../index.ts';
 import type { SceneHand } from '../scene-hands.ts';
 import { Control, PINCH_RADIUS, PINCH_REACH_AHEAD, PINCH_RELEASE_GRACE, placeCursor, touchCursor } from './control.ts';
 import { SLIDER_HOLD_LIFT } from './slider.ts';
@@ -55,22 +55,25 @@ export class Dial extends Control {
     this.touch = this.target(new PokeTarget(this, { inside: (x, y) => Math.hypot(x, y) < R, top: KNOB_Z + KNOB_D, travel: TOUCH_TRAVEL }));
     this.touch.tuning = { holdLift: SLIDER_HOLD_LIFT };
     this.pinch.tuning = { pinchReleaseGrace: PINCH_RELEASE_GRACE };
-    this.listen(this.pinch, (e) => (e.source === 'mouse' ? this.onMouse(e) : this.onScrew(e)));
-    this.listen(this.touch, (e) => (e.source === 'mouse' ? this.onMouse(e) : this.onArc(e)));
+    this.listen(this.pinch, (e) => (isRaySource(e.source) ? this.onMouse(e) : this.onScrew(e)));
+    this.listen(this.touch, (e) => (isRaySource(e.source) ? this.onMouse(e) : this.onArc(e)));
+    // A controller's step action turns the knob by one detent.
+    this.pinch.step = this.touch.step = (d) => this.setValue(Math.round(this.value * DETENTS + d) / DETENTS, 'controller');
     this.showStatus();
     this.add(this.cursor);
     this.visuals.capture(this);
     if (options.theme) this.setTheme(options.theme);
   }
 
-  /** Mouse: a straight drag, the larger of the horizontal and vertical movement, 10 cm for the full range. */
+  /** Mouse or controller ray: a straight drag, the larger of the horizontal and vertical movement, 10 cm for the full range. */
   private onMouse(e: TargetEvent): void {
-    if (e.type === 'start') { this.mouseAt = new THREE.Vector2(e.local.x, e.local.y); play('grab'); this.emit('grab', { mode: 'mouse' }); }
+    const mode = e.source === 'controller' ? 'controller' : 'mouse';
+    if (e.type === 'start') { this.mouseAt = new THREE.Vector2(e.local.x, e.local.y); play('grab'); this.emit('grab', { mode }); }
     else if (e.type === 'move' && this.mouseAt) {
       const dx = e.local.x - this.mouseAt.x, dy = e.local.y - this.mouseAt.y;
       this.mouseAt.set(e.local.x, e.local.y);
-      this.setValue(this.value + (Math.abs(dx) > Math.abs(dy) ? dx : dy) / MOUSE_RANGE, 'mouse');
-    } else if (e.type === 'end') { this.mouseAt = null; this.emit('release', { mode: 'mouse' }); }
+      this.setValue(this.value + (Math.abs(dx) > Math.abs(dy) ? dx : dy) / MOUSE_RANGE, mode);
+    } else if (e.type === 'end') { this.mouseAt = null; this.emit('release', { mode }); }
   }
 
   /** Touch: the fingertip's arc around the centre turns the knob (near the centre the angle is noise and is skipped). */
@@ -136,11 +139,11 @@ export class Dial extends Control {
     this.shown = approach(this.shown, this.value, dt, 30);
     this.knob.rotation.z = START - Math.PI / 2 - this.shown * SWEEP;
     this.press = approach(this.press, s.held || t.held ? 1 : 0, dt);
-    this.hover = approach(this.hover, this.enabled ? Math.max(s.proximity * 0.6, t.proximity * 0.6, s.mouseOver || t.mouseOver ? 0.6 : 0) : 0, dt);
+    this.hover = approach(this.hover, this.enabled ? Math.max(s.proximity * 0.6, t.proximity * 0.6, s.mouseOver || t.mouseOver || s.rayOver || t.rayOver ? 0.6 : 0) : 0, dt);
     this.knob.position.z = KNOB_Z + this.press * 0.002;
     // The touch ring follows a hovering fingertip; once the knob is taken (touch or pinch) it sits at the knob's centre.
     placeCursor(this.cursor, this.touch, this.knob.position.z + KNOB_D, this.enabled);
-    const handHeld = this.enabled && [s, t].some(state => state.held && state.holder !== -1);
+    const handHeld = this.enabled && [s, t].some(state => state.held && isHandId(state.holder));
     if (handHeld) {
       this.cursor.visible = true;
       this.cursor.position.set(0, 0, this.knob.position.z + KNOB_D + 0.0004);

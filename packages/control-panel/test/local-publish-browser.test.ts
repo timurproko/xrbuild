@@ -82,8 +82,8 @@ ${live}`, 'the question ends in the loopback address on its own line, with no fu
       // Switching to another publisher and back shows no failure from anything earlier.
       const choosePublisher = async (name: string) => {
         await evaluate(`document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
-        // Options show the destination: the loopback address for Localhost, another label for Production.
-        const pick = name === 'local-test' ? `o => o.textContent.includes('127.0.0.1')` : `o => !o.textContent.includes('127.0.0.1')`;
+        // Options show the destination: the loopback address for Localhost, another label for Production; Azure, active with its plugin, is skipped.
+        const pick = name === 'local-test' ? `o => o.textContent.includes('127.0.0.1')` : `o => !o.textContent.includes('127.0.0.1') && !/Azure/.test(o.textContent)`;
         await until(`[...document.querySelectorAll('.dropdown-list [role="option"]')].some(${pick})`, `the ${name} option is listed`);
         await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(${pick}).click()`);
         await until(`document.querySelector('[name="publication.publisher"]').value === '${name}'`, `${name} is chosen`);

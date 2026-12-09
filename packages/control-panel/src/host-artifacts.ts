@@ -4,7 +4,7 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalFuturePath, nativeDirectory, nativeBinaryFingerprint } from './plugin-artifacts.ts';
-import { portableNativeFingerprint } from './portable-native.ts';
+import { portableFilesFingerprint, portableNativeFiles, portableNativeFingerprint, type PortableNativeFiles } from './portable-native.ts';
 import { replaceFile } from './projects.ts';
 
 export const HOST_RECEIPT = '.app-host-build.json';
@@ -12,7 +12,7 @@ export const HOST_LOCK = '.app-host-build.lock';
 // Keep in step with native/cmake/PortableArtifacts.cmake. A new policy gets a
 // fresh compiler tree, never the old cache's path-bearing wrapper objects.
 export const HOST_PORTABLE_POLICY = 2;
-const MAX_RECEIPT = 16384;
+const MAX_RECEIPT = 16384, SHA256 = /^[a-f0-9]{64}$/;
 
 /** Legacy/source-development layout, also the packaged runtime before a local rebuild exists. */
 export function hostPaths(repo: string) {
@@ -132,40 +132,47 @@ async function completeHostReceipt(repo: string, hp: ReturnType<typeof hostCache
 async function verifiedHostRuntime(workspace: string, hp: ReturnType<typeof hostCachePaths>, receipt: { runtime: string; output?: unknown; portableOutput?: unknown }) {
   const releaseDir = path.join(hp.stateRoot, receipt.runtime), exe = path.join(releaseDir, 'app-host.exe');
   await nativeDirectory(workspace, releaseDir);
-  if (!(await fs.lstat(exe)).isFile() || typeof receipt.output !== 'string' || nativeBinaryFingerprint(releaseDir) !== receipt.output
-    || typeof receipt.portableOutput !== 'string' || await portableNativeFingerprint(releaseDir) !== receipt.portableOutput) throw new Error('Host runtime output is missing, changed or unsafe; rebuild the host');
-  return { releaseDir, exe };
+  if (!(await fs.lstat(exe)).isFile() || typeof receipt.output !== 'string' || nativeBinaryFingerprint(releaseDir) !== receipt.output || typeof receipt.portableOutput !== 'string')
+    throw new Error('Host runtime output is missing, changed or unsafe; rebuild the host');
+  // Hashed now, so the list is the runtime's actual bytes; equal to the receipt's fingerprint, so it is what the receipt describes.
+  const files = await portableNativeFiles(releaseDir);
+  if (portableFilesFingerprint(files) !== receipt.portableOutput) throw new Error('Host runtime output is missing, changed or unsafe; rebuild the host');
+  return { releaseDir, exe, files };
 }
 
 /**
  * The published runtime a host rebuild may keep when its new output is the same: the current receipt is complete for
  * this core, source and portable recipe, and its runtime still matches the receipt. The source fingerprint may differ
  * (that is why the host is rebuilding). Null when there is none to keep; the rebuild then publishes a new runtime.
+ * `files` are its files as hashed now and `portableCheck` the key its portable verification used (null when the receipt
+ * records none), so a new runtime's verification can skip files with the same path and bytes under the same key.
  */
-export async function reusableHostRuntime(repo: string, workspace: string): Promise<{ runtime: string; output: string; portableOutput: string } | null> {
+export async function reusableHostRuntime(repo: string, workspace: string): Promise<{ runtime: string; output: string; portableOutput: string; portableCheck: string | null; files: PortableNativeFiles } | null> {
   try {
     const hp = hostCachePaths(repo, workspace);
     await validateHostCache(repo, workspace);
     const { receipt } = await completeHostReceipt(repo, hp);
-    await verifiedHostRuntime(workspace, hp, receipt);
-    return { runtime: receipt.runtime, output: receipt.output, portableOutput: receipt.portableOutput };
+    const { files } = await verifiedHostRuntime(workspace, hp, receipt);
+    const portableCheck = typeof receipt.portableCheck === 'string' && SHA256.test(receipt.portableCheck) ? receipt.portableCheck : null;
+    return { runtime: receipt.runtime, output: receipt.output, portableOutput: receipt.portableOutput, portableCheck, files };
   } catch { return null; }
 }
 
-export async function writeHostReceipt(repo: string, workspace: string, status: 'building' | 'complete' | 'failed', inputs: string, runtime?: string, verifiedOutput?: string, portableOutput?: string, signal?: AbortSignal): Promise<void> {
+/** `portableCheck` is the key (portableVerificationKey) the complete runtime's portable verification used. */
+export async function writeHostReceipt(repo: string, workspace: string, status: 'building' | 'complete' | 'failed', inputs: string, runtime?: string, verifiedOutput?: string, portableOutput?: string, signal?: AbortSignal, portableCheck?: string): Promise<void> {
   signal?.throwIfAborted();
   await validateHostCache(repo, workspace, false, true);
   const hp = hostCachePaths(repo, workspace), file = path.join(hp.stateRoot, HOST_RECEIPT), temporary = `${file}.${randomUUID()}.tmp`;
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (stat && (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1)) throw new Error('Unsafe host build receipt');
-  if (!/^[a-f0-9]{64}$/.test(inputs) || status === 'complete' && (!runtime || !/^r-[a-zA-Z0-9]{6}$/.test(runtime))) throw new Error('Invalid host receipt fields');
+  if (!SHA256.test(inputs) || status === 'complete' && (!runtime || !/^r-[a-zA-Z0-9]{6}$/.test(runtime)) || portableCheck !== undefined && !SHA256.test(portableCheck)) throw new Error('Invalid host receipt fields');
   if (runtime) await nativeDirectory(workspace, path.join(hp.stateRoot, runtime));
   if (status === 'complete' && (!verifiedOutput || !portableOutput || nativeBinaryFingerprint(path.join(hp.stateRoot, runtime!)) !== verifiedOutput
     || await portableNativeFingerprint(path.join(hp.stateRoot, runtime!)) !== portableOutput))
     throw new Error('Host output changed after portable verification; rebuild the host');
   signal?.throwIfAborted();
   const content = JSON.stringify({ version: 2, portablePolicy: HOST_PORTABLE_POLICY, core: canonicalFuturePath(repo), source: hp.hostDir, status, inputs, runtime,
-    output: status === 'complete' ? verifiedOutput : undefined, portableOutput: status === 'complete' ? portableOutput : undefined });
+    output: status === 'complete' ? verifiedOutput : undefined, portableOutput: status === 'complete' ? portableOutput : undefined, portableCheck: status === 'complete' ? portableCheck : undefined });
   if (Buffer.byteLength(content) > MAX_RECEIPT) throw new Error('Oversized host build receipt');
   try {
     const handle = await fs.open(temporary, 'wx', 0o600);

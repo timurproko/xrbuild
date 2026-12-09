@@ -1,8 +1,8 @@
 // Switch (toggle): poke anywhere on it to flip it. The knob slides to the new side and the
 // track lights up while on; while the finger holds the press, the touch ring sits at the knob's centre.
 import * as THREE from 'three';
-import { PokeTarget } from '../index.ts';
-import { Control, placeCursor, sourceOf, touchCursor } from './control.ts';
+import { isHandId, PokeTarget } from '../index.ts';
+import { Control, placeCursor, sourceOf, touchCursor, type InputSource } from './control.ts';
 import { play } from './sound.ts';
 import { switchVisual } from './default-visuals.ts';
 import { approach } from './theme.ts';
@@ -42,7 +42,7 @@ export class Switch extends Control {
     if (options.theme) this.setTheme(options.theme);
   }
 
-  set(on: boolean, source: 'hand' | 'mouse' | 'code' = 'code'): void {
+  set(on: boolean, source: InputSource | 'code' = 'code'): void {
     if (on === this.isOn) return;
     this.isOn = on;
     if (source !== 'code') { this.toggles++; play(on ? 'on' : 'off'); }
@@ -61,11 +61,11 @@ export class Switch extends Control {
     this.x = approach(this.x, this.isOn ? SLIDE : -SLIDE, dt, 14);
     this.knob.position.set(this.x, 0, KNOB_REST - this.shown);
 
-    this.hover = approach(this.hover, this.enabled ? Math.max(s.proximity, s.mouseOver ? 0.6 : 0) : 0, dt);
+    this.hover = approach(this.hover, this.enabled ? Math.max(s.proximity, s.mouseOver || s.rayOver ? 0.6 : 0) : 0, dt);
     this.refreshTheme();
     placeCursor(this.cursor, this.poke, this.top - this.shown, this.enabled);
     // Pressed by a finger: the touch ring sits at the knob's centre and rides with it to the new side.
-    if (this.enabled && s.held && s.holder !== -1) {
+    if (this.enabled && s.held && isHandId(s.holder)) {
       this.cursor.position.set(this.x, 0, this.top - this.shown + 0.0004);
       this.cursor.scale.setScalar(1);
       this.cursor.material.opacity = 1;

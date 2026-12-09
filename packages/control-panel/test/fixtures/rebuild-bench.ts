@@ -27,12 +27,21 @@
  * fingerprints (the development panel's default), whole one fingerprint for everything (the user panel's); without
  * it the benchmark runs `whole`, as the user panel does. The header names the scope.
  *
+ * After application components, the panel's own plugin services reload runs (Panel `refreshPluginServices`, with the
+ * in-place swap of plugin-services-hot-reload: the previous generation's services are closed, the new generation's
+ * are loaded) and is reported as the `plugin services reload` part, as a Rebuild's job log writes it. Once per
+ * benchmark run, after the cases, `panel restart` times what the restart that reload replaces costs: a new panel
+ * process on the last workspace, from its spawn until its first `/api/panel` answer (after loadInitialServices), the
+ * same steps a restarted panel takes before its page can reload. XRB_BENCH_RESTART=0 skips it.
+ *
  * Output: a header (machine, Node, real-time virus scanning), then per case one Markdown table with a row per step
  * label in order of appearance (top-level steps in bold, their parts indented) and one column per run plus the median,
  * in seconds. The benchmark never writes to the checkout it runs from: it refuses a root inside it and checks
  * `git status` and the native library folder before and after.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import net from 'node:net';
+import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -46,6 +55,8 @@ import { staleContributions } from '../../src/plugin-native-rebuild.ts';
 import { workspaceDir } from '../../src/env.ts';
 import { rebuildScope } from '../../src/embedded-inputs.ts';
 import { parseDurationLine, rebuildSummaryLine, timed, type StepDuration } from '../../src/step-timing.ts';
+import { Panel } from '../../src/panel.ts';
+import { EventHub } from '../../src/http.ts';
 
 const CHECKOUT = path.resolve(import.meta.dirname, '../../../..');
 const ROOT = process.env.XRB_BENCH_ROOT ? path.resolve(process.env.XRB_BENCH_ROOT) : '';
@@ -153,6 +164,16 @@ console.log(`Core copy: ${files.length} files${libraries.dir ? ' and the native 
 interface RunResult { steps: StepDuration[]; totalMs: number; log: string }
 const embeddedDeclared = statSync(path.join(core, 'embedded/package.json'), { throwIfNoEntry: false })?.isFile() ?? false;
 
+// One panel per workspace keeps the services it loaded, so the next reload swaps them as the running panel does.
+let reloader: { workspace: string; panel: Panel } | null = null;
+async function reloadPluginServices(workspace: string, line: (text: string) => void): Promise<void> {
+  if (reloader?.workspace !== workspace) reloader = { workspace, panel: new Panel(core, workspace, new EventHub()) };
+  const panel = reloader.panel as unknown as { refreshPluginServices(): Promise<void>; packagers: { found: unknown[] }; publishers: { found: unknown[] } };
+  // A fallback (the panel would restart) is reported, not measured as a success.
+  await panel.refreshPluginServices().catch((error: Error) => { throw new Error(`plugin services reload fell back to a restart: ${error.message}`); });
+  line(`Plugin services loaded: ${panel.packagers.found.length} packagers, ${panel.publishers.found.length} publishers.`);
+}
+
 async function rebuild(workspace: string, name: string): Promise<RunResult> {
   const lines: string[] = [], steps: StepDuration[] = [];
   const line = (text: string) => { lines.push(text); };
@@ -172,7 +193,10 @@ async function rebuild(workspace: string, name: string): Promise<RunResult> {
       return { services, native, contributions: hostSkip || native ? [] : await staleContributions(core, workspace) };
     }, steps);
     if (embeddedDeclared && (services.needsBuild || !services.installed))
-      await timed(line, 'application components', () => setupEmbeddedServices(core, workspace, ctx), steps);
+      await timed(line, 'application components', async () => {
+        await setupEmbeddedServices(core, workspace, ctx);
+        await timed(line, 'plugin services reload', () => reloadPluginServices(workspace, line));
+      }, steps);
     else line('Application components are current: skipped.');
     if (native) await timed(line, 'host and plugins', () => rebuildHostInWorker(core, workspace, ctx, { cmake: cmake!, generator: generator! }), steps);
     else if (!hostSkip) {
@@ -230,7 +254,37 @@ function table(result: CaseResult): string {
   return [`### Case ${result.id}: ${result.title}`, '', head, `| --- | ${result.runs.map(() => '---:').join(' | ')} | ---: |`, ...rows].join('\n');
 }
 
+/** A new panel process on `workspace`: spawn until its first `/api/panel` answer, in milliseconds. */
+async function panelRestart(workspace: string): Promise<number> {
+  const port = await new Promise<number>((resolve, reject) => { const probe = net.createServer().once('error', reject).listen(0, '127.0.0.1', () => { const { port } = probe.address() as net.AddressInfo; probe.close(() => resolve(port)); }); });
+  const server = pathToFileURL(path.join(CHECKOUT, 'packages/control-panel/src/server.ts')).href;
+  // The steps launch() takes before it listens, without the single-instance probe or a browser.
+  const script = `const { createServer } = await import(${JSON.stringify(server)});
+const s = createServer({ port: ${port}, repo: ${JSON.stringify(core)}, workspace: ${JSON.stringify(workspace)} });
+process.env.XRB_CORE ??= s.panel.repo;
+await s.panel.loadInitialServices(); await s.managedTools.prepareConfigured();
+s.server.listen(${port}, '127.0.0.1');`;
+  const start = performance.now();
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { cwd: ROOT, env: { ...process.env, XRB_HOME: workspace }, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  let stderr = '', exited: number | null = null;
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  child.once('exit', code => { exited = code ?? -1; });
+  try {
+    for (;;) {
+      if (exited !== null) throw new Error(`the panel exited (${exited}) before it answered: ${stderr.trim().split('\n').slice(-5).join(' | ')}`);
+      if (performance.now() - start > 120_000) throw new Error('the panel did not answer within 120 s');
+      const answered = await fetch(`http://127.0.0.1:${port}/api/panel`).then(response => response.ok, () => false);
+      if (answered) return performance.now() - start;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  } finally {
+    child.kill();
+    if (exited === null) await new Promise(resolve => child.once('exit', resolve));
+  }
+}
+
 let failure: unknown = null;
+let restartMs: number | null = null, restartSkipped: string | null = process.env.XRB_BENCH_RESTART === '0' ? 'XRB_BENCH_RESTART=0' : null;
 try {
   for (const benchCase of CASES) {
     if (selected && !selected.has(benchCase.id)) continue;
@@ -252,12 +306,23 @@ try {
     }
     results.push(result);
   }
-  const report = [header.join('\n'), hostSkip ? `Skipped: the host and plugins step and case 5, because ${hostSkip}.` : '', ...results.map(result => result.skipped ? `### Case ${result.id}: ${result.title}\n\nSkipped: ${result.skipped}.` : table(result))].filter(Boolean).join('\n\n');
+  if (!restartSkipped) {
+    process.stdout.write('Panel restart… ');
+    restartMs = await panelRestart(workspace).catch((error: Error) => { restartSkipped = error.message; return null; });
+    console.log(restartMs === null ? `not measured: ${restartSkipped}` : `${s(restartMs)} s`);
+  }
+  const restartLine = restartMs !== null ? `Panel restart (spawn until the first /api/panel answer, once): ${s(restartMs)} s. A Rebuild that reloads plugin services in place does not pay it.` : `Panel restart: not measured (${restartSkipped}).`;
+  const report = [header.join('\n'), hostSkip ? `Skipped: the host and plugins step and case 5, because ${hostSkip}.` : '', ...results.map(result => result.skipped ? `### Case ${result.id}: ${result.title}\n\nSkipped: ${result.skipped}.` : table(result)), restartLine].filter(Boolean).join('\n\n');
   console.log(`
 ${report}
 `);
 } catch (error) { failure = error; }
 
+// The services the last reload loaded release what they hold before the root is deleted.
+if (reloader) {
+  const loaded = reloader.panel as unknown as { packagers: { found: Array<{ packager: { close?: () => unknown } }> }; publishers: { found: Array<{ publisher: { close?: () => unknown } }> } };
+  await Promise.allSettled([...loaded.packagers.found.map(f => f.packager), ...loaded.publishers.found.map(f => f.publisher)].map(service => service.close?.()));
+}
 const statusAfter = git('status', '--porcelain', '--untracked-files=all');
 const checkoutUnchanged = statusAfter === statusBefore, librariesUnchanged = !libraries.dir || treeStamp(libraries.dir) === librariesBefore;
 console.log(`Checkout unchanged: ${checkoutUnchanged ? 'yes' : 'NO'}; native libraries unchanged: ${librariesUnchanged ? 'yes' : 'NO'}`);
@@ -266,8 +331,10 @@ if (!checkoutUnchanged) {
   const before = new Set(statusBefore.split('\n')), after = new Set(statusAfter.split('\n'));
   for (const entry of [...new Set([...before, ...after])].filter(entry => entry && before.has(entry) !== after.has(entry))) console.log(`  git status ${before.has(entry) ? 'before' : 'after'}: ${entry}`);
 }
-if (OUT) await fs.writeFile(OUT, JSON.stringify({ header, hostSkip, failure: failure ? String((failure as Error).message ?? failure) : null, results: results.map(result => ({ ...result, runs: result.runs.map(run => ({ totalMs: run.totalMs, steps: run.steps })) })), checkoutUnchanged, librariesUnchanged }, null, 2));
+if (OUT) await fs.writeFile(OUT, JSON.stringify({ header, hostSkip, failure: failure ? String((failure as Error).message ?? failure) : null, results: results.map(result => ({ ...result, runs: result.runs.map(run => ({ totalMs: run.totalMs, steps: run.steps })) })), panelRestartMs: restartMs, checkoutUnchanged, librariesUnchanged }, null, 2));
 if (process.env.XRB_BENCH_KEEP === '1') console.log(`Kept ${ROOT}`);
 else await fs.rm(ROOT, { recursive: true, force: true });
 if (failure) { console.error((failure as Error).message ?? failure); process.exitCode = 1; }
 if (!checkoutUnchanged || !librariesUnchanged) process.exitCode = 1;
+// Panel timers (maintenance, watchers) would keep the benchmark alive after its report.
+process.exit();

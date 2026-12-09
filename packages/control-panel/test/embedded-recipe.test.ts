@@ -14,8 +14,19 @@ import { REPO } from '../src/env.ts';
  * - it cannot: record the new hash here, with a note why, as the entries below do.
  *
  * Recipe 1 (rebuild-changed-part): the files as they are when per-package fingerprints were introduced.
+ * Recipe 1, new hash (component-install-narrow): a component rebuild installs only the plugin packages' dependencies from
+ * a complete store and computes its plan and input checks once. The plugin folders and built output are the same
+ * (rebuild-equivalence.test.ts); only app dependencies, which nothing reads from the service runtime, are left out.
+ * Recipe 1, new hash (component-install-narrow review): the narrowed install also installs the workspace root's own
+ * dependencies (--include-workspace-root); the embedded root declares none today, so no output changes.
+ * Recipe 1, new hash (headset-input-default): embedded-source-refresh.ts lists `headset` among the personal app.json
+ *   fields, so a local Hands/Controllers choice is kept when a bundled app's source is refreshed. That only decides how
+ *   app.json merges; it builds nothing, so built output cannot differ.
+ * Recipe 1, new hash (panel-polish-and-station-fixes): plugin-manager.ts reads an optional enabledByDefault manifest flag
+ * and an optional enabled preference list. Which plugins are on is a runtime preference, as before; build commands,
+ * installed dependencies and built output are unchanged.
  */
-const RECORDED = { recipe: 1, files: '583ae2097030ca68752565b3b06f3b531fb57dbf998196966b9ecb6631912c52' };
+const RECORDED = { recipe: 1, files: '3b3bbff26901110498b4a51616b59d9412f3e1eb9e0f3ab2a6257f2fed24bfd7' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

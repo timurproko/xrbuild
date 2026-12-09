@@ -634,3 +634,27 @@ A packager target that declares `meshArchive: { version: 1 }` SHALL receive the 
 #### Scenario: Gates see archive members
 - **WHEN** an archive member contains a reserved build-tool name or an unreviewed vendor path
 - **THEN** the verify gate refuses it as it refuses the same loose file
+
+### Requirement: A marker in a file name says how to clear it
+
+When package or source verification finds the build-tool marker in a shipped file's name, the finding SHALL say that the marker is in the file name and that the file is to be renamed, or removed when it is a leftover of an earlier build. A marker found only inside a file SHALL keep the plain finding.
+
+#### Scenario: Leftover plugin library
+- **WHEN** a plugin folder still holds a library whose name carries the marker from before a rename
+- **THEN** the build fails naming that file and saying to rename it or remove it as a leftover
+
+#### Scenario: Marker inside a file
+- **WHEN** a correctly named file contains the marker in its bytes
+- **THEN** the build fails with the build-tool marker finding and does not blame the file name
+
+### Requirement: Packages ship only the host's locale
+
+A package SHALL ship only the browser locale the native host sets and that locale's gendered variants, never the other locale files. The shipped locale SHALL match the host's locale setting.
+
+#### Scenario: Station install of many versions
+- **WHEN** a station agent installs several versions of an app by linking identical files to one cached copy
+- **THEN** each version adds three links for the gendered placeholder instead of 165, so installs stay below the Windows link limit
+
+#### Scenario: Host locale changes
+- **WHEN** the native host's locale setting differs from the locale packages ship
+- **THEN** the test suite fails until both name the same locale
