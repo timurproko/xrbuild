@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { PORTABLE_VERIFIER, PORTABLE_VERIFIER_FILES } from '../src/portable-scan.ts';
+import { REPO } from '../src/env.ts';
+
+/**
+ * A host receipt records the key its runtime's portable verification used (portableVerificationKey: PORTABLE_VERIFIER,
+ * the roots and the reviewed supplier hashes), and a later verification skips files of that runtime with the same path
+ * and bytes under an equal key. So a change to the rules must change the key. When one of PORTABLE_VERIFIER_FILES
+ * changes, this test fails until its author decides:
+ * - a file's verdict could differ (what is searched, the windows, the decodings, the matcher, the marker scan's path
+ *   finding): raise PORTABLE_VERIFIER in portable-scan.ts, which makes every recorded verification stale once, and
+ *   record the new number and hash here;
+ * - it cannot: record the new hash here, with a note why.
+ *
+ * Verifier 1 (host-verification-fast): the rules as they were when verified files started to be reused; the windows
+ * moved to portable-scan-worker.ts unchanged.
+ */
+const RECORDED = { verifier: 1, files: '53d3c25c1994db9fc2ed22e28fe41f4540dc7041f8efef6041eccad19d3179ce' };
+
+async function verifierFilesHash(repo: string): Promise<string> {
+  const hash = createHash('sha256').update('portable-verifier-files\0');
+  for (const relative of PORTABLE_VERIFIER_FILES) hash.update(relative).update('\0').update((await fs.readFile(path.join(repo, relative), 'utf8')).replace(/\r\n/g, '\n')).update('\0');
+  return hash.digest('hex');
+}
+
+test('the portable verifier version and the hash of its rule files were decided together', async () => {
+  const current = await verifierFilesHash(REPO);
+  assert.equal(PORTABLE_VERIFIER, RECORDED.verifier, 'PORTABLE_VERIFIER changed: record the new number and the files hash in this test');
+  assert.equal(current, RECORDED.files, `A portable verifier rule file changed (${PORTABLE_VERIFIER_FILES.join(', ')}). Raise PORTABLE_VERIFIER if a verdict could differ; then record files: '${current}' here with a note.`);
+});
+
+test('the verifier hash ignores checkout line endings and changes with any rule file', async t => {
+  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const copy = await fs.mkdtemp(path.join(scratch, 'verifier-'));
+  t.after(() => fs.rm(copy, { recursive: true, force: true }));
+  for (const relative of PORTABLE_VERIFIER_FILES) {
+    await fs.mkdir(path.dirname(path.join(copy, relative)), { recursive: true });
+    await fs.writeFile(path.join(copy, relative), (await fs.readFile(path.join(REPO, relative), 'utf8')).replace(/\r?\n/g, '\r\n'));
+  }
+  assert.equal(await verifierFilesHash(copy), await verifierFilesHash(REPO));
+  for (const relative of PORTABLE_VERIFIER_FILES) {
+    const original = await fs.readFile(path.join(copy, relative));
+    await fs.appendFile(path.join(copy, relative), '// changed\n');
+    assert.notEqual(await verifierFilesHash(copy), await verifierFilesHash(REPO), relative);
+    await fs.writeFile(path.join(copy, relative), original);
+  }
+});
