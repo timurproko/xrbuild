@@ -12,7 +12,7 @@ import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithS
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
-import { headsetInputs, withHeadsetInput } from './headset-inputs.js';
+import { HEADSET_INPUT_KEYS, headsetInputs, withHeadsetInput } from './headset-inputs.js';
 import { runPresetStore, mountRunPresets, runValues, sameRunValues } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
@@ -3696,15 +3696,21 @@ async function savePackageChoice(p, change) {
   await saving;
   await loadProjects();
 }
-/** A headset build's Hands and Controllers inputs, both on by default (a Meta Quest uses both). */
+/** A headset build's Hands and Controllers inputs, both on by default (a Meta Quest uses both), and the hand ray, off by default. */
 const HEADSET_INPUT_TIPS = {
   hands: 'Use the headset\'s hand tracking (WebXR hands). Uncheck to build without hands.',
-  controllers: 'Take the headset controllers as input. Uncheck to build without controllers. Controller pointing and buttons are not read yet.',
+  controllers: 'Take the headset controllers as input. Uncheck to build without controllers.',
+  handRay: 'Point at controls out of reach with a hand\'s ray and pinch to press. The ray hides while a finger is near a control.',
 };
+const HEADSET_INPUT_LABELS = { hands: 'Hands', controllers: 'Controllers', handRay: 'Hand ray' };
 function headsetInputToggles(p, m) {
   if (!isHeadset(m) || !m.platform) return '';
   const on = headsetInputs(m);
-  return ['hands', 'controllers'].map(key => `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, key) ? 'aria-busy="true"' : ''} data-tooltip="${esc(HEADSET_INPUT_TIPS[key])}"><input type="checkbox" id="act-headset-${key}" data-headset-input="${key}" ${on[key] ? 'checked' : ''}> ${key === 'hands' ? 'Hands' : 'Controllers'}</label>`).join('');
+  return HEADSET_INPUT_KEYS.map(key => {
+    // The hand ray needs hands: unavailable while Hands is unchecked.
+    const off = key === 'handRay' && !on.hands;
+    return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, key) ? 'aria-busy="true"' : ''} data-tooltip="${esc(off ? 'Needs Hands.' : HEADSET_INPUT_TIPS[key])}"><input type="checkbox" id="act-headset-${key}" data-headset-input="${key}" ${on[key] ? 'checked' : ''} ${off ? 'disabled' : ''}> ${HEADSET_INPUT_LABELS[key]}</label>`;
+  }).join('');
 }
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
   ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { Runtime, type RuntimeView } from '../src/index.ts';
 import { wantsAutoEnter, XR_JOINTS, type XrMode } from '../src/webxr.ts';
+import { HAND_RAY } from '../src/xr-hand-rays.ts';
 import { Button } from '../src/ui/button.ts';
 import { Slider } from '../src/ui/slider.ts';
 
@@ -228,11 +229,11 @@ interface FakeController {
   press(index: number, on: boolean): void;
 }
 
-async function controllerSession() {
+async function controllerSession(options: ConstructorParameters<typeof Runtime>[1] = {}) {
   setXr(['immersive-vr']);
   const poses = new Map<unknown, FakePose>();
   const renderer = fakeRenderer(poses);
-  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false }, ...options });
   await tick();
   await runtime.enterXR();
   const session = renderer.xr.getSession()!;
@@ -267,19 +268,27 @@ async function controllerSession() {
       press(index, on) { source.gamepad.buttons[index].pressed = on; },
     };
   };
-  /** A tracked hand whose pinch (thumb and index tips together, the other joints 6 cm back) sits at a panel point. */
-  const hand = (x: number, y: number, z: number) => {
+  /**
+   * A tracked hand whose pinch (thumb and index tips together, the other joints 6 cm back) sits at a panel point.
+   * `moveTo` moves it (keeping its pinch); `aim` gives it a target ray straight at a panel point from 25 cm in front.
+   */
+  const hand = (x: number, y: number, z: number, handedness: 'left' | 'right' = 'left') => {
     const joints = new Map<string, object>();
-    const source = { handedness: 'left', targetRayMode: 'tracked-pointer', targetRaySpace: {}, hand: { get: (name: string) => { if (!joints.has(name)) joints.set(name, {}); return joints.get(name); } } };
+    const source = { handedness, targetRayMode: 'tracked-pointer', targetRaySpace: {}, hand: { get: (name: string) => { if (!joints.has(name)) joints.set(name, {}); return joints.get(name); } } };
     session.inputSources.push(source);
+    let at = [x, y, z], closed = false;
     const set = (pinching: boolean) => {
+      closed = pinching;
+      const [hx, hy, hz] = at;
       for (const name of XR_JOINTS) {
         const tip = name === 'index-finger-tip' || name === 'thumb-tip';
         const open = name === 'thumb-tip' && !pinching ? 0.05 : 0;
-        poses.set(source.hand.get(name), tip ? refOf(x + open, y, z) : refOf(x - 0.02, y - 0.03, z + 0.06));
+        poses.set(source.hand.get(name), tip ? refOf(hx + open, hy, hz) : refOf(hx - 0.02, hy - 0.03, hz + 0.06));
       }
     };
-    return { source, set };
+    const moveTo = (nx: number, ny: number, nz: number) => { at = [nx, ny, nz]; set(closed); };
+    const aim = (ax: number, ay = 0) => { poses.set(source.targetRaySpace, refOf(ax, ay, 0.25)); };
+    return { source, set, moveTo, aim };
   };
   const remove = (source: object) => { session.inputSources.splice(session.inputSources.indexOf(source), 1); };
   return { runtime, renderer, session, frame, place, controller, hand, remove };
@@ -477,11 +486,15 @@ test('each tracked controller shows a ray in an uncropped second pass, gone with
 test('a headset page asks for hand tracking from its declared inputs, and leaves it out when hands are turned off', async t => {
   t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
   for (const [policy, declared, features, inputs] of [
-    ['webxr', { hands: true, controllers: true }, ['hand-tracking'], { hands: true, controllers: true }],
-    ['webxr', { hands: true, controllers: false }, ['hand-tracking'], { hands: true, controllers: false }],
-    ['off', { hands: false, controllers: true }, [], { hands: false, controllers: true }],
-    // A page without a declaration (not a headset build) keeps the hand policy's rule.
-    ['off', undefined, [], { hands: false, controllers: true }],
+    ['webxr', { hands: true, controllers: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: false }],
+    ['webxr', { hands: true, controllers: false }, ['hand-tracking'], { hands: true, controllers: false, handRay: false }],
+    ['webxr', { hands: true, controllers: true, handRay: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: true }],
+    // The hand ray never runs without hands.
+    ['off', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false }],
+    ['webxr', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false }],
+    // A page without a declaration (not a headset build) keeps the hand policy's rule, and has no hand ray.
+    ['off', undefined, [], { hands: false, controllers: true, handRay: false }],
+    ['webxr', undefined, ['hand-tracking'], { hands: true, controllers: true, handRay: false }],
   ] as const) {
     g.__APP_HAND_POLICY__ = policy;
     if (declared) g.__APP_XR_INPUTS__ = declared; else delete g.__APP_XR_INPUTS__;
@@ -530,4 +543,187 @@ test('an invalid baked controller mapping is ignored with one warning', async (t
   assert.match(mine[0]!, /bindings\.left\.button-a/);
   assert.equal(runtime.controllerMapping.name, 'Default');
   assert.equal(runtime.controllerSchema, null);
+});
+
+// ---- far pointing with tracked hands -----------------------------------------------------------
+
+const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
+type HoldState = { state: { holder: number | null; hovering: boolean; rayOver: boolean } };
+const handRayPointers = (s: Awaited<ReturnType<typeof controllerSession>>) => s.runtime.interaction.rayPointers().filter((p) => p.source === 'hand-ray');
+
+/** A headset session with the hand ray on, and a hand 30 cm in front of the panel whose ray is on. */
+async function handRaySession(t: { after(fn: () => void): void }, handRay = true) {
+  g.__APP_XR_INPUTS__ = { hands: true, controllers: true, handRay };
+  t.after(() => { delete g.__APP_XR_INPUTS__; });
+  // Unfiltered hands: a moved hand is where it was put on the next frame, whatever the frame timing.
+  const s = await controllerSession({ hands: { smoothing: false, prediction: false } });
+  const settle = (n = 6) => { for (let i = 0; i < n; i++) s.frame(); };
+  /** A hand far from the panel, its ray on (after the resume delay). */
+  const pointing = async (aimX: number, aimY = 0) => {
+    const h = s.hand(aimX, aimY, 0.3);
+    h.aim(aimX, aimY);
+    h.set(false); settle();
+    await wait(HAND_RAY.resumeS * 1000 + 20);
+    settle(2);
+    return h;
+  };
+  return { ...s, settle, pointing };
+}
+
+test('the hand ray is off by default: a far pinch does nothing and nothing is drawn', async (t) => {
+  const s = await handRaySession(t, false);
+  assert.equal(s.runtime.xrInputs.handRay, false);
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const h = await s.pointing(0.005);
+  h.set(true); s.settle(3);
+  h.set(false); s.settle(3);
+  assert.equal(clicks, 0);
+  assert.equal(handRayPointers(s).length, 0, 'no hand ray pointer');
+  assert.equal(s.runtime.controllersObject.children.length, 0, 'no ray or cursor is drawn');
+  await s.runtime.exitXR();
+});
+
+test('a hand ray hovers a far Button, draws a ray ending on it, and a pinch clicks it with source hand-ray', async (t) => {
+  const s = await handRaySession(t);
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  const got: string[] = [];
+  button.on('click', (d) => got.push(`click:${d.source}`));
+  const h = await s.pointing(0.005);
+  assert.equal(handRayPointers(s).length, 1);
+  assert.ok(handRayPointers(s)[0].target, 'the ray hovers the button');
+  assert.ok(s.runtime.controllersObject.showing, 'the ray is drawn');
+  const [beam, cursor] = s.runtime.controllersObject.children;
+  assert.ok(cursor.visible, 'the hit cursor sits on the button');
+  const hit = handRayPointers(s)[0].hit!;
+  const ray = handRayPointers(s)[0].ray;
+  assert.ok(Math.abs(beam.scale.y - hit.distanceTo(ray.origin)) < 1e-6, 'the beam ends at the hit');
+  h.set(true); s.settle(3);
+  h.set(false); s.settle(3);
+  assert.deepEqual(got, ['click:hand-ray']);
+  await s.runtime.exitXR();
+});
+
+test('a hand ray drags a far Slider while pinched and stops when the pinch opens', async (t) => {
+  const s = await handRaySession(t);
+  const slider = s.place(new Slider({ title: 's', value: 0.5, length: 0.15 }), 0);
+  const modes: string[] = [];
+  slider.on('change', (d) => modes.push(String(d.source)));
+  const h = await s.pointing(0);
+  h.set(true); s.settle(3);
+  h.aim(0.03); s.settle(2);
+  assert.ok(Math.abs(slider.value - 0.7) < 1e-3, `dragged to ${slider.value}`);
+  assert.ok(modes.length > 0 && modes.every((m) => m === 'hand-ray'), `change modes ${modes}`);
+  h.set(false); s.settle(3);
+  h.aim(-0.05); s.settle(2);
+  assert.ok(Math.abs(slider.value - 0.7) < 1e-3, 'released: no further change');
+  await s.runtime.exitXR();
+});
+
+test('a hand near a control switches its ray off, and touch works with no hand-ray event', async (t) => {
+  const s = await handRaySession(t);
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  const got: string[] = [];
+  button.on('click', (d) => got.push(`click:${d.source}`));
+  const h = await s.pointing(0.005);
+  assert.equal(handRayPointers(s).length, 1);
+  h.moveTo(0.005, 0, 0.08); s.settle();
+  assert.equal(handRayPointers(s).length, 0, 'within 0.10 m: the ray is off');
+  assert.equal(s.runtime.controllersObject.showing, false, 'its ray and cursor are hidden');
+  // A pinch near the control presses nothing through the ray.
+  h.set(true); s.settle(3);
+  h.set(false); s.settle(3);
+  assert.deepEqual(got, [], 'no click through the ray');
+  // Touch: the fingertip pokes through the button and back.
+  h.moveTo(0.005, 0, 0.03); s.settle();
+  h.moveTo(0.005, 0, -0.004); s.settle();
+  h.moveTo(0.005, 0, 0.04); s.settle();
+  assert.deepEqual(got, ['click:hand'], 'the button clicks by touch');
+  assert.equal(handRayPointers(s).length, 0);
+  await s.runtime.exitXR();
+});
+
+test('the ray stays off at 0.12 m and comes back beyond 0.13 m after 0.15 s', async (t) => {
+  const s = await handRaySession(t);
+  s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  const h = await s.pointing(0.005);
+  h.moveTo(0.005, 0, 0.08); s.settle();
+  assert.equal(handRayPointers(s).length, 0);
+  h.moveTo(0.005, 0, 0.12); s.settle();
+  await wait(HAND_RAY.resumeS * 1000 + 20); s.settle(2);
+  assert.equal(handRayPointers(s).length, 0, 'between 0.10 and 0.13 m it stays off');
+  h.moveTo(0.005, 0, 0.2); s.settle();
+  assert.equal(handRayPointers(s).length, 0, 'not back at once');
+  await wait(HAND_RAY.resumeS * 1000 + 20); s.settle(2);
+  assert.equal(handRayPointers(s).length, 1, 'back after the delay');
+  await s.runtime.exitXR();
+});
+
+test('a pinch begun near a control and carried away does not press through the ray', async (t) => {
+  const s = await handRaySession(t);
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  const far = s.place(new Button({ title: 'f', shape: 'pill', text: 'Far' }), 0.15);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  far.on('click', () => clicks++);
+  const h = await s.pointing(0.155);
+  h.moveTo(0.005, 0, 0.08); s.settle();
+  h.set(true); s.settle(3);
+  h.moveTo(0.005, 0, 0.3); s.settle();
+  await wait(HAND_RAY.resumeS * 1000 + 20); s.settle(2);
+  assert.equal(handRayPointers(s).length, 1, 'the ray is back');
+  assert.equal((far as unknown as { poke: HoldState }).poke.state.holder, null, 'the held pinch took nothing');
+  h.set(false); s.settle(3);
+  assert.equal(clicks, 0);
+  h.set(true); s.settle(3);
+  h.set(false); s.settle(3);
+  assert.equal(clicks, 1, 'a new pinch clicks the far button');
+  await s.runtime.exitXR();
+});
+
+test('a hand ray drag continues when the hand comes near another control, which it does not take', async (t) => {
+  const s = await handRaySession(t);
+  const slider = s.place(new Slider({ title: 's', value: 0.5, length: 0.15 }), 0);
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), -0.2);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const h = await s.pointing(0);
+  h.set(true); s.settle(3);
+  const holder = (slider as unknown as { pinch: HoldState; touch: HoldState });
+  const held = () => holder.pinch.state.holder ?? holder.touch.state.holder;
+  const pointer = held();
+  assert.ok(pointer !== null && pointer < -1, `the hand's ray holds the slider (${pointer})`);
+  h.moveTo(-0.2, 0, 0.004); s.settle();
+  assert.equal(held(), pointer, 'the ray keeps its hold near another control');
+  assert.equal(handRayPointers(s).length, 1, 'the ray stays on while it holds');
+  h.aim(0.03); s.settle(2);
+  assert.ok(Math.abs(slider.value - 0.7) < 1e-3, `still dragging: ${slider.value}`);
+  h.moveTo(-0.2, 0, -0.004); s.settle();
+  assert.equal(clicks, 0, 'the hand takes nothing by touch while its ray holds');
+  h.set(false); s.settle(3);
+  assert.equal(held(), null, 'released when the pinch opens');
+  await s.runtime.exitXR();
+});
+
+test('a lost hand ends its ray hold as lost, and a hand ray and a controller hold different targets', async (t) => {
+  const s = await handRaySession(t);
+  const left = s.place(new Slider({ title: 'l', value: 0.5, length: 0.1 }), -0.12);
+  const right = s.place(new Slider({ title: 'r', value: 0.5, length: 0.1 }), 0.12);
+  const h = await s.pointing(-0.12);
+  h.set(true); s.settle(3);
+  const c = s.controller();
+  c.aim(0.12); s.frame();
+  c.press(0, true); s.frame();
+  c.aim(0.14); s.frame();
+  h.aim(-0.1); s.settle(2);
+  assert.ok(Math.abs(right.value - 0.7) < 1e-3, `the controller drags the right slider: ${right.value}`);
+  assert.ok(Math.abs(left.value - 0.7) < 1e-3, `the hand's ray drags the left slider: ${left.value}`);
+  const ends: string[] = [];
+  for (const target of ['pinch', 'touch'] as const) (left as unknown as Record<string, { on(fn: (e: { type: string; reason?: string; source: string }) => void): void }>)[target].on((e) => { if (e.type === 'end') ends.push(`${e.source}:${e.reason}`); });
+  s.remove(h.source); s.settle(2);
+  assert.deepEqual(ends, ['hand-ray:lost']);
+  assert.equal(handRayPointers(s).length, 0);
+  assert.equal(s.runtime.controllersObject.children.length, 2, 'only the controller ray is still drawn');
+  await s.runtime.exitXR();
 });

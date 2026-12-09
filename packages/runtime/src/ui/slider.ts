@@ -39,7 +39,7 @@ const STEP_LABEL_Y = 0.026, STEP_LABEL_Y_BELOW = -0.0225;
 /** A touch drag lets go only once the fingertip is this far in front of the surface (an unsteady finger keeps dragging). */
 export const SLIDER_HOLD_LIFT = 0.015;
 
-export type SliderMode = 'touch' | 'pinch' | 'mouse' | 'controller';
+export type SliderMode = 'touch' | 'pinch' | 'mouse' | 'controller' | 'hand-ray';
 
 export class Slider extends Control {
   /** 0..1 (stepped: step / (steps - 1)) */
