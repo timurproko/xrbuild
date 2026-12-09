@@ -312,7 +312,7 @@ test('Design system offers dependency cases on the normal page background with s
     assert.equal(await evaluate(`!!document.querySelector('#case[data-xrb-select]')`),true);
     assert.equal(await evaluate(`!!document.querySelector('#view,#theme,#width,#reload')`),false);
     await evaluate(`document.querySelector('#case').closest('.dropdown').querySelector('button').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Dialogs','Prerequisite setup','Publisher account','Install dependencies']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Dialogs','Prerequisite setup','Publisher account','Controller map','Install dependencies']);
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     const select=async(state:string)=>{
       await evaluate(`document.querySelector('[data-state="${state}"]').click()`);
@@ -540,6 +540,9 @@ test('Controller map case draws both controllers, one element and anchor per slo
     assert.ok(await sized(420)<480);
     assert.equal(await frame(`doc.querySelectorAll('.xrb-controller-line').length`),0,'no lines below 480 px');
     await evaluate(`document.querySelector('#preview').style.cssText=''`);
+    // The frame's resize closes any open menu: let it land before opening one.
+    for(let i=0;i<50&&await frame(`doc.querySelector('.xrb-controller-map').classList.contains('is-stacked')`);i++)await sleep(50);
+    await sleep(200);
     // Menus offer only choices of the slot's kind, the app's actions under their own group.
     await frame(`doc.querySelector('[data-slot="right.face-lower"] .dropdown-btn').click()`);
     assert.deepEqual(await frame(`[...doc.querySelectorAll('.dropdown-list [role=option], .dropdown-list .xrb-option-group')].map(o=>o.classList.contains('xrb-option-group')?'#'+o.textContent:o.textContent.trim())`),

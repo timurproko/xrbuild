@@ -487,3 +487,9 @@ dialog.ask .log { max-height: 200px; }
 .cursor-options { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
 .cursor-scale-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: var(--xrb-space-stack); min-width: 0; height: var(--xrb-select-h); }
 .cursor-scale-row > .xrb-number-control { min-width: 0; }
+
+/* Settings > Controllers: the schema choice with its presets menu, then the shared controller map. */
+.controller-schema-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.controller-schema-row > .dropdown { flex: 1 1 auto; min-width: 0; max-width: 320px; }
+.controller-schema-grid { align-items: end; }
+.controller-settings-group > .xrb-controller-map { margin-top: var(--xrb-space-stack); }

@@ -33,10 +33,10 @@
 
 ## 6. Headset apps' Settings card edits the schema on the drawn controllers
 
-- [ ] 6.1 Add `ui/controller-mapping.js` and the Controllers group in `ui/app.js` for `isHeadset(sm) && !!sm.platform`: Schema field, hint with Duplicate, stage with callout menus filtered by kind, reserved system button, locked while running.
-- [ ] 6.2 Extend `ui/preset-menu.js` with `readOnlyIds` and `customValues: false` and mount it for schemas (choose, Duplicate, Rename, Delete with usage in the confirm text, reorder); Hands and Run unchanged.
-- [ ] 6.3 Save the choice through `settings-writer.js` (bundled: run settings) and edits through `PUT …/bindings` with revision; re-read on 409 and on `controller-mappings-changed`.
-- [ ] 6.4 Browser tests `controller-mapping-browser.test.ts`: section only for Headset; built-in read-only with Duplicate selecting the copy; a callout edit saves and survives reload; menus list only fitting choices and this app's actions; undeclared action marked; system button not editable; Hands and Run preset menus unchanged.
+- [x] 6.1 Add `ui/controller-mapping.js` and the Controllers group in `ui/app.js` for `isHeadset(sm) && !!sm.platform`: Schema field, hint with Duplicate, stage with callout menus filtered by kind, reserved system button, locked while running.
+- [x] 6.2 Extend `ui/preset-menu.js` with `readOnlyIds` and `customValues: false` and mount it for schemas (choose, Duplicate, Rename, Delete with usage in the confirm text, reorder); Hands and Run unchanged.
+- [x] 6.3 Save the choice through `settings-writer.js` (bundled: run settings) and edits through `PUT …/bindings` with revision; re-read on 409 and on `controller-mappings-changed`.
+- [x] 6.4 Browser tests `controller-mapping-browser.test.ts`: section only for Headset; built-in read-only with Duplicate selecting the copy; a callout edit saves and survives reload; menus list only fitting choices and this app's actions; undeclared action marked; system button not editable; Hands and Run preset menus unchanged.
 
 ## 7. Docs describe controller mapping schemas, app actions and the Controllers section
 

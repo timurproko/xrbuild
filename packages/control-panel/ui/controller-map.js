@@ -25,7 +25,7 @@ function calloutMenu(slot, value, actions, readOnly) {
   values.push('none');
   const name = `${slot.hand}.${slot.id}`, aria = `${slot.hand === 'left' ? 'Left' : 'Right'} ${slot.label.replace(/^(.)/, (c) => c.toLowerCase()).replace(/^([a-z]) button$/, (_m, l) => `${l.toUpperCase()} button`)}`;
   return `<div class="dropdown xrb-controller-menu" data-options="${esc(values.join('|'))}" data-raw="1" data-labels="${esc(JSON.stringify(labels))}"${own.length || groups[value] ? ` data-groups="${esc(JSON.stringify(groups))}"` : ''}${Object.keys(marks).length ? ` data-marks="${esc(JSON.stringify(marks))}" data-details="${esc(JSON.stringify(details))}"` : ''}>
-    <input type="hidden" name="${esc(name)}" value="${esc(value)}"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(aria)}"${readOnly ? ' disabled' : ''}></button></div>`;
+    <input type="hidden" data-slot-input="${esc(name)}" value="${esc(value)}"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(aria)}"${readOnly ? ' disabled' : ''}></button></div>`;
 }
 
 function callout(slot, bindings, actions, readOnly) {
@@ -108,8 +108,8 @@ export function mountControllerMap(root, { slots = CONTROLLER_SLOTS, onChange } 
     if (owner && !owner.querySelector('.dropdown-btn').disabled) { e.stopPropagation(); openDropdown(owner); }
   };
   const change = (e) => {
-    const field = e.target.closest?.('.xrb-controller-menu input[type="hidden"]');
-    const slot = field && slotOf(field.name);
+    const field = e.target.closest?.('.xrb-controller-menu input[data-slot-input]');
+    const slot = field && slotOf(field.dataset.slotInput);
     if (slot) onChange?.(slot, field.value);
   };
   map.addEventListener('mouseover', over); map.addEventListener('focusin', over);
