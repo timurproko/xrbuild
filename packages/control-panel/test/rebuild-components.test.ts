@@ -113,8 +113,10 @@ test('explicit Rebuild installs missing service dependencies and refreshes idle 
   const initial = await f.request('/api/host/rebuild');
   const done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(initial.body.id)!);
   assert.equal(done.state, 'done', done.lines.join('\n')); assert.ok(f.counts().installs > before);
-  for (const part of ['component inputs', 'component plan', 'component copy', 'component install', 'component output check', 'plugin services reload', 'application components'])
+  for (const part of ['component inputs', 'component copy', 'component install', 'component output check', 'component input recheck', 'plugin services reload', 'application components'])
     assert.ok(done.lines.some(line => line.startsWith(`${part}: `) && / s$/.test(line)), `${part} duration line`);
+  // The component rebuild uses the plan and inputs it computed first: no second plan step.
+  assert.ok(!done.lines.some(line => line.startsWith('component plan: ')), 'no second component plan');
   // The fixture core has no native host source: the native step is current and skipped, so it writes no duration.
   assert.ok(done.lines.includes('Host and plugins are current: skipped.'));
   assert.match(done.lines.find(line => line.startsWith('Rebuild took '))!, /^Rebuild took \d+\.\d s: checks \d+\.\d s, application components \d+\.\d s$/);

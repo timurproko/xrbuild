@@ -259,13 +259,20 @@ file: `build/embedded/e-<core key>/store-<key>` in the workspace, where `<key>` 
 pinned package manager. The install stays frozen with scripts and pnpmfiles disabled and files copied into the
 generation. Once an install from a store succeeded it writes `.xrb-store-complete.json`, and later installs run
 `--offline` after checking every stored file against its content address; a damaged store or a failed offline install
-removes that store and installs online once. An install holds the store's lock (`store-<key>.lock`) for all of this,
+removes that store and installs online once. In `units` scope a component rebuild from a complete store installs only
+the plugin packages, the workspace packages they depend on and the workspace root (`--filter=<name>...`,
+`--include-workspace-root`, logged as `Installing only …`):
+pnpm still checks every importer against the frozen lock file, nothing reads app dependencies from the service
+runtime, and a failed narrowed install renews the store and installs everything. A first install, a damaged store and
+`whole` scope install everything. An install holds the store's lock (`store-<key>.lock`) for all of this,
 so another job installing from the same store waits; cleanup never removes a locked store. A generation that already
 had its own `store` keeps it. Cache cleanup
 (`GET`/`DELETE /api/plugins/cache`) keeps the current lock file's store and offers the others with their size.
 Focused checks: `node --test packages/control-panel/test/rebuild-components.test.ts
 packages/control-panel/test/host-runtime-reuse.test.ts packages/control-panel/test/embedded-package-store.test.ts
-packages/control-panel/test/cache-maintenance.test.ts`.
+packages/control-panel/test/cache-maintenance.test.ts`; `packages/control-panel/test/component-install-real.test.ts`
+installs the real core twice (network for the first install) and imports every bundled plugin service module from the
+narrowed generation.
 
 What makes embedded output stale depends on the rebuild scope (`XRB_REBUILD_SCOPE`). With `units`, the default of the
 development panel (`XRB_DEV_SNAPSHOT`), every workspace package has its own fingerprint: its files, the shared inputs
