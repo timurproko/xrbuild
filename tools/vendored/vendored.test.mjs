@@ -231,3 +231,10 @@ test('staging copies the selection, the licence and a notice, and refuses tamper
   await assert.rejects(stageVendored('sample-assets', fresh, { repo }), /does not verify/);
   assert.equal(await fs.stat(fresh).then(() => true, () => false), false, 'nothing is written');
 });
+
+test('the repository never converts line endings in a vendored package, but does in the third_party README', () => {
+  const attr = (p) => execFileSync('git', ['check-attr', 'text', '--', p], { cwd: path.resolve(import.meta.dirname, '../..') }).toString().trim();
+  assert.equal(attr('third_party/sample-assets/files/profile.json'), 'third_party/sample-assets/files/profile.json: text: unset');
+  assert.equal(attr('third_party/sample-assets/vendored.json'), 'third_party/sample-assets/vendored.json: text: unset');
+  assert.equal(attr('third_party/README.md'), 'third_party/README.md: text: unspecified');
+});

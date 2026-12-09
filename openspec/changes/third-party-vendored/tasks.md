@@ -2,7 +2,7 @@
 
 - [ ] 1.1 Precondition: `native-deps-cache` is merged (fetched binaries live in `.cache/native-deps/`); rebase on it.
 - [ ] 1.2 `.gitignore`: remove `third_party/*` and `!third_party/README.md`; keep `.cache/` ignored with a comment stating the rule.
-- [ ] 1.3 `.gitattributes`: add `third_party/*/** -text`.
+- [x] 1.3 `.gitattributes`: add `third_party/*/** -text`.
 - [ ] 1.4 Tests: `git check-attr text` is unset in a package folder and set for `third_party/README.md`; `.cache/` paths are ignored.
 
 ## 2. The vendored tool verifies, checks upstream and re-vendors packages
