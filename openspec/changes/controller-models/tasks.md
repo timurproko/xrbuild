@@ -3,9 +3,9 @@ default branch before starting.
 
 ## 1. Vendored controller profiles and their headset stager
 
-- [ ] 1.1 `pnpm vendored add controller-profiles` from the pinned 1.0.20 registry archive with `--root package/`, the three chosen profile folders and `LICENSE.md`; commit only what the tool wrote; `pnpm vendored verify` and `verify --upstream controller-profiles` pass
-- [ ] 1.2 `packages/control-panel/src/controller-models.ts`: folder and package constants, `stageControllerModels(appFolder, { repo })` calling `stageVendored` and writing `manifest.json` from the staged `profile.json` files, with relative-path checks
-- [ ] 1.3 Tests on the real package: staged bytes equal the manifest hashes, licence and notice present, manifest ids, fallbacks and hands equal each `profile.json`, every visual response of every profile finds its nodes in the GLB, the leak gate accepts the staged tree
+- [x] 1.1 `pnpm vendored add controller-profiles` from the pinned 1.0.20 registry archive with `--root package/`, the three chosen profile folders and `LICENSE.md`; commit only what the tool wrote; `pnpm vendored verify` and `verify --upstream controller-profiles` pass
+- [x] 1.2 `packages/control-panel/src/controller-models.ts`: folder and package constants, `stageControllerModels(appFolder, { repo })` calling `stageVendored` and writing `manifest.json` from the staged `profile.json` files, with relative-path checks
+- [x] 1.3 Tests on the real package: staged bytes equal the manifest hashes, licence and notice present, manifest ids, fallbacks and hands equal each `profile.json`, every visual response of every profile finds its nodes in the GLB, the leak gate accepts the staged tree
 
 ## 2. Headset controller-model setting
 

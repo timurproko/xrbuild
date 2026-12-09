@@ -15,6 +15,8 @@ builds/
 /third_party/cef/
 /third_party/nlohmann/
 /third_party/hand-tracking/
+# Upstream layouts keep their folder names (such as dist/ or build/), which the rules above ignore elsewhere.
+!/third_party/*/files/**
 # Independent private workspace clone; never stage its files or Git metadata in core.
 .xrbuild/
 # native build trees
