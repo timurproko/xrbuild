@@ -9,4 +9,4 @@
 
 ## 3. update-publication runs as three files
 
-- [ ] 3.1 Move the case body into a helper and register it from one test file per layout, with the 66 cases unchanged.
+- [x] 3.1 Move the case body into a helper and register it from one test file per layout, with the 66 cases unchanged.
