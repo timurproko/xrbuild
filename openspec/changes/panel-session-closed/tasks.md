@@ -11,5 +11,5 @@
 
 ## 3. Restart without a panel
 
-- [ ] 3.1 Hand Restart that reaches no panel and no preparation to the Session closed state
-- [ ] 3.2 Add browser tests for a stopped panel, recovery and Restart without a panel
+- [x] 3.1 Hand Restart that reaches no panel and no preparation to the Session closed state
+- [x] 3.2 Add browser tests for a stopped panel, recovery and Restart without a panel
