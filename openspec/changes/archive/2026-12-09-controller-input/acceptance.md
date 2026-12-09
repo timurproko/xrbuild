@@ -33,7 +33,7 @@ The maintainer integration decision accepts these scenarios:
     "Each tracked controller shows a thin ray and a hit cursor, drawn uncropped, and hides it without a pose or once gone."
   ],
   "archiveDigest": "84d64914da1be104b51259c8ac139ffab1d5e79391557e1b5777f3414086f1c9",
-  "specDigest": "f1ea4af723ca22d37dc1453e5ef616f840e00001e2ad316dd2180aec5f24dd78",
+  "specDigest": "e52b1c6ae91e4d0510e3196f6af4fc24b176b6f394d55e709be9360fb53e339a",
   "tasksDigest": "1f01fda445a309f192a31928fd0b8710d37cd4338a778fc91b60a94b26717f81",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
