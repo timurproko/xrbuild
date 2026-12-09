@@ -245,6 +245,31 @@ export class XrHands {
     }
     return { type: MSG_HANDS, version: PROTOCOL_VERSION, seq: this.seq++, hostTimeMs: timeMs, captureTimeMs: timeMs, trackingHz: 0, capabilities: XR_HAND_CAPABILITIES, hands };
   }
+
+  /**
+   * Each hand's target ray (the headset's system ray for that hand) in the panel frame, by the hand id `read` gave
+   * it; null without a pose this frame. Hands `read` has not seen are left out.
+   */
+  readRays(frame: XrFrameLike, space: unknown, panel: VirtualPanel): XrHandRayState[] {
+    const out: XrHandRayState[] = [];
+    for (const source of frame.session.inputSources) {
+      if (!source.hand) continue;
+      const handId = this.ids.get(source);
+      if (handId === undefined) continue;
+      const pose = source.targetRaySpace ? frame.getPose?.(source.targetRaySpace, space) ?? null : null;
+      out.push({ handId, handedness: source.handedness, ray: pose ? panelRay(pose, panel) : null });
+    }
+    return out;
+  }
+}
+
+/** A tracked hand's target ray in one frame, in the virtual panel's frame (metres). */
+export interface XrHandRayState {
+  /** the hand's id, as in the hands `XrHands.read` gives */
+  handId: number;
+  handedness: XrInputSource['handedness'];
+  /** null without a pose this frame */
+  ray: { origin: Vec3; direction: Vec3 } | null;
 }
 
 /** Eye positions of a viewer pose in the panel frame (left, right); both at the head without per-eye views. */
@@ -323,6 +348,11 @@ export class XrControllers {
       r.started[button] = false;
     }
   };
+
+  /** A new ray pointer id from the controllers' range, for another ray pointer such as a hand's ray. */
+  allocateId(): number {
+    return this.nextId--;
+  }
 
   /** Listens to a session's select and squeeze events (until detach). */
   attach(session: XrSessionLike): void {

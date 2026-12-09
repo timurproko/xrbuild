@@ -107,11 +107,16 @@ export interface Project {
 }
 
 /** What a headset build declares as input. Unset fields are on: a Meta Quest uses both by default. */
-export interface HeadsetSettings { hands?: boolean; controllers?: boolean }
-export interface HeadsetInputs { hands: boolean; controllers: boolean }
-/** The headset inputs of an app; only an explicit `false` turns one off. */
+export interface HeadsetSettings {
+  hands?: boolean;
+  controllers?: boolean;
+  /** far pointing with a tracked hand's ray and a pinch; off unless `true` */
+  handRay?: boolean;
+}
+export interface HeadsetInputs { hands: boolean; controllers: boolean; handRay: boolean }
+/** The headset inputs of an app: hands and controllers on unless `false`, the hand ray off unless `true`. */
 export function headsetInputsOf(m: Pick<Manifest, 'headset'>): HeadsetInputs {
-  return { hands: m.headset?.hands !== false, controllers: m.headset?.controllers !== false };
+  return { hands: m.headset?.hands !== false, controllers: m.headset?.controllers !== false, handRay: m.headset?.handRay === true };
 }
 
 const VERSION = /^\d+(\.\d+){1,3}$/;
@@ -154,7 +159,7 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
     const h = o.headset as Record<string, unknown>;
     if (!h || typeof h !== 'object' || Array.isArray(h)) err('headset', 'headset must be an object');
     else for (const k of Object.keys(h)) {
-      if (k !== 'hands' && k !== 'controllers') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands or controllers`);
+      if (k !== 'hands' && k !== 'controllers' && k !== 'handRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands, controllers or handRay`);
       else if (typeof h[k] !== 'boolean') err(`headset.${k}`, `headset.${k} must be true or false`);
     }
   }

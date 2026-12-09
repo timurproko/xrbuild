@@ -1,7 +1,7 @@
 // The arbiter (design D6): every frame, converts the hands into each target's local metres,
 // gives each hand one hovered target (the nearest that qualifies), starts a capture on an engage
 // edge, keeps captures through tracking noise and grace-period coasting, and ends them only on
-// the target kind's release rule. Ray pointers - the mouse and any number of controllers - are
+// the target kind's release rule. Ray pointers - the mouse, controllers and hands' rays - are
 // further "hands" (rays) through the same rules: each has its own id and its own hover and hold.
 import * as THREE from 'three';
 import { KP } from '../../hands.ts';
@@ -10,7 +10,7 @@ import { GrabTarget, PinchTarget, PokeTarget, VolumeTarget, type AnyTarget, type
 import { DEFAULT_TUNING, type InteractionTuning } from './tuning.ts';
 
 export const MOUSE_ID = -1;
-/** Ids of controller ray pointers start here and count down (-2, -3, ...): never a hand id (>= 0) or the mouse. */
+/** Ids of controller and hand ray pointers start here and count down (-2, -3, ...): never a hand id (>= 0) or the mouse. */
 export const FIRST_CONTROLLER_ID = -2;
 
 /** Whether a holder id is a hand's (not the mouse or a controller ray). */
@@ -109,8 +109,10 @@ export class Interactor {
   private readonly captures = new Map<number, Capture>();
   private readonly memory = new Map<number, HandMemory>();
   private readonly frames = new Map<AnyTarget, Frame>();
-  /** Ray pointers by id: the mouse (MOUSE_ID) and controllers. */
+  /** Ray pointers by id: the mouse (MOUSE_ID), controllers and hand rays. */
   private readonly rays = new Map<number, RayPointer>();
+  /** Hands that take nothing by touch for now (their ray holds a target). */
+  private readonly directPaused = new Set<number>();
   /** scene units per metre of the last update */
   private unitsPerMetre = 1;
   private readonly now: () => number;
@@ -178,7 +180,7 @@ export class Interactor {
       hit: c ? c.world.clone() : p.hit?.clone() ?? null, down: p.down };
   }
 
-  /** Every ray pointer that has a ray: the mouse and the controllers. */
+  /** Every ray pointer that has a ray: the mouse, the controllers and the hands' rays. */
   rayPointers(): RayPointerState[] {
     const out: RayPointerState[] = [];
     for (const id of this.rays.keys()) { const p = this.rayPointer(id); if (p) out.push(p); }
@@ -235,6 +237,7 @@ export class Interactor {
       const grabEdge = h.hand.grabbing && !mem.grabbing;
       mem.pinching = h.hand.pinching;
       mem.grabbing = h.hand.grabbing;
+      if (this.directPaused.has(id)) { mem.hovered = new Set(); continue; }
       if (this.captures.has(id) || h.hand.coasting) continue;
       let best: Candidate | null = null, engaging: Candidate | null = null;
       for (const t of this.targets) {
@@ -288,6 +291,66 @@ export class Interactor {
       s.mouseOver = mouseTarget === t;
       s.rayOver = rayTargets.has(t);
     }
+  }
+
+  // ---- hands near controls (for a hand's ray) -----------------------------------------------
+
+  /** Whether a hand hovered a target by touch in the last update (poke, pinch, grab or volume). */
+  handHovers(handId: number): boolean {
+    return (this.memory.get(handId)?.hovered.size ?? 0) > 0;
+  }
+
+  /**
+   * While paused, a hand takes and hovers nothing by touch (its pinch edges are still tracked, so none fires late):
+   * a hand whose ray holds a target. A hold it already has by touch is not affected.
+   */
+  pauseDirect(handId: number, paused: boolean): void {
+    if (paused) this.directPaused.add(handId);
+    else this.directPaused.delete(handId);
+  }
+
+  /**
+   * Metres from a hand's index fingertip or pinch point to the nearest enabled target it could take by touch (inside
+   * an open modal only): a poke target's surface, a pinch or grab target's engage sphere, a volume's sphere. 0 inside
+   * one; Infinity when none is within `limit` (the search stops there).
+   */
+  directDistance(hand: SceneHand, limit = Infinity): number {
+    let best = limit;
+    let found = false;
+    for (const t of this.targets) {
+      if (!t.enabled || !this.inModal(t)) continue;
+      const f = this.frames.get(t) ?? this.frameOf(t);
+      for (const w of [hand.tip, hand.pinchPoint]) {
+        const p = this.toLocal(f, w);
+        let d: number;
+        if (t.kind === 'poke') d = Interactor.pokeDistance(t, p, best);
+        else if (t.kind === 'pinch' || t.kind === 'grab') {
+          const radius = t.radius ?? (t.kind === 'pinch' ? this.tuningOf(t).pinchRadius : this.tuningOf(t).grabRadius);
+          d = Math.max(0, p.distanceTo(t.position) - radius);
+        } else d = Math.max(0, p.distanceTo(t.position) - t.radius);
+        if (d <= best) { best = d; found = true; }
+      }
+    }
+    return found ? best : Infinity;
+  }
+
+  /**
+   * Distance from a local point (metres) to a poke target's surface: its outline from the rest surface down to full
+   * travel. The outline is only a test, so the sideways distance is sampled on rings 5 mm apart, up to `limit`.
+   */
+  private static pokeDistance(t: PokeTarget, p: THREE.Vector3, limit: number): number {
+    const gap = p.z - t.top;
+    const dz = gap >= 0 ? gap : Math.max(0, -gap - t.travel);
+    if (dz > limit) return Infinity;
+    if (t.inside(p.x, p.y)) return dz;
+    const reach = Number.isFinite(limit) ? Math.sqrt(limit * limit - dz * dz) : 1;
+    for (let r = POKE_RING_STEP; r <= reach + 1e-9; r += POKE_RING_STEP) {
+      for (let i = 0; i < POKE_RING_SAMPLES; i++) {
+        const a = (i / POKE_RING_SAMPLES) * Math.PI * 2;
+        if (t.inside(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r)) return Math.hypot(r, dz);
+      }
+    }
+    return Infinity;
   }
 
   // ---- mouse --------------------------------------------------------------------------------
@@ -349,8 +412,8 @@ export class Interactor {
   }
 
   /**
-   * A controller ray pointer is gone (no longer tracked, or replaced by a hand): its hold ends with reason `lost`
-   * and it hovers nothing. The mouse leaving the canvas is `pointerLeave`, which keeps a hold.
+   * A controller or hand ray pointer is gone (no longer tracked, replaced, or a hand's ray switched off): its hold
+   * ends with reason `lost` and it hovers nothing. The mouse leaving the canvas is `pointerLeave`, which keeps a hold.
    */
   rayLeave(id: number): void {
     const p = this.rays.get(id);
@@ -675,6 +738,10 @@ export class Interactor {
     return best;
   }
 }
+
+/** Sideways sampling of a poke outline for directDistance: ring spacing (metres) and samples per ring. */
+const POKE_RING_STEP = 0.005;
+const POKE_RING_SAMPLES = 12;
 
 const surfaceCaster = new THREE.Raycaster();
 /** The nearest point where a world ray meets a visible, drawn mesh under any of `roots`, or null. */
