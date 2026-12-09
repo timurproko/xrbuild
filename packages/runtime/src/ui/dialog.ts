@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { PokeTarget, type Interactor } from '../index.ts';
 import { Button } from './button.ts';
-import { Control } from './control.ts';
+import { Control, type InputSource } from './control.ts';
 import { GlassEdge } from './glass-edge.ts';
 import { Label } from './label.ts';
 import { play } from './sound.ts';
@@ -66,7 +66,7 @@ export class Dialog extends Control {
     this.closable = options.closable ?? true;
     this.closeButton.visible = this.closable;
     if (options.progress !== undefined) this.progress = options.progress === null ? null : THREE.MathUtils.clamp(options.progress, 0, 1);
-    this.offClose = this.closeButton.subscribe('click', (e) => this.close(e.source as 'hand' | 'mouse'));
+    this.offClose = this.closeButton.subscribe('click', (e) => this.close(e.source as InputSource));
     this.sheet.position.z = this.lift;
     this.add(this.sheet);
     // Its front face is the surface (z 6 mm in the sheet); the Close button stands in front of it and wins.
@@ -104,7 +104,7 @@ export class Dialog extends Control {
     this.closeButton.detach();
   }
 
-  open(source: 'hand' | 'mouse' | 'code' = 'code'): void {
+  open(source: InputSource | 'code' = 'code'): void {
     if (this.isOpen) return;
     this.isOpen = true;
     this.visible = true;
@@ -116,7 +116,7 @@ export class Dialog extends Control {
     this.emit('open', { source });
   }
 
-  close(source: 'hand' | 'mouse' | 'code' = 'code'): void {
+  close(source: InputSource | 'code' = 'code'): void {
     if (!this.isOpen) return;
     this.isOpen = false;
     this.blocker.enabled = false;

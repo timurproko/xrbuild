@@ -678,3 +678,85 @@ test('stepped slider: step names can sit below the track, between the thumb and 
   const top = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], value: 0, length: 0.13 });
   assert.ok(top.children.filter((o) => o instanceof Label && o !== top.title && o !== top.status).every((o) => o.position.y > 0), 'above the track by default');
 });
+
+// ---- controller rays --------------------------------------------------------------------------
+
+const CTRL = -2;
+
+test('controller: a ray clicks a Button with source controller and lights its hover like the mouse', () => {
+  const b = new Button({ title: 'b', shape: 'pill', text: 'Press' });
+  const { ix, frame } = board(b);
+  const got = events(b, ['click', 'release']);
+  frame();
+  ix.rayMove(CTRL, rayAt(0.01, 0));
+  frame();
+  assert.ok(b.pointedAt && !b.mouseOver, 'the controller ray points at it, not the mouse');
+  assert.ok(ix.rayDown(CTRL, rayAt(0.01, 0)));
+  frame();
+  ix.rayUp(CTRL);
+  assert.deepEqual(got.map((e) => `${e.type}:${e.detail.source}`), ['click:controller', 'release:controller']);
+});
+
+test('controller: a ray toggles a Switch and selects a Segmented option with source controller', () => {
+  const sw = new Switch('s');
+  const a = board(sw);
+  const gotSwitch = events(sw, ['change']);
+  a.frame();
+  a.ix.rayDown(CTRL, rayAt(0.01, 0)); a.frame(); a.ix.rayUp(CTRL);
+  assert.deepEqual(gotSwitch.map((e) => `${e.detail.on}:${e.detail.source}`), ['true:controller']);
+
+  const seg = new Segmented('m', ['A', 'B', 'C']);
+  const b = board(seg);
+  const gotSeg = events(seg, ['change']);
+  b.frame();
+  const x = seg.children.find((o) => o.position.x > 0.02)?.position.x ?? 0.04;
+  b.ix.rayDown(CTRL, rayAt(x, 0)); b.frame(); b.ix.rayUp(CTRL);
+  assert.equal(gotSeg.at(-1)?.detail.source, 'controller');
+});
+
+test('controller: a Slider drags with the ray held, in controller mode, and stops on release', () => {
+  const s = new Slider({ title: 's', value: 0.5, length: 0.13 });
+  const { ix, frame } = board(s);
+  const got = events(s, ['grab', 'change', 'release']);
+  frame();
+  assert.ok(ix.rayDown(CTRL, rayAt(0, 0)));
+  ix.rayMove(CTRL, rayAt(0.03, 0));
+  frame();
+  const held = s.value;
+  ix.rayUp(CTRL);
+  ix.rayMove(CTRL, rayAt(-0.05, 0));
+  frame();
+  assert.ok(Math.abs(held - (0.5 + 0.03 / 0.13)) < 1e-6, `dragged to ${held}`);
+  assert.equal(s.value, held, 'no change after release');
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'release']);
+  assert.equal(got[0].detail.mode, 'controller');
+  assert.equal(got[1].detail.source, 'controller');
+});
+
+test('controller: step actions move a Slider, a stepped Slider, a Dial and a Segmented under the ray', () => {
+  const s = new Slider({ title: 's', value: 0.5, length: 0.13 });
+  const a = board(s);
+  a.frame(); a.ix.rayMove(CTRL, rayAt(0, 0)); a.frame();
+  assert.ok(a.ix.rayStep(CTRL, 1));
+  assert.ok(Math.abs(s.value - 0.55) < 1e-9, `smooth: ${s.value}`);
+
+  const st = new Slider({ title: 't', steps: 5, value: 0.25, length: 0.13 });
+  const b = board(st);
+  const got = events(st, ['change']);
+  b.frame(); b.ix.rayMove(CTRL, rayAt(-0.0325, 0)); b.frame();
+  b.ix.rayStep(CTRL, -1); b.ix.rayStep(CTRL, -1);
+  assert.equal(st.step, 0);
+  assert.deepEqual(got.map((e) => `${e.detail.step}:${e.detail.source}`), ['0:controller']);
+
+  const d = new Dial('d');
+  const c = board(d);
+  c.frame(); c.ix.rayMove(CTRL, rayAt(0, 0)); c.frame();
+  c.ix.rayStep(CTRL, 1); c.ix.rayStep(CTRL, 1);
+  assert.ok(Math.abs(d.value - 0.1) < 1e-9, `dial: ${d.value}`);
+
+  const seg = new Segmented('m', ['A', 'B', 'C']);
+  const e = board(seg);
+  e.frame(); e.ix.rayMove(CTRL, rayAt(0, 0)); e.frame();
+  e.ix.rayStep(CTRL, 1); e.ix.rayStep(CTRL, 1); e.ix.rayStep(CTRL, 1);
+  assert.equal(seg.index, 2, 'stops at the last option');
+});

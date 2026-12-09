@@ -5,7 +5,8 @@ import { HandInput, KP, type HandEvent } from '../src/hands.ts';
 import { PanelFrame } from '../src/stereo.ts';
 import { toSceneHand } from '../src/scene-hands.ts';
 import { DEFAULT_DISPLAY } from '../src/host.ts';
-import { detectXrMode, eyesInPanel, rigMatrix, virtualDisplay, VirtualPanel, XrHands, XR_JOINTS, type XrFrameLike, type XrInputSource, type XrMode, type XrSystemLike } from '../src/webxr.ts';
+import { detectXrMode, eyesInPanel, rigMatrix, virtualDisplay, VirtualPanel, XrControllers, XrHands, XR_JOINTS, XR_PANEL_DISTANCE_LIMITS, type XrFrameLike, type XrInputSource, type XrMode, type XrSystemLike } from '../src/webxr.ts';
+import { FIRST_CONTROLLER_ID } from '../src/interaction/core/interactor.ts';
 
 const near = (a: number[], b: number[], eps = 1e-9) => a.every((x, i) => Math.abs(x - b[i]) < eps);
 
@@ -187,4 +188,75 @@ test('eyes of a viewer pose are given in the panel frame', () => {
   const eyes = eyesInPanel(pose, panel);
   assert.ok(near(eyes.left, [-0.032, 0.15, 0.45]));
   assert.ok(near(eyes.right, [0.032, 0.15, 0.45]));
+});
+
+// ---- controllers -----------------------------------------------------------------------------
+
+function controllerFrame(sources: XrInputSource[], poses: Map<unknown, { x: number; y: number; z: number; q?: [number, number, number, number] }>, session = new EventTarget()): XrFrameLike {
+  const s = Object.assign(session, { inputSources: sources, end: async () => {} });
+  return {
+    session: s,
+    getViewerPose: () => null,
+    getPose: (space) => { const p = poses.get(space); if (!p) return null; const [x, y, z, w] = p.q ?? [0, 0, 0, 1]; return { transform: { position: p, orientation: { x, y, z, w } } }; },
+  };
+}
+const pad = (pressed: number[] = [], axes = [0, 0, 0, 0]) => ({ mapping: 'xr-standard', buttons: Array.from({ length: 7 }, (_, i) => ({ pressed: pressed.includes(i) })), axes });
+
+test('controllers: rays and grips in the panel frame, xr-standard buttons per hand, stable ids', () => {
+  const panel = new VirtualPanel();
+  panel.anchor(new THREE.Vector3(0, 1.6, 0), new THREE.Quaternion());
+  const right = { handedness: 'right', targetRayMode: 'tracked-pointer', targetRaySpace: {}, gripSpace: {}, gamepad: pad([0, 4], [0, 0, 0.5, -0.8]) } as XrInputSource;
+  const left = { handedness: 'left', targetRayMode: 'tracked-pointer', targetRaySpace: {}, gamepad: pad([1, 4, 5]) } as XrInputSource;
+  const hand = { handedness: 'left', targetRayMode: 'tracked-pointer', targetRaySpace: {}, hand: { get: () => null } } as XrInputSource;
+  const screen = { handedness: 'none', targetRayMode: 'transient-pointer', targetRaySpace: {} } as XrInputSource;
+  const poses = new Map<unknown, { x: number; y: number; z: number }>([[right.targetRaySpace, { x: 0.1, y: 1.45, z: -0.2 }], [right.gripSpace, { x: 0.1, y: 1.4, z: -0.15 }], [left.targetRaySpace, { x: -0.1, y: 1.45, z: -0.2 }]]);
+  const xr = new XrControllers();
+  const frame = controllerFrame([right, left, hand, screen], poses);
+  const [r, l, ...rest] = xr.read(frame, null, panel);
+  assert.equal(rest.length, 0, 'hands and transient pointers are not controllers');
+  assert.ok(r.id <= FIRST_CONTROLLER_ID && l.id <= FIRST_CONTROLLER_ID && r.id !== l.id);
+  assert.ok(near(r.ray!.origin, [0.1, 0, 0.25]) && near(r.ray!.direction, [0, 0, -1]), 'ray toward the panel, in its frame');
+  assert.ok(near(r.grip!.position, [0.1, -0.05, 0.3]));
+  assert.equal(l.grip, null);
+  assert.deepEqual(r.pressed, { trigger: true, squeeze: false, 'button-a': true });
+  assert.deepEqual(l.pressed, { trigger: false, squeeze: true, 'button-x': true, 'button-y': true });
+  assert.deepEqual(r.axes, { x: 0.5, y: 0.8 }, 'thumbstick up reads positive');
+  assert.equal(xr.read(frame, null, panel)[0].id, r.id, 'the same source keeps its id');
+});
+
+test('controllers: select and squeeze events give presses, also a tap within one frame, without xr-standard', () => {
+  const panel = new VirtualPanel();
+  panel.anchor(new THREE.Vector3(0, 1.6, 0), new THREE.Quaternion());
+  const source = { handedness: 'right', targetRayMode: 'tracked-pointer', targetRaySpace: {}, gamepad: { mapping: '', buttons: [{ pressed: true }], axes: [1, 1] } } as XrInputSource;
+  const session = new EventTarget();
+  const frame = controllerFrame([source], new Map([[source.targetRaySpace, { x: 0, y: 1.45, z: -0.2 }]]), session);
+  const xr = new XrControllers();
+  xr.attach(frame.session);
+  const fire = (type: string) => frame.session.dispatchEvent(Object.assign(new Event(type), { inputSource: source }));
+  let c = xr.read(frame, null, panel)[0];
+  assert.deepEqual([c.pressed, c.axes], [{ trigger: false, squeeze: false }, { x: 0, y: 0 }], 'a non-standard gamepad is not read');
+  fire('squeezestart');
+  c = xr.read(frame, null, panel)[0];
+  assert.equal(c.pressed.squeeze, true);
+  fire('squeezeend'); fire('selectstart'); fire('selectend');
+  c = xr.read(frame, null, panel)[0];
+  assert.deepEqual([c.pressed.squeeze, c.pressed.trigger, c.taps], [false, false, { trigger: 1 }]);
+  assert.deepEqual(xr.read(frame, null, panel)[0].taps, {}, 'a tap is reported once');
+  xr.detach();
+  fire('selectstart');
+  assert.equal(xr.read(frame, null, panel)[0].pressed.trigger, false, 'detached: events ignored');
+});
+
+test('virtual panel: moveBy moves it along its facing direction within the distance limits', () => {
+  const panel = new VirtualPanel();
+  panel.anchor(new THREE.Vector3(0, 1.6, 0), new THREE.Quaternion());
+  assert.ok(Math.abs(panel.moveBy(0.3) - 0.3) < 1e-12);
+  assert.ok(Math.abs(new THREE.Vector3().setFromMatrixPosition(panel.pose).z + 0.75) < 1e-12);
+  assert.ok(Math.abs(panel.moveBy(5) - (XR_PANEL_DISTANCE_LIMITS.maxM - 0.75)) < 1e-12, 'stops at the far limit');
+  panel.moveBy(-5);
+  assert.equal(panel.distance, XR_PANEL_DISTANCE_LIMITS.minM, 'stops at the near limit');
+  assert.ok(near(panel.pointToPanel({ x: 0, y: 1.45, z: -XR_PANEL_DISTANCE_LIMITS.minM }), [0, 0, 0]), 'toPanel follows');
+  panel.reset();
+  panel.anchor(new THREE.Vector3(0, 1.6, 0), new THREE.Quaternion());
+  assert.ok(Math.abs(new THREE.Vector3().setFromMatrixPosition(panel.pose).z + XR_PANEL_DISTANCE_LIMITS.minM) < 1e-12, 'a recenter keeps the distance');
 });

@@ -17,7 +17,7 @@ for (const c of [button, slider]) c.attach(runtime.interaction);   // hands thro
 runtime.bindMouse();                                               // the same controls with the mouse
 scene.add(runtime.cursorObject);                                   // where the mouse points, visible on a 3D display
 
-button.on('click', (e) => console.log(e.source));   // 'hand' | 'mouse'
+button.on('click', (e) => console.log(e.source));   // 'hand' | 'mouse' | 'controller'
 slider.on('change', (e) => console.log(e.value));
 
 function animate(now) {
@@ -129,7 +129,7 @@ Provider/prop updates retain the control, targets, held press/pinch/grab, curren
 | `Button` | poke (fingertip pushes the cap, click at 60 % of the travel, release below 30 %); round buttons take a Lucide icon (`icon: ArrowRight` from `lucide`, `iconStroke` for weight) | `click` `{ source }`, `release` `{ source }` |
 | `Switch` | poke anywhere on it | `change` `{ on, source }` |
 | `Segmented` | poke a segment | `change` `{ index, value, source }` |
-| `Slider` | touch-drag the handle, pinch near it, or poke the track to jump | `grab` `{ mode: 'touch' \| 'pinch' \| 'mouse' }`, `change` `{ value, step, source }`, `release` `{ mode }` |
+| `Slider` | touch-drag the handle, pinch near it, or poke the track to jump | `grab` `{ mode: 'touch' \| 'pinch' \| 'mouse' \| 'controller' }`, `change` `{ value, step, source }`, `release` `{ mode }` |
 | `Dial` | pinch at the knob and circle | `grab` `{ mode }`, `change` `{ value, source }`, `release` |
 | `Trackball` | reach into the sphere and move; mouse arcball | `grab` / `release` `{ mode: 'hand' }`, `rotate` `{ axis, total }` |
 | `Dialog` | frosted-glass sheet lifted toward the viewer (`lift`, default 7 cm) with a heading, text and a Close button; `open()` / `close()` | `open` / `close` `{ source }` |
@@ -146,7 +146,8 @@ programmatic `select(index)` remains idempotent, and each effective user change 
 `robotHead(size)` builds the Trackball's robot model alone, facing +Z, without interaction or sound (e.g. for an app's 3D icon).
 
 `control.setEnabled(false)` greys it out (colours toward a grey, nothing turns see-through), drops any press or grab in progress (the core releases its
-targets) and ignores input until enabled again. `control.mouseOver` tells whether the mouse points at it.
+targets) and ignores input until enabled again. `control.mouseOver` tells whether the mouse points at it; `control.pointedAt`
+also counts a controller's ray.
 
 ## How input works
 
@@ -155,6 +156,15 @@ its own frame and reads `target.state` each frame for hover, depth and held; it 
 The core gives each hand one target (the nearest that qualifies), keeps a press or grab through
 sideways drift, tracking noise and short dropouts, and releases only on a deliberate retract, pinch
 end or when the hand is gone past the grace period. The mouse goes through the same targets.
+
+## Controllers in a headset session
+
+In a WebXR session, each tracked controller is a ray pointer like the mouse: its ray hovers, presses and drags the
+same targets, and events carry `source: 'controller'`. What each button does comes from the runtime's controller
+mapping (see the runtime README); by default trigger presses and drags, grip grabs (Trackball, movable objects; it
+never clicks), and the thumbstick steps the control under the ray: a Slider by one step (1/20 of the range without
+steps), a Dial by one detent, a Segmented to the next or previous option. A control opts into stepping by setting
+`target.step = (delta) => ...` on its targets.
 
 ## Tuning
 

@@ -111,7 +111,7 @@ export class ReturnControl {
     const depth = Math.max(0, this.poke.state.depth);
     this.shown = depth > this.shown ? depth : this.shown + (depth - this.shown) * (1 - Math.exp(-dt * 18));
     this.cap.position.z = REST - this.shown;
-    const hoverTarget = Math.max(this.poke.state.proximity, this.poke.state.mouseOver ? 0.6 : 0);
+    const hoverTarget = Math.max(this.poke.state.proximity, this.poke.state.mouseOver || this.poke.state.rayOver ? 0.6 : 0);
     this.hover += (hoverTarget - this.hover) * (1 - Math.exp(-dt * 18));
     const pressed = this.poke.state.held;
     this.capMaterial.color.set('#d6dbe3').lerp(new THREE.Color('#5b8cff'), pressed ? 0.55 : this.hover * 0.25);
