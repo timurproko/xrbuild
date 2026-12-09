@@ -429,3 +429,24 @@ test('ending the session drops controllers and their holds', async () => {
   assert.equal(s.runtime.controllers.length, 0);
   assert.equal(s.runtime.interaction.rayPointers().length, 0);
 });
+test('each tracked controller shows a ray in an uncropped second pass, gone with the controller', async () => {
+  const s = await controllerSession();
+  s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  s.frame();
+  const passes = s.renderer.rendered.length;
+  s.frame();
+  assert.equal(s.renderer.rendered.length - passes, 1, 'no controller: one pass');
+  const c = s.controller();
+  c.aim(0.005);
+  s.frame();
+  const overlay = s.renderer.rendered.at(-1)!;
+  assert.equal(s.renderer.rendered.length - passes, 3, 'a second pass for the controller ray');
+  assert.equal(overlay.clippingPlanes.length, 0, 'the ray is not cropped to the panel');
+  assert.ok(s.runtime.controllersObject.showing);
+  const cursor = s.runtime.controllersObject.children[1];
+  assert.ok(cursor.visible, 'the hit cursor sits on the button');
+  s.remove(c.source);
+  s.frame();
+  assert.equal(s.runtime.controllersObject.children.length, 0);
+  await s.runtime.exitXR();
+});

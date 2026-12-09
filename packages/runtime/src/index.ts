@@ -51,6 +51,7 @@ export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerT
 import { detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
+import { ControllerRays } from './xr-controller-rays.ts';
 
 export * from './protocol.ts';
 export { HostChannel } from './channel.ts';
@@ -79,6 +80,7 @@ export { PointerEmulation, projectToPanel, choosePointerHand } from './pointer.t
 export { offAxisProjection, panelCropPlanes, PanelFrame, StereoRenderer, NOMINAL_EYE, type AppCamera, type PanelMapping } from './stereo.ts';
 export { detectXrMode, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, XR_JOINTS, XR_PANEL_DEFAULTS, XR_PANEL_DISTANCE_LIMITS, type XrControllerState, type XrMode, type XrOptions, type XrPanelOptions } from './webxr.ts';
 export { APP_ACTION_ID, boundAction, CONTROLLER_INPUTS, controllerInputInfo, controllerInputsFor, CORE_CONTROLLER_ACTIONS, DEFAULT_CONTROLLER_MAPPING, isCoreControllerAction, parseControllerMapping, type ControllerActionId, type ControllerAxisInput, type ControllerBindings, type ControllerButtonInput, type ControllerHand, type ControllerInput, type ControllerInputInfo, type ControllerInputKind, type ControllerMapping, type CoreControllerAction, type CoreControllerActionInfo } from './controller-mapping.ts';
+export { ControllerRays, CONTROLLER_RAY_LOOK, type ControllerRayInput } from './xr-controller-rays.ts';
 export { ControllerActions, MOVE_PANEL_SPEED, STEP_REPEAT, THUMBSTICK, type ControllerActionEvent, type ControllerActionListener, type ControllerFrame, type ControllerPanelControl } from './controller-actions.ts';
 
 export interface RuntimeOptions {
@@ -221,6 +223,13 @@ export class Runtime {
   private xrControllerStates: XrControllerState[] = [];
   /** Tracked controllers' inputs -> actions through the controller mapping (headset sessions). */
   private readonly controllerActions: ControllerActions;
+  private controllerFrameList: ControllerFrame[] = [];
+  /**
+   * Each tracked controller's beam and hit cursor in a headset session. Drawn in its own pass after the scene, without
+   * the panel's crop (a ray starts at the hand, outside the panel); hide it with isible = false.
+   */
+  readonly controllersObject = new ControllerRays();
+  private readonly controllerOverlay = new THREE.Scene();
   private readonly handIngress: HandFrameIngress;
   private correctionLoader: HandCorrectionLoader | null = null;
   private correctionConfiguration = '';
@@ -284,6 +293,7 @@ export class Runtime {
     this.xrPanel = new VirtualPanel(this.xrOptions.panel);
     this.xrRig.matrixAutoUpdate = false;
     this.xrRig.add(this.xrCamera);
+    this.controllerOverlay.add(this.controllersObject);
     this.display = this.host?.display ?? (this.xrOptions.panel ? virtualDisplay(DEFAULT_DISPLAY, this.xrOptions.panel) : DEFAULT_DISPLAY);
     this.displayLatencyMs = options.displayLatencyMs ?? 8;
     this.channel = this.host ? new HostChannel(this.host) : null;
@@ -561,7 +571,9 @@ export class Runtime {
     this.handIngress.reset();
     this.xrControllers.detach();
     this.xrControllerStates = [];
+    this.controllerFrameList = [];
     this.controllerActions.reset();
+    this.controllersObject.clearRays();
     this.renderer.xr.enabled = false;
     if (this.xrButton) this.xrButton.style.display = '';
     this.setSize();
@@ -816,8 +828,10 @@ export class Runtime {
       this.view.panel.update(this.view.mapping, camera);
       this.sceneHands = this.currentHands.map((h) => toSceneHand(h, this.view.panel));
     }
-    if (xr) this.controllerActions.update(this.controllerFrames(), this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60);
+    this.controllerFrameList = xr ? this.controllerFrames() : [];
+    if (xr) this.controllerActions.update(this.controllerFrameList, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60);
     this.interaction.update(this.sceneHands, this.metre);
+    this.controllersObject.update(this.controllerFrameList, this.interaction, this.metre);
     this.returnControl?.update(now);
     this.applyCursorStyle();  // follows mounting of cursorObject (idempotent)
     if (!this.mouseEnabled) this.cursorObject.visible = false;
@@ -958,6 +972,12 @@ export class Runtime {
     } finally {
       this.renderer.clippingPlanes = previousClipping;
     }
+    // Controller rays: a second pass over the same depth, uncropped.
+    if (this.controllersObject.visible && this.controllersObject.showing && this.controllersObject.parent === this.controllerOverlay) {
+      const autoClear = this.renderer.autoClear;
+      this.renderer.autoClear = false;
+      try { this.renderer.render(this.controllerOverlay, this.xrCamera); } finally { this.renderer.autoClear = autoClear; }
+    }
     if (passthrough) {
       scene.background = background;
       this.renderer.setClearAlpha(clearAlpha);
@@ -1060,6 +1080,7 @@ export class Runtime {
     this.disposeShell();
     disposeObject(this.cursorObject);
     disposeObject(this.handsObject);
+    this.controllersObject.dispose();
     this.returnControl?.dispose();
     this.stopLiveDebugOverlay?.(); this.stopLiveDebugOverlay = null;
     this.stopDebugShortcut?.(); this.stopDebugShortcut = null;

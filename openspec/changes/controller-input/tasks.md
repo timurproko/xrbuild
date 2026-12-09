@@ -25,8 +25,8 @@
 
 ## 5. Each tracked controller shows a ray and a hit cursor
 
-- [ ] 5.1 Draw a line and a hit disc per tracked controller in the session, ending at the hit, hidden without a pose; nothing outside a session.
-- [ ] 5.2 Tests: ray length follows the hit, hidden when untracked or gone.
+- [x] 5.1 Draw a line and a hit disc per tracked controller in the session, ending at the hit, hidden without a pose; nothing outside a session.
+- [x] 5.2 Tests: ray length follows the hit, hidden when untracked or gone.
 
 ## 6. Docs describe controller input
 
