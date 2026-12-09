@@ -6,7 +6,7 @@ Core owns the engine, SDK, panel, generic tools, templates and OpenSpec. The pri
 
 Ordinary users need no private-repository access: `XRB_HOME`, otherwise the home `.xrbuild`, remains the default. `panel:repo`, `host:repo`, `fetch-deps:repo` and `start-repo.vbs` explicitly select the current checkout's `.xrbuild/`; they do not select the primary checkout from a task. An optional separate project repository still owns its own app source without duplication.
 
-A core task shares only fetched core `third_party/` entries. If private development is needed, provision a separate private clone in that task and follow its instructions. Never link the primary workspace into it. Private commits/pushes belong to that clone; core changes use the core PR flow. Agents never push main or merge in either repository.
+A core task shares only fetched core `.cache/native-deps/` entries. If private development is needed, provision a separate private clone in that task and follow its instructions. Never link the primary workspace into it. Private commits/pushes belong to that clone; core changes use the core PR flow. Agents never push main or merge in either repository.
 
 ## Cleanup protection
 

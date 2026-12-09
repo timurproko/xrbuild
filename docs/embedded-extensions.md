@@ -371,7 +371,7 @@ no external npm dependencies), the Azure publisher under `plugins/publisher-azur
 Publisher production defaults disabled/unconfigured; local TLS setup is explicit. The hand plugin owns authored native
 provider/recording/calibration/tests/build descriptors. Hands opens idle without a generated preview and requires no private source, cameras or model.
 The exact public vision runtime and marker source have reviewed pins/notices; explicit preparation places assets in core
-`third_party`. User configuration/calibration/preferences, recordings and caches remain in the selected workspace.
+`.cache/native-deps/hand-tracking`. User configuration/calibration/preferences, recordings and caches remain in the selected workspace.
 Unverified device SDK inputs and model weights are optional external contracts, not shipped/fetched payloads.
 Seven standalone project groups retain core/archive membership, portable desktop/no-input defaults and no live deployment/device identity.
 The launcher has no ambient production catalog or sibling/private workspace traversal; external catalog selection is explicit. The duplicate embedded

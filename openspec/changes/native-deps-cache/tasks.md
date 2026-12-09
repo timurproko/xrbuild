@@ -12,4 +12,4 @@
 
 ## 3. Docs describe the new location
 
-- [ ] 3.1 Update `README.md`, `docs/development.md`, `docs/desktop-setup.md`, `docs/calibration.md`, `docs/workspace-split.md`, `docs/embedded-extensions.md`, the input-hands README and DEVELOPMENT, and `third_party/README.md`.
+- [x] 3.1 Update `README.md`, `docs/development.md`, `docs/desktop-setup.md`, `docs/calibration.md`, `docs/workspace-split.md`, `docs/embedded-extensions.md`, the input-hands README and DEVELOPMENT, and `third_party/README.md`.
