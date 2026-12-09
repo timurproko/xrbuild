@@ -1,9 +1,13 @@
 // Runtime's headset session on a stubbed renderer and WebXR system: backend choice, enter / end, rendering.
+import './dom-shim.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { Runtime, type RuntimeView } from '../src/index.ts';
-import { wantsAutoEnter, type XrMode } from '../src/webxr.ts';
+import { wantsAutoEnter, XR_JOINTS, type XrMode } from '../src/webxr.ts';
+import { HAND_RAY } from '../src/xr-hand-rays.ts';
+import { Button } from '../src/ui/button.ts';
+import { Slider } from '../src/ui/slider.ts';
 
 const g = globalThis as Record<string, unknown>;
 g.innerWidth ??= 1280;
@@ -41,7 +45,9 @@ function setXr(supported: XrMode[] | null) {
 
 const pose = (x: number, y: number, z: number) => ({ transform: { position: { x, y, z }, orientation: { x: 0, y: 0, z: 0, w: 1 } } });
 
-function fakeRenderer() {
+type FakePose = ReturnType<typeof pose>;
+/** Optional per-frame poses: by space (controllers' target ray and grip spaces) and by joint (hand joints). */
+function fakeRenderer(poses = new Map<unknown, FakePose>()) {
   let session: FakeSession | null = null;
   const space = new EventTarget();
   const rendered: { camera: THREE.Camera; background: unknown; clearAlpha: number; clippingPlanes: THREE.Plane[] }[] = [];
@@ -66,7 +72,8 @@ function fakeRenderer() {
       getFrame: () => session && {
         session,
         getViewerPose: () => ({ ...pose(0, 1.6, 0), views: [{ eye: 'left', ...pose(-0.03, 1.6, 0) }, { eye: 'right', ...pose(0.03, 1.6, 0) }] }),
-        getJointPose: () => null,
+        getJointPose: (joint: unknown) => poses.get(joint) ?? null,
+        getPose: (space: unknown) => poses.get(space) ?? null,
       },
     },
     setPixelRatio() {},
@@ -208,4 +215,500 @@ test('setAnimationLoop hands the loop to the renderer (the headset drives it in 
   const fn = () => {};
   runtime.setAnimationLoop(fn);
   assert.equal(renderer.loop, fn);
+});
+
+// ---- tracked controllers ----------------------------------------------------------------------
+
+/** The panel anchors 0.45 m in front of a head at (0, 1.6, 0), 0.15 m down, facing it: a panel point in the reference space. */
+const refOf = (x: number, y: number, z = 0) => pose(x, 1.45 + y, -0.45 + z);
+
+interface FakeController {
+  source: { handedness: 'left' | 'right'; targetRayMode: string; targetRaySpace: object; gripSpace: object; gamepad: { mapping: string; buttons: { pressed: boolean }[]; axes: number[] }; profiles: string[] };
+  /** points the ray straight at a panel point from 25 cm in front of it */
+  aim(x: number, y?: number): void;
+  press(index: number, on: boolean): void;
+}
+
+async function controllerSession(options: ConstructorParameters<typeof Runtime>[1] = {}) {
+  setXr(['immersive-vr']);
+  const poses = new Map<unknown, FakePose>();
+  const renderer = fakeRenderer(poses);
+  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false }, ...options });
+  await tick();
+  await runtime.enterXR();
+  const session = renderer.xr.getSession()!;
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+  const controls: { update(dt: number): void }[] = [];
+  const frame = () => { runtime.render(scene, camera); for (const c of controls) c.update(1 / 60); };
+  frame();  // anchors the virtual panel
+  const panel = (runtime as unknown as { view: { panel: { toWorld: THREE.Matrix4 } } }).view.panel;
+  /** Puts a control (metres, facing the viewer) at a panel point and attaches it to the runtime's interaction. */
+  const place = <T extends THREE.Object3D & { attach(i: unknown): unknown; update(dt: number): void }>(control: T, x: number, y = 0): T => {
+    const position = new THREE.Vector3(), quaternion = new THREE.Quaternion(), scale = new THREE.Vector3();
+    panel.toWorld.decompose(position, quaternion, scale);
+    control.position.copy(runtime.toScene([x, y, 0]));
+    control.quaternion.copy(quaternion);
+    control.scale.copy(scale);
+    scene.add(control);
+    scene.updateMatrixWorld(true);
+    control.attach(runtime.interaction);
+    controls.push(control);
+    return control;
+  };
+  const controller = (handedness: 'left' | 'right' = 'right'): FakeController => {
+    const source = {
+      handedness, targetRayMode: 'tracked-pointer', targetRaySpace: {}, gripSpace: {},
+      gamepad: { mapping: 'xr-standard', buttons: Array.from({ length: 7 }, () => ({ pressed: false })), axes: [0, 0, 0, 0] },
+      profiles: ['generic-trigger-squeeze-thumbstick'],
+    };
+    session.inputSources.push(source);
+    return {
+      source,
+      aim(x, y = 0) { poses.set(source.targetRaySpace, refOf(x, y, 0.25)); poses.set(source.gripSpace, refOf(x, y - 0.05, 0.3)); },
+      press(index, on) { source.gamepad.buttons[index].pressed = on; },
+    };
+  };
+  /**
+   * A tracked hand whose pinch (thumb and index tips together, the other joints 6 cm back) sits at a panel point.
+   * `moveTo` moves it (keeping its pinch); `aim` gives it a target ray straight at a panel point from 25 cm in front.
+   */
+  const hand = (x: number, y: number, z: number, handedness: 'left' | 'right' = 'left') => {
+    const joints = new Map<string, object>();
+    const source = { handedness, targetRayMode: 'tracked-pointer', targetRaySpace: {}, hand: { get: (name: string) => { if (!joints.has(name)) joints.set(name, {}); return joints.get(name); } } };
+    session.inputSources.push(source);
+    let at = [x, y, z], closed = false;
+    const set = (pinching: boolean) => {
+      closed = pinching;
+      const [hx, hy, hz] = at;
+      for (const name of XR_JOINTS) {
+        const tip = name === 'index-finger-tip' || name === 'thumb-tip';
+        const open = name === 'thumb-tip' && !pinching ? 0.05 : 0;
+        poses.set(source.hand.get(name), tip ? refOf(hx + open, hy, hz) : refOf(hx - 0.02, hy - 0.03, hz + 0.06));
+      }
+    };
+    const moveTo = (nx: number, ny: number, nz: number) => { at = [nx, ny, nz]; set(closed); };
+    const aim = (ax: number, ay = 0) => { poses.set(source.targetRaySpace, refOf(ax, ay, 0.25)); };
+    return { source, set, moveTo, aim };
+  };
+  const remove = (source: object) => { session.inputSources.splice(session.inputSources.indexOf(source), 1); };
+  return { runtime, renderer, session, frame, place, controller, hand, remove };
+}
+
+test('a controller ray clicks a Button with source controller', async () => {
+  const s = await controllerSession();
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  const got: string[] = [];
+  button.on('click', (d) => got.push(`click:${d.source}`));
+  button.on('release', (d) => got.push(`release:${d.source}`));
+  const c = s.controller();
+  c.aim(0.005);
+  s.frame();
+  assert.equal(s.runtime.controllers.length, 1);
+  assert.ok(s.runtime.interaction.rayPointers().some((p) => p.source === 'controller' && p.target), 'the ray hovers the button');
+  c.press(0, true); s.frame();
+  c.press(0, false); s.frame();
+  assert.deepEqual(got, ['click:controller', 'release:controller']);
+  await s.runtime.exitXR();
+});
+
+test('a Slider drags with the trigger held and stops when it is released', async () => {
+  const s = await controllerSession();
+  const slider = s.place(new Slider({ title: 's', value: 0.5, length: 0.15 }), 0);
+  const c = s.controller();
+  c.aim(0); s.frame();
+  c.press(0, true); s.frame();
+  c.aim(0.03); s.frame();
+  assert.ok(Math.abs(slider.value - 0.7) < 1e-3, `dragged to ${slider.value}`);
+  c.press(0, false); s.frame();
+  c.aim(-0.05); s.frame();
+  assert.ok(Math.abs(slider.value - 0.7) < 1e-3, 'released: no further change');
+  await s.runtime.exitXR();
+});
+
+test('a short trigger tap between two frames still clicks', async () => {
+  const s = await controllerSession();
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const c = s.controller();
+  c.aim(0.005); s.frame();
+  for (const type of ['selectstart', 'selectend']) s.session.dispatchEvent(Object.assign(new Event(type), { inputSource: c.source }));
+  s.frame();
+  assert.equal(clicks, 1);
+  await s.runtime.exitXR();
+});
+
+test('a release and a new press between two frames give two clicks, for trigger and squeeze', async () => {
+  const s = await controllerSession();
+  s.runtime.setControllerMapping({ version: 1, name: 'Both press', bindings: { left: {}, right: { trigger: 'press', squeeze: 'press' } } });
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0, releases = 0;
+  button.on('click', () => clicks++);
+  button.on('release', () => releases++);
+  const c = s.controller();
+  const send = (...types: string[]) => { for (const type of types) s.session.dispatchEvent(Object.assign(new Event(type), { inputSource: c.source })); };
+  c.aim(0.005); s.frame();
+  for (const [button, start, end] of [['trigger', 'selectstart', 'selectend'], ['squeeze', 'squeezestart', 'squeezeend']]) {
+    clicks = releases = 0;
+    send(start); s.frame();
+    assert.deepEqual([clicks, releases], [1, 0], `${button}: the first press`);
+    send(end, start); s.frame();
+    assert.deepEqual([clicks, releases], [2, 1], `${button}: released and pressed again within one frame`);
+    send(end); s.frame();
+    assert.deepEqual([clicks, releases], [2, 2], `${button}: the second press is released`);
+  }
+  await s.runtime.exitXR();
+});
+
+test('a hand and a controller each hold a different Slider', async () => {
+  const s = await controllerSession();
+  const left = s.place(new Slider({ title: 'l', value: 0.5, length: 0.1 }), -0.12);
+  const right = s.place(new Slider({ title: 'r', value: 0.5, length: 0.1 }), 0.12);
+  const h = s.hand(-0.12, 0, 0.02);
+  h.set(false); s.frame(); s.frame();
+  h.set(true); s.frame(); s.frame();
+  const c = s.controller();
+  c.aim(0.12); s.frame();
+  c.press(0, true); s.frame();
+  const handId = (left as unknown as { pinch: { state: { holder: number | null } } }).pinch.state.holder;
+  assert.ok(handId !== null && handId >= 0, `the hand holds the left slider (holder ${handId})`);
+  c.aim(0.14); s.frame();
+  assert.ok(Math.abs(right.value - 0.7) < 1e-3, `the controller drags the right one: ${right.value}`);
+  assert.equal((left as unknown as { pinch: { state: { holder: number | null } } }).pinch.state.holder, handId, 'the hand keeps its hold');
+  await s.runtime.exitXR();
+});
+
+test('switching between controllers and hands ends the controller hold and works again without a new session', async () => {
+  const s = await controllerSession();
+  const slider = s.place(new Slider({ title: 's', value: 0.5, length: 0.15 }), 0);
+  const c = s.controller();
+  c.aim(0); s.frame();
+  c.press(0, true); s.frame();
+  const ends: string[] = [];
+  (slider as unknown as { pinch: { on(fn: (e: { type: string; reason?: string }) => void): void } }).pinch.on((e) => { if (e.type === 'end') ends.push(e.reason!); });
+  (slider as unknown as { touch: { on(fn: (e: { type: string; reason?: string }) => void): void } }).touch.on((e) => { if (e.type === 'end') ends.push(e.reason!); });
+  s.remove(c.source);
+  const h = s.hand(0.3, 0.3, 0.2);
+  h.set(false); s.frame();
+  assert.deepEqual(ends, ['lost']);
+  assert.equal(s.runtime.controllers.length, 0);
+  assert.equal(s.runtime.interaction.rayPointers().filter((p) => p.source === 'controller').length, 0);
+  s.remove(h.source);
+  const again = s.controller();
+  again.aim(0); s.frame();
+  again.press(0, true); s.frame();
+  again.aim(-0.03); s.frame();
+  assert.ok(Math.abs(slider.value - 0.3) < 1e-3, `a new controller drags it: ${slider.value}`);
+  await s.runtime.exitXR();
+});
+
+test('replacing the mapping changes what the buttons do, and app actions reach the app', async () => {
+  const s = await controllerSession();
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const actions: string[] = [];
+  s.runtime.onControllerAction((e) => actions.push(e.kind === 'button' ? `${e.action}:${e.phase}:${e.hand}` : `${e.action}=${e.value.toFixed(2)}`));
+  s.runtime.setControllerMapping({ version: 1, name: 'Mine', bindings: { left: {}, right: { squeeze: 'press', 'button-a': 'fire', 'thumbstick-x': 'turn' } } });
+  assert.equal(s.runtime.controllerMapping.name, 'Mine');
+  const c = s.controller();
+  c.aim(0.005); s.frame();
+  c.press(0, true); s.frame(); c.press(0, false); s.frame();
+  assert.equal(clicks, 0, 'the trigger is unbound');
+  c.press(1, true); s.frame(); c.press(1, false); s.frame();
+  assert.equal(clicks, 1, 'the grip presses');
+  c.press(4, true); s.frame(); c.press(4, false); s.frame();
+  c.source.gamepad.axes[2] = 0.5; s.frame();
+  c.source.gamepad.axes[2] = 0; s.frame();
+  assert.deepEqual(actions, ['fire:pressed:right', 'fire:released:right', 'turn=0.50', 'turn=0.00']);
+  assert.throws(() => s.runtime.setControllerMapping('{"version":1,"name":"x","bindings":{"right":{"trigger":"move-panel"}}}'), /bindings\.right\.trigger/);
+  assert.equal(s.runtime.controllerMapping.name, 'Mine');
+  await s.runtime.exitXR();
+});
+
+test('move-panel moves the virtual panel nearer and farther; recenter keeps that distance', async () => {
+  const s = await controllerSession();
+  s.runtime.setControllerMapping({ version: 1, name: 'Panel', bindings: { left: {}, right: { 'thumbstick-y': 'move-panel', 'button-b': 'recenter-panel' } } });
+  const xrPanel = (s.runtime as unknown as { xrPanel: { distance: number; anchored: boolean; pose: THREE.Matrix4 } }).xrPanel;
+  const c = s.controller();
+  c.aim(0);
+  s.frame();
+  const zOf = () => new THREE.Vector3().setFromMatrixPosition(xrPanel.pose).z;
+  c.source.gamepad.axes[3] = -1;  // stick up: farther
+  await new Promise((res) => setTimeout(res, 20)); s.frame();
+  const farther = xrPanel.distance;
+  assert.ok(farther > 0.45, `moved farther: ${farther}`);
+  assert.ok(Math.abs(zOf() + farther) < 1e-6, 'the panel sits that far in front of the head');
+  c.source.gamepad.axes[3] = 0;
+  c.press(5, true); s.frame(); c.press(5, false);
+  assert.equal(xrPanel.anchored, false, 'recentred');
+  s.frame();
+  assert.ok(Math.abs(zOf() + farther) < 1e-6, 'recentre keeps the distance');
+  c.source.gamepad.axes[3] = 1;  // stick down: nearer
+  await new Promise((res) => setTimeout(res, 20)); s.frame();
+  assert.ok(xrPanel.distance < farther, 'moved nearer');
+  await s.runtime.exitXR();
+});
+
+test('ending the session drops controllers and their holds', async () => {
+  const s = await controllerSession();
+  s.place(new Slider({ title: 's', value: 0.5, length: 0.15 }), 0);
+  const c = s.controller();
+  c.aim(0); s.frame();
+  c.press(0, true); s.frame();
+  await s.runtime.exitXR();
+  assert.equal(s.runtime.controllers.length, 0);
+  assert.equal(s.runtime.interaction.rayPointers().length, 0);
+});
+test('a page stamped without controllers neither reads nor draws them', async (t) => {
+  g.__APP_XR_INPUTS__ = { hands: true, controllers: false };
+  t.after(() => { delete g.__APP_XR_INPUTS__; });
+  const s = await controllerSession();
+  assert.deepEqual(s.runtime.xrInputs.controllers, false);
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  s.frame();
+  const passes = s.renderer.rendered.length;
+  const c = s.controller();
+  c.aim(0.005); s.frame();
+  c.press(0, true); s.frame();
+  c.press(0, false); s.frame();
+  for (const type of ['selectstart', 'selectend']) s.session.dispatchEvent(Object.assign(new Event(type), { inputSource: c.source }));
+  s.frame();
+  assert.equal(s.runtime.controllers.length, 0, 'no controller is read');
+  assert.equal(s.runtime.interaction.rayPointers().length, 0, 'no ray pointer');
+  assert.equal(clicks, 0, 'the trigger does nothing');
+  assert.equal(s.runtime.controllersObject.children.length, 0, 'no ray or cursor is drawn');
+  assert.equal(s.renderer.rendered.length - passes, 4, 'one pass a frame: no ray pass');
+  await s.runtime.exitXR();
+});
+test('each tracked controller shows a ray in an uncropped second pass, gone with the controller', async () => {
+  const s = await controllerSession();
+  s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  s.frame();
+  const passes = s.renderer.rendered.length;
+  s.frame();
+  assert.equal(s.renderer.rendered.length - passes, 1, 'no controller: one pass');
+  const c = s.controller();
+  c.aim(0.005);
+  s.frame();
+  const overlay = s.renderer.rendered.at(-1)!;
+  assert.equal(s.renderer.rendered.length - passes, 3, 'a second pass for the controller ray');
+  assert.equal(overlay.clippingPlanes.length, 0, 'the ray is not cropped to the panel');
+  assert.ok(s.runtime.controllersObject.showing);
+  const cursor = s.runtime.controllersObject.children[1];
+  assert.ok(cursor.visible, 'the hit cursor sits on the button');
+  s.remove(c.source);
+  s.frame();
+  assert.equal(s.runtime.controllersObject.children.length, 0);
+  await s.runtime.exitXR();
+});
+
+test('a headset page asks for hand tracking from its declared inputs, and leaves it out when hands are turned off', async t => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  for (const [policy, declared, features, inputs] of [
+    ['webxr', { hands: true, controllers: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: false }],
+    ['webxr', { hands: true, controllers: false }, ['hand-tracking'], { hands: true, controllers: false, handRay: false }],
+    ['webxr', { hands: true, controllers: true, handRay: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: true }],
+    // The hand ray never runs without hands.
+    ['off', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false }],
+    ['webxr', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false }],
+    // A page without a declaration (not a headset build) keeps the hand policy's rule, and has no hand ray.
+    ['off', undefined, [], { hands: false, controllers: true, handRay: false }],
+    ['webxr', undefined, ['hand-tracking'], { hands: true, controllers: true, handRay: false }],
+  ] as const) {
+    g.__APP_HAND_POLICY__ = policy;
+    if (declared) g.__APP_XR_INPUTS__ = declared; else delete g.__APP_XR_INPUTS__;
+    const requests = setXr(['immersive-ar']);
+    const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+    await tick();
+    assert.deepEqual(runtime.xrInputs, inputs);
+    await runtime.enterXR();
+    assert.deepEqual(requests, [{ mode: 'immersive-ar', init: { optionalFeatures: features } }], `${policy} ${JSON.stringify(declared)}`);
+    await runtime.exitXR();
+  }
+});
+
+// ---- far pointing with tracked hands -----------------------------------------------------------
+
+const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
+type HoldState = { state: { holder: number | null; hovering: boolean; rayOver: boolean } };
+const handRayPointers = (s: Awaited<ReturnType<typeof controllerSession>>) => s.runtime.interaction.rayPointers().filter((p) => p.source === 'hand-ray');
+
+/** A headset session with the hand ray on, and a hand 30 cm in front of the panel whose ray is on. */
+async function handRaySession(t: { after(fn: () => void): void }, handRay = true) {
+  g.__APP_XR_INPUTS__ = { hands: true, controllers: true, handRay };
+  t.after(() => { delete g.__APP_XR_INPUTS__; });
+  // Unfiltered hands: a moved hand is where it was put on the next frame, whatever the frame timing.
+  const s = await controllerSession({ hands: { smoothing: false, prediction: false } });
+  const settle = (n = 6) => { for (let i = 0; i < n; i++) s.frame(); };
+  /** A hand far from the panel, its ray on (after the resume delay). */
+  const pointing = async (aimX: number, aimY = 0) => {
+    const h = s.hand(aimX, aimY, 0.3);
+    h.aim(aimX, aimY);
+    h.set(false); settle();
+    await wait(HAND_RAY.resumeS * 1000 + 20);
+    settle(2);
+    return h;
+  };
+  return { ...s, settle, pointing };
+}
+
+test('the hand ray is off by default: a far pinch does nothing and nothing is drawn', async (t) => {
+  const s = await handRaySession(t, false);
+  assert.equal(s.runtime.xrInputs.handRay, false);
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const h = await s.pointing(0.005);
+  h.set(true); s.settle(3);
+  h.set(false); s.settle(3);
+  assert.equal(clicks, 0);
+  assert.equal(handRayPointers(s).length, 0, 'no hand ray pointer');
+  assert.equal(s.runtime.controllersObject.children.length, 0, 'no ray or cursor is drawn');
+  await s.runtime.exitXR();
+});
+
+test('a hand ray hovers a far Button, draws a ray ending on it, and a pinch clicks it with source hand-ray', async (t) => {
+  const s = await handRaySession(t);
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  const got: string[] = [];
+  button.on('click', (d) => got.push(`click:${d.source}`));
+  const h = await s.pointing(0.005);
+  assert.equal(handRayPointers(s).length, 1);
+  assert.ok(handRayPointers(s)[0].target, 'the ray hovers the button');
+  assert.ok(s.runtime.controllersObject.showing, 'the ray is drawn');
+  const [beam, cursor] = s.runtime.controllersObject.children;
+  assert.ok(cursor.visible, 'the hit cursor sits on the button');
+  const hit = handRayPointers(s)[0].hit!;
+  const ray = handRayPointers(s)[0].ray;
+  assert.ok(Math.abs(beam.scale.y - hit.distanceTo(ray.origin)) < 1e-6, 'the beam ends at the hit');
+  h.set(true); s.settle(3);
+  h.set(false); s.settle(3);
+  assert.deepEqual(got, ['click:hand-ray']);
+  await s.runtime.exitXR();
+});
+
+test('a hand ray drags a far Slider while pinched and stops when the pinch opens', async (t) => {
+  const s = await handRaySession(t);
+  const slider = s.place(new Slider({ title: 's', value: 0.5, length: 0.15 }), 0);
+  const modes: string[] = [];
+  slider.on('change', (d) => modes.push(String(d.source)));
+  const h = await s.pointing(0);
+  h.set(true); s.settle(3);
+  h.aim(0.03); s.settle(2);
+  assert.ok(Math.abs(slider.value - 0.7) < 1e-3, `dragged to ${slider.value}`);
+  assert.ok(modes.length > 0 && modes.every((m) => m === 'hand-ray'), `change modes ${modes}`);
+  h.set(false); s.settle(3);
+  h.aim(-0.05); s.settle(2);
+  assert.ok(Math.abs(slider.value - 0.7) < 1e-3, 'released: no further change');
+  await s.runtime.exitXR();
+});
+
+test('a hand near a control switches its ray off, and touch works with no hand-ray event', async (t) => {
+  const s = await handRaySession(t);
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  const got: string[] = [];
+  button.on('click', (d) => got.push(`click:${d.source}`));
+  const h = await s.pointing(0.005);
+  assert.equal(handRayPointers(s).length, 1);
+  h.moveTo(0.005, 0, 0.08); s.settle();
+  assert.equal(handRayPointers(s).length, 0, 'within 0.10 m: the ray is off');
+  assert.equal(s.runtime.controllersObject.showing, false, 'its ray and cursor are hidden');
+  // A pinch near the control presses nothing through the ray.
+  h.set(true); s.settle(3);
+  h.set(false); s.settle(3);
+  assert.deepEqual(got, [], 'no click through the ray');
+  // Touch: the fingertip pokes through the button and back.
+  h.moveTo(0.005, 0, 0.03); s.settle();
+  h.moveTo(0.005, 0, -0.004); s.settle();
+  h.moveTo(0.005, 0, 0.04); s.settle();
+  assert.deepEqual(got, ['click:hand'], 'the button clicks by touch');
+  assert.equal(handRayPointers(s).length, 0);
+  await s.runtime.exitXR();
+});
+
+test('the ray stays off at 0.12 m and comes back beyond 0.13 m after 0.15 s', async (t) => {
+  const s = await handRaySession(t);
+  s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  const h = await s.pointing(0.005);
+  h.moveTo(0.005, 0, 0.08); s.settle();
+  assert.equal(handRayPointers(s).length, 0);
+  h.moveTo(0.005, 0, 0.12); s.settle();
+  await wait(HAND_RAY.resumeS * 1000 + 20); s.settle(2);
+  assert.equal(handRayPointers(s).length, 0, 'between 0.10 and 0.13 m it stays off');
+  h.moveTo(0.005, 0, 0.2); s.settle();
+  assert.equal(handRayPointers(s).length, 0, 'not back at once');
+  await wait(HAND_RAY.resumeS * 1000 + 20); s.settle(2);
+  assert.equal(handRayPointers(s).length, 1, 'back after the delay');
+  await s.runtime.exitXR();
+});
+
+test('a pinch begun near a control and carried away does not press through the ray', async (t) => {
+  const s = await handRaySession(t);
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  const far = s.place(new Button({ title: 'f', shape: 'pill', text: 'Far' }), 0.15);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  far.on('click', () => clicks++);
+  const h = await s.pointing(0.155);
+  h.moveTo(0.005, 0, 0.08); s.settle();
+  h.set(true); s.settle(3);
+  h.moveTo(0.005, 0, 0.3); s.settle();
+  await wait(HAND_RAY.resumeS * 1000 + 20); s.settle(2);
+  assert.equal(handRayPointers(s).length, 1, 'the ray is back');
+  assert.equal((far as unknown as { poke: HoldState }).poke.state.holder, null, 'the held pinch took nothing');
+  h.set(false); s.settle(3);
+  assert.equal(clicks, 0);
+  h.set(true); s.settle(3);
+  h.set(false); s.settle(3);
+  assert.equal(clicks, 1, 'a new pinch clicks the far button');
+  await s.runtime.exitXR();
+});
+
+test('a hand ray drag continues when the hand comes near another control, which it does not take', async (t) => {
+  const s = await handRaySession(t);
+  const slider = s.place(new Slider({ title: 's', value: 0.5, length: 0.15 }), 0);
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), -0.2);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const h = await s.pointing(0);
+  h.set(true); s.settle(3);
+  const holder = (slider as unknown as { pinch: HoldState; touch: HoldState });
+  const held = () => holder.pinch.state.holder ?? holder.touch.state.holder;
+  const pointer = held();
+  assert.ok(pointer !== null && pointer < -1, `the hand's ray holds the slider (${pointer})`);
+  h.moveTo(-0.2, 0, 0.004); s.settle();
+  assert.equal(held(), pointer, 'the ray keeps its hold near another control');
+  assert.equal(handRayPointers(s).length, 1, 'the ray stays on while it holds');
+  h.aim(0.03); s.settle(2);
+  assert.ok(Math.abs(slider.value - 0.7) < 1e-3, `still dragging: ${slider.value}`);
+  h.moveTo(-0.2, 0, -0.004); s.settle();
+  assert.equal(clicks, 0, 'the hand takes nothing by touch while its ray holds');
+  h.set(false); s.settle(3);
+  assert.equal(held(), null, 'released when the pinch opens');
+  await s.runtime.exitXR();
+});
+
+test('a lost hand ends its ray hold as lost, and a hand ray and a controller hold different targets', async (t) => {
+  const s = await handRaySession(t);
+  const left = s.place(new Slider({ title: 'l', value: 0.5, length: 0.1 }), -0.12);
+  const right = s.place(new Slider({ title: 'r', value: 0.5, length: 0.1 }), 0.12);
+  const h = await s.pointing(-0.12);
+  h.set(true); s.settle(3);
+  const c = s.controller();
+  c.aim(0.12); s.frame();
+  c.press(0, true); s.frame();
+  c.aim(0.14); s.frame();
+  h.aim(-0.1); s.settle(2);
+  assert.ok(Math.abs(right.value - 0.7) < 1e-3, `the controller drags the right slider: ${right.value}`);
+  assert.ok(Math.abs(left.value - 0.7) < 1e-3, `the hand's ray drags the left slider: ${left.value}`);
+  const ends: string[] = [];
+  for (const target of ['pinch', 'touch'] as const) (left as unknown as Record<string, { on(fn: (e: { type: string; reason?: string; source: string }) => void): void }>)[target].on((e) => { if (e.type === 'end') ends.push(`${e.source}:${e.reason}`); });
+  s.remove(h.source); s.settle(2);
+  assert.deepEqual(ends, ['hand-ray:lost']);
+  assert.equal(handRayPointers(s).length, 0);
+  assert.equal(s.runtime.controllersObject.children.length, 2, 'only the controller ray is still drawn');
+  await s.runtime.exitXR();
 });

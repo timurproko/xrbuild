@@ -8,7 +8,7 @@
 // the handle eases onto each step. A smooth slider ticks softly every 5 % of travel (like the dial's
 // detents) and clicks at each end.
 import * as THREE from 'three';
-import { PinchTarget, PokeTarget, type TargetEvent } from '../index.ts';
+import { isHandId, isRaySource, PinchTarget, PokeTarget, type TargetEvent } from '../index.ts';
 import { Control, PINCH_RADIUS, PINCH_REACH_AHEAD, PINCH_RELEASE_GRACE, placeCursor, sourceOf, touchCursor } from './control.ts';
 import { pitchOf, play } from './sound.ts';
 import { sliderVisual } from './default-visuals.ts';
@@ -39,7 +39,7 @@ const STEP_LABEL_Y = 0.026, STEP_LABEL_Y_BELOW = -0.0225;
 /** A touch drag lets go only once the fingertip is this far in front of the surface (an unsteady finger keeps dragging). */
 export const SLIDER_HOLD_LIFT = 0.015;
 
-export type SliderMode = 'touch' | 'pinch' | 'mouse';
+export type SliderMode = 'touch' | 'pinch' | 'mouse' | 'controller' | 'hand-ray';
 
 export class Slider extends Control {
   /** 0..1 (stepped: step / (steps - 1)) */
@@ -99,6 +99,8 @@ export class Slider extends Control {
     this.listen(this.pinch, (e) => this.onTarget(e, 'pinch', true));
     this.listen(this.touch, (e) => this.onTarget(e, 'touch', true));
     this.listen(this.track, (e) => this.onTarget(e, 'touch', false));
+    // A controller's step action moves one step (a stepped slider) or 1/20 of the range.
+    this.pinch.step = this.touch.step = this.track.step = (d) => this.stepBy(d);
     this.showStatus();
     this.add(this.cursor);
     this.visuals.capture(this);
@@ -106,7 +108,7 @@ export class Slider extends Control {
   }
 
   private onTarget(e: TargetEvent, handMode: SliderMode, fromHandle: boolean): void {
-    const mode: SliderMode = e.source === 'mouse' ? 'mouse' : handMode;
+    const mode: SliderMode = isRaySource(e.source) ? e.source : handMode;
     // A stepped slider's track is a row of choices: a tap moves the thumb to that step without taking hold of it.
     // Only the thumb itself is grabbed and dragged.
     if (this.steps && !fromHandle) {
@@ -124,6 +126,12 @@ export class Slider extends Control {
     } else if (e.type === 'end') {
       this.release();
     }
+  }
+
+  private stepBy(d: 1 | -1): void {
+    if (this.grab) return;
+    const unit = this.steps ? 1 / (this.steps - 1) : 1 / 20;
+    this.moveTo(this.xOf(this.snap(Math.round(this.value / unit + d) * unit)), 'controller');
   }
 
   private xOf(v: number): number { return -this.length / 2 + v * this.length; }
@@ -165,14 +173,14 @@ export class Slider extends Control {
     this.touch.centre.x = hx;
     // A stepped track is its own set of choices: a finger over it lights the step dot, not the thumb.
     const trackHover = this.steps ? 0 : this.track.state.proximity * 0.5;
-    const hoverFrom = Math.max(this.touch.state.proximity, this.pinch.state.proximity * 0.5, trackHover, (this.steps ? this.touch.state.mouseOver || this.pinch.state.mouseOver : this.mouseOver) ? 0.6 : 0);
+    const hoverFrom = Math.max(this.touch.state.proximity, this.pinch.state.proximity * 0.5, trackHover, (this.steps ? [this.touch, this.pinch].some(t => t.state.mouseOver || t.state.rayOver) : this.pointedAt) ? 0.6 : 0);
     // Visuals: the handle eases onto its (snapped) position, lifts while held.
     this.shownX = approach(this.shownX, hx, dt, this.steps ? 16 : 40);
     this.press = approach(this.press, this.grab ? 1 : 0, dt);
     this.hover = approach(this.hover, this.enabled ? hoverFrom : 0, dt);
     this.handle.position.set(this.shownX, 0, HANDLE_Z + this.press * 0.003 - (this.grab?.mode === 'touch' ? Math.min(this.touch.state.depth, TOUCH_TRAVEL) * 0.5 : 0));
     // The touch ring: under a hovering fingertip, then on the handle for the whole touch drag.
-    const heldPoke = [this.touch, this.track].find(t => t.state.held && t.state.holder !== -1);
+    const heldPoke = [this.touch, this.track].find(t => t.state.held && isHandId(t.state.holder));
     const poke = heldPoke ?? (this.track.state.proximity > this.touch.state.proximity ? this.track : this.touch);
     placeCursor(this.cursor, poke, poke === this.track ? TRACK_D : HANDLE_TOP, this.enabled);
     // A stepped slider's track: the ring sits on the centre of the step dot the finger is over, like the switch's knob.
@@ -180,7 +188,7 @@ export class Slider extends Control {
       this.cursor.position.x = this.xOf(this.snap((this.cursor.position.x + this.length / 2) / this.length));
       this.cursor.position.y = 0;
     }
-    const pinched = this.pinch.state.held && this.pinch.state.holder !== -1;
+    const pinched = this.pinch.state.held && isHandId(this.pinch.state.holder);
     // A tap on a stepped track is a choice, not a hold: the thumb arriving at the step is the feedback, without a ring.
     if (this.steps && heldPoke === this.track && !pinched) this.cursor.visible = false;
     else if (this.enabled && (heldPoke || pinched)) {

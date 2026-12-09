@@ -95,7 +95,7 @@ test('plugins left next to the host by an older build make it outdated', async (
 
 test('workspace plugins are configured with the core SDK and install into their own bin', async () => {
   const vars = pluginCmakeVars('C:/core', 'D:/ws', 'input-test');
-  assert.deepEqual(vars, ['-DXRB_PLUGIN_SDK=C:/core/native/plugin-sdk', '-DXRB_THIRD_PARTY=D:/ws/third_party', '-DXRB_CORE_THIRD_PARTY=C:/core/third_party', '-DXRB_PLUGIN_BIN_DIR=D:/ws/plugins/input-test/bin']);
+  assert.deepEqual(vars, ['-DXRB_PLUGIN_SDK=C:/core/native/plugin-sdk', '-DXRB_THIRD_PARTY=D:/ws/third_party', '-DXRB_CORE_THIRD_PARTY=C:/core/.cache/native-deps', '-DXRB_PLUGIN_BIN_DIR=D:/ws/plugins/input-test/bin']);
   const { ws, w } = await layout();
   await w('ws:plugins/input-test/xrb-plugin.json', '{}');
   await w('ws:plugins/input-test/bin/xrb_input_test.dll', 'dll');

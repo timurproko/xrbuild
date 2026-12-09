@@ -16,7 +16,7 @@ test('a branch is <type>/<short-desc>; the worktree is named after the descripti
   }
 });
 
-test('third_party entries are linked, not copied, and unlinking leaves the originals', () => {
+test('dependency entries are linked, not copied, and unlinking leaves the originals', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'worktree-'));
   const from = path.join(tmp, 'primary', 'third_party');
   const to = path.join(tmp, 'wt', 'third_party');
@@ -78,17 +78,36 @@ test('nothing fetched in the primary checkout links nothing', () => {
 test('only core dependencies are linked; the private workspace is never shared', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'worktree-'));
   const primary = path.join(tmp, 'primary'), wt = path.join(tmp, 'wt');
-  fs.mkdirSync(path.join(primary, 'third_party', 'browser'), { recursive: true });
+  fs.mkdirSync(path.join(primary, '.cache', 'native-deps', 'browser'), { recursive: true });
   fs.mkdirSync(path.join(primary, '.xrbuild', 'third_party', 'runtime'), { recursive: true });
-  fs.writeFileSync(path.join(primary, 'third_party', 'browser', 'core.dll'), 'core');
+  fs.writeFileSync(path.join(primary, '.cache', 'native-deps', 'browser', 'core.dll'), 'core');
   fs.writeFileSync(path.join(primary, '.xrbuild', 'third_party', 'runtime', 'plugin.dll'), 'plugin');
 
-  assert.deepEqual(linkWorktreeDependencies(primary, wt, () => {}), { third_party: ['browser'] });
-  assert.ok(fs.lstatSync(path.join(wt, 'third_party', 'browser')).isSymbolicLink());
+  assert.deepEqual(linkWorktreeDependencies(primary, wt, () => {}), { '.cache/native-deps': ['browser'] });
+  assert.ok(fs.lstatSync(path.join(wt, '.cache', 'native-deps', 'browser')).isSymbolicLink());
   assert.ok(!fs.existsSync(path.join(wt, '.xrbuild')));
-  assert.deepEqual(unlinkWorktreeDependencies(wt), { third_party: ['browser'] });
+  assert.ok(!fs.existsSync(path.join(wt, 'third_party')), 'third_party/ is no longer linked');
+  assert.deepEqual(unlinkWorktreeDependencies(wt), { '.cache/native-deps': ['browser'] });
   assert.equal(fs.readFileSync(path.join(primary, '.xrbuild', 'third_party', 'runtime', 'plugin.dll'), 'utf8'), 'plugin');
   fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('linking first moves legacy third_party/ entries of the primary checkout and an old worktree', () => {
+  const { root: primary, g } = repoWith(['chore/old-task']), wt = path.join(primary, '.worktrees', 'old-task'), lines = [];
+  fs.mkdirSync(path.join(primary, 'third_party', 'cef'), { recursive: true });
+  fs.writeFileSync(path.join(primary, 'third_party', 'cef', 'libcef.dll'), 'cef');
+  fs.mkdirSync(path.join(primary, 'third_party', 'nlohmann'), { recursive: true });
+  fs.mkdirSync(path.join(wt, 'third_party'), { recursive: true });
+  fs.symlinkSync(path.join(primary, 'third_party', 'cef'), path.join(wt, 'third_party', 'cef'), 'junction');
+
+  assert.deepEqual(linkWorktreeDependencies(primary, wt, (line) => lines.push(line)), { '.cache/native-deps': ['nlohmann'] });
+  assert.equal(fs.readFileSync(path.join(primary, '.cache', 'native-deps', 'cef', 'libcef.dll'), 'utf8'), 'cef');
+  assert.ok(fs.lstatSync(path.join(wt, '.cache', 'native-deps', 'cef')).isSymbolicLink(), 'the old junction is recreated');
+  assert.equal(fs.readFileSync(path.join(wt, '.cache', 'native-deps', 'cef', 'libcef.dll'), 'utf8'), 'cef');
+  assert.deepEqual(fs.readdirSync(path.join(wt, 'third_party')), []);
+  assert.ok(lines.some((line) => line.startsWith('moved third_party/cef to .cache/native-deps/cef')));
+  unlinkWorktreeDependencies(wt); g('worktree', 'remove', '--force', wt);
+  fs.rmSync(primary, { recursive: true, force: true });
 });
 
 /** A primary checkout with one task worktree per given branch under .worktrees/. */
@@ -96,7 +115,7 @@ function repoWith(branches) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'worktree-repo-'));
   const g = (...a) => execFileSync('git', ['-C', root, ...a], { stdio: 'pipe' }).toString().trim();
   g('init', '--quiet', '-b', 'main');
-  fs.writeFileSync(path.join(root, '.gitignore'), '.worktrees/\n.artifacts/\nthird_party/*\n.xrbuild/\n');
+  fs.writeFileSync(path.join(root, '.gitignore'), '.worktrees/\n.artifacts/\n.cache/\nthird_party/*\n.xrbuild/\n');
   g('add', '-A');
   g('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--quiet', '-m', 'init');
   for (const b of branches) g('worktree', 'add', '--quiet', '-b', b, path.join(root, '.worktrees', worktreeName(b)));
@@ -106,7 +125,7 @@ function repoWith(branches) {
 test('enter creates a branch from origin/main and reuses only that clean registered checkout', () => {
   const { root, g } = repoWith([]);
   g('update-ref', 'refs/remotes/origin/main', g('rev-parse', 'HEAD'));
-  fs.mkdirSync(path.join(root, 'third_party', 'browser'), { recursive: true });
+  fs.mkdirSync(path.join(root, '.cache', 'native-deps', 'browser'), { recursive: true });
   fs.mkdirSync(path.join(root, '.xrbuild', 'third_party', 'runtime'), { recursive: true });
   let installs = 0;
   const options = { root, fetch: false, installFn: (dir) => { installs++; fs.mkdirSync(path.join(dir, 'node_modules')); }, log: () => {} };
@@ -114,11 +133,11 @@ test('enter creates a branch from origin/main and reuses only that clean registe
   assert.equal(dir, path.join(root, '.worktrees', 'task-setup'));
   assert.equal(g('branch', '--show-current'), 'main', 'primary remains on main');
   assert.equal(taskWorktrees(root).find((w) => w.name === 'task-setup').branch, 'chore/task-setup');
-  assert.ok(fs.lstatSync(path.join(dir, 'third_party', 'browser')).isSymbolicLink());
+  assert.ok(fs.lstatSync(path.join(dir, '.cache', 'native-deps', 'browser')).isSymbolicLink());
   assert.ok(!fs.existsSync(path.join(dir, '.xrbuild')));
-  fs.mkdirSync(path.join(root, 'third_party', 'added'));
+  fs.mkdirSync(path.join(root, '.cache', 'native-deps', 'added'));
   assert.equal(enter('chore/task-setup', options), dir);
-  assert.ok(fs.lstatSync(path.join(dir, 'third_party', 'added')).isSymbolicLink(), 're-entry links newly fetched core dependencies');
+  assert.ok(fs.lstatSync(path.join(dir, '.cache', 'native-deps', 'added')).isSymbolicLink(), 're-entry links newly fetched core dependencies');
   assert.ok(!fs.existsSync(path.join(dir, '.xrbuild')), 're-entry does not provision private data');
   assert.equal(installs, 1, 'no second install on reuse');
   assert.equal(taskBranch('chore--task-setup'), 'chore/task-setup');

@@ -13,5 +13,5 @@
     "skipLibCheck": true
   },
   "include": ["packages/*/src/**/*.ts", "packages/*/src/**/*.tsx", "tools/embedded/**/*.ts"],
-  "exclude": ["node_modules", "**/node_modules", "**/test", "**/build", "**/dist", "**/third_party", ".xrbuild", ".artifacts", "embedded"]
+  "exclude": ["node_modules", "**/node_modules", "**/test", "**/build", "**/dist", "**/third_party", ".cache", ".xrbuild", ".artifacts", "embedded"]
 }

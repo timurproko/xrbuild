@@ -1,4 +1,4 @@
-// What the core puts into third_party/: CEF and nlohmann/json, pinned in deps.lock.json next to this
+// What the core puts into .cache/native-deps/: CEF and nlohmann/json, pinned in deps.lock.json next to this
 // file. Each plugin lists its own binaries in plugins/<plugin>/deps.json (pinned in its own
 // deps.lock.json); fetch-deps.mjs collects the core and the plugins present.
 

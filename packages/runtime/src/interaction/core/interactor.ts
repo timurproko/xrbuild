@@ -1,14 +1,48 @@
 // The arbiter (design D6): every frame, converts the hands into each target's local metres,
 // gives each hand one hovered target (the nearest that qualifies), starts a capture on an engage
 // edge, keeps captures through tracking noise and grace-period coasting, and ends them only on
-// the target kind's release rule. The mouse is a third "hand" (a ray) through the same rules.
+// the target kind's release rule. Ray pointers - the mouse, controllers and hands' rays - are
+// further "hands" (rays) through the same rules: each has its own id and its own hover and hold.
 import * as THREE from 'three';
 import { KP } from '../../hands.ts';
 import type { SceneHand } from '../../scene-hands.ts';
-import { GrabTarget, PinchTarget, PokeTarget, VolumeTarget, type AnyTarget, type EventSource, type Target, type TargetEvent } from './targets.ts';
+import { GrabTarget, PinchTarget, PokeTarget, VolumeTarget, type AnyTarget, type EventSource, type RaySource, type Target, type TargetEvent, type TargetKind } from './targets.ts';
 import { DEFAULT_TUNING, type InteractionTuning } from './tuning.ts';
 
 export const MOUSE_ID = -1;
+/** Ids of controller and hand ray pointers start here and count down (-2, -3, ...): never a hand id (>= 0) or the mouse. */
+export const FIRST_CONTROLLER_ID = -2;
+
+/** Whether a holder id is a hand's (not the mouse or a controller ray). */
+export const isHandId = (id: number | null): boolean => id !== null && id >= 0;
+
+/** A ray pointer's public state. */
+export interface RayPointerState {
+  id: number;
+  source: RaySource;
+  ray: THREE.Ray;
+  /** the target under the ray or held by it */
+  target: AnyTarget | null;
+  /** while it holds a target: the world point it drags */
+  world: THREE.Vector3 | null;
+  /** where the ray meets the hovered (or held) target */
+  hit: THREE.Vector3 | null;
+  down: boolean;
+}
+
+export interface RayDownOptions {
+  /** target kinds this press may take; default: every kind */
+  kinds?: readonly TargetKind[];
+}
+
+interface RayPointer {
+  id: number;
+  source: RaySource;
+  ray: THREE.Ray | null;
+  down: boolean;
+  target: AnyTarget | null;
+  hit: THREE.Vector3 | null;
+}
 
 interface Capture {
   target: AnyTarget;
@@ -75,10 +109,10 @@ export class Interactor {
   private readonly captures = new Map<number, Capture>();
   private readonly memory = new Map<number, HandMemory>();
   private readonly frames = new Map<AnyTarget, Frame>();
-  private mouseRay: THREE.Ray | null = null;
-  private mouseDown = false;
-  private mouseTarget: AnyTarget | null = null;
-  private mouseHit: THREE.Vector3 | null = null;
+  /** Ray pointers by id: the mouse (MOUSE_ID), controllers and hand rays. */
+  private readonly rays = new Map<number, RayPointer>();
+  /** Hands that take nothing by touch for now (their ray holds a target). */
+  private readonly directPaused = new Set<number>();
   /** scene units per metre of the last update */
   private unitsPerMetre = 1;
   private readonly now: () => number;
@@ -133,18 +167,39 @@ export class Interactor {
    * once the button takes it). `hit` is where the ray meets the hovered target, for a cursor that sits on it.
    */
   get pointer(): { ray: THREE.Ray; target: AnyTarget | null; world: THREE.Vector3 | null; hit: THREE.Vector3 | null; down: boolean } | null {
-    if (!this.mouseRay) return null;
-    const c = this.captures.get(MOUSE_ID);
-    return { ray: this.mouseRay, target: c?.target ?? this.mouseTarget, world: c ? c.world.clone() : null,
-      hit: c ? c.world.clone() : this.mouseHit?.clone() ?? null, down: this.mouseDown };
+    const p = this.rayPointer(MOUSE_ID);
+    return p && { ray: p.ray, target: p.target, world: p.world, hit: p.hit, down: p.down };
+  }
+
+  /** One ray pointer's state (its last ray, the target under or held by it), or null while it has no ray. */
+  rayPointer(id: number): RayPointerState | null {
+    const p = this.rays.get(id);
+    if (!p?.ray) return null;
+    const c = this.captures.get(id);
+    return { id, source: p.source, ray: p.ray, target: c?.target ?? p.target, world: c ? c.world.clone() : null,
+      hit: c ? c.world.clone() : p.hit?.clone() ?? null, down: p.down };
+  }
+
+  /** Every ray pointer that has a ray: the mouse, the controllers and the hands' rays. */
+  rayPointers(): RayPointerState[] {
+    const out: RayPointerState[] = [];
+    for (const id of this.rays.keys()) { const p = this.rayPointer(id); if (p) out.push(p); }
+    return out;
   }
 
   /** Pointer left the canvas: no hover, no cursor. */
   pointerLeave(): void {
-    this.mouseRay = null;
-    this.mouseTarget = null;
-    this.mouseHit = null;
+    const m = this.ray(MOUSE_ID, 'mouse');
+    m.ray = null;
+    m.target = null;
+    m.hit = null;
     for (const t of this.targets) t.state.mouseOver = false;
+  }
+
+  private ray(id: number, source: RaySource): RayPointer {
+    let p = this.rays.get(id);
+    if (!p) { p = { id, source, ray: null, down: false, target: null, hit: null }; this.rays.set(id, p); }
+    return p;
   }
 
   private tuningOf(t: Target): InteractionTuning {
@@ -166,7 +221,7 @@ export class Interactor {
 
     // Captures first: hands keep their target until its release rule says otherwise.
     for (const [id, c] of [...this.captures]) {
-      if (id === MOUSE_ID) continue;
+      if (this.rays.has(id)) continue;  // a ray pointer moves its hold itself
       const h = present.get(id);
       if (!h) { this.end(id, c, 'lost'); continue; }
       if (h.hand.coasting) continue;  // no new data: hold on, no move
@@ -182,6 +237,7 @@ export class Interactor {
       const grabEdge = h.hand.grabbing && !mem.grabbing;
       mem.pinching = h.hand.pinching;
       mem.grabbing = h.hand.grabbing;
+      if (this.directPaused.has(id)) { mem.hovered = new Set(); continue; }
       if (this.captures.has(id) || h.hand.coasting) continue;
       let best: Candidate | null = null, engaging: Candidate | null = null;
       for (const t of this.targets) {
@@ -206,11 +262,19 @@ export class Interactor {
     }
     for (const id of [...this.memory.keys()]) if (!present.has(id) && id !== MOUSE_ID) this.memory.delete(id);
 
-    // Mouse: hover from the last pointer position.
-    if (this.mouseRay && !this.captures.has(MOUSE_ID)) {
-      const hit = this.pick(this.mouseRay);
-      this.mouseTarget = hit?.target ?? null;
-      this.mouseHit = hit?.world ?? null;
+    // Ray pointers: hover from each one's last ray.
+    for (const p of this.rays.values()) {
+      if (!p.ray || this.captures.has(p.id)) continue;
+      const hit = this.pick(p.ray);
+      p.target = hit?.target ?? null;
+      p.hit = hit?.world ?? null;
+    }
+    const mouseTarget = this.rays.get(MOUSE_ID)?.target ?? null;
+    const rayTargets = new Set<AnyTarget>();
+    for (const p of this.rays.values()) {
+      if (p.id === MOUSE_ID || !p.ray) continue;
+      const t = this.captures.get(p.id)?.target ?? p.target;
+      if (t) rayTargets.add(t);
     }
 
     // Publish state.
@@ -224,16 +288,94 @@ export class Interactor {
       s.held = holder !== null;
       s.holder = holder;
       s.depth = holder !== null ? this.captures.get(holder)!.depth : hover?.depth ?? 0;
-      s.mouseOver = this.mouseTarget === t;
+      s.mouseOver = mouseTarget === t;
+      s.rayOver = rayTargets.has(t);
     }
+  }
+
+  // ---- hands near controls (for a hand's ray) -----------------------------------------------
+
+  /** Whether a hand hovered a target by touch in the last update (poke, pinch, grab or volume). */
+  handHovers(handId: number): boolean {
+    return (this.memory.get(handId)?.hovered.size ?? 0) > 0;
+  }
+
+  /**
+   * While paused, a hand takes and hovers nothing by touch (its pinch edges are still tracked, so none fires late):
+   * a hand whose ray holds a target. A hold it already has by touch is not affected.
+   */
+  pauseDirect(handId: number, paused: boolean): void {
+    if (paused) this.directPaused.add(handId);
+    else this.directPaused.delete(handId);
+  }
+
+  /**
+   * Metres from a hand's index fingertip or pinch point to the nearest enabled target it could take by touch (inside
+   * an open modal only): a poke target's surface, a pinch or grab target's engage sphere, a volume's sphere. 0 inside
+   * one; Infinity when none is within `limit` (the search stops there).
+   */
+  directDistance(hand: SceneHand, limit = Infinity): number {
+    let best = limit;
+    let found = false;
+    for (const t of this.targets) {
+      if (!t.enabled || !this.inModal(t)) continue;
+      const f = this.frames.get(t) ?? this.frameOf(t);
+      for (const w of [hand.tip, hand.pinchPoint]) {
+        const p = this.toLocal(f, w);
+        let d: number;
+        if (t.kind === 'poke') d = Interactor.pokeDistance(t, p, best);
+        else if (t.kind === 'pinch' || t.kind === 'grab') {
+          const radius = t.radius ?? (t.kind === 'pinch' ? this.tuningOf(t).pinchRadius : this.tuningOf(t).grabRadius);
+          d = Math.max(0, p.distanceTo(t.position) - radius);
+        } else d = Math.max(0, p.distanceTo(t.position) - t.radius);
+        if (d <= best) { best = d; found = true; }
+      }
+    }
+    return found ? best : Infinity;
+  }
+
+  /**
+   * Distance from a local point (metres) to a poke target's surface: its outline from the rest surface down to full
+   * travel. The outline is only a test, so the sideways distance is sampled on rings 5 mm apart, up to `limit`.
+   */
+  private static pokeDistance(t: PokeTarget, p: THREE.Vector3, limit: number): number {
+    const gap = p.z - t.top;
+    const dz = gap >= 0 ? gap : Math.max(0, -gap - t.travel);
+    if (dz > limit) return Infinity;
+    if (t.inside(p.x, p.y)) return dz;
+    const reach = Number.isFinite(limit) ? Math.sqrt(limit * limit - dz * dz) : 1;
+    for (let r = POKE_RING_STEP; r <= reach + 1e-9; r += POKE_RING_STEP) {
+      for (let i = 0; i < POKE_RING_SAMPLES; i++) {
+        const a = (i / POKE_RING_SAMPLES) * Math.PI * 2;
+        if (t.inside(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r)) return Math.hypot(r, dz);
+      }
+    }
+    return Infinity;
   }
 
   // ---- mouse --------------------------------------------------------------------------------
 
   /** Pointer moved: `ray` in world coordinates (from the camera through the pointer). */
   pointerMove(ray: THREE.Ray): void {
-    this.mouseRay = ray.clone();
-    const c = this.captures.get(MOUSE_ID);
+    this.rayMove(MOUSE_ID, ray, 'mouse');
+  }
+
+  /** Pointer pressed: takes the nearest target under the ray. Returns true if one was taken. */
+  pointerDown(ray: THREE.Ray): boolean {
+    return this.rayDown(MOUSE_ID, ray, {}, 'mouse');
+  }
+
+  pointerUp(): void {
+    this.rayUp(MOUSE_ID);
+  }
+
+  // ---- ray pointers -------------------------------------------------------------------------
+
+  /** A ray pointer moved: `ray` in world coordinates. A held target follows it (a move event). */
+  rayMove(id: number, ray: THREE.Ray, source: RaySource = 'controller'): void {
+    const p = this.ray(id, source);
+    p.ray = ray.clone();
+    const c = this.captures.get(id);
     if (!c) return;
     const f = this.frames.get(c.target) ?? this.frameOf(c.target);
     const local = this.rayPoint(c.target, f, ray);
@@ -241,25 +383,58 @@ export class Interactor {
     c.local.copy(local);
     c.world.copy(this.toWorld(c.target, f, local));
     if (c.target.kind === 'poke') c.depth = c.target.travel;
-    c.target.emit(this.event('move', c.target, 'mouse', MOUSE_ID, null, c, ray));
+    c.target.emit(this.event('move', c.target, p.source, id, null, c, ray));
   }
 
-  /** Pointer pressed: takes the nearest target under the ray. Returns true if one was taken. */
-  pointerDown(ray: THREE.Ray): boolean {
-    this.mouseRay = ray.clone();
-    this.mouseDown = true;
-    const hit = this.pick(ray);
+  /**
+   * A ray pointer pressed: takes the nearest free target under the ray (of `kinds`, when given). Returns true if one
+   * was taken. A pointer that already holds a target keeps it.
+   */
+  rayDown(id: number, ray: THREE.Ray, options: RayDownOptions = {}, source: RaySource = 'controller'): boolean {
+    const p = this.ray(id, source);
+    p.ray = ray.clone();
+    p.down = true;
+    if (id !== MOUSE_ID && this.captures.has(id)) return false;
+    const hit = this.pick(ray, options.kinds);
     if (!hit) return false;
-    const c: Capture = { target: hit.target, source: 'mouse', depth: hit.target.kind === 'poke' ? hit.target.travel : 0, local: hit.local, world: hit.world, points: [] };
-    this.captures.set(MOUSE_ID, c);
-    hit.target.emit(this.event('start', hit.target, 'mouse', MOUSE_ID, null, c, ray));
+    const c: Capture = { target: hit.target, source: p.source, depth: hit.target.kind === 'poke' ? hit.target.travel : 0, local: hit.local, world: hit.world, points: [] };
+    this.captures.set(id, c);
+    hit.target.emit(this.event('start', hit.target, p.source, id, null, c, ray));
     return true;
   }
 
-  pointerUp(): void {
-    this.mouseDown = false;
-    const c = this.captures.get(MOUSE_ID);
-    if (c) this.end(MOUSE_ID, c, 'release');
+  /** A ray pointer released: its held target ends with reason `release`. */
+  rayUp(id: number): void {
+    const p = this.rays.get(id);
+    if (p) p.down = false;
+    const c = this.captures.get(id);
+    if (c) this.end(id, c, 'release');
+  }
+
+  /**
+   * A controller or hand ray pointer is gone (no longer tracked, replaced, or a hand's ray switched off): its hold
+   * ends with reason `lost` and it hovers nothing. The mouse leaving the canvas is `pointerLeave`, which keeps a hold.
+   */
+  rayLeave(id: number): void {
+    const p = this.rays.get(id);
+    if (!p) return;
+    const c = this.captures.get(id);
+    if (c) this.end(id, c, 'lost');
+    if (id === MOUSE_ID) { p.ray = null; p.target = null; p.hit = null; p.down = false; return; }
+    this.rays.delete(id);
+    for (const t of this.targets) if (t.state.rayOver && ![...this.rays.values()].some(o => o.id !== MOUSE_ID && (this.captures.get(o.id)?.target ?? o.target) === t)) t.state.rayOver = false;
+  }
+
+  /**
+   * Steps the target a ray pointer holds, or else hovers, by one step up (+1) or down (-1), when that target has a
+   * step handler (a Slider, Dial or Segmented). Returns true if a target stepped.
+   */
+  rayStep(id: number, delta: 1 | -1): boolean {
+    const p = this.rays.get(id);
+    const t = this.captures.get(id)?.target ?? (p?.ray ? p.target : null);
+    if (!t || !t.enabled || !t.step || !this.inModal(t)) return false;
+    t.step(delta);
+    return true;
   }
 
   /**
@@ -292,14 +467,15 @@ export class Interactor {
       // Hand-only component observation must not enable Mouse targets, cursor or capture.
       if (!interact) { observe?.('pointermove', r, e, false); return; }
       this.pointerMove(r);
+      const m = this.ray(MOUSE_ID, 'mouse');
       if (!this.captures.has(MOUSE_ID)) {
-        const hit = this.pick(this.mouseRay!);
-        this.mouseTarget = hit?.target ?? null;
-        this.mouseHit = hit?.world ?? null;
-        for (const t of this.targets) t.state.mouseOver = this.mouseTarget === t;
-        if (canvas.style) canvas.style.cursor = systemCursorNow() ? (this.mouseTarget ? 'pointer' : 'auto') : 'none';
+        const hit = this.pick(m.ray!);
+        m.target = hit?.target ?? null;
+        m.hit = hit?.world ?? null;
+        for (const t of this.targets) t.state.mouseOver = m.target === t;
+        if (canvas.style) canvas.style.cursor = systemCursorNow() ? (m.target ? 'pointer' : 'auto') : 'none';
       }
-      observe?.('pointermove', r, e, this.captures.has(MOUSE_ID) || !!this.mouseTarget);
+      observe?.('pointermove', r, e, this.captures.has(MOUSE_ID) || !!m.target);
     };
     const up = (e: PointerEvent) => {
       if (!accept(e)) return;
@@ -489,7 +665,7 @@ export class Interactor {
 
   private end(id: number, c: Capture, reason: TargetEvent['reason']): void {
     this.captures.delete(id);
-    const e = this.event('end', c.target, c.source, id, null, c, id === MOUSE_ID ? this.mouseRay : null);
+    const e = this.event('end', c.target, c.source, id, null, c, this.rays.get(id)?.ray ?? null);
     e.reason = reason;
     if (c.target.kind === 'poke') { const mem = this.memoryOf(id); mem.armed.delete(c.target); mem.behind.delete(c.target); }
     c.target.emit(e);
@@ -500,7 +676,7 @@ export class Interactor {
   }
 
   private resetState(t: AnyTarget): void {
-    Object.assign(t.state, { hovering: false, proximity: 0, held: false, depth: 0, holder: null, mouseOver: false });
+    Object.assign(t.state, { hovering: false, proximity: 0, held: false, depth: 0, holder: null, mouseOver: false, rayOver: false });
   }
 
   // ---- mouse picking ------------------------------------------------------------------------
@@ -536,10 +712,11 @@ export class Interactor {
    * Nearest enabled, free target under the ray. A surface the ray actually meets (a poke outline, a
    * volume sphere) beats a pinch / grab target the ray merely passes near, whatever their depth.
    */
-  private pick(ray: THREE.Ray): { target: AnyTarget; local: THREE.Vector3; world: THREE.Vector3 } | null {
+  private pick(ray: THREE.Ray, kinds?: readonly TargetKind[]): { target: AnyTarget; local: THREE.Vector3; world: THREE.Vector3 } | null {
     let best: { target: AnyTarget; local: THREE.Vector3; world: THREE.Vector3; t: number; rank: number } | null = null;
     for (const t of this.targets) {
       if (!t.enabled || this.holderOf(t) !== null || !this.inModal(t)) continue;
+      if (kinds && !kinds.includes(t.kind)) continue;
       const f = this.frames.get(t) ?? this.frameOf(t);
       const r = this.localRay(f, ray);
       let local: THREE.Vector3 | null = null;
@@ -561,6 +738,10 @@ export class Interactor {
     return best;
   }
 }
+
+/** Sideways sampling of a poke outline for directDistance: ring spacing (metres) and samples per ring. */
+const POKE_RING_STEP = 0.005;
+const POKE_RING_SAMPLES = 12;
 
 const surfaceCaster = new THREE.Raycaster();
 /** The nearest point where a world ray meets a visible, drawn mesh under any of `roots`, or null. */

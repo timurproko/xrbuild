@@ -430,7 +430,7 @@ test('native plan keeps workspace layout and builds embedded sources into a core
   assert.equal(user.outputDir, path.join(external, 'bin'));
   for (const project of [bundled, user]) for (const name of ['xrb-runtime.json', 'xrb-runtime.cmake', 'deps.json', 'deps.lock.json']) assert.ok(project.sources.includes(path.join(project.plugin.sourceRoot, name)), `payload input ${name} must invalidate native freshness`);
   const slash = (value: string) => value.split(path.sep).join('/');
-  assert.ok(resolvedPluginCmakeVars(f.core, bundled).includes(`-DXRB_THIRD_PARTY=${slash(path.join(f.core, 'third_party'))}`));
+  assert.ok(resolvedPluginCmakeVars(f.core, bundled).includes(`-DXRB_THIRD_PARTY=${slash(path.join(f.core, '.cache', 'native-deps'))}`));
   assert.ok(resolvedPluginCmakeVars(f.core, user).includes(`-DXRB_THIRD_PARTY=${slash(path.join(f.workspace, 'third_party'))}`));
   await assert.rejects(fs.access(path.join(f.workspace, 'build')), 'planning is read-only');
 });

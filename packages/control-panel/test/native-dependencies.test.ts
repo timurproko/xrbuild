@@ -41,7 +41,7 @@ test('native-library checks are read-only and explicit setup publishes only veri
   const absent = await nativeDependencyStatus(f.core, f.workspace);
   assert.equal(absent.ready, false); assert.equal(absent.blocked, false);
   await assert.rejects(fs.access(f.workspace));
-  assert.equal(await nativeDependencyRoot(f.core, f.workspace), path.join(f.core, 'third_party'));
+  assert.equal(await nativeDependencyRoot(f.core, f.workspace), path.join(f.core, '.cache', 'native-deps'));
   await installNativeDependencies(f.core, f.workspace, f.ctx);
   const ready = await nativeDependencyStatus(f.core, f.workspace);
   assert.equal(ready.ready, true); assert.equal(ready.root, f.generation());

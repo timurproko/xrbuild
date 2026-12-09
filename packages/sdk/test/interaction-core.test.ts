@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { Hand } from '../src/hands.ts';
-import { Interactor, MOUSE_ID } from '../src/interaction/core/interactor.ts';
-import { PinchTarget, PokeTarget, VolumeTarget, type TargetEvent } from '../src/interaction/core/targets.ts';
+import { FIRST_CONTROLLER_ID, Interactor, MOUSE_ID } from '../src/interaction/core/interactor.ts';
+import { GrabTarget, PinchTarget, PokeTarget, VolumeTarget, type TargetEvent } from '../src/interaction/core/targets.ts';
 import type { SceneHand } from '../src/scene-hands.ts';
 import { palmQuaternion } from '../src/interaction/grab.ts';
 
@@ -243,4 +243,215 @@ test('holdLift: a drag poke stays held when the finger lifts slightly and lets g
   at(0.04, 0.036);  // 1.6 cm in front: lifted
   assert.equal(events.at(-1)!.type, 'end');
   assert.equal(events.at(-1)!.reason, 'release');
+});
+
+// ---- ray pointers ----------------------------------------------------------------------------
+
+const DOWN = new THREE.Vector3(0, 0, -1);
+const rayAt = (x: number, y = 0) => new THREE.Ray(new THREE.Vector3(x, y, 1), DOWN);
+const LEFT = FIRST_CONTROLLER_ID, RIGHT = FIRST_CONTROLLER_ID - 1;
+const placed = (x: number) => { const o = new THREE.Object3D(); o.position.x = x; o.updateMatrixWorld(); return o; };
+const trace = (events: TargetEvent[]) => events.map((e) => `${e.type}:${e.source}:${e.handId}@${e.local.x.toFixed(3)}${e.reason ? `:${e.reason}` : ''}`);
+
+test('mouse trace: hover, press, drag and release give the recorded events and state', () => {
+  const ix = new Interactor();
+  const t = ix.add(new PinchTarget(new THREE.Object3D(), { radius: 0.05 }));
+  const events = record(t);
+  ix.update([], 1);
+  ix.pointerMove(rayAt(0.01));
+  ix.update([], 1);
+  assert.equal(t.state.mouseOver, true);
+  assert.equal(t.state.rayOver, false, 'the mouse is not a controller ray');
+  assert.ok(ix.pointerDown(rayAt(0.01)));
+  ix.pointerMove(rayAt(0.03));
+  ix.update([], 1);
+  assert.equal(t.state.holder, MOUSE_ID);
+  ix.pointerUp();
+  assert.deepEqual(trace(events), ['start:mouse:-1@0.010', 'move:mouse:-1@0.030', 'end:mouse:-1@0.030:release']);
+  assert.ok(events.every((e) => e.ray instanceof THREE.Ray));
+  assert.deepEqual(ix.rayPointers().map((p) => p.id), [MOUSE_ID]);
+});
+
+test('ray pointers: two controllers hold two targets with their own ids and events', () => {
+  const ix = new Interactor();
+  const a = ix.add(new PokeTarget(placed(-0.1), { inside: square(0.02), top: 0.02, travel: 0.008 }));
+  const b = ix.add(new PinchTarget(placed(0.1), { radius: 0.05 }));
+  const ea = record(a), eb = record(b);
+  ix.update([], 1);
+  ix.rayMove(LEFT, rayAt(-0.1)); ix.rayMove(RIGHT, rayAt(0.1));
+  ix.update([], 1);
+  assert.ok(a.state.rayOver && b.state.rayOver && !a.state.mouseOver);
+  assert.ok(ix.rayDown(LEFT, rayAt(-0.1)));
+  assert.ok(ix.rayDown(RIGHT, rayAt(0.1)));
+  ix.rayMove(RIGHT, rayAt(0.12));
+  ix.update([], 1);
+  assert.equal(a.state.holder, LEFT);
+  assert.equal(b.state.holder, RIGHT);
+  assert.equal(ix.rayPointer(RIGHT)!.target, b);
+  ix.rayUp(LEFT); ix.rayUp(RIGHT);
+  assert.deepEqual(trace(ea), [`start:controller:${LEFT}@0.000`, `end:controller:${LEFT}@0.000:release`]);
+  assert.deepEqual(trace(eb), [`start:controller:${RIGHT}@0.000`, `move:controller:${RIGHT}@0.020`, `end:controller:${RIGHT}@0.020:release`]);
+});
+
+test('ray pointers: a held target is exclusive across controllers, the mouse and hands', () => {
+  const ix = new Interactor();
+  const t = ix.add(new PinchTarget(new THREE.Object3D(), { radius: 0.05 }));
+  const events = record(t);
+  ix.update([], 1);
+  assert.ok(ix.rayDown(LEFT, rayAt(0)));
+  assert.equal(ix.rayDown(RIGHT, rayAt(0)), false);
+  assert.equal(ix.pointerDown(rayAt(0)), false);
+  ix.update([hand(1, { pinch: [0, 0, 0] })], 1);
+  ix.update([hand(1, { pinch: [0, 0, 0], pinching: true })], 1);
+  assert.equal(t.state.holder, LEFT);
+  assert.deepEqual(types(events), ['start']);
+});
+
+test('ray pointers: a hand and a controller hold different targets independently', () => {
+  const ix = new Interactor();
+  const a = ix.add(new PinchTarget(placed(-0.1), { radius: 0.05 }));
+  const b = ix.add(new PinchTarget(placed(0.1), { radius: 0.05 }));
+  ix.update([hand(1, { pinch: [-0.1, 0, 0] })], 1);
+  ix.update([hand(1, { pinch: [-0.1, 0, 0], pinching: true })], 1);
+  assert.ok(ix.rayDown(LEFT, rayAt(0.1)));
+  ix.update([hand(1, { pinch: [-0.09, 0, 0], pinching: true })], 1);
+  assert.equal(a.state.holder, 1);
+  assert.equal(b.state.holder, LEFT);
+  ix.rayUp(LEFT);
+  ix.update([hand(1, { pinch: [-0.09, 0, 0], pinching: true })], 1);
+  assert.equal(a.state.holder, 1, 'the hand keeps its hold');
+  assert.equal(b.state.held, false);
+});
+
+test('ray pointers: a kind filter takes only grab and volume targets', () => {
+  const ix = new Interactor();
+  const poke = ix.add(new PokeTarget(new THREE.Object3D(), { inside: square(0.02), top: 0.02, travel: 0.008 }));
+  const grabObj = placed(0.1);
+  const grab = ix.add(new GrabTarget(grabObj, { radius: 0.05 }));
+  ix.update([], 1);
+  assert.equal(ix.rayDown(LEFT, rayAt(0), { kinds: ['grab', 'volume'] }), false, 'a button is not grabbed');
+  assert.equal(poke.state.held, false);
+  ix.rayUp(LEFT);
+  assert.ok(ix.rayDown(LEFT, rayAt(0.1), { kinds: ['grab', 'volume'] }));
+  ix.update([], 1);
+  assert.equal(grab.state.holder, LEFT);
+});
+
+test('ray pointers: a modal ends holds outside it and keeps the pointer inside', () => {
+  const ix = new Interactor();
+  const dialog = new THREE.Object3D();
+  const inside = new THREE.Object3D(); inside.position.x = 0.1; dialog.add(inside); dialog.updateMatrixWorld();
+  const outside = ix.add(new PinchTarget(new THREE.Object3D(), { radius: 0.05 }));
+  const inner = ix.add(new PinchTarget(inside, { radius: 0.05 }));
+  const events = record(outside);
+  ix.update([], 1);
+  assert.ok(ix.rayDown(LEFT, rayAt(0)));
+  ix.setModal(dialog);
+  assert.equal(events.at(-1)!.reason, 'disabled');
+  ix.rayUp(LEFT);
+  assert.equal(ix.rayDown(LEFT, rayAt(0)), false, 'nothing outside the modal');
+  ix.rayUp(LEFT);
+  assert.ok(ix.rayDown(LEFT, rayAt(0.1)));
+  assert.equal(inner.state.held || ix.captured(LEFT) === inner, true);
+});
+
+test('ray pointers: a leaving controller ends its hold as lost; removal and disabling end it too', () => {
+  const ix = new Interactor();
+  const t = ix.add(new PinchTarget(new THREE.Object3D(), { radius: 0.05 }));
+  const events = record(t);
+  ix.update([], 1);
+  ix.rayDown(LEFT, rayAt(0));
+  ix.rayLeave(LEFT);
+  assert.equal(events.at(-1)!.reason, 'lost');
+  assert.equal(ix.rayPointer(LEFT), null);
+  ix.update([], 1);
+  assert.equal(t.state.rayOver, false);
+  ix.rayDown(RIGHT, rayAt(0));
+  t.enabled = false;
+  ix.update([], 1);
+  assert.equal(events.at(-1)!.reason, 'disabled');
+  t.enabled = true;
+  ix.rayUp(RIGHT);
+  ix.rayDown(RIGHT, rayAt(0));
+  ix.remove(t);
+  assert.equal(events.at(-1)!.reason, 'removed');
+});
+
+test('ray pointers: step reaches the held or hovered target that has a step handler', () => {
+  const ix = new Interactor();
+  const t = ix.add(new PinchTarget(new THREE.Object3D(), { radius: 0.05 }));
+  const steps: number[] = [];
+  ix.update([], 1);
+  ix.rayMove(LEFT, rayAt(0));
+  ix.update([], 1);
+  assert.equal(ix.rayStep(LEFT, 1), false, 'no handler');
+  t.step = (d) => steps.push(d);
+  assert.ok(ix.rayStep(LEFT, 1));
+  ix.rayDown(LEFT, rayAt(0));
+  assert.ok(ix.rayStep(LEFT, -1));
+  ix.rayMove(RIGHT, rayAt(0.5));
+  ix.update([], 1);
+  assert.equal(ix.rayStep(RIGHT, 1), false, 'nothing under the ray');
+  assert.deepEqual(steps, [1, -1]);
+});
+test('hand rays: directDistance measures to the nearest target a hand could take by touch, modal and limit included', () => {
+  const ix = new Interactor();
+  const panel = new THREE.Object3D();
+  const button = new THREE.Object3D(); button.position.set(0, 0, 0); panel.add(button);
+  const knob = new THREE.Object3D(); knob.position.set(0.5, 0, 0); panel.add(knob);
+  const ball = new THREE.Object3D(); ball.position.set(-0.5, 0, 0); panel.add(ball);
+  panel.updateMatrixWorld(true);
+  const poke = ix.add(new PokeTarget(button, { inside: square(0.02), top: 0.01, travel: 0.005 }));
+  ix.add(new PinchTarget(knob, { radius: 0.05 }));
+  ix.add(new VolumeTarget(ball, { radius: 0.04 }));
+  ix.update([], 1);
+  const near = (tip: V, limit?: number) => ix.directDistance(hand(1, { tip }), limit);
+  assert.ok(Math.abs(near([0, 0, 0.09]) - 0.08) < 1e-9, 'in front of a poke surface: the gap to its top');
+  assert.equal(near([0, 0, 0.007]), 0, 'pressed in, within travel: touching');
+  assert.ok(Math.abs(near([0.05, 0, 0.01]) - 0.03) < 0.006, 'beside the outline: sampled sideways distance');
+  assert.ok(Math.abs(near([0.5, 0, 0.12]) - 0.07) < 1e-9, 'a pinch target: distance to its engage sphere');
+  assert.ok(Math.abs(near([-0.5, 0, 0.1]) - 0.06) < 1e-9, 'a volume: distance to its sphere');
+  assert.equal(near([0, 0, 0.3], 0.14), Infinity, 'nothing within the limit');
+  poke.enabled = false;
+  assert.ok(near([0, 0, 0.09]) > 0.3, 'a disabled target does not count');
+  poke.enabled = true;
+  ix.setModal(knob);
+  assert.ok(Math.abs(near([0, 0, 0.09]) - (Math.hypot(0.5, 0.09) - 0.05)) < 1e-9, 'outside an open modal nothing counts but its own targets');
+});
+
+test('hand rays: a paused hand takes and hovers nothing by touch, and a pinch held across the pause never fires late', () => {
+  const ix = new Interactor();
+  const obj = new THREE.Object3D(); obj.updateMatrixWorld();
+  const t = ix.add(new PinchTarget(obj, { radius: 0.05 }));
+  const events = record(t);
+  ix.pauseDirect(1, true);
+  ix.update([hand(1, { pinch: [0.02, 0, 0], pinching: false })], 1);
+  assert.equal(ix.handHovers(1), false, 'no hover while paused');
+  ix.update([hand(1, { pinch: [0.02, 0, 0], pinching: true })], 1);
+  assert.equal(events.length, 0, 'no take while paused');
+  ix.pauseDirect(1, false);
+  ix.update([hand(1, { pinch: [0.02, 0, 0], pinching: true })], 1);
+  assert.equal(events.length, 0, 'the pinch that closed while paused is not an edge');
+  assert.equal(ix.handHovers(1), false, 'a closed pinch does not hover a pinch target');
+  ix.update([hand(1, { pinch: [0.02, 0, 0], pinching: false })], 1);
+  assert.equal(ix.handHovers(1), true, 'hover returns after the pause');
+  ix.update([hand(1, { pinch: [0.02, 0, 0], pinching: true })], 1);
+  assert.equal(types(events).join(), 'start', 'a new pinch takes it');
+});
+
+test('hand rays: a hand-ray pointer reports its source and lights rayOver like a controller', () => {
+  const ix = new Interactor();
+  const obj = new THREE.Object3D(); obj.updateMatrixWorld();
+  const t = ix.add(new PokeTarget(obj, { inside: square(0.02), top: 0, travel: 0.005 }));
+  const events = record(t);
+  const ray = new THREE.Ray(new THREE.Vector3(0, 0, 0.3), new THREE.Vector3(0, 0, -1));
+  ix.rayMove(FIRST_CONTROLLER_ID, ray, 'hand-ray');
+  ix.update([], 1);
+  assert.equal(t.state.rayOver, true);
+  assert.equal(t.state.mouseOver, false);
+  assert.equal(ix.rayDown(FIRST_CONTROLLER_ID, ray, { kinds: ['poke', 'pinch'] }, 'hand-ray'), true);
+  ix.rayUp(FIRST_CONTROLLER_ID);
+  assert.deepEqual(events.map((e) => `${e.type}:${e.source}`), ['start:hand-ray', 'end:hand-ray']);
+  ix.rayLeave(FIRST_CONTROLLER_ID);
+  assert.equal(t.state.rayOver, false);
 });

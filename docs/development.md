@@ -36,7 +36,7 @@ Related: [Confidentiality](confidentiality.md) for what must stay out of this re
 - `embedded/` - core-owned product workspace for approved public plugins/projects; no independent `.git`.
   Same root-relative manifests and `plugins/`, `projects/<section>/<id>/`, `docs/`, `third_party/` structure as a user
   workspace. Product sources/defaults are read-only in ordinary panel use; user config belongs in
-  `<selected-workspace>/config/plugins/<id>/`. Developer public dependency fetches use core `third_party/`; explicit
+  `<selected-workspace>/config/plugins/<id>/`. Developer public dependency fetches use core `.cache/native-deps/`; explicit
   desktop setup can provision checked user-owned core native dependencies without changing product sources.
   Embedded project IDs are origin-qualified and retain stable logical identity through organization changes. Embedded
   apps use the normal compact Develop/Publish/Build UI and support ordinary settings/name/icon edits, development,
@@ -81,8 +81,11 @@ Related: [Confidentiality](confidentiality.md) for what must stay out of this re
   Reviewed cache cleanup removes only owned obsolete working generations, preserving reserved/published/current/unknown/
   Git/private/KEEP data and all user configuration/recordings. It never auto-removes stale locks.
   See `docs/embedded-extensions.md` for implemented contracts and remaining rollout work.
-- `tools/fetch-deps` - native binaries with pinned SHA-256s: the core's into `third_party/`, the workspace
-  plugins' (`--workspace`) into `<workspace>/third_party/`.
+- `tools/fetch-deps` - native binaries with pinned SHA-256s: the core's into the git-ignored `.cache/native-deps/`
+  (`coreNativeDepsDir`, downloads in `.downloads/`), the workspace plugins' (`--workspace`) into
+  `<workspace>/third_party/`. An older checkout's fetched `third_party/` entries are moved there first, never deleted.
+  A CMake build folder configured by hand keeps the old cached `XRB_THIRD_PARTY`: delete its `CMakeCache.txt` or
+  pass `-DXRB_THIRD_PARTY=` once.
 - `tools/name-guard` - the name guard (hashes in `banned.sha256`).
 - `tools/worktree` - `pnpm worktree add|enter`: a task checkout in `.worktrees/` shares only the fetched core
   dependencies; its builds stay local to it. A private workspace is cloned into it independently, never linked.
@@ -101,7 +104,7 @@ Related: [Confidentiality](confidentiality.md) for what must stay out of this re
 ## Build and run (Windows, VS 2022 Build Tools)
 
 ```
-pnpm fetch-deps                                   # once; the core's third_party/
+pnpm fetch-deps                                   # once; the core's .cache/native-deps/
 pnpm fetch-deps:repo                              # refresh .xrbuild assets from external sources when available;
                                               # a Git LFS clone already has the pinned binaries
 pnpm fetch-deps --workspace                       # user workspace plugins (XRB_HOME or home default)
@@ -139,7 +142,7 @@ below names the phase (or the existing Rebuild recipe's current named step), not
 remain available in diagnostics. It moves into the panel only after every phase succeeds, or shows why preparation failed.
 `--open` still opens the browser once the panel is ready.
 
-When the host must be compiled and neither the snapshot nor the checkout's `third_party/` has the pinned core native
+When the host must be compiled and neither the snapshot nor the checkout's `.cache/native-deps/` has the pinned core native
 libraries (a fresh worktree has not run `pnpm fetch-deps`), Preparing application runtime first downloads them into the
 snapshot's own user-owned generation, exactly like Desktop setup; the checkout is not written. A failure names the
 actual error (for example the compiler's or CMake's message, not only "Command exited with 1") in the shared progress
