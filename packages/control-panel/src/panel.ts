@@ -90,7 +90,7 @@ import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandPro
 import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
 import { discoverPublishers, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
-import { compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
+import { appVersionDocument, compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
 
@@ -1156,7 +1156,8 @@ export class Panel {
     return (await resolveAppHandPreset(this.repo, this.workspace, effective?.manifest ?? {})).profile;
   }
 
-  private async publicationApp(p: Project, m: Manifest, policy: 'off' | 'native' | 'webxr', profile: HandProfile): Promise<string> {
+  /** A fresh staged copy of the app for one publish; a versioned publish also stamps its release version into the page. */
+  private async publicationApp(p: Project, m: Manifest, policy: 'off' | 'native' | 'webxr', profile: HandProfile, version?: string): Promise<string> {
     const root = path.join(this.workspace, 'build', 'publication-inputs');
     assertWritablePath(this.repo, this.workspace, root); await fs.mkdir(root, { recursive: true });
     const generation = await fs.mkdtemp(path.join(root, 'p-'));
@@ -1164,6 +1165,10 @@ export class Panel {
       runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: policy, handProfile: profile,
       projectName: m.name, identity: {}, out: path.join(generation, 'out'), workDir: path.join(generation, 'work'), log: () => {},
     }, path.join(generation, 'inputs'), this.entryOf(p, m) === p.dir);
+    if (version !== undefined) {
+      const index = path.join(staged.app, 'index.html');
+      await fs.writeFile(index, appVersionDocument(await fs.readFile(index, 'utf8'), version));
+    }
     return staged.app;
   }
 
@@ -1757,7 +1762,7 @@ ${target.identity.slug}`;
     const release = { version: version as string, expectedRevision: catalog.revision };
     return this.startJob('publication', p.id, `build and ${operation} ${version} (${publisher.name}): ${m.name}`, async (ctx) => {
       await build(ctx);
-      return releases.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!), publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line });
+      return releases.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, release.version), publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line });
     }, operation, snapshot, release);
   }
 

@@ -34,6 +34,21 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 export const nextPatchVersion = (version: string) => { const p = version.split('.').map(Number); return `${p[0]}.${p[1]}.${p[2]! + 1}`; };
+/**
+ * The published page with its release version stamped as `<meta name="app-version" content="...">`, which the runtime's
+ * `getAppVersion()` reads in a plain browser. Any `app-version` meta already in the page is replaced, so the page always
+ * reports the release it was published as; the tag goes first in `<head>` (or first in the document without one).
+ */
+export function appVersionDocument(document: string, version: string): string {
+  const problem = versionProblem(version);
+  if (problem) throw new Error(`publication ${problem}`);
+  const tag = `<meta name="app-version" content="${version}">`;
+  const cleaned = document.replace(/[ \t]*<meta\b[^>]*\bname\s*=\s*(["']?)app-version\1(?=[\s/>])[^>]*>[ \t]*(\r?\n)?/gi, '');
+  const head = /<head\b[^>]*>/i.exec(cleaned);
+  if (head) return cleaned.slice(0, head.index + head[0].length) + tag + cleaned.slice(head.index + head[0].length);
+  const doctype = /^\s*<!doctype\b[^>]*>/i.exec(cleaned);
+  return doctype ? doctype[0] + tag + cleaned.slice(doctype[0].length) : tag + cleaned;
+}
 /** The highest stable version among retained releases, or null without semantic history. */
 export function highestVersion(versions: Array<string | null | undefined>): string | null {
   let best: string | null = null;

@@ -5,6 +5,6 @@
 
 ## 2. Publication stamps the release version
 
-- [ ] 2.1 Stamp helper replaces any `app-version` meta in `index.html`; the panel stamps the staged publication copy with the release version
-- [ ] 2.2 Panel test through the bundled local-test publisher on a free port: publish 0.1.0 and 0.1.1, activate 0.1.0; each served page reports its own version, a legacy publish none
-- [ ] 2.3 `docs/publisher-plugins.md` states that a versioned publish receives the version in the page
+- [x] 2.1 Stamp helper replaces any `app-version` meta in `index.html`; the panel stamps the staged publication copy with the release version
+- [x] 2.2 Panel test through the bundled local-test publisher on a free port: publish 0.1.0 and 0.1.1, activate 0.1.0; each served page reports its own version, a legacy publish none
+- [x] 2.3 `docs/publisher-plugins.md` states that a versioned publish receives the version in the page

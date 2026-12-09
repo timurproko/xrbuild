@@ -30,6 +30,12 @@ version source.
   bytes handed to `releases.publish`, so the publisher's retained snapshot carries it and activation needs no change.
   Any `app-version` meta the source already had is replaced, so the published value is always the release's.
 
+- **Implementation details (decided during implementation).** The tag goes first in `<head>` (after the doctype when
+  the page has no `<head>`, else at the very start); every earlier `app-version` meta is removed with its line, while
+  similar names (`app-version-note`) stay. Only a validated three-part release version is ever written, so no escaping
+  is needed. The Azure publisher needs no change: a test hands it the panel's staged copies on its in-memory storage and
+  checks that the retained release pages and an activation of the older release carry their own version.
+
 ## Risks / Trade-offs
 
 - Apps already calling `getHostInfo()?.appVersion` must switch to `getAppVersion()` to see the published version;
