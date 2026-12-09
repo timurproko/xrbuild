@@ -17,16 +17,20 @@ export interface HeadsetInputs {
   controllers: boolean;
   /** far pointing with a tracked hand's target ray and a pinch: only with hands on and a declared `true` */
   handRay: boolean;
+  /** how tracked controllers are drawn: models from the app's own files, the simple ray, or no ray line (cursor only) */
+  controllerModels: 'realistic' | 'simple' | 'off';
 }
 /**
  * A headset build's declared inputs (`__APP_XR_INPUTS__`, stamped with the hand policy). Hands need the WebXR hand
  * policy as well; without a declaration (other targets) hands follow that policy and controllers are on. The hand ray
- * is off unless declared `true`, and never on without hands.
+ * is off unless declared `true`, and never on without hands. Controller models are `simple` unless declared, so a page
+ * without the stamp never requests model files.
  */
 export function headsetInputs(policy: HandSourcePolicy, declared?: unknown): HeadsetInputs {
   const d = declared && typeof declared === 'object' && !Array.isArray(declared) ? declared as Record<string, unknown> : {};
   const hands = policy === 'webxr' && d.hands !== false;
-  return { hands, controllers: d.controllers !== false, handRay: hands && d.handRay === true };
+  const controllerModels = d.controllerModels === 'realistic' || d.controllerModels === 'off' ? d.controllerModels : 'simple';
+  return { hands, controllers: d.controllers !== false, handRay: hands && d.handRay === true, controllerModels };
 }
 /** Exactly once, after provider panel conversion and before shared filtering/gestures. */
 export function prepareHandFrame(frame: HandsMessage, profile: HandProfile = handProfile()): HandsMessage {

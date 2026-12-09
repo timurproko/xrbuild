@@ -189,7 +189,9 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   const policy = options.handPolicy ?? options.native?.handPolicy;
   if (policy) {
     const index = path.join(folder, 'index.html');
-    const document = handPolicyDocument(await fs.readFile(index, 'utf8'), policy, options.handProfile ?? options.native?.handProfile ?? options.native?.selection.handProfile, true, true, options.headsetInputs);
+    const document = handPolicyDocument(await fs.readFile(index, 'utf8'), policy, options.handProfile ?? options.native?.handProfile ?? options.native?.selection.handProfile, true, true,
+      // an exported source tree carries no controller models, so its rebuilds draw the simple ray
+      options.headsetInputs && { ...options.headsetInputs, controllerModels: 'simple' });
     await fs.writeFile(index, document); declared['index.html'] = inputHash(document);
   }
   for (const item of packages) {

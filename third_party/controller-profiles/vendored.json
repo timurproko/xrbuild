@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "id": "controller-profiles",
+  "upstream": {
+    "name": "@webxr-input-profiles/assets",
+    "url": "https://github.com/immersive-web/webxr-input-profiles",
+    "version": "1.0.20",
+    "archive": {
+      "url": "https://registry.npmjs.org/@webxr-input-profiles/assets/-/assets-1.0.20.tgz",
+      "sha256": "30df2a2268220fc0d0e034bed1550aabdd7a2500573c5216f64fc70d59c3d91e",
+      "root": "package/"
+    }
+  },
+  "licence": {
+    "id": "MIT",
+    "file": "LICENSE.md"
+  },
+  "files": {
+    "LICENSE.md": {
+      "size": 1094,
+      "sha256": "0ef0c87e8ffdd0681f332dc3b39f284dee2166d1f853fabc3853884fe81a6f30"
+    },
+    "dist/profiles/meta-quest-touch-plus/left.glb": {
+      "size": 217984,
+      "sha256": "41a35b80221398d37029cbfaa9e39084ccd43e0206be72a5e8460f52e7882cb4"
+    },
+    "dist/profiles/meta-quest-touch-plus/profile.json": {
+      "size": 11430,
+      "sha256": "f69041753f555fb91c36d97fd4a58885f3ceb35e2273b179f59cedd464aec688"
+    },
+    "dist/profiles/meta-quest-touch-plus/right.glb": {
+      "size": 213868,
+      "sha256": "5126d638fb1d03e05d16d8eec3b31b9588df88eaa8b42cc21b857fac3bd44916"
+    },
+    "dist/profiles/meta-quest-touch-pro/left.glb": {
+      "size": 297644,
+      "sha256": "5f64ff585815292bd7e35ac0db67e269cd10dd9f215f8a5f14b29de4c83819f9"
+    },
+    "dist/profiles/meta-quest-touch-pro/profile.json": {
+      "size": 11427,
+      "sha256": "aaf3b93e0b54f3c0154b9cd43f636d2e0e010173aacb61c5a6aa5a209f969905"
+    },
+    "dist/profiles/meta-quest-touch-pro/right.glb": {
+      "size": 300304,
+      "sha256": "de508862ac1460814b9236441982dfe2611ac5b1002d48503186e35a09d38272"
+    },
+    "dist/profiles/oculus-touch-v3/left.glb": {
+      "size": 665820,
+      "sha256": "5a3015792dac074b31607e63eeb75743eac479540a36739e5f94b65335a7f88a"
+    },
+    "dist/profiles/oculus-touch-v3/profile.json": {
+      "size": 11412,
+      "sha256": "438acabcdb360998d9e8fd97526292f5df5bfc88de9033dabe5817b5d5b29cc8"
+    },
+    "dist/profiles/oculus-touch-v3/right.glb": {
+      "size": 665920,
+      "sha256": "18a2e651328b684d3aeeef9f16c083af1eea9c1f98f78f9da94960432c8a021b"
+    }
+  }
+}

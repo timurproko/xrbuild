@@ -20,6 +20,7 @@ import type { PackagerBuildOptions } from './packagers.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, contentSize, copyContent, verifyContent, digest, plainPath, RUNTIME_MANIFEST } from './package-content.ts';
 import { progressReport, timedCheck, type ProgressSink } from './progress-report.ts';
 import { writeStoredZip, STORED_ZIP_FORMAT } from './zip-writer.ts';
+import { stageControllerModels } from './controller-models.ts';
 
 /** The archived mesh runtime's fixed name beside `hand-mesh/mesh.json`. */
 export const MESH_ARCHIVE_FILE = 'runtime.zip';
@@ -216,6 +217,10 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   if (options.handPolicy) document = handPolicyDocument(document, options.handPolicy, snapshot, true, true, options.headsetInputs);
   await fs.writeFile(index, document);
   assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
+  // Realistic controller models ship only in headset builds that draw them: the vendored files, licence, notice and manifest.
+  const controllerModels = options.headsetInputs?.controllers && options.headsetInputs.controllerModels === 'realistic'
+    ? await stageControllerModels(path.join(folder, 'app')) : [];
+  if (controllerModels.length) options.log(`controller models: ${controllerModels.length} files, ${controllerModels.reduce((sum, f) => sum + f.size, 0).toLocaleString('en-US')} bytes`);
   if (runtime) await copyContent(runtime, path.join(folder, 'runtime'), options.signal, copying);
   let meshManifest = closure.mesh?.manifest, meshArchive: { sha256: string } | undefined;
   if (closure.mesh && closure.meshArchive) {
@@ -255,6 +260,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
     ...Object.entries(closure.mesh?.resources?.hashes ?? {}).map(([name, hash]) => [SETUP_RESOURCE_PREFIX + name, hash]),
     ...plugins.flatMap(plugin => plugin.content.files.map(file => [`plugins/${plugin.name}/${file.relative}`, file.hash])),
     ...(icon ? [['app-icon.png', iconHash!]] : []),
+    ...controllerModels.map(file => [`app/${file.path}`, file.sha256]),
   ]);
   if (neutral) {
     const summary = await portableClosureSummary(folder, inventory, closure.decisions, closure.use, options.signal, options.handSelection);

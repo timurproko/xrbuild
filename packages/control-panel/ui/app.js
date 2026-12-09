@@ -11,7 +11,7 @@ import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithS
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
-import { HEADSET_INPUT_KEYS, headsetInputs, withHeadsetInput } from './headset-inputs.js';
+import { CONTROLLER_MODEL_LABELS, CONTROLLER_MODEL_MODES, HEADSET_INPUT_KEYS, headsetInputs, withControllerModels, withHeadsetInput } from './headset-inputs.js';
 import { runPresetStore, mountRunPresets, runValues, sameRunValues } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
@@ -3511,6 +3511,13 @@ function renderDetail(force = false) {
     try { await savePackageChoice(p, (manifest) => withHeadsetInput(manifest, key, checked)); }
     finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }));
+  $('[data-headset-models]')?.addEventListener('change', action(async (event) => {
+    const mode = event.target.value;
+    if (state.embedSaving) { event.target.value = headsetInputs(p.manifest).controllerModels; renderDetail(true); return; }
+    const busy = state.embedSaving = { projectId: p.id, platform: p.packaging.platform, key: 'controllerModels' };
+    try { await savePackageChoice(p, (manifest) => withControllerModels(manifest, mode)); }
+    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
+  }));
   $('#act-dev')?.addEventListener('change', (e) => setDevMode(p, e.target.checked));
   $('#act-fullscreen')?.addEventListener('change', (e) => {
     setAppRunOption('fullscreen', p, e.target.checked);
@@ -3696,7 +3703,15 @@ function headsetInputToggles(p, m) {
     // The hand ray needs hands: unavailable while Hands is unchecked.
     const off = key === 'handRay' && !on.hands;
     return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, key) ? 'aria-busy="true"' : ''} data-tooltip="${esc(off ? 'Needs Hands.' : HEADSET_INPUT_TIPS[key])}"><input type="checkbox" id="act-headset-${key}" data-headset-input="${key}" ${on[key] ? 'checked' : ''} ${off ? 'disabled' : ''}> ${HEADSET_INPUT_LABELS[key]}</label>`;
-  }).join('');
+  }).join('') + controllerModelsChoice(p, on);
+}
+const CONTROLLER_MODELS_TIP = 'How controllers look in the headset: realistic models with their buttons moving, a simple ray, or no ray (only the cursor where it points).';
+/** Controller models: Realistic (default), Simple ray or Off; only while Controllers is checked. */
+function controllerModelsChoice(p, on) {
+  const off = !on.controllers, busy = embedSaving(p, 'controllerModels');
+  return `<div class="dropdown xrb-select-compact headset-controller-models" data-options="${CONTROLLER_MODEL_MODES.join('|')}" data-labels="${esc(JSON.stringify(CONTROLLER_MODEL_LABELS))}" data-tooltip="${esc(off ? 'Needs Controllers.' : CONTROLLER_MODELS_TIP)}">`
+    + `<input type="hidden" id="act-headset-controllerModels" data-headset-models value="${esc(on.controllerModels)}">`
+    + `<button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Controller models" ${busy ? 'aria-busy="true"' : ''} ${off || busy ? 'disabled' : ''}><span class="xrb-option-label">${esc(CONTROLLER_MODEL_LABELS[on.controllerModels])}</span></button></div>`;
 }
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
   ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);

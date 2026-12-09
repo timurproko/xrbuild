@@ -291,7 +291,7 @@ async function controllerSession(options: ConstructorParameters<typeof Runtime>[
     return { source, set, moveTo, aim };
   };
   const remove = (source: object) => { session.inputSources.splice(session.inputSources.indexOf(source), 1); };
-  return { runtime, renderer, session, frame, place, controller, hand, remove };
+  return { runtime, renderer, session, frame, place, controller, hand, remove, poses };
 }
 
 test('a controller ray clicks a Button with source controller', async () => {
@@ -508,15 +508,19 @@ test('each tracked controller shows a ray in an uncropped second pass, gone with
 test('a headset page asks for hand tracking from its declared inputs, and leaves it out when hands are turned off', async t => {
   t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
   for (const [policy, declared, features, inputs] of [
-    ['webxr', { hands: true, controllers: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: false }],
-    ['webxr', { hands: true, controllers: false }, ['hand-tracking'], { hands: true, controllers: false, handRay: false }],
-    ['webxr', { hands: true, controllers: true, handRay: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: true }],
+    ['webxr', { hands: true, controllers: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
+    ['webxr', { hands: true, controllers: false }, ['hand-tracking'], { hands: true, controllers: false, handRay: false, controllerModels: 'simple' }],
+    ['webxr', { hands: true, controllers: true, handRay: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: true, controllerModels: 'simple' }],
     // The hand ray never runs without hands.
-    ['off', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false }],
-    ['webxr', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false }],
+    ['off', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }],
+    ['webxr', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }],
     // A page without a declaration (not a headset build) keeps the hand policy's rule, and has no hand ray.
-    ['off', undefined, [], { hands: false, controllers: true, handRay: false }],
-    ['webxr', undefined, ['hand-tracking'], { hands: true, controllers: true, handRay: false }],
+    ['off', undefined, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }],
+    ['webxr', undefined, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
+    // Controller models are drawn only as declared; an unknown value draws the simple ray.
+    ['webxr', { hands: true, controllers: true, controllerModels: 'realistic' }, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' }],
+    ['webxr', { hands: true, controllers: true, controllerModels: 'off' }, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'off' }],
+    ['webxr', { hands: true, controllers: true, controllerModels: 'cdn' }, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
   ] as const) {
     g.__APP_HAND_POLICY__ = policy;
     if (declared) g.__APP_XR_INPUTS__ = declared; else delete g.__APP_XR_INPUTS__;
@@ -711,4 +715,109 @@ test('a lost hand ends its ray hold as lost, and a hand ray and a controller hol
   assert.equal(handRayPointers(s).length, 0);
   assert.equal(s.runtime.controllersObject.children.length, 2, 'only the controller ray is still drawn');
   await s.runtime.exitXR();
+});
+
+// ---- controller models ------------------------------------------------------------------------
+
+/** A headset page stamped with `controllerModels`, its model files faked in memory (made-up profile, one trigger). */
+async function modelSession(t: { after(fn: () => void): void }, controllerModels: 'realistic' | 'simple' | 'off') {
+  g.__APP_XR_INPUTS__ = { hands: true, controllers: true, controllerModels };
+  t.after(() => { delete g.__APP_XR_INPUTS__; });
+  const s = await controllerSession();
+  const fetched: string[] = [];
+  const models = s.runtime.controllerModelsObject;
+  if (models) {
+    const profile = { profileId: 'maker-pad', layouts: Object.fromEntries(['left', 'right'].map((hand) => [hand, { components: { trigger: { gamepadIndices: { button: 0 },
+      visualResponses: { pressed: { componentProperty: 'button', states: ['default', 'touched', 'pressed'], valueNodeProperty: 'transform', valueNodeName: 'trigger_value', minNodeName: 'trigger_min', maxNodeName: 'trigger_max' } } } } }])) };
+    const files: Record<string, unknown> = { 'xr-controllers/manifest.json': { version: 1, profiles: [{ id: 'maker-pad', path: 'p', fallbacks: [], hands: ['left', 'right'] }] }, 'xr-controllers/p/profile.json': profile };
+    Object.assign((models as unknown as { options: object }).options, {
+      base: 'https://app.local/',
+      fetchJson: async (url: string) => { fetched.push(url); const f = files[url.replace('https://app.local/', '')]; if (!f) throw new Error('HTTP 404'); return f; },
+      loadModel: async () => {
+        const root = new THREE.Group();
+        for (const [name, y] of [['trigger_value', 0], ['trigger_min', 0], ['trigger_max', -0.01], ['body', 0]] as const) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.04), new THREE.MeshBasicMaterial()); m.name = name; m.position.y = y; root.add(m);
+        }
+        return root;
+      },
+    });
+  }
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick(); s.frame(); };
+  const modelController = (handedness: 'left' | 'right' = 'right') => { const c = s.controller(handedness); c.source.profiles = ['maker-pad-2', 'maker-pad']; return c; };
+  return { ...s, models, fetched, settle, modelController };
+}
+
+test('realistic: the model shows at the grip in the controller pass, moves its trigger and hides while a hand is tracked', async (t) => {
+  const s = await modelSession(t, 'realistic');
+  assert.ok(s.models, 'a realistic headset page has a models group');
+  assert.equal(s.models!.parent, (s.runtime as unknown as { controllerOverlay: THREE.Scene }).controllerOverlay);
+  s.frame();
+  assert.deepEqual(s.fetched, [], 'nothing requested before a controller appears');
+  const c = s.modelController();
+  c.aim(0.005);
+  s.frame(); await s.settle();
+  assert.ok(s.models!.showing, 'the model is shown');
+  assert.deepEqual(s.fetched, ['https://app.local/xr-controllers/manifest.json', 'https://app.local/xr-controllers/p/profile.json']);
+  const root = (s.models!.children.at(-1) as THREE.Group).children[0];
+  const grip = s.runtime.toScene(s.runtime.controllers[0].grip!.position);
+  assert.ok(new THREE.Vector3().setFromMatrixPosition(root.matrix).distanceTo(grip) < 1e-6, 'at the grip pose');
+  c.source.gamepad.buttons[0] = { pressed: true, value: 1 } as never;
+  s.frame();
+  assert.ok(Math.abs(root.getObjectByName('trigger_value')!.position.y - -0.01) < 1e-9, 'the trigger node moves to its maximum');
+  const h = s.hand(0.3, 0.1, 0.1);
+  h.set(false); s.frame(); s.frame();
+  assert.equal(s.models!.showing, false, 'a tracked hand hides the model');
+  s.remove(h.source);
+  for (let i = 0; i < 30 && !s.models!.showing; i++) { await new Promise((res) => setTimeout(res, 50)); s.frame(); }
+  assert.ok(s.models!.showing, 'shown again without hands');
+  await s.runtime.exitXR();
+  assert.equal((s.models!.children.at(-1) as THREE.Group).children.length, 0, 'the session end removes the models');
+});
+
+test('a ray passes through another controller\'s model to its Button', async (t) => {
+  const s = await modelSession(t, 'realistic');
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const pointing = s.modelController('right');
+  pointing.aim(0.005);
+  const blocking = s.modelController('left');
+  blocking.aim(0.4);
+  s.frame(); await s.settle();
+  // The other controller's model now sits on the pointing ray, between its origin and the Button.
+  s.poses.set(blocking.source.gripSpace, refOf(0.005, 0, 0.12));
+  s.frame();
+  const blocker = (s.models!.children.at(-1) as THREE.Group).children.find((m) => m.visible && new THREE.Vector3().setFromMatrixPosition(m.matrix).distanceTo(s.runtime.toScene([0.005, 0, 0.12])) < 1e-6);
+  assert.ok(blocker, 'a model sits on the ray');
+  s.models!.updateMatrixWorld(true);
+  const target = s.runtime.interaction.rayPointers().find((p) => p.target)?.target;
+  assert.ok(s.models!.showing);
+  assert.ok(target, 'the Button is the hit target');
+  pointing.press(0, true); s.frame();
+  pointing.press(0, false); s.frame();
+  assert.equal(clicks, 1);
+  await s.runtime.exitXR();
+});
+
+test('off: no model and no beam, the hit cursor shows and the trigger still clicks; simple draws no model', async (t) => {
+  const s = await modelSession(t, 'off');
+  assert.equal(s.models, null, 'no models group');
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const c = s.controller();
+  c.aim(0.005); s.frame();
+  const [beam, cursor] = s.runtime.controllersObject.children;
+  assert.equal(beam.visible, false, 'no beam');
+  assert.ok(cursor.visible, 'the hit cursor shows');
+  assert.ok(s.runtime.controllersObject.showing, 'the cursor is drawn in the controller pass');
+  c.press(0, true); s.frame();
+  c.press(0, false); s.frame();
+  assert.equal(clicks, 1);
+  await s.runtime.exitXR();
+  const simple = await modelSession(t, 'simple');
+  assert.equal(simple.models, null);
+  const d = simple.controller(); d.aim(0.005); simple.frame();
+  assert.ok(simple.runtime.controllersObject.children[0].visible, 'simple keeps the beam');
+  await simple.runtime.exitXR();
 });
