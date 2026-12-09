@@ -36,6 +36,10 @@ const cases = {
       ['Publish tab', [['result-warning', 'Not configured (warning)'], ['result-error', 'Failure (error)'], ['dropdown', 'Publisher marks']]],
     ],
   },
+  'controller-map': {
+    title: 'Controller map', preview: '/design-system/controller-map.html', defaultState: 'user',
+    groups: [['Schemas', [['user', 'Your schema'], ['built-in', 'Built-in (read-only)'], ['warnings', 'Undeclared and mixed']]]],
+  },
   'install-dependencies': {
     title: 'Install dependencies', preview: '/design-system/install-dependencies.html', defaultState: 'ready',
     groups: [

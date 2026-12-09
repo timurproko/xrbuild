@@ -26,10 +26,10 @@
 
 ## 5. A shared controller map component draws both controllers with colour-coded callouts
 
-- [ ] 5.1 Add `packages/control-panel/ui/controller-art.js`: own line art of the left and right controller, front and side views, `data-input` per slot, anchors in SVG units, `currentColor` strokes, no vendor marks (start from the mock in this change).
-- [ ] 5.2 Add the `xrb-controller-map` component (`design-system.css` tokens referencing existing ones, callout rows, leader-line overlay, stacked and line-free narrow layouts) and, if missing, the shared dropdown's option-group row.
-- [ ] 5.3 Register a "Controller map" gallery case in `design-system/gallery.js` and list the component in `DESIGN-SYSTEM.md`.
-- [ ] 5.4 Tests: `design-gallery-browser.test.ts` case renders in light and dark; each slot has one element and one anchor; lines end on anchors at three widths; no lines below 480 px.
+- [x] 5.1 Add `packages/control-panel/ui/controller-art.js`: own line art of the left and right controller, front and side views, `data-input` per slot, anchors in SVG units, `currentColor` strokes, no vendor marks (start from the mock in this change).
+- [x] 5.2 Add the `xrb-controller-map` component (`design-system.css` tokens referencing existing ones, callout rows, leader-line overlay, stacked and line-free narrow layouts) and, if missing, the shared dropdown's option-group row.
+- [x] 5.3 Register a "Controller map" gallery case in `design-system/gallery.js` and list the component in `DESIGN-SYSTEM.md`.
+- [x] 5.4 Tests: `design-gallery-browser.test.ts` case renders in light and dark; each slot has one element and one anchor; lines end on anchors at three widths; no lines below 480 px.
 
 ## 6. Headset apps' Settings card edits the schema on the drawn controllers
 
