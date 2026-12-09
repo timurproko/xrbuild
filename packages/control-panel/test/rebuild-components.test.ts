@@ -11,7 +11,8 @@ import type { JobContext } from '../src/jobs.ts';
 import { readProject } from '../src/projects.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
 
-async function components(t: TestContext) {
+/** `reload` is the demo package's `xrBuild.reload`; `publisher` writes its module for a label (default: the plain one). */
+async function components(t: TestContext, options: { reload?: string | null; publisher?: (label: string) => string; tool?: boolean } = {}) {
   const f = await fixture(t), core = f.core.checkout, user = f.workspace.checkout;
   const write = async (relative: string, value: unknown) => {
     const file = path.join(f.core.publisher, relative);
@@ -21,11 +22,14 @@ async function components(t: TestContext) {
   await write('embedded/package.json', { private: true, packageManager: 'pnpm@9.15.9' });
   await write('embedded/pnpm-workspace.yaml', "packages:\n  - 'projects/*/*'\n  - 'plugins/*'\n");
   await write('embedded/pnpm-lock.yaml', "lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n  plugins/demo: {}\n");
-  await write('embedded/plugins/demo/xrb-plugin.json', { title: 'Demo', type: 'publisher', version: '1.0.0', exports: { 'camera-calibration': './calibration.mjs' } });
+  await write('embedded/plugins/demo/xrb-plugin.json', { title: 'Demo', type: 'publisher', version: '1.0.0', exports: { 'camera-calibration': './calibration.mjs' },
+    ...(options.tool ? { panel: { tools: [{ id: 'demo-tool', label: 'Demo tool', route: '/demo-tool/', module: 'tool.mjs' }] } } : {}) });
+  if (options.tool) await write('embedded/plugins/demo/tool.mjs', toolModule('before'));
   await write('embedded/plugins/demo/calibration.mjs', `export function createCalibrationTools(){return {status:()=>({available:true,reason:'fixture before'}),handle:()=>false,close(){}};}`);
-  await write('embedded/plugins/demo/package.json', { name: 'demo', type: 'module', xrBuild: { publisher: './publisher.mjs', packager: './packager.mjs' } });
+  const reload = options.reload === undefined ? 'in-place' : options.reload;
+  await write('embedded/plugins/demo/package.json', { name: 'demo', type: 'module', xrBuild: { publisher: './publisher.mjs', packager: './packager.mjs', ...(reload ? { reload } : {}) } });
   await write('embedded/plugins/demo/packager.mjs', `import fs from 'node:fs/promises';import path from 'node:path';export const packager={name:'demo-pack',target:'webxr',standalone:true,identityFields:[],validate:()=>[],async build(o){await fs.mkdir(o.out,{recursive:true});const file=path.join(o.out,'fixture.zip');await fs.writeFile(file,'fake-package');return {file,sizeBytes:12};}};`);
-  const module = (label: string) => `export const publisher={name:'demo',label:${JSON.stringify(label)},origin:'https://example.test',validate:()=>[],status:async()=>({state:'unpublished',selectedUrl:''}),publish:async()=>({}),unpublish:async()=>({})};`;
+  const module = options.publisher ?? ((label: string) => `export const publisher={name:'demo',label:${JSON.stringify(label)},origin:'https://example.test',validate:()=>[],status:async()=>({state:'unpublished',selectedUrl:''}),publish:async()=>({}),unpublish:async()=>({})};`);
   await write('embedded/plugins/demo/publisher.mjs', module('before'));
   await f.core.publish();
   git(core, 'pull', '--ff-only');
@@ -47,8 +51,8 @@ async function components(t: TestContext) {
     const response = await fetch(new URL(route, server.url), { method, headers: { origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, body: await response.json() as any };
   };
-  const change = async () => {
-    await write('embedded/plugins/demo/publisher.mjs', module('after'));
+  const change = async (text = module('after')) => {
+    await write('embedded/plugins/demo/publisher.mjs', text);
     const target = await f.core.publish();
     git(core, 'pull', '--ff-only');
     await server.panel.synchronizePluginServices(true);
@@ -241,6 +245,125 @@ test('unsafe output and active setup lock fail closed in a logged job', async t 
   const retry = await f.request('/api/host/rebuild');
   assert.equal((await f.server.panel.jobs.wait(f.server.panel.jobs.get(retry.body.id)!)).state, 'failed');
   assert.equal(f.counts().installs, before);
+});
+
+type Events = { xrbSwapEvents?: string[] };
+// A bundled panel tool that records its closes across generations.
+const toolModule = (label: string) => `export function createWorkspaceTool(){return{handle(req,res){res.setHeader('content-type','text/html');res.end('<h1>${label}</h1>')},close(){(globalThis.xrbSwapEvents??=[]).push('tool-close:${label}')}}}`;
+const events = () => ((globalThis as Events).xrbSwapEvents ??= []);
+// The demo publisher records when its module loads and when an instance closes, across generations (one process).
+const recording = (label: string) => `(globalThis.xrbSwapEvents??=[]).push('load:${label}');export const publisher={name:'demo',label:${JSON.stringify(label)},origin:'https://example.test',validate:()=>[],status:async()=>({state:'unpublished',selectedUrl:''}),publish:async()=>({}),unpublish:async()=>({}),close(){globalThis.xrbSwapEvents.push('close:${label}');${label === 'before-throws' ? "throw new Error('fixture close failed');" : ''}}};`;
+
+test('Rebuild loads a changed bundled publisher in place: its new code answers from the same panel instance', async t => {
+  const f = await components(t, { publisher: recording });
+  t.after(() => { delete (globalThis as Events).xrbSwapEvents; });
+  const project = path.join(f.user, 'projects/unsorted/demo');
+  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist', target: 'webxr' }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<html><body>demo</body></html>');
+  const label = async () => (await f.request('/api/projects/demo', 'GET')).body.publication.publishers.find((item: { name: string }) => item.name === 'demo')?.label;
+  assert.equal(await label(), 'before');
+  const instance = f.server.panel.instanceId;
+  events().length = 0;
+  await f.change(recording('after'));
+  const done = await rebuild(f);
+  assert.equal(done.state, 'done', done.lines.join('\n'));
+  const result = done.result as { restart?: boolean; restartRequired?: boolean; pluginsReloaded?: string[] };
+  assert.deepEqual(result.pluginsReloaded, ['Demo']);
+  assert.equal(result.restart, undefined); assert.equal(result.restartRequired, undefined);
+  assert.ok(done.lines.includes('Plugin services reloaded in place: Demo.'), done.lines.join('\n'));
+  assert.deepEqual(events(), ['close:before', 'load:after'], 'the old publisher closes once, before the new module loads');
+  assert.equal(await label(), 'after', 'the changed module answers through the API');
+  assert.equal(f.server.panel.instanceId, instance);
+  const executed = [...(f.server.panel as unknown as { executedPluginCode: Map<string, string> }).executedPluginCode.keys()];
+  assert.ok(executed.length > 0 && !executed.some(file => file.startsWith(`${f.first.runtime}${path.sep}`)), 'the previous generation leaves no executed-code entries');
+  const panel = (await f.request('/api/panel', 'GET')).body;
+  assert.equal(panel.outdated, false, 'a service loaded from the new generation does not ask for a restart');
+  assert.equal(panel.pid, process.pid);
+  // The source the generation was built from is newer than the process: the old check reported outdated here.
+  assert.ok((await fs.stat(path.join(f.core, 'embedded/plugins/demo/publisher.mjs'))).mtimeMs > f.server.panel.startedMs);
+});
+
+test('a bundled panel tool started from the previous generation starts again from the new one without a restart', async t => {
+  const f = await components(t, { tool: true });
+  t.after(() => { delete (globalThis as Events).xrbSwapEvents; });
+  const page = () => fetch(new URL('/demo-tool/', f.server.url)).then(response => response.text());
+  assert.match(await page(), /before/);
+  await f.write('embedded/plugins/demo/tool.mjs', toolModule('after'));
+  await f.coreRepo.publish(); git(f.core, 'pull', '--ff-only');
+  await f.server.panel.synchronizePluginServices(true);
+  const done = await rebuild(f);
+  assert.equal((done.result as { restartRequired?: boolean }).restartRequired, undefined, done.lines.join('\n'));
+  assert.deepEqual(events(), ['tool-close:before']);
+  assert.deepEqual(await f.request('/api/tools/demo-tool/status', 'GET').then(response => response.body), { state: 'idle', error: '' });
+  assert.match(await page(), /after/, 'the next request starts the tool from the new generation');
+  assert.equal((await f.request('/api/panel', 'GET')).body.outdated, false);
+  // Rebuild all prepares a new generation of unchanged code: the running tool moves to it the same way.
+  const all = await rebuild(f, { all: true });
+  assert.equal((all.result as { restartRequired?: boolean }).restartRequired, undefined, all.lines.join('\n'));
+  assert.ok(all.lines.includes('Plugin services reloaded in place: Demo.'));
+  assert.deepEqual(events(), ['tool-close:before', 'tool-close:after']);
+  assert.match(await page(), /after/);
+});
+
+test('a publisher that does not close in time falls back to a restart and says why', async t => {
+  const f = await components(t, { publisher: label => recording(label === 'before' ? 'before-throws' : label) });
+  t.after(() => { delete (globalThis as Events).xrbSwapEvents; });
+  await f.change(recording('after'));
+  const done = await rebuild(f);
+  assert.equal(done.state, 'done', done.lines.join('\n'));
+  assert.equal((done.result as { restartRequired?: boolean }).restartRequired, true);
+  assert.equal((done.result as { pluginsReloaded?: string[] }).pluginsReloaded, undefined);
+  assert.ok(done.lines.some(line => /^Plugin services were not swapped in place: publisher demo \(Demo\) did not close: fixture close failed\.$/.test(line)), done.lines.join('\n'));
+  assert.ok(done.lines.some(line => /restarts after the rebuild/.test(line)));
+});
+
+test('an undeclared package is not swapped: Rebuild restarts and names it', async t => {
+  const f = await components(t, { reload: null });
+  await f.change();
+  const done = await rebuild(f);
+  assert.equal(done.state, 'done', done.lines.join('\n'));
+  assert.equal((done.result as { restartRequired?: boolean }).restartRequired, true);
+  assert.ok(done.lines.includes('Plugin services were not swapped in place: Demo does not declare xrBuild.reload "in-place".'), done.lines.join('\n'));
+});
+
+test('a new module that fails to load falls back to a restart and names the problem', async t => {
+  const f = await components(t);
+  await f.change('export const publisher = {;');
+  const done = await rebuild(f);
+  assert.equal(done.state, 'done', done.lines.join('\n'));
+  assert.equal((done.result as { restartRequired?: boolean }).restartRequired, true);
+  assert.ok(done.lines.some(line => line.startsWith('Plugin services were not swapped in place: publisher demo did not load from the new generation: bundled:')), done.lines.join('\n'));
+});
+
+test('XRB_PLUGIN_RELOAD=restart restarts after a plugin services reload', async t => {
+  const previous = process.env.XRB_PLUGIN_RELOAD;
+  process.env.XRB_PLUGIN_RELOAD = 'restart';
+  t.after(() => { if (previous === undefined) delete process.env.XRB_PLUGIN_RELOAD; else process.env.XRB_PLUGIN_RELOAD = previous; });
+  const f = await components(t);
+  await f.change();
+  const done = await rebuild(f);
+  assert.equal(done.state, 'done', done.lines.join('\n'));
+  assert.equal((done.result as { restartRequired?: boolean }).restartRequired, true);
+  assert.ok(done.lines.includes('XRB_PLUGIN_RELOAD=restart: the panel restarts after the rebuild to load the changed plugin code.'));
+  assert.equal(f.server.panel.publishers.found[0]!.publisher.label, 'after');
+});
+
+test('a swap waits for a status read already started on the old publisher, and falls back when it does not end', async t => {
+  const f = await components(t);
+  await f.change();
+  const panel = f.server.panel as unknown as { publicationStatuses: Map<string, { refresh: Promise<void> | null }>; statusDrainMs: number };
+  panel.statusDrainMs = 50;
+  // The read starts while components build, so nothing before the reload clears it.
+  const setup = f.server.panel.rebuildDeps.setupServices;
+  f.server.panel.rebuildDeps.setupServices = async (core, workspace, job) => {
+    const built = await setup(core, workspace, job);
+    panel.publicationStatuses.set('demo\nid\nslug', { refresh: new Promise<void>(() => {}) } as never);
+    return built;
+  };
+  const done = await rebuild(f);
+  assert.equal((done.result as { restartRequired?: boolean }).restartRequired, true);
+  assert.ok(done.lines.includes('Plugin services were not swapped in place: a publication status read did not finish within 50 ms.'), done.lines.join('\n'));
 });
 
 test('active consumers prevent replacement and changed in-place code makes Rebuild ask for a restart', async t => {

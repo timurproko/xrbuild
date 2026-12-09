@@ -171,7 +171,9 @@ export function rebuildPresentation(job, error = '') {
     title: panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
     message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? failureSummary(job.error, 'Review setup output and retry explicitly.') : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
       ? rebuildStepText([...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:'))) || `Build ${phase ? phase.slice('plugin '.length) : 'app-host'}…`
-      : failed ? failureSummary(job?.error, 'See build output below.') : 'The host and workspace plugins are ready.'),
+      : failed ? failureSummary(job?.error, 'See build output below.')
+      // A Rebuild that swapped plugin services in place (plugin-services-hot-reload) says so instead of restarting.
+      : !panelRestart && job?.result?.pluginsReloaded?.length ? 'The host and workspace plugins are ready. Plugin code loaded without a restart.' : 'The host and workspace plugins are ready.'),
     output: job?.lines?.length ? displayJobLines(job.lines).join('\n')
       : error ? error : 'Waiting for build output…',
     progress: running ? jobLineProgress(job?.lines, job?.stage) : null,

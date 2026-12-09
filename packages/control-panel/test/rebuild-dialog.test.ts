@@ -152,3 +152,16 @@ test('running job progress comes from its recent output: the package pipeline st
   assert.equal(rebuildPresentation({kind:'host-rebuild',state:'running',lines:['fetch (25%)']}).progress,null,'a rebuild percentage is log output only');
   assert.equal(rebuildPresentation({kind:'host-rebuild',state:'done',lines:['fetch (25%)']}).progress,null);
 });
+
+test('a Rebuild that loaded plugin services in place says so and does not restart', () => {
+  const job = {kind:'host-rebuild',state:'done',lines:['Plugin services reloaded in place: Demo.'],result:{pluginsReloaded:['Demo']}};
+  const view = rebuildPresentation(job);
+  assert.equal(view.title,'Rebuilt'); assert.equal(view.succeeded,true);
+  assert.equal(view.message,'The host and workspace plugins are ready. Plugin code loaded without a restart.');
+  assert.equal(restartsOnClose(job),false);
+  assert.equal(rebuildRestartsAfter(job),false,'loaded in place: no restart');
+  assert.equal(rebuildRestartsAfter(job,{panelOutdated:true}),true,'the panel\'s own changed code still restarts');
+  const fallback = {kind:'host-rebuild',state:'done',lines:[],result:{restartRequired:true}};
+  assert.equal(rebuildPresentation(fallback).title,'Restart needed'); assert.equal(rebuildRestartsAfter(fallback),true);
+  assert.equal(rebuildPresentation({kind:'host-rebuild',state:'done',lines:[],result:{}}).message,'The host and workspace plugins are ready.');
+});

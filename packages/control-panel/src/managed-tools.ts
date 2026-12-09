@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { log } from './env.ts';
 import { isManagedTool, readToolLinks, type ManagedToolLink, type ToolLink } from './navigation.ts';
 import { resolvePluginModule } from './component-resolver.ts';
+import { ServiceRebuildRequired } from './service-artifacts.ts';
 import { containedModule, resolvePluginCatalog } from './extension-catalog.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
 
@@ -69,8 +70,15 @@ export class ManagedTools {
       const selected = current.find(tool => tool.id === runtime.tool.id);
       if (!selected || JSON.stringify(selected) !== JSON.stringify(runtime.tool)) this.invalidate(runtime);
       else if (isManagedTool(selected) && runtime.identity && !runtime.sourceChanged) {
-        try { if (this.moduleIdentity(await this.toolModule(selected)) !== runtime.identity) this.invalidate(runtime); }
-        catch { this.invalidate(runtime); }
+        try {
+          const identity = this.moduleIdentity(await this.toolModule(selected));
+          if (identity !== runtime.identity) { if (this.movedGeneration(runtime, identity)) this.replace(runtime); else this.invalidate(runtime); }
+        } catch (error) {
+          // Its generation is no longer current until Rebuild prepares the next one: the tool stops, and its next start
+          // reports that Rebuild is needed or loads the new generation, without a restart.
+          if (error instanceof ServiceRebuildRequired && runtime.tool.owner?.key.startsWith('bundled:') && !runtime.work) this.replace(runtime);
+          else this.invalidate(runtime);
+        }
       }
     }
     const tools = current.map((tool) => isManagedTool(tool) ? { id: tool.id, label: tool.label, route: tool.route } : tool);
@@ -83,7 +91,35 @@ export class ManagedTools {
   }
 
   pendingWork(): boolean {
-    return [...this.runtimes.values()].some(runtime => !!runtime.retireWork || !!runtime.work && !runtime.sourceChanged);
+    return this.retirements.size > 0 || [...this.runtimes.values()].some(runtime => !!runtime.retireWork || !!runtime.work && !runtime.sourceChanged);
+  }
+
+  /** Closes of tools replaced by a new application component generation that are still running. */
+  private readonly retirements = new Set<Promise<void>>();
+
+  /**
+   * A bundled tool whose only change is the application component generation it loads from (same module, same config,
+   * a new runtime root): Rebuild prepared new plugin code, which the next request loads without a panel restart.
+   */
+  private movedGeneration(runtime: Runtime, identity: string): boolean {
+    if (!runtime.tool.owner?.key.startsWith('bundled:') || runtime.work || !runtime.identity) return false;
+    try {
+      const before = JSON.parse(runtime.identity) as unknown[], after = JSON.parse(identity) as unknown[];
+      return typeof before[3] === 'string' && typeof after[3] === 'string' && before[3] !== after[3] && JSON.stringify(before[4]) === JSON.stringify(after[4]);
+    } catch { return false; }
+  }
+
+  /** Closes a tool's instance from a previous generation and forgets it: its next request starts the new code. */
+  private replace(runtime: Runtime): void {
+    runtime.stop.abort();
+    if (this.runtimes.get(runtime.tool.id) === runtime) this.runtimes.delete(runtime.tool.id);
+    const instance = runtime.instance;
+    runtime.instance = null; runtime.state = 'idle';
+    if (!instance) return;
+    const work: Promise<void> = bounded(Promise.resolve().then(() => instance.close?.()), 5_000)
+      .catch(error => log(`[tools] ${runtime.tool.id} cleanup failed: ${error}`)).finally(() => { this.retirements.delete(work); });
+    this.retirements.add(work);
+    log(`[tools] ${runtime.tool.id} replaced by the new application component generation`);
   }
 
   invalidatePluginRuntimes(): void {
@@ -276,5 +312,6 @@ export class ManagedTools {
       if (runtime.instance) await bounded(runtime.instance.close?.(), 5_000).catch((error) => log(`[tools] ${runtime.tool.id} cleanup failed: ${error}`));
       runtime.instance = null;
     }));
+    await Promise.all([...this.retirements]);
   }
 }
