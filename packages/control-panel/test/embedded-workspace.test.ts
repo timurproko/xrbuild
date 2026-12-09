@@ -216,5 +216,5 @@ test('CLI rejects ambiguous options, skips only absent roots explicitly, and cor
   const scripts = JSON.parse(await fs.readFile(path.join(REPO, 'package.json'), 'utf8')).scripts;
   assert.match(scripts.test, /test:embedded/);
   const ci = await fs.readFile(path.join(REPO, '.github/workflows/ci.yml'), 'utf8');
-  assert.match(ci, /templates\/\|embedded\/\|/); assert.match(ci, /pnpm test:embedded --if-present --workspace=\.artifacts\/embedded-ci/);
+  assert.match(ci, /templates\/\|embedded\/\|/); assert.match(ci, /pnpm test:embedded --workspace=\.artifacts\/embedded-boundary-ci/);
 });
