@@ -24,7 +24,7 @@ export interface XrViewerPose extends XrPose {
 /** A controller's gamepad; xr-standard mapping: 0 trigger, 1 squeeze, 3 thumbstick click, 4/5 face buttons, axes 2/3 thumbstick. */
 export interface XrGamepadLike {
   mapping: string;
-  buttons: readonly { pressed: boolean; value?: number }[];
+  buttons: readonly { pressed: boolean; value?: number; touched?: boolean }[];
   axes: readonly number[];
 }
 export interface XrInputSource {
@@ -309,6 +309,8 @@ export interface XrControllerState {
   /** thumbstick, -1..1, x right and y up positive */
   axes: { x: number; y: number };
   profiles: readonly string[];
+  /** the gamepad's buttons and axes as read this frame (for drawing the controller); null without a gamepad */
+  gamepad: { buttons: { value: number; pressed: boolean; touched: boolean }[]; axes: number[] } | null;
 }
 
 interface ControllerRecord {
@@ -407,6 +409,7 @@ export class XrControllers {
       r.repressed.trigger = r.repressed.squeeze = false;
       out.push({
         id: r.id, handedness: source.handedness, pressed, taps, repressed, axes, profiles: source.profiles ?? [],
+        gamepad: pad ? { buttons: pad.buttons.map((b) => ({ value: b.value ?? (b.pressed ? 1 : 0), pressed: !!b.pressed, touched: !!b.touched })), axes: [...pad.axes] } : null,
         ray: rayPose ? panelRay(rayPose, panel) : null,
         grip: gripPose ? panelPose(gripPose, panel) : null,
       });

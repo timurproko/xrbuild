@@ -27,10 +27,10 @@ default branch before starting.
 
 ## 5. Models follow the grip and animate
 
-- [ ] 5.1 `XrControllerState.gamepad` snapshot from `XrControllers.read`; `index.ts` creates the models group only in realistic headset sessions
-- [ ] 5.2 Models placed at the grip pose each frame, not pickable, removed when the source leaves; visual responses applied from `MotionController.updateFromGamepad()`, missing nodes skipped with one warning
-- [ ] 5.3 Visibility: hidden when not realistic, without a grip pose, or while any hand is tracked; `ControllerRays` draws no beam with `off` and keeps the cursor
-- [ ] 5.4 Fake-session tests: trigger and thumbstick move their nodes, hand tracking hides and restores models, `off` still clicks a Button, a ray passes through a model to its target
+- [x] 5.1 `XrControllerState.gamepad` snapshot from `XrControllers.read`; `index.ts` creates the models group only in realistic headset sessions
+- [x] 5.2 Models placed at the grip pose each frame, not pickable, removed when the source leaves; visual responses applied from the gamepad snapshot, missing nodes skipped with one warning
+- [x] 5.3 Visibility: hidden when not realistic, without a grip pose, or while any hand is tracked; `ControllerRays` draws no beam with `off` and keeps the cursor
+- [x] 5.4 Fake-session tests: trigger and thumbstick move their nodes, hand tracking hides and restores models, `off` still clicks a Button, a ray passes through a model to its target
 
 ## 6. Documentation
 
