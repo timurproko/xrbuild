@@ -48,6 +48,15 @@ supplier files too. Vendor-review trailing-name fingerprints are not used as pro
 the checkout basename can also be the deliberately retained development branding. Supplier-review
 protection at the delivery gate is unchanged.
 
+The rules live in `portable-scan.ts` and `portable-scan-worker.ts`: the same 1 MiB windows with
+their overlap are searched on the calling thread for files up to 4 MiB and on worker threads for
+larger ones, with the same verdict. A complete receipt also records `portableCheck`, the key of
+the verifier version (`PORTABLE_VERIFIER`), the roots and the reviewed supplier hashes. A new
+runtime's file whose path and SHA-256 equal a file of the previous runtime, re-hashed and matching
+its receipt, under an equal key, is not searched again; every file is still re-hashed. Raise
+`PORTABLE_VERIFIER` when a verdict could change; `portable-verifier.test.ts` fails until the rule
+files' hash is recorded. A runtime is kept unchanged only when its receipt carries the current key.
+
 Input/output changes during copying, verification, cancellation or receipt publication cannot
 activate a partial generation. SHA-256 of copied bytes must match the source inventory and the
 verified inventory written to the receipt; normal delivery scanning and archive reconciliation

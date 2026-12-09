@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 // @ts-expect-error plain module of the development launcher
-import { startPreparingPage } from '../../../tools/dev-panel/preparing.mjs';
+import { LOG_LINES, failureReason, startPreparingPage } from '../../../tools/dev-panel/preparing.mjs';
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../ui');
 const get = (port: number, pathname: string, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${port}${pathname}`, { headers });
@@ -17,10 +17,12 @@ test('the preparing page answers every document path, its own assets and the pro
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type') ?? '', /text\/html/);
     assert.match(response.headers.get('content-security-policy') ?? '', /default-src 'self'; script-src 'self'/);
-    assert.match(await response.text(), /xrb-loading-card[\s\S]*Preparing/);
+    // The card itself is the shared preparation card, mounted by the page script.
+    assert.match(await response.text(), /<script type="module" src="\/preparing.js">/);
   }
   assert.match(await (await get(page.port, '/design-system.css')).text(), /\.xrb-loading-card/);
   assert.equal((await get(page.port, '/preparing.js')).status, 200);
+  assert.equal((await get(page.port, '/job-log.js')).status, 200, 'the shared card\'s Copy log module');
   assert.equal((await get(page.port, '/app.js')).status, 404);
   assert.equal((await get(page.port, '/api/ping')).status, 404);
   const refused = await fetch(`http://127.0.0.1:${page.port}/api/restart`, { method: 'POST' });
@@ -72,4 +74,28 @@ test('a failure stays up for a watching page until it was read, and no longer th
   assert.equal(seen.failed, 'Snapshot is in use');
   await failing;
   await assert.rejects(get(watched.port, '/api/preparing'));
+});
+
+test('a failed preparation names its real error instead of the generic exit line', () => {
+  const cmake = ['-- Detecting CXX compile features - done', 'CMake Error at CMakeLists.txt:12 (message):', '  CEF not found in', '  C:/checkout/third_party/cef -',
+    '  run `pnpm fetch-deps` at the repo root', '-- Configuring incomplete, errors occurred!', 'host configure: 3.5 s', 'host: 3.8 s', 'Command exited with 1', 'Command exited with 1'];
+  assert.equal(failureReason(cmake), 'CMake Error at CMakeLists.txt:12 (message): CEF not found in C:/checkout/third_party/cef - run `pnpm fetch-deps` at the repo root');
+  assert.equal(failureReason(['Copying…', 'Native dependency state is blocked']), 'Native dependency state is blocked', 'a plain last reason stays as it is');
+  assert.equal(failureReason(['compiling', 'Command exited with 2']), 'compiling', 'without an error line, the last meaningful line');
+  assert.equal(failureReason([], 'Workspace runtime preparation failed (1)'), 'Workspace runtime preparation failed (1)');
+  assert.ok(failureReason([`error: ${'x'.repeat(600)}`]).length <= 400, 'long reasons are cut for the card');
+});
+
+test('the preparation output reaches the page only with a failure, bounded to its latest lines', async t => {
+  const page = await startPreparingPage({ port: 0, ui, failureHoldMs: 5000 });
+  t.after(() => page.close());
+  for (let i = 0; i < LOG_LINES + 5; i++) page.step(`line ${i}`);
+  const progress = await (await get(page.port, '/api/preparing')).json() as Record<string, unknown>;
+  assert.equal('log' in progress, false, 'progress polls carry no output');
+  const failing = page.fail('CEF not found');
+  const failed = await (await get(page.port, '/api/preparing')).json() as { failed: string; log: string };
+  await failing;
+  const lines = failed.log.split('\n');
+  assert.equal(failed.failed, 'CEF not found');
+  assert.equal(lines.length, LOG_LINES); assert.equal(lines[0], 'line 5'); assert.equal(lines.at(-1), `line ${LOG_LINES + 4}`);
 });

@@ -12,7 +12,41 @@ React controls live at `@app/runtime/ui/react`. The runtime owns the renderer, c
 
 `getAppVersion()` gives the app's version to show: inside the native host the host info's `appVersion`; on a published page in a plain browser the release version publication stamped into the page (`<meta name="app-version">`); otherwise undefined. `getHostInfo()` stays null outside the host.
 
+A headset build declares what its immersive session takes as input in the page (`__APP_XR_INPUTS__`, stamped with the hand policy): `{ hands, controllers }`, both on unless the app's `headset` setting turns one off. `runtime.xrInputs` gives the result. The session asks for the optional `hand-tracking` feature only when `xrInputs.hands` is on. A page without the declaration (any other target) keeps its hand policy, with controllers on. When `xrInputs.controllers` is off, the runtime neither reads nor draws tracked controllers (see below).
+
 For an offline source distribution, copy this complete directory into the app as `runtime/` and declare `"@app/runtime": "file:./runtime"`. Install dependencies and run the app's ordinary Vite dev/build scripts. No imports leave this package. The panel supplies the same package in its managed dependency snapshot.
+
+## Controllers in a headset session
+
+In a WebXR session the runtime reads each tracked controller (a `tracked-pointer` input source without a hand): its
+target ray and grip pose in the virtual panel's frame and its `xr-standard` gamepad. Each controller is a ray
+pointer of `runtime.interaction` (ids -2, -3, ...; the mouse is -1), so it hovers, presses, drags and grabs the UI
+controls like the mouse, with `source: 'controller'`, and shows a thin ray and a hit cursor (`runtime.controllersObject`).
+Putting the controllers down ends their holds; the hands take over; picking them up again works in the same session.
+
+Buttons have no fixed meaning: a mapping binds each input of each hand to an action.
+
+```js
+import { CONTROLLER_INPUTS, CORE_CONTROLLER_ACTIONS, DEFAULT_CONTROLLER_MAPPING } from '@app/runtime';
+
+runtime.setControllerMapping({
+  version: 1, name: 'Mine',
+  bindings: { left: { ...DEFAULT_CONTROLLER_MAPPING.bindings.left, 'thumbstick-y': 'move-panel' },
+              right: { ...DEFAULT_CONTROLLER_MAPPING.bindings.right, 'button-a': 'fire', 'thumbstick-x': 'turn' } },
+});
+runtime.onControllerAction((e) => console.log(e.action, e.kind === 'button' ? e.phase : e.value, e.hand));
+```
+
+- Inputs (`CONTROLLER_INPUTS`): buttons `trigger`, `squeeze`, `thumbstick-up|down|left|right`, `thumbstick-click`,
+  `button-a`, `button-b` (right), `button-x`, `button-y` (left), `menu`; axes `thumbstick-x`, `thumbstick-y`.
+- Core actions (`CORE_CONTROLLER_ACTIONS`): `press`, `grab`, `step-up`, `step-down`, `recenter-panel` (buttons),
+  `move-panel` (an axis: nearer or farther, 0.2 to 1.5 m), `none`.
+- Any other action id is the app's own: the runtime delivers it to `onControllerAction` as `pressed` / `released`
+  (button input) or a value each frame while not zero and once at zero (axis input).
+- The default (`DEFAULT_CONTROLLER_MAPPING`, both hands): trigger `press`, squeeze `grab`, thumbstick up/right
+  `step-up`, down/left `step-down`; nothing else is bound.
+- `parseControllerMapping(json)` validates a mapping and names the offending path; `setControllerMapping` throws
+  for an invalid one and keeps the current mapping. A new mapping applies from the next frame.
 
 ## Standalone constrained hand mathematics
 

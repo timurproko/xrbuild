@@ -178,3 +178,27 @@ test('a hand-mesh plugin is listed as post-processing', async () => {
     await fs.rm(workspace, { recursive: true, force: true });
   }
 });
+
+test('a plugin declared off by default stays off until enabled, and is listed off', async () => {
+  const { pluginEnabled } = await import('../src/extension-catalog.ts');
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-default-off-'));
+  try {
+    const dir = path.join(workspace, 'plugins', 'publisher-cloud');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Cloud', type: 'publisher', version: '0.1.0', enabledByDefault: false }));
+    const meta = await pluginMeta(workspace, 'publisher-cloud');
+    assert.equal(meta.enabledByDefault, false);
+    const plugin = { id: 'publisher-cloud', key: 'workspace:publisher-cloud', meta } as Parameters<typeof pluginEnabled>[0];
+    assert.equal(pluginEnabled(plugin, { disabled: [], settings: {}, panelSettings: {} }), false, 'off with no preference');
+    assert.equal(pluginEnabled(plugin, { disabled: [], enabled: ['workspace:publisher-cloud'], settings: {}, panelSettings: {} }), true, 'on once enabled');
+    assert.equal(pluginEnabled(plugin, { disabled: ['publisher-cloud'], enabled: ['publisher-cloud'], settings: {}, panelSettings: {} }), false, 'disabled wins');
+    const usual = { ...plugin, meta: { ...meta, enabledByDefault: undefined } };
+    assert.equal(pluginEnabled(usual, { disabled: [], settings: {}, panelSettings: {} }), true, 'other plugins stay on by default');
+    const panel = new Panel(workspace, workspace, { send() {} } as ConstructorParameters<typeof Panel>[2]);
+    assert.equal((await panel.managedPlugins())[0].enabled, false, 'the manager lists it off');
+    await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Cloud', type: 'publisher', version: '0.1.0', enabledByDefault: 'no' }));
+    await assert.rejects(pluginMeta(workspace, 'publisher-cloud'), /enabledByDefault must be boolean/);
+  } finally {
+    await fs.rm(workspace, { recursive: true, force: true });
+  }
+});

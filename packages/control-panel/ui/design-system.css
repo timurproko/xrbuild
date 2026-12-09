@@ -848,6 +848,10 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 /* Not clickable now (not needed, or blocked by other work): dimmed further than idle grey, no hover; the reason shows on hover. */
 .xrb-status-item[aria-disabled="true"], .xrb-status-item[aria-disabled="true"]:is(:hover, :focus-visible) { opacity: .45; cursor: default; background: transparent; color: var(--muted); }
 .xrb-status-item[hidden] { display: none; }
+/* More: the permanent menu of advanced actions, first on the left; its items are greyed while blocked. */
+.xrb-status-more { padding: 0 4px; }
+.xrb-status-more svg { display: block; }
+.xrb-status-more-menu [role="menuitem"][aria-disabled="true"] { opacity: .45; cursor: default; }
 .xrb-status-item-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .45; }
 .xrb-status-item[data-needed="true"] .xrb-status-item-dot { opacity: 1; }
 .xrb-status-item[data-needed="true"][data-status-item="restart"] { color: var(--warn); background: var(--warn-soft); }
@@ -899,6 +903,8 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-console-body > [role="tabpanel"][hidden] { display: none; }
 .xrb-console #run-log { max-height: none; overflow: visible; }
 .xrb-console #jobs { max-height: none; overflow: visible; }
+/* An open job output keeps the same space below the log as at its right edge. */
+#jobs .item:has(> .body > details[open]) { padding-bottom: 12px; }
 .xrb-console .xrb-console-debug-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .xrb-console .xrb-console-debug-card[hidden] { display: none; }
 .xrb-console #run-debug:empty { display: none; }

@@ -345,7 +345,14 @@ export function embeddedSnapshotRunner(core: string, workspace: string, work: st
     if (declaration.patterns.includes(RUNTIME_PACKAGE)) await assertAppRuntime(core, await containedPath(snapshot, RUNTIME_PACKAGE));
   };
   return { work, snapshot, env,
-    async install(ctx: JobContext) {
+    /**
+     * `only` names workspace packages: from a complete store, only they, the workspace packages they depend on, the
+     * workspace root and their dependencies are installed (`--filter=<name>...`, `--include-workspace-root`; pnpm still
+     * checks every importer against the frozen lock file). An incomplete or damaged store, or a failed narrowed install,
+     * installs everything.
+     */
+    async install(ctx: JobContext, only: readonly string[] = []) {
+      if (only.some(name => !/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name))) throw new Error('Invalid embedded package name');
       await verifyRuntime();
       ctx.line('Installing the frozen public embedded workspace in a writable snapshot (dependency lifecycle scripts disabled).');
       const install = ['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'];
@@ -367,13 +374,16 @@ export function embeddedSnapshotRunner(core: string, workspace: string, work: st
         const complete = shared && await completeStore(store, key!);
         const damage = complete ? await packageStoreDamage(store, ctx.signal) : null;
         const offline = complete && !damage;
+        // The root's own dependencies (shared tools a package script may call) are kept with the named packages.
+        const narrowed = offline && only.length ? [...only.map(name => `--filter=${name}...`), '--include-workspace-root'] : [];
         if (damage) await renew(`The shared package store is damaged (${damage})`);
         else {
           if (offline) ctx.line(`Installing offline from the shared package store ${path.basename(store)}.`);
-          try { await pnpm(ctx, offline ? [...install, '--offline'] : install, snapshot); }
+          if (narrowed.length) ctx.line(`Installing only ${only.join(', ')} and their dependencies.`);
+          try { await pnpm(ctx, offline ? [...install, '--offline', ...narrowed] : install, snapshot); }
           catch (error) {
             if (!offline || ctx.signal?.aborted) throw error;
-            await renew(`The offline install failed (${(error as Error).message})`);
+            await renew(`The ${narrowed.length ? 'narrowed ' : ''}offline install failed (${(error as Error).message})`);
           }
         }
         const inspect = async (dir: string) => {

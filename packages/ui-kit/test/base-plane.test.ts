@@ -53,19 +53,19 @@ for (const { value: theme, label } of uiKitThemeChoices) {
   });
 }
 
-test('a Button: a 1 cm cap on the base plane whose face presses in 4.5 mm while its back stays on the plane', () => {
+test('a Button: a 17 mm cap (as deep as the dial) on the base plane whose face presses in 4.5 mm while its back stays on the plane', () => {
   for (const shape of ['pill', 'round'] as const) {
     const button = new Button({ title: shape, shape, text: 'Press', icon: shape === 'round' ? ArrowRight : undefined }) as any;
     button.update(1 / 60);
     const cap = button.cap as THREE.Group, box = () => { cap.updateMatrixWorld(true); return new THREE.Box3().setFromObject(cap, true); };
     assert.equal(cap.position.z, 0, `${shape}: at rest the cap stands on the base plane`);
-    assert.ok(Math.abs(box().max.z - 0.0103) < 0.0002, `${shape}: its face (and the text or icon on it) is 1 cm out (${box().max.z})`);
-    assert.equal(button.poke.top, 0.01, `${shape}: the poke surface is the face`);
+    assert.ok(Math.abs(box().max.z - 0.0173) < 0.0002, `${shape}: its face (and the text or icon on it) is 17 mm out, as the dial's (${box().max.z})`);
+    assert.equal(button.poke.top, 0.017, `${shape}: the poke surface is the face`);
     assert.equal(button.poke.travel, 0.0045, `${shape}: the travel is 4.5 mm`);
     // Fully pressed: the face is 4.5 mm in, and nothing goes behind the base plane.
     button.poke.state.depth = 0.0045; button.update(1 / 60);
     const pressed = box();
-    assert.ok(Math.abs(pressed.max.z - (0.0055 + 0.0003 * 0.55)) < 0.0002, `${shape}: pressed, the face is at 5.5 mm (${pressed.max.z})`);
+    assert.ok(Math.abs(pressed.max.z - (0.0125 + 0.0003 * (0.0125 / 0.017))) < 0.0002, `${shape}: pressed, the face is at 12.5 mm (${pressed.max.z})`);
     assert.ok(pressed.min.z >= -1e-9 && backFace(button) >= -1e-9, `${shape}: pressed, nothing is behind the base plane (${pressed.min.z})`);
   }
 });

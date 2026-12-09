@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { containedModule, containedPath, pluginPackageDirs, resolvePluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
+import { loadedFrom, type LoadedFrom } from './plugin-reload.ts';
 
 /** One identity field the packager needs per project (stored in the manifest's `plugins.<platform>` section). */
 export interface IdentityField {
@@ -133,6 +134,8 @@ export interface PackagerBuildOptions {
   /** Resolved SDK source policy frozen into the staged web output. */
   handPolicy?: 'off' | 'native' | 'webxr';
   handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
+  /** A headset build's declared hands and controllers inputs, stamped into its page; absent on other targets. */
+  headsetInputs?: import('./hand-policy-document.ts').XrInputs;
   /** Checked extra input snapshot for hosted debug overlays; omitted for None and WebXR. */
   debug?: { config: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig; cardsDir: string; chartsDir: string };
   /** Project display name, available for package metadata defaults. */
@@ -240,6 +243,8 @@ export interface FoundPackager {
   /** folder of the package.json that declared it */
   dir: string;
   plugin?: ResolvedPlugin;
+  /** Where it was loaded from: the plugin folder inside an application component generation, or null from source. */
+  loaded?: LoadedFrom;
 }
 
 export interface PackagerDiscovery {
@@ -286,9 +291,10 @@ export async function discoverPackagers(repo: string, workspace: string): Promis
   ];
   const conflicts = new Set<string>(), standaloneConflicts = new Set<BuildTarget>();
   for (const { dir, plugin } of candidates) {
-    let decl: unknown;
+    let decl: unknown, xrBuild: unknown;
     try {
-      decl = (JSON.parse(await fs.readFile(await containedPath(dir, 'package.json'), 'utf8')) as { xrBuild?: { packager?: unknown } }).xrBuild?.packager;
+      xrBuild = (JSON.parse(await fs.readFile(await containedPath(dir, 'package.json'), 'utf8')) as { xrBuild?: { packager?: unknown } }).xrBuild;
+      decl = (xrBuild as { packager?: unknown } | undefined)?.packager;
     } catch {
       continue;  // no package.json
     }
@@ -308,7 +314,7 @@ export async function discoverPackagers(repo: string, workspace: string): Promis
       if (useFactory && typeof mod.createPackager === 'function' && !plugin) throw new Error('a packager factory must belong to a plugin');
       const p = useFactory && typeof mod.createPackager === 'function' ? await mod.createPackager(await pluginServiceContext(plugin!, workspace, repo, resolved.runtimeRoot)) : legacy;
       if (!isPackager(p)) throw new Error(`the module does not export a packager (name, identityFields, validate, build; target ${BUILD_TARGETS.join(' or ')} when set)`);
-      found.push({ packager: p, dir, ...(plugin ? { plugin } : {}) });
+      found.push({ packager: p, dir, ...(plugin ? { plugin, loaded: loadedFrom(plugin, dir, resolved.runtimeRoot, xrBuild) } : {}) });
     } catch (e) {
       problems.push(`${where}: ${(e as Error).message}`);
     }

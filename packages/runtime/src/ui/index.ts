@@ -6,7 +6,7 @@ export { Board, type BoardOptions } from './board.ts';
 export { setVisualComposition, type VisualComposition } from './visual-theme.ts';
 export { defaultTheme, accentTheme, accentThemeFor, glassTheme, hardwareTheme, resolveUiKitTheme, visualRoles, type UiKitTheme, type UiKitThemeId, type UiKitThemeSelection, type ThemeOptions, type VisualRole, type VisualRecipe, type GeometryInput } from './visual-theme.ts';
 export { Button, type ButtonOptions } from './button.ts';
-export { Control, sourceOf, touchCursor, placeCursor, type Listener } from './control.ts';
+export { Control, sourceOf, touchCursor, placeCursor, type Listener, type InputSource } from './control.ts';
 export { Dial } from './dial.ts';
 export { Dialog, type DialogOptions } from './dialog.ts';
 export { GlassEdge, type GlassEdgeOptions } from './glass-edge.ts';

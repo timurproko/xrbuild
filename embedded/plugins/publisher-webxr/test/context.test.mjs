@@ -67,6 +67,19 @@ test('a busy loopback port is a clear error, not a half-made publication',async 
   await assert.rejects(p.publish({app:f.app,publication:pub()}),new RegExp(`Port ${blocker.address().port} on 127\.0\.0\.1 is used by another program\. Close it, or choose another Loopback port in Settings > WebXR`));
   await absent(path.join(f.state,'transaction.json'));assert.equal((await p.status(pub())).state,'unpublished');});
 
+// The panel swaps a new generation of this module in without a restart (xrBuild.reload "in-place"): it closes the old
+// publisher first, and the new module, with its own empty instance maps, serves the live release on the same port.
+test('a new generation of the module serves the live release on the same port after the old publisher closes',async t=>{const f=await fixture(t),port=await freePort();f.context.config.values={...defaults,localPort:port};
+  const p=await local(f.context);const c=await p.releases.catalog(pub());const done=await p.releases.publish({app:f.app,publication:pub(),version:'0.1.0',expectedRevision:c.revision});
+  assert.equal(await (await fetch(done.url)).text(),'one');
+  const {createPublisher:next}=await import(`../src/local-service.mjs?generation=${Date.now()}`);
+  const open=await fetch(done.url,{keepalive:true});await open.text();
+  await p.close();
+  const q=await next(f.context);t.after(()=>q.close());assert.notEqual(q,p,'a new module makes its own publisher');
+  const after=await q.status(pub());assert.equal(after.state,'published');assert.equal(after.error,undefined);
+  assert.equal(await (await fetch(done.url)).text(),'one','the same port serves the live release from the new module');
+  const again=await local(f.context);t.after(()=>again.close());assert.notEqual(again,p,'a closed publisher is not handed out again');
+});
 // After a panel restart nothing listens until something starts it: the first status or release read serves what was live
 // again by itself, so the app is published and reachable, never "pending". A port another program took meanwhile leaves
 // the app published, not served, with why and what to do.

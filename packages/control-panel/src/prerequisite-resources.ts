@@ -58,10 +58,14 @@ import { digest, plainPath } from './package-content.ts';
 // prerequisite and site rows (.settings-publisher-access, .settings-account-*, .settings-prerequisite-head; their
 // help text uses the shared .xrb-help: 61 -> 63 markers, that class twice) and the warning and error outlines of the
 // Publish tab result block (.publication-result.warn/.error, .publication-result-text). Nothing else changed.
+// Re-pinned (panel-polish-and-station-fixes): setup.mjs bundles the shared icon set, which gains the vertical-dots More
+// icon (same 61 markers). design-system.css adds the status bar More button and menu (.xrb-status-more twice,
+// .xrb-status-more-menu once: 944 -> 947 markers, those classes) and an open job log's bottom spacing. style.css places
+// the plugin saving spinner at the right of its settings heading (no marker; same 63 markers, shifted). Nothing else changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['aed4319ad38483ff61f7d9f30f24681dc5f57d76cf1cef05a668fcdff17958b9', 61, 'a05b923ed10e861c2301f8548ed18724c28f0c1ecf0709f9be14d28eead96ba9'],
-  'design-system.css': ['252b4c17c3cf6efb8b955813ff23edb654df103e6ab6ea1187e269526181c1d8', 944, '6f8af799b5d93d6f8ad75f987143e6fc92753bf0ef65676c3601e15e257db78d'],
-  'style.css': ['edac4dea9201a5020756176c3644a4fd0d5a3573883053652f6dd72711c057c5', 63, 'e74c5489a90b221a631da58cd747475ace1a6ccb1632a73255e89a99fce3f490'],
+  'setup.mjs': ['a41456fa4fbee73b6abb38a620ca1a790c4b75015df8ec5f24c8d6c4f89c306f', 61, '434b99910183bb19ca8d420c996a4e9a95f7d9cd9357ed7df175ec012c151d7e'],
+  'design-system.css': ['987aeb1c0dd9303c7b1279e064e1b104ceaa9c4504665ba2dba5d2d5a3a599e0', 947, 'f8616513b59dee200a32353b85b955cac4bf42c264c9145ad4052d871b406426'],
+  'style.css': ['bf4e7e8aa6a0b9e4b18a072691dcd6372b32b1ea8f6409020d38d07771b653b0', 63, '31fde8e81e4364e19fff691b35436a3c8dfaa3246c035b93fb6763078c24bba9'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

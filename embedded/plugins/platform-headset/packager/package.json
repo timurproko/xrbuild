@@ -5,5 +5,5 @@
   "description": "Explicitly configured WebXR headset launcher packaging",
   "type": "module",
   "scripts": { "test": "node --test test/*.test.mjs" },
-  "xrBuild": { "packager": "./src/packager.mjs" }
+  "xrBuild": { "packager": "./src/packager.mjs", "reload": "in-place" }
 }

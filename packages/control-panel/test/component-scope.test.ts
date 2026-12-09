@@ -71,6 +71,30 @@ test('units scope: an app change leaves components current, a plugin change rebu
     assert.notEqual(second.runtime, first.runtime);
     assert.deepEqual(f.lines.filter(line => /^Build /.test(line)), ['Build @fixture/library', 'Build @fixture/publisher']);
     assert.equal((await embeddedServiceReadiness(f.core, f.user)).needsBuild, false);
+    // The store is complete now: only the plugin packages are installed; the plan is computed once, and the output is
+    // fingerprinted before the one input recheck.
+    assert.ok(f.lines.includes('Installing only @fixture/library, @fixture/publisher and their dependencies.'), f.lines.join('\n'));
+    const steps = f.lines.map(line => /^([a-z][\w @/.-]*): \d+\.\d s$/.exec(line)?.[1]).filter(Boolean);
+    assert.ok(!steps.includes('component plan'), steps.join(', '));
+    assert.ok(steps.indexOf('component output check') >= 0 && steps.indexOf('component output check') < steps.indexOf('component input recheck'), steps.join(', '));
+  });
+});
+
+test('units scope: a change after planning fails the copy check, and a change during the build fails the rebuild', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  await inScope('units', async () => {
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    await f.append('plugins/library/build.mjs');
+    // The plan and inputs are computed once: an edit right after them is caught by the copy check.
+    const line = f.ctx.line;
+    f.ctx.line = text => { line(text); if (text.startsWith('component inputs: ')) syncFs.appendFileSync(path.join(f.embedded, 'README.md'), 'edited after planning\n'); };
+    await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx), /Bundled inputs changed while copying/);
+    f.ctx.line = line;
+    // An edit while a package builds fails the one recheck after the output check.
+    const build = path.join(f.embedded, 'plugins/library/build.mjs');
+    await fs.appendFile(build, `\nawait fs.appendFile(${JSON.stringify(path.join(f.embedded, 'README.md'))}, 'edited during the build\\n');\n`);
+    await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx), /Embedded inputs changed during operation/);
+    assert.equal((await embeddedServiceReadiness(f.core, f.user)).needsBuild, true, 'a failed rebuild is never current');
   });
 });
 
@@ -84,6 +108,10 @@ test('whole scope: any embedded change asks for Rebuild and every package is bui
     assert.equal(receipt.inputs, (await embeddedInputs(f.core, ['projects/core/app/dist'], [], 'whole')).fingerprint, 'the receipt holds the one fingerprint');
     await f.append('projects/core/app/src/main.mjs');
     assert.equal((await embeddedServiceReadiness(f.core, f.user)).needsBuild, true);
+    f.lines.length = 0;
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    assert.ok(f.lines.some(line => /^Installing offline from the shared package store/.test(line)), f.lines.join('\n'));
+    assert.ok(!f.lines.some(line => line.startsWith('Installing only')), 'whole scope installs everything, also from a complete store');
   });
 });
 
@@ -105,7 +133,12 @@ test('a receipt from before per-package fingerprints is rebuilt once, and the jo
 test('loading every plugin service of the service runtime opens nothing under its projects folder', { timeout: 120000 }, async t => {
   const f = await fixture(t);
   await inScope('units', async () => {
+    // The second rebuild installs from the complete store, narrowed to the plugin packages: services load from it.
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    await f.append('plugins/library/build.mjs');
+    f.lines.length = 0;
     const { runtime } = await setupEmbeddedServices(f.core, f.user, f.ctx);
+    assert.ok(f.lines.some(line => line.startsWith('Installing only ')), f.lines.join('\n'));
     const projects = path.join(runtime, 'projects'), opened: string[] = [];
     const note = (value: unknown) => {
       const file = value instanceof URL ? fileURLToPath(value) : typeof value === 'string' ? (value.startsWith('file:') ? fileURLToPath(value) : value) : null;
