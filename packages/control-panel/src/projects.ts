@@ -11,6 +11,7 @@ import { validAppHandPreset } from './hand-preset-id.ts';
 import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isCursorStyle, isStoredCursorScale } from '../../runtime/src/cursor-style.ts';
 import { componentMetadataErrors, type ComponentMetadata } from '../../runtime/src/component-settings.ts';
 
+import type { AppControllerAction } from '../../runtime/src/controller-schemas.ts';
 export const MANIFEST = 'app.json';
 export const LEGACY_MANIFEST = 'xrb-project.json';
 /** Prefer the neutral file even when invalid; never silently fall back to older settings. */
@@ -50,6 +51,10 @@ export interface Manifest extends ComponentMetadata {
   /** Legacy single host input (read when inputs is absent). */
   input?: string;
   handPreset?: string;
+  /** headset apps: the controller mapping schema (built-in or workspace id); unset: Default */
+  controllerMapping?: string;
+  /** headset apps: the app's own controller actions, offered in its mapping menus */
+  controllerActions?: AppControllerAction[];
   /** The app's mouse cursor style (the runtime's CURSOR_STYLES); unset: the runtime default. */
   cursor?: string;
   /** The app's cursor size factor (Settings > Mouse > Scale), 1 to 5 in steps of 0.1; unset: 1 (one stored below 1, from before, reads as 1). */

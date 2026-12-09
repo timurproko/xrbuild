@@ -8,9 +8,9 @@
 
 ## 2. The workspace stores mapping schemas with read-only built-ins
 
-- [ ] 2.1 Add `packages/control-panel/src/controller-mappings-state.ts` on the `run-presets-state.ts` pattern: `config/controllers/mappings.json`, revision, lock, atomic write, 64 schemas, 128 KB, duplicate, rename, bindings, reorder, delete; built-in ids refused with 409.
-- [ ] 2.2 Add the `/api/controllers/mappings` routes in `panel.ts` (design D4) with `slots`, `choices`, `builtIns`, `usedBy`, and the `controller-mappings-changed` hub event.
-- [ ] 2.3 Tests `packages/control-panel/test/controller-mappings-state.test.ts`: missing file; duplicate of a built-in and of a copy with unique names; rename clash; bindings with an input the hand lacks refused; stale revision 409; built-in edits 409; invalid file 409 without rewrite; lock and temp file cleaned up; `usedBy` counts.
+- [x] 2.1 Add `packages/control-panel/src/controller-mappings-state.ts` on the `run-presets-state.ts` pattern: `config/controllers/mappings.json`, revision, lock, atomic write, 64 schemas, 128 KB, duplicate, rename, bindings, reorder, delete; built-in ids refused with 409.
+- [x] 2.2 Add the `/api/controllers/mappings` routes in `panel.ts` (design D4) with `slots`, `choices`, `builtIns`, `usedBy`, and the `controller-mappings-changed` hub event.
+- [x] 2.3 Tests `packages/control-panel/test/controller-mappings-state.test.ts`: missing file; duplicate of a built-in and of a copy with unique names; rename clash; bindings with an input the hand lacks refused; stale revision 409; built-in edits 409; invalid file 409 without rewrite; lock and temp file cleaned up; `usedBy` counts.
 
 ## 3. App manifests choose a schema and declare their own actions
 

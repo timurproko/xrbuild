@@ -36,6 +36,8 @@ import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
+import { controllerMappingsPayload, mutateControllerMappings } from './controller-mappings-state.ts';
+import { DEFAULT_SCHEMA_ID } from '../../runtime/src/controller-schemas.ts';
 import { readRunPresets, mutateRunPresets, runPresetValues, type RunPresetValues } from './run-presets-state.ts';
 
 /** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
@@ -1060,6 +1062,21 @@ export class Panel {
       if (e instanceof JobRefused) throw new HttpError(409, e.message);
       throw e;
     }
+  }
+
+  /** How many listed apps choose each controller mapping schema (bundled apps: their personal run settings). */
+  private async controllerMappingUsage(): Promise<Record<string, number>> {
+    const usage: Record<string, number> = {};
+    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects).catch(() => ({ projects: [] }));
+    for (const { project } of catalog.projects) {
+      const settings = project.readOnly ? await readProjectRunSettings(this.repo, this.workspace, project).catch(() => null) : null;
+      const effective = settings ? withRunSettings(project, settings) : project;
+      const m = effective.manifest;
+      if (!m || m.kind !== 'app' || m.target !== 'webxr') continue;
+      const id = m.controllerMapping ?? DEFAULT_SCHEMA_ID;
+      usage[id] = (usage[id] ?? 0) + 1;
+    }
+    return usage;
   }
 
   private manifestOf(p: Project): Manifest {
@@ -3155,6 +3172,16 @@ ${target.identity.slug}`;
       const file = api.at(-1)!;
       if (!(await this.packages.delete(channel, file, folder))) throw new HttpError(404, `no package ${file}`);
       sendJson(res, 200, { deleted: file });
+      return true;
+    }
+    if (api[0] === 'controllers' && api[1] === 'mappings') {
+      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await controllerMappingsPayload(this.repo, this.workspace, await this.controllerMappingUsage())); return true; }
+      const action = api.length === 2 && method === 'POST' ? 'duplicate' : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
+        : api.length === 4 && api[3] === 'bindings' && method === 'PUT' ? 'bindings' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
+      if (!action) return false;
+      const saved = await mutateControllerMappings(this.repo, this.workspace, action, action === 'duplicate' || action === 'reorder' ? undefined : api[2], await readJson<Record<string, unknown>>(req));
+      this.hub.send('controller-mappings-changed', {});
+      sendJson(res, 200, { ...(await controllerMappingsPayload(this.repo, this.workspace, await this.controllerMappingUsage())), ...(saved.id ? { id: saved.id } : {}) });
       return true;
     }
     if (api[0] === 'run' && api[1] === 'presets') {
