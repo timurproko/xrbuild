@@ -5,8 +5,8 @@
 
 ## 2. A diagonal thumbstick presses only its dominant direction
 
-- [ ] 2.1 Change `buttonsDown` to press thumbstick directions from the dominant axis only, keeping hysteresis.
-- [ ] 2.2 Regression tests with the default mapping: (0.7, 0.7) steps once per tick, and up-left does not cancel to zero steps.
+- [x] 2.1 Change `buttonsDown` to press thumbstick directions from the dominant axis only, keeping hysteresis.
+- [x] 2.2 Regression tests with the default mapping: (0.7, 0.7) steps once per tick, and up-left does not cancel to zero steps.
 
 ## 3. A fast double press between two reads gives two clicks
 
