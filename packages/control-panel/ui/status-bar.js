@@ -4,7 +4,7 @@
 // needed and a successful Rebuild restarts. After a failed Update the next lower step shows beside it, so what did
 // arrive can still be loaded. Pending browser-asset changes show Restart first so maintenance uses the new UI, unless a
 // Rebuild is needed: then Rebuild shows (it restarts the panel), and Restart only once it is done and still needed.
-// The bar always starts with More (three dots), a permanent menu of advanced actions such as Rebuild all; the needed
+// The bar always starts with More (three vertical dots), a permanent menu of advanced actions such as Rebuild all; the needed
 // steps follow it. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
 import { mountConsole, whenPageReady } from './console.js';
 import { iconSvg, openFloating } from './design-system.js';
@@ -100,7 +100,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   more.type = 'button'; more.className = 'xrb-status-item xrb-status-more'; more.dataset.statusMenu = 'more';
   more.setAttribute('aria-label', 'More actions'); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
   more.dataset.tooltip = 'More actions';
-  more.innerHTML = iconSvg('more');
+  more.innerHTML = iconSvg('more-vertical');
   const moreMenu = doc.createElement('div');
   moreMenu.className = 'menu xrb-menu xrb-status-more-menu'; moreMenu.setAttribute('role', 'menu'); moreMenu.setAttribute('aria-label', 'More actions'); moreMenu.hidden = true;
   const moreButtons = new Map();

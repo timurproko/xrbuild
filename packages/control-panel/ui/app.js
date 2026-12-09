@@ -55,6 +55,8 @@ const state = {
   publicationOverrides: new Map(),
   publicationEffects: new Map(),
   savingPublication: new Map(),
+  // Publish/Update clicked: the button spins until its question opens, as reading the release list takes a moment.
+  preparingPublication: new Set(),
   publicationJobViews: new Map(),
   /** verified release results shown until the publisher's catalog converges (project \n publisher) */
   releaseOverrides: new Map(),
@@ -2138,8 +2140,14 @@ async function freshProject(p) {
   return allProjects().find((project) => project.id === p.id) ?? p;
 }
 async function publishFromPage(p, operation) {
+  if (state.preparingPublication.has(p.id)) return;
   const input = $('#build-settings [name="publication.version"]'), typed = input?.value.trim() ?? '';
-  const current = await freshProject(p);
+  // The click answers at once: the button spins and stays disabled until the question opens or the attempt ends.
+  state.preparingPublication.add(p.id);
+  renderDetail(true);
+  let current;
+  try { current = await freshProject(p); }
+  finally { state.preparingPublication.delete(p.id); renderDetail(true); }
   const request = releaseRequest(current, typed);
   const problem = request ? versionFieldProblem(request.version, { kind: 'publication', published: publishedVersions(current) }) : null;
   if (problem) {
@@ -2514,11 +2522,12 @@ function publicationFields(p) {
   const locked = pending || checking || savingDestination;
   const actionEnabled = !savingDestination && !checking && (actionName === 'publish' || actionName === 'update' ? canPublish && versionValid : !!selectedPublisher && info.available);
   const actionLabel = checking ? 'Checking…' : ACTION_LABELS[actionName];
-  const primaryBusy = checking || busyOperation === 'publish' || busyOperation === 'update';
+  const preparing = state.preparingPublication.has(p.id);
+  const primaryBusy = preparing || checking || busyOperation === 'publish' || busyOperation === 'update';
   const busy = (on) => (on ? 'aria-busy="true" ' : '');
-  const actionButton = `<button type="button" id="act-${actionName}" class="action-button" ${busy(primaryBusy)}${!pending && actionEnabled ? '' : 'disabled'}>${actionLabel}</button>`;
+  const actionButton = `<button type="button" id="act-${actionName}" class="action-button" ${busy(primaryBusy)}${!pending && !preparing && actionEnabled ? '' : 'disabled'}>${actionLabel}</button>`;
   // An unpublish shows busy on its Live row, not here.
-  const spinnerAfter = pending && busyOperation !== 'unpublish' ? busyAfter(OPERATION_LABELS[busyOperation] ?? 'Working…') : checking ? busyAfter('Checking…') : '';
+  const spinnerAfter = pending && busyOperation !== 'unpublish' ? busyAfter(OPERATION_LABELS[busyOperation] ?? 'Working…') : checking ? busyAfter('Checking…') : preparing ? busyAfter('Preparing…') : '';
   // A status problem is a state of the publisher, not a failed action: a calm note saying why and what to do. A failed
   // publish, activation or deletion is reported by its own job (its dialog), never here, so it never outlives that attempt.
   const statusTitle = status?.state === 'unavailable' ? 'Publisher unavailable' : status?.state === 'failed' ? 'Not served right now' : 'Publisher status';
