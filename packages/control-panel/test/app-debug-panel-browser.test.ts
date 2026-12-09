@@ -46,6 +46,28 @@ async function seedDefaultCards(server: Awaited<ReturnType<typeof fixture>>, car
   assert.equal(saved.status, 200);
 }
 
+/**
+ * Board edits land in the Custom values and leave saved presets unchanged; Save preset… writes them into the default
+ * preset, which is what an app that chose no preset shows while it runs.
+ */
+async function saveBoardToDefault(server: Awaited<ReturnType<typeof fixture>>, evaluate: (expression: string) => Promise<any>) {
+  const until = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(20); } assert.fail(expression); };
+  const { document: before } = await fetch(server.url + 'api/debug/presets').then(r => r.json());
+  assert.ok(before.custom && before.defaultPreset, 'the board holds Custom values and a default preset to save them to');
+  await until(`!document.querySelector('#debug-presets [data-presets-button]').disabled`);
+  await evaluate(`document.querySelector('#debug-presets [data-presets-button]').click()`);
+  await until(`!!document.querySelector('.debug-presets-menu:not([hidden]) [data-preset-store]')`);
+  await evaluate(`document.querySelector('.debug-presets-menu [data-preset-store]').click()`);
+  await until(`!!document.querySelector('.debug-preset-save[open]')`);
+  await evaluate(`(()=>{const d=document.querySelector('.debug-preset-save[open]'),t=d.querySelector('[data-preset-save-target]');t.value=${JSON.stringify(before.defaultPreset)};t.dispatchEvent(new Event('change',{bubbles:true}));d.querySelector('[data-preset-save-ok]').click()})()`);
+  for (let i = 0; i < 100; i++) {
+    const { document: after } = await fetch(server.url + 'api/debug/presets').then(r => r.json());
+    if (JSON.stringify(after.presets.find((p: any) => p.id === before.defaultPreset)?.cards) === JSON.stringify(before.custom.cards)) return;
+    await sleep(20);
+  }
+  assert.fail('Save preset did not write the Custom values into the default preset');
+}
+
 /** A running app as the panel reports it (no host is started): the console's Debug targets it on every page. */
 function fakeRun(server: Awaited<ReturnType<typeof fixture>>, projectId: string | null, channelUrl = 'ws://debug-fixture.test/channel') {
   const run = projectId ? { ...server.panel.runner.state(), projectId, phase: 'running', debugPreset: 'performance', channelUrl } : { ...server.panel.runner.state(), phase: 'idle' };
@@ -737,7 +759,7 @@ test('widget resizing snaps between one and two blocks with cancellation and sav
   await seedDefaultCards(server, FIVE_CARDS);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for(let i=0;i<150;i++){if(await evaluate(expression))return;await sleep(20);}assert.fail(expression); };
-    const storedWidth = async (width: string) => { for(let i=0;i<100;i++){const s=await fetch(server.url+'api/debug/presets').then(r=>r.json());if(s.document.presets[0].cards.find((c:any)=>c.id==='core.system')?.width===width)return s.revision;await sleep(20);}assert.fail('width not persisted: '+width); };
+    const storedWidth = async (width: string) => { for(let i=0;i<100;i++){const s=await fetch(server.url+'api/debug/presets').then(r=>r.json());if(s.document.custom?.cards.find((c:any)=>c.id==='core.system')?.width===width)return s.revision;await sleep(20);}assert.fail('width not persisted: '+width); };
     await send('Emulation.setDeviceMetricsOverride',{width:1400,height:1100,deviceScaleFactor:1,mobile:false});
     await navigate(server.url+'debug/',`!!document.querySelector('#debug-board [data-instance="core.system"] .debug-size-handle')`);
     const selector='#debug-board [data-instance="core.system"]';
@@ -769,6 +791,7 @@ test('widget resizing snaps between one and two blocks with cancellation and sav
     await navigate(server.url+'debug/',`document.querySelector('${selector}')?.dataset.width==='fill'`);
     await send('Emulation.setDeviceMetricsOverride',{width:700,height:1100,deviceScaleFactor:1,mobile:false});
     assert.ok(await evaluate(`Math.abs(document.querySelector('${selector}').getBoundingClientRect().width-document.querySelector('#debug-board').getBoundingClientRect().width)<1`));
+    await saveBoardToDefault(server, evaluate);
     await evaluate(`localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','')`);
     fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
     await navigate(server.url,`document.querySelector('#run-debug [data-instance="core.system"]')?.dataset.width==='fill'`);
@@ -792,9 +815,10 @@ test('palette adds independent camera instances and saves gear options without a
     assert.ok(await evaluate(`Array.from(document.querySelectorAll('#debug-board [data-topic="core.cameras"] .app-debug-card-tools')).every(e=>e.firstElementChild.matches('.app-debug-widget-settings-button')&&e.lastElementChild.matches('.debug-remove'))`));
     await evaluate(`document.querySelector('#debug-board [data-instance="${ids[1]}"] .app-debug-widget-settings-button').click();const mode=document.querySelector('.app-debug-widget-settings:not([hidden]) .app-debug-camera-mode');mode.value='ir';mode.dispatchEvent(new Event('change',{bubbles:true}))`);
     await wait(`document.querySelector('#debug-board [data-instance="${ids[1]}"] .app-debug-image-label').textContent==='IR'`);
-    for(let i=0;i<100;i++){const doc=await fetch(server.url+'api/debug/presets').then(r=>r.json());if(doc.document.presets[0].cards.find((c:any)=>c.id===ids[1])?.camera?.mode==='ir')break;if(i===99)assert.fail('camera choice was not saved');await sleep(20);}
+    for(let i=0;i<100;i++){const doc=await fetch(server.url+'api/debug/presets').then(r=>r.json());if(doc.document.custom?.cards.find((c:any)=>c.id===ids[1])?.camera?.mode==='ir')break;if(i===99)assert.fail('camera choice was not saved');await sleep(20);}
     await navigate(server.url + 'debug/', `document.querySelectorAll('#debug-board [data-topic="core.cameras"]').length===2`);
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#debug-board [data-topic="core.cameras"] .app-debug-image-label')).map(e=>e.textContent)`),['RGB','IR']);
+    await saveBoardToDefault(server, evaluate);
     await evaluate(`localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','')`);
     fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
     await navigate(server.url, `document.querySelectorAll('#run-debug [data-topic="core.cameras"]').length===2`);
