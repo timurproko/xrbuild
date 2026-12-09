@@ -899,6 +899,8 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-console-body > [role="tabpanel"][hidden] { display: none; }
 .xrb-console #run-log { max-height: none; overflow: visible; }
 .xrb-console #jobs { max-height: none; overflow: visible; }
+/* An open job output keeps the same space below the log as at its right edge. */
+#jobs .item:has(> .body > details[open]) { padding-bottom: 12px; }
 .xrb-console .xrb-console-debug-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .xrb-console .xrb-console-debug-card[hidden] { display: none; }
 .xrb-console #run-debug:empty { display: none; }

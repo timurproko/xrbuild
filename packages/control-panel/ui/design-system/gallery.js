@@ -44,9 +44,6 @@ const cases = {
         ['installing', 'Installing in another session'], ['ready', 'Ready to rebuild'], ['complete', 'All ready'],
         ['failed', 'Installation failed'], ['restart', 'Restart required'], ['blocked', 'Blocked / unsafe state'], ['connection', 'Connection interrupted'],
       ]],
-      ['Progress', [
-        ['progress-installing', 'Installing'], ['progress-failed', 'Failed'], ['progress-restart', 'Restart required'], ['progress-complete', 'Complete'],
-      ]],
     ],
   },
 };
@@ -91,7 +88,6 @@ picker.replaceChildren(...Object.entries(cases).map(([id, entry]) => {
 }));
 picker.value = Object.hasOwn(cases, query.get('case')) ? query.get('case') : query.has('state') ? 'install-dependencies' : 'main';
 let selected = query.get('state') === 'manual' ? 'libraries-ready' : query.get('state') ?? cases[picker.value].defaultState;
-if (query.get('view') === 'progress' && ['installing', 'failed', 'restart', 'complete'].includes(selected)) selected = `progress-${selected}`;
 let catalog, catalogWork, renderSequence = 0;
 async function mainCatalog() {
   if (catalog) return catalog;

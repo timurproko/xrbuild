@@ -58,11 +58,17 @@ test('the preparing page shows a real failure instead of progress and stops wait
       const shown = () => browser.evaluate(`(() => { const d = document.getElementById('preparing-failed'); return d ? [d.open, d.className, d.querySelector('[data-state]').dataset.state, d.querySelector('h3').textContent, d.querySelector('p').textContent, document.getElementById('preparing').hidden, document.title] : null; })()`);
       await until(shown, [true, 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog', 'failed', 'Preparation failed', 'Snapshot runtime prerequisites are unavailable. Fix it and run the command again.', true, 'XR Build · Preparation failed'], 'real failure remains visible');
       await sleep(1200); assert.equal((await shown() as unknown[])[3], 'Preparation failed');
-      // The output that led to the failure stays in the dialog with the shared Copy log action; Escape does not hide it.
+      // The output that led to the failure stays in the dialog with the shared Copy log action.
       const output = await browser.evaluate(`(() => { const block = document.getElementById('preparing-output'), log = document.getElementById('preparing-log');
-        document.getElementById('preparing-failed').dispatchEvent(new Event('cancel', { cancelable: true }));
-        return [block.hidden, log.textContent, !!document.querySelector('#preparing-copy svg'), document.getElementById('preparing-failed').open, getComputedStyle(document.querySelector('.xrb-progress-error')).display]; })()`);
-      assert.deepEqual(output, [false, 'CMake Error at CMakeLists.txt:12 (message):\n  CEF not found', true, true, 'block']);
+        return [block.hidden, log.textContent, !!document.querySelector('#preparing-copy svg'), getComputedStyle(document.querySelector('#preparing-failed .xrb-progress-error')).display]; })()`);
+      assert.deepEqual(output, [false, 'CMake Error at CMakeLists.txt:12 (message):\n  CEF not found', true, 'block']);
+      // Close hides the dialog; the page keeps the failure with its reason and reopens the log on request.
+      await browser.evaluate(`document.getElementById('preparing-failed-close').click()`); await sleep(50);
+      const closed = await browser.evaluate(`(() => { const card = document.getElementById('preparing');
+        return [document.getElementById('preparing-failed').open, card.hidden, card.querySelector('h3').textContent, card.querySelector('#preparing-step').textContent, card.querySelector('[data-state]').dataset.state]; })()`);
+      assert.deepEqual(closed, [false, false, 'Preparation failed', 'Snapshot runtime prerequisites are unavailable. Fix it and run the command again.', 'failed']);
+      await sleep(1200); assert.equal(await browser.evaluate(`document.getElementById('preparing-failed').open`), false, 'a closed failure stays closed');
+      assert.deepEqual(await browser.evaluate(`(() => { document.getElementById('preparing-show-log').click(); return [document.getElementById('preparing-failed').open, document.getElementById('preparing').hidden]; })()`), [true, true]);
     });
   } finally { await page.close(); }
 });

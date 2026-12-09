@@ -38,9 +38,21 @@ export function preparationCard(doc = globalThis.document) {
   /** Shows the state and returns the document title for it. */
   const render = state => {
     if (state?.failed) {
-      failure ??= preparationFailure(doc);
+      const reason = String(state.failed).trim();
+      // Closing the dialog leaves the card in its failed form, with the reason and a way back to the log.
+      failure ??= preparationFailure(doc, () => { card.hidden = false; });
+      if (!card.dataset.failed) {
+        card.dataset.failed = '';
+        card.querySelector('#preparing-spinner').outerHTML = `<span class="xrb-progress-status-icon" data-state="failed" aria-hidden="true"><span class="xrb-progress-error">${iconSvg('error-circle')}</span></span>`;
+        title.textContent = 'Preparation failed';
+        const show = doc.createElement('button');
+        show.type = 'button'; show.id = 'preparing-show-log'; show.className = 'action-button'; show.textContent = 'Show log';
+        show.addEventListener('click', () => { card.hidden = true; failure.reopen(); });
+        step.after(show);
+      }
+      step.textContent = failureMessage(reason);
       card.hidden = true;
-      failure.show(String(state.failed).trim(), String(state.log ?? '').trimEnd());
+      failure.show(reason, String(state.log ?? '').trimEnd());
       return 'Preparation failed';
     }
     step.textContent = preparationMessage(state);
@@ -50,31 +62,38 @@ export function preparationCard(doc = globalThis.document) {
 }
 
 /** The failed preparation in the shared progress dialog template; there is nothing to retry from the page. */
-function preparationFailure(doc) {
+const failureMessage = reason => `${reason}${/[.!?]$/.test(reason) ? '' : '.'} ${FAILURE_HINT}`;
+
+function preparationFailure(doc, onClose) {
   const dialog = doc.createElement('dialog');
   dialog.id = 'preparing-failed';
   dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog';
   dialog.setAttribute('aria-labelledby', 'preparing-failed-title'); dialog.setAttribute('aria-describedby', 'preparing-failed-message');
   dialog.innerHTML = '<div class="xrb-progress-status"><span class="xrb-progress-status-icon" data-state="failed" aria-hidden="true">'
     + `<span class="xrb-progress-error">${iconSvg('error-circle')}</span></span>`
-    + '<div><h3 id="preparing-failed-title">Preparation failed</h3><p id="preparing-failed-message" class="muted" role="alert"></p></div></div>'
+    + '<div><h3 id="preparing-failed-title">Preparation failed</h3><p id="preparing-failed-message" class="muted" role="alert"></p></div>'
+    + `<button type="button" id="preparing-failed-close" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-tooltip="Close">${iconSvg('close')}</button></div>`
     + `<div class="xrb-copy-block" id="preparing-output"><button type="button" class="xrb-icon-button xrb-copy-action" id="preparing-copy" aria-label="Copy log">${iconSvg('copy')}</button>`
     + '<pre class="log" id="preparing-log" tabindex="0" aria-label="Preparation output"></pre></div>';
   const message = dialog.querySelector('#preparing-failed-message'), output = dialog.querySelector('#preparing-output');
   const log = dialog.querySelector('#preparing-log');
   let copied = '';
   installJobLogCopy(dialog.querySelector('#preparing-copy'), () => copied);
-  // The command has exited: the failure stays until the page is closed or the command runs again.
-  dialog.addEventListener('cancel', event => event.preventDefault());
+  // The command has exited: closing (X or Escape) only hides the dialog; the page keeps the failure and can reopen it.
+  dialog.querySelector('#preparing-failed-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => onClose?.());
+  let shown = false;
   doc.body.append(dialog);
   return {
     show(reason, text) {
-      message.textContent = `${reason}${/[.!?]$/.test(reason) ? '' : '.'} ${FAILURE_HINT}`;
+      message.textContent = failureMessage(reason);
       copied = text ? `${reason}\n\n${text}` : reason;
       output.hidden = !text;
-      if (!dialog.open) dialog.showModal();
+      // Polling repeats the failure: open the dialog once, so a closed dialog stays closed.
+      if (!shown) { shown = true; dialog.showModal(); }
       followLog(log).show(text);
       followLog(log).toEnd();
     },
+    reopen() { if (!dialog.open) dialog.showModal(); },
   };
 }

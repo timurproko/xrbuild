@@ -330,11 +330,6 @@ test('Design system offers dependency cases on the normal page background with s
       if(state==='blocked')assert.match(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-error]').textContent`),/access permissions/);
       if(state==='connection')await until(evaluate,`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-error]').textContent==='Connection lost. Refresh to reconnect.'`);
     }
-    for(const [state,title] of [['installing','Installing desktop prerequisites'],['failed','Setup failed'],['restart','Restart required'],['complete','Rebuilt']]){
-      await select(`progress-${state}`);
-      assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-xrb-rebuild-title]').textContent`),title);
-      if(state==='installing')assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-xrb-rebuild-message]').textContent`),'Install desktop build tools…');
-    }
     await select('missing');
     await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-install="native-deps"]').click()`);
     await until(evaluate,`!!document.querySelector('#preview').contentDocument.querySelector('[data-desktop-step="native-deps"] .state.ok')`);
@@ -444,7 +439,7 @@ test('dialog preview hosts fill available height without clipping, dimming or du
     for(const [width,height]of [[1280,800],[1850,2000]])for(const theme of ['light','dark']){
       await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
       let reference: unknown;
-      for(const [group,states]of [['install-dependencies',['ready','restart','progress-installing']],['prerequisite-setup',['first-start','file-chosen','installing','done','failed']]] as const)for(const state of states){
+      for(const [group,states]of [['install-dependencies',['ready','restart']],['prerequisite-setup',['first-start','file-chosen','installing','done','failed']]] as const)for(const state of states){
         await navigate(`${f.url}design?case=${group}&state=${state}&geometryTheme=${theme}&geometryWidth=${width}`,frameReady);
         await evaluate(`window.xrbTheme.set('${theme}')`);
         await until(evaluate,`document.querySelector('#preview').contentDocument.documentElement.dataset.theme==='${theme}'`);
@@ -482,7 +477,7 @@ test('approved Design caption, gaps, log font and external help match their exis
       await navigate(`${f.url}design?case=install-dependencies&state=blocked&proof=${width}-${theme}`,frameReady);
       await evaluate(`window.xrbTheme.set('${theme}');document.querySelector('#preview').contentDocument.fonts.ready`);
       const reference=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument,w=d.defaultView,e=d.querySelector('[data-desktop-error]'),card=d.querySelector('[data-desktop-group="toolchain"]'),buttons=d.querySelector('.xrb-dialog-actions'),s=w.getComputedStyle(e);return{above:e.getBoundingClientRect().top-card.getBoundingClientRect().bottom,below:buttons.getBoundingClientRect().top-e.getBoundingClientRect().bottom,font:[s.fontSize,s.fontWeight,s.lineHeight]}})()`);
-      await navigate(`${f.url}design?case=install-dependencies&state=progress-installing&proof=${width}-${theme}`,frameReady);
+      await navigate(`${f.url}design?case=dialogs&state=progress&proof=${width}-${theme}`,frameReady);
       await evaluate(`document.querySelector('#preview').contentDocument.fonts.ready`);
       const log=await evaluate(logStyle);
       const standardFaces=await evaluate(`[...document.querySelector('#preview').contentDocument.fonts].map(f=>[f.family,f.weight]).sort()`);

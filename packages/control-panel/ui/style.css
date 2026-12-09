@@ -6,6 +6,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 /* Inside its card the title row is the card's header: no sticky mask, a divider below like a tab row. */
 .card > .settings-owner-heading { position: static; z-index: auto; box-shadow: none; background: transparent; display: flex; align-items: center; gap: 8px; width: auto; border-bottom: 1px solid var(--line); font-size: .74rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .settings-owner-heading > h2 { margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.settings-owner-heading > .settings-saving { margin-left: auto; }
 .settings-owner-section + .settings-owner-section { margin-top: 20px; }
 .settings-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-stack); }
 .settings-card-fields > .settings-section { grid-column: 1 / -1; }

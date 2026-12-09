@@ -34,6 +34,9 @@ const initialNavigationRequest = requestedNavigation(location.href);
 
 const state = {
   projects: [],
+  // The list is drawn only after the panel answered once; until then the sidebar stays empty, never "0 projects".
+  projectsLoaded: false,
+  projectsLoadError: null,
   projectProblems: [],
   unregistered: [],
   /** the workspace: { path, exists } */
@@ -422,12 +425,36 @@ async function loadProjects() {
   await load;
   while (latestProjectsLoad !== load) { load = latestProjectsLoad; await load; }
 }
+/** How long the first load waits for a panel that is still starting or restarting before it shows the failure. */
+const PROJECTS_UNAVAILABLE_WAIT_MS = 30000;
+/**
+ * The projects, read once. Before the first answer a panel that does not answer yet (starting, restarting) is waited
+ * for quietly, keeping the page in its loading state; any other failure, or a panel still silent after the wait, throws.
+ */
+async function firstProjectsAnswer() {
+  const started = Date.now();
+  for (;;) {
+    try { return await api('GET', '/api/projects'); }
+    catch (error) {
+      if (state.projectsLoaded || !isPanelUnavailable(error) || Date.now() - started > PROJECTS_UNAVAILABLE_WAIT_MS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+}
 async function loadProjectsOnce() {
   const sequence = ++projectsLoadSequence;
   const previousSelection = selected()?.id ?? null;
   // A failed first load must still reveal the dashboard and its recovery messages.
-  const r = await api('GET', '/api/projects').catch((error) => { $('#dashboard').removeAttribute('data-loading'); throw error; });
+  let r;
+  try { r = await firstProjectsAnswer(); }
+  catch (error) {
+    // A failed first load reveals the dashboard with a Retry state in the sidebar, never an empty project list.
+    if (!state.projectsLoaded && sequence === projectsLoadSequence) { state.projectsLoadError = String(error?.message ?? error); renderProjects(); }
+    $('#dashboard').removeAttribute('data-loading');
+    throw error;
+  }
   if (sequence !== projectsLoadSequence) return;
+  state.projectsLoaded = true; state.projectsLoadError = null;
   const incomingProjects = [...r.projects, ...(r.archived ?? [])];
   const restoredProjects = new Set();
   const activePublicationJobs = [...state.jobs.values()].filter((job) => job.kind === 'publication' && (job.state === 'queued' || job.state === 'running'))
@@ -640,6 +667,13 @@ function renderProjects() {
       <div class="text"><div class="name">${esc(m?.name ?? p.id)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div>${pill ? `<div class="pill">${pill}</div>` : ''}${published ? `<div class="published">${published}</div>` : ''}
     </button>`;
   };
+  if (!state.projectsLoaded) {
+    // Nothing is known yet: no tabs or counts. A failed first load says so and offers Retry instead of an empty list.
+    if (!state.projectsLoadError) { nav.replaceChildren(); return; }
+    nav.innerHTML = `<div class="xrb-workspace-sidebar-content"><div class="xrb-stack"><div class="empty-note">Projects could not be loaded: ${esc(state.projectsLoadError)}</div><button type="button" class="xrb-add-action" id="projects-retry">Retry</button></div></div>`;
+    nav.querySelector('#projects-retry').addEventListener('click', action(async () => { state.projectsLoadError = null; renderProjects(); await loadProjects(); }));
+    return;
+  }
   let body;
   if (emptyUserProjectWorkspace()) {
     body = '<div class="xrb-stack"><div class="empty-note">No project yet.</div><button type="button" class="xrb-add-action" id="empty-projects">+ New project</button></div>';
@@ -5051,7 +5085,12 @@ async function savePluginSettings(form) {
     return [setting.key, setting.type === 'boolean' ? input.checked : setting.type === 'number' ? Number(input.value) : input.value];
   }));
   form.querySelectorAll('input[name],button').forEach((control) => { if (!control.form || control.form === form) control.disabled = true; });
-  const status = document.getElementById(`plugin-settings-status-${plugin.id}`), timerKey = plugin.id;
+  // While the fields are locked, the card heading shows a spinner at its right end: the change is being applied.
+  const saving = document.createElement('span');
+  saving.className = 'xrb-spinner xrb-spinner-small xrb-spinner-accent settings-saving'; saving.setAttribute('role', 'status'); saving.setAttribute('aria-label', 'Saving');
+  form.closest('.card')?.querySelector(':scope > .settings-owner-heading')?.append(saving);
+  // The Plugins page's settings card has no status label (Settings has one): save there all the same, without it.
+  const status = document.getElementById(`plugin-settings-status-${plugin.id}`) ?? document.createElement('span'), timerKey = plugin.id;
   clearTimeout(pluginSettingsTimers.get(timerKey));
   status.hidden = true;
   status.textContent = '';
@@ -5089,6 +5128,7 @@ async function savePluginSettings(form) {
     status.textContent = 'save failed';
     throw error;
   } finally {
+    saving.remove();
     form.querySelectorAll('input[name],button').forEach((control) => { if (!control.form || control.form === form) control.disabled = false; });
   }
 }
