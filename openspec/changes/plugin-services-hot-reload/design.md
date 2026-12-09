@@ -169,8 +169,26 @@ term (several seconds plus a page reload) becomes well under one second.
 - [`codeChanged` bookkeeping] → `executedPluginCode` keeps entries of retired generations; the swap drops entries
   under the previous generation's roots so the map does not grow.
 
+## Measured
+
+`rebuild-bench.ts`, case 3 (plugin file changed), `XRB_REBUILD_SCOPE=units`, host step skipped, 3 runs, median, on
+the development machine (Windows 11, Node 24.21, Defender real-time protection on):
+
+| Step | Median |
+| --- | ---: |
+| application components (with the reload) | 29.6 s |
+| plugin services reload (in place) | 8.4 s |
+| panel restart (new process until the first `/api/panel` answer), once | 9.2 s |
+
+Before this change, case 3's Rebuild-to-usable time was components plus a restart (about 9.2 s for the server and
+then a page reload); after it, components plus the reload (8.4 s), and the page stays. The reload is not the
+expected "well under one second": most of the 8.4 s is plugin discovery itself (each of the discovery snapshot,
+`discoverPackagers` and `discoverPublishers` takes about 2 s on a built workspace, and one refresh runs about four
+such passes). A restart pays the same in `loadInitialServices`, so the gain is the process start, the development
+wrapper's restart and the page reload, not the discovery. Making discovery cheaper (one component freshness read per
+refresh instead of one per pass) is a separate follow-up.
+
 ## Open Questions
 
-- Should the swap be limited to the development panel at first (D7 argues no)?
-- Is `xrBuild.reload: "in-place"` the right name and place, or should it live in `xrb-plugin.json` for the whole plugin?
-- Should a D4 fallback restart show a toast in addition to the log line?
+Answered by the maintainer: on in both panels with `XRB_PLUGIN_RELOAD=restart` as the switch back (D7); a per-package
+`xrBuild.reload: "in-place"` declaration (D2); no extra toast on a fallback restart, the log line says why (D4).
