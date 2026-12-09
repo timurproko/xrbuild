@@ -28,8 +28,11 @@ import { REPO } from '../src/env.ts';
  * Recipe 1, new hash (native-deps-cache): embedded-inputs.ts also refuses a build workspace under the core's `.cache/`,
  *   where fetched native dependencies now live. That only rejects a workspace location; build commands, installed
  *   dependencies and built output are unchanged.
+ * Recipe 1, new hash (controller-mapping-editor): embedded-source-refresh.ts lists `controllerMapping` among the
+ *   personal app.json fields, so a local controller schema choice is kept when a bundled app's source is refreshed. Like
+ *   `headset`, that only decides how app.json merges; it builds nothing, so built output cannot differ.
  */
-const RECORDED = { recipe: 1, files: 'f6ddcbd609233a7e12304b02bba3d19f22d786bae35cac719ccb34497e7512d9' };
+const RECORDED = { recipe: 1, files: '09004e947ec817b4b9e7e9d900c3bd4f5a04d4d6d3a5d55c27e7801bcfc1e5eb' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

@@ -11,6 +11,9 @@ import { createServer } from '../src/server.ts';
 import { handProfile } from '../../sdk/src/hand-profile.ts';
 import { handPolicyDocument } from '../src/hand-policy-document.ts';
 import { previewNoticesDocument } from '../src/preview-notices-document.ts';
+import { controllerMappingDocument, stampedControllerMapping } from '../src/controller-mapping-document.ts';
+import { schemaRevision } from '../src/controller-mappings-state.ts';
+import { DEFAULT_CONTROLLER_MAPPING } from '../../runtime/src/controller-mapping.ts';
 import { freePort } from '../src/host-runner.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { copyBundledProject } from '../src/embedded-projects.ts';
@@ -345,8 +348,10 @@ test('packaged browser preview and icons are read-only, skip scripts/finalizatio
   const locked = path.join(dir, 'dist/index.html'); await fs.chmod(locked, 0o444);
   t.after(() => fs.chmod(locked, 0o644).catch(() => {}));
   const page = await f.request('GET', '/preview/bundled%3Aarchive/demo/');
-  assert.equal(page.status, 200); assert.equal(page.text, previewNoticesDocument(handPolicyDocument('<h1>demo</h1>', 'off', handProfile(), false)));
-  assert.ok(page.text.indexOf('app-runtime-notice') < page.text.indexOf('app-hand-policy'), 'notice integration is installed before app execution without writing packaged HTML');
+  // A WebXR app's preview also carries its controller mapping (Default here), before its hand policy and the app.
+  const controllers = stampedControllerMapping({ id: 'default', name: 'Default', revision: schemaRevision(DEFAULT_CONTROLLER_MAPPING.bindings), mapping: DEFAULT_CONTROLLER_MAPPING, notices: [], appActions: 0 });
+  assert.equal(page.status, 200); assert.equal(page.text, previewNoticesDocument(controllerMappingDocument(handPolicyDocument('<h1>demo</h1>', 'off', handProfile(), false), controllers)));
+  assert.ok(page.text.indexOf('app-runtime-notice') < page.text.indexOf('app-controller-mapping') && page.text.indexOf('app-controller-mapping') < page.text.indexOf('app-hand-policy'), 'notice integration is installed before app execution without writing packaged HTML');
   assert.match(page.text, /__APP_HAND_PROFILE__=\{"version":1,"offsetMm":\{"x":0,"y":0,"z":0\},"sizeFactor":1,"appearance":\{\}\}/);
   assert.match(page.text, /__APP_HAND_PROFILE_FROZEN__=false/);
   assert.equal(await fs.readFile(locked, 'utf8'), '<h1>demo</h1>', 'policy stamping changes the response, never packaged source bytes');
