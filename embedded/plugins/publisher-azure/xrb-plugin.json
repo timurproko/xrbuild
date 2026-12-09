@@ -2,6 +2,7 @@
   "title": "Azure",
   "type": "publisher",
   "version": "0.1.0",
+  "enabledByDefault": false,
   "description": "Publish WebXR apps to the static website of your own Microsoft Azure Storage account. Everything published is public.",
   "panel": {
     "targets": ["webxr"]

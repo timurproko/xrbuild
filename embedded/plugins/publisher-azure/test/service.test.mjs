@@ -14,10 +14,11 @@ const context = (values = {}) => ({ config: { values: { subscription: '', storag
 const chosen = { subscription: SUB, storageAccount: ACCOUNT_ID };
 const fakeInstaller = (cli) => { const runs = []; return { runs, installPlan: () => ({ plan: { file: 'winget.exe', args: ['install'], name: 'Windows Package Manager' } }), runInstall: async (plan, { log }) => { runs.push(plan); log('Successfully installed'); cli.state.installed = true; } }; };
 
-test('the publisher follows the plugin switch, ships no destination and declares its choices', () => {
+test('the plugin starts off, the publisher follows its switch, ships no destination and declares its choices', () => {
   // No separate switch: enabling the plugin enables the publisher, disabling it disables the publisher.
   assert.deepEqual(pkg.xrBuild.publishers, [{ module: './src/service.mjs' }]);
   assert.equal(manifest.settings, undefined);
+  assert.equal(manifest.enabledByDefault, false, 'the plugin, and with it the publisher, starts off');
   assert.match(manifest.description, /Everything published is public/);
   const field = (key) => manifest.config.find((f) => f.key === key);
   assert.equal(field('subscription').type, 'choice');

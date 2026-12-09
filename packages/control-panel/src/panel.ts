@@ -63,7 +63,7 @@ import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-f
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
-import { pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
+import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
@@ -1193,7 +1193,7 @@ export class Panel {
       if (provider.path && catalog.selected.some(plugin => !pluginEnabled(plugin, prefs) && pluginOwnsPath(plugin, provider.path!)))
         disabled.add(provider.name);
     }
-    for (const reference of prefs.disabled) {
+    for (const reference of disabledPluginReferences(catalog, prefs)) {
       const folder = pluginByReference(catalog, reference)?.id ?? reference;
       for (const prefix of ['input-', 'display-', 'platform-'])
         if (folder.startsWith(prefix)) disabled.add(folder.slice(prefix.length));
@@ -3122,7 +3122,10 @@ ${target.identity.slug}`;
         const update = () => updatePluginPrefs(this.workspace, prefs => {
           if (body.enabled !== undefined) {
             if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean');
-            prefs.disabled = body.enabled ? prefs.disabled.filter((item) => item !== plugin.id && item !== plugin.key) : [...new Set([...prefs.disabled, preferenceKey])];
+            const other = (item: string) => item !== plugin.id && item !== plugin.key;
+            prefs.disabled = body.enabled ? prefs.disabled.filter(other) : [...new Set([...prefs.disabled, preferenceKey])];
+            // A plugin off by default remembers that the user turned it on; turning it off forgets that.
+            if (plugin.meta.enabledByDefault === false) prefs.enabled = body.enabled ? [...new Set([...(prefs.enabled ?? []).filter(other), preferenceKey])] : (prefs.enabled ?? []).filter(other);
           }
           if (body.settings !== undefined) {
             try { prefs.settings[preferenceKey] = validateSettings(meta.settings ?? [], body.settings); }
@@ -3446,14 +3449,15 @@ ${target.identity.slug}`;
         const all = await this.nativeProviders(this.repo, this.workspace, true);
         const disabled = all.providers.filter((p) => p.path && catalog.selected.some(plugin => !pluginEnabled(plugin, prefs) && pluginOwnsPath(plugin, p.path!))).map(presentProvider);
         const disabledNames: Array<{ name: string; role: string }> = [];
-        for (const id of prefs.disabled) {
+        const offReferences = disabledPluginReferences(catalog, prefs);
+        for (const id of offReferences) {
           const meta = pluginByReference(catalog, id)?.meta, role = meta?.type;
           if (role && ['input', 'display', 'platform'].includes(role) && meta?.panelProviderNames)
             disabledNames.push(...Object.values(meta.panelProviderNames).map((name) => ({ name, role })));
           else for (const candidate of ['input', 'display', 'platform']) if (id.startsWith(`${candidate}-`)) disabledNames.push({ name: id.slice(candidate.length + 1), role: candidate });
         }
         // Packager-only folders need not have a role prefix or a native provider.
-        if (prefs.disabled.length) for (const plugin of await this.managedPlugins()) {
+        if (offReferences.length) for (const plugin of await this.managedPlugins()) {
           if (!plugin.enabled && plugin.packager) disabledNames.push({ name: plugin.name, role: 'platform' });
         }
         const available = await this.nativeProviders(this.repo, this.workspace, false);
