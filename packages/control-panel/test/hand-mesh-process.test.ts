@@ -38,7 +38,8 @@ test('owner death ends an uncooperative contained grandchild tree', { skip: !sup
   let owner: ReturnType<typeof spawn> | null = null;
   t.after(async () => {
     try { if (owner) await stopMeshFixture(owner); }
-    finally { await fs.rm(root, { recursive: true, force: true }); }
+    // The supervisor also runs in root and may still be exiting after the owner's tree is gone: retry Windows EBUSY.
+    finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
   const script = path.join(root, 'owner.mjs');
   await fs.writeFile(script, `import {HandMeshProcess} from ${JSON.stringify(new URL('../src/hand-mesh-process.ts', import.meta.url).href)};
