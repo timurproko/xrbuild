@@ -24,3 +24,5 @@ html:has(.design-gallery:is([data-case="install-dependencies"], [data-case="prer
 .design-publisher-preview { margin: 0; padding: var(--xrb-workspace-inline); background: var(--bg); }
 .design-publisher-preview .card { max-width: 760px; }
 .publication-result-list { display: grid; gap: var(--xrb-space-stack); }
+.design-controller-preview { margin: 0; padding: var(--xrb-workspace-inline); background: var(--bg); }
+.design-controller-preview .card { max-width: 1100px; }

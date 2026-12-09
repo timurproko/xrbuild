@@ -136,6 +136,8 @@ export interface PackagerBuildOptions {
   handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
   /** A headset build's declared hands and controllers inputs, stamped into its page; absent on other targets. */
   headsetInputs?: import('./hand-policy-document.ts').XrInputs;
+  /** A headset build's resolved controller mapping, stamped into its page; absent on other targets. */
+  controllerMapping?: import('./controller-mapping-document.ts').StampedControllerMapping;
   /** Checked extra input snapshot for hosted debug overlays; omitted for None and WebXR. */
   debug?: { config: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig; cardsDir: string; chartsDir: string };
   /** Project display name, available for package metadata defaults. */

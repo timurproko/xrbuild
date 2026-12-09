@@ -2,6 +2,7 @@
 // XR Build control panel: a local server (127.0.0.1 only) with a browser UI for the
 // projects in the user's workspace (projects/<section>/<project>): settings, web and package builds, runs on the
 // display, live status and debug views. Start: start.vbs (no console) or `pnpm panel`.
+import { controllerMappingDocument } from './controller-mapping-document.ts';
 import { execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { createRequire, stripTypeScriptTypes } from 'node:module';
@@ -62,7 +63,7 @@ export const APP_NAME = 'xrb-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
 const RESTART_SILENT = path.join(PANEL_DIR, 'src', 'restart-silent.vbs');
 /** Exact SDK closure for core viewers and the empty diagnostic renderer; the only external import is three. */
-const SDK_MODULES = new Set(['host.js', 'channel.js', 'native-channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'hand-correction.js', 'hand-correction-stage.js', 'hand-correction-loader.js', 'hand-correction-modules.js', 'hand-correction-refiner.js', 'hand-refiner.js', 'hand-calibration.js', 'hand-refiner-math.js', 'launch-parameters.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'hand-mesh-retention.js', 'hand-mesh-diagnostics.js', 'one-euro.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'interaction/core/targets.js', 'interaction/core/tuning.js', 'interaction/core/cursor-drawing.js']);
+const SDK_MODULES = new Set(['host.js', 'channel.js', 'native-channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'hand-correction.js', 'hand-correction-stage.js', 'hand-correction-loader.js', 'hand-correction-modules.js', 'hand-correction-refiner.js', 'hand-refiner.js', 'hand-calibration.js', 'hand-refiner-math.js', 'launch-parameters.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'hand-mesh-retention.js', 'hand-mesh-diagnostics.js', 'one-euro.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'interaction/core/targets.js', 'interaction/core/tuning.js', 'interaction/core/cursor-drawing.js', 'controller-mapping.js', 'controller-schemas.js']);
 
 export type WorkspaceKind = 'user' | 'repository' | 'explicit';
 
@@ -513,7 +514,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const document = await projectFile({ ...p, dir: entry }, 'index.html');
         const policy = await panel.previewHandPolicy(p, url);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(previewNoticesDocument(handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false))); return;
+        let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false);
+        const controllers = await panel.previewControllerMapping(p);
+        if (controllers) html = controllerMappingDocument(html, controllers);
+        res.end(previewNoticesDocument(html)); return;
       }
       return serveStatic(res, entry, file);
     }

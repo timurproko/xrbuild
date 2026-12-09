@@ -39,6 +39,8 @@ toolchain. Installation requires your consent and may show an administrator prom
 
 **Settings → Apps (core) → Theme** offers System, Light and Dark, applied immediately and saved only in this browser. The **Dev shortcut** (or repository-development CLI) exposes **Design** in the app menu. Its [gallery](packages/control-panel/ui/DESIGN-SYSTEM.md#appearance-and-case-gallery) at `/design` collects shared components in Main and simulated workflow cases without installing anything; normal user launches do not show that menu entry.
 
+Headset apps choose a **[controller mapping schema](docs/controller-mappings.md)** in **Settings → Controllers**: built-in Default, Left-handed mirror and Trigger only, or an editable copy drawn on both controllers, with the app's own actions; every WebXR build carries the chosen mapping.
+
 The **[Debug module](docs/debug.md)** composes live diagnostic cards (frame rate and lows, session, input cameras) into workspace presets; each app picks a preset and has a separate enable switch. Debug's centered Start/Stop runs a hidden diagnostic scene with varied real rendering work, not the app selected on Apps, for real frame/renderer and machine graphs without input devices or user-project changes. Its UI loads current checked sources without application-component rebuilds; the sidebar has shared tabs and a saved resizable width.
 
 The **[Calibration module](docs/calibration.md)** measures the transform between two depth cameras for hand providers, independently of Hands. It retains existing saved results and needs the optional calibration plugin and explicitly prepared native bridge for capture; opening the page starts no device.

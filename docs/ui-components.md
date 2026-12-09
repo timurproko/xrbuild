@@ -49,6 +49,21 @@ Icon tabs use shared `xrb-tab-icon`, `xrb-tab-label`, `xrb-tab-action` and `data
 
 `ui/page-loading.js` shares Loading across Apps, Plugins, Settings, Hands, Debug, Cameras and Design. It is suppressed for loads below 400ms and stays until critical view initialization, document resources, non-lazy images and fonts settle. During pending loads the header shows only its title and page menu; status/maintenance labels, FPS, run controls and case pickers return after readiness. The menu stays usable; layout measurements are preserved while pending content is inert and hidden. Optional background status scans do not gate Apps. Overlapping view loads share one lifecycle and page exit cancels delayed feedback.
 
+## Controller map
+
+`ui/controller-map.js` draws both controllers as our own line art (`ui/controller-art.js`) with one callout per input,
+ordered by height and joined to its input by a leader line coloured by input group (trigger, grip, stick, face,
+system). `controllerMapHtml({ slots, bindings, actions, readOnly })` renders it; each callout is a shared dropdown that
+offers only the choices that fit the input and the app's own actions under **App actions**, with a warning mark for an
+action the app does not declare or of the wrong kind. `mountControllerMap(root, { slots, onChange })` draws the lines,
+highlights on hover and focus, opens a menu when its input is clicked, and stacks the controllers below 720 px (no
+lines below 480 px). The system button is shown as reserved. It is used by Settings → Controllers
+([controller mappings](controller-mappings.md)) and shown in the design gallery's **Controller map** case.
+
+`mountPresetMenu()` also takes `readOnlyIds` (presets that cannot be renamed, deleted or moved), `customValues: false`
+(no Custom row, Save preset or Reset) and `confirmText(id)` for the delete confirmation; the controller schemas use all
+three.
+
 ## Names, presets and portable controls
 
 `mountPresetMenu()` opens immediately: it primes a cached read, displays cached choices (or a cold loading row) synchronously, and refreshes in the background without disabling its icon. Writes remain serialized and revision-protected; late reads cannot reopen a dismissed menu or overwrite a completed mutation. Hands legacy preset import is deduplicated and remains retryable.

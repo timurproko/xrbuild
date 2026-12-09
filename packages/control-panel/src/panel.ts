@@ -36,6 +36,9 @@ import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
+import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
+import { controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
+import { DEFAULT_SCHEMA_ID } from '../../runtime/src/controller-schemas.ts';
 import { readRunPresets, mutateRunPresets, runPresetValues, type RunPresetValues } from './run-presets-state.ts';
 
 /** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
@@ -1062,6 +1065,34 @@ export class Panel {
     }
   }
 
+  /** A WebXR app's resolved controller mapping (bundled apps: with their personal choice); null for host apps. */
+  async appControllerMapping(m: Manifest): Promise<ResolvedControllerMapping | null> {
+    return buildTargetOf(m) === 'webxr' ? resolveAppControllerMapping(this.repo, this.workspace, m) : null;
+  }
+
+  /** The preview page's controller mapping: the app's effective choice, read at each load. */
+  async previewControllerMapping(p: Project): Promise<StampedControllerMapping | null> {
+    const settings = p.readOnly ? await readProjectRunSettings(this.repo, this.workspace, p).catch(() => null) : null;
+    const m = (settings ? withRunSettings(p, settings) : p).manifest;
+    const resolved = m ? await this.appControllerMapping(m) : null;
+    return resolved ? stampedControllerMapping(resolved) : null;
+  }
+
+  /** How many listed apps choose each controller mapping schema (bundled apps: their personal run settings). */
+  private async controllerMappingUsage(): Promise<Record<string, number>> {
+    const usage: Record<string, number> = {};
+    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects).catch(() => ({ projects: [] }));
+    for (const { project } of catalog.projects) {
+      const settings = project.readOnly ? await readProjectRunSettings(this.repo, this.workspace, project).catch(() => null) : null;
+      const effective = settings ? withRunSettings(project, settings) : project;
+      const m = effective.manifest;
+      if (!m || m.kind !== 'app' || m.target !== 'webxr') continue;
+      const id = m.controllerMapping ?? DEFAULT_SCHEMA_ID;
+      usage[id] = (usage[id] ?? 0) + 1;
+    }
+    return usage;
+  }
+
   private manifestOf(p: Project): Manifest {
     if (!p.manifest) throw new HttpError(409, `${p.id}: the manifest has errors`, p.errors);
     return p.manifest;
@@ -1256,12 +1287,13 @@ export class Panel {
   }
 
   /** A fresh staged copy of the app for one publish; a versioned publish also stamps its release version into the page. */
-  private async publicationApp(p: Project, m: Manifest, policy: 'off' | 'native' | 'webxr', profile: HandProfile, version?: string, headsetInputs?: XrInputs): Promise<string> {
+  private async publicationApp(p: Project, m: Manifest, policy: 'off' | 'native' | 'webxr', profile: HandProfile, version?: string, headsetInputs?: XrInputs, controllers?: ResolvedControllerMapping | null): Promise<string> {
     const root = path.join(this.workspace, 'build', 'publication-inputs');
     assertWritablePath(this.repo, this.workspace, root); await fs.mkdir(root, { recursive: true });
     const generation = await fs.mkdtemp(path.join(root, 'p-'));
     const staged = await stagePackagerInputs({ app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m),
       runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: policy, handProfile: profile, headsetInputs,
+      ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}),
       projectName: m.name, identity: {}, out: path.join(generation, 'out'), workDir: path.join(generation, 'work'), log: () => {},
     }, path.join(generation, 'inputs'), this.entryOf(p, m) === p.dir);
     if (version !== undefined) {
@@ -1837,8 +1869,10 @@ ${target.identity.slug}`;
     const errors = publisher.validate(identity);
     if (errors.length) throw new HttpError(400, errors.map((e) => e.message).join('; '), { errors });
     const selection = await this.effectiveSelection(m, 'webxr');
+    const controllers = await this.appControllerMapping(m);
     const build = async (ctx: JobContext) => {
       if (selection.handSkipped) ctx.line(selection.handSkipped);
+      if (controllers) for (const line of controllerMappingLog(controllers)) ctx.line(line);
       if (m.scripts?.build) {
         ctx.line('Building current source before publishing.');
         await this.rebuildBrowserOutput(p, m, ctx);
@@ -1848,7 +1882,7 @@ ${target.identity.slug}`;
       if (body.version !== undefined) throw new HttpError(409, `publisher "${publisher.name}" has no versioned release support`);
       return this.startJob('publication', p.id, `build and publish (${publisher.name}): ${m.name}`, async (ctx) => {
         await build(ctx);
-        return publisher.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, undefined, selection.headsetInputs), publication: identity, card: await this.cardOf(p, m), log: ctx.line });
+        return publisher.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, undefined, selection.headsetInputs, controllers), publication: identity, card: await this.cardOf(p, m), log: ctx.line });
       }, 'publish', snapshot);
     }
     const version = body.version;
@@ -1865,7 +1899,7 @@ ${target.identity.slug}`;
     const release = { version: version as string, expectedRevision: catalog.revision };
     return this.startJob('publication', p.id, `build and ${operation} ${version} (${publisher.name}): ${m.name}`, async (ctx) => {
       await build(ctx);
-      return releases.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, release.version, selection.headsetInputs), publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line });
+      return releases.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, release.version, selection.headsetInputs, controllers), publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line });
     }, operation, snapshot, release);
   }
 
@@ -2055,7 +2089,7 @@ ${target.identity.slug}`;
       p = await this.prepareProject(p);
       const own = this.editableManifest(p);
       if (own.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
-      const { run, m, selection, plugins: runPlugins, config } = await this.packageRunInputs(own, body, cursor);
+      const { run, m, selection, plugins: runPlugins, config, controllers } = await this.packageRunInputs(own, body, cursor);
       return this.startJob('source-export', p.id, `export source: ${m.name}`, async ctx => {
         await this.checkEffectiveManifest(p);
         await this.checkHandPackageSupport(m);
@@ -2063,6 +2097,7 @@ ${target.identity.slug}`;
         if (run) ctx.line(`Run values from ${run.source}: ${run.values.display}${run.values.display === 'desktop' ? ` (monitor ${run.values.monitor})` : ''}, ${run.values.flat ? '2D' : '3D'}, ${run.values.fullscreen ? 'fullscreen' : 'windowed'}`);
         // The platform is the app's own Build tab choice (Desktop: none; Station: station), never a Run preset's.
         ctx.line(`Platform: ${selection.platform || 'none (Desktop)'}, from the app's Build tab`);
+        if (controllers) for (const line of controllerMappingLog(controllers)) ctx.line(line);
         const hosted = buildTargetOf(m) !== 'webxr' && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
         let native: import('./packagers.ts').PackagerBuildOptions | undefined;
         const out = path.join(this.workspace, 'builds', 'source'), workDir = path.join(this.workspace, 'build', 'source');
@@ -2094,7 +2129,7 @@ ${target.identity.slug}`;
         // Named like the app's package: its package title, else the app name.
         const packageTitle = m.plugins?.[this.packagingOf(m).platform]?.title;
         const title = typeof packageTitle === 'string' && packageTitle.trim() ? packageTitle : m.name;
-        const result = await exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, title, handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: ctx.line }, path.join(generation, 'inputs'), out, workDir);
+        const result = await exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, title, handPolicy: selection.handPolicy, handProfile: selection.handProfile, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), log: ctx.line }, path.join(generation, 'inputs'), out, workDir);
         this.openInShell(out);
         return { zip: result.file, sizeBytes: result.sizeBytes };
       });
@@ -2127,6 +2162,7 @@ ${target.identity.slug}`;
     const found = packaging.available ? packagerFor(this.packagers, packaging.platform)?.packager : undefined;
     const headset = buildTargetOf(m) === 'webxr';
     const selection = await this.effectiveSelection(m, headset ? 'webxr' : 'native');
+    const controllers = await this.appControllerMapping(m);
     const plugins = headset ? [] : [...selection.inputs ?? [], selection.display, selection.platform].filter((n): n is string => !!n && !BUILTIN_PROVIDERS.has(n));
     const config = headset ? undefined : await this.runtimeConfig(m, selection);
     if (config && found?.standalone) delete config.plugins[packaging.platform];
@@ -2141,7 +2177,7 @@ ${target.identity.slug}`;
     // The app's cursor style and scale start the package as they start a run; unset, the packaged runtime's defaults.
     if (config && isCursorStyle(appCursor.cursor)) Object.assign(config, { cursor: appCursor.cursor });
     if (config && isCursorScale(appCursor.cursorScale)) Object.assign(config, { cursorScale: appCursor.cursorScale });
-    return { run, m, selection, plugins, config, packaging };
+    return { run, m, selection, plugins, config, packaging, controllers };
   }
   /** An app's cursor style and scale: a bundled app's personal choice (its run settings), else its manifest's. */
   private async appCursorOf(p: Project): Promise<AppCursor> {
@@ -2201,7 +2237,7 @@ ${target.identity.slug}`;
   }
   private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }, cursor?: AppCursor) {
     const own = this.editableManifest(p);
-    const { run, m, selection, plugins, config, packaging } = await this.packageRunInputs(own, body, cursor);
+    const { run, m, selection, plugins, config, packaging, controllers } = await this.packageRunInputs(own, body, cursor);
     if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
     const packager = packagerFor(this.packagers, packaging.platform)!.packager;
     const setup = await this.packageSetupStatus(p);
@@ -2285,6 +2321,7 @@ ${target.identity.slug}`;
       await this.ensureBrowserBuild(p, m, ctx);
       if (run?.warning) ctx.line(`Warning: ${run.warning}`);
       if (run) ctx.line(`Run values from ${run.source}: ${run.values.display}${run.values.display === 'desktop' ? ` (monitor ${run.values.monitor})` : ''}, ${run.values.flat ? '2D' : '3D'}, ${run.values.fullscreen ? 'fullscreen' : 'windowed'}`);
+      if (controllers) for (const line of controllerMappingLog(controllers)) ctx.line(line);
       ctx.line(headset
         ? `${packager.name} package of ${p.id} ${version}: WebXR headset app (no host)`
         : `${packager.name} package of ${p.id} ${version}: ${selection.display} + ${(selection.inputs ?? []).join(', ')} + ${selection.platform}; plugins ${plugins.join(', ') || 'none'}`);
@@ -2299,14 +2336,14 @@ ${target.identity.slug}`;
       assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
       const inputGeneration = await fs.mkdtemp(path.join(inputRoot, 'p-'));
       const options: import('./packagers.ts').PackagerBuildOptions = {
-        workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, handCorrection: selection.handCorrection,
+        workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, launchUrl, publication: publication.publication,
         icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal,
         out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
         native: !headset && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input))) ? { ...options } : undefined,
-        handPolicy: selection.handPolicy, handProfile: selection.handProfile, headsetInputs: selection.headsetInputs, log: options.log };
+        handPolicy: selection.handPolicy, handProfile: selection.handProfile, headsetInputs: selection.headsetInputs, controllerMapping: options.controllerMapping, log: options.log };
       // What the package needs that was never prepared on this machine: runtimes, then declared plugin dependencies, by their plugins.
       if (!headset) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(options) }, DELIVERY_PREPARATIONS);
       // A build that publishes nothing leaves no empty version folder behind; one holding anything stays.
@@ -3155,6 +3192,16 @@ ${target.identity.slug}`;
       const file = api.at(-1)!;
       if (!(await this.packages.delete(channel, file, folder))) throw new HttpError(404, `no package ${file}`);
       sendJson(res, 200, { deleted: file });
+      return true;
+    }
+    if (api[0] === 'controllers' && api[1] === 'mappings') {
+      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await controllerMappingsPayload(this.repo, this.workspace, await this.controllerMappingUsage())); return true; }
+      const action = api.length === 2 && method === 'POST' ? 'duplicate' : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
+        : api.length === 4 && api[3] === 'bindings' && method === 'PUT' ? 'bindings' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
+      if (!action) return false;
+      const saved = await mutateControllerMappings(this.repo, this.workspace, action, action === 'duplicate' || action === 'reorder' ? undefined : api[2], await readJson<Record<string, unknown>>(req));
+      this.hub.send('controller-mappings-changed', {});
+      sendJson(res, 200, { ...(await controllerMappingsPayload(this.repo, this.workspace, await this.controllerMappingUsage())), ...(saved.id ? { id: saved.id } : {}) });
       return true;
     }
     if (api[0] === 'run' && api[1] === 'presets') {

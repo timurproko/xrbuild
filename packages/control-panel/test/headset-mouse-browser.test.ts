@@ -40,7 +40,7 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
     await choose('webxr', 'headset');
     await open('build');
     // RUN and HANDS were already absent for a Headset build (no host run, no hand input there); only MOUSE was left over.
-    assert.deepEqual(await sections(), { tabs: ['ui kit'], stacked: ['ui kit'] }, 'Headset: no MOUSE');
+    assert.deepEqual(await sections(), { tabs: ['controllers', 'ui kit'], stacked: ['controllers', 'ui kit'] }, 'Headset: no MOUSE; Controllers instead');
 
     // Build on Station (host target) and on Desktop: MOUSE is there.
     await choose(undefined, 'station');
@@ -87,10 +87,10 @@ test('RUN, PUBLISH and BUILD each show their own Settings sections, in any order
     const full = ['run', 'mouse', 'hands', 'ui kit'];
     await tab('display'); await settled(full, 'RUN');
     await tab('publish'); await settled(full, 'RUN -> PUBLISH: the full set');
-    await tab('build'); await platform('webxr:headset'); await settled(['ui kit'], 'BUILD (Headset): no RUN, MOUSE or HANDS');
+    await tab('build'); await platform('webxr:headset'); await settled(['controllers', 'ui kit'], 'BUILD (Headset): no RUN, MOUSE or HANDS; Controllers instead');
     await tab('publish'); await settled(full, 'BUILD (Headset) -> PUBLISH: the full set, not the Headset one');
     await tab('build'); await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`, 'Build gets Headset back');
-    await settled(['ui kit'], 'PUBLISH -> BUILD: Headset again');
+    await settled(['controllers', 'ui kit'], 'PUBLISH -> BUILD: Headset again');
     await tab('display'); await settled(full, 'BUILD (Headset) -> RUN: the full set');
     await tab('build'); await platform('host:station'); await settled(full, 'BUILD (Station): the full set');
     await tab('publish'); await settled(full, 'BUILD (Station) -> PUBLISH: the full set');

@@ -73,20 +73,21 @@ export interface ControllerMapping {
   bindings: { left: ControllerBindings; right: ControllerBindings };
 }
 
-const defaultBindings = (): ControllerBindings => ({
-  trigger: 'press',
-  squeeze: 'grab',
-  'thumbstick-up': 'step-up',
-  'thumbstick-right': 'step-up',
-  'thumbstick-down': 'step-down',
-  'thumbstick-left': 'step-down',
-});
-
-/** The default: trigger presses and drags, grip grabs, the thumbstick steps the control under the ray. */
+/**
+ * The default, equal to the Default controller mapping schema: on both controllers the trigger presses and drags and
+ * the grip grabs; the right thumbstick steps the control under the ray; the left thumbstick moves the panel nearer or
+ * farther and its press places the panel in front of you again.
+ */
 export const DEFAULT_CONTROLLER_MAPPING: Readonly<ControllerMapping> = deepFreeze({
   version: 1,
   name: 'Default',
-  bindings: { left: defaultBindings(), right: defaultBindings() },
+  bindings: {
+    left: { trigger: 'press', squeeze: 'grab', 'thumbstick-y': 'move-panel', 'thumbstick-click': 'recenter-panel' },
+    right: {
+      trigger: 'press', squeeze: 'grab',
+      'thumbstick-up': 'step-up', 'thumbstick-right': 'step-up', 'thumbstick-down': 'step-down', 'thumbstick-left': 'step-down',
+    },
+  },
 });
 
 const INPUTS = new Map<string, ControllerInputInfo>(CONTROLLER_INPUTS.map((i) => [i.id, i]));

@@ -26,9 +26,11 @@ export async function componentSettingsFixture(t: TestContext) {
   await writeProject(workspace, 'plain', hands);
   const source = await writeProject(path.join(core, 'embedded'), 'launcher', { componentLibraries: launcher.componentLibraries, ...hands });
   // The core serves the runtime's cursor drawing to the Mouse section's preview under /sdk/, as the real core does.
-  const drawing = 'packages/runtime/src/interaction/core/cursor-drawing.ts';
-  await fs.mkdir(path.dirname(path.join(core, drawing)), { recursive: true });
-  await fs.copyFile(path.join(REPO, drawing), path.join(core, drawing));
+  // So are the controller mapping rules, which Settings > Controllers reads.
+  for (const file of ['interaction/core/cursor-drawing.ts', 'controller-mapping.ts', 'controller-schemas.ts'].map(name => `packages/runtime/src/${name}`)) {
+    await fs.mkdir(path.dirname(path.join(core, file)), { recursive: true });
+    await fs.copyFile(path.join(REPO, file), path.join(core, file));
+  }
   const port = await freePort(), server = createServer({ repo: core, workspace, port });
   await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
   t.after(async () => { await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });

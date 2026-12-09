@@ -36,11 +36,11 @@ press, drag, release, capture and modal rules the mouse has. The mouse SHALL be 
 
 Controller inputs SHALL reach the UI only through named actions chosen by a mapping that is plain, serialisable data.
 The runtime SHALL export the inputs, the core actions (press, grab, step-up, step-down, recenter-panel, move-panel,
-none) and a default mapping, expose the current mapping and accept a replacement at run time from the next frame.
+none) and a default mapping, expose the current mapping and accept a replacement at run time from the next frame. The default mapping SHALL equal the Default controller mapping schema.
 
 #### Scenario: Default mapping
 - **WHEN** an app starts a headset session without setting a mapping
-- **THEN** trigger presses and drags the ray target, squeeze grabs grab and volume targets without clicking anything else, the thumbstick steps the hovered Slider, Dial or Segmented, and menu, the face buttons and the panel actions are unbound
+- **THEN** on both controllers trigger presses and drags the ray target and squeeze grabs grab and volume targets without clicking anything else; the right thumbstick steps the hovered Slider, Dial or Segmented; the left thumbstick moves the panel nearer or farther and its press recenters it; menu and the face buttons are unbound
 
 #### Scenario: Replacing the mapping changes behaviour
 - **WHEN** an app sets a mapping that binds squeeze to press and trigger to none

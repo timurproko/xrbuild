@@ -36,12 +36,13 @@ test('mapping: inputs and core actions are listed with their kinds and hands', (
   assert.ok(controllerInputsFor('left').some((i) => i.id === 'button-x'));
 });
 
-test('mapping: the default binds trigger, grip and the thumbstick directions only, on both hands', () => {
-  for (const hand of ['left', 'right'] as const) {
-    assert.deepEqual(DEFAULT_CONTROLLER_MAPPING.bindings[hand], {
-      trigger: 'press', squeeze: 'grab', 'thumbstick-up': 'step-up', 'thumbstick-right': 'step-up', 'thumbstick-down': 'step-down', 'thumbstick-left': 'step-down',
-    });
-  }
+test('mapping: the default steps with the right stick and places the panel with the left one', () => {
+  assert.deepEqual(DEFAULT_CONTROLLER_MAPPING.bindings.right, {
+    trigger: 'press', squeeze: 'grab', 'thumbstick-up': 'step-up', 'thumbstick-right': 'step-up', 'thumbstick-down': 'step-down', 'thumbstick-left': 'step-down',
+  });
+  assert.deepEqual(DEFAULT_CONTROLLER_MAPPING.bindings.left, {
+    trigger: 'press', squeeze: 'grab', 'thumbstick-y': 'move-panel', 'thumbstick-click': 'recenter-panel',
+  });
   assert.ok(Object.isFrozen(DEFAULT_CONTROLLER_MAPPING.bindings.left), 'the shared default cannot be changed in place');
 });
 

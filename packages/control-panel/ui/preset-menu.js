@@ -8,8 +8,11 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp
  * A `selected` id that is not in `presets` means custom values: no preset is checked, a Custom row heads the list and
  * the button shows a dot. Presets are overwritten only through Save preset, whose dialog calls `mutate('save', { id })`
  * for an existing preset or `mutate('save', { name })` for a new one.
+ * `readOnlyIds` (a Set) are presets that cannot be renamed, deleted or dragged, like `protectedId`. With
+ * `customValues: false` the menu only chooses and manages presets: no Custom row, Save preset… or Reset to defaults.
+ * `confirmText(id)` words a preset's delete confirmation (default "Confirm delete").
  */
-export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, confirmDelete = false, maxName = 40, classPrefix = 'xrb', noun = '' }) {
+export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', noun = '' }) {
   const doc = slot.ownerDocument, events = new AbortController(), signal = events.signal;
   slot.innerHTML = `<button type="button" class="xrb-icon-button" data-presets-button aria-label="Presets" aria-haspopup="menu" aria-expanded="false" data-tooltip="Presets">${iconSvg('presets')}</button>
     <div class="menu xrb-preset-menu ${classPrefix}-presets-menu" role="menu" aria-label="Presets" hidden></div>
@@ -17,7 +20,8 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   const button = slot.querySelector('[data-presets-button]'), menu = slot.querySelector('.xrb-preset-menu'), context = slot.querySelector('.xrb-preset-context');
   let reading = null, readSequence = 0;
   let state = null, editing = null, contextId = null, busy = false, disposed = false, editor = null, dragging = null, destination = null, suppressClick = false, origin = null, saveDialog = null;
-  const isCustom = () => !!state && !state.presets.some(p => p.id === state.selected);
+  const isCustom = () => customValues && !!state && !state.presets.some(p => p.id === state.selected);
+  const locked = id => id === protectedId || readOnlyIds.has(id);
   /** The button's dot and label follow custom values; the last preset in use is where Save preset starts. */
   function sync() {
     if (!state) return;
@@ -35,13 +39,13 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     editor?.dispose(); editor = null;
     menu.style.width = editing?.width ? `${editing.width}px` : '';
     sync();
-    menu.innerHTML = (isCustom() ? `<button type="button" class="xrb-preset-custom ${classPrefix}-preset-custom" role="menuitemcheckbox" aria-checked="true" data-preset-custom data-preset-name="Custom"><span class="xrb-preset-label">Custom</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${iconSvg('check')}</span></button><hr role="separator">` : '') + state.presets.map(p => `<button type="button" role="menuitemcheckbox" aria-checked="${p.id === state.selected}" draggable="true" data-preset-id="${escapeHtml(p.id)}" data-preset-name="${escapeHtml(p.name)}"><span class="xrb-preset-grip" aria-hidden="true">${iconSvg('grip')}</span><span class="xrb-preset-label">${escapeHtml(p.name)}</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${p.id === state.selected ? iconSvg('check') : ''}</span></button>`).join('')
-      + `${state.presets.length ? '<hr role="separator">' : ''}<button type="button" role="menuitem" data-preset-store>Save preset…</button><hr role="separator"><button type="button" role="menuitem" data-preset-reset>Reset to defaults</button>`;
+    menu.innerHTML = (isCustom() ? `<button type="button" class="xrb-preset-custom ${classPrefix}-preset-custom" role="menuitemcheckbox" aria-checked="true" data-preset-custom data-preset-name="Custom"><span class="xrb-preset-label">Custom</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${iconSvg('check')}</span></button><hr role="separator">` : '') + state.presets.map(p => `<button type="button" role="menuitemcheckbox" aria-checked="${p.id === state.selected}" draggable="${!readOnlyIds.has(p.id)}" data-preset-id="${escapeHtml(p.id)}" data-preset-name="${escapeHtml(p.name)}"><span class="xrb-preset-grip" aria-hidden="true">${iconSvg('grip')}</span><span class="xrb-preset-label">${escapeHtml(p.name)}</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${p.id === state.selected ? iconSvg('check') : ''}</span></button>`).join('')
+      + (customValues ? `${state.presets.length ? '<hr role="separator">' : ''}<button type="button" role="menuitem" data-preset-store>Save preset…</button><hr role="separator"><button type="button" role="menuitem" data-preset-reset>Reset to defaults</button>` : '');
     if (editing) {
       const row = doc.createElement('div'); row.className = `xrb-preset-edit ${classPrefix}-preset-edit`;
       row.style.height = `${editing.height || 36}px`;
       const target = [...menu.querySelectorAll('[data-preset-id]')].find(p => p.dataset.presetId === editing.id);
-      if (editing.mode === 'rename' && target) target.replaceWith(row); else menu.insertBefore(row, menu.querySelector('hr'));
+      if (editing.mode === 'rename' && target) target.replaceWith(row); else menu.insertBefore(row, menu.querySelector('hr') ?? null);
       const edit = editing;
       editor = mountNameEditor(row, { value: edit.value, label: 'Preset name', maxLength: maxName, font: edit.font, reference: menu.querySelector('[data-preset-id]') ?? menu, height: Math.max(24, (edit.height || 36) - 8),
         onCommit: name => { if (editing !== edit) return; editing = null; if (name) void perform(edit.mode, { id: edit.id, name }); else render(); },
@@ -111,13 +115,13 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   }, { signal });
   menu.addEventListener('keydown', event => {
     const row = event.target.closest('[data-preset-id]');
-    if (row && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && !busy) {
+    if (row && !readOnlyIds.has(row.dataset.presetId) && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && !busy) {
       event.preventDefault(); const from = state.presets.findIndex(p => p.id === row.dataset.presetId), index = Math.max(0,Math.min(state.presets.length-1,from+(event.key === 'ArrowUp' ? -1 : 1)));
       if (index !== from) void perform('reorder',{ id:row.dataset.presetId,index }).then(()=>menu.querySelector(`[data-preset-id="${CSS.escape(row.dataset.presetId)}"]`)?.focus());
     } else keys(event, menu);
   }, { signal });
   menu.addEventListener('dragstart', event => {
-    const row = event.target.closest('[data-preset-id]'); if (!row || busy || editing) { event.preventDefault(); return; }
+    const row = event.target.closest('[data-preset-id]'); if (!row || busy || editing || readOnlyIds.has(row.dataset.presetId)) { event.preventDefault(); return; }
     context.hidden = true; dragging = row.dataset.presetId; row.dataset.dragging = '';
     event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain',dragging);
   }, { signal });
@@ -139,15 +143,15 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   menu.addEventListener('contextmenu', event => {
     const item = event.target.closest('[data-preset-id]'); if (!item || busy) return;
     event.preventDefault(); contextId = item.dataset.presetId;
-    const locked = contextId === protectedId;
-    context.innerHTML = `<button type="button" role="menuitem" data-preset-action="rename" ${locked ? 'hidden' : ''}>Rename</button><button type="button" role="menuitem" data-preset-action="duplicate">Duplicate</button><button type="button" role="menuitem" data-preset-action="delete" ${locked ? 'hidden' : ''}>Delete</button>`;
+    const readOnly = locked(contextId);
+    context.innerHTML = `<button type="button" role="menuitem" data-preset-action="rename" ${readOnly ? 'hidden' : ''}>Rename</button><button type="button" role="menuitem" data-preset-action="duplicate">Duplicate</button><button type="button" role="menuitem" data-preset-action="delete" ${readOnly ? 'hidden' : ''}>Delete</button>`;
     context.hidden = false; positionFloating(context, { x: event.clientX, y: event.clientY }); context.querySelector('button:not(:disabled):not([hidden])')?.focus();
   }, { signal });
   context.addEventListener('keydown', event => keys(event, context), { signal });
   context.addEventListener('click', event => {
     const item = event.target.closest('[data-preset-action]'), operation = item?.dataset.presetAction, id = contextId;
     if (!operation || !id || busy) return;
-    if (operation === 'delete' && confirmDelete && item.dataset.confirmed === undefined) { item.dataset.confirmed = ''; item.textContent = 'Confirm delete'; item.classList.add('danger-item'); return; }
+    if (operation === 'delete' && confirmDelete && item.dataset.confirmed === undefined) { item.dataset.confirmed = ''; item.textContent = confirmText(id); item.classList.add('danger-item'); return; }
     const preset = state.presets.find(p => p.id === id); if (!preset) return;
     context.hidden = true; contextId = null;
     if (operation === 'rename') { const source = [...menu.querySelectorAll('[data-preset-id]')].find(row => row.dataset.presetId === id), style = doc.defaultView.getComputedStyle(source); editing = { mode: 'rename', id, value: preset.name, font: {fontSize:style.fontSize,fontFamily:style.fontFamily,lineHeight:style.lineHeight,letterSpacing:style.letterSpacing}, width: menu.getBoundingClientRect().width, height: [...menu.querySelectorAll('[data-preset-id]')].find(row => row.dataset.presetId === id)?.getBoundingClientRect().height }; render(); }

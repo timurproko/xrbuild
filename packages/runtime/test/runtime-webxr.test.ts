@@ -534,6 +534,43 @@ test('a headset page asks for hand tracking from its declared inputs, and leaves
   }
 });
 
+test('a baked controller mapping applies before the first frame and names its schema', async (t) => {
+  g.__APP_CONTROLLER_MAPPING__ = { version: 1, name: 'Trigger only', bindings: { left: { trigger: 'press' }, right: { trigger: 'press' } } };
+  g.__APP_CONTROLLER_SCHEMA__ = { id: 'trigger-only', name: 'Trigger only', revision: '0123456789abcdef' };
+  t.after(() => { delete g.__APP_CONTROLLER_MAPPING__; delete g.__APP_CONTROLLER_SCHEMA__; });
+  const s = await controllerSession();
+  assert.equal(s.runtime.controllerMapping.name, 'Trigger only');
+  assert.deepEqual(s.runtime.controllerSchema, { id: 'trigger-only', name: 'Trigger only', revision: '0123456789abcdef' });
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const c = s.controller();
+  c.aim(0.005); s.frame();
+  c.press(1, true); s.frame(); c.press(1, false); s.frame();
+  assert.equal(clicks, 0, 'the grip does nothing');
+  c.press(0, true); s.frame(); c.press(0, false); s.frame();
+  assert.equal(clicks, 1, 'the trigger presses');
+  s.runtime.setControllerMapping({ version: 1, name: 'Mine', bindings: { left: {}, right: { squeeze: 'press' } } });
+  s.frame();
+  assert.equal(s.runtime.controllerMapping.name, 'Mine', 'the app still replaces it');
+  await s.runtime.exitXR();
+});
+
+test('an invalid baked controller mapping is ignored with one warning', async (t) => {
+  g.__APP_CONTROLLER_MAPPING__ = { version: 1, name: 'Bad', bindings: { left: { 'button-a': 'press' }, right: {} } };
+  g.__APP_CONTROLLER_SCHEMA__ = { id: 'c-x', name: 'Bad', revision: 'r' };
+  const warnings: string[] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => { warnings.push(args.join(' ')); };
+  t.after(() => { console.warn = warn; delete g.__APP_CONTROLLER_MAPPING__; delete g.__APP_CONTROLLER_SCHEMA__; });
+  const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+  const mine = warnings.filter((w) => w.includes('baked controller mapping'));
+  assert.equal(mine.length, 1);
+  assert.match(mine[0]!, /bindings\.left\.button-a/);
+  assert.equal(runtime.controllerMapping.name, 'Default');
+  assert.equal(runtime.controllerSchema, null);
+});
+
 // ---- far pointing with tracked hands -----------------------------------------------------------
 
 const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));

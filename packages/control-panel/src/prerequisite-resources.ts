@@ -65,10 +65,14 @@ import { digest, plainPath } from './package-content.ts';
 // Re-pinned (panel-session-closed): setup.mjs bundles the shared icon set, which gains the power icon (same 61 markers,
 // shifted). design-system.css adds the muted status icon tone for Session closed (.xrb-progress-status-icon--muted;
 // 947 -> 948 markers, that class). Nothing else changed.
+// Re-pinned (controller-mapping-editor): design-system.css adds the shared controller map (948 -> 1035 markers): the
+// .xrb-controller-* classes, the --xrb-input-trigger/grip/stick/face/system colour tokens and uses of the existing
+// --xrb-space-* tokens and .xrb-section-label. style.css adds the Settings > Controllers layout, which names
+// .xrb-controller-map and --xrb-space-stack (63 -> 65 markers). No rule was removed and no other identifier appears.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['eb0f82e56e27ff2470a119324e0b706503efb14f6487be709643e9204b0e80c1', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
-  'design-system.css': ['b488f6030e1b7f810abb6bc533a921fd0593fb2cb960ee395295b5cf6d200b17', 948, '4f943f2ddf485cd6241ae603c295ff42d234d0b8437a8ea17620a10412b2fe8e'],
-  'style.css': ['bf4e7e8aa6a0b9e4b18a072691dcd6372b32b1ea8f6409020d38d07771b653b0', 63, '31fde8e81e4364e19fff691b35436a3c8dfaa3246c035b93fb6763078c24bba9'],
+  'design-system.css': ['8ba677d9250f69e35d82476aa0d6efda5624e2837fc011e8ce6c07e644b68397', 1035, '366b8e272c3b52d15003a9b064f4632caab19848198597759e1e34c760e219a5'],
+  'style.css': ['208fcd169105fd540a3a08c63c4bef656fe4b8a16f407ea8a5afe411d64fa253', 65, '1c9124f7169d5466dd74444dd319734838996510d4335e2754b0f6a1877c727e'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

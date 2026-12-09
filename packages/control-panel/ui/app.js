@@ -6,6 +6,7 @@ import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
+import { controllerMappingsChanged, controllerSettingsHtml, mountControllerSettings, onControllerMappingsLoaded, setControllerMappingUsage } from './controller-mapping.js';
 import { mountNameEditor } from './name-editor.js';
 import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
@@ -1635,6 +1636,16 @@ document.addEventListener('keydown', (event) => {
  * app runs, on the running copy, so changes show at once). Edits autosave exactly as on the Hands page.
  */
 /** Switch the app to a saved Hands preset, or with id 'default' (the base settings) to the Custom values: `custom`. */
+/** Chooses a controller mapping schema for a Headset app, through the Schema field, so it saves like a pick there. */
+onControllerMappingsLoaded(() => { if (selected()?.manifest) renderDetail(true); });
+// The apps using a schema: Headset and Browser apps (WebXR) whose effective choice names it; unset means Default.
+setControllerMappingUsage((id) => allProjects().filter((p) => p.manifest?.kind === 'app' && isHeadset(p.manifest) && (p.manifest.controllerMapping ?? 'default') === id).length);
+async function selectControllerSchema(p, id) {
+  const input = document.querySelector(`[data-controller-settings="${CSS.escape(p.id)}"] [name="controllerMapping"]`);
+  if (!input || input.value === id) return;
+  input.value = id;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
 async function saveAppHandPreset(projectId, storeId) {
   const p = allProjects().find((project) => project.id === projectId), id = storeId === 'default' ? 'custom' : storeId;
   if (!p?.manifest || p.manifest.handPreset === id) return;
@@ -3300,9 +3311,11 @@ function renderDetail(force = false) {
   // CURSOR follows RUN (Mouse is one of RUN's inputs); together they lead the card.
   const cursorField = buildLockedByRebuild ? cursorSettingsField(sp, isHeadset(sm) && !!sm.platform) : cursorSettingsField(p);
   const leadField = runField + (runField ? cursorField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : cursorField);
-  const appSettings = leadField || handsField || debugField || componentFields;
+  // Controllers: a Headset app's controller mapping schema, drawn on both controllers; after the app's own sections.
+  const controllersField = m.kind === 'app' && isHeadset(sm) && !!sm.platform ? controllerSettingsHtml(sp, { running: projectRunning(p), divider: !!(leadField || handsField || debugField) }) : '';
+  const appSettings = leadField || handsField || debugField || controllersField || componentFields;
   const collapsed = settingsCollapsed();
-  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${leadField || handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${controllersField}${leadField || handsField || debugField || controllersField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
@@ -3342,6 +3355,7 @@ function renderDetail(force = false) {
   renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lock}>${surfaceBody}</div></section>`, p.id);
   el.querySelector(':scope > .component-settings-card')?.remove();
   if (settingsCard) { el.insertAdjacentHTML('beforeend', settingsCard); mountSettingsTabs(el.querySelector(':scope > .component-settings-card')); }
+  void mountControllerSettings(el.querySelector('[data-controller-settings]'), sp, { api, report, running: projectRunning(p), selectSchema: (id) => selectControllerSchema(p, id) });
   syncRunPresets(el, p, displaySurface && !headset);
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   resumeAnimations(el);
@@ -3848,6 +3862,17 @@ async function saveSettings(p, form, changedName) {
       await loadProjects(); return;
     }
     m.handPreset = get('handPreset');
+  }
+  if (changedName === 'controllerMapping') {
+    // A Headset app's controller mapping schema; a bundled app keeps it as a personal choice. Locked while it runs.
+    const id = get('controllerMapping');
+    if (projectRunning(p) || !id || id === '__missing__') { renderDetail(true); return; }
+    if (p.readOnly) {
+      const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
+      await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, controllerMapping: id } });
+      await loadProjects(); return;
+    }
+    m.controllerMapping = id;
   }
   if (changedName === 'cursor' || changedName === 'cursorDot' || changedName === 'cursorScale') {
     // The app's cursor style and scale, for its runs and packages; a bundled app keeps them as personal choices. They are
@@ -5556,6 +5581,7 @@ function connect() {
   on('remote-update', status => { if (state.remoteUpdates?.devSnapshot) return; state.remoteUpdates = status;renderUpdate(); });
   // A preset's provider decides where Hand input runs; the inventory carries that per-platform answer.
   on('run-presets-changed', () => runPresets.reload().then(() => { if (selected()?.manifest) renderDetail(true); }).catch(report));
+  on('controller-mappings-changed', () => { void controllerMappingsChanged(api); });
   on('hands-changed', () => { handPresetStatus.clear(); loadPlugins().catch(report); });
   on('plugins-changed', () => {
     void loadDebug().catch(() => {});
