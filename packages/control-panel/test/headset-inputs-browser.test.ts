@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('the headset Build tab offers Hands and Controllers checked and Hand ray unchecked by default, and saves each change', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('the headset Build tab offers Hands and Controllers checked, Hand ray unchecked and Realistic controller models by default, and saves each change', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(scratch, 'headset-inputs-browser-'));
@@ -29,7 +29,7 @@ test('the headset Build tab offers Hands and Controllers checked and Hand ray un
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Headset proof').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       await until(`!!document.querySelector('[data-choice="host:"][aria-pressed="true"]')`);
-      assert.equal(await evaluate(`!!document.querySelector('[data-headset-input]')`), false, 'the Desktop target has no headset inputs');
+      assert.equal(await evaluate(`!!document.querySelector('[data-headset-input], [data-headset-models]')`), false, 'the Desktop target has no headset inputs or controller models');
       await until(`!!document.querySelector('[data-choice="webxr:headset"]')`);
       await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
       await until(`!!document.querySelector('#act-headset-hands') && !!document.querySelector('#act-headset-controllers')`);
@@ -54,6 +54,26 @@ test('the headset Build tab offers Hands and Controllers checked and Hand ray un
       await evaluate(`document.querySelector('#act-headset-hands').click()`);
       await until(`fetch('/api/projects').then(r=>r.json()).then(d=>d.projects.find(p=>p.id==='headset-proof')?.manifest.headset?.hands === false)`);
       await until(`!!document.querySelector('#act-headset-handRay')?.disabled`);
+      // Controller models: Realistic by default, stored only when changed, unavailable while Controllers is unchecked.
+      const models = `document.querySelector('.headset-controller-models .dropdown-btn')`;
+      await until(`!!${models} && !${models}.hasAttribute('aria-busy') && !${models}.disabled`);
+      assert.equal(await evaluate(`${models}.textContent.trim()`), 'Realistic');
+      await evaluate(`${models}.click()`);
+      await until(`!![...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.textContent.trim() === 'Off')`);
+      await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.textContent.trim() === 'Off').click()`);
+      await until(`fetch('/api/projects').then(r=>r.json()).then(d=>d.projects.find(p=>p.id==='headset-proof')?.manifest.headset?.controllerModels === 'off')`);
+      assert.deepEqual((await manifest()).headset, { handRay: true, hands: false, controllerModels: 'off' });
+      await until(`!!${models} && !${models}.hasAttribute('aria-busy') && ${models}.textContent.trim() === 'Off'`);
+      await evaluate(`document.querySelector('#act-headset-controllers').click()`);
+      await until(`fetch('/api/projects').then(r=>r.json()).then(d=>d.projects.find(p=>p.id==='headset-proof')?.manifest.headset?.controllers === false)`);
+      await until(`!!${models}?.disabled && !document.querySelector('#act-headset-controllers').closest('label').hasAttribute('aria-busy')`);
+      await evaluate(`document.querySelector('#act-headset-controllers').click()`);
+      await until(`fetch('/api/projects').then(r=>r.json()).then(d=>d.projects.find(p=>p.id==='headset-proof')?.manifest.headset?.controllers === undefined)`);
+      await until(`!!${models} && !${models}.disabled && !${models}.hasAttribute('aria-busy') && !document.querySelector('#act-headset-controllers').closest('label').hasAttribute('aria-busy')`);
+      await evaluate(`${models}.click()`);
+      await until(`!![...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.textContent.trim() === 'Realistic')`);
+      await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.textContent.trim() === 'Realistic').click()`);
+      await until(`fetch('/api/projects').then(r=>r.json()).then(d=>!Object.hasOwn(d.projects.find(p=>p.id==='headset-proof')?.manifest.headset ?? {}, 'controllerModels'))`);
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

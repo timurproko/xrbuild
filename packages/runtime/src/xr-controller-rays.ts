@@ -1,5 +1,6 @@
 // The visible part of a tracked controller in a headset session: a thin beam along its target ray and a small
-// cursor where the ray meets a control. Drawn shapes only (no models, no textures, nothing fetched).
+// cursor where the ray meets a control. Drawn shapes only (no models, no textures, nothing fetched); controller models,
+// when a headset build asks for them, are drawn by xr-controller-models.ts.
 import * as THREE from 'three';
 import type { Interactor } from './interaction/core/interactor.ts';
 
@@ -10,6 +11,8 @@ export const CONTROLLER_RAY_LOOK = { beamRadius: 0.0012, length: 0.6, cursorRadi
 export interface ControllerRayInput {
   id: number;
   ray: THREE.Ray | null;
+  /** false: only the cursor where the ray meets a control, no beam (controller models `off`) */
+  beam?: boolean;
 }
 
 interface Drawn {
@@ -30,9 +33,9 @@ export class ControllerRays extends THREE.Group {
     this.name = 'controller-rays';
   }
 
-  /** True while at least one ray is shown. */
+  /** True while at least one beam or cursor is shown. */
   get showing(): boolean {
-    for (const d of this.drawn.values()) if (d.beam.visible) return true;
+    for (const d of this.drawn.values()) if (d.beam.visible || d.cursor.visible) return true;
     return false;
   }
 
@@ -49,7 +52,7 @@ export class ControllerRays extends THREE.Group {
       const hit = interaction.rayPointer(c.id)?.hit ?? interaction.surfaceUnder(c.ray);
       const length = hit ? hit.distanceTo(c.ray.origin) : CONTROLLER_RAY_LOOK.length * unitsPerMetre;
       const r = CONTROLLER_RAY_LOOK.beamRadius * unitsPerMetre;
-      d.beam.visible = true;
+      d.beam.visible = c.beam !== false;
       d.beam.position.copy(c.ray.origin).addScaledVector(c.ray.direction, length / 2);
       d.beam.quaternion.setFromUnitVectors(UP, c.ray.direction);
       d.beam.scale.set(r, length, r);

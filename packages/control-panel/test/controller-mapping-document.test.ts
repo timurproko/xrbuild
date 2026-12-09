@@ -59,7 +59,7 @@ test('a staged headset package carries the mapping; a host package does not', as
   const stage = (name: string, extra: object) => stagePackagerInputs({ app, runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: 'off',
     projectName: 'Example', identity: {}, out: path.join(root, name, 'out'), workDir: path.join(root, name, 'work'), log() {}, ...extra }, path.join(root, name, 'snapshot'));
   const stamp = stampedControllerMapping({ id: 'trigger-only', name: 'Trigger only', revision: 'abc', mapping: { version: 1, name: 'Trigger only', bindings: { left: { trigger: 'press' }, right: { trigger: 'press' } } }, notices: [], appActions: 0 });
-  const headset = await stage('headset', { headsetInputs: { hands: true, controllers: true, handRay: false }, controllerMapping: stamp });
+  const headset = await stage('headset', { headsetInputs: { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }, controllerMapping: stamp });
   assert.deepEqual(baked(await fs.readFile(path.join(headset.app, 'index.html'), 'utf8')), stamp);
   const host = await stage('host', {});
   assert.equal(baked(await fs.readFile(path.join(host.app, 'index.html'), 'utf8')), null);

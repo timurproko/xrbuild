@@ -117,11 +117,17 @@ export interface HeadsetSettings {
   controllers?: boolean;
   /** far pointing with a tracked hand's ray and a pinch; off unless `true` */
   handRay?: boolean;
+  /** how tracked controllers are drawn: `realistic` models (unset), a `simple` ray, or `off` (cursor only) */
+  controllerModels?: ControllerModelsMode;
 }
-export interface HeadsetInputs { hands: boolean; controllers: boolean; handRay: boolean }
-/** The headset inputs of an app: hands and controllers on unless `false`, the hand ray off unless `true`. */
+export const CONTROLLER_MODES = ['realistic', 'simple', 'off'] as const;
+export type ControllerModelsMode = typeof CONTROLLER_MODES[number];
+export interface HeadsetInputs { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: ControllerModelsMode }
+/** The headset inputs of an app: hands and controllers on unless `false`, the hand ray off unless `true`, realistic controller models unless set. */
 export function headsetInputsOf(m: Pick<Manifest, 'headset'>): HeadsetInputs {
-  return { hands: m.headset?.hands !== false, controllers: m.headset?.controllers !== false, handRay: m.headset?.handRay === true };
+  const mode = m.headset?.controllerModels;
+  return { hands: m.headset?.hands !== false, controllers: m.headset?.controllers !== false, handRay: m.headset?.handRay === true,
+    controllerModels: mode && CONTROLLER_MODES.includes(mode) ? mode : 'realistic' };
 }
 
 const VERSION = /^\d+(\.\d+){1,3}$/;
@@ -166,7 +172,8 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
     const h = o.headset as Record<string, unknown>;
     if (!h || typeof h !== 'object' || Array.isArray(h)) err('headset', 'headset must be an object');
     else for (const k of Object.keys(h)) {
-      if (k !== 'hands' && k !== 'controllers' && k !== 'handRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands, controllers or handRay`);
+      if (k === 'controllerModels') { if (!CONTROLLER_MODES.includes(h[k] as ControllerModelsMode)) err(`headset.${k}`, `headset.${k} must be one of ${CONTROLLER_MODES.join(', ')}`); }
+      else if (k !== 'hands' && k !== 'controllers' && k !== 'handRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands, controllers, handRay or controllerModels`);
       else if (typeof h[k] !== 'boolean') err(`headset.${k}`, `headset.${k} must be true or false`);
     }
   }
