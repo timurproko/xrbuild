@@ -10,7 +10,7 @@
 // Session closed dialog (session-closed.js) instead of offering maintenance that needs the stopped server.
 import { mountConsole, whenPageReady } from './console.js';
 import { iconSvg, openFloating } from './design-system.js';
-import { showSessionClosed } from './session-closed.js';
+import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 
 /** In bar order, with the colour each takes when needed. */
 export const STATUS_ITEMS = Object.freeze([
@@ -25,6 +25,8 @@ export const MORE_ITEMS = Object.freeze([
 const POLL_MS = 30000;
 /** A failed read is confirmed after this pause, so a brief hiccup or the gap before a preparer is not a closed session. */
 export const SESSION_CONFIRM_MS = 1500;
+/** While closed, the panel is read this often; its first answer reloads the page. */
+export const SESSION_RECOVER_MS = 2000;
 
 /**
  * Why each action cannot run now, from the queued and running job kinds and the run state (the rules the panel's routes
@@ -145,6 +147,14 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     items.set(item.id, { button, item, needed: false, reason: '', blocked: '', forced: null });
     bar.append(button);
   }
+  // While the panel is stopped this one muted item stands in for More and maintenance, and opens Session closed again.
+  const closedItem = doc.createElement('button');
+  closedItem.type = 'button'; closedItem.className = 'xrb-status-item'; closedItem.dataset.statusClosed = ''; closedItem.hidden = true;
+  closedItem.dataset.tooltip = 'The panel stopped';
+  { const dot = doc.createElement('span'); dot.className = 'xrb-status-item-dot'; dot.setAttribute('aria-hidden', 'true');
+    const label = doc.createElement('span'); label.textContent = 'Session closed'; closedItem.append(dot, label); }
+  closedItem.addEventListener('click', () => { if (closed && source) showSessionClosed(doc, source, { reload }); });
+  bar.append(closedItem);
   doc.body.append(bar);
   doc.body.classList.add('xrb-has-status-bar');
   const paint = (entry) => {
@@ -158,11 +168,16 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     button.setAttribute('aria-label', `${item.label}${blocked ? ' (unavailable)' : ''}`);
   };
   let updateFailed = false;
+  /** The panel stopped (Session closed): set by closeSession, cleared only when a preparation takes over. */
+  let closed = false;
   /** Shows only the next step (visibleMaintenance). */
   const syncVisible = () => {
     const needed = Object.fromEntries([...items].map(([id, entry]) => [id, entry.needed]));
-    const visible = visibleMaintenance(needed, { updateFailed, panelAssetsChanged: !!doc.xrbPanelAssetsChanged });
+    // A closed session offers no maintenance: the stopped server could not run it.
+    const visible = closed ? [] : visibleMaintenance(needed, { updateFailed, panelAssetsChanged: !!doc.xrbPanelAssetsChanged });
     for (const [id, entry] of items) entry.button.hidden = !visible.includes(id);
+    more.hidden = closed; closedItem.hidden = !closed;
+    if (closed) closeMore();
   };
   /** A page pushes what it knows first: `needed` with its `reason`, and optionally `disabled` with `disabledReason`. */
   const set = (id, { needed = false, reason = '', disabled, disabledReason = '' } = {}) => {
@@ -199,7 +214,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   let timer = 0, source = null;
   const read = (route, signal) => fetch(new URL(route, source), { cache: 'no-store', signal }).then(response => response.ok ? response.json() : null).catch(() => null);
   // A server that went away into preparation (a launcher refresh or relaunch) is followed, not offered a Restart.
-  let following = false, lostChecked = 0, checking = false, closed = false;
+  let following = false, lostChecked = 0, checking = false, recoverTimer = 0, recovering = false;
+  const reload = () => { const view = doc.defaultView; view.location.replace(view.location.href); };
   const follow = async state => {
     following = true;
     try { await (await import('./navigation.js')).followPanelPreparation(source, state); } catch {} finally { following = false; }
@@ -209,8 +225,30 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   /** The panel stopped: show Session closed (again, when it already is). */
   const closeSession = () => {
     if (!source) return;
-    closed = true; doc.xrbSessionClosed = true;
-    showSessionClosed(doc, source);
+    if (!closed) {
+      closed = true; doc.xrbSessionClosed = true;
+      syncVisible();
+      recoverTimer = setInterval(() => void recover(), SESSION_RECOVER_MS);
+    }
+    showSessionClosed(doc, source, { reload });
+  };
+  /** Leaves the closed state (the page is about to reload or follow a preparation). */
+  const reopenSession = () => {
+    clearInterval(recoverTimer); recoverTimer = 0;
+    closed = false; doc.xrbSessionClosed = false;
+    hideSessionClosed(doc); syncVisible();
+  };
+  // While closed: the panel's first answer reloads the page, as a finished restart does; a preparation that answers
+  // first is followed and loads the fresh panel by itself.
+  const recover = async () => {
+    if (!closed || recovering || !source) return;
+    recovering = true;
+    try {
+      const [panel, state] = await Promise.all([read('/api/panel', AbortSignal.timeout(SESSION_RECOVER_MS)), read('/api/preparing', AbortSignal.timeout(SESSION_RECOVER_MS))]);
+      if (!closed) return;
+      if (state?.preparing === true) { reopenSession(); void follow(state); return; }
+      if (panel) { clearInterval(recoverTimer); recoverTimer = 0; reload(); }
+    } finally { recovering = false; }
   };
   // After a lost stream or a failed poll: a preparation that answers is followed; a panel that answers is fine; neither,
   // twice with a pause between, and no restart or preparation under way, means the session is closed.
@@ -234,7 +272,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const watchStream = event => event.detail?.addEventListener?.('error', onLost);
   doc.addEventListener('xrb-events', watchStream);
   const refresh = async () => {
-    if (!source) return;
+    if (!source || closed) return;
     const [panel, host, update] = await Promise.all([read('/api/panel'), read('/api/host'), read('/api/update/available')]);
     if (!panel) void checkLost();
     if (panel) set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
@@ -259,7 +297,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
   };
   let mounts = 0;
-  const remove = () => { clearInterval(timer); doc.removeEventListener('xrb-events', watchStream); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); moreMenu.remove(); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
+  const remove = () => { clearInterval(timer); clearInterval(recoverTimer); doc.removeEventListener('xrb-events', watchStream); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); moreMenu.remove(); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
   const api = { bar, set, refresh, configure, syncBlocked, closeSession,
     /** Whether the panel stopped and the page shows Session closed. */
     get sessionClosed() { return closed; },

@@ -6,8 +6,8 @@
 
 ## 2. Status bar while closed and recovery
 
-- [ ] 2.1 Replace maintenance items with a Session closed item that reopens the dialog after Close
-- [ ] 2.2 Read the panel every two seconds while closed and reload the page when it answers, following a preparation
+- [x] 2.1 Replace maintenance items with a Session closed item that reopens the dialog after Close
+- [x] 2.2 Read the panel every two seconds while closed and reload the page when it answers, following a preparation
 
 ## 3. Restart without a panel
 
