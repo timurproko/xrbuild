@@ -146,6 +146,8 @@ importers:
 
   tools/public-history: {}
 
+  tools/vendored: {}
+
   tools/worktree: {}
 
 packages:

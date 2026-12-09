@@ -25,7 +25,7 @@ export function mountComponentCatalog(root) {
     return {presets:demoPresets,selected:demoSelected};
   },reset:async()=>{demoPresets=[{id:'default',name:'Default'},{id:'example',name:'Example'}];demoSelected='default';}});
   signal.addEventListener('abort',()=>presetDemo.dispose(),{once:true});
-  const icons = ['folder','settings','transform','eye','hand','terminal','presets','rewind','open','play','pause','stop','search','close','code','copy','trash','camera','reset','fullscreen','exit-fullscreen','check-circle','error-circle'];
+  const icons = ['folder','settings','transform','eye','hand','terminal','presets','rewind','open','play','pause','stop','search','close','code','copy','trash','camera','reset','fullscreen','exit-fullscreen','check-circle','error-circle','power'];
   for (const name of icons) {
     const button = doc.createElement('button');button.type = 'button';button.className = 'xrb-icon-button';button.dataset.appIcon = name;button.setAttribute('aria-label', name);query('#icon-samples').append(button);
   }

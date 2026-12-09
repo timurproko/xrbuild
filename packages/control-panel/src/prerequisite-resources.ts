@@ -62,13 +62,16 @@ import { digest, plainPath } from './package-content.ts';
 // icon (same 61 markers). design-system.css adds the status bar More button and menu (.xrb-status-more twice,
 // .xrb-status-more-menu once: 944 -> 947 markers, those classes) and an open job log's bottom spacing. style.css places
 // the plugin saving spinner at the right of its settings heading (no marker; same 63 markers, shifted). Nothing else changed.
-// Re-pinned (controller-mapping-editor): design-system.css adds the shared controller map (947 -> 1034 markers): the
+// Re-pinned (panel-session-closed): setup.mjs bundles the shared icon set, which gains the power icon (same 61 markers,
+// shifted). design-system.css adds the muted status icon tone for Session closed (.xrb-progress-status-icon--muted;
+// 947 -> 948 markers, that class). Nothing else changed.
+// Re-pinned (controller-mapping-editor): design-system.css adds the shared controller map (948 -> 1035 markers): the
 // .xrb-controller-* classes, the --xrb-input-trigger/grip/stick/face/system colour tokens and uses of the existing
 // --xrb-space-* tokens and .xrb-section-label. style.css adds the Settings > Controllers layout, which names
 // .xrb-controller-map and --xrb-space-stack (63 -> 65 markers). No rule was removed and no other identifier appears.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['a41456fa4fbee73b6abb38a620ca1a790c4b75015df8ec5f24c8d6c4f89c306f', 61, '434b99910183bb19ca8d420c996a4e9a95f7d9cd9357ed7df175ec012c151d7e'],
-  'design-system.css': ['7a4a8414a10357972ad5e3e102e94e64d45360d9b3ab3df2843afc5576457c81', 1034, '245726c577c75a75df87bc0481732467e92a19f8fb87a6b25537f6f66063850b'],
+  'setup.mjs': ['eb0f82e56e27ff2470a119324e0b706503efb14f6487be709643e9204b0e80c1', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
+  'design-system.css': ['8ba677d9250f69e35d82476aa0d6efda5624e2837fc011e8ce6c07e644b68397', 1035, '366b8e272c3b52d15003a9b064f4632caab19848198597759e1e34c760e219a5'],
   'style.css': ['208fcd169105fd540a3a08c63c4bef656fe4b8a16f407ea8a5afe411d64fa253', 65, '1c9124f7169d5466dd74444dd319734838996510d4335e2754b0f6a1877c727e'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

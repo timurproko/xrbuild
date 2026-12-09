@@ -1,4 +1,4 @@
-export type XrbIconName='folder'|'open'|'rewind'|'play'|'pause'|'stop'|'search'|'close'|'code'|'copy'|'trash'|'camera'|'reset'|'fullscreen'|'exit-fullscreen'|'check-circle'|'error-circle';
+export type XrbIconName='folder'|'open'|'rewind'|'play'|'pause'|'stop'|'search'|'close'|'code'|'copy'|'trash'|'camera'|'reset'|'fullscreen'|'exit-fullscreen'|'check-circle'|'error-circle'|'power';
 export function iconSvg(name:XrbIconName):string;
 export function busyAfter(label:string):string;
 export function installWorkspaceLayout(document?:Document):()=>void;

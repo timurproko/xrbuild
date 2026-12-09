@@ -9,9 +9,12 @@ builds/
 .vite/
 # fetched native binaries (pnpm fetch-deps fills .cache/native-deps/; see tools/fetch-deps)
 .cache/
-# older checkouts fetched into third_party/; pnpm fetch-deps moves those entries into .cache/native-deps/
-third_party/*
-!third_party/README.md
+# third_party/ is committed: README.md and unmodified upstream packages third_party/<id>/ (tools/vendored).
+# Older checkouts fetched these into third_party/; pnpm fetch-deps moves them into .cache/native-deps/. Ignored until then.
+/third_party/.cache/
+/third_party/cef/
+/third_party/nlohmann/
+/third_party/hand-tracking/
 # Independent private workspace clone; never stage its files or Git metadata in core.
 .xrbuild/
 # native build trees

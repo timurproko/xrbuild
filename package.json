@@ -11,6 +11,7 @@
     "fetch-deps:repo": "node tools/fetch-deps/fetch-deps.mjs --workspace=.xrbuild",
     "check:names": "node tools/name-guard/name-guard.mjs check",
     "names": "node tools/name-guard/name-guard.mjs",
+    "vendored": "node tools/vendored/vendored.mjs",
     "hooks": "git config core.hooksPath .githooks",
     "prepare": "git config core.hooksPath .githooks && node tools/workflow-bootstrap/workflow-bootstrap.mjs",
     "worktree": "node tools/worktree/worktree.mjs",

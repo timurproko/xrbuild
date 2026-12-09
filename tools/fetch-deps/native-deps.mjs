@@ -16,29 +16,33 @@ export function coreDownloadsDir(repo) {
 }
 
 const LEGACY = 'third_party';
+const VENDORED_MANIFEST = 'vendored.json';
 // Variables that make Git use another repository than the folder it runs in; cleared so each folder answers for itself.
+// Configuration passed through the environment (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT with GIT_CONFIG_KEY_n/VALUE_n,
+// for example a safe.directory) is kept: dropping it can make Git refuse the checkout.
 const REPOSITORY_SELECTORS = ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
-  'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_CEILING_DIRECTORIES', 'GIT_DISCOVERY_ACROSS_FILESYSTEM',
-  'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT'];
-/** Git in `cwd` with the repository-selecting variables (and indexed GIT_CONFIG_KEY_n/VALUE_n entries) cleared. */
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_CEILING_DIRECTORIES', 'GIT_DISCOVERY_ACROSS_FILESYSTEM'];
+/** The environment Git runs with here: `env` without the repository-selecting variables. */
+export function gitEnv(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !REPOSITORY_SELECTORS.includes(key.toUpperCase())));
+}
 function gitIn(cwd, args) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => {
-    const name = key.toUpperCase();
-    return !REPOSITORY_SELECTORS.includes(name) && !/^GIT_CONFIG_(?:KEY|VALUE)_\d+$/.test(name);
-  }));
-  return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return execFileSync('git', args, { cwd, env: gitEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 }
 /** The new name of a legacy third_party/ entry: the old download cache `.cache` becomes `.downloads`. */
 const newName = (name) => (name === '.cache' ? '.downloads' : name);
 
-/** Paths under third_party/ that Git tracks, as `third_party/...` with forward slashes. */
+/**
+ * Paths under third_party/ that Git tracks, as `third_party/...` with forward slashes. Without a `.git` the folder is
+ * not a checkout and only its README.md was ever ours. With a `.git` that Git cannot read, null: nothing is known.
+ */
 function trackedLegacyPaths(repo) {
+  if (!fs.existsSync(path.join(repo, '.git'))) return [`${LEGACY}/README.md`];
   try {
     const out = gitIn(repo, ['ls-files', '-z', '--', LEGACY]);
     return out.split('\0').filter(Boolean);
   } catch {
-    // Not a Git checkout: only the folder's README.md was ever ours.
-    return [`${LEGACY}/README.md`];
+    return null;
   }
 }
 
@@ -51,13 +55,21 @@ const plainTarget = (link) => fs.readlinkSync(link).replace(/^\\\\\?\\/, '');
  * warning names both. Nothing is ever deleted and tracked paths are never touched.
  */
 export function migrateLegacyNativeDeps(repo, { log = console.log, warn = console.warn, depth = 0 } = {}) {
-  const result = { moved: [], relinked: [], conflicts: [] };
+  const result = { moved: [], relinked: [], conflicts: [], failed: false };
   const legacy = path.join(repo, LEGACY);
   let entries;
   try { entries = fs.readdirSync(legacy, { withFileTypes: true }); } catch { return result; }
   entries = entries.filter((entry) => entry.name !== 'README.md');
   if (!entries.length) return result;
+  // Committed upstream material (a folder with a manifest, tools/vendored) is never fetched output, whatever Git says.
+  entries = entries.filter((entry) => !fs.existsSync(path.join(legacy, entry.name, VENDORED_MANIFEST)));
+  if (!entries.length) return result;
   const tracked = trackedLegacyPaths(repo);
+  if (!tracked) {
+    warn(`Git could not list the tracked files of ${LEGACY}/ in ${repo}; nothing was moved. Fix the checkout (for example safe.directory) and run pnpm fetch-deps again.`);
+    result.failed = true;
+    return result;
+  }
   const root = coreNativeDepsDir(repo);
   for (const entry of entries) {
     const prefix = `${LEGACY}/${entry.name}`;

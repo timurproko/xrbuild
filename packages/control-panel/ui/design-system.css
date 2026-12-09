@@ -780,6 +780,8 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-progress-status-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; margin-bottom: 8px; }
 .xrb-progress-status-icon > * { grid-area: 1 / 1; }
 .xrb-progress-status-icon > svg { width: 28px; height: 28px; color: var(--accent); }
+/* A state with nothing running (Session closed) shows its symbol in the muted tone instead of the accent. */
+.xrb-progress-status-icon--muted > svg { color: var(--muted); }
 .xrb-progress-check, .xrb-progress-error, .xrb-progress-idle { display: none; width: 28px; height: 28px; }
 /* The idle symbol fills the same 28px slot as the spinner, check and error icons. */
 .xrb-progress-idle { place-items: center; }
