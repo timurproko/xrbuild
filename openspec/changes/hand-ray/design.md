@@ -65,8 +65,8 @@ Per hand and frame, before the ray pointer is fed:
 - A pinch held when the ray turns on does not press: the ray presses only on a pinch edge that happens with the ray
   on.
 
-The thresholds are constants (`HAND_RAY_NEAR = 0.10`, `HAND_RAY_FAR = 0.13`, `HAND_RAY_RESUME = 0.15` s) in one
-exported object. 0.10 m is twice the direct hover and engage reach (0.05 m), so the ray disappears before the hand
+The thresholds live in one exported constant object (`HAND_RAY = { nearM: 0.10, farM: 0.13, resumeS: 0.15 }`,
+`xr-hand-rays.ts`). 0.10 m is twice the direct hover and engage reach (0.05 m), so the ray disappears before the hand
 can hover a control, and the 0.03 m gap plus the delay stop flicker at the edge.
 
 ### D5. Visuals

@@ -65,9 +65,9 @@ export class Dial extends Control {
     if (options.theme) this.setTheme(options.theme);
   }
 
-  /** Mouse or controller ray: a straight drag, the larger of the horizontal and vertical movement, 10 cm for the full range. */
+  /** Mouse, controller or hand ray: a straight drag, the larger of the horizontal and vertical movement, 10 cm for the full range. */
   private onMouse(e: TargetEvent): void {
-    const mode = e.source === 'controller' ? 'controller' : 'mouse';
+    const mode = isRaySource(e.source) ? e.source : 'mouse';
     if (e.type === 'start') { this.mouseAt = new THREE.Vector2(e.local.x, e.local.y); play('grab'); this.emit('grab', { mode }); }
     else if (e.type === 'move' && this.mouseAt) {
       const dx = e.local.x - this.mouseAt.x, dy = e.local.y - this.mouseAt.y;
