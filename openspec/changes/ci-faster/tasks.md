@@ -5,7 +5,7 @@
 
 ## 2. The embedded suite runs once per pull request
 
-- [ ] 2.1 Remove `pnpm test:embedded` from Node tests and widen the `embedded` selector to every path that selects Node tests, with a policy test that the selector is a superset.
+- [x] 2.1 Remove `pnpm test:embedded` from Node tests and widen the `embedded` selector to every path that selects Node tests, with a policy test that the selector is a superset.
 
 ## 3. update-publication runs as three files
 

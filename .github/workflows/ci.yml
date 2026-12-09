@@ -63,7 +63,8 @@ jobs:
           # A change to CI itself selects all PR-eligible jobs; the host lane remains nightly/manual.
           match() { echo "$files" | grep -qE "$1" && echo true || echo false; }
           echo "node=$(match '^(packages/|tools/|templates/|embedded/|native/(plugin-sdk|mesh-supervisor)/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|\.github/)')" >> "$GITHUB_OUTPUT"
-          echo "embedded=$(match '^(embedded/|native/host/|native/plugin-sdk/|packages/(control-panel|desktop-package|sdk|ui-kit|app-icon)/|tools/(embedded|fetch-deps)/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|\.github/)')" >> "$GITHUB_OUTPUT"
+          # Every Node selection also selects Embedded: the embedded suite runs only there.
+          echo "embedded=$(match '^(packages/|tools/|templates/|embedded/|native/(host|plugin-sdk|mesh-supervisor)/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|\.github/)')" >> "$GITHUB_OUTPUT"
 
   names:
     name: Name guard

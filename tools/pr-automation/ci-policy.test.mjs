@@ -195,6 +195,13 @@ test('public embedded contracts select frozen typechecked/compiler checks withou
   }
   for (const file of ['docs/example.md', 'openspec/changes/example/tasks.md']) assert.equal(embedded.test(file), false);
   assert.equal(embedded.test('native/host/src/main.cpp'), true);
+  // The embedded suite runs only in Embedded, so every path that selects Node tests must select it too.
+  assert.equal(embedded.source, node.source.replace('(plugin-sdk|mesh-supervisor)', '(host|plugin-sdk|mesh-supervisor)'));
+  for (const file of ['packages/runtime/src/index.ts', 'packages/react/src/index.ts', 'packages/charts/src/index.ts', 'tools/worktree/worktree.mjs', 'tools/pr-automation/required.mjs', 'templates/app/package.json', 'native/mesh-supervisor/main.cpp']) {
+    assert.equal(node.test(file), true, `Node selection: ${file}`); assert.equal(embedded.test(file), true, `embedded selection: ${file}`);
+  }
+  assert.doesNotMatch(job('node'), /test:embedded/);
+  assert.doesNotMatch(job('control-panel'), /test:embedded/);
   assert.match(job('embedded'), /needs\.changes\.outputs\.embedded == 'true'/);
   for (const command of ['pnpm install --frozen-lockfile --ignore-scripts', 'pnpm check:types', 'pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci', 'test/native-build.fixture.ts', 'test/service-artifacts.test.ts', 'test/package-staging.test.ts']) assert.ok(job('embedded').includes(command), command);
   assert.doesNotMatch(job('embedded'), /fetch-deps\.mjs|--open|--core-only|lfs: true|secrets\./);
