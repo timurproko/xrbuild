@@ -21,9 +21,9 @@ default branch before starting.
 
 ## 4. Runtime profile resolution and lazy loading
 
-- [ ] 4.1 `xr-controller-models.ts`: manifest fetch relative to the page with shape and path checks, lazy imports of three.js `GLTFLoader` and `motion-controllers`, per-profile-and-hand cache with disposal at session end
-- [ ] 4.2 `resolveControllerProfile` with the D6 order, failed-set retries through the profile's own fallbacks, generic ids and `none` handedness never matched
-- [ ] 4.3 Tests with made-up ids, plus real chains built from the vendored `profile.json` files: staged device id, unstaged newer id falling back, unknown and generic-only lists, missing hand, failed load retrying a fallback, manifest 404 giving one warning and the ray, nothing fetched before a controller appears
+- [x] 4.1 `xr-controller-models.ts`: manifest fetch relative to the page with shape and path checks, lazy import of three.js `GLTFLoader`, visual responses applied by our own small function (no remote profile-list code), per-profile-and-hand cache with disposal at session end
+- [x] 4.2 `resolveControllerProfile` with the D6 order, failed-set retries through the profile's own fallbacks, generic ids and `none` handedness never matched
+- [x] 4.3 Tests with made-up ids, plus real chains built from the vendored `profile.json` files: staged device id, unstaged newer id falling back, unknown and generic-only lists, missing hand, failed load retrying a fallback, manifest 404 giving one warning and the ray, nothing fetched before a controller appears
 
 ## 5. Models follow the grip and animate
 
