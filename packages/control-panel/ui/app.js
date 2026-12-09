@@ -4690,13 +4690,13 @@ function renderManagedPlugins() {
   </form>` : ''}
   <div class="card"><p class="plugin-description">${esc(description)}</p>
     ${(p.warnings ?? []).map(warning => `<p class="xrb-help" role="status"><span class="state warn">Warning</span> ${esc(warning)}</p>`).join('')}</div>
-  ${hasSettings && !p.problem ? pluginSettingsCard(p).replace(/^(\s*<div class="card[^>]*>)/, `$1<div class="settings-owner-heading xrb-card-heading"><h2>Settings</h2>${configDirtyLabel(p)}</div>`) : ''}
+  ${hasSettings && !p.problem ? pluginSettingsCard(p).replace(/^(\s*<div class="card[^>]*>)/, `$1<div class="settings-owner-heading xrb-card-heading" data-settings-heading="${esc(p.id)}"><h2>Settings</h2>${configDirtyLabel(p)}${settingsSavingSpinner(p.id)}</div>`) : ''}
   ${samples.length ? `<div class="card"><h2>Sample projects</h2><div class="plugin-sample-list">${samples.map((sample) =>
     `<div class="plugin-sample"><div><h3>${esc(sample.name)}</h3>${sample.description ? `<p class="xrb-help">${esc(sample.description)}</p>` : ''}</div>
       <button type="button" class="action-button" data-import-sample="${esc(sample.id)}">Import</button></div>`).join('')}</div></div>` : ''}`;
   el.querySelectorAll('[data-plugin-settings]').forEach((form) => form.addEventListener('change', action((event) => {
     if (event.target.form !== form) return;
-    return savePluginSettings(form);
+    return whilePluginSaving(form.dataset.pluginSettings, () => savePluginSettings(form));
   })));
   el.querySelectorAll('[data-plugin-config]').forEach(bindPluginConfig);
   if (!el.dataset.configDrafts) { el.dataset.configDrafts = '1'; el.addEventListener('input', rememberConfigDraft); el.addEventListener('change', rememberConfigDraft); }
@@ -4721,12 +4721,12 @@ function renderManagedPlugins() {
   const enable = el.querySelector('.plugin-enable');
   pendingSwitch(enable, { label: enable.parentElement.querySelector('span'), labels: ['Disabled', 'Enabled'],
     onError: error => toast({ title: managerName(p), message: error.message, tone: 'err' }),
-    commit: async next => {
+    commit: next => whilePluginSaving(p.id, async () => {
       await api('PUT', `/api/plugins/manage/${encodeURIComponent(p.id)}`, { enabled: next });
       await loadHost();
       await loadProjects();
       await loadManagedPlugins();
-    } });
+    }) });
 }
 
 import { installShortcutCapture } from './shortcut.js';
@@ -4949,7 +4949,7 @@ function configControlValue(setting, input) {
 }
 
 function bindPluginConfig(form) {
-  form.addEventListener('submit', action((event) => { event.preventDefault(); return savePluginConfig(form); }));
+  form.addEventListener('submit', action((event) => { event.preventDefault(); return whilePluginSaving(form.dataset.pluginConfig, () => savePluginConfig(form)); }));
 }
 
 /** Remembers typed configuration so a switch change or redraw keeps it. */
@@ -5007,8 +5007,33 @@ async function savePluginConfig(form) {
   }
 }
 
+/**
+ * A plugin change that the panel applies with a delay (settings, configuration, enabling) shows a spinner at the right
+ * end of that plugin's settings heading, on the Plugins and the Settings page alike. Quick changes show none.
+ */
+const SETTINGS_SAVING_DELAY_MS = 300;
+const settingsSaving = new Map();
+const settingsSavingSpinner = (id) => settingsSaving.has(id) ? '<span class="xrb-spinner xrb-spinner-small xrb-spinner-accent settings-saving" role="status" aria-label="Saving"></span>' : '';
+function syncSettingsSaving(id) {
+  for (const heading of document.querySelectorAll('.settings-owner-heading[data-settings-heading]')) {
+    if (heading.dataset.settingsHeading !== id) continue;
+    const spinner = heading.querySelector(':scope > .settings-saving');
+    if (settingsSaving.has(id) && !spinner) heading.insertAdjacentHTML('beforeend', settingsSavingSpinner(id));
+    else if (!settingsSaving.has(id)) spinner?.remove();
+  }
+}
+async function whilePluginSaving(id, work) {
+  let shown = false;
+  const timer = setTimeout(() => { shown = true; settingsSaving.set(id, (settingsSaving.get(id) ?? 0) + 1); syncSettingsSaving(id); }, SETTINGS_SAVING_DELAY_MS);
+  try { return await work(); }
+  finally {
+    clearTimeout(timer);
+    if (shown) { const left = settingsSaving.get(id) - 1; if (left > 0) settingsSaving.set(id, left); else settingsSaving.delete(id); syncSettingsSaving(id); }
+  }
+}
+
 function settingsOwnerSection(id, title, card, status = '') {
-  const heading = `<div class="settings-owner-heading xrb-card-heading"><h2>${esc(title)}</h2>${status}</div>`;
+  const heading = `<div class="settings-owner-heading xrb-card-heading" data-settings-heading="${esc(id)}"><h2>${esc(title)}</h2>${status}${settingsSavingSpinner(id)}</div>`;
   // The title is the card's first row; a card-less body still gets it above.
   const titled = /^\s*<div class="card[^>]*>/.test(card) ? card.replace(/^(\s*<div class="card[^>]*>)/, `$1${heading}`) : heading + card;
   return `<section class="settings-owner-section" data-settings-module="${esc(id)}">${titled}</section>`;
@@ -5068,7 +5093,7 @@ function renderGlobalSettings() {
   $('#panel-appearance')?.addEventListener('change', event => window.xrbTheme.set(event.currentTarget.elements.namedItem('theme').value));
   $('#settings-content').querySelectorAll('[data-plugin-settings]').forEach((form) => form.addEventListener('change', action((event) => {
     if (event.target.form !== form) return; // a configuration field inside a destination row
-    return savePluginSettings(form);
+    return whilePluginSaving(form.dataset.pluginSettings, () => savePluginSettings(form));
   })));
   $('#settings-content').addEventListener('input', rememberConfigDraft);
   $('#settings-content').addEventListener('change', rememberConfigDraft);
@@ -5085,21 +5110,11 @@ async function savePluginSettings(form) {
     return [setting.key, setting.type === 'boolean' ? input.checked : setting.type === 'number' ? Number(input.value) : input.value];
   }));
   form.querySelectorAll('input[name],button').forEach((control) => { if (!control.form || control.form === form) control.disabled = true; });
-  // While the fields are locked, the card heading shows a spinner at its right end: the change is being applied.
-  const saving = document.createElement('span');
-  saving.className = 'xrb-spinner xrb-spinner-small xrb-spinner-accent settings-saving'; saving.setAttribute('role', 'status'); saving.setAttribute('aria-label', 'Saving');
-  form.closest('.card')?.querySelector(':scope > .settings-owner-heading')?.append(saving);
   // The Plugins page's settings card has no status label (Settings has one): save there all the same, without it.
   const status = document.getElementById(`plugin-settings-status-${plugin.id}`) ?? document.createElement('span'), timerKey = plugin.id;
   clearTimeout(pluginSettingsTimers.get(timerKey));
   status.hidden = true;
   status.textContent = '';
-  pluginSettingsTimers.set(timerKey, setTimeout(() => {
-    status.hidden = false;
-    status.className = 'state busy';
-    status.textContent = 'saving';
-    pluginSettingsTimers.delete(timerKey);
-  }, 300));
   try {
     await api('PUT', `/api/plugins/manage/${encodeURIComponent(plugin.id)}`, { [scope]: values });
     clearTimeout(pluginSettingsTimers.get(timerKey));
@@ -5128,7 +5143,6 @@ async function savePluginSettings(form) {
     status.textContent = 'save failed';
     throw error;
   } finally {
-    saving.remove();
     form.querySelectorAll('input[name],button').forEach((control) => { if (!control.form || control.form === form) control.disabled = false; });
   }
 }

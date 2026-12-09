@@ -74,10 +74,17 @@ test('source refresh reserves consumers, publishes services together and refuses
     plugins: { fixture: { embed: 'false' } }, publication: { publisher: 'fixture', id: 'online', slug: 'online' } } } as any;
   await assert.rejects(f.panel.packageBuild(online, {}), /changing/, 'service admission wins over the online publication preflight against temporarily empty catalogs');
   await assert.rejects(f.panel.publish(p), /changing/);
+  // Run waits for the update in flight; past its limit it refuses with the specific cause.
+  let settled = false;
+  const waiting = f.panel.run(p, 'built').then(() => null, (error: Error) => error).finally(() => { settled = true; });
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(settled, false, 'Run waits while plugin services are being updated');
+  f.panel.pluginChangeWaitMs = 0;
   await assert.rejects(f.panel.run(p, 'built'), /Plugin services are being updated/);
   await assert.rejects(f.panel.saveRunSettings(p, {}, 'revision'), /Plugin services are being updated/);
   await assert.rejects(f.panel.selectPluginSource('workspace:shared', 'workspace', revision), /Stop running/);
   release(); await selection; delete (globalThis as any).__sourceGate;
+  assert.doesNotMatch(String((await waiting)?.message ?? ''), /being updated/, 'the waiting Run continues once the update finishes');
   assert.equal(f.panel.publishers.found[0].publisher.label, 'Bundled'); assert.equal(f.panel.packagers.found[0].packager.label, 'Bundled');
   const admission = deferred(), started = deferred(), completion = deferred();
   const beforeStart = f.panel.jobs.beforeStart;
