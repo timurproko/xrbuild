@@ -16,10 +16,10 @@
 
 ## 3. The name guard exempts only verified vendored files and refuses hand writes
 
-- [ ] 3.1 `name-guard.mjs`: call `verifyArea` once per `check` / `check --staged` (staged blobs for staged mode, the whole package read from the index when any of its files is staged); skip path and content checks only for verified paths; report every failure with its reason.
-- [ ] 3.2 Name-check package folder names, manifest `id` and `third_party/README.md`.
-- [ ] 3.3 `hookDecision`: refuse any write under `third_party/<id>/`, naming the vendored tool.
-- [ ] 3.4 Tests, one per case: verified file with a banned word in contents and path passes; unlisted file; changed bytes; size mismatch; missing manifest; missing or unlisted licence; own file outside `files/`; stray file in `third_party/`; banned id; oversize; staged partial package; hook refusal; README and outside-area files still reported.
+- [x] 3.1 `name-guard.mjs`: call `verifyArea` once per `check` / `check --staged` (staged blobs for staged mode, the whole package read from the index when any of its files is staged); skip path and content checks only for verified paths; report every failure with its reason.
+- [x] 3.2 Name-check package folder names, manifest `id` and `third_party/README.md`.
+- [x] 3.3 `hookDecision`: refuse any write under `third_party/<id>/`, naming the vendored tool.
+- [x] 3.4 Tests, one per case: verified file with a banned word in contents and path passes; unlisted file; changed bytes; size mismatch; missing manifest; missing or unlisted licence; own file outside `files/`; stray file in `third_party/`; banned id; oversize; staged partial package; hook refusal; README and outside-area files still reported.
 
 ## 4. The public-history audit applies the same verification per commit
 
