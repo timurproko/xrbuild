@@ -14,15 +14,15 @@ const context = (values = {}) => ({ config: { values: { subscription: '', storag
 const chosen = { subscription: SUB, storageAccount: ACCOUNT_ID };
 const fakeInstaller = (cli) => { const runs = []; return { runs, installPlan: () => ({ plan: { file: 'winget.exe', args: ['install'], name: 'Windows Package Manager' } }), runInstall: async (plan, { log }) => { runs.push(plan); log('Successfully installed'); cli.state.installed = true; } }; };
 
-test('the plugin is off by default, ships no destination and declares its choices', () => {
-  assert.deepEqual(pkg.xrBuild.publishers, [{ module: './src/service.mjs', setting: 'azure' }]);
-  const setting = manifest.settings.find((s) => s.key === 'azure');
-  assert.equal(setting.default, false);
-  assert.match(setting.hint, /Everything published is public/);
+test('the publisher follows the plugin switch, ships no destination and declares its choices', () => {
+  // No separate switch: enabling the plugin enables the publisher, disabling it disables the publisher.
+  assert.deepEqual(pkg.xrBuild.publishers, [{ module: './src/service.mjs' }]);
+  assert.equal(manifest.settings, undefined);
+  assert.match(manifest.description, /Everything published is public/);
   const field = (key) => manifest.config.find((f) => f.key === key);
   assert.equal(field('subscription').type, 'choice');
   assert.deepEqual(field('storageAccount').dependsOn, ['subscription']);
-  for (const f of manifest.config) { assert.equal(f.shownWhen, 'azure'); if (f.type === 'choice' || f.key === 'publicOrigin') assert.equal(f.default, ''); }
+  for (const f of manifest.config) { assert.equal(f.shownWhen, undefined); if (f.type === 'choice' || f.key === 'publicOrigin') assert.equal(f.default, ''); }
 });
 
 test('without the tool, setup is required, nothing is installed until Install, and Install succeeds only when the tool is found', async () => {

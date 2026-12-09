@@ -2521,7 +2521,8 @@ function publicationFields(p) {
   const versionValid = !versioned || !!bumpPackageVersion(nextVersion, 'patch');
   const locked = pending || checking || savingDestination;
   const actionEnabled = !savingDestination && !checking && (actionName === 'publish' || actionName === 'update' ? canPublish && versionValid : !!selectedPublisher && info.available);
-  const actionLabel = checking ? 'Checking…' : ACTION_LABELS[actionName];
+  // The button keeps its name while the publisher is checked: disabled, with the spinner after it saying Checking…
+  const actionLabel = ACTION_LABELS[actionName];
   const preparing = state.preparingPublication.has(p.id);
   const primaryBusy = preparing || checking || busyOperation === 'publish' || busyOperation === 'update';
   const busy = (on) => (on ? 'aria-busy="true" ' : '');

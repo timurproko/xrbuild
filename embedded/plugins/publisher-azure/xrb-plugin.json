@@ -2,18 +2,15 @@
   "title": "Azure",
   "type": "publisher",
   "version": "0.1.0",
-  "description": "Publish WebXR apps to the static website of your own Microsoft Azure Storage account.",
+  "description": "Publish WebXR apps to the static website of your own Microsoft Azure Storage account. Everything published is public.",
   "panel": {
     "targets": ["webxr"]
   },
-  "settings": [
-    { "key": "azure", "label": "Azure", "type": "boolean", "default": false, "hint": "Publish WebXR apps to your Microsoft Azure account. Everything published is public." }
-  ],
   "config": [
-    { "key": "subscription", "label": "Subscription", "type": "choice", "default": "", "shownWhen": "azure", "hint": "The subscription of the storage account apps are published to." },
-    { "key": "storageAccount", "label": "Storage account", "type": "choice", "default": "", "dependsOn": ["subscription"], "shownWhen": "azure", "hint": "An existing storage account; XR Build creates no Azure resources." },
-    { "key": "publicOrigin", "label": "Public address", "type": "text", "default": "", "shownWhen": "azure", "advanced": true, "hint": "Optional: your own HTTPS address in front of the storage website, for example https://apps.example." },
-    { "key": "routePrefix", "label": "App route prefix", "type": "text", "default": "apps", "shownWhen": "azure", "advanced": true, "hint": "Apps are published at <site>/<prefix>/<slug>/." },
-    { "key": "verifyTimeoutMs", "label": "Verification timeout (ms)", "type": "number", "default": 120000, "min": 1000, "max": 600000, "step": 1, "shownWhen": "azure", "advanced": true, "hint": "How long to wait for a published app to be served at its public address." }
+    { "key": "subscription", "label": "Subscription", "type": "choice", "default": "", "hint": "The subscription of the storage account apps are published to." },
+    { "key": "storageAccount", "label": "Storage account", "type": "choice", "default": "", "dependsOn": ["subscription"], "hint": "An existing storage account; XR Build creates no Azure resources." },
+    { "key": "publicOrigin", "label": "Public address", "type": "text", "default": "", "advanced": true, "hint": "Optional: your own HTTPS address in front of the storage website, for example https://apps.example." },
+    { "key": "routePrefix", "label": "App route prefix", "type": "text", "default": "apps", "advanced": true, "hint": "Apps are published at <site>/<prefix>/<slug>/." },
+    { "key": "verifyTimeoutMs", "label": "Verification timeout (ms)", "type": "number", "default": 120000, "min": 1000, "max": 600000, "step": 1, "advanced": true, "hint": "How long to wait for a published app to be served at its public address." }
   ]
 }
