@@ -51,6 +51,7 @@ export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerT
 import { detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
+import { bakedControllerSchema, type BakedControllerSchema } from './controller-schemas.ts';
 import { ControllerRays } from './xr-controller-rays.ts';
 
 export * from './protocol.ts';
@@ -80,6 +81,7 @@ export { PointerEmulation, projectToPanel, choosePointerHand } from './pointer.t
 export { offAxisProjection, panelCropPlanes, PanelFrame, StereoRenderer, NOMINAL_EYE, type AppCamera, type PanelMapping } from './stereo.ts';
 export { detectXrMode, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, XR_JOINTS, XR_PANEL_DEFAULTS, XR_PANEL_DISTANCE_LIMITS, type XrControllerState, type XrMode, type XrOptions, type XrPanelOptions } from './webxr.ts';
 export { APP_ACTION_ID, boundAction, CONTROLLER_INPUTS, controllerInputInfo, controllerInputsFor, CORE_CONTROLLER_ACTIONS, DEFAULT_CONTROLLER_MAPPING, isCoreControllerAction, parseControllerMapping, type ControllerActionId, type ControllerAxisInput, type ControllerBindings, type ControllerButtonInput, type ControllerHand, type ControllerInput, type ControllerInputInfo, type ControllerInputKind, type ControllerMapping, type CoreControllerAction, type CoreControllerActionInfo } from './controller-mapping.ts';
+export { APP_ACTIONS_MAX, appActionsErrors, BUILT_IN_SCHEMAS, bakedControllerSchema, builtInSchema, CONTROLLER_LABEL_MAX, CONTROLLER_SLOTS, controllerLabelError, controllerSlot, DEFAULT_SCHEMA_ID, isBuiltInSchemaId, isControllerSchemaId, mirrorBindings, schemaBindingsErrors, setSlotValue, slotAppActions, slotValue, STEP_CHOICE, toControllerMapping, USER_SCHEMA_ID, type AppControllerAction, type BakedControllerSchema, type ControllerSchema, type ControllerSlot, type SchemaBindings, type SlotChoice } from './controller-schemas.ts';
 export { ControllerRays, CONTROLLER_RAY_LOOK, type ControllerRayInput } from './xr-controller-rays.ts';
 export { ControllerActions, MOVE_PANEL_SPEED, STEP_REPEAT, THUMBSTICK, type ControllerActionEvent, type ControllerActionListener, type ControllerFrame, type ControllerPanelControl } from './controller-actions.ts';
 
@@ -252,6 +254,7 @@ export class Runtime {
   private readonly xrCamera = new THREE.PerspectiveCamera();
   private xrButton: HTMLButtonElement | null = null;
   private xrFrames = 0;
+  private _controllerSchema: BakedControllerSchema | null = null;
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
     this.renderer = renderer;
@@ -315,6 +318,7 @@ export class Runtime {
     this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
     this.interaction = new Interactor(options.interaction);
     this.controllerActions = new ControllerActions(this.interaction, { recenterPanel: () => this.recenter(), movePanel: (deltaM) => { this.xrPanel.moveBy(deltaM); } });
+    this.applyBakedControllerMapping();
     this.handIngress.onReset = () => {
       this.pointer?.reset(); this.currentHands = []; this.sceneHands = [];
       this.interaction.update([], this.metre); this.meshClient?.invalidate();
@@ -516,6 +520,23 @@ export class Runtime {
    */
   setControllerMapping(mapping: ControllerMapping | string): void {
     this.controllerActions.setMapping(mapping);
+  }
+
+  /** The controller mapping schema a build baked into this page (id, name, content revision), or null. */
+  get controllerSchema(): BakedControllerSchema | null {
+    return this._controllerSchema;
+  }
+
+  /** A build stamps the app's resolved mapping (`__APP_CONTROLLER_MAPPING__`); it applies before the first frame. */
+  private applyBakedControllerMapping(): void {
+    const page = globalThis as { __APP_CONTROLLER_MAPPING__?: unknown; __APP_CONTROLLER_SCHEMA__?: unknown };
+    if (page.__APP_CONTROLLER_MAPPING__ === undefined) return;
+    try {
+      this.controllerActions.setMapping(page.__APP_CONTROLLER_MAPPING__ as ControllerMapping);
+      this._controllerSchema = bakedControllerSchema(page.__APP_CONTROLLER_SCHEMA__);
+    } catch (e) {
+      console.warn(`[runtime] baked controller mapping ignored: ${(e as Error).message}`);
+    }
   }
 
   /** App actions: controller inputs the mapping binds to an action id that is not a core action. Returns an unsubscribe. */

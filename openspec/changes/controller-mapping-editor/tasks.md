@@ -1,10 +1,10 @@
 ## 1. The runtime applies a baked controller mapping at start, with built-in schemas and shared validation
 
-- [ ] 1.1 Use PR 163's merged names everywhere (`recenter-panel`, `move-panel`, `APP_ACTION_ID`, `onControllerAction`); add no runtime action; keep the `controller-input` MODIFIED delta in step with the Default schema (design D2, D10).
-- [ ] 1.2 Add `packages/runtime/src/controller-schemas.ts`: `BUILT_IN_SCHEMAS` (Default, Left-handed mirror, Trigger only), editor slots and kinds, `CORE_EDITOR_CHOICES` with labels, `schemaBindingsErrors`, `appActionsErrors`, `toControllerMapping`, `schemaRevision`; export them from `@app/runtime`.
-- [ ] 1.3 Make `DEFAULT_CONTROLLER_MAPPING` equal `toControllerMapping(BUILT_IN_SCHEMAS.default)`.
-- [ ] 1.4 Read `__APP_CONTROLLER_MAPPING__` and `__APP_CONTROLLER_SCHEMA__` in `index.ts` at start: apply a valid mapping, warn once and keep the default for an invalid one, expose `runtime.controllerSchema`.
-- [ ] 1.5 Tests in `packages/runtime/test`: built-ins round-trip through `parseControllerMapping`; mirror swaps hands and face buttons; slot and app-action validation errors name their path; a right `menu` binding is refused by `schemaBindingsErrors`; each editor choice writes the inputs in D1; a baked mapping is applied at start; an invalid one is ignored with one warning; `setControllerMapping` after start still wins.
+- [x] 1.1 Use PR 163's merged names everywhere (`recenter-panel`, `move-panel`, `APP_ACTION_ID`, `onControllerAction`); add no runtime action; keep the `controller-input` MODIFIED delta in step with the Default schema (design D2, D10).
+- [x] 1.2 Add `packages/runtime/src/controller-schemas.ts`: `BUILT_IN_SCHEMAS` (Default, Left-handed mirror, Trigger only), editor slots and kinds, `CORE_EDITOR_CHOICES` with labels, `schemaBindingsErrors`, `appActionsErrors`, `toControllerMapping`, `schemaRevision`; export them from `@app/runtime`.
+- [x] 1.3 Make `DEFAULT_CONTROLLER_MAPPING` equal `toControllerMapping(BUILT_IN_SCHEMAS.default)`.
+- [x] 1.4 Read `__APP_CONTROLLER_MAPPING__` and `__APP_CONTROLLER_SCHEMA__` in `index.ts` at start: apply a valid mapping, warn once and keep the default for an invalid one, expose `runtime.controllerSchema`.
+- [x] 1.5 Tests in `packages/runtime/test`: built-ins round-trip through `parseControllerMapping`; mirror swaps hands and face buttons; slot and app-action validation errors name their path; a right `menu` binding is refused by `schemaBindingsErrors`; each editor choice writes the inputs in D1; a baked mapping is applied at start; an invalid one is ignored with one warning; `setControllerMapping` after start still wins.
 
 ## 2. The workspace stores mapping schemas with read-only built-ins
 
