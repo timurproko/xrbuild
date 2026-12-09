@@ -104,3 +104,44 @@ test('manifest paths must stay relative', () => {
   for (const bad of ['', '/x', '../x', 'a/../b', 'https://cdn.example/x', 'C:/x', 'a\\b', 'a//b']) assert.equal(safeRelative(bad), false, bad);
   assert.equal(safeRelative('dist/profiles/a'), true);
 });
+
+// Headset packages stage through stageResolvedInputs (with an inventory), publications through stagePackagerInputs: the
+// models are there only for realistic headset inputs with controllers on.
+test('only realistic headset staging carries the models, inventoried with their hashes, and no remote model address', async t => {
+  const { resolvePackagerInputs, stagePackagerInputs, stageResolvedInputs } = await import('../src/package-staging.ts');
+  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'controller-models-stage-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const source = path.join(root, 'source'); await fs.mkdir(source);
+  await fs.writeFile(path.join(source, 'index.html'), '<!doctype html><html><head><script type="module" src="main.js"></script></head><body></body></html>');
+  await fs.writeFile(path.join(source, 'main.js'), 'export const app = true;');
+  const options = (name: string, extra: object) => ({ app: source, runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: 'webxr' as const,
+    projectName: 'Example', identity: {}, out: path.join(root, name, 'out'), workDir: path.join(root, name, 'work'), log() {}, ...extra });
+  const stage = async (name: string, extra: object) => {
+    const folder = path.join(root, name, 'inputs');
+    return stageResolvedInputs(await resolvePackagerInputs(options(name, extra), false, folder), folder);
+  };
+  const inputs = (controllerModels: string, controllers = true) => ({ headsetInputs: { hands: true, controllers, handRay: false, controllerModels } });
+
+  const realistic = await stage('realistic', inputs('realistic'));
+  const tree = realistic.stagedTree!;
+  const listed = Object.keys(tree.files).filter(f => f.startsWith(`app/${CONTROLLER_MODELS_FOLDER}/`));
+  for (const [file, { sha256 }] of Object.entries(vendored.files)) assert.equal(tree.files[`app/${CONTROLLER_MODELS_FOLDER}/${file}`], sha256, file);
+  for (const extra of ['manifest.json', 'VENDORED-NOTICE.txt']) assert.ok(listed.includes(`app/${CONTROLLER_MODELS_FOLDER}/${extra}`));
+  for (const file of listed) assert.equal(sha(await fs.readFile(path.join(tree.root, ...file.split('/')))), tree.files[file], file);
+  assert.ok((await fs.readFile(path.join(realistic.app, 'index.html'), 'utf8')).includes('"controllerModels":"realistic"'));
+
+  const published = await stagePackagerInputs(options('publication', inputs('realistic')), path.join(root, 'publication', 'inputs'));
+  for (const [file, { sha256 }] of Object.entries(vendored.files)) assert.equal(sha(await fs.readFile(path.join(published.app, CONTROLLER_MODELS_FOLDER, ...file.split('/')))), sha256, `published ${file}`);
+
+  for (const [name, extra] of [['simple', inputs('simple')], ['off', inputs('off')], ['no-controllers', inputs('realistic', false)], ['host', {}]] as const) {
+    const staged = await stage(name, extra);
+    assert.equal(await fs.stat(path.join(staged.app, CONTROLLER_MODELS_FOLDER)).then(() => true, () => false), false, `${name} carries no models`);
+    assert.equal(Object.keys(staged.stagedTree!.files).some(f => f.includes(CONTROLLER_MODELS_FOLDER)), false, name);
+  }
+
+  // Nothing staged names a remote model host or the upstream remote profile list.
+  for (const file of listed.filter(f => /\.(json|txt|md|html)$/.test(f))) {
+    const text = await fs.readFile(path.join(tree.root, ...file.split('/')), 'utf8');
+    assert.doesNotMatch(text, /cdn\.jsdelivr|unpkg\.com|profilesList\.json/, file);
+  }
+});

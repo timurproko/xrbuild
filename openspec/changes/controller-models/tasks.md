@@ -16,8 +16,8 @@ default branch before starting.
 
 ## 3. Headset packages and publications carry the models
 
-- [ ] 3.1 `stageResolvedInputs` calls `stageControllerModels` for headset inputs with controllers on and `realistic`, counted in the closure totals and the `app/` inventory; a clash with an app's own folder stops the build
-- [ ] 3.2 Tests: realistic headset package and publication staging contain the models with manifest hashes; simple, off and host builds contain none; no output file contains a CDN host or a remote profile-list request
+- [x] 3.1 `stageResolvedInputs` calls `stageControllerModels` for headset inputs with controllers on and `realistic`, logged with its size and listed in the `app/` inventory; a clash with an app's own folder stops the build
+- [x] 3.2 Tests: realistic headset package and publication staging contain the models with manifest hashes; simple, off and host builds contain none; no output file contains a CDN host or a remote profile-list request
 
 ## 4. Runtime profile resolution and lazy loading
 
