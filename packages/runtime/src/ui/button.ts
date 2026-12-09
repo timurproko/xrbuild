@@ -22,9 +22,10 @@ export interface ButtonOptions extends ThemeOptions {
 }
 
 // Every control rests on one base plane (z = 0): the cap's back sits on it, as the switch track, segmented tray,
-// slider track and dial knob do. The face is 1 cm out; a press moves the face in by up to TRAVEL while the back stays
-// on the plane (the cap shortens), so no part ever goes behind the base plane. Clicks at 60 % of TRAVEL (2.7 mm).
-const CAP_DEPTH = 0.010;
+// slider track and dial knob do. The face is 17 mm out, as the dial knob's, so buttons stand as deep as the dial; a
+// press moves the face in by up to TRAVEL while the back stays on the plane (the cap shortens), so no part ever goes
+// behind the base plane. Clicks at 60 % of TRAVEL (2.7 mm).
+const CAP_DEPTH = 0.017;
 const TRAVEL = 0.0045;
 const REST = 0;  // the cap's back at rest: on the base plane
 
