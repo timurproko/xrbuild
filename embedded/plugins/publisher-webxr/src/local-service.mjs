@@ -134,7 +134,11 @@ export async function createPublisher(context,dependencies={}){
       async activate({publication:p,releaseId,expectedRevision,card,log}){identity(p);return mutate(async begin=>{const c=await getCatalog(p.id);checkRevision(c,expectedRevision);const r=c.releases.find(r=>r.releaseId===releaseId);if(!r)throw Error('Release is not retained for this publication');if((await tree(snapshot(p.id,r.releaseId))).digest!==r.digest)throw Error('Retained local release is corrupt');const data=await getInventory(),current=await prior(data,p);await ensureServer();if(current?.releaseId===releaseId&&current.slug===p.slug)return{url:url(p.slug),releaseId,version:r.version};await begin();return deploy(p,r,c,data,current,card,log);});},
       async delete({publication:p,releaseId,expectedRevision,log}){identity(p);return mutate(async begin=>{const c=await getCatalog(p.id);checkRevision(c,expectedRevision);const r=c.releases.find(r=>r.releaseId===releaseId);if(!r)throw Error('Release is not retained');const data=await getInventory();if(data.publications.some(item=>item.id===p.id&&item.releaseId===releaseId)||c.requested?.releaseId===releaseId)throw Error('Release is live or requested; activate another or unpublish');if((await tree(snapshot(p.id,releaseId))).digest!==r.digest)throw Error('Retained local release is corrupt');await begin();await writeJson(catalogFile(p.id),{...c,releases:c.releases.filter(r=>r.releaseId!==releaseId)});await fs.rm(snapshot(p.id,releaseId),{recursive:true});log?.('Retained local release deleted');return{};});},
     },
-    async close(){if(starting)await starting;if(server)await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));server=null;starting=null;},
+    // Closing also ends a browser's keep-alive connections, which would otherwise hold close() open.
+    async close(){if(starting)await starting.catch(()=>{});
+      if(server)await new Promise((resolve,reject)=>{server.close(error=>error?reject(error):resolve());server.closeAllConnections?.();});server=null;starting=null;
+      // Closed for good when the panel swaps in a new generation of this module: the next publisher starts afresh.
+      if(instances.get(key)===result)instances.delete(key);if(scopes.get(root)?.key===key)scopes.delete(root);},
   };
   if(!Object.keys(dependencies).length)instances.set(key,result);
   scopes.set(root,{key,serving:()=>!!server});return result;
