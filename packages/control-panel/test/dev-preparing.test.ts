@@ -17,10 +17,12 @@ test('the preparing page answers every document path, its own assets and the pro
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type') ?? '', /text\/html/);
     assert.match(response.headers.get('content-security-policy') ?? '', /default-src 'self'; script-src 'self'/);
-    assert.match(await response.text(), /xrb-loading-card[\s\S]*Preparing/);
+    // The card itself is the shared preparation card, mounted by the page script.
+    assert.match(await response.text(), /<script type="module" src="\/preparing.js">/);
   }
   assert.match(await (await get(page.port, '/design-system.css')).text(), /\.xrb-loading-card/);
   assert.equal((await get(page.port, '/preparing.js')).status, 200);
+  assert.equal((await get(page.port, '/job-log.js')).status, 200, 'the shared card\'s Copy log module');
   assert.equal((await get(page.port, '/app.js')).status, 404);
   assert.equal((await get(page.port, '/api/ping')).status, 404);
   const refused = await fetch(`http://127.0.0.1:${page.port}/api/restart`, { method: 'POST' });

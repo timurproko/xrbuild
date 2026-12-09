@@ -54,13 +54,15 @@ test('the preparing page shows a real failure instead of progress and stops wait
       page.phase(4); page.step('CMake Error at CMakeLists.txt:12 (message):'); page.step('  CEF not found');
       const started = Date.now(); await page.fail('Snapshot runtime prerequisites are unavailable');
       assert.ok(Date.now() - started < 5000);
-      const shown = () => browser.evaluate(`[[...document.querySelectorAll('.xrb-loading-card h3, .xrb-loading-card p:not([hidden])')].map(e => e.textContent), document.getElementById('preparing-spinner').hidden, document.title]`);
-      await until(shown, [['Preparation failed', 'Snapshot runtime prerequisites are unavailable. Fix it and run the command again.'], true, 'XR Build · Preparation failed'], 'real failure remains visible');
-      await sleep(1200); assert.equal((await shown())[0][0], 'Preparation failed');
-      // The output that led to the failure stays on the card with the shared Copy log action.
+      // The failure replaces the loading card with the shared progress dialog template in its failed state.
+      const shown = () => browser.evaluate(`(() => { const d = document.getElementById('preparing-failed'); return d ? [d.open, d.className, d.querySelector('[data-state]').dataset.state, d.querySelector('h3').textContent, d.querySelector('p').textContent, document.getElementById('preparing').hidden, document.title] : null; })()`);
+      await until(shown, [true, 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog', 'failed', 'Preparation failed', 'Snapshot runtime prerequisites are unavailable. Fix it and run the command again.', true, 'XR Build · Preparation failed'], 'real failure remains visible');
+      await sleep(1200); assert.equal((await shown() as unknown[])[3], 'Preparation failed');
+      // The output that led to the failure stays in the dialog with the shared Copy log action; Escape does not hide it.
       const output = await browser.evaluate(`(() => { const block = document.getElementById('preparing-output'), log = document.getElementById('preparing-log');
-        return [block.hidden, getComputedStyle(block).display !== 'none', log.textContent, !!document.querySelector('#preparing-copy svg'), document.getElementById('preparing').getAttribute('role')]; })()`);
-      assert.deepEqual(output, [false, true, 'CMake Error at CMakeLists.txt:12 (message):\n  CEF not found', true, 'alert']);
+        document.getElementById('preparing-failed').dispatchEvent(new Event('cancel', { cancelable: true }));
+        return [block.hidden, log.textContent, !!document.querySelector('#preparing-copy svg'), document.getElementById('preparing-failed').open, getComputedStyle(document.querySelector('.xrb-progress-error')).display]; })()`);
+      assert.deepEqual(output, [false, 'CMake Error at CMakeLists.txt:12 (message):\n  CEF not found', true, true, 'block']);
     });
   } finally { await page.close(); }
 });

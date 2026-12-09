@@ -768,11 +768,6 @@ button.xrb-dialog-close:focus-visible { outline: 2px solid var(--accent); outlin
 /* A page still loading shows the same card as Restarting, centred, without blocking the page behind it. */
 .xrb-loading-card { position: fixed; z-index: 20; left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box; width: min(430px, calc(100vw - 32px)); padding: 24px 26px; border-radius: 10px; background: var(--surface); color: var(--fg); box-shadow: 0 14px 40px rgba(0, 0, 0, .25); }
 .xrb-loading-card[hidden] { display: none; }
-/* A failed preparation keeps its output on the card, wide enough to read and copy it. */
-.xrb-loading-card.is-failed { width: min(760px, calc(100vw - 32px)); }
-.xrb-loading-card > .xrb-copy-block { margin-top: 16px; }
-.xrb-loading-card > .xrb-copy-block[hidden] { display: none; }
-.xrb-loading-card > .xrb-copy-block > .log { height: min(45vh, 360px); max-height: none; }
 [data-page-pending] { visibility: hidden; }
 [data-page-shell-pending] > .xrb-app-bar > :not(.xrb-brand) { visibility: hidden !important; pointer-events: none; }
 dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, calc(100vw - 32px)); }

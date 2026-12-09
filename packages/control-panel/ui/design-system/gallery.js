@@ -10,8 +10,15 @@ const cases = {
     groups: [['Components', [
       ['all', 'All components'], ['typography', 'Typography'], ['actions', 'Buttons and actions'],
       ['fields', 'Fields and controls'], ['navigation', 'Navigation'], ['status', 'Statuses and feedback'],
-      ['dialogs', 'Dialogs and progress'], ['layout', 'Layout and content'], ['media', 'Media and output'],
+      ['layout', 'Layout and content'], ['media', 'Media and output'],
     ]]],
+  },
+  dialogs: {
+    title: 'Dialogs', preview: '/design-system/dialogs.html', defaultState: 'confirmation',
+    groups: [
+      ['Dialogs', [['confirmation', 'Confirmation'], ['question', 'Question'], ['message', 'Message']]],
+      ['Progress', [['loading', 'Loading'], ['progress', 'Progress'], ['success', 'Success'], ['failure', 'Failure']]],
+    ],
   },
   'prerequisite-setup': {
     title: 'Prerequisite setup', preview: '/design-system/prerequisite-setup.html', defaultState: 'first-start',
@@ -28,12 +35,6 @@ const cases = {
       ]],
       ['Publish tab', [['result-warning', 'Not configured (warning)'], ['result-error', 'Failure (error)'], ['dropdown', 'Publisher marks']]],
     ],
-  },
-  rebuild: {
-    title: 'Rebuild', preview: '/design-system/rebuild.html', defaultState: 'menu',
-    groups: [['Rebuild', [
-      ['menu', 'Rebuild all in the menu'], ['current', 'Nothing to rebuild'], ['components', 'Only components changed'], ['all', 'Rebuild all running'],
-    ]]],
   },
   'install-dependencies': {
     title: 'Install dependencies', preview: '/design-system/install-dependencies.html', defaultState: 'ready',
