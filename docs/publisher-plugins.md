@@ -53,6 +53,9 @@ versioned requests.
   `expectedRevision` that is no longer current; identical bytes under a retained version may reuse that release. The
   first versioned update of an unversioned deployment retains its exact verified bytes as a legacy release first.
   Returns `{ url, link, releaseId, version }` only after public verification.
+  The page it receives already carries that version: the panel stamps it into the staged copy's `index.html` as
+  `<meta name="app-version" content="0.1.1">` (replacing any such tag the build had), so the retained release, and any later
+  activation of it, serves its own version for the runtime's `getAppVersion()`. A legacy `publish` gets no stamp.
 - `releases.activate({publication, releaseId, expectedRevision, log})`: deploys the exact retained bytes of an owned
   release at the canonical route without rebuilding; refuses foreign releases, stale revisions and corrupt snapshots,
   and is a no-op for the verified live release.

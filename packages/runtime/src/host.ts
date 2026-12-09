@@ -87,3 +87,16 @@ export function getHostInfo(): HostInfo | null {
   const g = globalThis as { __APP_HOST__?: HostInfo };
   return g.__APP_HOST__ ?? null;
 }
+
+/**
+ * The app's version, for the app to show (a loading screen, an About line). Inside the native host: the host info's
+ * `appVersion`, exactly as before. On any other page (a published release in a plain browser): the version publication
+ * stamped into the page as `<meta name="app-version">`. Undefined when missing or not a valid `isAppVersion`.
+ */
+export function getAppVersion(): string | undefined {
+  const host = getHostInfo();
+  if (host) return isAppVersion(host.appVersion) ? host.appVersion : undefined;
+  const doc = (globalThis as { document?: { querySelector?(selector: string): { getAttribute(name: string): string | null } | null } }).document;
+  const stamped = doc?.querySelector?.('meta[name="app-version"]')?.getAttribute('content');
+  return isAppVersion(stamped) ? stamped : undefined;
+}
