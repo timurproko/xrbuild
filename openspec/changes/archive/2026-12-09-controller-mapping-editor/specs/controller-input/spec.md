@@ -25,3 +25,11 @@ none) and a default mapping, expose the current mapping and accept a replacement
 #### Scenario: A removed binding releases its hold
 - **WHEN** the mapping is replaced while a controller holds a target through an action the new mapping no longer binds
 - **THEN** that hold ends with reason `release`
+
+#### Scenario: A long frame steps once
+- **WHEN** the thumbstick is held on a hovered Slider and one frame takes several seconds
+- **THEN** that frame steps the Slider at most once and stepping goes on at the normal rate afterwards
+
+#### Scenario: A diagonal thumbstick presses one direction
+- **WHEN** the thumbstick is pushed diagonally with the default mapping
+- **THEN** only the direction of the larger axis is pressed, so the hovered control steps at the single rate and up-left or down-right does not cancel
