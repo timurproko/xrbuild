@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change controller-input. Update Purpose after archive.
+How the tracked controllers of a WebXR headset session drive the runtime's UI library next to hands: each controller is a ray pointer of the Interactor beside the mouse, its inputs act only through a replaceable, serialisable mapping to core or app-defined actions, and it shows a simple ray and hit cursor.
 
 ## Requirements
 
