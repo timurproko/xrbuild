@@ -87,8 +87,9 @@ import { handPackageSupport } from './hand-package-support.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
 import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
-import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
-import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
+import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
+import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
+import type { XrInputs } from './hand-policy-document.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
 import { discoverPublishers, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { appVersionDocument, compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
@@ -1185,7 +1186,7 @@ export class Panel {
   }
 
   /** Disabled display/platform legacy fallbacks; Hand always resolves its one selected source without substitution. */
-  private async effectiveSelection(m: Manifest, context: HandContext): Promise<RoleSelection & { handPresetId: string; handPresetName: string; handRevision: string; handPostprocessing: ReturnType<typeof meshChoice>; handCorrection: unknown; handPolicy: 'off' | 'native' | 'webxr'; handSource: HandProviderKey | null; handSkipped?: string }> {
+  private async effectiveSelection(m: Manifest, context: HandContext): Promise<RoleSelection & { handPresetId: string; handPresetName: string; handRevision: string; handPostprocessing: ReturnType<typeof meshChoice>; handCorrection: unknown; handPolicy: 'off' | 'native' | 'webxr'; handSource: HandProviderKey | null; handSkipped?: string; headsetInputs?: XrInputs }> {
     const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), prefs = catalog.prefs;
     const disabled = new Set(prefs.disabled);
     const all = await this.nativeProviders(this.repo, this.workspace, true);
@@ -1200,13 +1201,16 @@ export class Panel {
     }
     const selected = selectionOf(m);
     const preset = await resolveAppHandPreset(this.repo, this.workspace, m);
-    const hands = resolveHandInput(selected.inputs ?? [], preset.state, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), context);
+    const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
+    // A headset build takes the headset's own WebXR hands (unless the app turns them off), not the Hands preset's source.
+    const headset = context === 'webxr' && isHeadsetBuild(m);
+    const hands = headset ? resolveHeadsetInput(selected.inputs ?? [], headsetInputsOf(m).hands, registry) : resolveHandInput(selected.inputs ?? [], preset.state, registry, context);
     let revision = preset.state.revision;
-    if (hands.source && !preset.provider) {
+    if (!headset && hands.source && !preset.provider) {
       const saved = await saveHandsState(this.repo, this.workspace, { owner: hands.source.owner, id: hands.source.id }, revision, this.presetWriter(preset.presetId));
       revision = saved.revision;
     }
-    return { ...selected, handPresetId: preset.presetId, handPresetName: preset.presetName, handRevision: revision, handPostprocessing: preset.postprocessing, handCorrection: preset.correction, handProfile: preset.profile, input: hands.input, inputs: hands.inputs, handPolicy: hands.policy, ...(hands.skipped ? { handSkipped: handSkippedNotice(hands.skipped) } : {}), handSource: hands.source ? { owner: hands.source.owner, id: hands.source.id } : null,
+    return { ...selected, handPresetId: preset.presetId, handPresetName: preset.presetName, handRevision: revision, handPostprocessing: preset.postprocessing, handCorrection: preset.correction, handProfile: preset.profile, input: hands.input, inputs: hands.inputs, handPolicy: hands.policy, ...(headset ? { headsetInputs: headsetInputsOf(m) } : {}), ...(hands.skipped ? { handSkipped: handSkippedNotice(hands.skipped) } : {}), handSource: hands.source ? { owner: hands.source.owner, id: hands.source.id } : null,
       display: disabled.has(selected.display) ? 'desktop' : selected.display,
       platform: disabled.has(selected.platform) ? '' : selected.platform };
   }
@@ -1252,12 +1256,12 @@ export class Panel {
   }
 
   /** A fresh staged copy of the app for one publish; a versioned publish also stamps its release version into the page. */
-  private async publicationApp(p: Project, m: Manifest, policy: 'off' | 'native' | 'webxr', profile: HandProfile, version?: string): Promise<string> {
+  private async publicationApp(p: Project, m: Manifest, policy: 'off' | 'native' | 'webxr', profile: HandProfile, version?: string, headsetInputs?: XrInputs): Promise<string> {
     const root = path.join(this.workspace, 'build', 'publication-inputs');
     assertWritablePath(this.repo, this.workspace, root); await fs.mkdir(root, { recursive: true });
     const generation = await fs.mkdtemp(path.join(root, 'p-'));
     const staged = await stagePackagerInputs({ app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m),
-      runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: policy, handProfile: profile,
+      runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: policy, handProfile: profile, headsetInputs,
       projectName: m.name, identity: {}, out: path.join(generation, 'out'), workDir: path.join(generation, 'work'), log: () => {},
     }, path.join(generation, 'inputs'), this.entryOf(p, m) === p.dir);
     if (version !== undefined) {
@@ -1844,7 +1848,7 @@ ${target.identity.slug}`;
       if (body.version !== undefined) throw new HttpError(409, `publisher "${publisher.name}" has no versioned release support`);
       return this.startJob('publication', p.id, `build and publish (${publisher.name}): ${m.name}`, async (ctx) => {
         await build(ctx);
-        return publisher.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!), publication: identity, card: await this.cardOf(p, m), log: ctx.line });
+        return publisher.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, undefined, selection.headsetInputs), publication: identity, card: await this.cardOf(p, m), log: ctx.line });
       }, 'publish', snapshot);
     }
     const version = body.version;
@@ -1861,7 +1865,7 @@ ${target.identity.slug}`;
     const release = { version: version as string, expectedRevision: catalog.revision };
     return this.startJob('publication', p.id, `build and ${operation} ${version} (${publisher.name}): ${m.name}`, async (ctx) => {
       await build(ctx);
-      return releases.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, release.version), publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line });
+      return releases.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, release.version, selection.headsetInputs), publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line });
     }, operation, snapshot, release);
   }
 
@@ -2295,14 +2299,14 @@ ${target.identity.slug}`;
       assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
       const inputGeneration = await fs.mkdtemp(path.join(inputRoot, 'p-'));
       const options: import('./packagers.ts').PackagerBuildOptions = {
-        workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, handCorrection: selection.handCorrection,
+        workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, launchUrl, publication: publication.publication,
         icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal,
         out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
         native: !headset && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input))) ? { ...options } : undefined,
-        handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: options.log };
+        handPolicy: selection.handPolicy, handProfile: selection.handProfile, headsetInputs: selection.headsetInputs, log: options.log };
       // What the package needs that was never prepared on this machine: runtimes, then declared plugin dependencies, by their plugins.
       if (!headset) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(options) }, DELIVERY_PREPARATIONS);
       // A build that publishes nothing leaves no empty version folder behind; one holding anything stays.

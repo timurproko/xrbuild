@@ -30,6 +30,7 @@ export interface SourceDeliveryOptions {
   native?: PackagerBuildOptions;
   handPolicy?: PackagerBuildOptions['handPolicy'];
   handProfile?: PackagerBuildOptions['handProfile'];
+  headsetInputs?: PackagerBuildOptions['headsetInputs'];
   /** The app's title (the Desktop package title, else its name); the export's file name follows it. Default: app.json name. */
   title?: string;
   /** Optional target destinations checked against every resolved source package. */
@@ -188,7 +189,7 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   const policy = options.handPolicy ?? options.native?.handPolicy;
   if (policy) {
     const index = path.join(folder, 'index.html');
-    const document = handPolicyDocument(await fs.readFile(index, 'utf8'), policy, options.handProfile ?? options.native?.handProfile ?? options.native?.selection.handProfile);
+    const document = handPolicyDocument(await fs.readFile(index, 'utf8'), policy, options.handProfile ?? options.native?.handProfile ?? options.native?.selection.handProfile, true, true, options.headsetInputs);
     await fs.writeFile(index, document); declared['index.html'] = inputHash(document);
   }
   for (const item of packages) {
