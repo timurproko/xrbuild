@@ -43,8 +43,12 @@ runtime.onControllerAction((e) => console.log(e.action, e.kind === 'button' ? e.
   `move-panel` (an axis: nearer or farther, 0.2 to 1.5 m), `none`.
 - Any other action id is the app's own: the runtime delivers it to `onControllerAction` as `pressed` / `released`
   (button input) or a value each frame while not zero and once at zero (axis input).
-- The default (`DEFAULT_CONTROLLER_MAPPING`, both hands): trigger `press`, squeeze `grab`, thumbstick up/right
-  `step-up`, down/left `step-down`; nothing else is bound.
+- The default (`DEFAULT_CONTROLLER_MAPPING`, the built-in Default schema): both triggers `press`, both squeezes
+  `grab`; the left stick's `thumbstick-y` is `move-panel` and its press `recenter-panel`; the right stick's up/right is
+  `step-up` and down/left `step-down`. Nothing else is bound.
+- A headset build bakes the app's chosen schema into its page, and the runtime applies it at start
+  (`runtime.controllerSchema` names it). See [controller mappings](../../docs/controller-mappings.md) for the built-in
+  schemas, the workspace store and how an app declares its own actions.
 - `parseControllerMapping(json)` validates a mapping and names the offending path; `setControllerMapping` throws
   for an invalid one and keeps the current mapping. A new mapping applies from the next frame.
 

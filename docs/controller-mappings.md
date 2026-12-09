@@ -1,0 +1,92 @@
+# Controller mappings
+
+A headset app's tracked controllers do what a **controller mapping schema** says: each button and stick of each hand
+is bound to an action. The runtime defines the inputs and core actions (see
+[the runtime README](../packages/runtime/README.md#controllers-in-a-headset-session)); this page covers the schemas the
+workspace keeps, how an app chooses one and declares its own actions, and how the choice reaches a build.
+
+## Built-in schemas
+
+Three schemas ship with the runtime (`BUILT_IN_SCHEMAS` in `packages/runtime/src/controller-schemas.ts`). They are
+read-only; **Duplicate** makes an editable copy.
+
+| Id | Name | Left hand | Right hand |
+| --- | --- | --- | --- |
+| `default` | Default | trigger press, squeeze grab, stick up/down moves the panel nearer or farther, stick press recenters the panel | trigger press, squeeze grab, stick up/right steps the value up, down/left steps it down |
+| `left-handed` | Left-handed mirror | the Default right hand | the Default left hand |
+| `trigger-only` | Trigger only | trigger press | trigger press |
+
+An app with no choice uses Default. The right controller's system button is reserved and cannot be bound.
+
+## The workspace store
+
+User schemas live in `config/controllers/mappings.json` of the workspace:
+
+```json
+{ "version": 1, "schemas": [
+  { "id": "c-0f6c…", "name": "Default copy", "basedOn": "default",
+    "bindings": { "left": { "trigger": "press" }, "right": { "trigger": "press", "button-a": "fire" } } }
+] }
+```
+
+- Ids are `c-` followed by a lowercase UUID; names are 1 to 40 characters, unique, and never a built-in's name.
+- At most 64 schemas and 128 KB. Writes are serialized, atomic and carry the store's revision: a stale revision is
+  refused with 409 and the panel reads the store again.
+- The panel's REST routes are `GET /api/controllers/mappings`, `POST` (duplicate), `PUT …/order`,
+  `PUT …/:id/bindings`, `PATCH …/:id` (rename) and `DELETE …/:id`. Each change sends the
+  `controller-mappings-changed` event to every open panel page.
+- An invalid store is reported in the Controllers section and left untouched; an app that chose a user schema then
+  builds with Default and a warning.
+
+## An app's choice and its own actions
+
+`app.json` (or a bundled app's personal run settings) holds:
+
+```json
+{ "controllerMapping": "c-0f6c…",
+  "controllerActions": [ { "id": "fire", "label": "Fire", "kind": "button" },
+                         { "id": "zoom", "label": "Zoom", "kind": "axis" } ] }
+```
+
+- `controllerMapping` names a built-in or a user schema. A schema that no longer exists builds with Default and a
+  warning.
+- `controllerActions` lists up to 32 actions the app handles. Ids match `^[A-Za-z][A-Za-z0-9._:-]{0,63}$` and must not
+  be a core action or repeat; labels are 1 to 40 characters. A `button` action fits buttons and a stick direction; an
+  `axis` action fits a stick axis.
+- A schema may bind an action the app does not declare. The build keeps it and logs a warning; the Controllers section
+  marks it **Not declared by this app**.
+
+## In a build
+
+Every WebXR output (package, preview, publication and source export) carries the resolved mapping in its page:
+
+```html
+<!--app-controller-mapping--><script>globalThis.__APP_CONTROLLER_MAPPING__={…};
+globalThis.__APP_CONTROLLER_SCHEMA__={"id":"default","name":"Default","revision":"…"};</script><!--/app-controller-mapping-->
+```
+
+The build log names the schema, its revision and the number of app actions, with a warning line for each notice. At
+start the runtime applies the mapping (`runtime.controllerSchema` names the schema). An invalid one is ignored with a
+console warning and Default stays. App actions reach the app through `runtime.onControllerAction`:
+
+```js
+runtime.onControllerAction((e) => {
+  if (e.action === 'fire' && e.phase === 'pressed') fire();
+  if (e.action === 'zoom') zoom(e.value);
+});
+```
+
+A schema edit reaches an app at its next build or preview; a running app keeps the mapping it started with.
+
+## Settings → Controllers
+
+Headset apps (a WebXR target with a platform) show **Controllers** in their Settings card:
+
+- **Schema** chooses the app's schema. Built-ins come first, marked Built-in. Its presets menu offers Duplicate,
+  Rename, Delete and drag-to-reorder for user schemas; Delete names how many apps fall back to Default.
+- Below it, both controllers are drawn with a callout per input. Each callout's menu lists only the choices that fit
+  the input (button or axis) and this app's own actions; an edit saves to the schema at once.
+- A built-in is read-only, with **Duplicate** beside Schema; the copy is selected for the app. Everything is locked
+  while the app runs.
+
+The drawing and callouts are the shared `controller-map.js` component; see [UI components](ui-components.md#controller-map).

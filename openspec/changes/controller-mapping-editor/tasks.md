@@ -40,4 +40,4 @@
 
 ## 7. Docs describe controller mapping schemas, app actions and the Controllers section
 
-- [ ] 7.1 Add `docs/controller-mappings.md` (store format, built-ins, `controllerMapping`, `controllerActions`, baked globals, how app actions arrive) and link it from `README.md`, `packages/runtime/README.md` and `docs/ui-components.md`.
+- [x] 7.1 Add `docs/controller-mappings.md` (store format, built-ins, `controllerMapping`, `controllerActions`, baked globals, how app actions arrive) and link it from `README.md`, `packages/runtime/README.md` and `docs/ui-components.md`.
