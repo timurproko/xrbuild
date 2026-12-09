@@ -7,12 +7,12 @@
 
 ## 2. The vendored tool verifies, checks upstream and re-vendors packages
 
-- [ ] 2.1 `tools/vendored/` package (`@xr-build/vendored`, `pnpm vendored`): manifest schema, id rule, allowed licence ids and hosts, size limits as constants.
-- [ ] 2.2 `verifyArea(entries)`: pure offline verification over `{ path, bytes, mode }` returning verified paths and failures (unlisted, outside `files/`, stray file in `third_party/`, missing manifest, invalid or unknown keys, id mismatch, size or hash mismatch, missing or unlisted licence, licence or host not allowed, size limits, links).
-- [ ] 2.3 `verify --upstream [<id>...]`: download pinned archives (tar.gz and zip) into `.cache/vendored/`, check archive SHA-256, compare every listed file byte for byte; `--changed <base>` selects packages changed since a Git ref.
-- [ ] 2.4 `add`, `update`, `remove`: byte-for-byte copy of selected entries, licence file always included, manifest written; never edits bytes.
-- [ ] 2.5 `.github/workflows/ci.yml`: run `pnpm vendored verify --upstream --changed <base>` on pull requests and `verify --upstream` for all packages in the nightly job.
-- [ ] 2.6 Tests with local fixture archives (no network): each verify failure case, upstream mismatch, file absent from archive, archive hash mismatch, add/update/remove round trip.
+- [x] 2.1 `tools/vendored/` package (`@xr-build/vendored`, `pnpm vendored`): manifest schema, id rule, allowed licence ids and hosts, size limits as constants.
+- [x] 2.2 `verifyArea(entries)`: pure offline verification over `{ path, bytes, mode }` returning verified paths and failures (unlisted, outside `files/`, stray file in `third_party/`, missing manifest, invalid or unknown keys, id mismatch, size or hash mismatch, missing or unlisted licence, licence or host not allowed, size limits, links).
+- [x] 2.3 `verify --upstream [<id>...]`: download pinned archives (tar.gz and zip) into `.cache/vendored/`, check archive SHA-256, compare every listed file byte for byte; `--changed <base>` selects packages changed since a Git ref.
+- [x] 2.4 `add`, `update`, `remove`: byte-for-byte copy of selected entries, licence file always included, manifest written; never edits bytes.
+- [x] 2.5 `.github/workflows/ci.yml`: run `pnpm vendored verify --upstream --changed <base>` on pull requests and `verify --upstream` for all packages in the nightly job.
+- [x] 2.6 Tests with local fixture archives (no network): each verify failure case, upstream mismatch, file absent from archive, archive hash mismatch, add/update/remove round trip.
 
 ## 3. The name guard exempts only verified vendored files and refuses hand writes
 

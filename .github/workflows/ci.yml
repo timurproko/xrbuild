@@ -71,10 +71,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - run: node tools/name-guard/name-guard.mjs check
+      # Vendored packages must equal their pinned public upstream archive byte for byte: a PR re-downloads the packages it
+      # changes; pushes to main, the nightly run and dispatch check every package.
+      - env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            node tools/vendored/vendored.mjs verify --upstream --changed "$BASE"
+          else
+            node tools/vendored/vendored.mjs verify --upstream
+          fi
 
   openspec:
     name: OpenSpec
