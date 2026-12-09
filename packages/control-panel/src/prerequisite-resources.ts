@@ -62,9 +62,12 @@ import { digest, plainPath } from './package-content.ts';
 // icon (same 61 markers). design-system.css adds the status bar More button and menu (.xrb-status-more twice,
 // .xrb-status-more-menu once: 944 -> 947 markers, those classes) and an open job log's bottom spacing. style.css places
 // the plugin saving spinner at the right of its settings heading (no marker; same 63 markers, shifted). Nothing else changed.
+// Re-pinned (panel-session-closed): setup.mjs bundles the shared icon set, which gains the power icon (same 61 markers,
+// shifted). design-system.css adds the muted status icon tone for Session closed (.xrb-progress-status-icon--muted;
+// 947 -> 948 markers, that class). Nothing else changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['a41456fa4fbee73b6abb38a620ca1a790c4b75015df8ec5f24c8d6c4f89c306f', 61, '434b99910183bb19ca8d420c996a4e9a95f7d9cd9357ed7df175ec012c151d7e'],
-  'design-system.css': ['987aeb1c0dd9303c7b1279e064e1b104ceaa9c4504665ba2dba5d2d5a3a599e0', 947, 'f8616513b59dee200a32353b85b955cac4bf42c264c9145ad4052d871b406426'],
+  'setup.mjs': ['eb0f82e56e27ff2470a119324e0b706503efb14f6487be709643e9204b0e80c1', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
+  'design-system.css': ['b488f6030e1b7f810abb6bc533a921fd0593fb2cb960ee395295b5cf6d200b17', 948, '4f943f2ddf485cd6241ae603c295ff42d234d0b8437a8ea17620a10412b2fe8e'],
   'style.css': ['bf4e7e8aa6a0b9e4b18a072691dcd6372b32b1ea8f6409020d38d07771b653b0', 63, '31fde8e81e4364e19fff691b35436a3c8dfaa3246c035b93fb6763078c24bba9'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

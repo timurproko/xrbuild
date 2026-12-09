@@ -128,6 +128,10 @@ export async function restartPanelInPlace(origin=location.origin,{force=true}={}
       // followed, not failed. A panel's own refusal (an HTTP status) is reported as it is.
       const preparing=await readPreparation(safe);
       if(preparing)return finishRestart(dialog,safe,null,{preparing,minimumUntil});
+      // Neither the panel nor a preparation answers: the panel stopped. The status bar shows Session closed and reloads
+      // the page once the panel is back, rather than reporting the browser's network error as a failed restart.
+      const bar=document.xrbStatusBar;
+      if(bar?.closeSession){document.xrbPanelRestarting=false;dialog.close();bar.syncBlocked();bar.closeSession();return 'closed';}
       throw error;
     }
     const body=await response.json().catch(()=>({}));
