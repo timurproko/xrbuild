@@ -28,8 +28,8 @@
 
 ## 5. Builds stage vendored files with their licence and notice
 
-- [ ] 5.1 `tools/vendored/stage.mjs` `stageVendored(id, destination, { include })`: verify, copy selected files and the licence file, write `NOTICE.txt` from the manifest, return `{ path, size, sha256 }[]`; refuse a destination with a `third_party` segment or an existing file clash.
-- [ ] 5.2 Tests: subset staging carries licence and notice; tampered package stages nothing; the package leak gate passes over a staged fixture.
+- [x] 5.1 `tools/vendored/stage.mjs` `stageVendored(id, destination, { include })`: verify, copy selected files and the licence file, write `NOTICE.txt` from the manifest, return `{ path, size, sha256 }[]`; refuse a destination with a `third_party` segment or an existing file clash.
+- [x] 5.2 Tests: subset staging carries licence and notice; tampered package stages nothing; the package leak gate passes over a staged fixture.
 
 ## 6. Docs and project rules describe the vendored area
 
