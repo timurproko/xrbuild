@@ -15,14 +15,16 @@ const webxr: HandProvider = { owner: 'core', id: 'webxr', label: 'WebXR hands', 
 const native: HandProvider = { owner: 'workspace:input-example', id: 'live', label: 'Desktop tracker', transport: 'native', runtimeName: 'live', purpose: 'tracked', available: true, reason: '', aliases: ['live'] };
 const registry = (providers: HandProvider[]): HandRegistry => ({ providers, revision: 'fixture', problems: [] });
 
-test('headset setting: both inputs on unless explicitly false, and only booleans for hands and controllers', () => {
-  assert.deepEqual(headsetInputsOf({}), { hands: true, controllers: true });
-  assert.deepEqual(headsetInputsOf({ headset: { controllers: false } }), { hands: true, controllers: false });
-  assert.deepEqual(headsetInputsOf({ headset: { hands: false, controllers: true } }), { hands: false, controllers: true });
+test('headset setting: both inputs on unless explicitly false, the hand ray off unless true, and only booleans', () => {
+  assert.deepEqual(headsetInputsOf({}), { hands: true, controllers: true, handRay: false });
+  assert.deepEqual(headsetInputsOf({ headset: { controllers: false } }), { hands: true, controllers: false, handRay: false });
+  assert.deepEqual(headsetInputsOf({ headset: { hands: false, controllers: true } }), { hands: false, controllers: true, handRay: false });
+  assert.deepEqual(headsetInputsOf({ headset: { handRay: true } }), { hands: true, controllers: true, handRay: true });
   const base = { name: 'App', kind: 'app' };
   assert.deepEqual(validateManifest({ ...base, headset: { hands: false, controllers: true } }, '.'), []);
+  assert.deepEqual(validateManifest({ ...base, headset: { handRay: true } }, '.'), []);
   assert.deepEqual(validateManifest({ ...base, headset: {} }, '.'), []);
-  for (const [headset, field] of [[[], 'headset'], ['on', 'headset'], [{ hands: 'false' }, 'headset.hands'], [{ controller: true }, 'headset.controller']] as const)
+  for (const [headset, field] of [[[], 'headset'], ['on', 'headset'], [{ hands: 'false' }, 'headset.hands'], [{ controller: true }, 'headset.controller'], [{ handRay: 'yes' }, 'headset.handRay'], [{ handRay: 1 }, 'headset.handRay']] as const)
     assert.deepEqual(validateManifest({ ...base, headset }, '.').map(e => e.field), [field]);
   assert.equal(isHeadsetBuild({ target: 'webxr', platform: 'headset' }), true);
   assert.equal(isHeadsetBuild({ target: 'webxr' }), false, 'the Browser target is not a headset');
@@ -54,8 +56,9 @@ test('a headset build gets WebXR hands by default without touching Hands; host a
   assert.equal(selected.handPolicy, 'webxr');
   assert.deepEqual(selected.handSource, { owner: 'core', id: 'webxr' });
   assert.equal(selected.handSkipped, undefined);
-  assert.deepEqual(selected.headsetInputs, { hands: true, controllers: true });
-  assert.deepEqual((await select({ ...fresh, headset: { controllers: false } }, 'webxr')).headsetInputs, { hands: true, controllers: false });
+  assert.deepEqual(selected.headsetInputs, { hands: true, controllers: true, handRay: false });
+  assert.deepEqual((await select({ ...fresh, headset: { controllers: false } }, 'webxr')).headsetInputs, { hands: true, controllers: false, handRay: false });
+  assert.deepEqual((await select({ ...fresh, headset: { handRay: true } }, 'webxr')).headsetInputs, { hands: true, controllers: true, handRay: true });
   assert.deepEqual(await readHandsState(core, workspace), before, 'a headset build never pins or writes the Hands choice');
 
   // The Hands preset names a desktop-only tracker: the headset still takes WebXR hands, without a skipped notice.
@@ -81,19 +84,21 @@ test('headset pages stamp their declared inputs next to the hand policy; other p
   const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'headset-stamp-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const html = '<!doctype html><html><head><script type="module" src="main.js"></script></head><body></body></html>';
-  const stamped = handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: false });
-  assert.ok(stamped.includes('__APP_HAND_POLICY__="webxr";globalThis.__APP_XR_INPUTS__={"hands":true,"controllers":false};'));
+  const stamped = handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: false, handRay: false });
+  assert.ok(stamped.includes('__APP_HAND_POLICY__="webxr";globalThis.__APP_XR_INPUTS__={"hands":true,"controllers":false,"handRay":false};'));
   assert.ok(stamped.indexOf('__APP_XR_INPUTS__') < stamped.indexOf('type="module"'), 'declared before the app module runs');
-  assert.equal(handPolicyDocument(stamped, 'webxr', undefined, true, true, { hands: true, controllers: false }), stamped, 'restaging is idempotent');
+  assert.equal(handPolicyDocument(stamped, 'webxr', undefined, true, true, { hands: true, controllers: false, handRay: false }), stamped, 'restaging is idempotent');
+  assert.ok(handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: true, handRay: true }).includes('__APP_XR_INPUTS__={"hands":true,"controllers":true,"handRay":true};'));
   assert.equal(handPolicyDocument(stamped, 'webxr').includes('__APP_XR_INPUTS__'), false, 'restaging without it removes the declaration');
   assert.throws(() => handPolicyDocument(html, 'off', undefined, true, true, { hands: 'no' } as never), /Invalid headset inputs/);
+  assert.throws(() => handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: true } as never), /Invalid headset inputs/, 'the hand ray must be declared');
   const app = path.join(root, 'source'); await fs.mkdir(app);
   await fs.writeFile(path.join(app, 'index.html'), html); await fs.writeFile(path.join(app, 'main.js'), 'export const app=true;');
   const stage = (name: string, extra: object) => stagePackagerInputs({ app, runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: 'off',
     projectName: 'Example', identity: {}, out: path.join(root, name, 'out'), workDir: path.join(root, name, 'work'), log() {}, ...extra }, path.join(root, name, 'snapshot'));
-  const headset = await stage('headset', { headsetInputs: { hands: false, controllers: true } });
-  assert.ok((await fs.readFile(path.join(headset.app, 'index.html'), 'utf8')).includes('__APP_XR_INPUTS__={"hands":false,"controllers":true}'));
-  assert.deepEqual(headset.headsetInputs, { hands: false, controllers: true });
+  const headset = await stage('headset', { headsetInputs: { hands: false, controllers: true, handRay: false } });
+  assert.ok((await fs.readFile(path.join(headset.app, 'index.html'), 'utf8')).includes('__APP_XR_INPUTS__={"hands":false,"controllers":true,"handRay":false}'));
+  assert.deepEqual(headset.headsetInputs, { hands: false, controllers: true, handRay: false });
   const host = await stage('host', {});
   assert.equal((await fs.readFile(path.join(host.app, 'index.html'), 'utf8')).includes('__APP_XR_INPUTS__'), false);
 });
