@@ -135,8 +135,9 @@ test('registered tool navigation discovers the full Dev menu and retains links w
     })()`);
     await until(evaluate,`!!document.querySelector('#discovery-menu [data-navigation="design-system"]')`);
     assert.equal(await evaluate(`document.querySelector('#discovery-menu [data-navigation="design-system"]').previousElementSibling.dataset.navigation`),'calibration');
-    assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'design-system','the Dev entry ends the menu: no separator or maintenance entries follow');
-    assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [role=separator],#discovery-menu [data-navigation="restart"],#discovery-menu [data-navigation="rebuild"],#discovery-menu [data-navigation="update"]')`),false);
+    assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'rebuild-all','Rebuild all ends the menu after a separator; Restart, Rebuild and Update stay in the status bar');
+    assert.equal(await evaluate(`document.querySelector('#discovery-menu [data-navigation="design-system"]').nextElementSibling.getAttribute('role')`),'separator');
+    assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [data-navigation="restart"],#discovery-menu [data-navigation="rebuild"],#discovery-menu [data-navigation="update"]')`),false);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['restart','rebuild','update'],'maintenance lives in the status bar');
     await evaluate(`window.__disposeTool()`);
     assert.equal(await evaluate(`document.querySelector('#discovery-menu').children.length`),0);
@@ -147,7 +148,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
       window.__disposeTool=mountToolNavigation(button,document.querySelector('#discovery-menu'),{origin:location.origin,tools:[],current:'projects'});
       window.fetch=original;
     })()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#discovery-menu [data-navigation]')].map(item=>item.dataset.navigation)`),['projects','hands','plugins','settings','calibration']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#discovery-menu [data-navigation]')].map(item=>item.dataset.navigation)`),['projects','hands','plugins','settings','calibration','rebuild-all']);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['restart','rebuild','update'],'the status bar survives failed discovery');
     await evaluate(`window.__disposeTool()`);
   });
@@ -166,7 +167,7 @@ test('separate-origin gallery maintenance follows panel links rather than sendin
     // A separate-origin gallery never mounts the panel's status bar (it would have to poll or post across origins), and
     // the menu holds no maintenance entries: Restart, Rebuild and Update are reached on the panel itself.
     assert.equal(await evaluate(`!!document.querySelector('.xrb-status-bar')||document.body.classList.contains('xrb-has-status-bar')`),false);
-    assert.equal(await evaluate(`!!document.querySelector('#panel-menu [data-navigation="restart"],#panel-menu [data-navigation="rebuild"],#panel-menu [data-navigation="update"],#panel-restart,#host-rebuild,#panel-update')`),false);
+    assert.equal(await evaluate(`!!document.querySelector('#panel-menu [data-navigation="restart"],#panel-menu [data-navigation="rebuild"],#panel-menu [data-navigation="rebuild-all"],#panel-menu [role=separator],#panel-restart,#host-rebuild,#host-rebuild-all,#panel-update')`),false);
     assert.ok(await evaluate(`[...document.querySelectorAll('#panel-menu [data-navigation]')].every(item=>item.href.startsWith(${JSON.stringify(other+'/')}))`),'menu links point at the panel origin');
     assert.deepEqual(await evaluate(`window.__maintenanceRequests`),[]);
     assert.equal(await evaluate(`!!document.querySelector('body > [data-xrb-restart-dialog],body > [data-xrb-rebuild-dialog]')`),false);
@@ -191,7 +192,7 @@ test('Design Main collects shared primitives with interactive local-only example
     assert.deepEqual(await within(`const primary=doc.querySelector('#actions .primary'),row=primary.parentElement,tool=doc.querySelector('.xrb-tool-button'),icon=tool.querySelector('[data-app-icon]').getBoundingClientRect(),label=tool.lastElementChild.getBoundingClientRect(),warning=getComputedStyle(doc.querySelector('.warning')),error=getComputedStyle(doc.querySelector('.xrb-error-banner'));return {hierarchy:[...doc.querySelectorAll('#typography > h1,#typography > h3')].map(element=>element.tagName),intrinsic:primary.getBoundingClientRect().width<row.getBoundingClientRect().width/2,noCompact:!doc.querySelector('.xrb-controls-compact'),aligned:Math.abs((icon.top+icon.bottom-label.top-label.bottom)/2)<0.1,banners:['paddingTop','paddingRight','paddingBottom','paddingLeft','fontFamily','fontSize','fontWeight','lineHeight','borderRadius'].every(key=>warning[key]===error[key])};`),{hierarchy:['H3','H1'],intrinsic:true,noCompact:true,aligned:true,banners:true});
     // Four distinct switch states. Every thumb is white, so on and off read plainly even when disabled: on has the accent
     // track and the thumb moved right, off the grey track and the thumb left. A disabled switch fades uniformly, loses
-    // the thumb shadow, mutes its label and shows a not-allowed cursor; a usable one is opaque with a pointer.
+    // the thumb shadow, mutes its label and keeps the default cursor, as a disabled slider does; a usable one is opaque with a pointer.
     const switchLook=(id:string)=>within(`const input=doc.querySelector('#${id}'),thumb=getComputedStyle(input,'::before'),box=getComputedStyle(input),label=getComputedStyle(input.closest('.xrb-switch')),root=getComputedStyle(doc.documentElement);
       const probe=doc.createElement('span');probe.style.color=root.getPropertyValue('--accent');doc.body.append(probe);const accent=getComputedStyle(probe).color;probe.remove();
       return {thumb:thumb.backgroundColor,accentTrack:box.backgroundColor===accent,moved:thumb.transform!=='none',shadow:thumb.boxShadow!=='none',opacity:box.opacity,cursor:label.cursor,inputCursor:box.cursor};`) as Promise<any>;
@@ -199,8 +200,8 @@ test('Design Main collects shared primitives with interactive local-only example
     const white='rgb(255, 255, 255)';
     assert.deepEqual(looks.on,{thumb:white,accentTrack:true,moved:true,shadow:true,opacity:'1',cursor:'pointer',inputCursor:looks.on.inputCursor},'on: accent track, white thumb right');
     assert.deepEqual(looks.off,{thumb:white,accentTrack:false,moved:false,shadow:true,opacity:'1',cursor:'pointer',inputCursor:looks.off.inputCursor},'off: grey track, white thumb left');
-    assert.deepEqual(looks.onDisabled,{thumb:white,accentTrack:true,moved:true,shadow:false,opacity:'0.4',cursor:'not-allowed',inputCursor:'not-allowed'},'on + disabled: still plainly on (accent track, white thumb right), faded, not-allowed');
-    assert.deepEqual(looks.offDisabled,{thumb:white,accentTrack:false,moved:false,shadow:false,opacity:'0.4',cursor:'not-allowed',inputCursor:'not-allowed'},'off + disabled: still plainly off, faded, not-allowed');
+    assert.deepEqual(looks.onDisabled,{thumb:white,accentTrack:true,moved:true,shadow:false,opacity:'0.4',cursor:'default',inputCursor:'default'},'on + disabled: still plainly on (accent track, white thumb right), faded, with the default cursor a disabled slider has');
+    assert.deepEqual(looks.offDisabled,{thumb:white,accentTrack:false,moved:false,shadow:false,opacity:'0.4',cursor:'default',inputCursor:'default'},'off + disabled: still plainly off, faded, with the default cursor a disabled slider has');
     await within(`doc.querySelector('#example-range').focus()`);
     assert.equal(await within(`return getComputedStyle(doc.querySelector('#example-range')).outlineStyle`),'none');
     assert.deepEqual(await within(`const b=doc.querySelector('#example-compact-select').closest('.dropdown').querySelector('button'),r=b.getBoundingClientRect();return [r.height,getComputedStyle(b).fontSize,doc.querySelector('select[data-xrb-compact][disabled]').closest('.dropdown').querySelector('button').disabled]`),[28,'12.8px',true],'compact dropdown is a shared 28px enabled/disabled variant');
@@ -233,6 +234,25 @@ test('Design Main collects shared primitives with interactive local-only example
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
   assert.equal(f.panel.panel.jobs.list().length,0);
+});
+
+// The busy spinner is centred on its row's buttons and sits the row's own gap after the last one, also when a button
+// and its spinner are wrapped together for a tooltip (Checking…).
+test('the busy spinner is centred on the buttons with the row gap after the last one', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    await navigate(`${f.url}design`,frameReady);
+    const measure=(selector:string)=>evaluate(`(()=>{const example=document.querySelector(${JSON.stringify(selector)}),spinner=example.querySelector('.xrb-busy-after'),buttons=[...example.querySelectorAll('button')];
+      const s=spinner.getBoundingClientRect(),b=buttons.at(-1).getBoundingClientRect(),row=spinner.parentElement.matches('.xrb-busy-group')?spinner.parentElement.parentElement:spinner.parentElement;
+      return {gap:s.left-b.right,rowGap:parseFloat(getComputedStyle(row).columnGap),between:buttons.length>1?buttons[1].getBoundingClientRect().left-buttons[0].getBoundingClientRect().right:null,
+        offset:Math.abs((s.top+s.height/2)-(b.top+b.height/2))};})()`) as Promise<{gap:number,rowGap:number,between:number|null,offset:number}>;
+    const row=await measure('[data-busy-example]');
+    assert.ok(Math.abs(row.gap-row.between!)<0.5,`the spinner follows the last button by the gap between two buttons (${row.gap} vs ${row.between})`);
+    assert.ok(row.offset<0.5,`the spinner is centred on the buttons (${row.offset}px off)`);
+    const group=await measure('[data-busy-group-example]');
+    assert.ok(group.gap>0&&Math.abs(group.gap-group.rowGap)<0.5,`a wrapped spinner keeps the row gap (${group.gap} vs ${group.rowGap})`);
+    assert.ok(group.offset<0.5,`a wrapped spinner is centred on its button (${group.offset}px off)`);
+  });
 });
 
 test('field titles stay aligned with controls during validation and checkbox/color spacing is consistent', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
@@ -271,7 +291,8 @@ test('Design system offers dependency cases on the normal page background with s
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(f.url,`!!document.querySelector('#panel-menu [data-navigation="design-system"]')`);
     assert.equal(await evaluate(`document.querySelector('#design-system-open').previousElementSibling.dataset.navigation`),'calibration');
-    assert.equal(await evaluate(`document.querySelector('#panel-menu').lastElementChild.id`),'design-system-open','the Dev entry ends the menu: no separator or maintenance entries follow');
+    assert.equal(await evaluate(`document.querySelector('#panel-menu').lastElementChild.id`),'host-rebuild-all','Rebuild all ends the menu, after a separator below the Dev entry');
+    assert.equal(await evaluate(`document.querySelector('#design-system-open').nextElementSibling.getAttribute('role')`),'separator');
     await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('#panel-menu [data-navigation="design-system"]').click()`);
     await until(evaluate,frameReady);
     f.apiRequests.length=0;
@@ -291,14 +312,16 @@ test('Design system offers dependency cases on the normal page background with s
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem+':'+item.textContent)`),['restart:Restart','rebuild:Rebuild','update:Update'],'the Design shell carries the shared status bar');
     assert.equal(await evaluate(`(()=>{const resolve=name=>{const sample=document.createElement('span');sample.style.color=getComputedStyle(document.documentElement).getPropertyValue(name).trim();document.body.append(sample);const value=getComputedStyle(sample).color;sample.remove();return value;};const bar=document.xrbStatusBar,colour=id=>getComputedStyle(document.querySelector('[data-status-item="'+id+'"]')).color;bar.set('restart',{needed:true,reason:'Panel code changed'});bar.set('rebuild',{needed:false});const result=colour('restart')===resolve('--warn')&&colour('rebuild')===resolve('--muted')&&document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Panel code changed';bar.set('restart',{needed:false});return result;})()`),true,'idle status items stay muted while needed ones carry their status colour and reason');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});
-    assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'projects','keyboard wraps from the last entry (Design) to the first');
+    assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'rebuild-all','the separator is skipped');
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});
+    assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'projects','keyboard wraps from the last entry (Rebuild all) to the first');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     assert.equal(await evaluate(`document.querySelector('#panel-menu').hidden&&document.activeElement.id==='panel-menu-button'`),true);
     assert.equal(await evaluate(`document.querySelector('#case').value`),'install-dependencies');
     assert.equal(await evaluate(`!!document.querySelector('#case[data-xrb-select]')`),true);
     assert.equal(await evaluate(`!!document.querySelector('#view,#theme,#width,#reload')`),false);
     await evaluate(`document.querySelector('#case').closest('.dropdown').querySelector('button').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Prerequisite setup','Install dependencies']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Prerequisite setup','Publisher account','Rebuild','Install dependencies']);
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     const select=async(state:string)=>{
       await evaluate(`document.querySelector('[data-state="${state}"]').click()`);
@@ -358,6 +381,29 @@ test('Design system offers dependency cases on the normal page background with s
   });
   assert.equal(f.panel.panel.jobs.list().length,0);
   await assert.rejects(fs.stat(f.workspace),{code:'ENOENT'});
+});
+
+test('Rebuild case shows Rebuild all in the real menu and the shared Rebuild dialog without any request', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    const frame=(expression:string)=>evaluate(`(()=>{const doc=document.querySelector('#preview').contentDocument;return ${expression};})()`);
+    await navigate(`${f.url}design?case=rebuild&state=menu`,frameReady);
+    f.apiRequests.length=0;
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#states [data-state]')].map(button=>button.dataset.state)`),['menu','current','components','all']);
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('#rebuild-menu > *')].slice(-2).map(item=>item.getAttribute('role')==='separator'?'separator':item.textContent)`),['separator','Rebuild all']);
+    await frame(`doc.querySelector('[data-navigation="rebuild-all"]').click()`);
+    assert.equal(await frame(`doc.querySelectorAll('dialog[open]').length`),0,'the menu entry is inert in the gallery');
+    for(const [state,title,skipped,cancel] of [['current','Rebuilt',2,true],['components','Rebuilt',1,true],['all','Rebuilding',0,false]] as const){
+      await evaluate(`document.querySelector('#states [data-state="${state}"]').click()`);
+      await until(evaluate,`new URL(document.querySelector('#preview').contentWindow.location.href).searchParams.get('state')==='${state}' && ${frameReady}`);
+      assert.equal(await frame(`doc.querySelector('[data-xrb-rebuild-dialog]').open`),true,state);
+      assert.equal(await frame(`doc.querySelector('[data-xrb-rebuild-title]').textContent`),title,state);
+      assert.equal(await frame(`doc.querySelector('[data-xrb-rebuild-output]').textContent.split('\\n').filter(line=>/: skipped\\.$/.test(line)).length`),skipped,state);
+      assert.equal(await frame(`doc.querySelector('[data-xrb-rebuild-cancel]').hidden`),cancel,state);
+    }
+  });
+  assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the case sends nothing');
+  assert.equal(f.panel.panel.jobs.list().length,0);
 });
 
 test('Prerequisite setup registers five actual shared-view states with isolated local preview data', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{

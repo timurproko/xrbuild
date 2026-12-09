@@ -12,7 +12,7 @@ import { portableNativeFingerprint, verifyPortableNativeRuntime } from './portab
 import type { JobContext } from './jobs.ts';
 import { containedPath, resolvePluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { canonicalFuturePath, nativeDirectory, nativeBinaryFingerprint, NATIVE_RECEIPT, writeNativeReceipt } from './plugin-artifacts.ts';
-import { hostPaths, hostCachePaths, resolvedHostPaths, hostSourceFingerprint, validateHostCache, writeHostReceipt, HOST_LOCK } from './host-artifacts.ts';
+import { hostPaths, hostCachePaths, resolvedHostPaths, reusableHostRuntime, hostSourceFingerprint, validateHostCache, writeHostReceipt, HOST_LOCK } from './host-artifacts.ts';
 import { writePrerequisiteHostMetadata } from './prerequisite-producer.ts';
 export { hostPaths, hostCachePaths, resolvedHostPaths } from './host-artifacts.ts';
 export { nativeBinaryFingerprint } from './plugin-artifacts.ts';
@@ -20,6 +20,7 @@ import { mergeProviderProbes, providerQuery } from './native-provider-validation
 import { nativeDependencyRoot } from './native-dependencies.ts';
 import { rebuildPluginContributions } from './plugin-native-rebuild.ts';
 import { acquireHostBuildLock } from './host-build-lock.ts';
+import { timed } from './step-timing.ts';
 
 export const PLUGIN_BUILD_SUCCESS = '.xrb-last-successful-build';
 
@@ -449,7 +450,7 @@ const samePath = (a: string, b: string) => {
  * Configure when needed (no cache, or the source moved), then build Release. With `vars` (a workspace
  * plugin) it always configures, so the core and workspace paths in the cache follow the current ones.
  */
-async function cmakeBuild(cmake: string, generator: string, sourceDir: string, buildDir: string, ctx: JobContext, vars: string[] = []) {
+async function cmakeBuild(cmake: string, generator: string, sourceDir: string, buildDir: string, ctx: JobContext, vars: string[] = [], timing?: string) {
   const cached = await cachedSourceDir(buildDir);
   const tool = await cachedBuildTool(buildDir);
   let configure = cached === null || vars.length > 0;
@@ -464,11 +465,13 @@ async function cmakeBuild(cmake: string, generator: string, sourceDir: string, b
     await fs.rename(buildDir, aside);
     configure = true;
   }
-  if (configure) await ctx.run(cmake, ['-S', sourceDir, '-B', buildDir, '-G', generator, '-A', 'x64', ...vars]);
-  await ctx.run(cmake, ['--build', buildDir, '--config', 'Release']);
+  // With `timing`, configure and compile each write `<timing> configure|compile: <seconds> s` (step-timing.ts).
+  const step = (part: string, work: () => Promise<void>) => timing ? timed(text => ctx.line(text), `${timing} ${part}`, work) : work();
+  if (configure) await step('configure', () => ctx.run(cmake, ['-S', sourceDir, '-B', buildDir, '-G', generator, '-A', 'x64', ...vars]));
+  await step('compile', () => ctx.run(cmake, ['--build', buildDir, '--config', 'Release']));
 }
 
-export interface RebuildOptions { coreOnly?: boolean; pluginsOnly?: boolean; includeDisabled?: boolean; cmake?: string; generator?: string; pluginOrigin?: 'bundled' | 'workspace' }
+export interface RebuildOptions { coreOnly?: boolean; pluginsOnly?: boolean; /** Only the plugins' native-rebuild contributions: the host and plugins are current. */ contributionsOnly?: boolean; includeDisabled?: boolean; cmake?: string; generator?: string; pluginOrigin?: 'bundled' | 'workspace' }
 
 async function plainNativeTree(dir: string): Promise<void> {
   const entries = await fs.readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; });
@@ -522,13 +525,18 @@ export async function rebuildNativePlugins(repo: string, workspace: string, ctx:
 
 /** Build in the selected user cache, then publish a new immutable runtime for future consumers. */
 async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext, cmake: string, generator: string): Promise<void> {
-  const hp = hostCachePaths(repo, workspace);
-  const dependencies = await nativeDependencyRoot(repo, workspace);
-  await validateHostCache(repo, workspace, false, true);
-  await containedPath(canonicalFuturePath(repo), 'native/host/CMakeLists.txt');
-  const inputs = hostSourceFingerprint(repo);
-  await plainNativeTree(hp.buildDir);
-  await validateHostCache(repo, workspace, true);
+  const hp = hostCachePaths(repo, workspace), line = (text: string) => ctx.line(text);
+  // Each main part writes `<label>: <seconds> s` when it ends (step-timing.ts); the labels are read by the rebuild benchmark.
+  const { dependencies, inputs, previous } = await timed(line, 'host checks', async () => {
+    const dependencies = await nativeDependencyRoot(repo, workspace);
+    await validateHostCache(repo, workspace, false, true);
+    await containedPath(canonicalFuturePath(repo), 'native/host/CMakeLists.txt');
+    const inputs = hostSourceFingerprint(repo);
+    await plainNativeTree(hp.buildDir);
+    await validateHostCache(repo, workspace, true);
+    // Read before this build marks its receipt as building: the runtime it may keep when the output does not change.
+    return { dependencies, inputs, previous: await reusableHostRuntime(repo, workspace) };
+  });
   const lockFile = path.join(hp.stateRoot, HOST_LOCK);
   const release = await acquireHostBuildLock(lockFile, ctx.line);
   let started = false;
@@ -536,31 +544,45 @@ async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext,
     await writeHostReceipt(repo, workspace, 'building', inputs);
     started = true;
     ctx.line(`host build cache: ${hp.buildDir}`);
-    await cmakeBuild(cmake, generator, hp.hostDir, hp.buildDir, ctx, [`-DXRB_ROOT=${canonicalFuturePath(repo).split(path.sep).join('/')}`, `-DXRB_THIRD_PARTY=${dependencies.split(path.sep).join('/')}`, '-DXRB_PORTABLE_PATHS=ON']);
-    await nativeDirectory(workspace, hp.releaseDir);
-    await plainNativeTree(hp.buildDir);
-    const legacy = path.join(hp.releaseDir, 'plugins');
-    if (lstatSync(legacy, { throwIfNoEntry: false })) {
-      const aside = path.join(hp.stateRoot, `plugins.stale-${randomUUID()}`);
-      ctx.line(`preserving cached legacy host plugin output at ${aside}`);
-      await fs.rename(legacy, aside);
-    }
-    if (!(await fs.lstat(hp.exe)).isFile()) throw new Error('Host build produced no executable');
-    await writePrerequisiteHostMetadata(repo, hp.releaseDir);
-    const output = nativeBinaryFingerprint(hp.releaseDir);
-    const portableOutput = await portableNativeFingerprint(hp.releaseDir, ctx.signal);
-    const runtime = await fs.mkdtemp(path.join(hp.stateRoot, 'r-'));
-    for (const name of await fs.readdir(hp.releaseDir)) {
-      ctx.signal?.throwIfAborted();
-      await fs.cp(path.join(hp.releaseDir, name), path.join(runtime, name), { recursive: true, force: false, errorOnExist: true });
-    }
-    if (output !== nativeBinaryFingerprint(hp.releaseDir) || portableOutput !== await portableNativeFingerprint(runtime, ctx.signal) || inputs !== hostSourceFingerprint(repo)) throw new Error('Host inputs or output changed during rebuild; rebuild again');
-    const copiedOutput = nativeBinaryFingerprint(runtime);
+    await cmakeBuild(cmake, generator, hp.hostDir, hp.buildDir, ctx, [`-DXRB_ROOT=${canonicalFuturePath(repo).split(path.sep).join('/')}`, `-DXRB_THIRD_PARTY=${dependencies.split(path.sep).join('/')}`, '-DXRB_PORTABLE_PATHS=ON'], 'host');
+    const published = await timed(line, 'host runtime publication', async () => {
+      await nativeDirectory(workspace, hp.releaseDir);
+      await plainNativeTree(hp.buildDir);
+      const legacy = path.join(hp.releaseDir, 'plugins');
+      if (lstatSync(legacy, { throwIfNoEntry: false })) {
+        const aside = path.join(hp.stateRoot, `plugins.stale-${randomUUID()}`);
+        ctx.line(`preserving cached legacy host plugin output at ${aside}`);
+        await fs.rename(legacy, aside);
+      }
+      if (!(await fs.lstat(hp.exe)).isFile()) throw new Error('Host build produced no executable');
+      await writePrerequisiteHostMetadata(repo, hp.releaseDir);
+      const output = nativeBinaryFingerprint(hp.releaseDir);
+      const portableOutput = await portableNativeFingerprint(hp.releaseDir, ctx.signal);
+      // The same content as the published runtime, which was verified when it was published and still matches its
+      // receipt: keep it. The receipt records the new sources; writeHostReceipt checks the runtime against it again.
+      if (previous && previous.portableOutput === portableOutput) {
+        if (output !== nativeBinaryFingerprint(hp.releaseDir) || inputs !== hostSourceFingerprint(repo)) throw new Error('Host inputs or output changed during rebuild; rebuild again');
+        ctx.line(`Host output is unchanged: keeping runtime ${previous.runtime}.`);
+        await writeHostReceipt(repo, workspace, 'complete', inputs, previous.runtime, previous.output, previous.portableOutput, ctx.signal);
+        return null;
+      }
+      const runtime = await fs.mkdtemp(path.join(hp.stateRoot, 'r-'));
+      for (const name of await fs.readdir(hp.releaseDir)) {
+        ctx.signal?.throwIfAborted();
+        await fs.cp(path.join(hp.releaseDir, name), path.join(runtime, name), { recursive: true, force: false, errorOnExist: true });
+      }
+      if (output !== nativeBinaryFingerprint(hp.releaseDir) || portableOutput !== await portableNativeFingerprint(runtime, ctx.signal) || inputs !== hostSourceFingerprint(repo)) throw new Error('Host inputs or output changed during rebuild; rebuild again');
+      return { runtime, portableOutput, copiedOutput: nativeBinaryFingerprint(runtime) };
+    });
+    if (!published) return;
+    const { runtime, portableOutput, copiedOutput } = published;
     ctx.line('Verifying portable native output before runtime activation');
-    await verifyPortableNativeRuntime(runtime, [os.homedir(), canonicalFuturePath(repo), canonicalFuturePath(workspace), dependencies, hp.buildDir], ctx.signal);
-    if (copiedOutput !== nativeBinaryFingerprint(runtime) || inputs !== hostSourceFingerprint(repo)) throw new Error('Host inputs or output changed during portable verification; rebuild again');
-    ctx.signal?.throwIfAborted();
-    await writeHostReceipt(repo, workspace, 'complete', inputs, path.basename(runtime), copiedOutput, portableOutput, ctx.signal);
+    await timed(line, 'host portable verification', async () => {
+      await verifyPortableNativeRuntime(runtime, [os.homedir(), canonicalFuturePath(repo), canonicalFuturePath(workspace), dependencies, hp.buildDir], ctx.signal);
+      if (copiedOutput !== nativeBinaryFingerprint(runtime) || inputs !== hostSourceFingerprint(repo)) throw new Error('Host inputs or output changed during portable verification; rebuild again');
+      ctx.signal?.throwIfAborted();
+      await writeHostReceipt(repo, workspace, 'complete', inputs, path.basename(runtime), copiedOutput, portableOutput, ctx.signal);
+    });
   } catch (error) {
     if (started) await writeHostReceipt(repo, workspace, 'failed', inputs);
     throw error;
@@ -574,10 +596,11 @@ export async function rebuildHost(repo: string, workspace: string, ctx: JobConte
   if (!cmake) throw new Error('cmake not found (install Visual Studio with Desktop development with C++, including CMake)');
   const generator = options.generator ?? visualStudioGenerator(cmake);
   ctx.line(`using ${generator} (${cmake})`);
-  if (!options.pluginsOnly) await rebuildCoreHost(repo, workspace, ctx, cmake, generator);
+  const line = (text: string) => ctx.line(text);
+  if (!options.pluginsOnly && !options.contributionsOnly) await timed(line, 'host', () => rebuildCoreHost(repo, workspace, ctx, cmake, generator));
   if (!options.coreOnly) {
-    await rebuildNativePlugins(repo, workspace, ctx, cmake, generator, options.includeDisabled, options.pluginOrigin);
-    await rebuildPluginContributions(repo, workspace, ctx, { cmake, generator }, options.includeDisabled, options.pluginOrigin);
+    if (!options.contributionsOnly) await timed(line, 'native plugins', () => rebuildNativePlugins(repo, workspace, ctx, cmake, generator, options.includeDisabled, options.pluginOrigin));
+    await timed(line, 'plugin contributions', () => rebuildPluginContributions(repo, workspace, ctx, { cmake, generator }, options.includeDisabled, options.pluginOrigin));
   }
   return resolvedHostFreshness(repo, workspace, options.coreOnly, options.pluginOrigin);
 }

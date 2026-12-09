@@ -109,6 +109,16 @@ are idle. A publisher may report `configured: false` with a bounded reason; the 
 configured, without its origin, and refuses publication.
 New workspace templates ignore `config/plugins/`; an existing workspace's `.gitignore` is not rewritten automatically.
 
+A config field of type `choice` takes its options from the plugin at runtime: the service module exports
+`configChoices(context, key, values)` returning `{ options: [{ value, label, detail? }], problem? }`, where `values` holds
+the draft values of the fields named in the field's `dependsOn` (at most eight, no cycles). The panel asks for options
+when the field is shown and again when a dependency changes, caps them at 200, validates every string (bounded, no
+control characters, unique values) and shows `problem` as the field's hint; an invalid answer becomes a generic
+problem. Settings renders the shared dropdown; a field whose dependency is empty is disabled. A saved value that is no
+longer offered stays selected and is flagged, and Save refuses a changed value that is not among the options offered
+for the current dependency values. The saved value is the option `value`; `choice` fields are config only, and a
+choice default must be valid text (normally empty).
+
 Plugins must not put credentials, certificates, signing identities or live deployment destinations in defaults.
 Discovery does not generate keys or authorize publication. Production adapters must stay unavailable until explicitly
 configured and authorized. Configuration is separate from existing runtime/panel preferences in `xrb-plugins.json`.
@@ -355,8 +365,8 @@ output, release retired-document capture targets, and use the same viewport-edge
 
 ### Embedded package setup, build and test
 
-The core-owned `embedded/` registers **six packages**: WebXR publisher under `plugins/publisher-webxr` (local/production destinations,
-no external npm dependencies), the hand recording/calibration source package under `plugins/input-hands/samples/hand-tracking`, the headset packager under
+The core-owned `embedded/` registers **seven packages**: WebXR publisher under `plugins/publisher-webxr` (local/production destinations,
+no external npm dependencies), the Azure publisher under `plugins/publisher-azure` (off by default, no npm dependencies; its tests use fakes only), the hand recording/calibration source package under `plugins/input-hands/samples/hand-tracking`, the headset packager under
 `plugins/platform-headset/packager`, and three buildable projects. Four additional archived static diagnostics need no package installation.
 Publisher production defaults disabled/unconfigured; local TLS setup is explicit. The hand plugin owns authored native
 provider/recording/calibration/tests/build descriptors. Hands opens idle without a generated preview and requires no private source, cameras or model.
@@ -421,7 +431,7 @@ inference. Distribution and physical-device/model acceptance remain separate fro
 
 After a pull changes installed application inputs, **Rebuild** refreshes their frozen public component snapshot before compiling native output. **Run** and **Build** perform the same needed preparation automatically, with visible steps and retained output in the action's job. **Update** prepares changed components through freshly loaded code before finishing its native rebuild. A failed preparation can be retried at the same Git commit; no separate service-setup action or page is needed in normal use.
 
-An explicit full Rebuild also prepares a missing public service snapshot. Plugins may export a contained `native-rebuild` module with `rebuildNative(context, job, {cmake, generator})`; the normal host/plugin rebuild invokes it in a fresh worker from checked current sources for enabled, unambiguous owners, using the selected workspace and desktop-validated tools. Core-only builds skip these contributions; the CLI's include-disabled option includes them. Contributions must keep output in owned user caches, preserve unsafe/immutable state, and never start devices. The camera contribution uses this step to rebuild/stage a missing or source-stale bridge when its reviewed device SDK is present; it never provisions that SDK.
+An explicit full Rebuild also prepares a missing public service snapshot. Plugins may export a contained `native-rebuild` module with `rebuildNative(context, job, {cmake, generator})`; the normal host/plugin rebuild invokes it in a fresh worker from checked current sources for enabled, unambiguous owners, using the selected workspace and desktop-validated tools. Core-only builds skip these contributions; the CLI's include-disabled option includes them. The module may also export a passive `nativeCurrent(context)` returning `{ current, reason }`: when the host and plugins are current, the panel's Rebuild asks it (in a fresh worker, without tools) and runs the contributions alone only when one is not current; a contribution without it runs on every Rebuild. Contributions must keep output in owned user caches, preserve unsafe/immutable state, and never start devices. The camera contribution uses this step to rebuild/stage a missing or source-stale bridge when its reviewed device SDK is present; it never provisions that SDK.
 
 New immutable component generations normally reload while idle without a panel restart. Changed already-executed in-place code or tool identity can still require restart; the job keeps its output and offers **Restart** there. Unsafe/foreign records, modified installed output and active or unreadable locks are preserved, not automatically reset. Resolve the concrete ownership/lock problem before retrying. An application component or embedded operation lock whose recorded process is no longer running was left by an interrupted run: readers report that Rebuild is needed, and Rebuild or Retry removes it (if unchanged) and continues. A held or unreadable lock fails with a one-line error; the job output names the lock file and what to do.
 

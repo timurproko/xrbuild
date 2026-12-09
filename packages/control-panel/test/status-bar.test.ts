@@ -20,11 +20,15 @@ test('a failed Update also offers the next lower needed step, and nothing more',
   assert.deepEqual(visibleMaintenance({ restart: true, rebuild: true }, failed), ['rebuild'], 'without an available Update the ordinary rule holds');
 });
 
-test('pending browser assets use Restart before maintenance with stale UI', () => {
+test('pending browser assets use Restart before maintenance with stale UI, but a needed Rebuild comes first', () => {
   const pending = { panelAssetsChanged: true };
   assert.deepEqual(visibleMaintenance({}, pending), ['restart']);
-  assert.deepEqual(visibleMaintenance({ restart: true, rebuild: true, update: true }, pending), ['restart']);
-  assert.deepEqual(visibleMaintenance({ rebuild: true, update: true }, { ...pending, updateFailed: true }), ['restart']);
+  assert.deepEqual(visibleMaintenance({ restart: true, update: true }, pending), ['restart']);
+  // Rebuild and Restart both pending: Rebuild only (it restarts the panel); Restart comes back once the rebuild is done.
+  assert.deepEqual(visibleMaintenance({ restart: true, rebuild: true }, pending), ['rebuild'], 'Rebuild comes before the assets Restart');
+  assert.deepEqual(visibleMaintenance({ restart: true, rebuild: true, update: true }, pending), ['rebuild']);
+  assert.deepEqual(visibleMaintenance({ rebuild: true, update: true }, { ...pending, updateFailed: true }), ['rebuild']);
+  assert.deepEqual(visibleMaintenance({ restart: true, rebuild: false }, pending), ['restart'], 'after the rebuild, Restart shows if it is still needed');
   assert.deepEqual(visibleMaintenance({ rebuild: true }, { panelAssetsChanged: false }), ['rebuild'], 'a new document returns to normal priority');
 });
 

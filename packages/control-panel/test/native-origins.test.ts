@@ -11,6 +11,7 @@ import { savePluginPrefs } from '../src/plugin-manager.ts';
 import { NATIVE_RECEIPT } from '../src/plugin-artifacts.ts';
 import { hostPaths, hostCachePaths, resolvedHostPaths, nativePluginPlan, resolvedPluginCmakeVars, nativeBinaryFingerprint, resolvedPluginBinDirs, resolvedHostFreshness, rebuildHost, rebuildNativePlugins, listProviders, parseProviderList, type ProviderInfo, type ProviderList } from '../src/host-build.ts';
 import { mergeProviderProbes } from '../src/native-provider-validation.ts';
+import { staleContributions } from '../src/plugin-native-rebuild.ts';
 import { runProcess, type JobContext } from '../src/jobs.ts';
 import { Panel } from '../src/panel.ts';
 import { EventHub } from '../src/http.ts';
@@ -80,6 +81,28 @@ test('normal Rebuild invokes checked selected native rebuild contributions with 
   assert.equal(lines.some(line => line.includes('workspace:camera')), false);
 });
 
+test('plain Rebuild asks contributions passively and runs only them when the host and plugins are current', async t => {
+  const f = await fixture(t);
+  const contribution = async (name: string, source: string) => {
+    const dir = path.join(f.workspace, 'plugins', name);
+    await f.write(dir, 'xrb-plugin.json', { title: name, type: 'input', version: '1.0.0', exports: { 'native-rebuild': './rebuild.mjs' } });
+    await f.write(dir, 'rebuild.mjs', `export async function rebuildNative(context,job){job.line('ran ${name}');}${source}`);
+  };
+  await contribution('current', `export async function nativeCurrent(){return {current:true};}`);
+  await contribution('stale', `export async function nativeCurrent(context){return {current:false,reason:'bridge missing in '+context.workspace.length};}`);
+  await contribution('unchecked', '');
+  assert.deepEqual(await staleContributions(f.core, f.workspace), [`workspace:stale: bridge missing in ${f.workspace.length}`, 'workspace:unchecked: it has no current check']);
+  await f.write(path.join(f.workspace, 'plugins/stale'), 'rebuild.mjs', `export async function rebuildNative(context,job){job.line('ran stale');} export async function nativeCurrent(){throw new Error('probe failed');}`);
+  assert.match((await staleContributions(f.core, f.workspace))[0], /^workspace:stale: .*probe failed/, 'a failing check is not current');
+  const lines: string[] = [], ctx: JobContext = { line: line => lines.push(line), async run(cmd, args, options) {
+    if (cmd === process.execPath) assert.equal(await runProcess(cmd, args, line => lines.push(line), options), 0, lines.join('\n'));
+    else assert.fail(`contributions-only must not run ${cmd}`);
+  } };
+  await rebuildHost(f.core, f.workspace, ctx, { cmake: 'checked-cmake', generator: 'checked-generator', contributionsOnly: true });
+  assert.ok(['ran current', 'ran stale', 'ran unchecked'].every(line => lines.includes(line)));
+  assert.ok(!lines.some(line => /^(host|native plugins): /.test(line)), 'neither the host nor native plugins are built');
+});
+
 for (const origin of ['bundled', 'workspace'] as const) test(`scoped ${origin} rebuild contributions never consume the refused opposite origin`, async t => {
   const f = await fixture(t), otherOrigin = origin === 'bundled' ? 'workspace' : 'bundled';
   const selectedRoot = origin === 'bundled' ? f.embedded : f.workspace, refusedRoot = origin === 'bundled' ? f.workspace : f.embedded;
@@ -126,7 +149,8 @@ test('host rebuilds publish core-scoped immutable runtimes without changing inst
   await fs.unlink(path.join(f.core, 'native/host/src/older.cpp'));
   assert.equal((await resolvedHostFreshness(f.core, f.workspace)).outdated, true, 'deleting an older source invalidates freshness');
   fresh = await rebuildHost(f.core, f.workspace, f.ctx, { coreOnly: true, cmake: 'fixture', generator: 'fixture' });
-  assert.equal(fresh.outdated, false); assert.notEqual(fresh.runtimeDir, oldRuntime);
+  // The fixture compile gives the same bytes, so the published runtime is kept (D2 of rebuild-skip-current).
+  assert.equal(fresh.outdated, false); assert.equal(fresh.runtimeDir, oldRuntime);
   assert.equal(nativeBinaryFingerprint(oldRuntime), oldOutput, 'already-started consumers retain an unchanged runtime');
   const other = path.join(f.root, 'other-core'); await fs.mkdir(other);
   assert.notEqual(hostCachePaths(other, f.workspace).stateRoot, hostCachePaths(f.core, f.workspace).stateRoot);
@@ -139,6 +163,17 @@ test('host rebuilds publish core-scoped immutable runtimes without changing inst
   await assert.rejects(fs.access(path.join(fresh.runtimeDir, 'plugins')));
   const aside = (await fs.readdir(hp.stateRoot)).find(name => name.startsWith('plugins.stale-'))!;
   assert.equal(await fs.readFile(path.join(hp.stateRoot, aside, 'xrb_legacy.dll'), 'utf8'), 'legacy cache');
+});
+
+test('host rebuild writes a duration line for each main part, also for a failing compile', async t => {
+  const f = await fixture(t), lines: string[] = [];
+  const ctx: JobContext = { ...f.ctx, line(text) { lines.push(text); } };
+  await rebuildHost(f.core, f.workspace, ctx, { cmake: 'fixture', generator: 'fixture' });
+  const labels = lines.filter(line => /: \d+\.\d s$/.test(line)).map(line => line.replace(/: \d+\.\d s$/, ''));
+  assert.deepEqual(labels, ['host checks', 'host configure', 'host compile', 'host runtime publication', 'host portable verification', 'host', 'native plugins', 'plugin contributions']);
+  lines.length = 0; f.fail(true);
+  await assert.rejects(rebuildHost(f.core, f.workspace, ctx, { coreOnly: true, cmake: 'fixture', generator: 'fixture' }), /fixture compile failed/);
+  assert.deepEqual(lines.filter(line => /: \d+\.\d s$/.test(line)).map(line => line.replace(/: \d+\.\d s$/, '')), ['host checks', 'host configure', 'host compile', 'host']);
 });
 
 test('successful contaminated compiles, copy replacement and verification cancellation never activate a runtime', async t => {
@@ -176,6 +211,18 @@ test('successful contaminated compiles, copy replacement and verification cancel
   const receipt = JSON.parse(before.toString());
   await assert.rejects(writeHostReceipt(f.core, f.workspace, 'complete', receipt.inputs, receipt.runtime, receipt.output, receipt.portableOutput, controller.signal), /cancelled verification/);
   assert.deepEqual(await fs.readFile(receiptFile), before, 'cancelled receipt commit cannot replace valid state');
+  // On Windows a reader holding the receipt for a moment makes the rename fail with EPERM: the commit retries.
+  if (process.platform === 'win32') {
+    const rename = fs.rename; let held = 2;
+    fs.rename = async (...args: Parameters<typeof fs.rename>) => {
+      if (String(args[1]).endsWith(HOST_RECEIPT) && held-- > 0) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+      return rename(...args);
+    };
+    try { await writeHostReceipt(f.core, f.workspace, 'complete', receipt.inputs, receipt.runtime, receipt.output, receipt.portableOutput); }
+    finally { fs.rename = rename; }
+    assert.equal(held, -1, 'the held rename was retried');
+    assert.equal(JSON.parse(await fs.readFile(receiptFile, 'utf8')).status, 'complete');
+  }
 });
 
 test('portable recipe migration refuses old caches without fallback, mutation or timestamp bypass', async t => {

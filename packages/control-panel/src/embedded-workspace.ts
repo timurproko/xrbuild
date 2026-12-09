@@ -4,9 +4,11 @@ import path from 'node:path';
 import { parseDocument } from 'yaml';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath } from './extension-catalog.ts';
-import { buildJson, metadataText, buildInventory, embeddedDeclaration, embeddedInputs, inputHash, outputDirectory, scriptName, buildStateDirectory, prepareEmbeddedSnapshot, writeBuildReceipt } from './embedded-inputs.ts';
+import { buildJson, metadataText, buildInventory, embeddedDeclaration, embeddedInputs, embeddedStateRoot, inputHash, outputDirectory, scriptName, buildStateDirectory, prepareEmbeddedSnapshot, writeBuildReceipt } from './embedded-inputs.ts';
+export { embeddedStateRoot } from './embedded-inputs.ts';
 import type { JobContext } from './jobs.ts';
 import { assertAppRuntime, RUNTIME_PACKAGE, runtimeDeclaration } from './app-runtime.ts';
+import { timed } from './step-timing.ts';
 
 export interface EmbeddedPackage { name: string; relative: string; dependencies: string[]; build: string | null; test: string | null }
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
@@ -160,14 +162,15 @@ export function embeddedPrerequisites(plan: Awaited<ReturnType<typeof embeddedWo
 }
 export const EMBEDDED_LOCK = 'operation.lock';
 export const EMBEDDED_RECEIPT = 'operation.json';
-export function embeddedStateRoot(core: string, workspace: string) {
-  const canonical = canonicalFuturePath(core), key = inputHash(process.platform === 'win32' ? canonical.toLowerCase() : canonical).slice(0, 20);
-  return path.join(canonicalFuturePath(workspace), 'build', 'embedded', `e-${key}`);
-}
 export type EmbeddedOperation = 'setup' | 'build' | 'test';
 export async function runEmbeddedWorkspace(core: string, workspace: string, operation: EmbeddedOperation, ctx: JobContext, options: { reserveRuntime?: boolean } = {}) {
   if (!['setup', 'build', 'test'].includes(operation)) throw new Error('Unknown embedded operation');
-  const plan = await embeddedWorkspacePlan(core), before = await embeddedInputs(core, plan.excluded);
+  // Each main part writes `<label>: <seconds> s` when it ends (step-timing.ts); the labels are read by the rebuild benchmark.
+  const line = (text: string) => ctx.line(text);
+  const { plan, before } = await timed(line, 'component plan', async () => {
+    const plan = await embeddedWorkspacePlan(core);
+    return { plan, before: await embeddedInputs(core, plan.excluded) };
+  });
   if (before.sourceFingerprint !== plan.sourceFingerprint) throw new Error('Embedded inputs changed during planning');
   const root = await buildStateDirectory(core, workspace, embeddedStateRoot(core, workspace), true), lockFile = path.join(root, EMBEDDED_LOCK);
   const lock = await takeOwnedLock(lockFile, 'embedded workspace operation', text => ctx.line(text));
@@ -176,19 +179,21 @@ export async function runEmbeddedWorkspace(core: string, workspace: string, oper
   let stage: Awaited<ReturnType<typeof prepareEmbeddedSnapshot>> | undefined;
   try {
     await writeBuildReceipt(root, EMBEDDED_RECEIPT, { ...identity, status: 'running' }, core, workspace); started = true;
-    stage = await prepareEmbeddedSnapshot(core, workspace, root, before, plan.excluded);
+    stage = await timed(line, 'component copy', () => prepareEmbeddedSnapshot(core, workspace, root, before, plan.excluded));
+    const snapshot = stage;
     await writeBuildReceipt(root, EMBEDDED_RECEIPT, { ...identity, status: 'running', working: path.basename(stage.work) }, core, workspace);
-    await stage.install(ctx);
+    await timed(line, 'component install', () => snapshot.install(ctx));
     let built = 0, tested = 0;
     if (operation !== 'setup') for (const pkg of plan.packages) {
       if (!pkg.build) { ctx.line(`No build script: ${pkg.name}`); continue; }
-      ctx.line(`Build ${pkg.name}`); await stage.run(ctx, pkg.relative, pkg.build); built++;
+      ctx.line(`Build ${pkg.name}`); await timed(line, `component build ${pkg.name}`, () => snapshot.run(ctx, pkg.relative, pkg.build!)); built++;
     }
     if (operation === 'test') for (const pkg of plan.packages) {
       if (!pkg.test) { ctx.line(`No test script: ${pkg.name}`); continue; }
       ctx.line(`Test ${pkg.name}`); await stage.run(ctx, pkg.relative, pkg.test); tested++;
     }
-    if (before.fingerprint !== (await embeddedInputs(core, plan.excluded)).fingerprint) throw new Error('Embedded inputs changed during operation; retry');
+    const after = await timed(line, 'component input recheck', () => embeddedInputs(core, plan.excluded));
+    if (before.fingerprint !== after.fingerprint) throw new Error('Embedded inputs changed during operation; retry');
     const result = { ...identity, status: 'complete', working: path.basename(stage.work), packages: plan.packages.length, built, tested };
     if (options.reserveRuntime) await writeBuildReceipt(stage.work, '.xrb-service-runtime.json', { ...identity, status: 'reserved' }, core, workspace);
     await stage.markWorking('complete');

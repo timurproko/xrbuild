@@ -1,0 +1,8 @@
+{
+  "accessToken": "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJmYWtlIn0.c2lnbmF0dXJl",
+  "expiresOn": "2026-12-08 13:04:11.000000",
+  "expires_on": 1796734651,
+  "subscription": "0b1f6471-1bf0-4dda-aec3-111122223333",
+  "tenant": "aaaaaaaa-0000-0000-0000-000000000000",
+  "tokenType": "Bearer"
+}

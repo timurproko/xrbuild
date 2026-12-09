@@ -1,0 +1,16 @@
+{
+  "environmentName": "AzureCloud",
+  "homeTenantId": "aaaaaaaa-0000-0000-0000-000000000000",
+  "id": "0b1f6471-1bf0-4dda-aec3-111122223333",
+  "isDefault": true,
+  "managedByTenants": [],
+  "name": "XR Demo",
+  "state": "Enabled",
+  "tenantDefaultDomain": "company.example",
+  "tenantDisplayName": "Company",
+  "tenantId": "aaaaaaaa-0000-0000-0000-000000000000",
+  "user": {
+    "name": "you@company.example",
+    "type": "user"
+  }
+}

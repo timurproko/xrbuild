@@ -38,7 +38,20 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed again (xrbuild-live-updates, loading sheet): the packaged mesh's one loading bar (the runtime share, then the
 // processor's reports mapped into the rest, never back) changes only the reported progress, not the runtime check;
 // host.json may set appVersion (1-32 of letters, digits, '.', '-', '+'), reported to the page. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'bb02ea6e37baf9000b5630c493a0d77be783760d375898c5cd74a24e005ed4a3';
+// Reviewed again (xrbuild-live-updates, held receipt): writing .app-host-build.json retries a rename Windows refuses while
+// a reader holds the file (EPERM, EACCES, EBUSY), as manifest saves do; the receipt's content and checks are unchanged. No recipe change.
+// Reviewed after rebuild-benchmark: host-build.ts wraps the existing host steps (checks, configure, compile, runtime
+// publication, portable verification, plugins) in duration lines for the job log; the same calls run in the same order
+// with the same receipts, fingerprints and locks. No recipe change.
+// Reviewed after rebuild-skip-current: when a compiled host's portable fingerprint equals the published runtime's and
+// that runtime still matches its receipt (the checks resolvedHostPaths makes, now shared as completeHostReceipt and
+// verifiedHostRuntime), the rebuild keeps that runtime and writes a receipt with the new source fingerprint; the receipt
+// write checks the runtime against both fingerprints again. Any other output is copied and verified as before. The
+// compiler invocation and this metadata are unchanged. No recipe change.
+// Reviewed after rebuild-skip-current's review fix: RebuildOptions gains contributionsOnly, which runs only the plugins'
+// native-rebuild contributions and skips the host and native plugins; a normal build runs the same steps as before.
+// No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '098aa93f4cf37a73cb19d045e805f68bcb1ba1aa729e0bfac66803baeca45f22';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

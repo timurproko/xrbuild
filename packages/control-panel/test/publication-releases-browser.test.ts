@@ -23,7 +23,7 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
   const port = (reserve.address() as { port: number }).port;
   await new Promise<void>(resolve => reserve.close(() => resolve()));
   const panel = createServer({ repo: root, workspace, port });
-  const store = { releases: [] as Release[], live: null as string | null, requested: null as string | null, legacy: false, publishes: 0, activations: 0, removals: 0, deletions: 0 };
+  const store = { releases: [] as Release[], live: null as string | null, requested: null as string | null, legacy: false, publishes: 0, activations: 0, removals: 0, deletions: 0, failDelete: '' };
   const revision = () => JSON.stringify([store.releases.map(r => r.releaseId), store.live, store.requested]).length.toString(36) + ':' + store.releases.length + ':' + (store.live ?? '-');
   const url = 'https://example.test/apps/sample/';
   panel.panel.awaitPublicationStatus = true;
@@ -35,9 +35,9 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
     unpublish: async () => { await sleep(150); store.live = null; store.legacy = false; store.requested = null; store.removals++; return {}; },
     releases: {
       catalog: async () => ({ revision: revision(), releases: store.releases.map(r => ({ ...r })), requestedReleaseId: store.requested, liveReleaseId: store.live, legacyLive: store.legacy && store.live === null }),
-      publish: async (o) => { await sleep(150); if (o.expectedRevision !== revision()) throw new Error('stale release decision'); const release = { releaseId: `rel-${store.releases.length + 1}`, version: o.version, digest: 'a'.repeat(64), createdMs: Date.now() + store.releases.length, url: `https://example.test/.app-releases/rel-${store.releases.length + 1}/` }; store.releases.push(release); store.live = store.requested = release.releaseId; store.legacy = false; store.publishes++; return { url, releaseId: release.releaseId, version: o.version }; },
-      activate: async (o) => { await sleep(150); if (o.expectedRevision !== revision()) throw new Error('stale release decision'); const release = store.releases.find(r => r.releaseId === o.releaseId)!; store.live = store.requested = release.releaseId; store.activations++; return { url, releaseId: release.releaseId, version: release.version }; },
-      delete: async (o) => { await sleep(150); if (o.expectedRevision !== revision()) throw new Error('stale release decision'); if (o.releaseId === store.live || o.releaseId === store.requested) throw new Error('release is deployed'); store.releases = store.releases.filter(r => r.releaseId !== o.releaseId); store.deletions++; return {}; },
+      publish: async (o) => { await sleep(800); if (o.expectedRevision !== revision()) throw new Error('stale release decision'); const release = { releaseId: `rel-${store.releases.length + 1}`, version: o.version, digest: 'a'.repeat(64), createdMs: Date.now() + store.releases.length, url: `https://example.test/.app-releases/rel-${store.releases.length + 1}/` }; store.releases.push(release); store.live = store.requested = release.releaseId; store.legacy = false; store.publishes++; return { url, releaseId: release.releaseId, version: o.version }; },
+      activate: async (o) => { await sleep(800); if (o.expectedRevision !== revision()) throw new Error('stale release decision'); const release = store.releases.find(r => r.releaseId === o.releaseId)!; store.live = store.requested = release.releaseId; store.activations++; return { url, releaseId: release.releaseId, version: release.version }; },
+      delete: async (o) => { await sleep(800); if (store.failDelete) throw new Error(store.failDelete); if (o.expectedRevision !== revision()) throw new Error('stale release decision'); if (o.releaseId === store.live || o.releaseId === store.requested) throw new Error('release is deployed'); store.releases = store.releases.filter(r => r.releaseId !== o.releaseId); store.deletions++; return {}; },
     },
   } }, { dir: workspace, publisher: {
     // A second, legacy destination that is always live: the hero must list both once the first one is published.
@@ -50,7 +50,10 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
     assert.equal((await fetch(`${panel.url}preview/sample/`)).status, 200, 'the preview finalizes a current browser build');
     await withBrowser(async ({ send, evaluate, navigate }) => {
       const until = async (expression: string, what = expression) => { for (let i = 0; i < 80; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(what + '\n' + await evaluate(`document.querySelector('#detail').innerText`)); };
-      const show = async () => { await navigate(panel.url, `!!document.querySelector('[data-surface="publish"]') && !document.body.classList.contains('workspace-pending')`); await sleep(150); await evaluate(`document.querySelector('[data-surface="publish"]').click()`); await until(`!!document.querySelector('[name="publication.version"]')`); };
+      const show = async () => { await navigate(panel.url, `!!document.querySelector('[data-surface="publish"]') && !document.body.classList.contains('workspace-pending')`); await sleep(150);
+        // The sample app, not the first one in the list.
+        await evaluate(`document.querySelector('[data-id="sample"]')?.click()`); await until(`document.querySelector('[data-id="sample"]')?.getAttribute('aria-current') === 'true'`, 'the sample app is selected');
+        await evaluate(`document.querySelector('[data-surface="publish"]').click()`); await until(`!!document.querySelector('[name="publication.version"]')`); };
       const key = async (name: string, code = name, keyCode = 0) => {
         await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: keyCode, ...(name === 'Enter' ? { text: '\r' } : {}) });
         await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode });
@@ -63,6 +66,11 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
       const openLive = async () => { await evaluate(`${liveBtn}.click()`); await until(`!!document.querySelector('.dropdown-list [role="option"]')`, 'Live version opens'); };
       const liveList = async () => { if (!(await evaluate(`!!${liveBtn}`))) return []; await openLive(); const list = await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(o => ({ version: o.querySelector('.xrb-option-label').textContent, live: !!o.querySelector('.xrb-status-dot.ok'), detail: o.querySelector('.xrb-option-detail')?.textContent ?? '' }))`); await key('Escape', 'Escape', 27); await until(`!document.querySelector('.dropdown-list')`); return list; };
       const chooseLive = async (index: number) => { await openLive(); await evaluate(`document.querySelectorAll('.dropdown-list [role="option"]')[${index}].click()`); };
+      // A version's own menu (Open…, Delete): right-click the Live version field, or an entry of its open list.
+      const releaseMenuAt = (target: string) => evaluate(`{ const t = ${target}; const r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 5 })); }`);
+      const releaseMenuItem = (act: string) => `document.querySelector('#release-menu:not([hidden]) [data-act="${act}"]')`;
+      const deleteFromMenu = async () => { await releaseMenuAt(liveBtn); await until(`!!${releaseMenuItem('delete-release')}`, 'the version menu opens'); await evaluate(`${releaseMenuItem('delete-release')}.click()`); };
+      const unpublishButton = (publisher: string) => `document.querySelector('#publication-live-list .publication-live-unpublish[data-publisher="${publisher}"]')`;
       const openVersionMenu = () => evaluate(`{ const i = document.querySelector('[name="publication.version"]'); const r = i.getBoundingClientRect(); i.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom - 5 })); }`);
       // The panel may be mid-write: an unreadable manifest is "not yet", not a failure.
       const savedVersion = async () => { try { return JSON.parse(await fs.readFile(path.join(project, 'xrb-project.json'), 'utf8')).publication.versions?.fixture; } catch { return undefined; } };
@@ -70,10 +78,11 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
       await show();
       await until(`!!document.querySelector('#act-publish:not(:disabled)')`);
       assert.equal(await versionValue(), '0.1.0', 'no history suggests 0.1.0');
-      assert.equal(await evaluate(`!!document.querySelector('#act-unpublish')`), false, 'nothing to unpublish yet');
+      assert.equal(await evaluate(`!!document.querySelector('#act-unpublish, #publication-live-list .publication-live-unpublish[data-publisher="fixture"]')`), false, 'nothing to unpublish yet');
       assert.equal(await evaluate(`!!${liveBtn}`), false, 'no history, no dropdown');
       assert.equal(await liveText(), 'Not live');
-      assert.equal(await evaluate(`!!document.querySelector('.project-surface-content > .project-actions:last-child #act-publish')`), true, 'the primary action sits below all surface content');
+      assert.equal(await evaluate(`(() => { const row = document.querySelector('#act-publish')?.closest('.project-actions'), siblings = [...(row?.parentElement?.children ?? [])];
+        return !!row?.parentElement?.matches('.project-surface-content') && siblings.slice(siblings.indexOf(row) + 1).every(e => e.matches('.publication-live-section')); })()`), true, 'the primary action sits below all surface content, with only the Live list after it, as Builds follows the Build actions');
 
       // Patch/Minor/Major from the field's context menu: it opens with Patch focused; Enter commits the draft.
       await openVersionMenu();
@@ -106,60 +115,100 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
       // Publish: the running operation keeps its name; completion switches to Update with the Live marker.
       await evaluate(`document.querySelector('#act-publish').click()`);
       await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Publish 0.5.0 version?'`, 'publishing a new version asks first');
-      assert.equal(await evaluate(`document.querySelector('#ask-message').textContent`), `Sample is built from your current source and published as 0.5.0 at ${url}.`);
+      assert.equal(await evaluate(`document.querySelector('#ask-message').textContent`), `Sample will be built from your current source at
+${url}`, 'the title carries the version; the address ends the message on its own line, with no full stop');
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector('#ask-message .ask-address')).whiteSpace`), 'nowrap', 'the address is never broken');
       await evaluate(`document.querySelector('#ask-ok').click()`);
-      await until(`document.querySelector('#act-publish[aria-label="Publishing…"]') !== null`, 'Publishing… accessible name');
+      // A publish ends in its job dialog with the live version and address; closing it is the person's choice.
+      const closePublished = async () => { await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-title').textContent.includes('Published')`, 'the publish ends in its dialog'); await evaluate(`document.querySelector('#job-progress-close').click()`); await until(`!document.querySelector('#job-progress').open`); };
+      // A busy action keeps its label and is disabled, the row keeps its buttons, and one spinner (with the status text)
+      // follows the row's last button. A Delete from a version's menu has no button: Activate waits, disabled, not busy.
+      const busyRow = (id: string, label: string, status: string, others: string[] = [], busy = true) => `(() => {
+        const button = document.querySelector('#${id}'), row = button?.closest('.project-actions'), spinner = row?.querySelector('.xrb-busy-after');
+        if (!button || (button.getAttribute('aria-busy') === 'true') !== ${busy} || !button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false;
+        if (!spinner || spinner !== row.lastElementChild || spinner.getAttribute('role') !== 'status' || spinner.textContent.trim() !== ${JSON.stringify(status)}) return false;
+        const buttons = [...row.querySelectorAll('button')];
+        if (spinner.getBoundingClientRect().left < buttons.at(-1).getBoundingClientRect().right) return false;
+        return ${JSON.stringify(others)}.every(other => document.querySelector('#' + other)?.disabled === true);
+      })()`;
+      await until(busyRow('act-publish', 'Publish', 'Publishing…'), 'Publish keeps its label, disabled, with the spinner after it');
       assert.equal(await evaluate(`document.querySelector('[name="publication.version"]').disabled`), true, 'version editing is locked during publication');
       await until(`!!document.querySelector('#act-update:not(:disabled)')`);
+      await closePublished();
       assert.equal(store.publishes, 1);
-      assert.equal(await evaluate(`!!document.querySelector('#act-unpublish.publication-secondary:not(:disabled)')`), true, 'Unpublish is a separate secondary action');
+      assert.equal(await evaluate(`!!document.querySelector('#act-unpublish')`), false, 'the form has no Unpublish: the action row is Publish alone');
+      assert.equal(await evaluate(`[...document.querySelector('#act-update').closest('.project-actions').querySelectorAll('button')].map(b => b.id).join()`), 'act-update', 'with the live version chosen the action row is Publish only');
       await until(liveExpr('0.5.0'));
       assert.deepEqual((await liveList()).map((r: any) => [r.version, r.live, r.detail.length > 0]), [['0.5.0', true, true]], 'the dropdown lists the release with the live mark and its creation time');
       await until(`!!document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('.dropdown-btn .xrb-status-dot.ok')`, 'the published destination shows a green dot in the Publisher field');
-      assert.deepEqual(await evaluate(`[document.querySelector('#open-live')?.href, document.querySelector('#open-live')?.target]`), [url, '_blank'], 'the identity row offers a one-click link to the live app');
+      // The Live list's address is the one way to open the app: no separate open icon, nothing in the header.
+      assert.equal(await evaluate(`!!document.querySelector('#open-live')`), false, 'no separate open icon: the address is the one way to open the app');
+      assert.equal(await evaluate(`!!document.querySelector('#publication-links, #publication-address, .publication-hero-link')`), false, 'the header shows no address');
+      assert.ok(await evaluate(`document.querySelector('#publication-live-list .publication-live-link')?.dataset.tooltip`), 'the address keeps a tooltip');
+      assert.equal(await evaluate(`document.querySelector('#publication-live-list .publication-live-link').tabIndex`), 0, 'the address is reachable with the keyboard');
       await evaluate(`document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
       await until(`!!document.querySelector('.dropdown-list [role="option"] .xrb-status-dot.ok')`, 'the published destination shows a green dot in the option list');
       await key('Escape', 'Escape', 27);
       await until(`!document.querySelector('.dropdown-list')`);
       await until(`document.querySelector('[name="publication.version"]').value === '0.5.1'`, 'success suggests the next patch');
-      // Two live destinations: the hero collapses into "2 published" with a menu of links.
-      await until(`document.querySelector('#publication-links')?.textContent.trim() === '2 published'`, 'the hero counts live destinations');
-      await evaluate(`document.querySelector('#publication-links').click()`);
-      await until(`!document.querySelector('#publication-links-menu').hidden && document.activeElement?.role === 'menuitem'`, 'the menu opens with its first link focused');
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#publication-links-menu a[role="menuitem"]')].map(a => [a.href, a.target, !!a.querySelector('.xrb-status-dot.ok')])`), [[url, '_blank', true], ['https://other.example.test/apps/sample/', '_blank', true]], 'every live destination is a new-tab link, selected publisher first');
-      assert.equal(await evaluate(`document.querySelector('#publication-links').getAttribute('aria-expanded')`), 'true');
-      await key('Escape', 'Escape', 27);
-      await until(`document.querySelector('#publication-links-menu').hidden && document.querySelector('#publication-links').getAttribute('aria-expanded') === 'false'`);
+      // Two live destinations: the Live list has a served row for each, selected publisher first.
+      await until(`document.querySelector('#publication-live-title .xrb-tab-count')?.textContent.trim() === '2'`, 'the Live heading counts live destinations');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#publication-live-list .item')].map(row => { const a = row.querySelector('.publication-live-link'); return [a.href, a.target, row.classList.contains('tone-ok')]; })`), [[url, '_blank', true], ['https://other.example.test/apps/sample/', '_blank', true]], 'every live destination is a new-tab link, selected publisher first');
 
       // Update in place: no Unpublish, the previous release is retained and the Live marker moves after verification.
       assert.equal(await evaluate(`document.querySelector('#act-update').textContent.trim()`), 'Publish', 'an update in place still reads Publish');
       await evaluate(`document.querySelector('#act-update').click()`);
       await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Publish 0.5.1 version?'`);
-      assert.match(await evaluate(`document.querySelector('#ask-message').textContent`), /published as 0\.5\.1 at https:\/\/example\.test\/apps\/sample\/, replacing 0\.5\.0, which is live now\. Earlier versions stay available in Live version\./, 'the confirmation says what replaces what');
+      assert.equal(await evaluate(`document.querySelector('#ask-message').textContent`), `Sample will be built from your current source at
+${url}`, 'every publish asks in the same sentence');
       await evaluate(`document.querySelector('#ask-ok').click()`);
-      await until(`document.querySelector('#act-update[aria-label="Publishing…"]') !== null`, 'Publishing… accessible name while updating');
+      await until(busyRow('act-update', 'Publish', 'Publishing…'), 'an update keeps Publish in place, disabled, with the spinner after it');
       assert.equal(await liveText(), '0.5.0', 'the previous live version holds until verification');
       await until(`!!document.querySelector('#act-update:not(:disabled)') && ${liveExpr('0.5.1')}`);
+      await closePublished();
       assert.equal(store.removals, 0, 'Update never unpublishes');
       assert.deepEqual((await liveList()).map((r: any) => [r.version, r.live]), [['0.5.1', true], ['0.5.0', false]], 'newest first, only the verified release marked');
-      await evaluate(`document.querySelector('#publication-links').click()`);
-      await until(`!document.querySelector('#publication-links-menu').hidden`);
-      assert.equal(await evaluate(`document.querySelector('#publication-links-menu a[role="menuitem"]').href`), url, 'the canonical URL is unchanged');
-      await key('Escape', 'Escape', 27);
-      await until(`document.querySelector('#publication-links-menu').hidden`);
+      assert.equal(await evaluate(`document.querySelector('#publication-live-list .publication-live-link').href`), url, 'the canonical URL is unchanged');
+      assert.match(await evaluate(`document.querySelector('#publication-live-list .item .title').textContent`), /^\S.* · 0\.5\.1( · .+ ago)?$/, 'the row names the publisher and the new live version (and its age when the publisher records it)');
 
       // Make live: cancel changes nothing; confirmation deploys the retained release without rebuilding.
       await chooseLive(1);
-      await until(`!!document.querySelector('#act-make-live') && !!document.querySelector('#act-delete-release')`, 'choosing a release inspects it: Activate and Delete appear, nothing deploys');
-      assert.equal(await evaluate(`document.querySelector('#act-delete-release').disabled`), false, 'a retained version that is not live can be deleted');
+      await until(`!!document.querySelector('#act-make-live')`, 'choosing a release inspects it: Activate appears, nothing deploys');
+      assert.equal(await evaluate(`[...document.querySelector('#act-make-live').closest('.project-actions').querySelectorAll('button, a')].map(b => b.id).join()`), 'act-make-live', 'an older version\'s action row is Activate only');
+      assert.equal(await evaluate(`!!document.querySelector('#act-delete-release, #open-inspected')`), false, 'Open and Delete are the version\'s menu, not buttons');
+      // The chosen version's menu: Open… opens that version in a new tab; Delete is the danger item, enabled for a retained one.
+      await releaseMenuAt(liveBtn);
+      await until(`!!${releaseMenuItem('open-release')}`, 'right-click on the chosen version opens its menu');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#release-menu [role="menuitem"]')].map(b => [b.textContent, b.classList.contains('danger-item'), !!b.disabled || b.hidden])`), [['Open…', false, false], ['Delete', true, false]], 'Open… and Delete (danger), both available for a retained version');
+      assert.deepEqual(await evaluate(`(a => [a.tagName, a.href, a.target, a.rel])(${releaseMenuItem('open-release')})`), ['A', 'https://example.test/.app-releases/rel-1/', '_blank', 'noopener'], 'Open… is a new-tab link to that version');
+      // Following the link is the browser's; the test only checks that choosing it closes the menu.
+      await evaluate(`(a => { a.addEventListener('click', e => e.preventDefault(), { once: true }); a.click(); })(${releaseMenuItem('open-release')})`);
+      assert.equal(await evaluate(`document.querySelector('#release-menu').hidden`), true, 'the menu closes after a choice');
+      // An entry of the open list has the same menu; the live entry cannot be deleted.
+      await openLive();
+      await releaseMenuAt(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.querySelector('.xrb-status-dot.ok'))`);
+      await until(`!!${releaseMenuItem('delete-release')}`, 'right-click on a list entry opens its menu');
+      assert.equal(await evaluate(`${releaseMenuItem('delete-release')}.disabled`), true, 'the live version cannot be deleted');
+      await key('Escape', 'Escape', 27);
+      await until(`document.querySelector('#release-menu').hidden`);
+      if (await evaluate(`!!document.querySelector('.dropdown-list')`)) { await key('Escape', 'Escape', 27); await until(`!document.querySelector('.dropdown-list')`); }
+      // The keyboard path to the same menu: the context-menu key on the field focuses its first item.
+      // A background redraw can take the focus between focus() and the key press; focus and press again if so.
+      for (let attempt = 0; attempt < 5 && !(await evaluate(`!!${releaseMenuItem('open-release')}`)); attempt++) {
+        await evaluate(`${liveBtn}.focus()`);
+        await key('ContextMenu', 'ContextMenu', 93);
+        for (let i = 0; i < 10 && !(await evaluate(`!!${releaseMenuItem('open-release')}`)); i++) await sleep(100);
+      }
+      await until(`document.activeElement === ${releaseMenuItem('open-release')}`, 'the context-menu key opens the version menu with its first item focused');
+      await key('Escape', 'Escape', 27);
+      await until(`document.querySelector('#release-menu').hidden && document.activeElement === ${liveBtn}`, 'Escape closes it and returns to the field');
       assert.equal(await evaluate(`!!document.querySelector('#act-preview-release')`), false, 'Preview left the action row: the identity-row link opens the archive');
       assert.equal(await evaluate(`!!document.querySelector('#act-update') || !!document.querySelector('#act-unpublish')`), false, 'Update and Unpublish step aside while inspecting');
-      assert.deepEqual(await evaluate(`[document.querySelector('#open-live')?.href, document.querySelector('#open-live')?.getAttribute('aria-label')]`), ['https://example.test/.app-releases/rel-1/', 'Open 0.5.0'], 'the identity-row link follows the inspected version');
       assert.equal(await evaluate(`document.querySelector('[name="publication.version"]').disabled`), true, 'Next version is disabled while inspecting: no new version is being published');
       assert.equal(store.activations, 0, 'choosing deploys nothing');
       await evaluate(`document.querySelector('#act-make-live').click()`);
       await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Activate 0.5.0 version?'`);
-      assert.match(await evaluate(`document.querySelector('#ask-message').textContent`), /^Sample replaces 0\.5\.1, which is live now at https:\/\/example\.test\/apps\/sample\/\. The saved 0\.5\.0 build is used as it was published before; nothing is rebuilt from your current source\.$/);
+      assert.equal(await evaluate(`document.querySelector('#ask-message').textContent`), `The saved 0.5.0 build is used as it was published before; nothing is rebuilt from your current source. Sample replaces 0.5.1, which is live now at\n${url}`, 'the address ends the question on its own line, with no full stop');
       await evaluate(`document.querySelector('#ask-cancel').click()`);
       await until(`!document.querySelector('#ask').open`);
       await sleep(200);
@@ -169,19 +218,21 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
       await evaluate(`document.querySelector('#act-make-live').click()`);
       await until(`document.querySelector('#ask').open`);
       await evaluate(`document.querySelector('#ask-ok').click()`);
-      await until(`document.querySelector('#act-activate[aria-label="Activating…"]') !== null`, 'Activating… accessible name while a retained version is activated');
+      await until(busyRow('act-make-live', 'Activate', 'Activating…'), 'Activate stays, disabled, with the spinner after it');
+      assert.equal(await evaluate(`${liveBtn}.disabled`), true, 'Live version is locked while a version is activated');
+      assert.equal(await liveText(), '0.5.0', 'Live version still shows the version being activated');
       await until(`${liveExpr('0.5.0')} && !!document.querySelector('#act-update:not(:disabled)')`);
       assert.equal(store.activations, 1);
       assert.equal(store.publishes, 2, 'activation does not rebuild or republish');
       assert.deepEqual((await liveList()).map((r: any) => [r.version, r.live]), [['0.5.1', false], ['0.5.0', true]]);
       assert.equal(await versionValue(), '0.5.2', 'after a rollback the next version still follows the highest retained version');
 
-      // A decision made against outdated history is refused and the history refreshes.
-      store.releases.push({ releaseId: 'rel-9', version: '0.9.0', digest: 'b'.repeat(64), createdMs: Date.now() + 10 });
+      // A decision made against outdated history (it changes while the question is open) is refused and the history refreshes.
       await evaluate(`document.querySelector('#act-update').click()`);
       await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Publish 0.5.2 version?'`);
+      store.releases.push({ releaseId: 'rel-9', version: '0.9.0', digest: 'b'.repeat(64), createdMs: Date.now() + 10 });
       await evaluate(`document.querySelector('#ask-ok').click()`);
-      try { await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Release history changed'`); }
+      try { await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Release list updated'`); }
       catch (error) { throw new Error(`stale flow: ${await evaluate(`document.querySelector('#ask').open + ' | ' + document.querySelector('#ask-title').textContent + ' | ' + document.querySelector('#ask-message').textContent + ' | ' + document.querySelector('#ask-details').textContent`)}\n${(error as Error).message.slice(0, 300)}`); }
       await evaluate(`document.querySelector('#ask-close').click()`);
       for (let i = 0; i < 40 && (await liveList()).length !== 3; i++) await sleep(100);
@@ -211,60 +262,123 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
       await until(`!!document.querySelector('.dropdown-list [role="option"]')`, 'keyboard opens Live version');
       await key('ArrowDown', 'ArrowDown', 40);
       await key('Enter', 'Enter', 13);
-      await until(`!!document.querySelector('#act-make-live') && !!document.querySelector('#act-delete-release')`, 'keyboard choice inspects the release');
-      await evaluate(`document.querySelector('#act-make-live').focus()`);
-      await key('Enter', 'Enter', 13);
+      await until(`!!document.querySelector('#act-make-live')`, 'keyboard choice inspects the release');
+      // A background redraw can take the focus between focus() and the key press; focus and press again if so.
+      for (let attempt = 0; attempt < 5 && !(await evaluate(`document.querySelector('#ask').open`)); attempt++) {
+        await evaluate(`document.querySelector('#act-make-live').focus()`);
+        await key('Enter', 'Enter', 13);
+        for (let i = 0; i < 20 && !(await evaluate(`document.querySelector('#ask').open`)); i++) await sleep(100);
+      }
       await until(`document.querySelector('#ask').open`, 'keyboard opens the confirmation');
       await key('Escape', 'Escape', 27);
       await until(`!document.querySelector('#ask').open`);
       await chooseLive(2);
-      await until(`!!document.querySelector('#act-unpublish')`, 'choosing the live release again ends the inspection');
+      await until(`!!document.querySelector('#act-update') && !document.querySelector('#act-make-live')`, 'choosing the live release again ends the inspection');
 
-      // Unpublish keeps history: no Live marker, every release stays available for Make live.
-      await evaluate(`document.querySelector('#act-unpublish').click()`);
+      // Unpublish is the Live row's button; it keeps history: no Live marker, every release stays available for Make live.
+      assert.equal(await evaluate(`getComputedStyle(${unpublishButton('fixture')}).opacity`), '0', 'the row button is hidden until hover or focus');
+      // A background redraw can replace the row; focus again on each check.
+      await until(`(b => { if (document.activeElement !== b) b.focus(); return document.activeElement === b && getComputedStyle(b).opacity === '1'; })(${unpublishButton('fixture')})`, 'keyboard focus shows it');
+      await evaluate(`${unpublishButton('fixture')}.click()`);
       await until(`document.querySelector('#ask').open`);
+      assert.equal(await evaluate(`document.querySelector('#ask-title').textContent`), 'Unpublish WebXR app?');
       assert.match(await evaluate(`document.querySelector('#ask-message').textContent`), /Retained releases stay available to activate again/);
       await evaluate(`document.querySelector('#ask-ok').click()`);
       await until(`!!document.querySelector('#act-publish:not(:disabled)')`);
+      await until(`!document.querySelector('#publication-live-list .publication-live-unpublish[data-publisher="fixture"]')`, 'the row leaves once unpublished');
       assert.equal(store.removals, 1);
       await until(liveExpr('Not live'));
       assert.deepEqual((await liveList()).map((r: any) => [r.version, r.live]).slice(0, 1), [['Not live', false]], 'Not live stays a permanent first entry while nothing is live');
       assert.deepEqual((await liveList()).map((r: any) => r.live), [false, false, false, false], 'every retained release stays listed, none marked live');
       await chooseLive(2);
-      await until(`!!document.querySelector('#act-make-live') && !!document.querySelector('#act-delete-release:not(:disabled)')`, 'an unpublished app can still inspect a retained release, and delete it');
+      await until(`!!document.querySelector('#act-make-live')`, 'an unpublished app can still inspect a retained release');
       await chooseLive(0);
       await until(`!!document.querySelector('#act-publish') && !document.querySelector('#act-make-live')`, 'choosing Not live again ends the inspection');
-      assert.equal(await evaluate(`!!document.querySelector('#act-unpublish')`), false);
 
       // Delete: cancel changes nothing; confirmation removes only that release and ends the inspection.
       const retainedBefore = store.releases.length;
       await chooseLive(2);
-      await until(`!!document.querySelector('#act-delete-release:not(:disabled)')`);
-      await evaluate(`document.querySelector('#act-delete-release').click()`);
+      await until(`!!document.querySelector('#act-make-live:not(:disabled)')`);
+      await deleteFromMenu();
       await until(`document.querySelector('#ask').open && /^Delete .+ version\\?$/.test(document.querySelector('#ask-title').textContent)`, 'Delete asks with the version in the title');
       assert.match(await evaluate(`document.querySelector('#ask-message').textContent`), /^The saved .+ build of Sample is removed from fixture and can no longer be activated or opened\. The live app is not changed\.$/);
       await evaluate(`document.querySelector('#ask-cancel').click()`);
       await until(`!document.querySelector('#ask').open`);
       await sleep(200);
       assert.equal(store.deletions, 0, 'cancel deletes nothing');
-      await until(`!!document.querySelector('#act-delete-release:not(:disabled)')`, 'cancel keeps the inspection');
-      await evaluate(`document.querySelector('#act-delete-release').click()`);
+      await until(`!!document.querySelector('#act-make-live:not(:disabled)')`, 'cancel keeps the inspection');
+      await deleteFromMenu();
       await until(`document.querySelector('#ask').open`);
       await evaluate(`document.querySelector('#ask-ok').click()`);
-      await until(`document.querySelector('#act-delete-release[aria-label="Deleting…"]') !== null`, 'Deleting… accessible name while a release is deleted');
+      await until(busyRow('act-make-live', 'Activate', 'Deleting…', [], false), 'Activate stays, disabled, with the Deleting… spinner after it');
+      const deleting = await liveText();
+      assert.equal(await evaluate(`${liveBtn}.disabled`), true, 'Live version is locked while a version is deleted');
       await until(`!!document.querySelector('#act-publish') && !document.querySelector('#act-make-live')`, 'a finished deletion ends the inspection');
       assert.equal(store.deletions, 1);
+      assert.equal((await liveList()).some((r: any) => r.version === deleting), false, 'the deleted version is gone from Live version at once');
+      assert.equal(await liveText(), 'Not live', 'the form shows the resulting state');
       assert.equal(store.releases.length, retainedBefore - 1, 'only the chosen release was deleted');
       for (let i = 0; i < 20 && (await liveList()).length !== retainedBefore; i++) await sleep(250);
       assert.equal((await liveList()).length, retainedBefore, 'the deleted release left the list; Not live stays');
       await until(liveExpr('Not live'), 'nothing went live');
+
+      // A Delete the publisher refuses: the version stays chosen and listed, and the reason is shown.
+      store.failDelete = 'The host refused to remove this version';
+      await chooseLive(1);
+      await until(`!!document.querySelector('#act-make-live:not(:disabled)')`);
+      const kept = await liveText();
+      await deleteFromMenu();
+      await until(`document.querySelector('#ask').open`);
+      await evaluate(`document.querySelector('#ask-ok').click()`);
+      await until(busyRow('act-make-live', 'Activate', 'Deleting…', [], false), 'the refused Delete is busy first');
+      await until(`[...document.querySelectorAll('.xrb-toast')].some(t => t.textContent.includes('Not deleted') && t.textContent.includes('The host refused to remove this version'))`, 'the reason is shown');
+      await until(`!!document.querySelector('#act-make-live:not(:disabled)') && !document.querySelector('.project-actions .xrb-busy-after')`, 'after the refusal the version is usable again');
+      assert.equal(await liveText(), kept, 'the refused version stays chosen');
+      assert.equal((await liveList()).some((r: any) => r.version === kept), true, 'the refused version stays listed');
+      assert.equal(store.deletions, 1, 'nothing more was deleted');
+      store.failDelete = '';
+      await chooseLive(0);
+      await until(`!document.querySelector('#act-make-live')`);
+
+      // Next version behaves as Build's Package version: typing stays, Enter saves with the shared spinner while the save
+      // takes time, an already published version is refused inline and the typed text stays, and a reload keeps it.
+      const nextField = `document.querySelector('[name="publication.version"]')`;
+      const typeNext = async (text: string) => { await evaluate(`${nextField}.focus(), ${nextField}.select()`); await send('Input.insertText', { text }); };
+      const taken = store.releases[0].version;
+      await typeNext(taken);
+      await key('Enter', 'Enter', 13);
+      await until(`${nextField}.getAttribute('aria-invalid') === 'true' && document.querySelector('#detail').textContent.includes('Version ${taken} is already published. Choose a higher one')`, 'an already published version is refused inline');
+      assert.equal(await versionValue(), taken, 'the refused version stays as typed');
+      await typeNext('1.2.0');
+      panel.panel.hub.send('projects-changed', {}); await sleep(600);
+      assert.equal(await versionValue(), '1.2.0', 'a redraw while typing keeps the typed version');
+      await evaluate(`(() => { const original = window.fetch; window.fetch = async (...a) => { if (String(a[0]).endsWith('/manifest') && a[1]?.method === 'PUT') await new Promise(r => setTimeout(r, 800)); return original(...a); }; })()`);
+      await key('Enter', 'Enter', 13);
+      await until(`document.querySelector('.publication-version .version-field')?.getAttribute('aria-busy') === 'true'`, 'Enter saves Next version, with the shared spinner while the save takes time');
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector('.publication-version .version-field > label'), '::after').animationName`), 'xrb-spin');
+      for (let i = 0; i < 60 && await savedVersion() !== '1.2.0'; i++) await sleep(100);
+      assert.equal(await savedVersion(), '1.2.0', 'Enter saves the typed version');
+      await until(`!document.querySelector('.publication-version .version-field')?.hasAttribute('aria-busy') && ${nextField}.getAttribute('aria-invalid') !== 'true'`, 'the spinner and the error go once the save lands');
+      assert.equal(await versionValue(), '1.2.0', 'the saved version is not replaced by the suggestion');
+      await show();
+      assert.equal(await versionValue(), '1.2.0', 'a typed version survives reload');
+
+      // Publish after Unpublish: the release list changed (Unpublish), and Publish reads it again before asking, so the
+      // decision goes through instead of being refused as made on an earlier list.
+      await until(`!!document.querySelector('#act-publish:not(:disabled)')`);
+      await evaluate(`document.querySelector('#act-publish').click()`);
+      await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Publish 1.2.0 version?'`, 'Publish asks about the typed version');
+      await evaluate(`document.querySelector('#ask-ok').click()`);
+      await closePublished();
+      assert.equal(store.releases.find(r => r.releaseId === store.live)?.version, '1.2.0', 'the publish after Unpublish went live');
+      await until(`document.querySelector('[name="publication.version"]').value === '1.2.1'`, 'the suggestion follows the new release');
 
       // A legacy (unversioned) deployment is labelled, never given an invented version, and offers Update.
       store.releases = []; store.live = null; store.requested = null; store.legacy = true;
       await show();
       await until(`!!document.querySelector('#act-update:not(:disabled)')`);
       assert.equal(await liveText(), 'Legacy (unversioned)');
-      assert.equal(await versionValue(), '0.5.0', 'the saved draft survives reload; legacy history suggests nothing of its own');
+      assert.equal(await versionValue(), '1.2.0', 'the saved draft survives reload; legacy history suggests nothing of its own');
       assert.equal(await evaluate(`!!${liveBtn}`), false, 'a legacy deployment without history has no dropdown');
       assert.deepEqual(JSON.parse(await fs.readFile(path.join(project, 'xrb-project.json'), 'utf8')).publication.id, manifest.publication.id, 'identity is untouched');
     });

@@ -4,7 +4,7 @@ import { spawn, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { appendJobLine, JOB_LINE_QUIET_MS, lineProgress, MAX_JOB_LINES, pipelineStage, type JobProgress } from '../ui/job-lines.js';
 
-export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh';
+export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh' | 'publisher-account' | 'publisher-setup';
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 export type JobOperation = 'publish' | 'update' | 'activate' | 'delete-release' | 'unpublish';
 
@@ -186,12 +186,15 @@ export const JOB_CANCEL_POLICY: Record<JobKind, true | string> = {
   'tool-setup': true, 'host-rebuild': true, 'icon-render': true, 'cache-cleanup': true, 'mesh-setup': true,
   // Update retains its immutable checkout journal and unfinished-work receipts for a safe retry.
   'update': true, 'project-refresh': true,
+  // Sign-in waits for a browser login and Install for a package manager; both stop with their process.
+  'publisher-account': true, 'publisher-setup': true,
   // Core native-library setup only downloads into a fresh generation; the toolchain installer is decided per job below.
   'desktop-setup': true,
   'publication': 'Publishing changes a live site: once started it finishes or fails on its own.',
 };
 const JOB_LABELS: Partial<Record<JobKind, string>> = { 'host-rebuild': 'Rebuild', 'update': 'Update', 'desktop-setup': 'Setup', 'run': 'Run', 'preview-run': 'Run',
-  'web-build': 'Build', 'package': 'Package', 'publication': 'Publication', 'source-export': 'Source export', 'icon-render': 'Icon render' };
+  'web-build': 'Build', 'package': 'Package', 'publication': 'Publication', 'source-export': 'Source export', 'icon-render': 'Icon render',
+  'publisher-account': 'Sign-in', 'publisher-setup': 'Install' };
 /** Why this job cannot be cancelled right now, or null when it can. */
 export function cancelBlockedReason(job: Pick<Job, 'kind' | 'setupAction' | 'state'>): string | null {
   if (job.state === 'queued') return null;

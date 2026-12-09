@@ -26,6 +26,7 @@ import { packageDeliveryNeeds, stagePackagerInputs } from './package-staging.ts'
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
 import { checkUsedDependency, prepareDeliveryDependencies, usedPluginDependencies } from './delivery-dependency-setup.ts';
 import { PreparationList, type PreparationCheck, type PreparationRequest } from './preparations.ts';
+import { rebuildSummaryLine, timed, type StepDuration } from './step-timing.ts';
 import type { DeliveryOwner, DeliveryUse } from './delivery-prerequisites.ts';
 import { buildDelivery } from './build-pipeline.ts';
 import { exportSource } from './source-export.ts';
@@ -51,6 +52,7 @@ import { launchBlocker, restartBlocker, type LaunchState } from './launch-blocke
 import { log } from './env.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
+import { staleContributions } from './plugin-native-rebuild.ts';
 import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
 import { openSetupHelp } from './setup-help.ts';
@@ -59,7 +61,7 @@ import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, Mesh
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, type PluginSetting, type SettingValue } from './plugin-manager.ts';
-import { PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
+import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
 import { pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
@@ -87,7 +89,7 @@ import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
 import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
-import { discoverPublishers, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
+import { discoverPublishers, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
@@ -283,10 +285,13 @@ type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
 const READY: PreparationCheck = { ready: true };
 /** The entries only a resolved package can check: what the package itself needs on this machine. */
 const DELIVERY_PREPARATIONS = ['delivery-runtimes', 'plugin-dependencies'];
-/** The preparation a job of this kind does in its own log before its work; other kinds prepare nothing. */
-function jobPreparation(kind: string): PanelPreparationRequest | null {
+/**
+ * The preparation a job of this kind does in its own log before its work; other kinds prepare nothing. Rebuild prepares
+ * only what the checks report missing or outdated (the checks Run trusts); Rebuild all (`all`) prepares every entry.
+ */
+function jobPreparation(kind: string, all = false): PanelPreparationRequest | null {
   switch (kind) {
-    case 'host-rebuild': return { action: 'rebuild', native: true, force: true };
+    case 'host-rebuild': return all ? { action: 'rebuild', native: true, force: true } : { action: 'rebuild', native: true };
     case 'run': return { action: 'run', native: true };
     case 'preview-run': case 'web-build': case 'icon-render': return { action: 'browser' };
     // Build prepares native output itself once it knows the target (packageBuild); here only what every package needs.
@@ -431,7 +436,8 @@ export class Panel {
   /** publisher plugins found in the workspace (loadPublishers) */
   publishers: PublisherDiscovery = { found: [], problems: [] };
   /** last status and release catalog per publisher and publication (publisher \n id \n slug); see cachedStatus */
-  private readonly publicationStatuses = new Map<string, { status: PublisherStatus | null; catalog: PublisherReleaseCatalog | null; catalogError: string | null; checkedMs: number; refresh: Promise<void> | null }>();
+  // `generation` counts publication jobs that ended: a status read begun before one ended is never kept as fresh.
+  private readonly publicationStatuses = new Map<string, { status: PublisherStatus | null; catalog: PublisherReleaseCatalog | null; catalogError: string | null; checkedMs: number; refresh: Promise<void> | null; generation: number }>();
   /** a cached status older than this is refreshed in the background */
   publicationStatusMaxAgeMs = 15_000;
   /** tests: wait for a refresh instead of answering from the cache */
@@ -504,6 +510,8 @@ export class Panel {
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');
+      // Install, Sign in and Sign out change what a publisher can do: read it again, without a restart.
+      if (job.kind === 'publisher-account' || job.kind === 'publisher-setup') void this.rediscoverPublishers();
       // Rebuild and Update finish by bringing existing embedded working copies up to the installed sources.
       if (job.state === 'done' && (job.kind === 'update' || job.kind === 'host-rebuild')) void this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
       else if (job.kind !== 'project-refresh') this.retryDeferredWorkingCopyRefresh();
@@ -512,7 +520,7 @@ export class Panel {
     this.jobs.on('change', (j: Job) => {
       hub.send('job', jobSummary(j));
       const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
-      if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) entry.checkedMs = 0;
+      if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) { entry.checkedMs = 0; entry.generation++; }
       if (finished) hub.send('projects-changed', { projectId: j.projectId });
     });
     this.jobs.on('line', (j: Job, text: string) => hub.send('job-line', { id: j.id, text }));
@@ -591,6 +599,7 @@ export class Panel {
 
   /** Explicit Rebuild and automatic action preparation share this recipe. Discovery never installs. */
   rebuildDeps = { setupServices: setupEmbeddedServices, rebuildNative: rebuildHostInWorker,
+    staleContributions: (core: string, workspace: string, signal?: AbortSignal) => staleContributions(core, workspace, signal),
     installWorkspace: (ctx: Pick<JobContext, 'run' | 'line'>) => this.ensurePackageRoot(this.workspace, ctx) };
 
   /** The workspace's installed packages no longer match its lockfile or package manifests, so plugin packagers may not load. */
@@ -645,13 +654,14 @@ export class Panel {
         },
       },
       {
-        id: 'services', label: 'application components', exclusive: true,
+        id: 'services', label: 'application components', exclusive: true, current: 'Application components are current: skipped.',
         check: async request => {
           // Unsafe state is diagnosed in a logged job, never silently repaired.
           const services = await embeddedServiceReadiness(this.repo, this.workspace).catch((error: Error) => error);
           if (services instanceof Error) return { ready: false, reason: `Application components need Rebuild: ${services.message}` };
           if (services.needsBuild) return { ready: false, reason: 'Application components changed; Rebuild prepares them.' };
-          if ((request.force || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
+          if ((request.action === 'rebuild' || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
+          if (request.force && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Rebuild all prepares application components again.' };
           // Plugin code left pending also locks Publish and Build until a rebuild; actions refuse it themselves.
           if (['notice', 'startup', 'rebuild'].includes(request.action) && this.servicesPending) return { ready: false, reason: 'Plugin code changed since the panel started.' };
           return READY;
@@ -659,15 +669,16 @@ export class Panel {
         preparedBy: request => request.action !== 'notice',
         prepare: async (request, ctx) => {
           const services = await embeddedServiceReadiness(this.repo, this.workspace);
-          const build = services.needsBuild || !!(request.force || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared();
-          const freshProcessAfter = request.force || request.action === 'startup';
+          const build = services.needsBuild || (!!request.force || (request.action === 'rebuild' || request.action === 'startup') && !services.installed) && await this.embeddedServicesDeclared();
+          // Rebuild (also when nothing else was stale) and startup restart the panel to load changed plugin code.
+          const freshProcessAfter = request.action === 'rebuild' || request.action === 'startup';
           ctx.line('Rebuild: prepare application components…');
           this.changingPlugins = true;
           try {
             if (build) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx);
             throwIfJobCancelled(ctx);
             // Changed plugin code is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
-            await this.refreshPluginServices().catch((error: unknown) => { if (!(freshProcessAfter && this.servicesPending && this.servicesNeedRestart)) throw error; });
+            await timed(text => ctx.line(text), 'plugin services reload', () => this.refreshPluginServices()).catch((error: unknown) => { if (!(freshProcessAfter && this.servicesPending && this.servicesNeedRestart)) throw error; });
             this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
           } finally { this.changingPlugins = false; }
           ctx.line('Application components are ready.');
@@ -679,17 +690,27 @@ export class Panel {
         },
       },
       {
-        id: 'native', label: 'host and plugins', exclusive: true,
-        check: async request => !request.native || request.action === 'notice' ? READY
-          : request.force ? { ready: false, reason: 'Rebuild compiles the host and selected plugins.' }
-          : await this.nativeRebuildNeeded() ? { ready: false, reason: 'The host or a selected plugin is missing or outdated; Rebuild compiles them.' } : READY,
+        id: 'native', label: 'host and plugins', exclusive: true, current: 'Host and plugins are current: skipped.',
+        // Rebuild also brings the plugins' native-rebuild contributions (the camera bridge) up to date: their own
+        // recovery points at Rebuild. Only Rebuild asks them; Run and Build keep the host and plugin check alone.
+        check: async (request, signal) => {
+          if (!request.native || request.action === 'notice') return READY;
+          if (request.force) return { ready: false, reason: 'Rebuild all compiles the host and selected plugins.' };
+          if (await this.nativeRebuildNeeded()) return { ready: false, reason: 'The host or a selected plugin is missing or outdated; Rebuild compiles them.' };
+          if (request.action !== 'rebuild') return READY;
+          const stale = await this.rebuildDeps.staleContributions(this.repo, this.workspace, signal);
+          return stale.length ? { ready: false, reason: `Not current: ${stale.join('; ')}` } : READY;
+        },
         preparedBy: request => request.action !== 'notice',
-        prepare: async (_request, ctx) => {
-          ctx.line('Rebuild: compile the host and selected plugins…');
-          const tools = await this.desktopSetup.deps.tools();
+        prepare: async (request, ctx) => {
+          // A current host and plugins are not compiled again when only a contribution is stale.
+          const contributionsOnly = request.action === 'rebuild' && !request.force && !await this.nativeRebuildNeeded();
+          if (contributionsOnly) ctx.line('Host and plugins are current: skipped.');
+          ctx.line(contributionsOnly ? 'Rebuild: prepare plugin contributions…' : 'Rebuild: compile the host and selected plugins…');
+          const tools = await timed(text => ctx.line(text), 'toolchain', () => this.desktopSetup.deps.tools());
           throwIfJobCancelled(ctx);
           if (!tools.cmake) throw new HttpError(409, 'Desktop prerequisites are missing; open Rebuild to complete Desktop setup.', { needsRebuild: true });
-          await this.rebuildDeps.rebuildNative(this.repo, this.workspace, ctx, { cmake: tools.cmake, generator: tools.generator });
+          await this.rebuildDeps.rebuildNative(this.repo, this.workspace, ctx, { cmake: tools.cmake, generator: tools.generator, ...(contributionsOnly ? { contributionsOnly } : {}) });
         },
       },
       {
@@ -727,17 +748,20 @@ export class Panel {
   }
 
   /** Prepares the entries a job needs from the list, in order; true when one only takes effect after a panel restart. */
-  private async prepareFor(ctx: JobContext, request: PanelPreparationRequest, only?: readonly string[]): Promise<boolean> {
+  private async prepareFor(ctx: JobContext, request: PanelPreparationRequest, only?: readonly string[], steps?: StepDuration[]): Promise<boolean> {
     throwIfJobCancelled(ctx);
     // The job's signal reaches the checks too: Cancel during a long check (hashing pinned files) ends the job promptly.
-    const pending = (await this.preparations.pending(request, only, ctx.signal)).filter(item => item.entry.preparedBy(request));
+    const preparations = this.preparations, check = () => preparations.pending(request, only, ctx.signal);
+    const pending = (await (steps ? timed(text => ctx.line(text), 'checks', check, steps) : check())).filter(item => item.entry.preparedBy(request));
+    // A Rebuild names each step it skips because its inputs are current (Rebuild all skips none of them).
+    if (request.action === 'rebuild') for (const line of preparations.skipped(pending, only)) ctx.line(line);
     if (!pending.length) return false;
     const exclusive = pending.some(item => item.entry.exclusive);
     if (exclusive && (this.handSessions.busy || this.preparingRebuild || this.pluginConsumers || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.settingsWrites.size || this.jobs.active().length > 1))
       throw new Error('Stop apps and other jobs, then retry Rebuild.');
     if (exclusive) this.preparingRebuild = true;
     try {
-      return await this.preparations.prepare(pending, request, ctx, () => throwIfJobCancelled(ctx));
+      return await this.preparations.prepare(pending, request, ctx, () => throwIfJobCancelled(ctx), { line: text => ctx.line(text), steps });
     } catch (error) {
       // Keep the recovery instruction with the failed job, not just an HTTP refusal.
       if (error instanceof HttpError && typeof error.details === 'object' && error.details !== null)
@@ -877,6 +901,11 @@ export class Panel {
   }
 
   private startJob(...args: Parameters<JobRunner['start']>): Job {
+    return this.startPreparedJob(jobPreparation(args[0]), ...args);
+  }
+
+  /** Starts a job that first prepares what `preparation` needs in its own log (startJob uses the kind's usual one). */
+  private startPreparedJob(preparation: PanelPreparationRequest | null, ...args: Parameters<JobRunner['start']>): Job {
     this.refuseCaptureConflict();
     if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
     const [kind, projectId] = args;
@@ -884,9 +913,10 @@ export class Panel {
     if (this.handSessions.busy && ['host-rebuild', 'update', 'cache-cleanup', 'desktop-setup', 'service-setup'].includes(kind)) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
     const originalWork = args[3];
     const work: typeof originalWork = async ctx => {
+      // A Rebuild collects its step durations and ends with one summary line, also when it fails or is cancelled.
+      const steps: StepDuration[] | undefined = kind === 'host-rebuild' ? [] : undefined, start = performance.now();
       try {
-        const request = jobPreparation(kind);
-        const restartRequired = !!request && await this.prepareFor(ctx, request);
+        const restartRequired = !!preparation && await this.prepareFor(ctx, preparation, undefined, steps);
         throwIfJobCancelled(ctx);
         const result = await originalWork(ctx);
         return restartRequired && result && typeof result === 'object' ? { ...result, restartRequired: true } : result;
@@ -894,7 +924,7 @@ export class Panel {
         if (error instanceof HttpError && typeof error.details === 'object' && error.details !== null)
           throw new JobFailure(error.message, error.details, error.message);
         throw error;
-      }
+      } finally { if (steps) ctx.line(rebuildSummaryLine(performance.now() - start, steps)); }
     };
     args[3] = work;
     // These jobs own explicit preparation; ordinary input staleness must not veto their logs.
@@ -1428,9 +1458,12 @@ export class Panel {
         settings: meta.settings, values: effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs)),
         ...await this.pluginConfigView(plugin),
         // Per enabling setting: whether the publisher it turns on still needs configuration.
-        destinationStatus: Object.fromEntries(this.publishers.found.filter(item => item.plugin?.key === plugin.key && item.setting).map(item => {
+        // A publisher without an enabling setting is listed under '' (the plugin's general configuration).
+        // Prerequisite and sign-in come from discovery; `publisher` names the target of Install, Sign in and Sign out.
+        destinationStatus: Object.fromEntries(this.publishers.found.filter(item => item.plugin?.key === plugin.key).map(item => {
           const problem = publisherUnconfigured(item.publisher);
-          return [item.setting, problem ? { configured: false, problem } : { configured: true }];
+          return [item.setting ?? '', { ...(problem ? { configured: false, problem } : { configured: true, origin: item.publisher.origin }), publisher: item.publisher.name,
+            ...(item.setup ? { setup: item.setup } : {}), ...(item.account ? { account: item.account } : item.publisher.account ? { account: null } : {}) }];
         })),
         panelSettings: meta.panelSettings, panelValues: effectiveSettings(meta.panelSettings ?? [], pluginPreferenceValues(plugin, prefs, 'panelSettings')),
         samples: (meta.panelSamples ?? []).map(({ id: sampleId, name: sampleName, kind, description }) => ({ id: sampleId, name: sampleName, kind, description })),
@@ -1581,13 +1614,20 @@ export class Panel {
     return { supported: true, catalog, error: entry?.catalogError ?? null, nextVersion, suggestedVersion: suggested };
   }
 
-  async publicationDestinationsOf(m: Manifest | null): Promise<Record<string, { slug: string; status: PublisherStatus }>> {
+  async publicationDestinationsOf(m: Manifest | null): Promise<Record<string, { slug: string; status: PublisherStatus; liveVersion: string | null }>> {
     if (!m?.publication || !publicationTargetOf(m)) return {};
     const publication = m.publication;
     // An unconfigured destination has no real route to check or show.
     return Object.fromEntries(await Promise.all(this.publishers.found.filter(({ publisher }) => !publisherUnconfigured(publisher)).map(async ({ publisher }) => {
       const slug = publication.routes?.[publisher.name] ?? publication.slug;
-      return [publisher.name, { slug, status: await this.cachedStatus(publisher, { id: publication.id, slug }) }];
+      const status = await this.cachedStatus(publisher, { id: publication.id, slug });
+      // The version live there, from the release list read with that status; null when the publisher keeps no versions,
+      // the live deployment is a legacy one, or the list has not been read: never a guess.
+      const catalog = this.publicationStatuses.get(`${publisher.name}
+${publication.id}
+${slug}`)?.catalog ?? null;
+      const liveVersion = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId)?.version ?? null : null;
+      return [publisher.name, { slug, status, liveVersion }];
     })));
   }
 
@@ -1600,11 +1640,11 @@ export class Panel {
     const selectedUrl = publicationUrl(publisher, identity.slug);
     const key = `${publisher.name}\n${identity.id}\n${identity.slug}`;
     let entry = this.publicationStatuses.get(key);
-    if (!entry) this.publicationStatuses.set(key, entry = { status: null, catalog: null, catalogError: null, checkedMs: 0, refresh: null });
+    if (!entry) this.publicationStatuses.set(key, entry = { status: null, catalog: null, catalogError: null, checkedMs: 0, refresh: null, generation: 0 });
     if (!entry.refresh && Date.now() - entry.checkedMs >= this.publicationStatusMaxAgeMs) {
-      const current = entry;
+      const current = entry, generation = entry.generation;
       const status = publisher.status(identity).then((status) => {
-        const deployedUrl = status.deployedUrl && /^https:\/\//.test(status.deployedUrl) ? status.deployedUrl : undefined;
+        const deployedUrl = status.deployedUrl && secureAppAddress(status.deployedUrl) ? status.deployedUrl : undefined;
         return { ...status, selectedUrl, deployedUrl };
       }, (error: Error) => {
         log(`[panel] publisher ${publisher.name} status unavailable: ${error.message}`);
@@ -1619,6 +1659,8 @@ export class Panel {
         : Promise.resolve({ catalog: null, error: null });
       current.refresh = Promise.all([status, catalog]).then(([status, releases]) => {
         if (this.publicationStatuses.get(key) !== current) return;
+        // A publication job ended while this read ran: what it read may be from before, so the next read starts afresh.
+        if (current.generation !== generation) { Object.assign(current, { checkedMs: 0, refresh: null }); return; }
         const changed = JSON.stringify([status, releases]) !== JSON.stringify([current.status, { catalog: current.catalog, error: current.catalogError }]);
         Object.assign(current, { status, catalog: releases.catalog, catalogError: releases.error, checkedMs: Date.now(), refresh: null });
         if (changed) this.hub.send('publication-status', { publisher: publisher.name, id: identity.id });
@@ -1626,6 +1668,23 @@ export class Panel {
     }
     if (this.awaitPublicationStatus && entry.refresh) await entry.refresh;
     return entry.status ?? { state: 'checking', selectedUrl };
+  }
+
+  /**
+   * Reads the project's publication status and release list afresh (Publish asks this before it shows its question), so a
+   * decision is made on what is retained now, not on what the page last saw.
+   */
+  async refreshPublication(p: Project): Promise<void> {
+    let target: ReturnType<Panel['publicationTarget']>;
+    try { target = this.publicationTarget(p); } catch { return; }
+    const key = `${target.publisher.name}
+${target.identity.id}
+${target.identity.slug}`;
+    await this.publicationStatuses.get(key)?.refresh;
+    const entry = this.publicationStatuses.get(key);
+    if (entry) entry.checkedMs = 0;
+    await this.cachedStatus(target.publisher, target.identity);
+    await this.publicationStatuses.get(key)?.refresh;
   }
 
   /** A fresh catalog for a release decision: validation never trusts the cache or local intent. */
@@ -1688,9 +1747,9 @@ export class Panel {
     if (problem) throw new HttpError(400, `publication ${problem}`, { errors: [{ field: 'publication.version', message: problem }] });
     if (body.expectedRevision !== undefined && body.expectedRevision !== null && typeof body.expectedRevision !== 'string') throw new HttpError(400, 'expectedRevision must be a string');
     const catalog = await this.freshCatalog(publisher, identity);
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'release history changed since it was shown: review it and try again', { stale: 'release-catalog', revision: catalog.revision });
+    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
     const top = highestVersion(catalog.releases.map((r) => r.version));
-    if (top && compareReleaseVersions(version as string, top) <= 0) throw new HttpError(409, `version ${version} does not exceed the highest retained version ${top}`, { errors: [{ field: 'publication.version', message: `must exceed ${top}` }], revision: catalog.revision });
+    if (top && compareReleaseVersions(version as string, top) <= 0) throw new HttpError(409, `Version ${version} is not above ${top}, the highest published version`, { errors: [{ field: 'publication.version', message: `Choose a version above ${top}, the highest published one.` }], revision: catalog.revision });
     const deployed = catalog.liveReleaseId !== null || catalog.legacyLive || catalog.requestedReleaseId !== null;
     const operation = deployed ? 'update' : 'publish';
     const releases = publisher.releases;
@@ -1717,8 +1776,8 @@ export class Panel {
     const releaseId = body.releaseId as string;
     const target = catalog.releases.find((r) => r.releaseId === releaseId);
     if (!target) throw new HttpError(409, 'that release is not retained for this publication', { revision: catalog.revision });
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'release history changed since it was shown: review it and try again', { stale: 'release-catalog', revision: catalog.revision });
-    if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${target.version ?? 'the legacy release'} is already live`, { alreadyLive: true, revision: catalog.revision });
+    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
+    if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${target.version ? `Version ${target.version}` : 'The legacy release'} is already live`, { alreadyLive: true, revision: catalog.revision });
     if (body.confirm !== true) throw new HttpError(409, 'making a release live requires confirmation', { needsConfirm: 'activate', revision: catalog.revision });
     const releases = publisher.releases;
     const release = { releaseId, expectedRevision: catalog.revision };
@@ -1745,7 +1804,7 @@ export class Panel {
     const releaseId = body.releaseId as string;
     const target = catalog.releases.find((r) => r.releaseId === releaseId);
     if (!target) throw new HttpError(409, 'that release is not retained for this publication', { revision: catalog.revision });
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'release history changed since it was shown: review it and try again', { stale: 'release-catalog', revision: catalog.revision });
+    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
     const label = target.version ?? 'the legacy release';
     if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${label} is live; activate another version or unpublish before deleting it`, { live: true, revision: catalog.revision });
     if (catalog.requestedReleaseId === releaseId) throw new HttpError(409, `${label} is the requested deployment; activate another version or unpublish before deleting it`, { requested: true, revision: catalog.revision });
@@ -1759,12 +1818,25 @@ export class Panel {
     }, 'delete-release', snapshot, release);
   }
 
-  async unpublish(p: Project, body: { confirm?: boolean }): Promise<Job> {
+  async unpublish(p: Project, body: { confirm?: boolean; publisher?: unknown }): Promise<Job> {
     return this.withPluginServices(async () => this.prepareUnpublish(await this.prepareProject(p), body));
   }
-  private async prepareUnpublish(p: Project, body: { confirm?: boolean }): Promise<Job> {
+  private async prepareUnpublish(p: Project, body: { confirm?: boolean; publisher?: unknown }): Promise<Job> {
     if (!body.confirm) throw new HttpError(409, 'unpublish requires confirmation', { needsConfirm: 'unpublish' });
-    const { m, publisher, identity, snapshot } = this.publicationTarget(p);
+    if (body.publisher !== undefined && typeof body.publisher !== 'string') throw new HttpError(400, 'publisher must be a publisher name');
+    const target = this.publicationTarget(p);
+    const { m } = target;
+    let { publisher, identity, snapshot } = target;
+    // The Publish tab's Live list unpublishes from any publisher where the app is live, not only the selected one:
+    // that publisher, at its own route for this app, as the Live list shows it.
+    if (typeof body.publisher === 'string' && body.publisher !== target.publication.publisher) {
+      const found = publisherFor(this.publishers, body.publisher);
+      if (!found || publisherUnconfigured(found.publisher)) throw new HttpError(409, `publisher "${body.publisher}" is unavailable`);
+      const slug = target.publication.routes?.[found.publisher.name] ?? target.publication.slug;
+      publisher = found.publisher;
+      identity = { id: target.publication.id, slug };
+      snapshot = { ...snapshot, publisher: found.publisher.name, slug };
+    }
     return this.startJob('publication', p.id, `unpublish (${publisher.name}): ${m.name}`, async (ctx) => {
       await this.checkEffectiveManifest(p);
       return publisher.unpublish({ publication: identity, log: ctx.line });
@@ -2497,6 +2569,108 @@ export class Panel {
     if (blocked) throw new HttpError(409, blocked.message, { reason: blocked.reason, restart: blocked.restart });
   }
 
+  /**
+   * Discovers publishers again after an account or prerequisite job, so the Publish tab and Settings follow a sign-in
+   * without a restart. Only publishers are read again: their code and declarations did not change, and a full
+   * service refresh would wait for every other job. A refresh already under way reads them anyway.
+   */
+  async rediscoverPublishers(): Promise<void> {
+    if (this.changingPlugins || this.servicesPending || this.servicesSync) return;
+    try { this.publishers = await discoverPublishers(this.workspace, this.repo); }
+    catch (error) { log(`[panel] publishers not refreshed: ${(error as Error).message}`); return; }
+    this.publicationStatuses.clear();
+    this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
+  }
+
+  /** The publisher of plugin `pluginKey` named `name`, for its Settings actions. */
+  private pluginPublisher(pluginKey: string, name: string) {
+    const found = this.publishers.found.find(item => item.plugin?.key === pluginKey && item.publisher.name === name);
+    if (!found) throw new HttpError(404, `plugin has no available publisher ${name}`);
+    return found;
+  }
+
+  /** Sign in or Sign out as a job with the shared progress dialog; the panel never sees a credential. */
+  async publisherAccountAction(pluginKey: string, name: string, action: 'sign-in' | 'sign-out'): Promise<Job> {
+    return this.withPluginServices(async () => {
+      const found = this.pluginPublisher(pluginKey, name), account = found.publisher.account;
+      if (!account) throw new HttpError(409, `publisher ${name} has no account`);
+      // Signing in needs the prerequisite; signing out is always possible, also while a later setup step is pending.
+      if (action === 'sign-in' && found.setup && found.setup.state !== 'ready') throw new HttpError(409, found.setup.reason ?? 'Install the prerequisite first');
+      if (action === 'sign-in' && found.account?.state === 'unavailable') throw new HttpError(409, found.account.problem ?? 'Sign-in is unavailable');
+      const label = found.publisher.label ?? name;
+      return this.startJob('publisher-account', null, `${action === 'sign-in' ? 'sign in to' : 'sign out of'} ${label}`, async ctx => {
+        if (action === 'sign-in') {
+          try { await account.signIn({ log: ctx.line, signal: ctx.signal ?? new AbortController().signal }); }
+          catch (error) { throwIfJobCancelled(ctx); throw error; }
+          throwIfJobCancelled(ctx);
+          const after = await account.status();
+          if (after?.state !== 'signedIn') throw new Error('The sign-in did not finish. Try again.');
+          ctx.line(`Signed in to ${label}.`);
+        } else {
+          await account.signOut({ log: ctx.line });
+          ctx.line(`Signed out of ${label}.`);
+        }
+        return { publisher: name, action };
+      }, null, null, null, { key: `publisher-account\0${name}` });
+    });
+  }
+
+  /** Install: the publisher's own setup as a job, successful only when its status then reports ready. */
+  async publisherSetup(pluginKey: string, name: string): Promise<Job> {
+    return this.withPluginServices(async () => {
+      const found = this.pluginPublisher(pluginKey, name), publisher = found.publisher;
+      if (!publisher.setup || !publisher.setupStatus) throw new HttpError(409, `publisher ${name} has no prerequisite to install`);
+      const status = await readSetupStatus(publisher);
+      if (status?.state !== 'setup-required') throw new HttpError(409, status?.state === 'ready' ? 'The prerequisite is already installed' : status?.reason ?? 'The prerequisite cannot be installed');
+      const label = publisher.label ?? name;
+      return this.startJob('publisher-setup', null, `install the prerequisite of ${label}`, async ctx => {
+        try { await publisher.setup!({ log: ctx.line, signal: ctx.signal ?? new AbortController().signal }); }
+        catch (error) { throwIfJobCancelled(ctx); throw error; }
+        throwIfJobCancelled(ctx);
+        // Confirmed by asking again, never by the installer's exit code.
+        const after = await readSetupStatus(publisher);
+        if (after?.state !== 'ready') throw new Error(after?.reason ?? `The prerequisite of ${label} is not ready after installing`);
+        ctx.line(`The prerequisite of ${label} is ready.`);
+        return { publisher: name };
+      }, null, null, null, { key: `publisher-setup\0${name}` });
+    });
+  }
+
+  /** Options of a plugin's `choice` config field for the given values of the fields it depends on. */
+  async pluginConfigChoices(pluginKey: string, fields: PluginSetting[], key: unknown, values: unknown): Promise<{ options: Array<{ value: string; label: string; detail?: string }>; problem?: string }> {
+    const field = fields.find(item => item.key === key && item.type === 'choice');
+    if (!field) throw new HttpError(400, 'key must name a choice field');
+    if (values !== undefined && (!values || typeof values !== 'object' || Array.isArray(values))) throw new HttpError(400, 'values must be an object');
+    const given = Object.fromEntries(Object.entries((values ?? {}) as Record<string, unknown>).filter(([name]) => field.dependsOn?.includes(name)));
+    let dependencies: Record<string, SettingValue>;
+    try { dependencies = validateSettings(fields, given); } catch { throw new HttpError(400, 'values must be valid configuration values'); }
+    const source = this.publishers.found.find(item => item.plugin?.key === pluginKey && item.configChoices);
+    if (!source) return { options: [], problem: 'Turn the plugin on to load these options.' };
+    let raw: unknown;
+    try { raw = await source.configChoices!(field.key, dependencies); }
+    catch (error) { log(`[panel] ${pluginKey} options for ${field.key} unavailable: ${(error as Error).message}`); return { options: [], problem: 'The options could not be loaded. Try again.' }; }
+    return normalizeConfigChoices(raw);
+  }
+
+  /**
+   * A changed `choice` value must be one the plugin offers now for the values it depends on (as they will be saved). An
+   * unchanged value, also one no longer offered, and an empty value are kept: Settings flags those instead.
+   */
+  private async checkChoiceValues(plugin: { key: string; id: string }, fields: PluginSetting[], changes: unknown, revision: unknown): Promise<void> {
+    if (!changes || typeof changes !== 'object' || Array.isArray(changes) || !fields.some(field => field.type === 'choice')) return;
+    const current = await readUserPluginConfigState(this.workspace, plugin.id, fields).catch(() => null);
+    if (!current || current.revision !== revision) return; // the save itself reports the conflict
+    const next = { ...current.values, ...(changes as Record<string, SettingValue>) };
+    for (const field of fields.filter(item => item.type === 'choice' && Object.hasOwn(changes, item.key))) {
+      const value = (changes as Record<string, unknown>)[field.key];
+      if (value === '' || value === current.values[field.key]) continue;
+      if (typeof value !== 'string') continue; // the save rejects it with the field's name
+      const dependencies = Object.fromEntries((field.dependsOn ?? []).filter(key => next[key] !== undefined).map(key => [key, next[key]]));
+      const { options } = await this.withPluginServices(() => this.pluginConfigChoices(plugin.key, fields, field.key, dependencies));
+      if (!options.some(option => option.value === value)) throw new HttpError(400, `${field.label}: choose one of the offered options`, { fields: [{ field: field.key, message: `${field.label}: choose one of the offered options` }] });
+    }
+  }
+
   /** Declared user configuration for Settings; a malformed file is reported, never replaced. */
   private async pluginConfigView(plugin: { id: string; meta: { config?: PluginSetting[] } }): Promise<{ config?: PluginSetting[]; configValues?: Record<string, SettingValue>; configRevision?: string; configProblem?: string }> {
     const fields = plugin.meta.config;
@@ -2627,6 +2801,10 @@ export class Panel {
       case 'unpublish':
         sendJson(res, 202, jobSummary(await this.unpublish(p, await readJson(req))));
         return true;
+      case 'publication-refresh':
+        await this.refreshPublication(p);
+        sendJson(res, 200, {});
+        return true;
       case 'render-icon':
         sendJson(res, 202, jobSummary(this.renderIcon(p)));
         return true;
@@ -2756,12 +2934,25 @@ export class Panel {
         });
         return true;
       }
+      if (method === 'POST' && api.length === 6 && api[3] === 'publishers' && ['sign-in', 'sign-out', 'setup'].includes(api[5]!)) {
+        const body = await readJson<Record<string, unknown>>(req);
+        if (Object.keys(body).length) throw new HttpError(400, 'This action takes no options');
+        const job = api[5] === 'setup' ? await this.publisherSetup(plugin.key, api[4]!) : await this.publisherAccountAction(plugin.key, api[4]!, api[5] as 'sign-in' | 'sign-out');
+        sendJson(res, 202, jobSummary(job)); return true;
+      }
+      if (method === 'POST' && api.length === 5 && api[3] === 'config' && api[4] === 'choices') {
+        const fields = plugin.meta.config ?? [];
+        const body = await readJson<{ key?: unknown; values?: unknown }>(req);
+        if (Object.keys(body).some(key => !['key', 'values'].includes(key))) throw new HttpError(400, 'Only key and values are accepted');
+        sendJson(res, 200, await this.withPluginServices(() => this.pluginConfigChoices(plugin.key, fields, body.key, body.values))); return true;
+      }
       if (api.length === 4 && api[3] === 'config' && (method === 'GET' || method === 'PUT')) {
         const fields = plugin.meta.config;
         if (!fields?.length) throw new HttpError(404, `plugin ${id} declares no configuration`);
         if (method === 'GET') { sendJson(res, 200, await readUserPluginConfigState(this.workspace, plugin.id, fields)); return true; }
         const body = await readJson<{ values?: unknown; revision?: unknown }>(req);
         if (Object.keys(body).some(key => !['values', 'revision'].includes(key))) throw new HttpError(400, 'Only values and revision are accepted');
+        await this.checkChoiceValues(plugin, fields, body.values, body.revision);
         let saved: UserPluginConfigState | undefined;
         try {
           // Publishers and packagers read this file when services load: change it only while they are idle.
@@ -3188,7 +3379,10 @@ export class Panel {
         if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before rebuilding');
         if (this.handSessions.busy || this.preparingNativeRun || this.runner.busy) throw new HttpError(409, 'stop Hands and the running or starting host first: its exe must not overlap a rebuild');
         if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before rebuilding');
-        sendJson(res, 202, jobSummary(this.startJob('host-rebuild', null, 'rebuild app-host', async ctx => {
+        const { all = false } = await readJson<{ all?: unknown }>(req);
+        if (typeof all !== 'boolean') throw new HttpError(400, 'all must be true or false');
+        // Rebuild prepares only what is missing or outdated; Rebuild all prepares every entry, as one job of the same kind.
+        sendJson(res, 202, jobSummary(this.startPreparedJob(jobPreparation('host-rebuild', all), 'host-rebuild', null, all ? 'rebuild all' : 'rebuild app-host', async ctx => {
           ctx.line('Rebuild complete.');
           return resolvedHostFreshness(this.repo, this.workspace);
         })));
