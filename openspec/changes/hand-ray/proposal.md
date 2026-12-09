@@ -39,7 +39,7 @@ None.
 - `packages/runtime`: `hand-source.ts` (declared inputs), `webxr.ts` (hand target ray pose), the XR wiring that the
   controller-input change adds, `interaction/core/interactor.ts` and `targets.ts` (near-distance query and the
   `hand-ray` source), UI controls that test for ray sources, fake-session and interaction tests.
-- Docs: `packages/runtime/README.md`, `docs/ui-components.md`, `embedded/plugins/platform-headset/README.md`.
+- Docs: `packages/runtime/README.md`, `packages/ui-kit/README.md`, `embedded/plugins/platform-headset/README.md`.
 - Depends on the `headset-input-default` change (the `headset` setting and the declared XR inputs) and on the
   `controller-input` change (ray pointers in the `Interactor`, the XR controller wiring and the drawn ray and
   cursor). Implementation starts after both are on the default branch.

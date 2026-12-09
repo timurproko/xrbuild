@@ -12,7 +12,7 @@ React controls live at `@app/runtime/ui/react`. The runtime owns the renderer, c
 
 `getAppVersion()` gives the app's version to show: inside the native host the host info's `appVersion`; on a published page in a plain browser the release version publication stamped into the page (`<meta name="app-version">`); otherwise undefined. `getHostInfo()` stays null outside the host.
 
-A headset build declares what its immersive session takes as input in the page (`__APP_XR_INPUTS__`, stamped with the hand policy): `{ hands, controllers }`, both on unless the app's `headset` setting turns one off. `runtime.xrInputs` gives the result. The session asks for the optional `hand-tracking` feature only when `xrInputs.hands` is on. A page without the declaration (any other target) keeps its hand policy, with controllers on. When `xrInputs.controllers` is off, the runtime neither reads nor draws tracked controllers (see below).
+A headset build declares what its immersive session takes as input in the page (`__APP_XR_INPUTS__`, stamped with the hand policy): `{ hands, controllers, handRay }`: hands and controllers on unless the app's `headset` setting turns one off, `handRay` off unless the setting is `true`. `runtime.xrInputs` gives the result. The session asks for the optional `hand-tracking` feature only when `xrInputs.hands` is on. A page without the declaration (any other target) keeps its hand policy, with controllers on. When `xrInputs.controllers` is off, the runtime neither reads nor draws tracked controllers (see below). `xrInputs.handRay` is on only with hands on and a declared `true` (see Hand ray below).
 
 For an offline source distribution, copy this complete directory into the app as `runtime/` and declare `"@app/runtime": "file:./runtime"`. Install dependencies and run the app's ordinary Vite dev/build scripts. No imports leave this package. The panel supplies the same package in its managed dependency snapshot.
 
@@ -47,6 +47,23 @@ runtime.onControllerAction((e) => console.log(e.action, e.kind === 'button' ? e.
   `step-up`, down/left `step-down`; nothing else is bound.
 - `parseControllerMapping(json)` validates a mapping and names the offending path; `setControllerMapping` throws
   for an invalid one and keeps the current mapping. A new mapping applies from the next frame.
+
+## Hand ray in a headset session
+
+With `xrInputs.handRay` on, `runtime.handRays` turns each tracked hand's target ray (the headset's system ray for that
+hand, read from its `targetRaySpace`) into a ray pointer of `runtime.interaction` with `source: 'hand-ray'`, its id
+from the controllers' range. The hand's own pinch presses (the source's `select` events are ignored), using the
+previous frame's ray, and only poke and pinch targets (`HAND_RAY_KINDS`); releasing the pinch releases, and a lost
+hand ends its hold as `lost`. Direct touch takes precedence, with thresholds in `HAND_RAY`:
+
+- The ray turns off when the index fingertip or pinch point is within `nearM` (0.10 m) of an enabled target the hand
+  could take by touch (`interaction.directDistance(hand)`, an open modal respected), or the hand hovers or holds one.
+- It comes back after the hand stays beyond `farM` (0.13 m), touching nothing, for `resumeS` (0.15 s).
+- Only a pinch that starts with the ray on presses. While the ray holds a target it stays on until the pinch opens,
+  and the Interactor skips that hand's touch candidates (`interaction.pauseDirect`).
+
+Each pointing hand draws the same ray and hit cursor as a controller in `runtime.controllersObject`, hidden while
+its ray is off.
 
 ## Standalone constrained hand mathematics
 

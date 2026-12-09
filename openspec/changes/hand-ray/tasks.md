@@ -25,4 +25,4 @@
 
 ## 5. Docs describe the hand ray
 
-- [ ] 5.1 Describe the Hand ray setting, its default and the arbitration rule in `packages/runtime/README.md`, `docs/ui-components.md` and `embedded/plugins/platform-headset/README.md`.
+- [x] 5.1 Describe the Hand ray setting, its default and the arbitration rule in `packages/runtime/README.md`, `packages/ui-kit/README.md` (the UI controls guide) and `embedded/plugins/platform-headset/README.md`.
