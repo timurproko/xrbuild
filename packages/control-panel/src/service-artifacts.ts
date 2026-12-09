@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath, withinRoot, type ResolvedPlugin } from './extension-catalog.ts';
 import { embeddedWorkspacePlan, runEmbeddedWorkspace } from './embedded-workspace.ts';
-import { buildJson, buildStateDirectory, embeddedInputs, inputHash, writeBuildReceipt } from './embedded-inputs.ts';
+import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, inputHash, UPGRADE_NOTE, writeBuildReceipt } from './embedded-inputs.ts';
 import type { JobContext } from './jobs.ts';
 import { readOwnedLock, takeOwnedLock } from './owned-lock.ts';
 import { timed } from './step-timing.ts';
@@ -37,20 +37,32 @@ export async function installedFingerprint(root: string): Promise<string> {
 }
 const COMPONENT_WORK = 'application component rebuild';
 
-async function sourceFingerprint(core: string) {
-  const plan = await embeddedWorkspacePlan(core), inputs = await embeddedInputs(core, plan.excluded);
+/**
+ * What application components are built from: in `units` scope the shared inputs and the plugin packages with the
+ * packages they depend on (an embedded app is built per app, never read from the service runtime); in `whole` scope
+ * every embedded input. `whole` is the one fingerprint over everything, for the upgrade note.
+ */
+async function componentInputs(core: string) {
+  const plan = await embeddedWorkspacePlan(core), inputs = await embeddedInputs(core, plan.excluded, plan.packages);
   if (plan.sourceFingerprint !== inputs.sourceFingerprint) throw new Error('Embedded service inputs changed during validation');
-  return inputs.fingerprint;
+  return { fingerprint: componentFingerprint(inputs, plan.packages), whole: inputs.fingerprint, scope: inputs.scope };
+}
+const sourceFingerprint = async (core: string) => (await componentInputs(core)).fingerprint;
+/** Whether a receipt holds the one fingerprint of before per-package fingerprints, so this rebuild happens once. */
+export async function preparedWithOneFingerprint(file: string, current: { fingerprint: string; whole: string }): Promise<boolean> {
+  if (current.fingerprint === current.whole) return false;
+  return (await buildJson(file).catch(() => null))?.inputs === current.whole;
 }
 export async function setupEmbeddedServices(core: string, workspace: string, ctx: JobContext) {
   const line = (text: string) => ctx.line(text);
-  const inputs = await timed(line, 'component inputs', () => sourceFingerprint(core)), root = await buildStateDirectory(core, workspace, serviceStateRoot(core, workspace), true);
+  const current = await timed(line, 'component inputs', () => componentInputs(core)), inputs = current.fingerprint, root = await buildStateDirectory(core, workspace, serviceStateRoot(core, workspace), true);
   const lockFile = path.join(root, SERVICE_LOCK), lock = await takeOwnedLock(lockFile, COMPONENT_WORK, text => ctx.line(text));
   const identity = { version: 1, core: canonicalFuturePath(core), source: canonicalFuturePath(path.join(core, 'embedded')), inputs };
   let started = false;
   try {
+    if (await preparedWithOneFingerprint(path.join(root, SERVICE_RECEIPT), current)) ctx.line(`Application components were ${UPGRADE_NOTE}`);
     await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'building' }, core, workspace); started = true;
-    const built = await runEmbeddedWorkspace(core, workspace, 'build', ctx, { reserveRuntime: true });
+    const built = await runEmbeddedWorkspace(core, workspace, 'build', ctx, { reserveRuntime: true, components: current.scope === 'units' });
     const relative = path.relative(canonicalFuturePath(workspace), built.workspace).split(path.sep).join('/');
     const runtime = await containedPath(canonicalFuturePath(workspace), relative);
     const output = await timed(line, 'component output check', async () => {

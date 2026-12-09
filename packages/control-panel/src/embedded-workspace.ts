@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parseDocument } from 'yaml';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath } from './extension-catalog.ts';
-import { buildJson, metadataText, buildInventory, embeddedDeclaration, embeddedInputs, embeddedStateRoot, inputHash, outputDirectory, scriptName, buildStateDirectory, prepareEmbeddedSnapshot, writeBuildReceipt } from './embedded-inputs.ts';
+import { buildJson, metadataText, buildInventory, componentPackages, embeddedDeclaration, embeddedInputs, embeddedStateRoot, inputHash, outputDirectory, scriptName, buildStateDirectory, prepareEmbeddedSnapshot, writeBuildReceipt } from './embedded-inputs.ts';
 export { embeddedStateRoot } from './embedded-inputs.ts';
 import type { JobContext } from './jobs.ts';
 import { assertAppRuntime, RUNTIME_PACKAGE, runtimeDeclaration } from './app-runtime.ts';
@@ -163,7 +163,12 @@ export function embeddedPrerequisites(plan: Awaited<ReturnType<typeof embeddedWo
 export const EMBEDDED_LOCK = 'operation.lock';
 export const EMBEDDED_RECEIPT = 'operation.json';
 export type EmbeddedOperation = 'setup' | 'build' | 'test';
-export async function runEmbeddedWorkspace(core: string, workspace: string, operation: EmbeddedOperation, ctx: JobContext, options: { reserveRuntime?: boolean } = {}) {
+/**
+ * Copies, installs and runs package scripts in a new generation. `components` builds only the plugin packages and the
+ * packages they depend on (application components); the snapshot and the frozen install still hold every package,
+ * because the lock file needs every importer.
+ */
+export async function runEmbeddedWorkspace(core: string, workspace: string, operation: EmbeddedOperation, ctx: JobContext, options: { reserveRuntime?: boolean; components?: boolean } = {}) {
   if (!['setup', 'build', 'test'].includes(operation)) throw new Error('Unknown embedded operation');
   // Each main part writes `<label>: <seconds> s` when it ends (step-timing.ts); the labels are read by the rebuild benchmark.
   const line = (text: string) => ctx.line(text);
@@ -184,7 +189,9 @@ export async function runEmbeddedWorkspace(core: string, workspace: string, oper
     await writeBuildReceipt(root, EMBEDDED_RECEIPT, { ...identity, status: 'running', working: path.basename(stage.work) }, core, workspace);
     await timed(line, 'component install', () => snapshot.install(ctx));
     let built = 0, tested = 0;
-    if (operation !== 'setup') for (const pkg of plan.packages) {
+    const builds = options.components ? componentPackages(plan.packages) : plan.packages;
+    if (options.components && operation !== 'setup') ctx.line(`Building plugin packages and their dependencies: ${builds.length} of ${plan.packages.length} packages (apps are built per app).`);
+    if (operation !== 'setup') for (const pkg of builds) {
       if (!pkg.build) { ctx.line(`No build script: ${pkg.name}`); continue; }
       ctx.line(`Build ${pkg.name}`); await timed(line, `component build ${pkg.name}`, () => snapshot.run(ctx, pkg.relative, pkg.build!)); built++;
     }

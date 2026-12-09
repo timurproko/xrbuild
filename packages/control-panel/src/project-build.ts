@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
-import { buildJson as json, buildInventory as inventory, embeddedDeclaration, embeddedInputs, buildStateDirectory, writeBuildReceipt as receipt, prepareEmbeddedSnapshot } from './embedded-inputs.ts';
+import { buildJson as json, buildInventory as inventory, embeddedDeclaration, embeddedInputs, buildStateDirectory, packageFingerprint, UPGRADE_NOTE, writeBuildReceipt as receipt, prepareEmbeddedSnapshot } from './embedded-inputs.ts';
 import { embeddedWorkspacePlan, embeddedPrerequisites } from './embedded-workspace.ts';
 import { containedPath } from './extension-catalog.ts';
 import { assertWritablePath } from './project-access.ts';
@@ -53,11 +53,16 @@ export async function bundledBuildPlan(core: string, p: Project) {
   } catch { throw new HttpError(409, 'Cached rebuild needs embedded package.json (private: true, pinned pnpm), a frozen lockfile, canonical package globs and the declared project script'); }
 }
 
+/**
+ * `unit` is what the cached build depends on: the app's package with the packages it depends on and the shared inputs
+ * (in `whole` scope, every embedded input). `fingerprint` stays the one over everything, which the snapshot is
+ * checked against while it is copied and the inputs are checked against after the build.
+ */
 async function inputs(core: string, p: Project) {
-  await sourceLocation(core, p);
-  const plan = await embeddedWorkspacePlan(core), before = await embeddedInputs(core, plan.excluded);
+  const { relative } = await sourceLocation(core, p);
+  const plan = await embeddedWorkspacePlan(core), before = await embeddedInputs(core, plan.excluded, plan.packages);
   if (before.sourceFingerprint !== plan.sourceFingerprint) throw new Error('Embedded inputs changed during planning');
-  return { ...before, plan };
+  return { ...before, plan, unit: packageFingerprint(before, plan.packages, relative) };
 }
 async function cacheDirectory(core: string, workspace: string, p: Project, create = false) {
   return buildStateDirectory(core, workspace, projectBuildRoot(core, workspace, p), create);
@@ -80,7 +85,7 @@ export async function resolveProjectOutput(core: string, workspace: string, p: P
     if (saved?.version !== 1 || saved.status !== 'complete' || typeof saved.inputs !== 'string' || !/^[a-f0-9]{64}$/.test(saved.inputs) || typeof saved.output !== 'string' || !/^[a-f0-9]{64}$/.test(saved.output) || saved.core !== identity.core || saved.source !== identity.source || saved.key !== identity.key
       || typeof saved.generation !== 'string' || !/^r-[a-zA-Z0-9]{6}$/.test(saved.generation) || generation && saved.generation !== generation)
       throw new Error('Project build is incomplete, failed or belongs to another source');
-    if (!generation && (await inputs(core, p)).fingerprint !== saved.inputs) throw new Error('Bundled build inputs changed; rebuild the project');
+    if (!generation && (await inputs(core, p)).unit !== saved.inputs) throw new Error('Bundled build inputs changed; rebuild the project');
     const entry = await containedPath(root, `${saved.generation}/out`);
     const output = await inventory(entry);
     if (!output.files.includes('index.html') || output.fingerprint !== saved.output) throw new Error('Project build output is missing or changed; rebuild the project');
@@ -103,11 +108,12 @@ export async function rebuildBundledProject(core: string, workspace: string, p: 
   const lock = await fs.open(lockFile, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'EEXIST') throw new HttpError(409, 'Project build lock exists; verify the previous builder stopped before recovery'); throw error;
   });
-  const identity = { version: 1, ...scope(core, p), inputs: before.fingerprint };
+  const identity = { version: 1, ...scope(core, p), inputs: before.unit };
   let started = false;
   let stage: Awaited<ReturnType<typeof prepareEmbeddedSnapshot>> | undefined;
   try {
     await lock.writeFile(JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
+    if (before.unit !== before.fingerprint && (await json(path.join(root, PROJECT_BUILD_RECEIPT)).catch(() => null))?.inputs === before.fingerprint) ctx.line(`The cached build of ${p.id} was ${UPGRADE_NOTE}`);
     await receipt(root, PROJECT_BUILD_RECEIPT, { ...identity, status: 'building' }, core, workspace); started = true;
     stage = await prepareEmbeddedSnapshot(core, workspace, root, before, before.plan.excluded);
     await receipt(root, PROJECT_BUILD_RECEIPT, { ...identity, status: 'building', working: path.basename(stage.work) }, core, workspace);

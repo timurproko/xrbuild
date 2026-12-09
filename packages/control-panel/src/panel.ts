@@ -18,9 +18,9 @@ import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
 import { projectFile } from './embedded-projects.ts';
 import { checkPublishedAddress, packagePublication } from './package-embed.ts';
 import { staticSourcesMatchBaseline, trackSourceFinalization } from './embedded-source-refresh.ts';
-import { prepareEmbeddedProject, refreshEmbeddedProject, embeddedSourcesChanged, prepareEmbeddedDependencies, projectWritableRoot, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
+import { prepareEmbeddedProject, refreshEmbeddedProject, embeddedSourcesChanged, workingCopyPreparedWithOneFingerprint, prepareEmbeddedDependencies, projectWritableRoot, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
 import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutput, markEffectiveBuildFailed } from './embedded-project-output.ts';
-import { metadataText } from './embedded-inputs.ts';
+import { metadataText, UPGRADE_NOTE } from './embedded-inputs.ts';
 import { DebugTools } from './debug-tools.ts';
 import { packageDeliveryNeeds, stagePackagerInputs } from './package-staging.ts';
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
@@ -1035,6 +1035,7 @@ export class Panel {
         if (!await embeddedSourcesChanged(this.repo, this.workspace, this.projects, project)) { this.workingCopyRefresh.delete(key); continue; }
         const busy = this.runner.projectId === project.id && this.runner.busy || this.jobs.active().some(job => job.projectId === project.id);
         if (busy) throw new HttpError(409, 'Embedded project is busy');
+        if (await workingCopyPreparedWithOneFingerprint(this.repo, this.workspace, this.projects, project).catch(() => false)) ctx.line(`${name}: the working copy was ${UPGRADE_NOTE}`);
         ctx.line(`${name}: updating to the installed sources…`);
         await refreshEmbeddedProject(this.repo, this.workspace, this.projects, project);
         this.workingCopyRefresh.delete(key); result.updated.push(name);

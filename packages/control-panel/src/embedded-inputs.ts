@@ -89,19 +89,117 @@ export async function buildInventory(root: string, filtered = false, excluded: s
   };
   await visit(); return { files, directories, hashes, fingerprint: digest.digest('hex') };
 }
-export async function embeddedInputs(core: string, excluded: string | string[] = []) {
+/**
+ * The panel's own build source files. The whole fingerprint hashes them, as before; per-package fingerprints carry
+ * COMPONENT_RECIPE instead. A guard test (embedded-recipe.test.ts) records their hash and fails when one changes:
+ * raise COMPONENT_RECIPE when built output could differ, otherwise record the new hash.
+ */
+export const COMPONENT_RECIPE = 1;
+export const COMPONENT_RECIPE_FILES: readonly string[] = ['packages/control-panel/src/browser-build.ts', 'packages/control-panel/src/project-build.ts', 'packages/control-panel/src/embedded-inputs.ts', 'packages/control-panel/src/embedded-workspace.ts', 'packages/control-panel/src/embedded-project-state.ts', 'packages/control-panel/src/embedded-source-refresh.ts', 'packages/control-panel/src/embedded-project-output.ts', 'packages/control-panel/src/service-artifacts.ts', 'packages/control-panel/src/component-resolver.ts', 'packages/control-panel/src/plugin-manager.ts'];
+/** Core inputs that belong to the managed runtime package (`.app-runtime`) rather than to the shared part. */
+const RUNTIME_INPUTS = new Set(['packages/runtime/src', 'packages/runtime/package.json', 'packages/control-panel/src/app-runtime.ts']);
+const CORE_TREES = ['packages/runtime/src', 'packages/sdk/src', 'packages/ui-kit/src', 'packages/app-icon/src', 'packages/react/src'];
+const CORE_FILES = ['packages/runtime/package.json', 'packages/control-panel/src/app-runtime.ts', 'package.json', 'pnpm-lock.yaml', 'tools/fetch-deps/deps.lock.json', 'packages/sdk/package.json', 'packages/ui-kit/package.json', 'packages/react/package.json', 'packages/control-panel/package.json', ...COMPONENT_RECIPE_FILES];
+/**
+ * `units`: each workspace package has its own fingerprint, made of its own files, the shared part and its dependencies'
+ * fingerprints. `whole`: one fingerprint for everything, as before. `XRB_REBUILD_SCOPE` selects one; without it the
+ * development panel (`XRB_DEV_SNAPSHOT`) uses `units` and the user panel `whole`.
+ */
+export type RebuildScope = 'units' | 'whole';
+export function rebuildScope(env: NodeJS.ProcessEnv = process.env): RebuildScope {
+  const value = env.XRB_REBUILD_SCOPE?.trim().toLowerCase();
+  if (value === 'units' || value === 'whole') return value;
+  return env.XRB_DEV_SNAPSHOT ? 'units' : 'whole';
+}
+/** A workspace package as `embeddedWorkspacePlan` lists it (relative to `embedded/`). */
+export interface InputPackage { name: string; relative: string; dependencies: readonly string[] }
+/**
+ * `fingerprint` covers everything (`embedded/`, core package sources, pins and the panel's build sources); a snapshot is
+ * checked against it while it is copied. With `packages`, `shared` covers what belongs to no package and `units` holds
+ * one fingerprint per package (see RebuildScope); in `whole` scope both equal `fingerprint`.
+ */
+export async function embeddedInputs(core: string, excluded: string | string[] = [], packages: readonly InputPackage[] = [], scope: RebuildScope = rebuildScope()) {
   const root = await containedPath(canonicalFuturePath(core), 'embedded');
-  const tree = await buildInventory(root, true, excluded), sdk: string[] = [];
-  for (const relative of ['packages/runtime/src', 'packages/sdk/src', 'packages/ui-kit/src', 'packages/app-icon/src', 'packages/react/src']) {
+  const tree = await buildInventory(root, true, excluded), sdk: string[] = [], digests = new Map<string, string>();
+  for (const relative of CORE_TREES) {
     const source = await containedPath(canonicalFuturePath(core), relative).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-    sdk.push(source ? (await buildInventory(source)).fingerprint : 'missing');
+    sdk.push(source ? (await buildInventory(source)).fingerprint : 'missing'); digests.set(relative, sdk.at(-1)!);
   }
-  for (const relative of ['packages/runtime/package.json', 'packages/control-panel/src/app-runtime.ts', 'package.json', 'pnpm-lock.yaml', 'tools/fetch-deps/deps.lock.json', 'packages/sdk/package.json', 'packages/ui-kit/package.json', 'packages/react/package.json', 'packages/control-panel/package.json', 'packages/control-panel/src/browser-build.ts', 'packages/control-panel/src/project-build.ts', 'packages/control-panel/src/embedded-inputs.ts', 'packages/control-panel/src/embedded-workspace.ts', 'packages/control-panel/src/embedded-project-state.ts', 'packages/control-panel/src/embedded-source-refresh.ts', 'packages/control-panel/src/embedded-project-output.ts', 'packages/control-panel/src/service-artifacts.ts', 'packages/control-panel/src/component-resolver.ts', 'packages/control-panel/src/plugin-manager.ts']) {
+  for (const relative of CORE_FILES) {
     const file = await containedPath(canonicalFuturePath(core), relative).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
     if (file && (await fs.lstat(file)).nlink !== 1) throw new Error('Core build input uses a hard link');
-    sdk.push(file ? inputHash(await fs.readFile(file, 'utf8')) : 'missing');
+    sdk.push(file ? inputHash(await fs.readFile(file, 'utf8')) : 'missing'); digests.set(relative, sdk.at(-1)!);
   }
-  return { ...tree, root, sourceFingerprint: tree.fingerprint, fingerprint: inputHash([tree.fingerprint, ...sdk].join('\0')) };
+  const fingerprint = inputHash([tree.fingerprint, ...sdk].join('\0'));
+  const split = scope === 'whole' ? { shared: fingerprint, units: Object.fromEntries(packages.map(pkg => [pkg.name, fingerprint])) as Record<string, string> } : splitInputs(tree, digests, packages);
+  return { ...tree, root, sourceFingerprint: tree.fingerprint, fingerprint, scope, ...split };
+}
+/** The package an `embedded/` entry belongs to: the deepest package directory that holds it, or none (shared). */
+export function packageOwner<T extends InputPackage>(packages: readonly T[]): (name: string) => T | undefined {
+  const deepest = [...packages].sort((a, b) => b.relative.length - a.relative.length);
+  return name => deepest.find(pkg => name === pkg.relative || name.startsWith(`${pkg.relative}/`));
+}
+/**
+ * Whether an `embedded/` entry is an input of the package in `relative`: its own, a dependency's or a shared entry. For
+ * a folder that is no package, shared entries only; in `whole` scope every entry.
+ */
+export function packageFollows(packages: readonly InputPackage[], relative: string, scope: RebuildScope): (name: string) => boolean {
+  if (scope === 'whole') return () => true;
+  const byName = new Map(packages.map(pkg => [pkg.name, pkg])), closure = new Set<string>(), owner = packageOwner(packages);
+  const visit = (pkg: InputPackage | undefined) => { if (!pkg || closure.has(pkg.name)) return; closure.add(pkg.name); for (const name of pkg.dependencies) visit(byName.get(name)); };
+  visit(packages.find(pkg => pkg.relative === relative));
+  return name => { const pkg = owner(name); return !pkg || closure.has(pkg.name); };
+}
+/** Assigns every entry to the deepest package directory that holds it; an entry that fits no package is shared. */
+function splitInputs(tree: { hashes: Record<string, string> }, digests: Map<string, string>, packages: readonly InputPackage[]) {
+  const ownerOf = packageOwner(packages);
+  const own = new Map<string, string[]>(packages.map(pkg => [pkg.name, []])), shared: string[] = [`recipe\0${COMPONENT_RECIPE}`];
+  for (const name of Object.keys(tree.hashes).sort()) {
+    const owner = ownerOf(name);
+    (owner ? own.get(owner.name)! : shared).push(`${name}\0${tree.hashes[name]}`);
+  }
+  const runtime = packages.find(pkg => pkg.relative === RUNTIME_PACKAGE);
+  for (const [relative, digest] of digests) {
+    if (COMPONENT_RECIPE_FILES.includes(relative)) continue;
+    (runtime && RUNTIME_INPUTS.has(relative) ? own.get(runtime.name)! : shared).push(`core:${relative}\0${digest}`);
+  }
+  const sharedFingerprint = inputHash(['shared', ...shared].join('\0')), units: Record<string, string> = Object.create(null);
+  const byName = new Map(packages.map(pkg => [pkg.name, pkg])), active = new Set<string>();
+  const unit = (pkg: InputPackage): string => {
+    if (units[pkg.name]) return units[pkg.name];
+    if (active.has(pkg.name)) throw new Error('Embedded workspace dependency graph contains a cycle');
+    active.add(pkg.name);
+    const dependencies = [...pkg.dependencies].sort().map(name => {
+      const dependency = byName.get(name);
+      if (!dependency) throw new Error(`Missing embedded workspace dependency: ${name}`);
+      return `${name}\0${unit(dependency)}`;
+    });
+    active.delete(pkg.name);
+    return units[pkg.name] = inputHash(['unit', pkg.name, pkg.relative, ...own.get(pkg.name)!, sharedFingerprint, ...dependencies].join('\0'));
+  };
+  for (const pkg of packages) unit(pkg);
+  return { shared: sharedFingerprint, units };
+}
+/** Plugin packages (under `plugins/`) and the packages they depend on, in the given (build) order. */
+export function componentPackages<T extends InputPackage>(packages: readonly T[]): T[] {
+  const byName = new Map(packages.map(pkg => [pkg.name, pkg])), needed = new Set<string>();
+  const visit = (pkg: T) => { if (needed.has(pkg.name)) return; needed.add(pkg.name); for (const name of pkg.dependencies) visit(byName.get(name)!); };
+  for (const pkg of packages) if (pkg.relative.startsWith('plugins/')) visit(pkg);
+  return packages.filter(pkg => needed.has(pkg.name));
+}
+type SplitInputs = { fingerprint: string; scope: RebuildScope; shared: string; units: Record<string, string> };
+/** Said in the job log when a receipt holds the one fingerprint of an earlier version, so it is rebuilt once. */
+export const UPGRADE_NOTE = 'prepared by an earlier version, with one fingerprint for every embedded input: this happens once after the upgrade.';
+/** What application components are built from: the shared part and the plugin packages with their dependencies. */
+export function componentFingerprint(inputs: SplitInputs, packages: readonly InputPackage[]): string {
+  if (inputs.scope === 'whole') return inputs.fingerprint;
+  return inputHash(['components', inputs.shared, ...componentPackages(packages).map(pkg => pkg.name).sort().map(name => `${name}\0${inputs.units[name]}`)].join('\0'));
+}
+/** The fingerprint of the package in `relative` (its files, the shared part and its dependencies), or the shared part. */
+export function packageFingerprint(inputs: SplitInputs, packages: readonly InputPackage[], relative: string): string {
+  if (inputs.scope === 'whole') return inputs.fingerprint;
+  const pkg = packages.find(candidate => candidate.relative === relative);
+  return pkg ? inputs.units[pkg.name] : inputs.shared;
 }
 /** The user-owned state of the core's embedded workspace: operations, generations and package stores. */
 export function embeddedStateRoot(core: string, workspace: string) {
@@ -201,10 +299,11 @@ async function completeStore(store: string, key: string): Promise<boolean> {
   try { const marker = await buildJson(path.join(store, PACKAGE_STORE_COMPLETE)); return marker?.version === 1 && marker.key === key && marker.status === 'complete'; }
   catch { return false; }
 }
-export async function prepareEmbeddedSnapshot(core: string, workspace: string, root: string, before: Awaited<ReturnType<typeof embeddedInputs>>, excluded: string | string[] = []) {
+/** `inputs` is what the generation's `.xrb-working.json` records (a working copy records its app's fingerprint). */
+export async function prepareEmbeddedSnapshot(core: string, workspace: string, root: string, before: Awaited<ReturnType<typeof embeddedInputs>>, excluded: string | string[] = [], inputs = before.fingerprint) {
   await buildStateDirectory(core, workspace, root);
   const work = await fs.mkdtemp(path.join(root, 'w-')), snapshot = path.join(work, 'workspace'); await fs.mkdir(snapshot);
-  const markWorking = (status: 'working' | 'complete' | 'failed') => writeBuildReceipt(work, '.xrb-working.json', { version: 1, core: canonicalFuturePath(core), workspace: canonicalFuturePath(workspace), cacheRoot: canonicalFuturePath(root), source: before.root, generation: path.basename(work), inputs: before.fingerprint, status }, core, workspace);
+  const markWorking = (status: 'working' | 'complete' | 'failed') => writeBuildReceipt(work, '.xrb-working.json', { version: 1, core: canonicalFuturePath(core), workspace: canonicalFuturePath(workspace), cacheRoot: canonicalFuturePath(root), source: before.root, generation: path.basename(work), inputs, status }, core, workspace);
   await markWorking('working');
   for (const name of before.directories) { assertWritablePath(core, workspace, path.join(snapshot, name)); await fs.mkdir(path.join(snapshot, name), { recursive: true }); }
   for (const name of before.files) {

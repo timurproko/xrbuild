@@ -258,12 +258,28 @@ Focused checks: `node --test packages/control-panel/test/rebuild-components.test
 packages/control-panel/test/host-runtime-reuse.test.ts packages/control-panel/test/embedded-package-store.test.ts
 packages/control-panel/test/cache-maintenance.test.ts`.
 
+What makes embedded output stale depends on the rebuild scope (`XRB_REBUILD_SCOPE`). With `units`, the default of the
+development panel (`XRB_DEV_SNAPSHOT`), every workspace package has its own fingerprint: its files, the shared inputs
+and the fingerprints of the packages it depends on. A file belongs to the deepest package folder that holds it; a file
+of no package (root manifests, the lock file, docs, plugin folders without a `package.json`), the core packages an app
+can import (`sdk`, `ui-kit`, `react`, `app-icon`) and the dependency pins are shared and invalidate everything.
+Application components follow the shared inputs and the plugin packages (under `plugins/`) with their dependencies,
+and their rebuild builds only those packages, so an app change asks for no Rebuild. An app's cached build and working
+copy follow that app's package; a static app without a package follows the shared inputs. The panel's own build source
+files enter as `COMPONENT_RECIPE` in `embedded-inputs.ts`: `test/embedded-recipe.test.ts` fails when one changes, until
+the number is raised (output could differ) or the recorded hash is updated with a note. With `whole`, the user panel's
+default, one fingerprint covers everything, as before. Receipts made with one fingerprint are rebuilt once after
+switching to `units`, and the job log says so. Focused checks: `node --test packages/control-panel/test/rebuild-scope.test.ts
+packages/control-panel/test/embedded-recipe.test.ts packages/control-panel/test/component-scope.test.ts
+packages/control-panel/test/app-scope.test.ts packages/control-panel/test/rebuild-equivalence.test.ts`.
+
 Rebuild writes how long each step and its main parts took as job lines `<label>: <seconds> s` (also for a step that
 fails or is cancelled) and ends with `Rebuild took <seconds> s: <label> <seconds> s, …`. To measure Rebuild in five
 fixed cases (first build, nothing changed, one plugin file, one app file, one host source changed), run the
 disposable benchmark, which is not part of `pnpm test` and never writes to the checkout:
 `XRB_BENCH_ROOT=<new empty folder outside the checkout> node packages/control-panel/test/fixtures/rebuild-bench.ts`.
-Its header comment lists the cases, options and output format; speed changes compare against the same cases. It runs
+Its header comment lists the cases, options and output format; speed changes compare against the same cases. Set
+`XRB_REBUILD_SCOPE=units` to measure the development panel's per-package fingerprints; the header names the scope. It runs
 plain Rebuild's recipe (the native step only when it is outdated); the measured results of each speed change are in
 its OpenSpec design file.
 
