@@ -28,8 +28,8 @@ The maintainer integration decision accepts these scenarios:
     "Component installs share one store per lock file, install offline once complete and recover from a damaged store online.",
     "Cache cleanup keeps the current lock file's package store and offers the others for removal."
   ],
-  "archiveDigest": "54beab4c5928bbaf4367f1f03672138bdc44f5452c765cd29f2daa619d84cc66",
-  "specDigest": "1fc8edd8d56f6943d19f9a4dd772e800aa848a2baea8df65d47b9ee9a055ab8a",
+  "archiveDigest": "d90eac6b7d00bcf11dab4559187d86c70e27147e3d098f6dcd12ce1199873836",
+  "specDigest": "dee04537b38a0f9fce945d97ccf79c9f8216e6057e9f348c6f8467bb388cbce1",
   "tasksDigest": "b74c38897a875fa31252e0b4a5a1167340fbdab711a826c95995ccbba150c8de",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
