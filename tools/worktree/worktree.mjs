@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Task checkouts: one per task in .worktrees/<name> (git-ignored), on its own branch from origin/main.
-// Only fetched core third_party/ entries are linked (directory junctions). Private workspaces are independent
+// Only fetched core .cache/native-deps/ entries are linked (directory junctions). Private workspaces are independent
 // task-local clones, never shared.
 //
-//   pnpm worktree add <type/short-desc>        new branch + .worktrees/<short-desc>, linked third_party, pnpm install
+//   pnpm worktree add <type/short-desc>        new branch + .worktrees/<short-desc>, linked native deps, pnpm install
 //   pnpm worktree enter <type/short-desc>      create or re-enter a matching clean task checkout; retry failed installs
 //
 // Removing a finished checkout is not this tool's job: the shared delivery workflow does it (`delivery cleanup`).
@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { coreNativeDepsDir, migrateLegacyNativeDeps } from '../fetch-deps/native-deps.mjs';
 
 // The branch types of the shared delivery workflow.
 const TYPES = ['feature', 'fix', 'refactor', 'docs', 'test', 'chore', 'style'];
@@ -57,11 +58,13 @@ export function unlinkThirdParty(dir) {
 }
 
 const sharedDependencyTrees = (root) => [
-  { label: 'third_party', dir: path.join(root, 'third_party') },
+  { label: '.cache/native-deps', dir: coreNativeDepsDir(root) },
 ];
 
-/** Links only fetched core dependencies into one task worktree. */
+/** Links only fetched core dependencies into one task worktree, after moving either checkout's legacy third_party/ entries. */
 export function linkWorktreeDependencies(root, dir, log = console.log) {
+  migrateLegacyNativeDeps(root, { log, warn: log });
+  if (path.resolve(dir) !== path.resolve(root)) migrateLegacyNativeDeps(dir, { log, warn: log });
   const result = {};
   for (const tree of sharedDependencyTrees(root)) {
     const linked = linkThirdParty(tree.dir, path.join(dir, path.relative(root, tree.dir)));

@@ -33,7 +33,7 @@ test('bridge build recipe uses verified workspace-only native dependencies and r
   await write(path.join(core, 'packages/control-panel/src/host-build.ts'), 'export function findCmake(){return "fixture-cmake";}export function visualStudioGenerator(){return "fixture-generator";}');
   assert.equal((await nativeDependencyStatus(core, workspace)).ready, true);
   assert.equal(await nativeDependencyRoot(core, workspace), cached);
-  await assert.rejects(fs.access(path.join(core, 'third_party/nlohmann/nlohmann/json.hpp')), /ENOENT/);
+  await assert.rejects(fs.access(path.join(core, '.cache/native-deps/nlohmann/nlohmann/json.hpp')), /ENOENT/);
   const commands = path.join(root, 'commands.jsonl');
   const build = () => execute(process.execPath, ['--loader', pathToFileURL(path.join(import.meta.dirname, 'fixtures/bridge-build-loader.mjs')).href, path.join(REPO, 'embedded/plugins/input-hands/samples/hand-tracking/bridge/build.mjs')], { env: { ...process.env, XRB_CORE: core, XRB_HOME: workspace, XRB_BRIDGE_CMAKE: 'fixture-cmake', XRB_BRIDGE_GENERATOR: 'fixture-generator', XRB_BRIDGE_TEST_COMMANDS: commands } });
   await build();

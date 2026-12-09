@@ -25,8 +25,11 @@ import { REPO } from '../src/env.ts';
  * Recipe 1, new hash (panel-polish-and-station-fixes): plugin-manager.ts reads an optional enabledByDefault manifest flag
  * and an optional enabled preference list. Which plugins are on is a runtime preference, as before; build commands,
  * installed dependencies and built output are unchanged.
+ * Recipe 1, new hash (native-deps-cache): embedded-inputs.ts also refuses a build workspace under the core's `.cache/`,
+ *   where fetched native dependencies now live. That only rejects a workspace location; build commands, installed
+ *   dependencies and built output are unchanged.
  */
-const RECORDED = { recipe: 1, files: '3b3bbff26901110498b4a51616b59d9412f3e1eb9e0f3ab2a6257f2fed24bfd7' };
+const RECORDED = { recipe: 1, files: 'f6ddcbd609233a7e12304b02bba3d19f22d786bae35cac719ccb34497e7512d9' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

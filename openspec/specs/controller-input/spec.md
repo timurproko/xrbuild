@@ -58,6 +58,14 @@ none) and a default mapping, expose the current mapping and accept a replacement
 - **WHEN** the mapping is replaced while a controller holds a target through an action the new mapping no longer binds
 - **THEN** that hold ends with reason `release`
 
+#### Scenario: A long frame steps once
+- **WHEN** the thumbstick is held on a hovered Slider and one frame takes several seconds
+- **THEN** that frame steps the Slider at most once and stepping goes on at the normal rate afterwards
+
+#### Scenario: A diagonal thumbstick presses one direction
+- **WHEN** the thumbstick is pushed diagonally with the default mapping
+- **THEN** only the direction of the larger axis is pressed, so the hovered control steps at the single rate and up-left or down-right does not cancel
+
 ### Requirement: App actions reach the app
 
 A mapping MAY bind an input to an action id that is not a core action. The runtime SHALL deliver such an app action
@@ -80,7 +88,8 @@ axis input while it is not zero and once more at zero. It SHALL NOT emit other a
 
 In a WebXR session the runtime SHALL read every tracked-pointer input source without a hand each frame: its target
 ray and grip pose in the panel frame and, for an `xr-standard` gamepad, trigger, squeeze, thumbstick axes and click,
-the face buttons and menu. Press edges SHALL also come from `select` and `squeeze` events.
+the face buttons and menu. Press edges SHALL also come from `select` and `squeeze` events. A page that declares
+`xrInputs.controllers` false SHALL have no controller read or drawn.
 
 #### Scenario: A controller clicks a Button
 - **WHEN** a controller's ray points at a Button and its trigger is pressed and released
@@ -105,6 +114,14 @@ the face buttons and menu. Press edges SHALL also come from `select` and `squeez
 #### Scenario: Gamepad without the standard mapping
 - **WHEN** a controller's gamepad does not report the `xr-standard` mapping
 - **THEN** trigger and squeeze still act through `select` and `squeeze` events and the other inputs stay idle
+
+#### Scenario: A fast double press is two presses
+- **WHEN** a held trigger gets `selectend` and then `selectstart` between two frames, and is released later
+- **THEN** the target under the ray receives a release and a new press, and a Button emits two clicks
+
+#### Scenario: A page without controllers
+- **WHEN** a page declares `xrInputs.controllers` false and a controller is tracked in its session
+- **THEN** the controller is not read, drives no pointer or action, and no ray or cursor is drawn for it
 
 ### Requirement: Controllers show a ray and a hit cursor
 

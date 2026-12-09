@@ -66,7 +66,7 @@ test('catalog resolves equivalent schemas with distinct source, dependency and w
   assert.deepEqual(catalog.selected.map(p => p.key), ['bundled:product', 'workspace:external']);
   const [product, external] = catalog.selected;
   assert.equal(product.meta.version, external.meta.version);
-  assert.equal(product.dependencyRoot, path.join(f.core, 'third_party'));
+  assert.equal(product.dependencyRoot, path.join(f.core, '.cache', 'native-deps'));
   assert.equal(external.dependencyRoot, path.join(f.workspace, 'third_party'));
   assert.equal(product.configDir, path.join(f.workspace, 'config/plugins/product'));
   assert.equal(product.readOnly, true);

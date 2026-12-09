@@ -7,6 +7,7 @@ import { canonicalFuturePath, nativeBinaryFingerprint, nativeDirectory } from '.
 import { validateHostCache } from './host-artifacts.ts';
 import { assertWritablePath } from './project-access.ts';
 import { JobCancelled, type JobContext } from './jobs.ts';
+import { coreNativeDepsDir, migrateLegacyNativeDeps } from '../../../tools/fetch-deps/native-deps.mjs';
 
 const RECEIPT = 'dependencies.json';
 const digest = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -30,7 +31,7 @@ async function inputs(core: string) {
   return { revision: digest(Buffer.concat([lock, sources])), pins };
 }
 async function requiredFiles(root: string, pins: Record<string, string>): Promise<void> {
-  // A shared core third_party root may resolve elsewhere; all descendants must still be plain.
+  // A shared core dependency root may resolve elsewhere; all descendants must still be plain.
   const resolved = canonicalFuturePath(root);
   for (const relative of ['cef/cmake/FindCEF.cmake', 'cef/include/cef_version.h', 'cef/Release/libcef.dll', 'cef/Release/libcef.lib', 'nlohmann/nlohmann/json.hpp']) {
     let current = resolved;
@@ -62,8 +63,14 @@ async function cached(core: string, workspace: string): Promise<{ root: string; 
   return { root, receipt };
 }
 export interface NativeDependencyStatus { ready: boolean; root: string; revision: string; problem: string | null; blocked: boolean }
+/** The developer fallback: the checkout's fetched root, after moving an older checkout's third_party/ entries there. */
+function developerRoot(core: string): string {
+  try { migrateLegacyNativeDeps(core); }
+  catch (error) { console.warn(`Could not move legacy native dependencies: ${(error as Error).message}`); }
+  return coreNativeDepsDir(core);
+}
 export async function nativeDependencyStatus(core: string, workspace: string): Promise<NativeDependencyStatus> {
-  const fallback = path.join(core, 'third_party');
+  const fallback = developerRoot(core);
   let sourceRevision = '';
   try {
     const source = await inputs(core); sourceRevision = source.revision;
@@ -81,7 +88,7 @@ export async function nativeDependencyStatus(core: string, workspace: string): P
 /** Developer defaults stay unchanged until an explicit user cache has been published. */
 export async function nativeDependencyRoot(core: string, workspace: string): Promise<string> {
   const saved = await cached(core, workspace);
-  if (!saved) return path.join(core, 'third_party');
+  if (!saved) return developerRoot(core);
   const source = await inputs(core);
   if (saved.receipt.revision !== source.revision) throw new Error('Native dependency inputs changed; use Desktop setup');
   await requiredFiles(saved.root, source.pins);

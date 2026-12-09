@@ -20,6 +20,8 @@ export interface ControllerFrame {
   pressed: Partial<Record<ControllerButtonInput, boolean>>;
   /** presses that started and ended since the last frame (a tap shorter than a frame), per button */
   taps?: Partial<Record<ControllerButtonInput, number>>;
+  /** the press held at the last frame ended and a new one started since (a fast double press), per button */
+  repressed?: Partial<Record<ControllerButtonInput, boolean>>;
   /** thumbstick, -1..1: x right positive, y up positive */
   axes: { x: number; y: number };
 }
@@ -38,8 +40,12 @@ export interface ControllerPanelControl {
   movePanel(deltaM: number): void;
 }
 
-/** Thumbstick: a direction counts as pressed past PRESS and released below RELEASE; axes read zero inside DEAD_ZONE. */
-export const THUMBSTICK = { PRESS: 0.6, RELEASE: 0.4, DEAD_ZONE: 0.15 } as const;
+/**
+ * Thumbstick: a direction counts as pressed past PRESS and released below RELEASE; axes read zero inside DEAD_ZONE.
+ * Only the dominant axis presses directions (ties go to y); an axis with a direction held stays dominant until the
+ * other one leads it by AXIS_MARGIN.
+ */
+export const THUMBSTICK = { PRESS: 0.6, RELEASE: 0.4, DEAD_ZONE: 0.15, AXIS_MARGIN: 0.2 } as const;
 /** Step actions repeat while their input stays down: first after DELAY seconds, then every INTERVAL seconds. */
 export const STEP_REPEAT = { DELAY: 0.4, INTERVAL: 0.12 } as const;
 /** move-panel speed at full deflection, metres per second. */
@@ -105,7 +111,8 @@ export class ControllerActions {
       for (const input of BUTTONS) {
         const was = mem.down.has(input), is = now.has(input);
         const taps = was || is ? 0 : c.taps?.[input] ?? 0;
-        if (!was && is) this.buttonDown(c, mem, input);
+        if (was && is && c.repressed?.[input]) { this.buttonUp(c, mem, input); this.buttonDown(c, mem, input); }
+        else if (!was && is) this.buttonDown(c, mem, input);
         else if (was && !is) this.buttonUp(c, mem, input);
         else if (was && is) this.buttonRepeat(c, mem, input, dt);
         for (let i = 0; i < taps; i++) { this.buttonDown(c, mem, input); this.buttonUp(c, mem, input); }
@@ -132,8 +139,13 @@ export class ControllerActions {
     const out = new Set<ControllerButtonInput>();
     for (const [input, on] of Object.entries(c.pressed)) if (on) out.add(input as ControllerButtonInput);
     const dir = (input: ControllerButtonInput, v: number) => { if (v >= (mem.down.has(input) ? THUMBSTICK.RELEASE : THUMBSTICK.PRESS)) out.add(input); };
-    dir('thumbstick-up', c.axes.y); dir('thumbstick-down', -c.axes.y);
-    dir('thumbstick-right', c.axes.x); dir('thumbstick-left', -c.axes.x);
+    // one direction at a time: a diagonal must not step twice as fast, nor press opposite steps that cancel
+    const ax = Math.abs(c.axes.x), ay = Math.abs(c.axes.y);
+    const xHeld = mem.down.has('thumbstick-right') || mem.down.has('thumbstick-left');
+    const yHeld = mem.down.has('thumbstick-up') || mem.down.has('thumbstick-down');
+    const useY = xHeld ? ay >= ax + THUMBSTICK.AXIS_MARGIN : yHeld ? ax < ay + THUMBSTICK.AXIS_MARGIN : ay >= ax;
+    if (useY) { dir('thumbstick-up', c.axes.y); dir('thumbstick-down', -c.axes.y); }
+    else { dir('thumbstick-right', c.axes.x); dir('thumbstick-left', -c.axes.x); }
     return out;
   }
 
@@ -171,9 +183,11 @@ export class ControllerActions {
     const action = boundAction(this.current, c.hand, input);
     if (action !== 'step-up' && action !== 'step-down') { mem.repeat.delete(input); return; }
     let next = left - dt;
-    while (next <= 0) {
+    if (next <= 0) {
+      // at most one step per frame: a long frame (a hitch, a hidden tab) must not throw the control across its range
       this.interaction.rayStep(c.id, action === 'step-up' ? 1 : -1);
       next += STEP_REPEAT.INTERVAL;
+      if (next <= 0) next = STEP_REPEAT.INTERVAL;
     }
     mem.repeat.set(input, next);
   }

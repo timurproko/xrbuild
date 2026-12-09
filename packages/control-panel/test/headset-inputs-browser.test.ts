@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('the headset Build tab offers Hands and Controllers, checked by default, and saves an unchecked one as false', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('the headset Build tab offers Hands and Controllers checked and Hand ray unchecked by default, and saves each change', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(scratch, 'headset-inputs-browser-'));
@@ -44,6 +44,16 @@ test('the headset Build tab offers Hands and Controllers, checked by default, an
       assert.equal(await evaluate(`document.querySelector('#act-headset-hands').checked`), true);
       await evaluate(`document.querySelector('#act-headset-controllers').click()`);
       await until(`fetch('/api/projects').then(r=>r.json()).then(d=>!Object.hasOwn(d.projects.find(p=>p.id==='headset-proof').manifest, 'headset'))`);
+      // The hand ray: unchecked by default, saved as true, and unavailable while Hands is unchecked.
+      await until(`!!document.querySelector('#act-headset-handRay') && !document.querySelector('#act-headset-handRay').closest('label').hasAttribute('aria-busy')`);
+      assert.equal(await evaluate(`document.querySelector('#act-headset-handRay').checked || document.querySelector('#act-headset-handRay').disabled`), false);
+      await evaluate(`document.querySelector('#act-headset-handRay').click()`);
+      await until(`fetch('/api/projects').then(r=>r.json()).then(d=>d.projects.find(p=>p.id==='headset-proof')?.manifest.headset?.handRay === true)`);
+      assert.deepEqual((await manifest()).headset, { handRay: true });
+      await until(`!document.querySelector('#act-headset-hands')?.closest('label')?.hasAttribute('aria-busy') && document.querySelector('#act-headset-handRay').checked`);
+      await evaluate(`document.querySelector('#act-headset-hands').click()`);
+      await until(`fetch('/api/projects').then(r=>r.json()).then(d=>d.projects.find(p=>p.id==='headset-proof')?.manifest.headset?.hands === false)`);
+      await until(`!!document.querySelector('#act-headset-handRay')?.disabled`);
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

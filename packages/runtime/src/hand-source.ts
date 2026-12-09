@@ -12,14 +12,21 @@ export function handSourcePolicy(hosted: boolean, search = '', bundled?: unknown
   return value === 'off' || value === 'native' || value === 'webxr' ? value : hosted ? 'native' : 'webxr';
 }
 /** What a headset page takes as input: WebXR hands and controllers. */
-export interface HeadsetInputs { hands: boolean; controllers: boolean }
+export interface HeadsetInputs {
+  hands: boolean;
+  controllers: boolean;
+  /** far pointing with a tracked hand's target ray and a pinch: only with hands on and a declared `true` */
+  handRay: boolean;
+}
 /**
  * A headset build's declared inputs (`__APP_XR_INPUTS__`, stamped with the hand policy). Hands need the WebXR hand
- * policy as well; without a declaration (other targets) hands follow that policy and controllers are on.
+ * policy as well; without a declaration (other targets) hands follow that policy and controllers are on. The hand ray
+ * is off unless declared `true`, and never on without hands.
  */
 export function headsetInputs(policy: HandSourcePolicy, declared?: unknown): HeadsetInputs {
   const d = declared && typeof declared === 'object' && !Array.isArray(declared) ? declared as Record<string, unknown> : {};
-  return { hands: policy === 'webxr' && d.hands !== false, controllers: d.controllers !== false };
+  const hands = policy === 'webxr' && d.hands !== false;
+  return { hands, controllers: d.controllers !== false, handRay: hands && d.handRay === true };
 }
 /** Exactly once, after provider panel conversion and before shared filtering/gestures. */
 export function prepareHandFrame(frame: HandsMessage, profile: HandProfile = handProfile()): HandsMessage {

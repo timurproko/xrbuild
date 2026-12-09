@@ -75,7 +75,8 @@ test('the full host build is scheduled only at night or by explicit dispatch', (
   assert.match(ci, /cron: '17 1 \* \* \*'/);
   assert.match(ci, /^  workflow_dispatch:$/m);
   assert.match(native, /uses: actions\/cache@/);
-  assert.ok(native.includes('key: third-party-${{ hashFiles('));
+  assert.match(native, /^          path: \.cache\/native-deps$/m, 'the fetched core native dependencies are cached from .cache/native-deps');
+  assert.ok(native.includes('key: native-deps-${{ hashFiles('));
   for (const step of [
     'node tools/fetch-deps/fetch-deps.mjs',
     'pnpm host --workspace=.artifacts/native-ci --core-only --tests',

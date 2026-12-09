@@ -19,7 +19,7 @@ async function fixture(t: any) {
   const context = { core: path.join(root, 'core'), workspace: path.join(root, 'user') };
   await fs.mkdir(context.core); await fs.mkdir(context.workspace);
   const write = async (file: string, value: any) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
-  const sensor = path.join(context.core, 'third_party/hand-tracking/sensor');
+  const sensor = path.join(context.core, '.cache/native-deps/hand-tracking/sensor');
   const dependency = async () => {
     const files = Object.fromEntries(['include/device.hpp', 'device.lib', 'device.dll', 'NOTICE.txt'].map(name => [name, digest(name)]));
     for (const name of Object.keys(files)) await write(path.join(sensor, name), name);
@@ -37,7 +37,7 @@ test('passive prerequisites distinguish missing SDK, absent/stale bridge, invali
   const f = await fixture(t), services = () => {};
   let ready = await bridgeReadiness(f.context, { services });
   assert.equal(ready.code, 'device-dependency-missing'); assert.equal(ready.recovery, undefined);
-  assert.equal(ready.reason, 'Camera device SDK is missing; add the reviewed SDK under third_party/hand-tracking/sensor.');
+  assert.equal(ready.reason, 'Camera device SDK is missing; add the reviewed SDK under .cache/native-deps/hand-tracking/sensor.');
   await assert.rejects(fs.stat(path.join(f.context.workspace, 'build')));
   await f.dependency();
   assert.equal((await sensorDependency(f.context)).runtime, path.join(f.sensor, 'device.dll'));
@@ -88,7 +88,7 @@ test('explicit rebuild stages current bridge after source update using checked t
   await fs.unlink(path.join(f.sensor, 'dependency.json'));
   assert.deepEqual(await nativeCurrent(f.context), { current: true }, 'a missing SDK leaves nothing for Rebuild to do');
   await rebuildNative(f.context, { line: (line: string) => lines.push(line), async run() { assert.fail('missing SDK must not install or compile'); } }, {});
-  assert.equal(lines.at(-1), 'Camera device SDK is missing; add the reviewed SDK under third_party/hand-tracking/sensor.');
+  assert.equal(lines.at(-1), 'Camera device SDK is missing; add the reviewed SDK under .cache/native-deps/hand-tracking/sensor.');
 });
 
 test('core discovery distinguishes absent, disabled, conflicting and incompatible calibration contributions', async t => {

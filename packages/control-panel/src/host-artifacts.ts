@@ -58,7 +58,7 @@ export async function validateHostCache(repo: string, workspace: string, create 
   const core = canonicalFuturePath(repo), user = canonicalFuturePath(workspace), relative = path.relative(core, user);
   // Repository-local independent .xrbuild is valid; product source/dependency directories are not user roots.
   if (forWrite && (!relative || !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`)
-    && ['native', 'embedded', 'packages', 'third_party', 'templates', 'tools', 'config', 'docs', 'openspec', '.claude'].includes(relative.split(path.sep)[0].toLowerCase())))
+    && ['native', 'embedded', 'packages', 'third_party', '.cache', 'templates', 'tools', 'config', 'docs', 'openspec', '.claude'].includes(relative.split(path.sep)[0].toLowerCase())))
     throw new Error('Host cache workspace must be outside product source and dependency directories');
   const hp = hostCachePaths(repo, workspace);
   await nativeDirectory(workspace, hp.stateRoot, create);
