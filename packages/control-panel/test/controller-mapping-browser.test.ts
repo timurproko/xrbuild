@@ -91,6 +91,28 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       assert.equal(answer, 200);
       await until(`${section}?.querySelector('[data-slot="right.trigger"] .dropdown-btn')?.textContent.includes('Not declared by this app')`);
 
+      // Regression: the change event for this page's own save can arrive before that save's answer. The section must not
+      // redraw then, or a menu opened meanwhile vanishes and the next choice is lost. Hold the save's answer and the
+      // schemas read the event starts, open the next menu, let the real event arrive, then release both.
+      await evaluate(`(()=>{window.__seen=0;window.__events=new EventSource('/api/events');window.__events.addEventListener('controller-mappings-changed',()=>window.__seen++);
+        window.__held=[];window.__hold=true;const real=window.fetch;
+        window.fetch=async(url,init)=>{const r=await real(url,init);const u=String(url),m=(init?.method??'GET').toUpperCase();
+          if(window.__hold&&((m==='PUT'&&u.includes('/bindings'))||(m==='GET'&&u.endsWith('/api/controllers/mappings'))))await new Promise(res=>window.__held.push(res));return r;};return true;})()`);
+      await until(`window.__events.readyState===1`);
+      await choose('left.face-lower', 'Grab');
+      await until(`window.__seen>=1 && window.__held.length>=1`);
+      await evaluate(`${section}.querySelector('[data-slot="right.squeeze"] .dropdown-btn').click()`);
+      await until(`!!document.querySelector('.dropdown-list')`);
+      await sleep(300);
+      await evaluate(`window.__hold=false;window.__held.splice(0).forEach(r=>r());true`);
+      await sleep(500);
+      assert.equal(await evaluate(`${section}.querySelector('[data-slot="right.squeeze"] .dropdown-btn')?.getAttribute('aria-expanded')`), 'true', 'the menu opened during the save stays open');
+      await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Step value up').click()`);
+      for (let i = 0; i < 50; i++) { const b = JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas[0].bindings; if (b.left['button-x'] === 'grab' && b.right.squeeze === 'step-up') break; await sleep(100); }
+      const both = JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas[0].bindings;
+      assert.deepEqual([both.left['button-x'], both.right.squeeze], ['grab', 'step-up'], 'both choices are saved');
+      await evaluate(`window.__events.close();true`);
+
       // Back to a built-in through the Schema field.
       await evaluate(`${section}.querySelector('.controller-schema-select .dropdown-btn').click()`);
       await until(`!!document.querySelector('.dropdown-list')`);
