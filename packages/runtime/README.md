@@ -12,7 +12,7 @@ React controls live at `@app/runtime/ui/react`. The runtime owns the renderer, c
 
 `getAppVersion()` gives the app's version to show: inside the native host the host info's `appVersion`; on a published page in a plain browser the release version publication stamped into the page (`<meta name="app-version">`); otherwise undefined. `getHostInfo()` stays null outside the host.
 
-A headset build declares what its immersive session takes as input in the page (`__APP_XR_INPUTS__`, stamped with the hand policy): `{ hands, controllers, handRay }`: hands and controllers on unless the app's `headset` setting turns one off, `handRay` off unless the setting is `true`. `runtime.xrInputs` gives the result. The session asks for the optional `hand-tracking` feature only when `xrInputs.hands` is on. A page without the declaration (any other target) keeps its hand policy, with controllers on. When `xrInputs.controllers` is off, the runtime neither reads nor draws tracked controllers (see below). `xrInputs.handRay` is on only with hands on and a declared `true` (see Hand ray below).
+A headset build declares what its immersive session takes as input in the page (`__APP_XR_INPUTS__`, stamped with the hand policy): `{ hands, controllers, handRay, controllerModels }`: hands and controllers on unless the app's `headset` setting turns one off, `handRay` off unless the setting is `true`, and `controllerModels` (`realistic`, `simple` or `off`; `simple` when the page has no declaration). `runtime.xrInputs` gives the result. The session asks for the optional `hand-tracking` feature only when `xrInputs.hands` is on. A page without the declaration (any other target) keeps its hand policy, with controllers on. When `xrInputs.controllers` is off, the runtime neither reads nor draws tracked controllers (see below). `xrInputs.handRay` is on only with hands on and a declared `true` (see Hand ray below).
 
 For an offline source distribution, copy this complete directory into the app as `runtime/` and declare `"@app/runtime": "file:./runtime"`. Install dependencies and run the app's ordinary Vite dev/build scripts. No imports leave this package. The panel supplies the same package in its managed dependency snapshot.
 
@@ -23,6 +23,18 @@ target ray and grip pose in the virtual panel's frame and its `xr-standard` game
 pointer of `runtime.interaction` (ids -2, -3, ...; the mouse is -1), so it hovers, presses, drags and grabs the UI
 controls like the mouse, with `source: 'controller'`, and shows a thin ray and a hit cursor (`runtime.controllersObject`).
 Putting the controllers down ends their holds; the hands take over; picking them up again works in the same session.
+
+How controllers are drawn follows `xrInputs.controllerModels`, fixed by the build (there is no switch in the session):
+
+- `realistic`: a model of the controller at its grip pose (`runtime.controllerModelsObject`), with its trigger, squeeze,
+  buttons and thumbstick moving from the gamepad, plus the ray and cursor. The runtime reads the app's own
+  `xr-controllers/manifest.json` (staged by a headset build) the first time a controller appears, matches the
+  controller's WebXR profile list to a staged profile (device id first, then its fallbacks; a model that fails to load
+  tries its own fallbacks) and loads the glTF with three.js's `GLTFLoader`, imported only then. Nothing is fetched from
+  anywhere else. Models take no UI input and hide while a hand is tracked. A controller with no staged profile, a
+  failed model or a missing manifest (one warning) keeps the simple ray.
+- `simple`: the ray and cursor only; no model file is requested.
+- `off`: no model and no ray line; the hit cursor still shows where the controller points, and input works as usual.
 
 Buttons have no fixed meaning: a mapping binds each input of each hand to an action.
 

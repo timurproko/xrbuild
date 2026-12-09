@@ -5,7 +5,7 @@ default branch before starting.
 
 - [x] 1.1 `pnpm vendored add controller-profiles` from the pinned 1.0.20 registry archive with `--root package/`, the three chosen profile folders and `LICENSE.md`; commit only what the tool wrote; `pnpm vendored verify` and `verify --upstream controller-profiles` pass
 - [x] 1.2 `packages/control-panel/src/controller-models.ts`: folder and package constants, `stageControllerModels(appFolder, { repo })` calling `stageVendored` and writing `manifest.json` from the staged `profile.json` files, with relative-path checks
-- [x] 1.3 Tests on the real package: staged bytes equal the manifest hashes, licence and notice present, manifest ids, fallbacks and hands equal each `profile.json`, every visual response of every profile finds its nodes in the GLB, the leak gate accepts the staged tree
+- [x] 1.3 Tests on the real package: staged bytes equal the manifest hashes, licence and notice present, manifest ids, fallbacks and hands equal each `profile.json`, every visual response of every profile finds its nodes in the GLB except the left menu button (no upstream nodes), the leak gate accepts the staged tree
 
 ## 2. Headset controller-model setting
 
@@ -34,5 +34,5 @@ default branch before starting.
 
 ## 6. Documentation
 
-- [ ] 6.1 Runtime README and the headset packager README describe the setting, the three modes, offline loading and the fallback to the ray
-- [ ] 6.2 `docs/controller-models.md`: the vendored package by id, its pinned version and licence, the staged layout, the size impact and how to update the pin with `pnpm vendored update`
+- [x] 6.1 Runtime README and the headset packager README describe the setting, the three modes, offline loading and the fallback to the ray
+- [x] 6.2 `docs/controller-models.md`: the vendored package by id, its pinned version and licence, the staged layout, the size impact and how to update the pin with `pnpm vendored update`

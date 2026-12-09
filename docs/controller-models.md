@@ -1,0 +1,62 @@
+# Controller models
+
+Headset apps can show realistic models of the controllers a person holds, with their buttons, trigger and thumbstick
+moving as they are pressed. The setting is per app: **Build tab → Controller models** (app.json
+`headset.controllerModels`), shown for headset apps while **Controllers** is on.
+
+| Value | What a headset session draws | What the build carries |
+| --- | --- | --- |
+| `realistic` (default, not stored) | a model at each supported controller's grip, plus its ray and cursor | the models, about 2.4 MB |
+| `simple` | the ray and cursor | nothing extra |
+| `off` | only the cursor where a controller points; input still works | nothing extra |
+
+There is no switch inside the headset. Desktop and 3D-display apps never carry the models. A controller whose profile is
+not staged, a model that fails to load, or a page without staged models keeps the simple ray. Browser previews of the
+panel and rebuilds of an exported source tree draw the simple ray (they have no staged models).
+
+## Where the files come from
+
+The models are three profiles of the open WebXR input-profile asset package (MIT), vendored unmodified as the package
+`controller-profiles` in the committed, verified area `third_party/controller-profiles/`
+([vendored material](confidentiality.md#vendored-material)). Its `vendored.json` pins the published version (1.0.20),
+the registry archive and its SHA-256, and the size and SHA-256 of every file; the name guard checks them on every
+commit and CI compares them byte for byte with the archive whenever the package changes.
+
+## How a headset build carries them
+
+For a headset package or publication with `realistic`, the control panel's `stageControllerModels`
+(`packages/control-panel/src/controller-models.ts`) copies the package through `stageVendored` into the built app:
+
+```text
+app/xr-controllers/
+  manifest.json            ours: profile id, folder, fallbacks and hands, read from each profile.json
+  VENDORED-NOTICE.txt      generated: upstream, version, licence, unmodified
+  LICENSE.md               upstream licence, byte for byte
+  dist/profiles/<id>/...   profile.json, left.glb, right.glb, byte for byte
+```
+
+The files join the package inventory, so the Embed APK carries them and works offline, and a published headset site
+serves them from its own origin. An app that has its own `xr-controllers/` folder cannot be packaged with `realistic`.
+
+## In the session
+
+The runtime (`packages/runtime/src/xr-controller-models.ts`, no model files, no device names) reads
+`xr-controllers/manifest.json` the first time a controller appears, picks the first staged profile in the controller's
+WebXR profile list (device id first, then its fallbacks) and loads its glTF with three.js's `GLTFLoader`, imported only
+then. Each frame the model follows the grip pose and moves its nodes from the gamepad through the profile's visual
+responses. The upstream models have no nodes for the left controller's menu button, so that button does not move.
+Models take no UI input and hide while a hand is tracked.
+
+## Size
+
+- Repository: about 2.4 MB, once (again only when the pin changes).
+- Each realistic headset build, APK and published headset site: the same 2.4 MB.
+- Every app: one lazily loaded chunk with three.js's glTF loader, requested only in a realistic headset session.
+
+## Updating the pin
+
+Run `pnpm vendored update controller-profiles --archive <new registry archive URL> --version <version>` in a reviewed
+pull request, then the focused tests:
+`node --test packages/control-panel/test/controller-models.test.ts` and
+`npx tsx --test packages/runtime/test/controller-models.test.ts`. They check the staged bytes, the manifest and that
+every animation node is in its model.

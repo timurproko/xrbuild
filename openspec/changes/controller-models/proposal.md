@@ -20,7 +20,7 @@ and 3D-display apps, must not fetch anything from a CDN at run time and must wor
   is `realistic`, copied through `stageVendored` with the licence and a generated notice, plus our own
   `manifest.json`. Host builds never carry it. The vendored runtime contains no model file and no device name.
 - The runtime resolves each tracked controller's WebXR profile list against the staged manifest, loads the glTF
-  lazily with three.js's own loader and the input-profile `MotionController`, places it at the grip pose, animates
+  lazily with three.js's own loader, places it at the grip pose, animates
   it from gamepad values and hides it while hands are tracked. Unknown controllers and any load failure keep the
   simple ray from `controller-input`; `off` hides the ray line and keeps the cursor.
 

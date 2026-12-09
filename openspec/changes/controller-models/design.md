@@ -65,6 +65,8 @@ third_party/controller-profiles/
     dist/profiles/<profile id>/right.glb
 ```
 
+- The repository ignores `dist/` folders; `.gitignore` re-includes `third_party/*/files/**` so upstream layouts are
+  tracked as published.
 - Device-maker ids appear only in upstream paths and bytes inside the package, which the area allows. Our code,
   tests, specs, docs and PR text use the neutral id `controller-profiles` and read profile ids from the vendored
   `profile.json` files. The exact `add` command line, which spells them, is run once and not written into docs.
@@ -135,9 +137,10 @@ New `packages/control-panel/src/controller-models.ts`:
 - `loadManifest()` fetches `new URL('xr-controllers/manifest.json', document.baseURI)` once per session and
   validates the shape and the relative paths (D2). A failure logs one `[runtime]` warning and treats the session as
   `simple`.
-- Code: `await import('three/examples/jsm/loaders/GLTFLoader.js')` and
-  `await import('three/examples/jsm/libs/motion-controllers.module.js')`, lazy, so Vite emits them as a separate
-  chunk that host apps never request.
+- Code: `await import('three/examples/jsm/loaders/GLTFLoader.js')`, lazy, so Vite emits it as a separate chunk that
+  host apps never request. The input-profile `motion-controllers` module is not imported: it also carries the remote
+  profile-list fetch, and the few rules needed (states, touch thresholds, axes on a unit circle) are a small function
+  of our own (D7).
 - Cache: one parsed glTF and one `profile.json` per profile and hand, `clone(true)` per controller; geometries,
   materials and textures are disposed when the session ends.
 
@@ -159,12 +162,13 @@ a controller whose list holds no staged id gets the ray.
 
 - `XrControllerState` gains `gamepad: { buttons: { value, pressed, touched }[], axes: number[] } | null`, a snapshot
   of the source's gamepad read in `XrControllers.read` (no change to pointer behaviour).
-- Per controller: `new MotionController(inputSourceLike, profileJson, assetUrl)` with the source's handedness,
-  profiles and a gamepad view of that snapshot; each frame call `updateFromGamepad()`.
+- Per frame, each component's state and values come from that snapshot with the input-profile rules (pressed or value 1
+  is pressed; touched or value above 0.05, or an axis beyond 0.1, is touched; axes clamped to the unit circle).
 - Visual responses (own ~30-line function, same rules as the reference factory): per component response, find
   `valueNode`, `minNode`, `maxNode` by name once after load; `transform` responses slerp the quaternion and lerp the
   position between min and max by `value`; `visibility` responses set `visible`. Missing nodes are skipped with one
-  warning per profile and response. Without a gamepad the model shows at rest.
+  warning per profile and response; the vendored models have no nodes for the left menu button, so it stays still.
+  Without a gamepad the model shows at rest.
 
 ### D8. Placement and visibility
 
@@ -181,8 +185,8 @@ a controller whose list holds no staged id gets the ray.
   when the pin is updated), within the area's 8 MiB package limit.
 - Realistic headset build: the same 2.4 MB plus a small manifest and notice, in the built app, the Embed APK (the
   embedded PNG textures barely compress) and the published headset site.
-- Every app build (the runtime is shared): one lazy chunk with `GLTFLoader` and `motion-controllers` (about 124 KB
-  of source, roughly 60 KB minified), emitted but never requested outside a realistic headset session. Host builds
+- Every app build (the runtime is shared): one lazy chunk with three.js's `GLTFLoader` (roughly 60 KB minified),
+  emitted but never requested outside a realistic headset session. Host builds
   get no model files.
 - No download at install, build or run time; CI downloads the pinned archive only to verify a change to the package.
 
@@ -190,8 +194,8 @@ a controller whose list holds no staged id gets the ray.
 
 - [Device names in our text] -> only the vendored upstream bytes and paths hold them; our files use the package id
   and read profile ids from the vendored `profile.json`; the name guard keeps checking everything else.
-- [Upstream node names differ between profiles] -> D7 skips missing nodes; a test loads each vendored profile and
-  checks that every visual response finds its nodes in the GLB.
+- [Upstream node names differ between profiles] -> D7 skips missing nodes; a test checks every visual response of
+  every vendored profile against its GLB: only the left menu button has no nodes upstream.
 - [Staged files and the package leak gate] -> the gate runs unchanged; a test runs it over a staged tree built from
   the real package.
 - [Embed WebView may lack WebXR] -> still open from earlier work; the models only appear where a session runs.
