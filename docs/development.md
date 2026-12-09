@@ -139,6 +139,12 @@ below names the phase (or the existing Rebuild recipe's current named step), not
 remain available in diagnostics. It moves into the panel only after every phase succeeds, or shows why preparation failed.
 `--open` still opens the browser once the panel is ready.
 
+When the host must be compiled and neither the snapshot nor the checkout's `third_party/` has the pinned core native
+libraries (a fresh worktree has not run `pnpm fetch-deps`), Preparing application runtime first downloads them into the
+snapshot's own user-owned generation, exactly like Desktop setup; the checkout is not written. A failure names the
+actual error (for example the compiler's or CMake's message, not only "Command exited with 1") and keeps the latest
+preparation output on the card with **Copy log**, which copies the reason and that output together.
+
 Run from the development checkout (equivalently `pnpm panel:dev --open`). An optional `--from` overrides the
 read-only source selection. The server/core always come from this checkout. Port 5192 is the fresh-copy/snapshot default;
 choose another free `XRB_PANEL_PORT` to keep existing panels running. An occupied port is refused: this command

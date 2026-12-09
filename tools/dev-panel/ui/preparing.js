@@ -1,7 +1,15 @@
 // Shows the development command's preparation and moves into the panel once it answers on this address.
 import { preparationMessage, renderPreparationTitle } from '/preparation-progress.js';
+import { iconSvg } from '/design-system.js';
+import { followLog, installJobLogCopy } from '/job-log.js';
 const title = document.getElementById('preparing-title'), step = document.getElementById('preparing-step');
-const spinner = document.getElementById('preparing-spinner');
+const spinner = document.getElementById('preparing-spinner'), card = document.getElementById('preparing');
+const output = document.getElementById('preparing-output'), log = document.getElementById('preparing-log');
+const copy = document.getElementById('preparing-copy');
+copy.innerHTML = iconSvg('copy');
+let failure = '';
+// The copied text is what someone needs to act on it: the reason, then the output that led to it.
+installJobLogCopy(copy, () => failure);
 const POLL_MS = 500;
 async function poll() {
   try {
@@ -15,6 +23,10 @@ async function poll() {
       title.textContent = 'Preparation failed'; spinner.hidden = true;
       step.textContent = `${reason}${/[.!?]$/.test(reason) ? '' : '.'} Fix it and run the command again.`;
       document.title = 'XR Build · Preparation failed';
+      const text = String(data.log ?? '').trimEnd();
+      failure = text ? `${reason}\n\n${text}` : reason;
+      card.classList.add('is-failed'); card.setAttribute('role', 'alert');
+      output.hidden = !text; followLog(log).show(text);
       return;
     }
     document.title = `XR Build · ${renderPreparationTitle(title, data)}`;
