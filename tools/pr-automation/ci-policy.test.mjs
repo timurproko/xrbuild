@@ -102,19 +102,19 @@ test('fast PR checks remain path-selected and the required check accepts only in
   assert.match(changes, /echo "node=\$\(match/);
   assert.doesNotMatch(ci, /workspace_assets|hand_tracking_runtime|\.xrbuild\/|lfs: true|CORE_READ_TOKEN/);
   assert.match(changes, /\\\.github\//);
-  assert.match(job('node'), /needs\.changes\.outputs\.node == 'true'/);
+  for (const name of ['node', 'control-panel']) assert.match(job(name), /^    if: needs\.readiness\.outputs\.ready == 'true' && needs\.changes\.outputs\.node == 'true'$/m);
   const required = job('required');
-  assert.match(required, /needs: \[readiness, changes, names, openspec, node, embedded, public-build, native\]/);
+  assert.match(required, /needs: \[readiness, changes, names, openspec, node, control-panel, embedded, public-build, native\]/);
   assert.match(required, /!cancelled\(\) && \(github\.event_name != 'pull_request' \|\| !github\.event\.pull_request\.draft\)/);
   assert.match(required, /node tools\/pr-automation\/required\.mjs/);
   const ready = { readiness: { result: 'success', outputs: { ready: 'true' } }, changes: { result: 'success', outputs: { node: 'true', embedded: 'true' } },
-    names: { result: 'success' }, openspec: { result: 'success' }, 'public-build': { result: 'success' }, node: { result: 'success' }, embedded: { result: 'success' }, native: { result: 'skipped' } };
+    names: { result: 'success' }, openspec: { result: 'success' }, 'public-build': { result: 'success' }, node: { result: 'success' }, 'control-panel': { result: 'success' }, embedded: { result: 'success' }, native: { result: 'skipped' } };
   assert.deepEqual(requiredProblems(ready, 'pull_request'), []);
   for (const result of ['skipped', 'failure', 'cancelled', undefined]) {
-    for (const name of ['node', 'embedded']) assert.ok(requiredProblems({ ...ready, [name]: { result } }, 'pull_request').length, `${name}: ${result}`);
+    for (const name of ['node', 'control-panel', 'embedded']) assert.ok(requiredProblems({ ...ready, [name]: { result } }, 'pull_request').length, `${name}: ${result}`);
   }
   assert.ok(requiredProblems({ ...ready, readiness: { result: 'success', outputs: { ready: 'false' } } }, 'pull_request').length);
-  for (const name of ['readiness', 'changes', 'names', 'openspec', 'node', 'embedded', 'public-build']) {
+  for (const name of ['readiness', 'changes', 'names', 'openspec', 'node', 'control-panel', 'embedded', 'public-build']) {
     assert.ok(requiredProblems({ ...ready, [name]: { ...ready[name], result: 'failure' } }, 'pull_request').length, `${name}: real failure`);
   }
   for (const event of ['schedule', 'workflow_dispatch']) {
@@ -123,15 +123,31 @@ test('fast PR checks remain path-selected and the required check accepts only in
   }
   for (const node of ['true', 'false']) for (const embedded of ['true', 'false']) {
     const selected = { ...ready, changes: { result: 'success', outputs: { node, embedded } },
-      node: { result: node === 'true' ? 'success' : 'skipped' }, embedded: { result: embedded === 'true' ? 'success' : 'skipped' } };
+      node: { result: node === 'true' ? 'success' : 'skipped' }, 'control-panel': { result: node === 'true' ? 'success' : 'skipped' },
+      embedded: { result: embedded === 'true' ? 'success' : 'skipped' } };
     assert.deepEqual(requiredProblems(selected, 'pull_request'), []);
-    for (const name of ['node', 'embedded']) {
-      assert.ok(requiredProblems({ ...selected, changes: { result: 'success', outputs: { ...selected.changes.outputs, [name]: undefined } } }, 'pull_request').length, `${name}: missing selection`);
+    for (const [name, output] of [['node', 'node'], ['control-panel', 'node'], ['embedded', 'embedded']]) {
+      assert.ok(requiredProblems({ ...selected, changes: { result: 'success', outputs: { ...selected.changes.outputs, [output]: undefined } } }, 'pull_request').length, `${name}: missing selection`);
       assert.ok(requiredProblems({ ...selected, [name]: { result: selected[name].result === 'success' ? 'skipped' : 'success' } }, 'pull_request').length, `${name}: unexpected result`);
       const missing = { ...selected }; delete missing[name];
       assert.ok(requiredProblems(missing, 'pull_request').length, `${name}: missing job`);
     }
   }
+});
+
+test('control-panel runs as four independent shards of its own test command, outside the recursive run', () => {
+  const shards = job('control-panel');
+  assert.match(shards, /^    name: Node tests \(control-panel \$\{\{ matrix\.shard \}\}\/4\)$/m);
+  assert.match(shards, /^    strategy:\n      fail-fast: false\n      matrix:\n        shard: \[1, 2, 3, 4\]$/m);
+  const script = JSON.parse(readFileSync(new URL('../../packages/control-panel/package.json', import.meta.url), 'utf8')).scripts.test;
+  // The package's own command plus the shard: Node splits the file list by index, so the shards run each file once.
+  const [runner, files] = script.split(' "');
+  assert.equal(runner, 'node --test --test-concurrency=2', 'same per-runner concurrency as the package script');
+  const sharded = `${runner} --test-shard=\${{ matrix.shard }}/4 "${files}`;
+  assert.ok(shards.includes(`- run: ${sharded}\n        working-directory: packages/control-panel`), sharded);
+  for (const step of ['pnpm install --frozen-lockfile', 'cmake --build .artifacts/mesh-supervisor --config Release', 'corepack install']) assert.ok(shards.includes(step), step);
+  assert.match(shards, /XRB_TEST_MESH_SUPERVISOR:/);
+  assert.ok(job('node').includes("- run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' test"));
 });
 
 test('public targets run even on drafts and docs-only PRs and cannot silently skip the aggregate', () => {
@@ -156,10 +172,12 @@ test('public targets run even on drafts and docs-only PRs and cannot silently sk
 });
 
 test('Node CI prepares the pinned Corepack manager before timed fixtures', () => {
-  const node = job('node');
-  const bootstrap = node.indexOf('- run: corepack install');
-  const suites = node.indexOf('- run: pnpm -r --no-bail --if-present test');
-  assert.ok(bootstrap >= 0 && bootstrap < suites, 'populate the separate Corepack cache before running tests');
+  for (const [name, command] of [['node', '- run: pnpm -r --no-bail'], ['control-panel', '- run: node --test']]) {
+    const steps = job(name);
+    const bootstrap = steps.indexOf('- run: corepack install');
+    const suites = steps.indexOf(command);
+    assert.ok(bootstrap >= 0 && bootstrap < suites, `${name}: populate the separate Corepack cache before running tests`);
+  }
   const root = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   const embedded = JSON.parse(readFileSync(new URL('../../embedded/package.json', import.meta.url), 'utf8'));
   assert.equal(root.packageManager, embedded.packageManager, 'one bootstrap covers the pinned embedded manager');

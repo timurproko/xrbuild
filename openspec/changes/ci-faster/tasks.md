@@ -1,7 +1,7 @@
 ## 1. control-panel tests run in four parallel shard jobs
 
-- [ ] 1.1 Add the `control-panel` matrix job (shards 1-4, `fail-fast: false`, same gate, setup and env as Node tests) and drop control-panel from Node tests' recursive run.
-- [ ] 1.2 Require the `control-panel` result in `CI required` with the `node` selection, with policy tests for failed, cancelled, skipped and missing shard results and for the shard command.
+- [x] 1.1 Add the `control-panel` matrix job (shards 1-4, `fail-fast: false`, same gate, setup and env as Node tests) and drop control-panel from Node tests' recursive run.
+- [x] 1.2 Require the `control-panel` result in `CI required` with the `node` selection, with policy tests for failed, cancelled, skipped and missing shard results and for the shard command.
 
 ## 2. The embedded suite runs once per pull request
 
