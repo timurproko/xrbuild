@@ -1,7 +1,7 @@
 ## 1. Runtime reports the page's version
 
-- [ ] 1.1 `getAppVersion()` in `packages/runtime/src/host.ts`, exported from `index.ts`, documented in the runtime README
-- [ ] 1.2 Runtime tests: plain page with and without a valid stamp, hosted page ignores the stamp, `getHostInfo()` stays null
+- [x] 1.1 `getAppVersion()` in `packages/runtime/src/host.ts`, exported from `index.ts`, documented in the runtime README
+- [x] 1.2 Runtime tests: plain page with and without a valid stamp, hosted page ignores the stamp, `getHostInfo()` stays null
 
 ## 2. Publication stamps the release version
 

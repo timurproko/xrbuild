@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { appLaunchUrl, appResumeUrl, cameraProjectionFromBuild, cameraProjectionFromLaunch, coverViewSize, createManagedCamera, createApp, panelPreviewRoute, pointerRayFromCamera, PREVIEW_PROJECTION_CHANNEL, resizeManagedCamera } from '../src/index.ts';
+import { appLaunchUrl, appResumeUrl, cameraProjectionFromBuild, cameraProjectionFromLaunch, coverViewSize, createManagedCamera, createApp, getAppVersion, getHostInfo, panelPreviewRoute, pointerRayFromCamera, PREVIEW_PROJECTION_CHANNEL, resizeManagedCamera } from '../src/index.ts';
 import { FakeSocket, projectionMessage } from './fixtures.ts';
 
 const loopback = { hostname: '127.0.0.1', pathname: '/preview/apps/demo/', search: '?app-camera=orthographic' };
@@ -263,4 +263,39 @@ test('managed runtime follows matching preview projection live and disposes the 
       if (value === undefined) delete g[key]; else g[key] = value;
     }
   }
+});
+
+function withPage(meta: string | null, host: unknown, run: () => void): void {
+  const g = globalThis as typeof globalThis & Record<string, unknown>;
+  const original = { host: g.__APP_HOST__, document: g.document };
+  const document = { querySelector: (selector: string) => selector === 'meta[name="app-version"]' && meta !== null ? { getAttribute: (name: string) => name === 'content' ? meta : null } : null };
+  Object.assign(g, { document });
+  if (host === undefined) delete g.__APP_HOST__; else g.__APP_HOST__ = host;
+  try { run(); } finally {
+    if (original.host === undefined) delete g.__APP_HOST__; else g.__APP_HOST__ = original.host;
+    if (original.document === undefined) delete g.document; else g.document = original.document;
+  }
+}
+
+test('a plain page reports the version publication stamped into it', () => {
+  withPage('0.1.1', undefined, () => {
+    assert.equal(getAppVersion(), '0.1.1');
+    assert.equal(getHostInfo(), null);
+  });
+  withPage('2.0.0-beta.1', undefined, () => assert.equal(getAppVersion(), '2.0.0-beta.1'));
+});
+
+test('a plain page without a valid stamp reports no version', () => {
+  withPage(null, undefined, () => assert.equal(getAppVersion(), undefined));
+  for (const invalid of ['', ' 0.1.1', '<script>', 'v'.repeat(33), '.1']) withPage(invalid, undefined, () => assert.equal(getAppVersion(), undefined));
+  const g = globalThis as typeof globalThis & Record<string, unknown>;
+  const original = g.document;
+  delete g.document;
+  try { assert.equal(getAppVersion(), undefined); } finally { if (original !== undefined) g.document = original; }
+});
+
+test('inside the native host the host version wins and the stamp is ignored', () => {
+  withPage('0.1.1', { version: 2, appVersion: '0.1.7' }, () => assert.equal(getAppVersion(), '0.1.7'));
+  withPage('0.1.1', { version: 2 }, () => assert.equal(getAppVersion(), undefined));
+  withPage('0.1.1', { version: 2, appVersion: 'not valid!' }, () => assert.equal(getAppVersion(), undefined));
 });

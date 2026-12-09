@@ -64,7 +64,7 @@ export { DotShell, icosphereVertices } from './interaction/dot-shell.ts';
 export { GrabRotate, palmQuaternion, pinchCentre, nearestTarget, type SelectTarget } from './interaction/grab.ts';
 export { smoothDamp } from './interaction/smooth-damp.ts';
 export * from './interaction/core/index.ts';
-export { DEFAULT_DISPLAY, getHostInfo, type DisplayInfo, type HostInfo } from './host.ts';
+export { DEFAULT_DISPLAY, getAppVersion, getHostInfo, type DisplayInfo, type HostInfo } from './host.ts';
 export { iconRender, iconReady, iconServing, serveIconCapture, type IconRequest, type IconStudioMessage } from './icon.ts';
 export { fitIcon, iconControls, IconStage, loadAppIcon, updateIcon, type IconFactory } from './icon-object.ts';
 export { connectComponentSettings } from './component-settings-client.ts';
