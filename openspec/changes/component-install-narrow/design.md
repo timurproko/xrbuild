@@ -153,5 +153,42 @@ Case 1 starts with an empty store, so it installs everything (D1 does not apply)
 - **D2 and D3 in code.** `runEmbeddedWorkspace` takes `prepared: { plan, before }` and an `output` callback that runs
   after the package builds and before its one whole-fingerprint recheck; `setupEmbeddedServices` passes both and no
   longer recomputes the component inputs. The output is still fingerprinted twice, at the path readiness checks use.
+- **Development guide.** `docs/development.md` describes the narrowed install and lists the new focused test.
 - **Recipe guard.** The recipe files changed; the recipe stays 1 and the recorded hash is renewed with a note: the
   plugin folders and built output are unchanged (equivalence test), only app dependencies nobody reads are left out.
+
+## Measured results
+
+`XRB_REBUILD_SCOPE=units XRB_BENCH_ROOT=<empty folder> node packages/control-panel/test/fixtures/rebuild-bench.ts`, all
+five cases, three runs per case, medians in seconds, before and after in one session (2026-12-09, same machine and
+settings as above). Before is `225b8c14` (main), after is this change at `ab3fa302`; both checkouts unchanged by the run.
+
+| Step | 1 first build | 2 nothing changed | 3 plugin file | 4 app file | 5 host source |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **checks** | 0.0 → 0.0 | 3.6 → 3.7 | 3.1 → 2.6 | 3.4 → 3.1 | 2.0 → 1.4 |
+| **application components** | 30.2 → 21.0 | — | 20.6 → **10.8** | — | — |
+| component inputs | 1.5 → 1.4 | — | 1.7 → 1.4 | — | — |
+| component plan | 1.5 → — | — | 2.0 → — | — | — |
+| component copy | 2.0 → 1.9 | — | 2.1 → 1.9 | — | — |
+| component install | 17.0 → 13.2 | — | 9.5 → **4.7** | — | — |
+| component build (hand-tracking-input) | 2.3 → 1.8 | — | 1.8 → 1.8 | — | — |
+| component output check | 5.0 → 1.3 | — | 2.9 → 0.4 | — | — |
+| component input recheck | 0.9 → 0.6 | — | 0.5 → 0.4 | — | — |
+| **host and plugins** | 278.3 → 236.5 | skipped | skipped | skipped | 58.1 → 51.0 |
+| **total** | 299.0 → 257.1 | 3.6 → 3.7 | 24.1 → **13.3** | 3.4 → 3.1 | 60.1 → 52.4 |
+
+What the numbers say:
+
+- A plugin file change now costs 13.3 s instead of 24.1 s; application components 10.8 s instead of 20.6 s. The install
+  (4.7 s, narrowed) halves, the plan step is gone, and the output check (0.4 s) walks 2,871 instead of 9,221 files and
+  no longer recomputes the inputs. That is 9.8 s on components, more than the about 7.3 s the plan expected, mainly
+  because the output check fell further (2.9 → 0.4 s) than estimated. The case's checks fell 3.1 → 2.6 s.
+- Case 1 starts with an empty store and installs everything, as decided; it gains from D2 and D3 (plan step gone,
+  output check 5.0 → 1.3 s). Its component install moved 17.0 → 13.2 s, which is within that case's spread (11.5–19.0 s
+  before, 11.4–29.3 s after: the first install downloads).
+- The readiness checks of cases 2 and 4 did not measurably change (3.6 → 3.7 s and 3.4 → 3.1 s, both within their
+  run-to-run spread of up to 1.2 s); the 0.4 s the plan expected from walking a smaller generation is not visible.
+- Host and plugins (cases 1 and 5) is untouched by this change; its differences are compile-time spread (one run of
+  each case before was 15–40 s slower than the others).
+- Single slow runs (case 3 run 3 before, 47.9 s for components; case 1 run 1 after) are outliers of the machine, not
+  of the code: medians are reported.

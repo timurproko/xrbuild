@@ -14,4 +14,4 @@
 
 ## 4. Measured and documented
 
-- [ ] 4.1 Run the rebuild benchmark, all five cases, before and after in one session, record the medians in `design.md`, and update `docs/development.md` where it describes the component install.
+- [x] 4.1 Run the rebuild benchmark, all five cases, before and after in one session, record the medians in `design.md`, and update `docs/development.md` where it describes the component install.
