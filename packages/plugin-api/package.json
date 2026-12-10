@@ -1,0 +1,15 @@
+{
+  "name": "@xr-build/plugin-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./index.ts", "./testing": "./testing.ts" },
+  "scripts": { "test": "node --test test/*.test.ts" },
+  "dependencies": {
+    "@app/runtime": "workspace:*",
+    "@xr-build/control-panel": "workspace:*",
+    "@xr-build/app-icon": "workspace:*",
+    "@xr-build/sdk": "workspace:*",
+    "@xr-build/desktop-package": "workspace:*"
+  }
+}

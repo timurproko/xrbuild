@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Built-in portable Windows desktop package",
+  "exports": { ".": "./src/packager.ts", "./testing": "./src/packager.ts" },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\""
   },

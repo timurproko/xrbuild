@@ -9,13 +9,13 @@
 
 ## 2. Core publishes the versioned plugin API package with its export surface pinned by a test
 
-- [ ] 2.1 `packages/plugin-api/` (`@xr-build/plugin-api`): `index.ts`, `testing.ts`, `exports` `.` and `./testing`, workspace dependencies on the re-exported packages, `PLUGIN_API_VERSION = 1`.
-- [ ] 2.2 Main entry: every production symbol of the design's inventory, imported from the owning modules; runtime-backed symbols from `@app/runtime` entries, not sdk shims.
-- [ ] 2.3 Path questions: `coreNativeDependencyRoot`, `pluginSdkRoot`, `pluginCmakeVariables` (shares its code with `resolvedPluginCmakeVars`), `coreVersion`.
-- [ ] 2.4 Testing entry: the test-only symbols and fixtures of the inventory (PE and vendor build fixtures, recording reader and data folder, `peImports`, `effectiveSettings`, vendor path review generator, desktop staging).
-- [ ] 2.5 `api-surface.json` and `test/surface.test.ts`: compare names and kinds of both entries; the failure message states the update and version rule.
-- [ ] 2.6 Tests: each path question returns what the owning module returns for a checkout and for a prepared native dependency cache; `pluginCmakeVariables` equals `resolvedPluginCmakeVars` for the same plugin.
-- [ ] 2.7 `docs/embedded-extensions.md`: plugin authors use only the plugin API, how to locate it, the version and required-exports rule.
+- [x] 2.1 `packages/plugin-api/` (`@xr-build/plugin-api`): `index.ts`, `testing.ts`, `exports` `.` and `./testing`, workspace dependencies on the re-exported packages, `PLUGIN_API_VERSION = 1`.
+- [x] 2.2 Main entry: every production symbol of the design's inventory, imported from the owning modules; runtime-backed symbols from `@app/runtime` entries, not sdk shims.
+- [x] 2.3 Path questions: `coreNativeDependencyRoot`, `pluginSdkRoot`, `pluginCmakeVariables` (shares its code with `resolvedPluginCmakeVars`), `coreVersion`.
+- [x] 2.4 Testing entry: the test-only symbols and fixtures of the inventory (PE and vendor build fixtures, recording reader and data folder, `peImports`, `effectiveSettings`, vendor path review generator, desktop staging).
+- [x] 2.5 `api-surface.json` and `test/surface.test.ts`: compare names and kinds of both entries; the failure message states the update and version rule.
+- [x] 2.6 Tests: each path question returns what the owning module returns for a checkout and for a prepared native dependency cache; `pluginCmakeVariables` equals `resolvedPluginCmakeVars` for the same plugin.
+- [x] 2.7 `docs/embedded-extensions.md`: plugin authors use only the plugin API, how to locate it, the version and required-exports rule.
 
 ## 3. Core hands every plugin script and process the plugin API location and the running core
 

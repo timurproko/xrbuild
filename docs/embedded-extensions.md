@@ -19,6 +19,22 @@ project APIs retain their IDs.
 Native plugin build/freshness follow resolved origins. Managed full/core-only host rebuilds now use a user-owned cache
 and immutable runtime snapshots; product-side host sources and build artifacts are not changed.
 
+## Published plugin API
+
+Plugin scripts use only `@xr-build/plugin-api`, never core source or test paths. Core passes `pluginApi`, the absolute
+module filename, to setup hooks and service factories, and sets `XRB_PLUGIN_API` for child processes. Import it with
+`await import(pathToFileURL(pluginApi ?? process.env.XRB_PLUGIN_API).href)`. When only a known core root is available,
+`packages/plugin-api/index.ts` is the permanent fallback location. The sibling `testing.ts` is the test-only entry.
+
+Loaders check `PLUGIN_API_VERSION` (currently 1) and the names they require before running: missing names report
+“this plugin needs <names> from the XR Build plugin API; update XR Build”; an older version reports the required
+version. Additive exports update the pinned `api-surface.json`; removals or incompatible kind changes also increment
+`PLUGIN_API_VERSION` and require a plugin update. Core CI compares names and kinds, including function arity.
+
+Path questions (`coreNativeDependencyRoot`, `pluginSdkRoot`, `pluginCmakeVariables`, `coreVersion`, `runtimeEntry`,
+`panelBrowserFile`) follow their owning core modules. Do not reconstruct those paths in plugins. Native builds still
+receive the four explicit CMake variables. The API is a local workspace package, not an npm publication.
+
 ## Ownership and identities
 
 - `<core>/embedded/` belongs to core Git. It is not another repository.

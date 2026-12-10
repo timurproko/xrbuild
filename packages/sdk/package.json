@@ -6,7 +6,8 @@
   "dependencies": { "@app/runtime": "workspace:*" },
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./test/testing.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\""

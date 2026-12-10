@@ -39,6 +39,24 @@ importers:
 
   packages/desktop-package: {}
 
+  packages/plugin-api:
+    dependencies:
+      '@app/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@xr-build/app-icon':
+        specifier: workspace:*
+        version: link:../app-icon
+      '@xr-build/control-panel':
+        specifier: workspace:*
+        version: link:../control-panel
+      '@xr-build/desktop-package':
+        specifier: workspace:*
+        version: link:../desktop-package
+      '@xr-build/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+
   packages/react:
     dependencies:
       '@app/runtime':

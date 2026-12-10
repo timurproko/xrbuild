@@ -7,6 +7,7 @@
   "files": ["src", "README.md"],
   "exports": {
     ".": "./src/index.ts",
+    "./core": "./src/core.ts",
     "./hand-correction": "./src/hand-correction.ts",
     "./hand-correction-modules": "./src/hand-correction-modules.ts",
     "./react": "./src/react/index.ts",
