@@ -209,6 +209,9 @@ importers:
       '@xr-build/control-panel':
         specifier: workspace:*
         version: link:../../packages/control-panel
+      '@xr-build/panel-bootstrap':
+        specifier: workspace:*
+        version: link:../panel-bootstrap
 
   tools/embedded:
     dependencies:
@@ -237,11 +240,7 @@ importers:
         specifier: workspace:*
         version: link:../vendored
 
-  tools/panel-bootstrap:
-    dependencies:
-      '@xr-build/dev-panel':
-        specifier: workspace:*
-        version: link:../dev-panel
+  tools/panel-bootstrap: {}
 
   tools/pr-automation: {}
 

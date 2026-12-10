@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PREPARATION_STEPS, CHECKING_STEP } from '../../packages/control-panel/ui/preparation-progress.js';
+import { PREPARATION_STEPS, CHECKING_STEP } from '@xr-build/control-panel/dev';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** How long a failure stays readable for a page that is watching, before the command exits. */

@@ -7,7 +7,7 @@ import { canonicalFuturePath, nativeBinaryFingerprint, nativeDirectory } from '.
 import { validateHostCache } from './host-artifacts.ts';
 import { assertWritablePath } from './project-access.ts';
 import { JobCancelled, type JobContext } from './jobs.ts';
-import { coreNativeDepsDir, migrateLegacyNativeDeps } from '../../../tools/fetch-deps/native-deps.mjs';
+import { coreNativeDepsDir, migrateLegacyNativeDeps } from '@xr-build/fetch-deps/native-deps';
 
 const RECEIPT = 'dependencies.json';
 const digest = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');

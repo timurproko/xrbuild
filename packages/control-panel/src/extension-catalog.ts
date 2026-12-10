@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
-import { coreNativeDepsDir } from '../../../tools/fetch-deps/native-deps.mjs';
+import { coreNativeDepsDir } from '@xr-build/fetch-deps/native-deps';
 import { pluginMeta, readPluginPrefs, type PluginMeta, type PluginPrefs } from './plugin-manager.ts';
 import { projectManifest, manifestFile, discoverAll, type Project } from './projects.ts';
 import { nativeArtifacts, type NativeArtifacts } from './plugin-artifacts.ts';

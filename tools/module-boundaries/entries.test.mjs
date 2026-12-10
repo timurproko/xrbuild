@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { coreSnapshot } from '@xr-build/panel-bootstrap';
+import { coreSnapshot, dependencyProblems } from '@xr-build/panel-bootstrap';
 import { repo } from './scan.mjs';
 
 test('published entries resolve from their declared consumers', () => {
@@ -20,6 +20,7 @@ test('published entries resolve from their declared consumers', () => {
 });
 test('bootstrap accepts the complete public dependency graph', () => {
   const graph = coreSnapshot(repo);
+  assert.deepEqual(dependencyProblems(graph), [], 'Every declared production entry resolves, including subpath-only services.');
   for (const name of ['@xr-build/plugin-api', '@xr-build/module-boundaries', '@xr-build/dev-panel', '@xr-build/embedded']) {
     assert.ok(graph.packages.some(p => p.manifest.name === name), name);
   }

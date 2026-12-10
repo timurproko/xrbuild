@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { handProfile } from '../../runtime/src/hand-profile.ts';
-import { handDrawing, type HandDrawing } from '../../runtime/src/hand-profile-control.ts';
+import { handProfile } from '@app/runtime/core';
+import { handDrawing, type HandDrawing } from '@app/runtime/core';
 import { meshChoice, type MeshChoice } from './hand-mesh-state.ts';
 import { correctionChoice } from './hand-correction-state.ts';
 import { HttpError } from './http.ts';

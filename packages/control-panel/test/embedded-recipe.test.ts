@@ -32,8 +32,8 @@ import { REPO } from '../src/env.ts';
  *   personal app.json fields, so a local controller schema choice is kept when a bundled app's source is refreshed. Like
  *   `headset`, that only decides how app.json merges; it builds nothing, so built output cannot differ.
  */
-// Plugin API location is handed to snapshot processes; generated app output is unchanged.
-const RECORDED = { recipe: 1, files: '2f2dbda135ce752ca0bc507ce3aed413dca4db3138eb6fe9175eef22d0ae00dd' };
+// Plugin API environment and published-import refactors do not change generated app output.
+const RECORDED = { recipe: 1, files: '03e21d7b93af398026cc4b9cba028e5527dd8f10683d487e99a191059630a4e4' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

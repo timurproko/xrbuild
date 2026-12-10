@@ -2,9 +2,9 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { CURSOR_SCALE, isCursorScale, isCursorStyle, resolveCursorStyle } from '../../runtime/src/cursor-style.ts';
-import { cursorStyleChoices } from '../../runtime/src/cursor-style-labels.ts';
-import { isAppVersion } from '../../runtime/src/host.ts';
+import { CURSOR_SCALE, isCursorScale, isCursorStyle, resolveCursorStyle } from '@app/runtime';
+import { cursorStyleChoices } from '@app/runtime/core';
+import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
@@ -13,7 +13,7 @@ import { prepareHandSession } from './hand-session-selection.ts';
 import path from 'node:path';
 import { liveRuntimeFor } from './runtime-mirror.ts';
 import { fileURLToPath } from 'node:url';
-import { defaultIcon } from '../../app-icon/src/icon.ts';
+import { defaultIcon } from '@xr-build/app-icon';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
 import { projectFile } from './embedded-projects.ts';
 import { checkPublishedAddress, packagePublication } from './package-embed.ts';
@@ -38,7 +38,7 @@ import { assertEditableProject, assertUserRoot, assertWritablePath } from './pro
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
 import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
-import { DEFAULT_SCHEMA_ID } from '../../runtime/src/controller-schemas.ts';
+import { DEFAULT_SCHEMA_ID } from '@app/runtime';
 import { readRunPresets, mutateRunPresets, runPresetValues, type RunPresetValues } from './run-presets-state.ts';
 
 /** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
@@ -76,13 +76,13 @@ import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
-import { compatibleLaunchUrl, launchParameters } from '../../runtime/src/launch-parameters.ts';
-import { isNativeLauncherDocument } from '../../runtime/src/launch-context.ts';
+import { compatibleLaunchUrl, launchParameters } from '@app/runtime/core';
+import { isNativeLauncherDocument } from '@app/runtime/core';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
 import { correctionChoice, correctionKey, liveCorrectionRegistry, saveCorrectionChoice } from './hand-correction-state.ts';
 import { HandCorrectionArtifacts } from './hand-correction-artifacts.ts';
 import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from './hands-run-overrides.ts';
-import { HAND_APPEARANCE_DEFAULTS, type HandProfile } from '../../runtime/src/hand-profile.ts';
+import { HAND_APPEARANCE_DEFAULTS, type HandProfile } from '@app/runtime/core';
 import { discoverHandMeshPlugins, type HandMeshRegistry } from './hand-mesh-plugins.ts';
 import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
 import { HandMeshRun } from './hand-mesh-run.ts';
@@ -2672,7 +2672,7 @@ ${target.identity.slug}`;
       { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
     selection.handProfileRun = nativeHands.envelope;
     this.meshStatus = 'None';
-    let meshRuntime: import('../../runtime/src/hand-mesh-protocol.ts').MeshRuntime | null = null;
+    let meshRuntime: import('@app/runtime/core').MeshRuntime | null = null;
     if (selection.handPolicy !== 'off') {
       try {
         const state = { raw: { postprocessing: selection.handPostprocessing }, revision: selection.handRevision };

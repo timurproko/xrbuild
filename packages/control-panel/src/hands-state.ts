@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
 import { HttpError } from './http.ts';
-import { HAND_APPEARANCE_DEFAULTS, handProfile, type HandProfile } from '../../runtime/src/hand-profile.ts';
+import { HAND_APPEARANCE_DEFAULTS, handProfile, type HandProfile } from '@app/runtime/core';
 import { type HandProvider, type HandProviderKey, type HandRegistry } from './hand-providers.ts';
 import { handAvailability } from '../ui/hand-availability.js';
 

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mainCheckoutOf } from '../../../tools/dev-panel/selection.mjs';
+import { mainCheckoutOf } from '@xr-build/dev-panel';
 export { mainCheckoutOf };
 
 export const PANEL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

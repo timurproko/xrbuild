@@ -48,11 +48,11 @@
 
 ## 7. Control panel, desktop packager, tools and native fixtures import other packages only through published entries
 
-- [ ] 7.1 control-panel → `@app/runtime`/`@app/runtime/core`, `@xr-build/app-icon`, `@xr-build/dev-panel`, `@xr-build/fetch-deps`, `@xr-build/vendored`.
-- [ ] 7.2 desktop-package → `@xr-build/control-panel/packaging`.
-- [ ] 7.3 tools → `@xr-build/control-panel/dev` and tool packages by name; `server.ts` starts the dev panel by its CLI path instead of importing it.
-- [ ] 7.4 native prerequisite fixtures → control-panel `./testing`.
-- [ ] 7.5 Update recipe fingerprints in `embedded-recipe.test.ts`; remove the corresponding baseline entries; targeted control-panel, desktop-package and tool tests pass.
+- [x] 7.1 control-panel → `@app/runtime`/`@app/runtime/core`, `@xr-build/app-icon`, `@xr-build/dev-panel`, `@xr-build/fetch-deps`, `@xr-build/vendored`.
+- [x] 7.2 desktop-package → `@xr-build/control-panel/packaging`.
+- [x] 7.3 tools → `@xr-build/control-panel/dev` and tool packages by name; `server.ts` starts the dev panel by its CLI path instead of importing it.
+- [x] 7.4 native prerequisite fixtures → control-panel `./testing`.
+- [x] 7.5 Update recipe fingerprints in `embedded-recipe.test.ts`; remove the corresponding baseline entries; targeted control-panel, desktop-package and tool tests pass.
 
 ## 8. Cross-package tests use published testing entries, and the boundary baseline is empty and removed
 

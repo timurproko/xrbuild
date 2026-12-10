@@ -23,8 +23,8 @@ import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AREA, inArea, packageOf, verifyArea } from '../vendored/manifest.mjs';
-import { trackedAreaEntries } from '../vendored/vendored.mjs';
+import { AREA, inArea, packageOf, verifyArea } from '@xr-build/vendored/manifest';
+import { trackedAreaEntries } from '@xr-build/vendored';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(HERE, '../..');

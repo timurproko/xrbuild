@@ -81,8 +81,8 @@ test('wrapper entries remain stable and enter dependency-free bootstrap before p
   for(const name of ['start.vbs','start-repo.vbs','start-auto.vbs']){
     const text=fs.readFileSync(path.join(root,name),'utf8');assert.match(text,/tools\\panel-bootstrap\\bootstrap\.mjs/);assert.doesNotMatch(text,/src\\server\.ts/);assert.match(text,/, 0, False/);
   }
-  for(const name of ['runtime.mjs','windows-listeners.mjs','bootstrap.mjs','child.mjs'])for(const m of fs.readFileSync(path.join(root,'tools/panel-bootstrap',name),'utf8').matchAll(/from ['"]([^'"]+)['"]/g))assert.ok(m[1].startsWith('node:')||m[1].startsWith('./')||m[1]==='../dev-panel/selection.mjs');
-  for(const m of fs.readFileSync(path.join(root,'tools/dev-panel/selection.mjs'),'utf8').matchAll(/from ['"]([^'"]+)['"]/g))assert.ok(m[1].startsWith('node:'),'snapshot selection stays dependency-free');
+  for(const name of ['runtime.mjs','windows-listeners.mjs','bootstrap.mjs','child.mjs'])for(const m of fs.readFileSync(path.join(root,'tools/panel-bootstrap',name),'utf8').matchAll(/from ['"]([^'"]+)['"]/g))assert.ok(m[1].startsWith('node:')||m[1].startsWith('./'));
+  for(const m of fs.readFileSync(path.join(root,'tools/panel-bootstrap/selection.mjs'),'utf8').matchAll(/from ['"]([^'"]+)['"]/g))assert.ok(m[1].startsWith('node:'),'snapshot selection stays dependency-free');
 });
 test('probe separates exact panels, other cores/workspaces/projects, foreign programs and free ports',async t=>{
   const f=fixture(t), holder={pid:1234,name:'fixture.exe',started:'fixture-start'};

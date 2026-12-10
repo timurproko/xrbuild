@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findNames, HASH_FILE } from '../name-guard/name-guard.mjs';
-import { inArea, packageOf, verifyArea } from '../vendored/manifest.mjs';
+import { findNames, HASH_FILE } from '@xr-build/name-guard';
+import { inArea, packageOf, verifyArea } from '@xr-build/vendored/manifest';
 
 const MAX_OUTPUT = 256 * 1024 * 1024;
 const MAX_OBJECT = 16 * 1024 * 1024;

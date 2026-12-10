@@ -1,7 +1,7 @@
 import type { PluginSetting, SettingValue } from './plugin-manager.ts';
 import { userPrerequisite, type UserPrerequisite } from './user-prerequisite.ts';
 import { meshPackageLaunch, type MeshPackageLaunch } from './mesh-package-launch.ts';
-import { validMeshCapabilities, type MeshCapability } from '../../runtime/src/hand-mesh-protocol.ts';
+import { validMeshCapabilities, type MeshCapability } from '@app/runtime/core';
 export interface HandMeshSetting extends PluginSetting { changeMode?: 'live' | 'reprepare' }
 
 export interface MeshPackagePolicy {

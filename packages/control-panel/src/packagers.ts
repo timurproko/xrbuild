@@ -48,9 +48,9 @@ export const BUILD_TARGETS: readonly BuildTarget[] = ['host', 'webxr'];
 export interface RoleSelection {
   handMeshAdmission?: import('./published-mesh-admission.ts').PublishedMeshAdmission;
   handMesh?: { version: 1; manifest: 'hand-mesh/mesh.json'; prerequisite?: { version: 1; id: string; view: 'prerequisites/index.html' } };
-  debug?: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig;
-  handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
-  handProfileRun?: import('../../runtime/src/hand-profile-control.ts').HandProfileEnvelope;
+  debug?: import('@app/runtime/core').DebugOverlayConfig;
+  handProfile?: import('@app/runtime/core').HandProfile;
+  handProfileRun?: import('@app/runtime/core').HandProfileEnvelope;
   /** Legacy first host input; packaged hosts use inputs when present. */
   input: string;
   inputs?: string[];
@@ -133,13 +133,13 @@ export interface PackagerBuildOptions {
   selection: RoleSelection;
   /** Resolved SDK source policy frozen into the staged web output. */
   handPolicy?: 'off' | 'native' | 'webxr';
-  handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
+  handProfile?: import('@app/runtime/core').HandProfile;
   /** A headset build's declared hands and controllers inputs, stamped into its page; absent on other targets. */
   headsetInputs?: import('./hand-policy-document.ts').XrInputs;
   /** A headset build's resolved controller mapping, stamped into its page; absent on other targets. */
   controllerMapping?: import('./controller-mapping-document.ts').StampedControllerMapping;
   /** Checked extra input snapshot for hosted debug overlays; omitted for None and WebXR. */
-  debug?: { config: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig; cardsDir: string; chartsDir: string };
+  debug?: { config: import('@app/runtime/core').DebugOverlayConfig; cardsDir: string; chartsDir: string };
   /** Project display name, available for package metadata defaults. */
   projectName: string;
   /** the manifest's `plugins.<platform>` section: the declared identity fields, version included */

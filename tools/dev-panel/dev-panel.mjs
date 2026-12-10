@@ -3,11 +3,9 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
-import { containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnapshotPaths, lockDevSnapshot, prepareDevSnapshot } from '../../packages/control-panel/src/dev-workspace.ts';
-import { probe } from '../../packages/control-panel/src/server.ts';
+import { containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnapshotPaths, lockDevSnapshot, prepareDevSnapshot, probe, runProcess } from '@xr-build/control-panel/dev';
 import { failureReason, startPreparingPage } from './preparing.mjs';
 import { devWorkspaceSource } from './selection.mjs';
-import { runProcess } from '../../packages/control-panel/src/jobs.ts';
 
 const checkout = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export async function launchDevelopment(args = process.argv.slice(2), { core = checkout } = {}) {

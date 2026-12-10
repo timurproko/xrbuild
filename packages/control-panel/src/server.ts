@@ -10,9 +10,9 @@ import { createRequire, stripTypeScriptTypes } from 'node:module';
 import fs from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { automaticDevLaunch } from '../../../tools/dev-panel/selection.mjs';
-import { defaultIcon } from '../../app-icon/src/icon.ts';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { automaticDevLaunch } from '@xr-build/dev-panel';
+import { defaultIcon } from '@xr-build/app-icon';
 import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, sendJson, serveStatic, watchAssets } from './http.ts';
 import {
@@ -1102,8 +1102,12 @@ async function main(): Promise<void> {
   // Before the legacy workspace selector can fall back to a writable main checkout, use the existing isolated launcher.
   const development = automaticDevLaunch(REPO, args);
   if (development) {
-    const { launchDevelopment } = await import('../../../tools/dev-panel/dev-panel.mjs');
-    await launchDevelopment([`--from=${development.source}`, ...(args.includes('--open') ? ['--open'] : [])]);
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(process.execPath, [fileURLToPath(import.meta.resolve('@xr-build/dev-panel/cli')),
+        `--from=${development.source}`, ...(args.includes('--open') ? ['--open'] : [])], { stdio: 'inherit', windowsHide: true });
+      child.once('error', reject);
+      child.once('exit', code => { process.exitCode = code ?? 1; resolve(); });
+    });
     return;
   }
   const workspaceSelected = workspaceSelection(args);

@@ -4,8 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Dependency-free shortcut setup and startup diagnostics",
-  "exports": { ".": "./runtime.mjs", "./update": "./update-setup.mjs" },
-  "dependencies": { "@xr-build/dev-panel": "workspace:*" },
+  "exports": { ".": "./runtime.mjs", "./update": "./update-setup.mjs", "./selection": "./selection.mjs" },
   "scripts": {
     "test": "node --test \"test/*.test.mjs\""
   }

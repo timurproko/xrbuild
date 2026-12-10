@@ -19,7 +19,7 @@ export { hostPaths, hostCachePaths, resolvedHostPaths } from './host-artifacts.t
 export { nativeBinaryFingerprint } from './plugin-artifacts.ts';
 import { mergeProviderProbes, providerQuery } from './native-provider-validation.ts';
 import { nativeDependencyRoot } from './native-dependencies.ts';
-import { coreNativeDepsDir } from '../../../tools/fetch-deps/native-deps.mjs';
+import { coreNativeDepsDir } from '@xr-build/fetch-deps/native-deps';
 import { rebuildPluginContributions } from './plugin-native-rebuild.ts';
 import { acquireHostBuildLock } from './host-build-lock.ts';
 import { timed } from './step-timing.ts';

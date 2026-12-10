@@ -12,7 +12,7 @@ import { buildJson, inputHash, metadataText } from './embedded-inputs.ts';
 import { projectManifest } from './projects.ts';
 import { projectStateKey } from './project-run-settings.ts';
 import { MESH_RUNTIME_RECEIPT, meshUserRoot } from './hand-mesh-runtime.ts';
-export { defaultDevSnapshotRoot } from '../../../tools/dev-panel/selection.mjs';
+export { defaultDevSnapshotRoot } from '@xr-build/dev-panel';
 
 const RECEIPT = 'snapshot.json';
 const skipped = new Set(['.git', 'build', 'builds', '.xrb', '__pycache__', '.cache', '.vite']);

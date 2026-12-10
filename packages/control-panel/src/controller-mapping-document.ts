@@ -1,5 +1,5 @@
-import type { ControllerMapping } from '../../runtime/src/controller-mapping.ts';
-import type { BakedControllerSchema } from '../../runtime/src/controller-schemas.ts';
+import type { ControllerMapping } from '@app/runtime';
+import type { BakedControllerSchema } from '@app/runtime';
 import type { ResolvedControllerMapping } from './controller-mappings-state.ts';
 
 /** What a headset build bakes into its page: the resolved mapping and the schema it came from. */

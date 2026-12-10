@@ -4,7 +4,7 @@ import { writeHandsState, validHandProviderKey } from './hands-state.ts';
 import type { HandProviderKey } from './hand-providers.ts';
 import { handCorrectionSettings, type HandCorrectionDeclaration } from './hand-correction-contract.ts';
 import { discoverHandCorrectionPlugins } from './hand-correction-plugins.ts';
-import { handCorrectionModules } from '../../runtime/src/hand-correction-modules.ts';
+import { handCorrectionModules } from '@app/runtime/hand-correction-modules';
 import type { MeshChoice } from './hand-mesh-state.ts';
 export const correctionKey = (v: HandProviderKey) => `${v.owner}/${v.id}`;
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
