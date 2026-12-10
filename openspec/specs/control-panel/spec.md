@@ -172,7 +172,12 @@ Update SHALL prepare changed public core dependencies through the pinned frozen 
 #### Scenario: Panel activation while busy
 
 - **WHEN** an Update that requires a restart succeeds while an app runs or other panel work is active
-- **THEN** the panel does not stop that work and the result offers the existing in-place Restart control
+- **THEN** the panel does not stop that work, shows one notice that it restarts when idle, and restarts in place by itself once that work ends, without reopening the dialog
+
+#### Scenario: Automatic restart refused
+
+- **WHEN** an Update that requires a restart succeeds and the panel refuses the automatic restart for a reason other than active work
+- **THEN** the Update dialog reopens, says in one short line that the panel could not restart by itself and offers Restart
 
 #### Scenario: Panel activation after partial failure
 
@@ -365,7 +370,7 @@ A completed Update dialog SHALL show an overall outcome title, one short line pe
 #### Scenario: Complete success
 
 - **WHEN** all repository updates and required follow-up succeed
-- **THEN** the title says Updated, or Updated, restart needed when applicable, and the compact repository lines omit full hashes and command output
+- **THEN** the title says Updated successfully, or Already up to date when nothing moved, and one line names only the repositories that moved with seven-character commits, omitting full hashes and command output
 
 #### Scenario: Partial success
 
@@ -531,7 +536,7 @@ Job progress dialogs SHALL NOT offer View job and SHALL close through the corner
 #### Scenario: Update needs a restart
 
 - **WHEN** an Update finishes, reports that a restart is needed and the panel did not restart automatically
-- **THEN** the dialog shows Restart, the corner X and the Autoclose toggle
+- **THEN** the dialog shows Restart as its only button and the corner X, with no Close button and no Autoclose toggle
 
 #### Scenario: Closing a running job
 
@@ -1091,7 +1096,7 @@ A development launch SHALL run this core with an independent copy of workspace p
 
 ### Requirement: Development snapshot freshness and reuse
 
-Ordinary development launches SHALL reuse snapshot files and settings without recopying workspace assets and warn when source plugins differ; they SHALL copy only prepared runtime generations that are new or re-prepared in the regular user root. Explicit refresh SHALL prepare current source content and retain the prior snapshot as a reported backup. Preparation and running launches SHALL exclude concurrent refresh, including through an in-panel restart.
+Ordinary launches SHALL reuse snapshot files and settings without recopying assets, adopt changed source plugin code, warn only on changed plugin settings, and exactly copy only new or re-prepared runtime generations. Explicit refresh SHALL prepare current source content and retain the prior snapshot as a reported backup. Preparation and running launches SHALL exclude concurrent refresh, including through an in-panel restart.
 
 #### Scenario: Relaunch unchanged snapshot
 - **WHEN** a prepared snapshot launches without refresh
@@ -1102,8 +1107,16 @@ Ordinary development launches SHALL reuse snapshot files and settings without re
 - **THEN** that generation is copied into the snapshot and development settings stay unchanged
 
 #### Scenario: Source plugin changes
-- **WHEN** source plugin files are added, removed or changed
-- **THEN** the command warns that the snapshot is stale and names the refresh flag without replacing development edits
+- **WHEN** source plugin files are added, removed or changed and the snapshot launches without refresh
+- **THEN** the snapshot's plugin code is replaced by the source plugin code, its native builds are rebound, and development settings stay unchanged
+
+#### Scenario: Source plugin settings change
+- **WHEN** the source plugin settings file differs from the one the snapshot was prepared from
+- **THEN** the command warns that the snapshot settings are stale and names the refresh flag without replacing development edits
+
+#### Scenario: Runtime copied exactly
+- **WHEN** a prepared runtime generation contains lock-named or other transient-looking files
+- **THEN** the snapshot copy contains every one of its files, so its recorded inputs still match
 
 #### Scenario: Explicit refresh
 - **WHEN** explicit refresh is requested while the snapshot is idle
@@ -1715,7 +1728,7 @@ Pressing Install for a plugin's prerequisites SHALL start the install as soon as
 #### Scenario: Installing a runtime
 
 - **WHEN** the person presses Install for a plugin whose prerequisites need no file
-- **THEN** the setup dialog opens already installing, its log starts with the plan and licence lines, and no second Install press is asked for
+- **THEN** the setup dialog opens already installing, with the spinner, an installing message and Cancel from its first frame and never an Install button, its log starts with the plan and licence lines, and no second Install press is asked for
 
 #### Scenario: Cancelling the install
 
@@ -2666,3 +2679,33 @@ The Controllers section SHALL show the panel's own line drawing of the left and 
 #### Scenario: Narrow card
 - **WHEN** the card is narrower than the two halves side by side
 - **THEN** the left and right controllers stack, and every callout stays reachable with its colour dot
+
+### Requirement: Settings show what a run actually uses
+
+A plugin's runtime setting MAY declare `inUse`: a pattern for its provider's hand status text and a short label containing `{1}`. When a run reports matching status text, Settings SHALL show that label, with `{1}` replaced, right after the field's control until the panel restarts. Invalid declarations SHALL be rejected.
+
+#### Scenario: Library version in use
+
+- **GIVEN** the tracker's library setting declares what it reports when its library loads
+- **WHEN** an app runs and the tracker reports the loaded library version
+- **THEN** Settings shows that version right after the library dropdown
+
+#### Scenario: No run yet
+
+- **WHEN** no run since the panel started has reported matching status text
+- **THEN** no label is shown after the field
+
+### Requirement: Plugin settings store only chosen values
+
+Saving a plugin's settings SHALL store only values that differ from each field's default. A value left at its default SHALL not be written, so a plugin that later changes that default applies the new default to everyone who never chose otherwise.
+
+#### Scenario: Save with defaults
+
+- **WHEN** a plugin's settings are saved with every field at its default except one
+- **THEN** the settings file stores only that one value
+
+#### Scenario: Plugin changes a default
+
+- **GIVEN** a plugin's settings were saved while a field was at its default
+- **WHEN** a later version of the plugin changes that field's default
+- **THEN** the panel and launched apps use the new default
