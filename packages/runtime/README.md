@@ -2,7 +2,7 @@
 
 `@app/runtime/core` is a **core-only** compatibility/host entry, not an application API. Apps use the documented
 entries below; templates and embedded apps must not import `/core`. Shared test fixtures are available to core tests
-through `@app/runtime/testing`. New host internals are exported deliberately from `src/core.ts`, not imported by path.
+through `@app/runtime/testing` in the core checkout; app copies omit that test-only export and its files. New host internals are exported deliberately from `src/core.ts`, not imported by path.
 
 A standalone source package for three.js apps. Vite compiles its TypeScript and optional JSX entries; no host, repository checkout or environment variable is needed for browser emulation.
 

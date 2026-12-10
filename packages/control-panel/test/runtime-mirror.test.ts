@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { assertAppRuntime, copyAppRuntime } from '../src/app-runtime.ts';
 import { liveRuntimeFor, mirrorRuntime } from '../src/runtime-mirror.ts';
+import { assertSourceEntries } from '../src/source-entries.ts';
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function until(check: () => Promise<boolean>, ms = 5000): Promise<void> {
@@ -66,6 +67,32 @@ test('a mirrored generation copy still passes the runtime integrity check', asyn
     mirror.stop(); await mirror.settled();
     await assertAppRuntime(f.core, f.target);
   } finally { await fs.rm(f.root, { recursive: true, force: true }); }
+});
+
+test('app copies and live mirrors omit checkout-only testing exports without weakening integrity', async () => {
+  const f = await fixture();
+  const manifest = { name: '@app/runtime', version: '1.0.0', exports: { '.': './src/index.ts', './core': './src/index.ts', './testing': './test/x.test.ts' } };
+  const sourceManifest = JSON.stringify(manifest);
+  await fs.writeFile(path.join(f.source, 'package.json'), sourceManifest);
+  let mirror: ReturnType<typeof mirrorRuntime> | undefined;
+  try {
+    const files = await copyAppRuntime(f.core, f.root, f.target);
+    const copied = JSON.parse((await read(path.join(f.target, 'package.json')))!);
+    assert.deepEqual(copied.exports, { '.': './src/index.ts', './core': './src/index.ts' });
+    assert.equal(await read(path.join(f.source, 'package.json')), sourceManifest, 'core exports are untouched');
+    assert.equal(await read(path.join(f.target, 'test/x.test.ts')), null, 'test code never ships');
+    await assertSourceEntries(copied, files, f.target);
+    await assertAppRuntime(f.core, f.target);
+    await fs.writeFile(path.join(f.target, 'package.json'), JSON.stringify({ ...copied, version: 'tampered' }));
+    await assert.rejects(assertAppRuntime(f.core, f.target), /runtime is missing or changed/);
+    mirror = mirrorRuntime({ source: f.source, target: f.target, debounceMs: 20 });
+    await mirror.settled();
+    assert.equal(JSON.parse((await read(path.join(f.target, 'package.json')))!).exports['./testing'], undefined);
+    await fs.writeFile(path.join(f.source, 'package.json'), JSON.stringify({ ...manifest, version: '1.0.1' }));
+    await until(async () => JSON.parse((await read(path.join(f.target, 'package.json')))!).version === '1.0.1');
+    assert.equal(JSON.parse((await read(path.join(f.target, 'package.json')))!).exports['./testing'], undefined);
+    await assertAppRuntime(f.core, f.target);
+  } finally { mirror?.stop(); await mirror?.settled(); await fs.rm(f.root, { recursive: true, force: true }); }
 });
 
 test('a stopped mirror writes nothing', async () => {
