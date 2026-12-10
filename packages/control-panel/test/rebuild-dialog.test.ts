@@ -45,6 +45,8 @@ test('update presentation follows its steps and reports Git refusals and the res
   const refusedRestart=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],restartRefused:'Restart is turned off here',result:{restartRequired:true,title:'Updated, restart needed',repositories:[{role:'core',roles:['core'],state:'updated',from:'a',to:'b'}]}});
   assert.equal(refusedRestart.title,'Updated, restart needed');assert.equal(refusedRestart.message,'The panel could not restart by itself.','one short line, never the server wording');
   assert.equal(refusedRestart.succeeded,false,'a refused automatic restart keeps Restart as the main action');
+  const stillOld=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],result:{state:'up-to-date',restartRequired:true,title:'Updated, restart needed'}});
+  assert.equal(stillOld.title,'Updated, restart needed','nothing new while old code still runs keeps the restart result');
   const attention=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],result:{title:'Updated; preparation needs attention',nextAction:'Pending: Rebuild; retry Update.',repositoryLines:['Core: a → b.']}});
   assert.equal(attention.title,'Updated; preparation needs attention','anything left to do keeps the detailed result');assert.equal(attention.clean,undefined);
   const current=rebuildPresentation({id:7,kind:'update',state:'done',lines:['step fetch'],result:{state:'up-to-date',summary:'Workspace already up to date (1111111). Nothing was rebuilt.'}});

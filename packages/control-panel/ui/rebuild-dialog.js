@@ -80,7 +80,9 @@ function updatePresentation(job, error, running, failed, phase) {
   const legacyTitle = failed && advanced && refused.length === 1
     ? `${advanced.role === 'core' ? 'Core' : 'Workspace'} updated; ${refused[0].role} needs attention` : '';
   // A clean success is one short line: the panel restarts by itself, so there is nothing left to ask or do.
-  if (!running && !error && !failed && UPDATE_SUCCESS_TITLES.has(result?.title ?? 'Updated') && !refused.length) {
+  // Nothing new but still running old code (an earlier Update's restart is pending) keeps the detailed restart result.
+  const restartPending = upToDate && result?.restartRequired === true;
+  if (!running && !error && !failed && UPDATE_SUCCESS_TITLES.has(result?.title ?? 'Updated') && !refused.length && !restartPending) {
     // Only what moved: an unchanged repository adds nothing to the line.
     const changes = result?.repositories?.filter(repo => repo.state === 'updated').map(repo => {
       const label = (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
