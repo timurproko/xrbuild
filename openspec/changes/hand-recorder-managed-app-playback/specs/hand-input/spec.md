@@ -26,9 +26,13 @@ A managed app SHALL acknowledge recorded-source adoption only after its current 
 - **WHEN** Play is sent but the current consumer has not acknowledged committing the source gate
 - **THEN** the transport does not report Playing or deliver uncredited recorded captures, and expiry safely retires the operation
 
+#### Scenario: Warm-up not yet acknowledged
+- **WHEN** the current app has acknowledged adoption but has not acknowledged shared warm-up completion
+- **THEN** the transport exposes Warming rather than Playing, using only the shared credited warm-up path
+
 #### Scenario: Lost adoption receipt
 - **WHEN** a consumer switches input but its receipt is lost before Stop or timeout
-- **THEN** cancellation safely retires that operation and restores the fresh-live admission boundary without trusting a late receipt
+- **THEN** cancellation revokes that operation without trusting a late receipt, and unreachable cleanup remains unverified rather than claiming realtime restoration
 
 #### Scenario: Foreign or stale acknowledgement
 - **WHEN** a receipt comes from a channel observer, retired document, replaced consumer or wrong source operation despite matching the run ID
@@ -62,9 +66,9 @@ The managed adapter SHALL preserve the shared recorded-input contract's causal c
 - **WHEN** many recorded captures arrive between app renders within negotiated bounds
 - **THEN** every admitted capture reaches processing in order exactly once, independently of ordinary live latest-wins delivery
 
-#### Scenario: Full queue and Stop
-- **WHEN** data credits or queue capacity are exhausted and Stop or retirement arrives
-- **THEN** the old operation is fenced and cancelled within finite bounds without waiting for more data credits or blocking acquisition
+#### Scenario: Occupied pose slot and Stop
+- **WHEN** the shared single pose slot is occupied and Stop or retirement arrives
+- **THEN** the old operation is fenced and cancelled through reserved controls within shared bounds, without granting extra frame credits or blocking acquisition
 
 #### Scenario: Reconnect while recorded packets remain queued
 - **WHEN** a new document or connection attaches after a source operation retires
@@ -80,7 +84,11 @@ A recorded app consumer SHALL use the shared mapped hand clock for capture proce
 
 #### Scenario: Play and Stop while already paused
 - **WHEN** an already paused compatible app adopts recorded input and then receives Stop
-- **THEN** adoption preserves Pause and Stop resets input without unpausing or waiting for the next render; the held image can remain until rendering resumes
+- **THEN** adoption preserves Pause, Stop clears recorded input/drawing without unpausing or stepping the app, and fresh live input is not drawn before Resume
+
+#### Scenario: Seek preview while paused
+- **WHEN** a paused managed consumer acknowledges seek and shared warm-up completion
+- **THEN** the same viewport displays the new causal preview without resuming application simulation, advancing clip time or emitting historical interaction events
 
 #### Scenario: Slow or suspended consumer
 - **WHEN** hand delivery falls behind or the page is suspended
@@ -99,8 +107,12 @@ Source adoption, seek/range discontinuity, failure, release and retirement SHALL
 - **THEN** it cancels that hold exactly once without a click or release action that commits it, and clears old filter, prediction, support and gesture history
 
 #### Scenario: Seek into held gesture or contact
-- **WHEN** Play, seek or range editing starts inside native/computed pinch, grab or penetrating poke
-- **THEN** causal warm-up cannot replay historical actions or invent a new press until release/exit and an eligible subsequent edge
+- **WHEN** Play, seek or range editing starts inside native/computed pinch, grab, penetrating poke or a volume activation region
+- **THEN** causal warm-up cannot replay historical actions or invent a new press until release/exit and an eligible subsequent edge, subject to the owner's R1 resolution
+
+#### Scenario: Bounded seek approximation
+- **WHEN** a managed app seeks into a clip with earlier history longer or denser than the shared warm-up bounds
+- **THEN** it uses only the shared bounded causal cold-start policy, refuses bound overflow rather than silently truncating, and does not claim whole-prefix equivalence
 
 #### Scenario: Ordinary subsequent recorded interaction
 - **WHEN** warm-up and re-arm finish and new eligible recorded gestures reach the current app
@@ -151,8 +163,16 @@ Stop, range end, failed adoption and operational failure SHALL retire recorded i
 - **THEN** the app keeps running without hands, hardware does not start automatically and no recording pose is retained as realtime
 
 #### Scenario: Fresh empty realtime publication
-- **WHEN** the first valid post-fence realtime publication contains no hands
+- **WHEN** the first valid post-fence realtime publication contains no hands and the target is not paused
 - **THEN** it is accepted as actual realtime input without fabricating a detected hand
+
+#### Scenario: Release while Pause persists
+- **WHEN** recorded input releases while the app remains paused and realtime continues publishing
+- **THEN** live data remains drained but muted and Resume requires the shared fresh post-Resume capture fence before live drawing
+
+#### Scenario: Muted live input is not target loss
+- **WHEN** a healthy recorded operation suppresses live viewport admission while acquisition validation, synchronization and heartbeats continue
+- **THEN** zero live ingress does not itself time out the target or retire healthy playback
 
 #### Scenario: Plugin or controller disappears
 - **WHEN** the owning playback extension is disabled or its control connection disappears

@@ -4,11 +4,11 @@
 
 ### Requirement: Correction distribution remains explicitly deferred
 
-Correction SHALL NOT be serialized into raw recordings or distributed snapshots. Legacy replay SHALL remain correction-off; explicitly adopted current-target raw-input playback SHALL retain that target's correction. Hand packages/native exports SHALL omit enabled correction and report it without refusing Build. Output SHALL exclude live descriptors, author paths and credentials; publications SHALL remain correction-off.
+Raw recordings SHALL retain provider data, not corrected frames or correction snapshots. Retained legacy replay SHALL stay correction-off; admitted v2 input SHALL use its running target's current correction without loading a snapshot. Packaging, native export and publication SHALL keep existing correction omission/reporting. Output SHALL contain no live correction descriptor, author path, credential or false active claim.
 
 #### Scenario: Existing recording or replay
-- **WHEN** raw recording continues or an older recording is replayed through its retained legacy implementation
-- **THEN** raw samples retain their existing format and legacy replay stays correction-off rather than adopting the live preset
+- **WHEN** raw recording continues or an older recording is replayed
+- **THEN** raw samples retain their existing format and replay stays correction-off rather than adopting the live preset
 
 #### Scenario: Build with a live correction selected
 - **WHEN** a Hand app is packaged or natively exported with an enabled correction selected
@@ -21,6 +21,10 @@ Correction SHALL NOT be serialized into raw recordings or distributed snapshots.
 #### Scenario: Correction disabled
 - **WHEN** a Hand package or native export uses correction Off or a disabled correction choice
 - **THEN** ordinary frozen skeleton profile processing remains supported and no correction module or live descriptor is included
+
+#### Scenario: Admitted v2 input
+- **WHEN** recorded raw input is acknowledged by the existing compatible running Hands target
+- **THEN** its selected correction, filtering policy, settings and ordinary failure/bypass behavior process that input without a recording-owned pipeline or profile
 
 #### Scenario: Current managed app adopts new raw input
 - **WHEN** an eligible running managed Hand app explicitly adopts the new versioned recorded raw input through its acknowledged source contract
