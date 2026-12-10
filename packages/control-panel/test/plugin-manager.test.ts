@@ -247,5 +247,9 @@ test('the panel keeps what a run reported in use and shows it right after the se
   assert.match(panel, /inUseText: this\.settingsInUse\.get\(/);
   assert.match(panel, /sendJson\(res, 200, \{ \.\.\.available, providers, handProviders, handAvailability, handsInUse,/, 'the Hands section gets what the run used');
   assert.match(app, /\$\{presetStatusHtml\(presetId\)\}\$\{moreChipHtml\(\)\}\$\{handsInUseHtml\(\)\}<\/span>/, 'it shows right after the preset status');
+  assert.match(app, /<span class="state \$\{item\.running \? 'ok' : 'neutral'\}" data-hands-in-use/, 'the Ready\/Running chip style: neutral when selected, green while running');
+  assert.match(panel, /reported \? \{ text: reported, running: true \} : \{ text: field\.inUse!\.text\.replace\('\{1\}', String\(values\[field\.key\]\)\), running: false \}/, 'the selected value shows before any run');
+  assert.match(panel, /if \(s\.phase === 'idle' && this\.settingsInUse\.size\) \{\s*this\.settingsInUse\.clear\(\);/, 'what a run used ends with the run');
+  assert.match(app, /on\('hands-in-use', \(data\) => \{/);
   assert.match(app, /const after = setting\.inUseText \? `<span class="muted settings-in-use" data-setting-in-use>\$\{esc\(setting\.inUseText\)\}<\/span>` : undefined;\s*return field\(esc\(setting\.label\), setting\.key, value, \{ options, labels, disabled, hint: setting\.hint, after \}\)/);
 });

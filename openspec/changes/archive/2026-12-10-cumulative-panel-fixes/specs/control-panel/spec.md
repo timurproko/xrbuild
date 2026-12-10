@@ -2,18 +2,18 @@
 
 ### Requirement: Settings show what a run actually uses
 
-A plugin's runtime setting MAY declare `inUse`: a pattern for its provider's hand status text and a short label containing `{1}`. When a run reports matching status text, Settings SHALL show that label, with `{1}` replaced, after the field's control, and an app's Hands section SHALL show it after the preset status, until the panel restarts. Invalid declarations SHALL be rejected.
+A plugin's runtime setting MAY declare `inUse`: a pattern for its provider's hand status text and a short label containing `{1}`. An app's Hands section SHALL show that label after the preset status as a neutral chip with `{1}` from the selected value, and as a green chip with the reported value while a run reports matching status text; Settings SHALL show the reported label after the field's control during that run. Invalid declarations SHALL be rejected.
 
 #### Scenario: Library version in use
 
 - **GIVEN** the tracker's library setting declares what it reports when its library loads
 - **WHEN** an app runs and the tracker reports the loaded library version
-- **THEN** Settings shows that version after the library dropdown, and the app's Hands section shows it after the preset status
+- **THEN** the Hands section shows that version as a green chip after the preset status, and Settings shows it after the library dropdown
 
 #### Scenario: No run yet
 
-- **WHEN** no run since the panel started has reported matching status text
-- **THEN** no label is shown after the field
+- **WHEN** no app is running
+- **THEN** the Hands section shows the selected library version as a neutral chip, and Settings shows no label after the field
 
 ### Requirement: Plugin settings store only chosen values
 

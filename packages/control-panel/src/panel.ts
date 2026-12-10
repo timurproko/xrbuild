@@ -336,7 +336,7 @@ export class Panel {
     if (!drained) this.meshStatus = 'Skeleton fallback: mesh child cleanup failed; retry cleanup before using mesh';
   }
   private handRuntimeStates = new Map<string, string>();
-  /** Per plugin and setting: what the last run reported it actually uses (`inUse`), kept until the panel restarts. */
+  /** Per plugin and setting: what the current run reported it actually uses (`inUse`), cleared when the run ends. */
   private settingsInUse = new Map<string, string>();
   private savingHands = false;
   private activeHandPresetId = 'default';
@@ -561,6 +561,11 @@ export class Panel {
       if (s.phase === 'idle') { this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; void this.stopMesh().catch(() => { this.meshStatus = 'Skeleton fallback: mesh child cleanup failed'; }); }
       this.syncNativeHandObserver(s);
       if (s.phase === 'idle') void this.remoteUpdates.checkWhenStarted();
+      // What a run reported it uses belongs to that run: once it ends, the Hands section shows the selected values again.
+      if (s.phase === 'idle' && this.settingsInUse.size) {
+        this.settingsInUse.clear();
+        void resolvePluginCatalog(this.workspace, this.repo, true).then(catalog => hub.send('hands-in-use', { handsInUse: this.handsInUse(catalog) })).catch(() => {});
+      }
       hub.send('run', s);
       hub.send('projects-changed', { projectId: s.projectId });
     });
@@ -576,6 +581,21 @@ export class Panel {
     });
   }
 
+  /**
+   * Per enabled plugin setting that declares `inUse`: while a run reports it, what it actually uses (`running`);
+   * otherwise the selected value, so the Hands section shows the version before anything runs.
+   */
+  private handsInUse(catalog: PluginCatalog): Array<{ text: string; running: boolean }> {
+    const prefs = catalog.prefs;
+    return catalog.selected.filter(plugin => pluginEnabled(plugin, prefs)).flatMap(plugin => {
+      const fields = plugin.meta?.settings ?? [], values = effectiveSettings(fields, pluginPreferenceValues(plugin, prefs));
+      return fields.filter(field => field.inUse && values[field.key] !== undefined && values[field.key] !== '').map(field => {
+        const reported = this.settingsInUse.get(`${plugin.key}\u0000${field.key}`);
+        return reported ? { text: reported, running: true } : { text: field.inUse!.text.replace('{1}', String(values[field.key])), running: false };
+      });
+    });
+  }
+
   private async noteSettingsInUse(status: string) {
     try {
       const catalog = await resolvePluginCatalog(this.workspace, this.repo, true);
@@ -583,7 +603,7 @@ export class Panel {
         const text = settingInUseText(field, status), key = `${plugin.key}\u0000${field.key}`;
         if (!text || this.settingsInUse.get(key) === text) continue;
         this.settingsInUse.set(key, text);
-        this.hub.send('plugins-changed', { id: plugin.key });
+        this.hub.send('hands-in-use', { handsInUse: this.handsInUse(catalog) });
       }
     } catch { /* The label is advisory: a catalog that cannot be read leaves it unchanged. */ }
   }
@@ -3541,8 +3561,7 @@ ${target.identity.slug}`;
           return preset ? [[id, handAvailabilityByPlatform({ exists: preset.provider !== null, provider: preset.provider }, handProviders)]] : [];
         }))).flat());
         // What the last run reported its enabled plugins actually use (`inUse`), shown in the app's Hands section.
-        const handsInUse = catalog.selected.filter(plugin => pluginEnabled(plugin, prefs)).flatMap(plugin => (plugin.meta?.settings ?? [])
-          .filter(field => field.inUse).map(field => this.settingsInUse.get(`${plugin.key}\u0000${field.key}`)).filter((text): text is string => !!text));
+        const handsInUse = this.handsInUse(catalog);
         sendJson(res, 200, { ...available, providers, handProviders, handAvailability, handsInUse,
           disabled: [...new Map([...disabled.map(({ name, role }) => ({ name, role })), ...disabledNames]
             .map((provider) => [`${provider.role}:${provider.name}`, provider])).values()],

@@ -4811,9 +4811,10 @@ const APPS_GLYPH = '🎛️';
 const settingsGlyph = (symbol, detailed = false) => `<span class="plugin-symbol" aria-hidden="true"><span class="plugin-symbol-emoji plugin-symbol-tinted${detailed ? ' xrb-glyph-detail' : ''}">${symbol}</span></span>`;
 const pluginSettingsTimers = new Map();
 
-/** What the last run's hand plugins reported they use (e.g. the loaded tracking library), after the preset's status. */
+/** What hand plugins use (e.g. the tracking library version), after the preset's status. */
 function handsInUseHtml() {
-  return (state.plugins?.handsInUse ?? []).map(text => `<span class="muted hands-in-use" data-hands-in-use>${esc(text)}</span>`).join('');
+  // The same chip as the preset's Ready and Running: neutral with the selected value, green with what a run actually uses.
+  return (state.plugins?.handsInUse ?? []).filter(item => item?.text).map(item => `<span class="state ${item.running ? 'ok' : 'neutral'}" data-hands-in-use data-tooltip="${item.running ? 'In use by the running app' : 'Selected; used when the app runs'}">${esc(item.text)}</span>`).join('');
 }
 
 function pluginSettingControl(setting, value, disabled) {
@@ -5553,6 +5554,11 @@ function connect() {
   activity.useEvents(es);
   listenForToasts(es);
   const on = (type, fn) => es.addEventListener(type, (e) => fn(JSON.parse(e.data)));
+  on('hands-in-use', (data) => {
+    if (!state.plugins || !Array.isArray(data?.handsInUse)) return;
+    state.plugins = { ...state.plugins, handsInUse: data.handsInUse };
+    renderDetail();
+  });
   on('run', (r) => {
     // A new run starts from blank meters: nothing from the previous run, and no warm-up values (see statsSettled).
     if (r.phase === 'starting' && r.startedMs !== state.run?.startedMs) { state.status = null; state.statsSince = null; }
