@@ -136,6 +136,15 @@ permanent allowlist of import exceptions (the baseline must end empty; only data
     legacy adapter that maps each needed export to today's internal path; it is the only file there allowed to name
     core internals, and it is deleted once no supported core lacks the API.
 
+## Approved clarification: embedded-owned tests
+
+The maintainer chose moving tests, not an embedded-testing adapter. Core tests that import embedded owners move to
+those owners; mixed page/integration tests split so the core half uses only published entries and the embedded half
+lives with its owner. Moved coverage must remain in the explicit embedded CI lane. The bootstrap graph stays isolated,
+no import exception is added, and the version-1 plugin API is not widened for tests. A test that cannot be moved or
+split without losing its checks is reported by path and reason rather than exempted. This clarifies outcome 8;
+the eight delivered outcomes and their order are unchanged.
+
 ## Risks / Trade-offs
 
 - `@app/runtime/core` ships inside every vendored app runtime copy. Mitigation: documented core-only, excluded from
