@@ -94,8 +94,8 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(style, /\.display-field|\.refresh-displays/);
   assert.doesNotMatch(style, /settings-camera-field/);
   assert.match(design, /\.xrb-app-bar, \.top[^}]*z-index: 4/);
-  assert.match(html, /id="run-dock"[\s\S]*class="run-project xrb-run-control"><button type="button" class="xrb-run-button"><\/button><button type="button" class="xrb-run-button xrb-run-pause" data-run-pause aria-label="Pause" disabled><\/button><span id="run-state" class="xrb-run-status" role="status" hidden><\/span>/,
-    'the header holds only the selected app\'s Start / Stop icon');
+  assert.match(html, /id="run-dock"[\s\S]*class="run-project xrb-run-control" data-panel-run-control><button type="button" class="xrb-run-button"><\/button><button type="button" class="xrb-run-button xrb-run-pause" data-run-pause aria-label="Pause" disabled><\/button><span id="run-state" class="xrb-run-status" role="status" hidden><\/span>/,
+    'the selected app header retains Start/Stop, Pause and status inside the neutral contribution mount');
   assert.match(app, /setRunButtonLabel\(btn, running \? 'Stop' : 'Start'\);[\s\S]*btn\.disabled = pending \|\|/,
     'the header icon flips at once and stays disabled while starting or stopping, never showing "..."');
 });
