@@ -46,6 +46,14 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     }
     const raw = await fs.readFile(library.paths(ids[0]).raw);
     await wait('document.querySelectorAll(".recorder-row").length===2');
+    await evaluate(`window.__beforeWriteFetch=window.fetch;window.__delayRename=true;window.__heldWrites=0;window.__racedReads=0;
+      window.fetch=async(input,init)=>{
+        const route=new URL(input,location.href).pathname;
+        if(route.endsWith('/panel-extensions/bundled%3Ahand-recorder/state')&&window.__heldWrites)window.__racedReads++;
+        const response=await window.__beforeWriteFetch(input,init);
+        if(route.endsWith('/panel-extensions/bundled%3Ahand-recorder/rename')&&init?.method==='POST'&&window.__delayRename){window.__delayRename=false;window.__heldWrites++;await new Promise(r=>setTimeout(r,1100));window.__heldWrites--;}
+        return response;
+      };`);
     for (const id of ids) await evaluate(`document.querySelector('[data-id="${id}"] .recorder-name').click()`);
     assert.equal(await evaluate('document.querySelectorAll(".recorder-row[data-selected=true]").length'), 1);
     await evaluate(`document.querySelector('[data-id="${ids[0]}"] .recorder-name').dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true,shiftKey:true}));document.querySelector('[data-id="${ids[1]}"] .recorder-name').focus()`);
@@ -61,6 +69,9 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     assert.equal(await evaluate('!!document.querySelector(".xrb-name-editor input[data-name-input]")'), true);
     await evaluate('document.querySelector("[data-name-input]").value="Renamed synthetic example";document.querySelector("[data-name-apply]").click()');
     await wait('Array.from(document.querySelectorAll(".recorder-name")).some(e=>e.textContent==="Renamed synthetic example")');
+    assert.equal(await evaluate('window.__delayRename'), false);
+    assert.equal(await evaluate('window.__racedReads'), 0, 'background inventory cannot race an owned write awaiting its response');
+    await evaluate('window.fetch=window.__beforeWriteFetch');
     const openEditor = async () => {
       await wait('!document.querySelector(".recorder-in").disabled');
       await evaluate(`document.querySelector('[data-id="${ids[0]}"] .recorder-name').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:150,clientY:180}));document.querySelector('.recorder-menu button').click()`);
@@ -122,6 +133,7 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
       assert.equal(await evaluate('document.querySelector(".hand-recorder-transport").getBoundingClientRect().right<=innerWidth'), true);
       await fs.writeFile(path.join(base, `recorder-library-${theme}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     }
+    assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")?.textContent??null'), null, 'preceding library operations must not leave a recorder error');
     await evaluate(`window.__actualFetch=window.fetch;window.__recorderPolls=0;window.__offline=true;window.__storageError=false;window.__actionError=false;window.__actionCalls=0;
       window.fetch=async(input,init)=>{
         const route=new URL(input,location.href).pathname;
@@ -135,7 +147,7 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
       };`);
     await pause(3300);
     assert.ok(await evaluate('window.__recorderPolls>0&&window.__recorderPolls<=2'), 'unreachable polling backs off instead of fetching every interval');
-    assert.equal(await evaluate('!!document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")'), false, 'unavailable transport is not a recorder error');
+    assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")?.textContent??null'), null, 'unavailable transport is not a recorder error');
     const stoppedAt = await evaluate('window.__recorderPolls');
     for (const flag of ['xrbPanelRestarting', 'xrbSessionClosed']) {
       await evaluate(`document.xrbPanelRestarting=false;document.xrbSessionClosed=false;document[${JSON.stringify(flag)}]=true`);

@@ -23,7 +23,7 @@ export function mount(host) {
   async function change(action, body) {
     if (mutation || disposed || host.session?.closed) return;
     mutation = true; readGeneration++; renderControls();
-    try { await host.request(action, { method: 'POST', body }); signature = ''; if (pendingRead) await pendingRead.catch(() => {}); await refresh(); }
+    try { await host.request(action, { method: 'POST', body }); signature = ''; if (pendingRead) await pendingRead.catch(() => {}); await refresh(true); }
     catch (error) { if (!disposed) report(error); }
     finally { mutation = false; if (!disposed) renderControls(); }
   }
@@ -136,8 +136,8 @@ export function mount(host) {
     button.setAttribute('aria-label', 'Record'); button.setAttribute('aria-pressed', 'false'); button.dataset.tooltip = 'Record'; element.append(button);
     return () => button.remove();
   });
-  function refresh() {
-    if (disposed || host.session?.closed) return Promise.resolve();
+  function refresh(force = false) {
+    if (disposed || host.session?.closed || mutation && !force) return Promise.resolve();
     if (polling) return pendingRead;
     const generation = readGeneration;
     polling = true;
