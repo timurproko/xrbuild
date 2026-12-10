@@ -1469,6 +1469,8 @@ function startProjectRun(p) {
   const monitor = displayDisabled ? 0 : Number(m?.plugins?.desktop?.monitor ?? 0);
   return startManagedRun(p, mode, flat, () => api('POST', `${projectUrl(p.id)}/run`, {
     mode, flat, fullscreen, monitor, ...(debugPreset ? { debugPreset } : {}),
+    // From Build, the app shows the version Build shows for its own platform.
+    ...(runSurfacePins.get(p.id)?.surface === 'build' ? { versionFrom: runSurfacePins.get(p.id).choice } : {}),
   }));
 }
 
@@ -3234,8 +3236,11 @@ function renderDetail(force = false) {
   const sp = sm === m ? p : { ...p, manifest: sm };
   // A run started from Build uses the Run tab's platform; Build's own platform stays selected on its tab meanwhile.
   const buildPin = surface === 'build' && runSurfacePins.get(p.id)?.surface === 'build' ? runSurfacePins.get(p.id) : null;
+  // Its package fields too: the title and version of Build's own platform, never the Run platform's.
+  const pinnedPackaging = buildPin ? p.packagingChoices?.[buildPin.choice] : null;
+  const bp = pinnedPackaging ? { ...p, packaging: pinnedPackaging } : p;
   const controls = m && displaySurface ? (packagedHeadset ? null : headset ? headsetButtons(p, busy) : runButtons(p, busy)) : null;
-  const packageControl = m && surface === 'build' ? packageAction(p) : { button: '', details: '' };
+  const packageControl = m && surface === 'build' ? packageAction(bp) : { button: '', details: '' };
   const publicationControl = m && publishSurface ? publicationFields(p) : { button: '', fields: '' };
   // Develop's Run/Stop lives only in the header (#run-dock), which mirrors the selected app on every tab.
   const heroButton = displaySurface ? '' : publishSurface ? publicationControl.button : packageControl.button;
@@ -3271,7 +3276,7 @@ function renderDetail(force = false) {
     syncRunDock(p);
     return;
   }
-  const pkg = p.packaging?.available ? (m.plugins?.[p.packaging.platform] ?? {}) : identity(m);
+  const pkg = bp.packaging?.available ? (m.plugins?.[bp.packaging.platform] ?? {}) : identity(m);
   const runtimeSettings = displaySurface
     ? `${displayField(m, { monitorsOnly: headset })}${inputField(p, m)}`
     : '';
@@ -3324,12 +3329,12 @@ function renderDetail(force = false) {
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>
     </form>`;
-  const packageFields = surface === 'build' && p.packaging?.available ? `<div class="package-inline">
-    ${identityFields(p, true)}
-    <div class="version-field"${fieldBusy(`plugins.${p.packaging.platform}.version`)}><label>Package version
-      <input class="version" id="act-version" name="plugins.${esc(p.packaging.platform)}.version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version" autocomplete="off">
+  const packageFields = surface === 'build' && bp.packaging?.available ? `<div class="package-inline">
+    ${identityFields(bp, true)}
+    <div class="version-field"${fieldBusy(`plugins.${bp.packaging.platform}.version`)}><label>Package version
+      <input class="version" id="act-version" name="plugins.${esc(bp.packaging.platform)}.version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version" autocomplete="off">
     </label></div>
-  </div><div class="package-extra-fields">${identityFields(p)}</div>${packageControl.details ?? ''}` : '';
+  </div><div class="package-extra-fields">${identityFields(bp)}</div>${packageControl.details ?? ''}` : '';
   const publication = publicationControl.fields ?? '';
   // The builds list folds under its BUILDS header, as Settings does; the header shows how many builds it holds.
   const buildsCollapsed = sectionCollapsed('builds');

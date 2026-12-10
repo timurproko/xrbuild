@@ -338,6 +338,8 @@ export class Panel {
   private handRuntimeStates = new Map<string, string>();
   /** Per plugin and setting: what the current run reported it actually uses (`inUse`), cleared when the run ends. */
   private settingsInUse = new Map<string, string>();
+  /** Per project: the Build platform (`target:platform`) whose package version a run from Build shows. */
+  private runVersionFrom = new Map<string, string>();
   private savingHands = false;
   private activeHandPresetId = 'default';
   private sessionHandPresetId = 'default';
@@ -1378,7 +1380,8 @@ export class Panel {
     const selection = effective ?? await this.effectiveSelection(m, 'native');
     // A run shows the version its package would be built with (host info `appVersion`): the one app.json gives its Build
     // platform, else the version the Build tab shows for it (the packager's default). None when nothing is packaged.
-    const packaging = this.packagingOf(m);
+    const versionFrom = this.runVersionFrom.get(p.id);
+    const packaging = (versionFrom ? this.packagingChoicesOf(m)[versionFrom] : undefined) ?? this.packagingOf(m);
     const appVersion = packaging.available ? packageIdentityOf(m, packaging.platform, packaging.fields).version
       : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.version;
     await fs.writeFile(config, JSON.stringify({ ...await this.runtimeConfig(m, selection, desktop), ...(isAppVersion(appVersion) ? { appVersion } : {}) }, null, 2));
@@ -3064,7 +3067,10 @@ ${target.identity.slug}`;
       }
       case 'run': {
         if (buildTargetOf(this.manifestOf(p)) === 'webxr') throw new HttpError(409, `${p.id} is a WebXR headset app: open it in a browser, or build a package for the headset`);
-        const { mode, flat, cameraView, fullscreen, monitor, debugPreset } = await readJson<{ mode?: RunMode; flat?: boolean; cameraView?: boolean; fullscreen?: boolean; monitor?: number; debugPreset?: string }>(req);
+        const { mode, flat, cameraView, fullscreen, monitor, debugPreset, versionFrom } = await readJson<{ mode?: RunMode; flat?: boolean; cameraView?: boolean; fullscreen?: boolean; monitor?: number; debugPreset?: string; versionFrom?: unknown }>(req);
+        // A run started from Build shows the version Build shows (its own platform's), not the Run platform's.
+        if (typeof versionFrom === 'string' && versionFrom in this.packagingChoicesOf(this.manifestOf(p))) this.runVersionFrom.set(p.id, versionFrom);
+        else this.runVersionFrom.delete(p.id);
         validateRunOverrides(Object.fromEntries(Object.entries({ debugPreset }).filter(([, value]) => value !== undefined)));
         if (p.readOnly) validateRunOverrides(Object.fromEntries(Object.entries({ flat, cameraView, fullscreen, monitor }).filter(([, value]) => value !== undefined)));
         const runMode = mode === 'dev' ? 'dev' : 'built';

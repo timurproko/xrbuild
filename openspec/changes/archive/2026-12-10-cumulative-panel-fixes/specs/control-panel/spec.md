@@ -58,12 +58,12 @@ A busy action button SHALL keep its label, be disabled and marked busy, with one
 
 ### Requirement: Run keeps the current tab
 
-Pressing Run in the header SHALL start the app on the Run tab's platform and preset without moving the card off Build or Publish. A run from Build on a Build-only platform SHALL save the Run platform for the run, show the Build tab with its own platform selected throughout, and give Build that platform back when the run ends. A run SHALL start only once every platform save in progress has landed.
+Pressing Run in the header SHALL start the app on the Run tab's platform and preset without moving the card off Build or Publish. A run from Build on a Build-only platform SHALL save the Run platform for the run, show the Build tab with its own platform and package fields throughout, show that platform's package version as the app's version, and give Build that platform back when the run ends. A run SHALL start only once every platform save in progress has landed.
 
 #### Scenario: Run from Build
 - **GIVEN** the Build tab shows a Build-only platform such as Station or Headset
 - **WHEN** the person presses Run
-- **THEN** the run uses the Run tab's platform, Build stays selected with its own platform shown as selected during the run, and Build keeps that platform after the run
+- **THEN** the run uses the Run tab's platform, Build stays selected with its own platform, title and version during the run, the app shows that version while loading, and Build keeps that platform after the run
 
 #### Scenario: Run from Publish
 - **WHEN** the person presses Run on the Publish tab
