@@ -4,10 +4,10 @@ Plan only. Implementation requires explicit approval. PR targets main and depend
 
 ## 1. Both native producers preserve bounded owned publications before live drops
 
-- [ ] 1.1 Add the shared preallocated collector and original-callback attachments before app ID remapping/channel coalescing and Hands latest-frame replacement; check both producer adapter seams with callback-buffer reuse and exact native-byte fixtures.
-- [ ] 1.2 Preserve source/session/epoch, dedicated attempt order, original clocks, complete fields, reserved bytes and 0–255 hands; cover equal captures, unchanged poses, signed zero, malformed headers/peers and explicit rejection gaps in the new CEF-free raw-publication-tests target.
-- [ ] 1.3 Add the separate authenticated ordered raw transport with bounded queues, one in-flight event and independent gap/terminal control; fixtures force contention, full queues, no ACK, retirement and unknown crash tails without changing the existing live path or provider lease.
-- [ ] 1.4 Build/run only the new native target and needed test worker/ABI fixtures, measure representative/maximum-size capacity and callback timing, and document the transport/budget contract in docs/hand-provider-sessions.md; report any unavailable managed-host compile explicitly.
+- [x] 1.1 Add the shared preallocated collector and original-callback attachments before app ID remapping/channel coalescing and Hands latest-frame replacement; check both producer adapter seams with callback-buffer reuse and exact native-byte fixtures.
+- [x] 1.2 Preserve source/session/epoch, dedicated attempt order, original clocks, complete fields, reserved bytes and 0–255 hands; cover equal captures, unchanged poses, signed zero, malformed headers/peers and explicit rejection gaps in the new CEF-free raw-publication-tests target.
+- [x] 1.3 Add the separate authenticated ordered raw transport with bounded queues, one in-flight event and independent gap/terminal control; fixtures force contention, full queues, no ACK, retirement and unknown crash tails without changing the existing live path or provider lease.
+- [x] 1.4 Build/run only the new native target and needed test worker/ABI fixtures, measure representative/maximum-size capacity and callback timing, and document the transport/budget contract in docs/hand-provider-sessions.md; report any unavailable managed-host compile explicitly.
 
 ## 2. The panel brokers authenticated source epochs and fresh-data eligibility
 
