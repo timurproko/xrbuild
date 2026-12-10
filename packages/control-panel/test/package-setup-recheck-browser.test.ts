@@ -8,7 +8,7 @@ import { packager } from '../../desktop-package/src/packager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 // A packager whose tools need setup (a headset packager's JDK, SDK and build tool) is checked on every platform or app
-// switch. The very first check shows a busy "Checking…" with why on hover and a hint, never a plain disabled button;
+// switch. The very first check shows a disabled, busy Setup with why on hover and a hint, never a plain disabled button;
 // a re-check of a packager last known to need setup keeps Setup pressable and opens the remembered checklist at once.
 test('Setup is never a plain disabled button: the first check is busy with a tooltip and a hint; a re-check opens the remembered checklist at once', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
@@ -45,16 +45,16 @@ test('Setup is never a plain disabled button: the first check is busy with a too
       await pick('Setup app');
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
 
-      // First check, held: a busy Checking… with why on hover and the spinner after it, and no hint line repeating it.
+      // First check, held: a disabled, busy Setup with why on hover and the spinner after it, and no hint line repeating it.
       await until(`window.__held.length > 0 && !!document.querySelector('#act-package-setup[aria-busy="true"]')`, 'the first check shows a busy Setup button');
       const first: any = await evaluate(`(() => { const b = document.querySelector('#act-package-setup'), wrap = b.closest('[data-package-setup-checking]'), hint = document.querySelector('[data-package-setup-hint]');
         return { text: b.textContent.trim(), spinner: !b.querySelector('.xrb-spinner') && b.nextElementSibling?.matches('.xrb-busy-after[role="status"]') && b.nextElementSibling.getBoundingClientRect().left >= b.getBoundingClientRect().right, tooltip: wrap?.dataset.tooltip ?? '', focusable: wrap?.tabIndex === 0, hint: !!hint, checkingLine: /Checking the .+ tools\./.test(document.querySelector('.project-actions')?.closest('section, .card')?.innerText ?? '') }; })()`);
-      assert.equal(first.text, 'Checking…');
+      assert.equal(first.text, 'Setup', 'the disabled button keeps its own name; Checking… is only the spinner');
       assert.ok(first.spinner, 'the busy button keeps its label; the shared spinner follows it on the right');
       const place: any = await evaluate(`(() => { const b = document.querySelector('#act-package-setup'), s = b.nextElementSibling.getBoundingClientRect(), r = b.getBoundingClientRect();
         return { gap: s.left - r.right, rowGap: parseFloat(getComputedStyle(b.closest('.project-actions')).columnGap), offset: Math.abs((s.top + s.height / 2) - (r.top + r.height / 2)) }; })()`);
-      assert.ok(place.gap > 0 && Math.abs(place.gap - place.rowGap) < 0.5, `the spinner keeps the row's gap after Checking… (${place.gap} vs ${place.rowGap})`);
-      assert.ok(place.offset < 0.5, `the spinner is centred on Checking… (${place.offset}px off)`);
+      assert.ok(place.gap > 0 && Math.abs(place.gap - place.rowGap) < 0.5, `the spinner keeps the row's gap after the button (${place.gap} vs ${place.rowGap})`);
+      assert.ok(place.offset < 0.5, `the spinner is centred on the button (${place.offset}px off)`);
       assert.match(first.tooltip, /^Checking the .+ tools\. Setup or Build is ready when the check is done\.$/, 'the busy button says why on hover');
       assert.ok(first.focusable, 'the tooltip is reachable by keyboard');
       assert.equal(first.hint, false, 'no hint line under the button');

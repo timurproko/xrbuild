@@ -2138,11 +2138,11 @@ A job dialog SHALL describe the running activity as a sentence, group each activ
 
 ### Requirement: Setup is never a plain disabled button
 
-While a packager's tools are first checked, the Build tab SHALL show a busy Checking… button with a spinner after it and a tooltip reachable by keyboard saying why, and no separate hint line. A re-check of a packager last known to need setup SHALL keep Setup pressable, open the remembered checklist at once, and update it when the check lands.
+While a packager's tools are first checked, the Build tab SHALL show its Setup button (Build when the platform was last known ready) disabled and busy, with a spinner after it and a tooltip reachable by keyboard saying why, and no separate hint line. A re-check of a packager last known to need setup SHALL keep Setup pressable, open the remembered checklist at once, and update it when the check lands.
 
 #### Scenario: First check
 - **WHEN** an app's packager tools are checked for the first time
-- **THEN** the button reads Checking… with a spinner, its tooltip says Setup or Build is ready when the check is done, and no hint line shows
+- **THEN** the button reads Setup, disabled, with a spinner, its tooltip says Setup or Build is ready when the check is done, and no hint line shows
 
 #### Scenario: Re-check after setup was required
 - **WHEN** the person presses Setup while a re-check is still running
@@ -2218,14 +2218,14 @@ Publish, Activate and Delete SHALL decide on the release list as it is when pres
 
 ### Requirement: Busy actions keep their label
 
-A busy action button SHALL keep its label, be disabled and marked busy, with one spinner after the row's last button, so the row does not move. Publish, Update, Unpublish, Activate, Build, Setup and Checking… SHALL follow this; a Delete from a version's menu SHALL show its spinner after the disabled Activate.
+A busy action button SHALL keep its label, be disabled and marked busy, with one spinner after the row's last button, so the row does not move. Publish, Update, Unpublish, Activate, Build and Setup SHALL follow this, also while a packager is first checked; a Delete from a version's menu SHALL show its spinner after the disabled Activate.
 
 #### Scenario: Activate in progress
 - **WHEN** the person activates a version
 - **THEN** Activate keeps its label, the row's buttons stay in place and disabled, and one spinner follows the row
 
 #### Scenario: Spinner placement
-- **WHEN** a busy row shows its spinner, also after Checking… whose button and spinner share a tooltip
+- **WHEN** a busy row shows its spinner, also after a Setup being checked, whose button and spinner share a tooltip
 - **THEN** the spinner is centred on the row's buttons and follows the last one by the row's own gap
 
 ### Requirement: The host Rebuild receipt survives a held read

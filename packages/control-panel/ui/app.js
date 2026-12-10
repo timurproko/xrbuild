@@ -2737,12 +2737,13 @@ function packageAction(p) {
   // checklist at once from those steps, and the checklist updates when the check lands.
   const recheckingSetup = checking && settled === 'setup-required' && !!packageSetupSettledStatus.get(setupKey(p))?.steps?.length;
   const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
-  // The very first check has nothing to show yet: the button says it is checking, with why on hover and the shared
-  // spinner after it, never a plain disabled button. No hint line: it would only repeat the button.
+  // A check with nothing pressable yet: the button keeps its own name, disabled, with why on hover and the shared
+  // spinner after it. Setup unless this platform was last known ready (then Build). No hint line: it would only repeat it.
   if (checking && !recheckingReady && !recheckingSetup) {
     const tipText = `Checking the ${label} tools. Setup or Build is ready when the check is done.`;
+    const name = settled === 'ready' ? 'Build' : 'Setup';
     return {
-      button: `<span class="xrb-busy-group" data-package-setup-checking data-tooltip="${esc(tipText)}" role="group" tabindex="0" aria-label="${esc(tipText)}"><button type="button" id="act-package-setup" class="action-button" aria-busy="true" disabled>Checking…</button>${busyAfter('Checking…')}</span>`,
+      button: `<span class="xrb-busy-group" data-package-setup-checking data-tooltip="${esc(tipText)}" role="group" tabindex="0" aria-label="${esc(tipText)}"><button type="button" id="act-package-setup" class="action-button" aria-busy="true" disabled>${name}</button>${busyAfter('Checking…')}</span>`,
       details: '',
     };
   }
