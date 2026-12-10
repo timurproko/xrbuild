@@ -42,7 +42,7 @@ export async function createPackager(context,dependencies={}){
    const lock=path.join(signingDir(paths,id),'operation.lock');
    // Only the reviewed native operation sees these resources. Build receives no key, password,
    // toolchain paths, source options, command, or callback accepting caller-controlled arguments.
-   const defaultIcon=o.built.files['app-icon.png']?null:(await import(pathToFileURL(path.join(paths.core,'packages/app-icon/src/icon.ts')).href)).defaultIcon(512,iconColor);
+   const defaultIcon=o.built.files['app-icon.png']?null:(await import(pathToFileURL(context.pluginApi??process.env.XRB_PLUGIN_API??path.join(paths.core,'packages/plugin-api/index.ts')).href)).defaultIcon(512,iconColor);
    const work=path.join(out,'.headset-work',id,'g-'+randomUUID());
    return{packageHeadset:{reads:[toolchain.root,toolchain.jdkPath,toolchain.sdkPath,toolchain.gradleCommand,toolchain.gradleReadOnlyCache,key.keystore,secretFile].filter(Boolean),locks:[lock],subprocesses:true,
     async run(){return redacting(key.password,()=>locked(lock,async()=>{

@@ -43,7 +43,7 @@ export function collect(root) {
       if (specifier.startsWith('.')) {
         const to = path.resolve(path.dirname(file), specifier);
         const targetOwner = owner(root, /\/$/.test(specifier) ? path.join(to, '__directory__') : to);
-        if (targetOwner !== from && /^(packages|tools|embedded|native|templates)\//.test(slash(path.relative(root, to)))) record(node, specifier, kind);
+        if (targetOwner !== from && !to.startsWith(from + path.sep) && /^(packages|tools|embedded|native|templates)\//.test(slash(path.relative(root, to)))) record(node, specifier, kind);
       } else {
         const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0];
         const pkg = packages.get(name);

@@ -396,18 +396,6 @@
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
   },
   {
-    "file": "embedded/plugins/input-hands/samples/hand-tracking/typecheck.mjs",
-    "target": "packages/control-panel/ui/navigation.d.ts",
-    "kind": "core-path",
-    "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
-  },
-  {
-    "file": "embedded/plugins/input-hands/samples/hand-tracking/typecheck.mjs",
-    "target": "packages/control-panel/ui/design-system.d.ts",
-    "kind": "core-path",
-    "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
-  },
-  {
     "file": "embedded/projects/archive/hello-cube/test/cleanup.test.mjs",
     "target": "packages/react/package.json",
     "kind": "core-path",

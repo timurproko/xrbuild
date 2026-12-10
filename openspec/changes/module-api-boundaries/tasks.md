@@ -26,11 +26,11 @@
 
 ## 4. Core's embedded plugins and their tests reach core only through the plugin API
 
-- [ ] 4.1 Hand input `build.mjs` and the bridge `build.mjs` use `pluginCmakeVariables`, `findCmake`, `visualStudioGenerator` and the other needed exports from the API (add them to the surface if missing).
-- [ ] 4.2 Headset packager uses the API's icon export; debug plugin reads `dom-controls.js` through an API path question or moves the read to its own copy.
-- [ ] 4.3 Hand input `CMakeLists.txt` requires the passed variables and stops with a message naming the missing one; no `$ENV{XRB_CORE}` defaults.
-- [ ] 4.4 Embedded tests and the hand tracking sample `typecheck.mjs` use the API or its testing entry instead of core paths.
-- [ ] 4.5 Remove the corresponding baseline entries; embedded suite passes.
+- [x] 4.1 Hand input `build.mjs` and the bridge `build.mjs` use `pluginCmakeVariables`, `findCmake`, `visualStudioGenerator` and the other needed exports from the API (add them to the surface if missing).
+- [x] 4.2 Headset packager uses the API's icon export; debug plugin reads `dom-controls.js` through an API path question or moves the read to its own copy.
+- [x] 4.3 Hand input `CMakeLists.txt` requires the passed variables and stops with a message naming the missing one; no `$ENV{XRB_CORE}` defaults.
+- [x] 4.4 Embedded tests and the hand tracking sample `typecheck.mjs` use the API or its testing entry instead of core paths.
+- [x] 4.5 Remove the corresponding baseline entries; embedded suite passes.
 
 ## 5. Every core package publishes the entries other packages use, including core-only runtime and testing entries
 
