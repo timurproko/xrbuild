@@ -25,7 +25,7 @@ test('the package version field opens the shared increment menu and saves what i
   assert.match(app, /function wireVersionMenu\(input, commit\)[\s\S]*if \(event\.button === 2\) event\.preventDefault\(\);[\s\S]*addEventListener\('contextmenu'[\s\S]*openVersionMenu\(input, commit/, 'a right-click opens the menu without focusing the field first');
   assert.match(app, /function openVersionMenu\(input, commit, at\)[\s\S]*bumpPackageVersion\(input\.value, 'patch'\)[\s\S]*versionMenuTarget = \{ input, commit \}/, 'one shared menu serves every version input');
   assert.match(app, /input\.value = version;\s*input\.dispatchEvent\(new Event\('input'/);
-  assert.match(app, /id="act-version" name="plugins\.\$\{esc\(p\.packaging\.platform\)\}\.version"/, 'a version set by hand is saved for its platform, so a redraw keeps it');
+  assert.match(app, /id="act-version" name="plugins\.\$\{esc\(bp\.packaging\.platform\)\}\.version"/, 'a version set by hand is saved for its platform, so a redraw keeps it');
 });
 
 // One rule for both version fields: Build's Package version and Publish's Next version.

@@ -44,6 +44,11 @@ export interface PluginSetting {
   options?: PluginSettingOption[];
   /** Config `choice` only: other config fields whose values the plugin needs to list this field's options. */
   dependsOn?: string[];
+  /**
+   * Runtime settings only: what the running app actually uses for this field, read from the plugin's hand status line.
+   * `pattern` is matched against that line's text; `text` is shown after the field, `{1}` replaced by its first group.
+   */
+  inUse?: { pattern: string; text: string };
 }
 export interface PluginSample { id: string; path: string; dir: string; name: string; kind: ProjectKind; description?: string }
 export const PLUGIN_TYPES = ['display', 'input', 'platform', 'publisher', 'post-processing', 'plugin'] as const;
@@ -165,7 +170,7 @@ async function sampleProject(workspace: string, pluginId: string, value: unknown
 }
 
 const SETTING_TYPES = ['text', 'number', 'boolean', 'select', 'shortcut', 'choice'] as const;
-const SETTING_KEYS = new Set(['key', 'label', 'type', 'default', 'hint', 'section', 'shownWhen', 'advanced', 'hidden', 'min', 'max', 'step', 'options', 'targetMachinePath', 'dependsOn']);
+const SETTING_KEYS = new Set(['key', 'label', 'type', 'default', 'hint', 'section', 'shownWhen', 'advanced', 'hidden', 'min', 'max', 'step', 'options', 'targetMachinePath', 'dependsOn', 'inUse']);
 const settingText = (value: unknown, max: number): value is string => typeof value === 'string' && !!value.trim() && value.length <= max && !/[\x00-\x1f\x7f]/.test(value);
 const settingValueText = (value: unknown): value is string => typeof value === 'string' && value.length <= 1024 && !/[\x00-\x1f\x7f]/.test(value);
 
@@ -190,6 +195,14 @@ function settingFields(pluginId: string, source: string, value: unknown): Plugin
     if (raw.dependsOn !== undefined && (raw.type !== 'choice' || !Array.isArray(raw.dependsOn) || raw.dependsOn.length > 8
       || raw.dependsOn.some(key => typeof key !== 'string' || !KEY.test(key) || key === raw.key) || new Set(raw.dependsOn).size !== raw.dependsOn.length))
       throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid dependsOn`);
+    if (raw.inUse !== undefined) {
+      const inUse = raw.inUse as Record<string, unknown> | null;
+      let compiles = false;
+      try { compiles = typeof inUse?.pattern === 'string' && new RegExp(inUse.pattern).source.length > 0; } catch { compiles = false; }
+      if (source !== 'settings' || !inUse || typeof inUse !== 'object' || Array.isArray(inUse) || Object.keys(inUse).some(key => key !== 'pattern' && key !== 'text')
+        || !compiles || (inUse.pattern as string).length > 160 || !settingText(inUse.text, 80) || !(inUse.text as string).includes('{1}'))
+        throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid inUse`);
+    }
     const field: PluginSetting = { key: raw.key, label: raw.label.trim(), type: raw.type as PluginSetting['type'],
       ...(typeof raw.hint === 'string' && raw.hint.trim() ? { hint: raw.hint.trim() } : {}),
       ...(typeof raw.section === 'string' ? { section: raw.section.trim() } : {}),
@@ -197,7 +210,8 @@ function settingFields(pluginId: string, source: string, value: unknown): Plugin
       ...(raw.advanced === true ? { advanced: true } : {}),
       ...(raw.hidden === true ? { hidden: true } : {}),
       ...(Array.isArray(raw.dependsOn) && raw.dependsOn.length ? { dependsOn: [...raw.dependsOn as string[]] } : {}),
-      ...(typeof raw.targetMachinePath === 'boolean' ? { targetMachinePath: raw.targetMachinePath } : {}) };
+      ...(typeof raw.targetMachinePath === 'boolean' ? { targetMachinePath: raw.targetMachinePath } : {}),
+      ...(raw.inUse ? { inUse: { pattern: (raw.inUse as { pattern: string }).pattern, text: (raw.inUse as { text: string }).text.trim() } } : {}) };
     if (field.type === 'number') {
       for (const key of ['min', 'max', 'step'] as const) if (raw[key] !== undefined && (typeof raw[key] !== 'number' || !Number.isFinite(raw[key]))) throw new Error(`${pluginId}: ${source}.${field.key} has an invalid ${key}`);
       if (typeof raw.min === 'number') field.min = raw.min;
@@ -371,6 +385,18 @@ export function validateSettings(fields: PluginSetting[], values: unknown): Reco
   return result;
 }
 
+/**
+ * What is stored for a plugin's settings: only values that differ from the field's default. A value left at its default
+ * is not written, so a plugin that later changes that default reaches everyone who never chose otherwise.
+ */
+export function storedSettings(fields: PluginSetting[], values: unknown): Record<string, SettingValue> {
+  const valid = validateSettings(fields, values);
+  return Object.fromEntries(Object.entries(valid).filter(([key, value]) => {
+    const field = fields.find((f) => f.key === key);
+    return field?.default === undefined || JSON.stringify(field.default) !== JSON.stringify(value);
+  }));
+}
+
 /** Schema defaults followed by saved values; per-project config overrides these at launch. */
 export function effectiveSettings(fields: PluginSetting[], saved: Record<string, SettingValue> = {}): Record<string, SettingValue> {
   const defaults = Object.fromEntries(fields.filter((f) => f.default !== undefined).map((f) => [f.key, f.default!]));
@@ -383,4 +409,16 @@ export function effectiveSettings(fields: PluginSetting[], saved: Record<string,
         (field.min === undefined || value >= field.min) && (field.max === undefined || value <= field.max));
   }));
   return { ...defaults, ...known };
+}
+
+/** The text a field's `inUse` shows for one hand status line, or null when the line does not match. */
+export function settingInUseText(field: PluginSetting, statusText: string): string | null {
+  if (!field.inUse) return null;
+  const match = new RegExp(field.inUse.pattern).exec(statusText);
+  return match?.[1] ? field.inUse.text.replace('{1}', match[1]) : null;
+}
+
+/** The text of a host hand status log line ("  12.345 [hands] <provider>: <text>"), or null for any other line. */
+export function handStatusText(line: string): string | null {
+  return /^\s*(?:\d+\.\d+\s+)?\[hands\] [^:]+: (.+?)\s*$/.exec(line)?.[1] ?? null;
 }

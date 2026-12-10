@@ -49,7 +49,7 @@ export async function lockDevSnapshot(root: string): Promise<() => Promise<void>
 }
 
 /** Metadata scan only: normal relaunch never copies or hashes large binary/runtime payloads. */
-export async function devPluginStamp(source: string): Promise<string> {
+export async function devPluginStamp(source: string, part: 'all' | 'code' | 'settings' = 'all'): Promise<string> {
   const hash = createHash('sha256');
   const visit = async (file: string, relative: string): Promise<void> => {
     const stat = await fs.lstat(file).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
@@ -61,8 +61,10 @@ export async function devPluginStamp(source: string): Promise<string> {
       }
     } else hash.update(`${relative}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}\n`);
   };
-  await visit(path.join(source, 'plugins'), 'plugins');
-  await visit(path.join(source, 'xrb-plugins.json'), 'xrb-plugins.json');
+  // Plugin code (sources and built binaries) and plugin preferences are stamped apart: code follows the source on
+  // every launch, while preferences stay development edits.
+  if (part !== 'settings') await visit(path.join(source, 'plugins'), 'plugins');
+  if (part !== 'code') await visit(path.join(source, 'xrb-plugins.json'), 'xrb-plugins.json');
   return hash.digest('hex');
 }
 
@@ -88,7 +90,9 @@ async function copyTree(source: string, destination: string, boundary: string, e
     // Inside an installed package, `build` is published content (three ships its entry there), not a build cache.
     const installed = path.relative(boundary, real).split(path.sep).includes('node_modules');
     for (const name of await fs.readdir(real)) {
-      if (name === '.git' || transientSnapshotEntry(name) || omit(real, name) || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
+      // A prepared runtime is copied exactly (excludeCaches off): its own files can be named like locks, for example the
+      // empty `.lock` markers a Python install ships, and its receipt lists them.
+      if (name === '.git' || excludeCaches && transientSnapshotEntry(name) || omit(real, name) || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
       await copyTree(path.join(real, name), path.join(destination, name), boundary, excludeCaches, next, log, copied, omit);
     }
     // After the package itself exists, so mutually dependent packages find each other already copied.
@@ -247,6 +251,70 @@ async function copyEmbeddedWorkingProjects(o: { source: string; core: string; ph
   }
 }
 
+/**
+ * Binds copied workspace plugin builds to the snapshot. `staged` holds the copied plugins, published later at `final`.
+ * Metadata only; selecting/importing modules would execute private workspace code during preparation.
+ */
+async function adoptSourcePluginBuilds(o: { source: string; core: string; staged: string; final: string; log: (line: string) => void }): Promise<string[]> {
+  const catalog = await resolvePluginCatalog(o.source, o.core, true);
+  if (catalog.problems.length) throw new Error(`Source plugin catalog needs attention: ${catalog.problems.join('; ')}`);
+  const states: string[] = [];
+  for (const plugin of catalog.plugins.filter(p => p.origin === 'workspace')) {
+    const relative = path.relative(o.source, plugin.sourceRoot), copiedSource = path.join(o.staged, relative);
+    if (plugin.meta.handMesh) continue;
+    const target = await nativeArtifacts(o.core, o.final, path.join(o.final, relative), 'workspace');
+    states.push(path.relative(o.final, target.nativeStateRoot));
+    const native = await nativeArtifacts(o.core, o.source, plugin.sourceRoot, 'workspace');
+    // A source build this core cannot use (another SDK, failed or incomplete) is not copied as built: the snapshot
+    // shows the plugin as not built, to build in the panel, instead of failing the whole preparation.
+    if (native.nativeProblem) {
+      o.log(`[dev-panel] WARNING: ${plugin.id} needs a native build in the panel (${native.nativeProblem}).`);
+      await fs.rm(path.join(copiedSource, 'bin'), { recursive: true, force: true });
+      continue;
+    }
+    if (native.nativeRebuilt) {
+      const copied = await nativeArtifacts(o.core, o.staged, copiedSource, 'workspace');
+      await writeNativeReceipt(o.core, o.staged, copiedSource, copied.nativeStateRoot, 'complete');
+      // Paths and state keys must bind to the final published location, not the staging tree.
+      const receipt = JSON.parse(await fs.readFile(path.join(copied.nativeStateRoot, '.xrb-native-build.json'), 'utf8'));
+      receipt.source = path.join(o.final, relative);
+      const finalState = path.join(o.staged, path.relative(o.final, target.nativeStateRoot));
+      await fs.mkdir(finalState, { recursive: true });
+      await fs.writeFile(path.join(finalState, '.xrb-native-build.json'), JSON.stringify(receipt));
+      await fs.rm(copied.nativeStateRoot, { recursive: true });
+    }
+  }
+  return states;
+}
+
+/**
+ * Replaces the snapshot's plugin code with the source's current plugins, prepared exactly as a fresh snapshot
+ * prepares them, and leaves every other snapshot file (settings, projects, dependencies) as it is.
+ */
+async function syncPluginCode(o: { source: string; core: string; root: string; sourceUserRoot: string; code: string; log: (line: string) => void; copied: () => void }): Promise<void> {
+  const { workspace, home } = locations(o.root), stage = `${o.root}.plugins-${randomUUID()}`, retired = `${o.root}.plugins-old-${randomUUID()}`;
+  o.log('[dev-panel] Source plugin code changed; copying the current plugins (development settings kept)…');
+  try {
+    await copyTree(path.join(o.source, 'plugins'), path.join(stage, 'plugins'), o.source, true, new Set(), o.log, o.copied);
+    const states = await adoptSourcePluginBuilds({ source: o.source, core: o.core, staged: stage, final: workspace, log: o.log });
+    await rebasePackageMetadata(stage, workspace, o.source, home);
+    if (o.code !== await devPluginStamp(o.source, 'code')) throw new Error('Source plugins changed while copying them; retry when source work is idle');
+    // Build state recorded for the replaced plugin code no longer describes the copied binaries.
+    for (const state of states) {
+      await fs.rm(path.join(workspace, state), { recursive: true, force: true });
+      const fresh = path.join(stage, state);
+      if (await fs.lstat(fresh).catch(absent)) { await fs.mkdir(path.dirname(path.join(workspace, state)), { recursive: true }); await fs.rename(fresh, path.join(workspace, state)); }
+    }
+    const current = path.join(workspace, 'plugins'), had = await fs.lstat(current).catch(absent);
+    if (had) await fs.rename(current, retired);
+    try { await fs.rename(path.join(stage, 'plugins'), current); }
+    catch (error) { if (had) await fs.rename(retired, current); throw error; }
+  } finally {
+    await fs.rm(stage, { recursive: true, force: true });
+    await fs.rm(retired, { recursive: true, force: true });
+  }
+}
+
 export interface DevSnapshotOptions {
   core: string;
   source: string;
@@ -263,7 +331,11 @@ export interface DevSnapshotOptions {
 export interface DevSnapshot {
   root: string; workspace: string; home: string; stale: boolean; reused: boolean; backup?: string;
 }
-interface SnapshotReceipt { version: 1; source: string; sourceUserRoot: string; plugins: string; created: string; packageMetadata?: 1; embeddedProjects?: 1 }
+interface SnapshotReceipt {
+  version: 1; source: string; sourceUserRoot: string; plugins: string; created: string; packageMetadata?: 1; embeddedProjects?: 1;
+  /** Stamps of the source plugin code and preferences this snapshot holds; absent in snapshots made before the split. */
+  pluginCode?: string; pluginSettings?: string;
+}
 const locations = (root: string) => ({ root, workspace: path.join(root, 'workspace'), home: path.join(root, 'home') });
 
 export async function devSnapshotPaths(options: DevSnapshotOptions) {
@@ -306,9 +378,21 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
         await fs.writeFile(receiptFile, JSON.stringify({ ...receipt, packageMetadata: 1 }, null, 2));
       }
       if (receipt.embeddedProjects !== 1) log('[dev-panel] WARNING: this snapshot predates saved embedded project copying; use --refresh to adopt source project settings. Existing development edits are kept until then.');
-      const stale = receipt.plugins !== plugins;
-      log(stale ? '[dev-panel] WARNING: snapshot is older than/different from the source plugins; rerun with --refresh to adopt them.' : '[dev-panel] Source plugins unchanged.');
-      log(`[dev-panel] Reusing ${root}; no asset copies. Development settings kept.`);
+      // Plugin code always follows the source: a snapshot running old plugin code against this core fails in ways a
+      // fresh workspace never would. Plugin preferences stay development edits until an explicit refresh.
+      const code = await devPluginStamp(source, 'code'), settings = await devPluginStamp(source, 'settings');
+      let next: SnapshotReceipt = receipt;
+      if (receipt.pluginCode !== code) {
+        options.phase?.(1, 'Updating plugin code.');
+        await syncPluginCode({ source, core, root, sourceUserRoot, code, log, copied });
+        next = { ...next, pluginCode: code };
+      } else log('[dev-panel] Source plugin code unchanged.');
+      // A receipt from before the split cannot tell preference changes from code changes; it starts tracking now.
+      const stale = receipt.pluginSettings !== undefined && receipt.pluginSettings !== settings;
+      if (stale) log('[dev-panel] WARNING: source plugin preferences (xrb-plugins.json) changed since this snapshot was made; rerun with --refresh to adopt them.');
+      next = { ...next, plugins, pluginSettings: receipt.pluginSettings ?? settings };
+      if (JSON.stringify(next) !== JSON.stringify(receipt)) await fs.writeFile(receiptFile, JSON.stringify(next, null, 2));
+      log(`[dev-panel] Reusing ${root}; development settings kept.`);
       // Prepared runtimes are not development state: they follow the regular user root on every start.
       options.phase?.(2);
       await mirrorPreparedRuntimes({ from: sourceUserRoot, to: path.join(root, 'home', '.xrbuild'), source, workspace: path.join(root, 'workspace'), log, copied });
@@ -323,41 +407,14 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
     await copyTree(source, staged.workspace, source, true, new Set(), log, copied);
     await fs.mkdir(staged.home, { recursive: true });
     await copyEmbeddedWorkingProjects({ source, core, physical: staged.workspace, workspace: final.workspace, sourceUserRoot, home: final.home, log, copied });
-    // Metadata only; selecting/importing modules would execute private workspace code during preparation.
-    const catalog = await resolvePluginCatalog(source, core, true);
-    if (catalog.problems.length) throw new Error(`Source plugin catalog needs attention: ${catalog.problems.join('; ')}`);
-    for (const plugin of catalog.plugins.filter(p => p.origin === 'workspace')) {
-      const relative = path.relative(source, plugin.sourceRoot), copiedSource = path.join(staged.workspace, relative);
-      const declaration = plugin.meta.handMesh;
-      if (!declaration) {
-        const native = await nativeArtifacts(core, source, plugin.sourceRoot, 'workspace');
-        // A source build this core cannot use (another SDK, failed or incomplete) is not copied as built: the snapshot
-        // shows the plugin as not built, to build in the panel, instead of failing the whole preparation.
-        if (native.nativeProblem) {
-          log(`[dev-panel] WARNING: ${plugin.id} needs a native build in the panel (${native.nativeProblem}).`);
-          await fs.rm(path.join(copiedSource, 'bin'), { recursive: true, force: true });
-          continue;
-        }
-        if (native.nativeRebuilt) {
-          const copied = await nativeArtifacts(core, staged.workspace, copiedSource, 'workspace');
-          await writeNativeReceipt(core, staged.workspace, copiedSource, copied.nativeStateRoot, 'complete');
-          // Paths and state keys must bind to the final published location, not the staging tree.
-          const target = await nativeArtifacts(core, final.workspace, path.join(final.workspace, relative), 'workspace');
-          const receipt = JSON.parse(await fs.readFile(path.join(copied.nativeStateRoot, '.xrb-native-build.json'), 'utf8'));
-          receipt.source = path.join(final.workspace, relative);
-          const finalState = path.join(staged.workspace, path.relative(final.workspace, target.nativeStateRoot));
-          await fs.mkdir(finalState, { recursive: true });
-          await fs.writeFile(path.join(finalState, '.xrb-native-build.json'), JSON.stringify(receipt));
-          await fs.rm(copied.nativeStateRoot, { recursive: true });
-        }
-      }
-    }
+    await adoptSourcePluginBuilds({ source, core, staged: staged.workspace, final: final.workspace, log });
     options.phase?.(2);
     await mirrorPreparedRuntimes({ from: sourceUserRoot, to: path.join(staged.home, '.xrbuild'), source, workspace: final.workspace, log, copied });
     await rebaseSavedPaths(staged.workspace, [[source, final.workspace], [sourceUserRoot, path.join(final.home, '.xrbuild')]]);
     await rebasePackageMetadata(staged.workspace, final.workspace, source, final.home);
     if (plugins !== await devPluginStamp(source)) throw new Error('Source plugins changed during snapshot preparation; retry when source work is idle');
-    const receipt: SnapshotReceipt = { version: 1, source, sourceUserRoot, plugins, created: new Date().toISOString(), packageMetadata: 1, embeddedProjects: 1 };
+    const receipt: SnapshotReceipt = { version: 1, source, sourceUserRoot, plugins, created: new Date().toISOString(), packageMetadata: 1, embeddedProjects: 1,
+      pluginCode: await devPluginStamp(source, 'code'), pluginSettings: await devPluginStamp(source, 'settings') };
     await fs.writeFile(path.join(stage, RECEIPT), JSON.stringify(receipt, null, 2));
     if (existing) { backup = `${root}.backup-${Date.now()}-${randomUUID().slice(0, 8)}`; await fs.rename(root, backup); }
     try { await fs.rename(stage, root); }

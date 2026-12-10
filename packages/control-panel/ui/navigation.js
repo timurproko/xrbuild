@@ -142,6 +142,29 @@ export async function restartPanelInPlace(origin=location.origin,{force=true}={}
   } catch(error) { restartFailed(dialog,error instanceof Error?error.message:String(error)); return; }
   return finishRestart(dialog,safe,result,{minimumUntil});
 }
+/**
+ * Restarts the panel as soon as it is idle, with no dialog while it waits: a running app or active panel work is never
+ * stopped, the restart simply happens once it ends (the server's "only when idle" restart). `onWaiting` receives the
+ * server's reason each time it is still busy. Resolves when the restart starts, 'stopped' when the panel instance
+ * changed meanwhile (another restart already happened), or { refused } with the server's reason otherwise.
+ */
+export async function restartPanelWhenIdle(origin=location.origin,{onWaiting=()=>{},pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}) {
+  const safe=panelOrigin(origin); if(!safe) throw new Error('Invalid local panel origin');
+  for(;;){
+    if(document.xrbPanelRestarting)return 'restarting';
+    let ping;
+    try{ping=await fetch(new URL('/api/ping',safe),{cache:'no-store'}).then(r=>r.json());}catch{await pause(1000);continue;}
+    let response;
+    try{response=await fetch(new URL('/api/restart',safe),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:false,ifIdle:true,expectedInstanceId:ping?.instanceId})});}
+    catch{return restartPanelInPlace(safe,{force:false});}
+    const body=await response.json().catch(()=>({}));
+    if(response.status===409&&body?.details?.retryWhenIdle===true){onWaiting(body.error??'');await pause(1000);continue;}
+    // Another restart already replaced this instance: nothing is left to do. Any other refusal is reported to the caller.
+    if(!response.ok)return ping?.instanceId&&(await fetch(new URL('/api/ping',safe),{cache:'no-store'}).then(r=>r.json()).catch(()=>null))?.instanceId!==ping.instanceId?'stopped':{refused:body?.error||`Restart failed (${response.status})`};
+    const dialog=showRestarting();
+    return finishRestart(dialog,safe,body,{minimumUntil:Date.now()+1500});
+  }
+}
 /** An open page whose server went into preparation (started outside the browser) shows that preparation and then
  * loads from the fresh panel, instead of offering a Restart that cannot work. Resolves false when nothing is preparing. */
 export async function followPanelPreparation(origin=location.origin,state=null) {

@@ -64,7 +64,7 @@ import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
 import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, MeshSetupUnavailable, receiveMeshSetupInput } from './hand-mesh-setup.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
-import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, type PluginSetting, type SettingValue } from './plugin-manager.ts';
+import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
@@ -336,6 +336,10 @@ export class Panel {
     if (!drained) this.meshStatus = 'Skeleton fallback: mesh child cleanup failed; retry cleanup before using mesh';
   }
   private handRuntimeStates = new Map<string, string>();
+  /** Per plugin and setting: what the current run reported it actually uses (`inUse`), cleared when the run ends. */
+  private settingsInUse = new Map<string, string>();
+  /** Per project: the Build platform (`target:platform`) whose package version a run from Build shows. */
+  private runVersionFrom = new Map<string, string>();
   private savingHands = false;
   private activeHandPresetId = 'default';
   private sessionHandPresetId = 'default';
@@ -559,6 +563,11 @@ export class Panel {
       if (s.phase === 'idle') { this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; void this.stopMesh().catch(() => { this.meshStatus = 'Skeleton fallback: mesh child cleanup failed'; }); }
       this.syncNativeHandObserver(s);
       if (s.phase === 'idle') void this.remoteUpdates.checkWhenStarted();
+      // What a run reported it uses belongs to that run: once it ends, the Hands section shows the selected values again.
+      if (s.phase === 'idle' && this.settingsInUse.size) {
+        this.settingsInUse.clear();
+        void resolvePluginCatalog(this.workspace, this.repo, true).then(catalog => hub.send('hands-in-use', { handsInUse: this.handsInUse(catalog) })).catch(() => {});
+      }
       hub.send('run', s);
       hub.send('projects-changed', { projectId: s.projectId });
     });
@@ -566,7 +575,39 @@ export class Panel {
       if (this.activeHandSource && s?.handState) this.handRuntimeStates.set(handProviderKey(this.activeHandSource), s.handState);
       hub.send('status', s);
     });
-    this.runner.on('log', (text) => hub.send('run-log', text));
+    this.runner.on('log', (text) => {
+      hub.send('run-log', text);
+      // A plugin's hand status line ("[hands] <provider>: <text>") can say what a setting actually uses, e.g. the library version.
+      const status = handStatusText(String(text));
+      if (status) void this.noteSettingsInUse(status);
+    });
+  }
+
+  /**
+   * Per enabled plugin setting that declares `inUse`: while a run reports it, what it actually uses (`running`);
+   * otherwise the selected value, so the Hands section shows the version before anything runs.
+   */
+  private handsInUse(catalog: PluginCatalog): Array<{ text: string; running: boolean }> {
+    const prefs = catalog.prefs;
+    return catalog.selected.filter(plugin => pluginEnabled(plugin, prefs)).flatMap(plugin => {
+      const fields = plugin.meta?.settings ?? [], values = effectiveSettings(fields, pluginPreferenceValues(plugin, prefs));
+      return fields.filter(field => field.inUse && values[field.key] !== undefined && values[field.key] !== '').map(field => {
+        const reported = this.settingsInUse.get(`${plugin.key}\u0000${field.key}`);
+        return reported ? { text: reported, running: true } : { text: field.inUse!.text.replace('{1}', String(values[field.key])), running: false };
+      });
+    });
+  }
+
+  private async noteSettingsInUse(status: string) {
+    try {
+      const catalog = await resolvePluginCatalog(this.workspace, this.repo, true);
+      for (const plugin of catalog.selected) for (const field of plugin.meta?.settings ?? []) {
+        const text = settingInUseText(field, status), key = `${plugin.key}\u0000${field.key}`;
+        if (!text || this.settingsInUse.get(key) === text) continue;
+        this.settingsInUse.set(key, text);
+        this.hub.send('hands-in-use', { handsInUse: this.handsInUse(catalog) });
+      }
+    } catch { /* The label is advisory: a catalog that cannot be read leaves it unchanged. */ }
   }
 
   private handsDelivery(presetId = 'default') {
@@ -1339,7 +1380,8 @@ export class Panel {
     const selection = effective ?? await this.effectiveSelection(m, 'native');
     // A run shows the version its package would be built with (host info `appVersion`): the one app.json gives its Build
     // platform, else the version the Build tab shows for it (the packager's default). None when nothing is packaged.
-    const packaging = this.packagingOf(m);
+    const versionFrom = this.runVersionFrom.get(p.id);
+    const packaging = (versionFrom ? this.packagingChoicesOf(m)[versionFrom] : undefined) ?? this.packagingOf(m);
     const appVersion = packaging.available ? packageIdentityOf(m, packaging.platform, packaging.fields).version
       : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.version;
     await fs.writeFile(config, JSON.stringify({ ...await this.runtimeConfig(m, selection, desktop), ...(isAppVersion(appVersion) ? { appVersion } : {}) }, null, 2));
@@ -1595,7 +1637,7 @@ export class Panel {
         problem, providers: presentedProviders,
         debugTopics: meta.debugTopics, warnings: meta.debugWarnings ?? [],
         packager: isPackager, built: !native.length || native.every((p) => p.built && !p.outdated),
-        settings: meta.settings, values: effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs)),
+        settings: meta.settings?.map(field => field.inUse ? { ...field, inUseText: this.settingsInUse.get(`${plugin.key}\u0000${field.key}`) ?? null } : field), values: effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs)),
         ...await this.pluginConfigView(plugin),
         // Per enabling setting: whether the publisher it turns on still needs configuration.
         // A publisher without an enabling setting is listed under '' (the plugin's general configuration).
@@ -3025,7 +3067,10 @@ ${target.identity.slug}`;
       }
       case 'run': {
         if (buildTargetOf(this.manifestOf(p)) === 'webxr') throw new HttpError(409, `${p.id} is a WebXR headset app: open it in a browser, or build a package for the headset`);
-        const { mode, flat, cameraView, fullscreen, monitor, debugPreset } = await readJson<{ mode?: RunMode; flat?: boolean; cameraView?: boolean; fullscreen?: boolean; monitor?: number; debugPreset?: string }>(req);
+        const { mode, flat, cameraView, fullscreen, monitor, debugPreset, versionFrom } = await readJson<{ mode?: RunMode; flat?: boolean; cameraView?: boolean; fullscreen?: boolean; monitor?: number; debugPreset?: string; versionFrom?: unknown }>(req);
+        // A run started from Build shows the version Build shows (its own platform's), not the Run platform's.
+        if (typeof versionFrom === 'string' && versionFrom in this.packagingChoicesOf(this.manifestOf(p))) this.runVersionFrom.set(p.id, versionFrom);
+        else this.runVersionFrom.delete(p.id);
         validateRunOverrides(Object.fromEntries(Object.entries({ debugPreset }).filter(([, value]) => value !== undefined)));
         if (p.readOnly) validateRunOverrides(Object.fromEntries(Object.entries({ flat, cameraView, fullscreen, monitor }).filter(([, value]) => value !== undefined)));
         const runMode = mode === 'dev' ? 'dev' : 'built';
@@ -3169,12 +3214,12 @@ ${target.identity.slug}`;
             if (plugin.meta.enabledByDefault === false) prefs.enabled = body.enabled ? [...new Set([...(prefs.enabled ?? []).filter(other), preferenceKey])] : (prefs.enabled ?? []).filter(other);
           }
           if (body.settings !== undefined) {
-            try { prefs.settings[preferenceKey] = validateSettings(meta.settings ?? [], body.settings); }
+            try { prefs.settings[preferenceKey] = storedSettings(meta.settings ?? [], body.settings); }
             catch (e) { throw new HttpError(400, (e as Error).message); }
           }
           if (body.panelSettings !== undefined) {
             if (!pluginEnabled(plugin, prefs)) throw new HttpError(409, 'enable the plugin before changing its settings');
-            try { prefs.panelSettings[preferenceKey] = validateSettings(meta.panelSettings ?? [], body.panelSettings); }
+            try { prefs.panelSettings[preferenceKey] = storedSettings(meta.panelSettings ?? [], body.panelSettings); }
             catch (e) { throw new HttpError(400, (e as Error).message); }
           }
         }, this.repo, runtimeChange ? () => this.refreshPluginServices() : undefined);
@@ -3521,7 +3566,9 @@ ${target.identity.slug}`;
           const preset = await readHandPreset(this.repo, this.workspace, id).catch(() => null);
           return preset ? [[id, handAvailabilityByPlatform({ exists: preset.provider !== null, provider: preset.provider }, handProviders)]] : [];
         }))).flat());
-        sendJson(res, 200, { ...available, providers, handProviders, handAvailability,
+        // What the last run reported its enabled plugins actually use (`inUse`), shown in the app's Hands section.
+        const handsInUse = this.handsInUse(catalog);
+        sendJson(res, 200, { ...available, providers, handProviders, handAvailability, handsInUse,
           disabled: [...new Map([...disabled.map(({ name, role }) => ({ name, role })), ...disabledNames]
             .map((provider) => [`${provider.role}:${provider.name}`, provider])).values()],
           packagers: platformsFor(this.packagers, 'host'), headsetPlatforms: platformsFor(this.packagers, 'webxr'), standaloneTargets,
