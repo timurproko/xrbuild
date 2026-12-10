@@ -11,8 +11,7 @@ export function mount(host) {
   const play = tab.strip.querySelector('.recorder-play'), stop = tab.strip.querySelector('.recorder-stop'), position = tab.strip.querySelector('.recorder-position'), rangeIn = tab.strip.querySelector('.recorder-in'), rangeOut = tab.strip.querySelector('.recorder-out'), readout = tab.strip.querySelector('.recorder-time');
   play.title = 'Playback is unavailable until recorded-input support is installed'; stop.title = 'No recording is playing';
   const list = doc.createElement('div'); list.className = 'list'; tab.body.append(list);
-  let state = null, selected = null, at = 0, signature = '', editing = false, disposed = false, polling = false, mutation = false, seenSave = null, readGeneration = 0, pendingRead = null;
-  const controls = new Set();
+  let state = null, selected = null, at = 0, signature = '', editing = false, disposed = false, polling = false, mutation = false, readGeneration = 0, pendingRead = null;
   const report = error => host.ui.notify({ id: 'hand-recorder-error', title: 'Hand recorder', message: error.message, tone: 'err' });
   const chosen = () => state?.entries.find(e => e.id === selected) ?? null;
   async function change(action, body) {
@@ -69,27 +68,15 @@ export function mount(host) {
     }
   }
   function renderControls() {
-    const entry = chosen(), capture = state?.capture, recording = capture?.phase === 'recording', saving = capture?.phase === 'saving', busy = recording || saving;
+    const entry = chosen();
     remove.disabled = !entry || mutation;
-    for (const input of [position, rangeIn, rangeOut]) { input.max = String(busy ? capture.maximum : entry?.duration ?? 1); input.disabled = busy || !entry || mutation; }
-    rangeIn.hidden = busy; rangeOut.hidden = busy;
+    for (const input of [position, rangeIn, rangeOut]) { input.max = String(entry?.duration ?? 1); input.disabled = !entry || mutation; }
     const inLabel = tab.strip.querySelector('.recorder-in-label'), outLabel = tab.strip.querySelector('.recorder-out-label'), fill = tab.strip.querySelector('.recorder-fill');
-    inLabel.hidden = outLabel.hidden = !entry || busy; fill.hidden = !entry || busy;
-    position.classList.toggle('recorder-capture', busy); readout.classList.toggle('recorder-capture', busy);
-    if (busy) { position.value = String(capture.elapsed); readout.textContent = `${time(capture.elapsed)} / ${time(capture.maximum)}`; }
-    else {
-      at = entry ? Math.min(entry.out, Math.max(entry.in, at)) : 0; position.value = String(at); rangeIn.value = String(entry?.in ?? 0); rangeOut.value = String(entry?.out ?? 0);
-      const duration = entry?.duration || 1; fill.style.left = `${100 * (entry?.in ?? 0) / duration}%`; fill.style.width = `${100 * ((entry?.out ?? 0) - (entry?.in ?? 0)) / duration}%`;
-      inLabel.style.left = `${100 * (entry?.in ?? 0) / duration}%`; outLabel.style.left = `${100 * (entry?.out ?? 0) / duration}%`;
-      readout.textContent = entry ? `${time(at)} / ${time(entry.duration)}` : '– / –';
-    }
-    for (const control of controls) {
-      control.button.disabled = mutation || saving || !recording && !state?.available;
-      control.button.setAttribute('aria-pressed', String(recording)); control.button.classList.toggle('recorder-active', recording);
-      const label = recording ? 'Stop recording' : saving ? 'Saving recording' : 'Record raw hands';
-      control.button.setAttribute('aria-label', label); control.button.dataset.tooltip = !recording && !saving && !state?.available ? state?.reason ?? 'Waiting for recording capability' : label;
-      control.setStatus(recording ? { text: 'Recording', tone: 'recording' } : saving ? { text: 'Saving' } : null);
-    }
+    inLabel.hidden = outLabel.hidden = !entry; fill.hidden = !entry;
+    at = entry ? Math.min(entry.out, Math.max(entry.in, at)) : 0; position.value = String(at); rangeIn.value = String(entry?.in ?? 0); rangeOut.value = String(entry?.out ?? 0);
+    const duration = entry?.duration || 1; fill.style.left = `${100 * (entry?.in ?? 0) / duration}%`; fill.style.width = `${100 * ((entry?.out ?? 0) - (entry?.in ?? 0)) / duration}%`;
+    inLabel.style.left = `${100 * (entry?.in ?? 0) / duration}%`; outLabel.style.left = `${100 * (entry?.out ?? 0) / duration}%`;
+    readout.textContent = entry ? `${time(at)} / ${time(entry.duration)}` : '– / –';
   }
   remove.onclick = async () => {
     const entry = chosen(); if (!entry || mutation) return;
@@ -103,11 +90,10 @@ export function mount(host) {
     const entry = chosen(); if (!entry) return;
     void change('range', { id: entry.id, revision: entry.revision, in: side === 'in' ? Number(input.value) : entry.in, out: side === 'out' ? Number(input.value) : entry.out });
   };
-  const stopRun = host.runControls.register(({ element, setStatus }) => {
-    const button = doc.createElement('button'); button.type = 'button'; button.className = 'xrb-run-button recorder-record'; button.innerHTML = dot; button.disabled = true; element.append(button);
-    const control = { button, setStatus }; controls.add(control); renderControls();
-    button.onclick = () => void change(state?.capture?.phase === 'recording' ? 'finish' : 'record', {});
-    return () => { controls.delete(control); setStatus(null); button.remove(); };
+  const stopRun = host.runControls.register(({ element }) => {
+    const button = doc.createElement('button'); button.type = 'button'; button.className = 'xrb-run-button recorder-record'; button.innerHTML = dot; button.disabled = true;
+    button.setAttribute('aria-label', 'Record raw hands'); button.setAttribute('aria-pressed', 'false'); button.dataset.tooltip = 'Raw capture is delivered separately'; element.append(button);
+    return () => button.remove();
   });
   function refresh() {
     if (disposed) return Promise.resolve();
@@ -118,10 +104,9 @@ export function mount(host) {
       const next = await host.request('state');
       if (disposed || generation !== readGeneration) return;
       state = next;
-      if (state.lastSaved && state.lastSaved !== seenSave) { seenSave = state.lastSaved; selected = state.lastSaved; at = 0; }
       if (selected && !chosen()) selected = null;
       renderList(); renderControls();
-    } catch (error) { if (!disposed) { for (const control of controls) control.button.disabled = true; report(error); } }
+    } catch (error) { if (!disposed) report(error); }
     finally { polling = false; pendingRead = null; }
     })();
     return pendingRead;

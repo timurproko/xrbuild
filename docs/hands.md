@@ -96,7 +96,7 @@ The [stable output contract](calibration.md#stable-output-contract-version-1) is
 Existing calibration code and state remain intact. Browser landmark and two-view fusion algorithms are retained,
 unwired from product pages, as source for a future provider. No such provider is implemented here.
 
-## Recordings console (staged capture/library delivery)
+## Recordings console (library/settings delivery)
 
 The embedded recorder contributes **Recordings** beside Jobs, Logs and Debug, including a status-bar opener.
 The empty state is **No recordings yet.** Saved rows have only their name and range, with one selection.
@@ -106,14 +106,15 @@ selected name and offers **Cancel / Delete**. Revisions protect edits against ot
 
 One fixed transport below the toolbar holds position and non-destructive In/Out. **Play and Stop are unavailable**
 until later current-target recorded-input support; there is no separate player or recorded-profile application.
-The round Record control is immediately after Pause but remains grey until native raw observation is available.
+The round Record control is immediately after Pause but remains disabled grey. Raw native tap and capture wiring,
+saving and current/max feedback are separate changes; this UI has no capture commands or simulated progress.
 Opening this UI never starts hardware. **Settings → Hand recorder → Max clip duration (seconds)** uses normal
 revision-safe plugin config, default **120**, integer range **5–600**, step **1**; it is not part of a hand preset.
 
 The library belongs to the server-resolved integration home's `recordings` directory, not the projects or model-runtime
 home. Raw UUID JSON stays immutable; name/range metadata is separate. Reads are passive; nothing is automatically
 converted, uploaded or copied into packages/source exports. See the [plugin documentation](../embedded/plugins/hand-recorder/README.md)
-for format, safety bounds and the remaining native capture outcomes. Existing retained readers/files below are unchanged.
+for format, safety bounds and the separate capture/playback delivery boundaries. Existing retained readers/files below are unchanged.
 
 ## Retained recording integration (not reachable from Hands)
 

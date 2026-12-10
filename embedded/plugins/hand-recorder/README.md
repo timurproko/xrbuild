@@ -10,7 +10,7 @@ One fixed strip holds position and non-destructive In/Out handles. Select a row 
 
 **Settings → Hand recorder → Max clip duration (seconds)** uses ordinary plugin configuration: default **120**, range **5–600**, step **1**. The recorder validates an integer effective limit rather than clamping it. Explicit saves use standard config revisions and busy rules. A take will pin its limit at start; later settings apply to the next take.
 
-**Staged delivery:** this increment provides library/settings only. Record remains grey until the published raw-observation capability is implemented. Play and Stop remain unavailable: current-target recorded input is a later delivery, not a separate player or a recorded profile.
+**Approved scope:** this delivery provides neutral contribution slots and library/settings only. Record is disabled grey and has no capture command or simulated progress. Raw native publication tap, capture wiring/saving/current-max feedback, Hands playback and managed-app playback are separate changes. Play and Stop remain unavailable; no separate player or recorded profile substitutes for them.
 
 ## Private local storage
 
@@ -22,7 +22,7 @@ The server supplies the resolved integration home. The library uses only its `re
 
 The raw format declares `xrbuild-hand-session`, version 2, `panel-metres`, `provider-published`, `globalAdjustmentsApplied: false`, `windows-qpc-ms` and source/session/epoch provenance. Each observation retains its dedicated sequence, native capture/publish clocks and complete native frame: capabilities, joints, confidences, pinch/grab/palm evidence and zero-hand publications. It carries no playback-profile authority. Legacy readers/files are unchanged; there is no automatic conversion.
 
-Inventory reads only bounded metadata, not entire raw clips. Limits are 32 KiB per metadata file, 1000 completed entries and 4000 directory entries. Provisional capture ceilings are 512 MiB per raw file and 600000 observations; the streaming writer and its measured capture budgets are a later outcome in this same change. Linked paths/files, malformed metadata, invalid IDs/ranges and stale revisions refuse without changing unrelated data.
+Inventory reads only bounded metadata, not entire raw clips. Limits are 32 KiB per metadata file, 1000 completed entries and 4000 directory entries. Provisional capture ceilings are 512 MiB per raw file and 600000 observations; the streaming writer and its measured capture budgets belong to the separate capture change. Linked paths/files, malformed metadata, invalid IDs/ranges and stale revisions refuse without changing unrelated data.
 
 ## Owner tests
 

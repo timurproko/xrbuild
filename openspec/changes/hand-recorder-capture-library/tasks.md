@@ -19,7 +19,7 @@ The person approved narrowing this existing change to exactly the following two 
 - [x] 2.4 Mount Recordings beside existing tabs with its status opener, centered empty note, flat name/range rows and single selection; verify empty/no-selection/list and modifier/keyboard selection in light/dark narrow browser tests.
 - [x] 2.5 Wire the shared inline name editor and exact Delete recording? confirmation, plus one fixed transport with persisted In/Out and unavailable Play/Stop; verify Enter/Escape/blur/blank rename, confirmation identity and range/scroll-layout browser tests.
 - [x] 2.6 Document local library/settings and honest unavailable recording/playback in plugin/Hands docs; review real port-5192 empty/settings UI, keep list-fixture proof outside the checkout and never start hardware or plant production examples implicitly.
-- [ ] 2.7 Finish the approved scope cleanup: remove unwired future capture commands/status/transport hooks, expose integer-setting error guidance and update owner docs; verify focused owner tests, disabled controls and the pushed real panel before final handoff.
+- [x] 2.7 Finish the approved scope cleanup: remove unwired future capture commands/status/transport hooks, expose integer-setting error guidance and update owner docs; verify focused owner tests, disabled controls and the pushed real panel before final handoff.
 
 ## Workflow follow-up
 

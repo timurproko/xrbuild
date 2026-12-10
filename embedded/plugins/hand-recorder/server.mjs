@@ -9,7 +9,8 @@ export async function createPanelExtension(context) {
   let closed = false;
   async function settings() {
     const state = await api.readUserPluginConfigState(context.workspace, context.plugin.id, context.plugin.meta.config ?? []);
-    return { maxClipDurationSeconds: clipLimit(state.values.maxClipDurationSeconds) };
+    try { return { maxClipDurationSeconds: clipLimit(state.values.maxClipDurationSeconds) }; }
+    catch (error) { throw new api.PanelExtensionError(error.message, 400); }
   }
   return {
     version: 1,
@@ -17,7 +18,7 @@ export async function createPanelExtension(context) {
     async request(action, method, body) {
       if (closed) throw new api.PanelExtensionError('Hand recorder is closed', 409);
       try {
-        if (action === 'state' && method === 'GET') return { version: 1, ...await settings(), available: false, reason: 'Raw publication capture is not available in this runtime yet', capture: null, lastSaved: null, entries: await library.list() };
+        if (action === 'state' && method === 'GET') return { version: 1, ...await settings(), available: false, reason: 'Raw capture is delivered separately', entries: await library.list() };
         if (['rename', 'range', 'delete'].includes(action) && method === 'POST') return await library.edit(action, body);
         throw new api.PanelExtensionError('Recording operation is unavailable', 404);
       } catch (error) {

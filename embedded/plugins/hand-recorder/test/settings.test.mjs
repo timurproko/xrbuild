@@ -24,4 +24,9 @@ test('standard plugin config uses defaults passively and reads a revision-checke
   assert.equal((await service.request('state', 'GET', null)).maxClipDurationSeconds, 30);
   await assert.rejects(api.writeUserPluginConfig(home, 'hand-recorder', meta.config, { maxClipDurationSeconds: 25 }, current.revision), /changed|revision/i);
   await assert.rejects(service.request('record', 'POST', {}), /unavailable/);
+  await assert.rejects(service.request('finish', 'POST', {}), /unavailable/);
+  assert.equal('capture' in initial, false); assert.equal('lastSaved' in initial, false);
+  const saved = await api.readUserPluginConfigState(home, 'hand-recorder', meta.config);
+  await api.writeUserPluginConfig(home, 'hand-recorder', meta.config, { maxClipDurationSeconds: 5.5 }, saved.revision);
+  await assert.rejects(service.request('state', 'GET', null), error => error.status === 400 && /integer from 5 to 600/.test(error.message));
 });

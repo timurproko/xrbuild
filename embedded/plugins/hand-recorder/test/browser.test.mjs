@@ -24,7 +24,9 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     await evaluate('document.querySelector("[data-console-item=plugin-bundled-hand-recorder-recordings]").click()');
     assert.equal(await evaluate('document.querySelector(".hand-recorder-library .empty-note").textContent'), 'No recordings yet.');
     assert.equal(await evaluate('document.querySelector(".recorder-record").disabled'), true);
+    assert.equal(await evaluate('document.querySelector(".recorder-record").onclick'), null);
     assert.equal(await evaluate('document.querySelector(".recorder-play").disabled'), true);
+    assert.equal(await evaluate('document.querySelector(".recorder-stop").disabled'), true);
     await assert.rejects(fs.stat(library.root), { code: 'ENOENT' });
     const ids = [randomUUID(), randomUUID()];
     for (const [index, id] of ids.entries()) {
