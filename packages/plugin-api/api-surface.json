@@ -627,6 +627,10 @@
       "kind": "function",
       "length": 1
     },
+    "meshArchiveTarget": {
+      "kind": "function",
+      "length": 1
+    },
     "meshPackageReason": {
       "kind": "function",
       "length": 3

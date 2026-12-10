@@ -17,4 +17,5 @@ export { handMeshRegistry } from './hand-mesh-plugins.ts';
 export { legacyDeliveryDecision } from './delivery-report.ts';
 export { resolveMeshPackageArguments } from './mesh-package-launch.ts';
 export { manifestFile } from './projects.ts';
+export { meshArchiveTarget } from './build-pipeline.ts';
 export { assertIsolatedWindowsDesktop } from '../test/isolated-windows.ts';
