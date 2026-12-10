@@ -872,6 +872,15 @@ export class Panel {
       : new HttpError(409, this.servicesProblem ?? fallback, { needsRebuild: true });
   }
 
+  /** The same background-work admission for manual quit/restart and automatic idle restart. */
+  private maintenanceActivity(): string[] {
+    return [this.runner.busy ? `${this.runner.projectId} is running` : '',
+      ...this.jobs.active().map(j => `${j.title} is ${j.state}`),
+      this.extensions.busy ? 'Panel extension work is running' : '',
+      this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.settingsWrites.size || this.changingPlugins || this.maintainingCache || this.restartWorkPending() || this.captureOwner ? 'Panel work is preparing or changing' : '',
+    ].filter(Boolean);
+  }
+
   private async withPluginMutation<T>(work: () => Promise<T>): Promise<T> {
     this.refuseCaptureConflict();
     if (this.extensions.busy) throw new HttpError(409, 'Finish the active panel extension operation before changing plugins');
@@ -3750,8 +3759,7 @@ ${target.identity.slug}`;
         if (afterRead) throw new HttpError(409, afterRead, { retryWhenIdle: true });
         if ((confirm !== undefined && typeof confirm !== 'boolean') || (ifIdle !== undefined && typeof ifIdle !== 'boolean')) throw new HttpError(400, 'Restart flags must be boolean');
         if (ifIdle && (confirm !== false || expectedInstanceId !== this.instanceId)) throw new HttpError(409, 'Automatic restart requires the current panel instance and cannot force active work');
-        const busy = [this.runner.busy ? `${this.runner.projectId} is running` : '', ...this.jobs.active().map((j) => `${j.title} is ${j.state}`),
-          this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.settingsWrites.size || this.changingPlugins || this.maintainingCache || this.restartWorkPending() || this.captureOwner ? 'Panel work is preparing or changing' : ''].filter(Boolean);
+        const busy = this.maintenanceActivity();
         if (busy.length && !confirm) throw new HttpError(409, ifIdle ? 'Waiting for the panel to become idle' : `${busy.join('; ')}. Restart anyway? The host is stopped cleanly first.`, ifIdle ? { retryWhenIdle: true } : { needsConfirm: 'restart' });
         sendJson(res, 200, { restarting: true, pid: process.pid, instanceId: this.instanceId, repo: this.repo, workspace: this.workspace, projects: this.projects });
         if (!this.restartPending) {
@@ -3765,7 +3773,7 @@ ${target.identity.slug}`;
         const { confirm } = await readJson<{ confirm?: boolean }>(req);
         const maintenance = restartBlocker(this.jobs.active().map(job => job.kind));
         if (maintenance) throw new HttpError(409, maintenance, { retryWhenIdle: true });
-        const busy = [this.runner.busy ? `${this.runner.projectId} is running` : '', ...this.jobs.active().map((j) => `${j.title} is ${j.state}`)].filter(Boolean);
+        const busy = this.maintenanceActivity();
         if (busy.length && !confirm) throw new HttpError(409, `${busy.join('; ')}. Quit anyway? The host is stopped cleanly first.`, { needsConfirm: 'quit' });
         sendJson(res, 200, { quitting: true });
         log('[panel] quit requested');

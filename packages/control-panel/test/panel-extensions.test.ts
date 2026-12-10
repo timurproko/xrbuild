@@ -75,3 +75,33 @@ test('same-origin extension HTTP operations and allowlisted browser files', asyn
   const accepted = await fetch(origin + descriptor.api + 'state', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"value":3}' }).then(r => r.json());
   assert.deepEqual(accepted.body, { value: 3 });
 });
+
+test('completed requests can leave owned background work that blocks idle restart and unconfirmed quit', async t => {
+  const f = await fixture(t);
+  await fs.writeFile(path.join(f.plugin, 'server.mjs'), `export function createPanelExtension(){let active=false;return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},busy(){return active},request(action){if(action==='start')active=true;if(action==='finish')active=false;return {active}}}}`);
+  const server = createServer({ repo: f.core, workspace: f.workspace, port: await freePort() });
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  let restarts = 0, quits = 0;
+  server.panel.onRestart = () => { restarts++; }; server.panel.onQuit = () => { quits++; };
+  await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${server.port}`;
+  const post = (route: string, body: object) => fetch(origin + route, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const descriptor = (await fetch(origin + '/api/panel-extensions').then(r => r.json())).extensions[0];
+  assert.deepEqual(await post(descriptor.api + 'start', {}).then(r => r.json()), { active: true });
+  assert.equal(server.panel.restartWorkPending(), true, 'busy remains after the initiating HTTP request ends');
+  const idle = { confirm: false, ifIdle: true, expectedInstanceId: server.panel.instanceId };
+  const automatic = await post('/api/restart', idle);
+  assert.equal(automatic.status, 409); assert.equal((await automatic.json()).details.retryWhenIdle, true);
+  const manual = await post('/api/restart', { confirm: false });
+  assert.equal(manual.status, 409); assert.equal((await manual.json()).details.needsConfirm, 'restart');
+  const quit = await post('/api/quit', { confirm: false });
+  assert.equal(quit.status, 409); assert.equal((await quit.json()).details.needsConfirm, 'quit');
+  assert.equal(restarts, 0); assert.equal(quits, 0); assert.equal(server.panel.restartPending, false);
+  assert.deepEqual(await post(descriptor.api + 'finish', {}).then(r => r.json()), { active: false });
+  assert.equal(server.panel.restartWorkPending(), false);
+  assert.equal((await post('/api/quit', { confirm: false })).status, 200);
+  assert.equal((await post('/api/restart', idle)).status, 200);
+  await new Promise(r => setTimeout(r, 80));
+  assert.equal(restarts, 1); assert.equal(quits, 1);
+});

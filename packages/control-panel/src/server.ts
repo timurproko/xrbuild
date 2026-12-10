@@ -330,7 +330,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   }
   let server: http.Server;
   let closing = false, activeMutations = 0;
-  panel.restartWorkPending = () => activeMutations > 0 || managedTools.pendingWork();
+  panel.restartWorkPending = () => activeMutations > 0 || managedTools.pendingWork() || panel.extensions.busy;
   const managedTools = new ManagedTools({ core, workspace, projects, port, server: () => server, prepare: () => panel.prepareManagedTools(), available: () => { const status = panel.pluginServiceStatus(); return status.pending ? status.problem ?? 'Plugin services are changing; wait for setup/refresh to finish' : null; } });
   panel.onPluginSourcesChanged = async (restartRequired) => { if (restartRequired) { managedTools.invalidatePluginRuntimes(); await panel.extensions.invalidate(); } await managedTools.navigation(); };
   const handsTools = new HandsTools(core, workspace);
