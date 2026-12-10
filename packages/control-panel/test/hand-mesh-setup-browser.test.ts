@@ -66,6 +66,9 @@ test('Install starts at once when no file is needed, keeps the plan lines and sh
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(`http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/`, "!!document.querySelector('main')");
       await evaluate(`(async()=>{const {openMeshSetup}=await import('/hands-mesh-setup.js');window.result=openMeshSetup({owner:'workspace:surface',label:'Surface mesh',start:true})})()`);
+      // Install was already pressed: while the plan is read the dialog shows progress and Cancel, never a second Install.
+      const first = await evaluate(`new Promise(r=>{const t=setInterval(()=>{const d=document.querySelector('.hands-mesh-setup');if(d){clearInterval(t);r({install:d.querySelector('[data-setup-install]').hidden,cancel:!d.querySelector('[data-setup-cancel]').hidden,spinning:d.querySelector('.xrb-progress-status-icon').dataset.state==='running',reading:/Reading the setup plan/.test(d.textContent)})}},1)})`);
+      assert.deepEqual(first, { install: true, cancel: true, spinning: true, reading: false }, 'the first frame is the install in progress');
       await evaluate(`new Promise(r=>{const t=setInterval(()=>{if(document.querySelector('.xrb-progress-status-icon')?.dataset.state==='done'){clearInterval(t);r()}},50)})`);
       assert.deepEqual(installs, [{ owner: 'workspace:surface', consent: 'c0ffee' }], 'the install started without a second press');
       const log = await evaluate(`(async()=>{const pre=document.querySelector('[data-setup-output]');await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));

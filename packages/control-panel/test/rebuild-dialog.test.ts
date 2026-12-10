@@ -36,9 +36,19 @@ test('update presentation follows its steps and reports Git refusals and the res
   assert.doesNotMatch(recovery.message,/View job/);
   const summary='Core: 1111111 → 2222222. Workspace: 3333333 → 4444444. Restart required; Update did not restart the panel.';
   const done=rebuildPresentation({id:7,kind:'update',state:'done',lines:['step rebuild'],result:{state:'updated',summary}});
-  assert.equal(done.title,'Updated');assert.equal(done.message,summary);assert.equal(done.succeeded,true);
-  const needsRestart=rebuildPresentation({id:7,kind:'update',state:'done',result:{restartRequired:true,summary},lines:[]});
-  assert.equal(needsRestart.title,'Updated, restart needed');assert.equal(needsRestart.succeeded,false,'autoclose must not hide the Restart control');
+  assert.equal(done.title,'Updated successfully');assert.equal(done.message,summary);assert.equal(done.succeeded,true);
+  // A clean success restarts by itself: one line, no Restart action, nothing to ask.
+  const needsRestart=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],result:{restartRequired:true,title:'Updated, restart needed',repositories:[
+    {role:'core',roles:['core'],state:'updated',from:'c2b3e6d0000',to:'634d5c10000'},{role:'workspace',roles:['workspace'],state:'up-to-date'}]}});
+  assert.equal(needsRestart.title,'Updated successfully');assert.equal(needsRestart.message,'Core c2b3e6d → 634d5c1.','an unchanged repository is left out');
+  assert.equal(needsRestart.succeeded,true);assert.equal(needsRestart.clean,true);assert.doesNotMatch(needsRestart.message,/\n|Restart/);
+  const refusedRestart=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],restartRefused:'Restart is turned off here',result:{restartRequired:true,title:'Updated, restart needed',repositories:[{role:'core',roles:['core'],state:'updated',from:'a',to:'b'}]}});
+  assert.equal(refusedRestart.title,'Updated, restart needed');assert.equal(refusedRestart.message,'The panel could not restart by itself.','one short line, never the server wording');
+  assert.equal(refusedRestart.succeeded,false,'a refused automatic restart keeps Restart as the main action');
+  const stillOld=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],result:{state:'up-to-date',restartRequired:true,title:'Updated, restart needed'}});
+  assert.equal(stillOld.title,'Updated, restart needed','nothing new while old code still runs keeps the restart result');
+  const attention=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],result:{title:'Updated; preparation needs attention',nextAction:'Pending: Rebuild; retry Update.',repositoryLines:['Core: a → b.']}});
+  assert.equal(attention.title,'Updated; preparation needs attention','anything left to do keeps the detailed result');assert.equal(attention.clean,undefined);
   const current=rebuildPresentation({id:7,kind:'update',state:'done',lines:['step fetch'],result:{state:'up-to-date',summary:'Workspace already up to date (1111111). Nothing was rebuilt.'}});
   assert.equal(current.title,'Already up to date','success refers to both repositories after fresh fetches');
   const notStarted=rebuildPresentation({kind:'update',state:'running',lines:[]},'The workspace is not a Git clone.');
@@ -82,7 +92,7 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   assert.doesNotMatch(component,/data-xrb-rebuild-view|View job|onViewJob|setViewJob/);
   assert.match(component,/data-xrb-rebuild-close>Close/);
   assert.match(component,/iconSvg\('check-circle'\)/);assert.match(component,/iconSvg\('error-circle'\)/);
-  assert.match(component,/\(presentation\.cancelled \|\| presentation\.succeeded && !restartOnClose && autoclose\.checked\) && dialog\.open/);
+  assert.match(component,/\(presentation\.cancelled \|\| presentation\.succeeded && !restartOnClose && autoclose\.checked && job\?\.kind !== 'update'\) && dialog\.open/);
   assert.match(component,/close\.classList\.toggle\('primary', restart\.hidden\)/);
   assert.match(component,/copyBlock\.hidden = output\.hidden = !!presentation\.outputHidden/);
   assert.match(navigation,/import \{rebuildHostInPlace,updateInPlace\} from '\.\/rebuild-dialog\.js'/);
@@ -105,7 +115,16 @@ test('only a successful Update that needs a restart restarts the panel by itself
   assert.equal(autoRestartsAfter(null),false);
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [component,navigation]=await Promise.all(['rebuild-dialog.js','navigation.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
-  assert.match(component,/restartPanelInPlace\(safe, \{force: false\}\);\s*if \(outcome === 'busy'\) progress\.show\(job\)/);
+  // Busy never brings the dialog back: the restart waits for idle with the server's only-when-idle request.
+  assert.match(component,/restartPanelWhenIdle\(safe, \{onWaiting:/);
+  assert.match(component,/autoclose\.closest\('label'\)\.hidden = job\?\.kind === 'update'/,'Update has no autoclose choice');
+  assert.match(component,/close\.hidden = presentation\.running \|\| !restart\.hidden \|\|/,'a shown Restart is the only button');
+  assert.match(component,/if \(outcome\?\.refused\) progress\.show\(\{\.\.\.job, restartRefused: outcome\.refused\}\)/,'a refused automatic restart reopens the dialog with Restart');
+  assert.doesNotMatch(component,/presentation\.clean \|\| !recovery\.restart/,'Restart is never hidden for a successful Update that still needs it');
+  assert.doesNotMatch(component,/outcome === 'busy'\) progress\.show\(job\)/);
+  assert.match(navigation,/export async function restartPanelWhenIdle/);
+  assert.match(navigation,/JSON\.stringify\(\{confirm:false,ifIdle:true,expectedInstanceId:ping\?\.instanceId\}\)/);
+  assert.match(navigation,/response\.status===409&&body\?\.details\?\.retryWhenIdle===true\)\{onWaiting/);
   assert.match(navigation,/JSON\.stringify\(\{confirm:force\}\)/);
   assert.match(navigation,/if\(!force&&response\.status===409\)\{dialog\.close\(\);return 'busy';\}/);
 });
@@ -125,7 +144,7 @@ test('closing a finished Rebuild that needs a restart restarts the panel; other 
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{}},{panelOutdated:true}),true,'changed panel code needs a restart too');
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{}}),false,'no restart when none is needed');
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'failed',result:{restart:true}},{panelOutdated:true}),false,'failures never restart');
-  assert.match(source, /progress\.close\(\{ restart: false \}\);\r?\n\s*\/\/ Never force/);
+  assert.match(source, /progress\.close\(\{ restart: false \}\);\r?\n\s*\/\/ No dialog: the panel restarts by itself as soon as it is idle/);
 });
 
 test('progress shows after a dialog title as the current step of the total, never a time or a percentage', async () => {

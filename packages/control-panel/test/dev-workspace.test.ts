@@ -65,23 +65,70 @@ test('snapshot omits process locks and partial setup state but keeps authored de
   assert.equal(await fs.readFile(path.join(f.source, 'plugins/tracker/setup.lock'), 'utf8'), 'in progress', 'source lock is never removed');
 });
 
-test('relaunch reuses unchanged asset files and settings; changed/added/deleted plugins warn without copying', async t => {
+test('relaunch reuses unchanged plugin files and settings without copying', async t => {
   const f = await fixture(t), lines: string[] = [];
   const first = await prepareDevSnapshot(f.options), binary = path.join(first.workspace, 'plugins/tracker/bin/provider.dll');
   await fs.writeFile(path.join(first.workspace, 'xrb-plugins.json'), 'local edit');
   const before = await fs.stat(binary);
-  let reuse = await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) });
+  const reuse = await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) });
   assert.equal(reuse.reused, true); assert.equal(reuse.stale, false);
-  for (const change of [() => f.write('plugins/tracker/new.txt', 'new source'), () => fs.rm(path.join(f.source, 'plugins/tracker/new.txt')),
-    () => f.write('plugins/tracker/bin/provider.dll', 'changed binary')]) {
-    await change(); reuse = await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) });
-    // Deleting the newly-added file restores the original inventory; changed existing binary is stale again.
-    if (await fs.readFile(path.join(f.source, 'plugins/tracker/bin/provider.dll'), 'utf8') === 'changed binary') assert.equal(reuse.stale, true);
-  }
-  assert.ok(lines.some(line => /WARNING.*--refresh/.test(line)));
+  assert.ok(lines.some(line => /plugin code unchanged/.test(line)));
   const after = await fs.stat(binary);
   assert.equal(after.ino, before.ino); assert.equal(after.mtimeMs, before.mtimeMs);
   assert.equal(await fs.readFile(path.join(first.workspace, 'xrb-plugins.json'), 'utf8'), 'local edit');
+});
+
+test('relaunch adopts changed, added and deleted source plugin code while keeping development settings', async t => {
+  const f = await fixture(t);
+  const first = await prepareDevSnapshot(f.options);
+  await fs.writeFile(path.join(first.workspace, 'xrb-plugins.json'), 'local edit');
+  await fs.writeFile(path.join(first.workspace, 'projects/unsorted/sample/app.json'), 'project edit');
+  await f.write('plugins/tracker/bin/provider.dll', 'changed binary');
+  await f.write('plugins/tracker/new.txt', 'new source');
+  await f.write('plugins/second/xrb-plugin.json', { title: 'Second', type: 'input', version: '0.1.0' });
+  let lines: string[] = [];
+  let reuse = await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) });
+  assert.equal(reuse.reused, true); assert.equal(reuse.stale, false);
+  assert.ok(lines.some(line => /copying the current plugins/.test(line)));
+  assert.ok(!lines.some(line => /WARNING/.test(line)), 'adopted plugin code is not a stale-snapshot warning');
+  assert.equal(await fs.readFile(path.join(reuse.workspace, 'plugins/tracker/bin/provider.dll'), 'utf8'), 'changed binary');
+  assert.equal(await fs.readFile(path.join(reuse.workspace, 'plugins/tracker/new.txt'), 'utf8'), 'new source');
+  await fs.access(path.join(reuse.workspace, 'plugins/second/xrb-plugin.json'));
+  assert.equal(await fs.readFile(path.join(reuse.workspace, 'xrb-plugins.json'), 'utf8'), 'local edit');
+  assert.equal(await fs.readFile(path.join(reuse.workspace, 'projects/unsorted/sample/app.json'), 'utf8'), 'project edit');
+  const leftovers = (await fs.readdir(path.dirname(f.root))).filter(name => name.startsWith(`${path.basename(f.root)}.plugins-`));
+  assert.deepEqual(leftovers, [], 'no staging or retired plugin folders remain');
+
+  await fs.rm(path.join(f.source, 'plugins/second'), { recursive: true });
+  reuse = await prepareDevSnapshot(f.options);
+  await assert.rejects(fs.access(path.join(reuse.workspace, 'plugins/second')), { code: 'ENOENT' });
+  lines = [];
+  await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) });
+  assert.ok(lines.some(line => /plugin code unchanged/.test(line)), 'adopted code is recorded, so the next launch copies nothing');
+});
+
+test('changed source plugin preferences warn and keep development preferences until refresh', async t => {
+  const f = await fixture(t), lines: string[] = [];
+  const first = await prepareDevSnapshot(f.options);
+  await fs.writeFile(path.join(first.workspace, 'xrb-plugins.json'), 'local edit');
+  await f.write('xrb-plugins.json', { disabled: ['tracker'], settings: {} });
+  const reuse = await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) });
+  assert.equal(reuse.stale, true);
+  assert.ok(lines.some(line => /WARNING.*xrb-plugins\.json.*--refresh/.test(line)));
+  assert.equal(await fs.readFile(path.join(reuse.workspace, 'xrb-plugins.json'), 'utf8'), 'local edit');
+});
+
+test('a snapshot made before plugin code tracking adopts current plugin code on its next launch', async t => {
+  const f = await fixture(t);
+  const first = await prepareDevSnapshot(f.options), receiptFile = path.join(f.root, 'snapshot.json');
+  const { pluginCode: _code, pluginSettings: _settings, ...legacy } = JSON.parse(await fs.readFile(receiptFile, 'utf8'));
+  await fs.writeFile(receiptFile, JSON.stringify(legacy));
+  await fs.writeFile(path.join(first.workspace, 'plugins/tracker/bin/provider.dll'), 'old plugin code');
+  const lines: string[] = [];
+  const reuse = await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) });
+  assert.equal(reuse.stale, false);
+  assert.equal(await fs.readFile(path.join(reuse.workspace, 'plugins/tracker/bin/provider.dll'), 'utf8'), 'fixture, never executed');
+  assert.ok(!lines.some(line => /WARNING/.test(line)));
 });
 
 test('explicit refresh adopts source while retaining previous development settings in a backup', async t => {
@@ -180,6 +227,28 @@ test('a native build from an incompatible core is left out of the snapshot as no
   assert.ok(lines.some(line => /WARNING: tracker needs a native build in the panel \(native build is incomplete, failed or belongs to another source\)/.test(line)), lines.join('\n'));
   await assert.rejects(fs.access(path.join(snapshot.workspace, 'plugins/tracker/bin')), 'the incompatible binaries are not copied as built');
   assert.equal(await fs.readFile(path.join(tracker, 'bin/provider.dll'), 'utf8'), 'fixture, never executed', 'the source is untouched');
+});
+
+test('adopted plugin code carries its source native build and drops build state of the replaced code', async t => {
+  const f = await fixture(t), tracker = path.join(f.source, 'plugins/tracker');
+  const snapshot = await prepareDevSnapshot(f.options), copied = path.join(snapshot.workspace, 'plugins/tracker');
+  // A build made inside the snapshot for the old code.
+  const old = await nativeArtifacts(f.core, snapshot.workspace, copied, 'workspace');
+  await writeNativeReceipt(f.core, snapshot.workspace, copied, old.nativeStateRoot, 'complete');
+  assert.equal((await nativeArtifacts(f.core, snapshot.workspace, copied, 'workspace')).nativeRebuilt, true);
+  // The source then builds new code.
+  await f.write('plugins/tracker/bin/provider.dll', 'new build');
+  const built = await nativeArtifacts(f.core, f.source, tracker, 'workspace');
+  await writeNativeReceipt(f.core, f.source, tracker, built.nativeStateRoot, 'complete');
+  await prepareDevSnapshot(f.options);
+  const adopted = await nativeArtifacts(f.core, snapshot.workspace, copied, 'workspace');
+  assert.equal(adopted.nativeRebuilt, true); assert.equal(adopted.nativeProblem, null);
+  assert.equal(await fs.readFile(path.join(copied, 'bin/provider.dll'), 'utf8'), 'new build');
+  // New code without a source build leaves no build state claiming the replaced binaries.
+  await fs.rm(built.nativeStateRoot, { recursive: true });
+  await f.write('plugins/tracker/bin/provider.dll', 'unbuilt change');
+  await prepareDevSnapshot(f.options);
+  assert.equal((await nativeArtifacts(f.core, snapshot.workspace, copied, 'workspace')).nativeRebuilt, false);
 });
 
 test('isolated child environment redirects plugin home/runtime state and ignores ambient core/project selection', async t => {
@@ -281,6 +350,9 @@ test('every prepared runtime generation of the regular user root follows into th
   const prepare = async (inputs: string) => {
     await fs.mkdir(generation, { recursive: true });
     await fs.writeFile(path.join(generation, 'model.onnx'), `model ${inputs}`);
+    // Runtime content named like a process lock (Python installs ship empty `.lock` markers) is part of the runtime.
+    await fs.mkdir(path.join(generation, 'site-packages'), { recursive: true });
+    await fs.writeFile(path.join(generation, 'site-packages/.lock'), '');
     await fs.writeFile(path.join(generation, MESH_RUNTIME_RECEIPT), JSON.stringify({ version: 1, status: 'complete', owner: 'workspace:tracker', id: 'rnd4-payload', source: await fs.realpath(path.join(f.source, 'plugins/tracker')), inputs }));
   };
   await prepare('a'.repeat(64));
@@ -298,6 +370,7 @@ test('every prepared runtime generation of the regular user root follows into th
   assert.equal((await receipt()).source, path.join(snapshot.workspace, 'plugins/tracker'), 'bound to the copied plugin source');
   assert.equal((await receipt()).inputs, 'a'.repeat(64), 'fingerprints stay as prepared');
   assert.equal(await fs.readFile(path.join(copied, 'model.onnx'), 'utf8'), `model ${'a'.repeat(64)}`);
+  assert.equal(await fs.readFile(path.join(copied, 'site-packages/.lock'), 'utf8'), '', 'a prepared runtime is copied exactly, lock-named files included');
   assert.ok(await fs.stat(path.join(snapshot.home, '.xrbuild/plugins/other-runtime/gpu-v1/runtime.json')));
   for (const left of ['tracker-payload/cache', 'tracker-payload/rnd4-v3.preparing-1'])
     await assert.rejects(fs.lstat(path.join(snapshot.home, '.xrbuild/plugins', left)), { code: 'ENOENT' }, `${left} stays behind`);

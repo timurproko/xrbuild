@@ -61,6 +61,7 @@ export const UPDATE_STEPS = Object.freeze([
   Object.freeze({id: 'rebuild', title: 'Rebuild', message: 'Rebuild'}),
 ]);
 
+const UPDATE_SUCCESS_TITLES = new Set(['Updated', 'Updated, restart needed', 'Already up to date']);
 function updatePresentation(job, error, running, failed, phase) {
   // The job carries its current step: /api/jobs sends only the last lines, which long LFS or build output fills.
   const latest = job?.step ?? [...(job?.lines ?? [])].reverse().find((line) => line.startsWith('step '))?.slice('step '.length);
@@ -78,6 +79,20 @@ function updatePresentation(job, error, running, failed, phase) {
   const advanced = result?.repositories?.find(repo => repo.state === 'updated'), refused = result?.repositories?.filter(repo => repo.state === 'failed') ?? [];
   const legacyTitle = failed && advanced && refused.length === 1
     ? `${advanced.role === 'core' ? 'Core' : 'Workspace'} updated; ${refused[0].role} needs attention` : '';
+  // A clean success is one short line: the panel restarts by itself, so there is nothing left to ask or do.
+  // Nothing new but still running old code (an earlier Update's restart is pending) keeps the detailed restart result.
+  const restartPending = upToDate && result?.restartRequired === true;
+  if (!running && !error && !failed && UPDATE_SUCCESS_TITLES.has(result?.title ?? 'Updated') && !refused.length && !restartPending) {
+    // Only what moved: an unchanged repository adds nothing to the line.
+    const changes = result?.repositories?.filter(repo => repo.state === 'updated').map(repo => {
+      const label = (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
+      return `${label} ${repo.from?.slice(0, 7) ?? 'unknown'} → ${repo.to?.slice(0, 7) ?? 'unknown'}`;
+    });
+    // The automatic restart was refused: the update itself succeeded, and Restart is the one thing left to do.
+    if (job?.restartRefused) return { step: step.id, title: 'Updated, restart needed', progress: null, message: 'The panel could not restart by itself.' };
+    return { step: step.id, title: upToDate || result?.title === 'Already up to date' ? 'Already up to date' : 'Updated successfully', progress: null,
+      message: changes?.length ? `${changes.join(' · ')}.` : result?.summary?.split('\n')[0] || 'Core and workspace are current.', clean: true };
+  }
   return {
     step: step.id,
     title: running ? 'Updating' : error ? 'Update needs attention' : result?.title || legacyTitle || (failed ? 'Update needs attention' : result?.restartRequired ? 'Updated, restart needed' : upToDate ? 'Already up to date' : 'Updated'),
@@ -153,13 +168,14 @@ export function rebuildPresentation(job, error = '') {
   };
   if (job?.kind === 'update') {
     const phase = [...(job.lines ?? [])].reverse().find((line) => line.startsWith('plugin '));
+    const update = updatePresentation(job, error, running, failed, phase);
     return {
       state: running ? 'running' : failed ? 'failed' : 'done',
-      ...updatePresentation(job, error, running, failed, phase),
+      ...update,
       output: !running && job.result?.repositories ? '' : job.lines?.length ? displayJobLines(job.lines).join('\n') : error ? error : 'Waiting for output…',
       outputHidden: !running && !!job.result?.repositories,
       running,
-      succeeded: !running && !failed && !job?.result?.restartRequired,
+      succeeded: !running && !failed && (!job?.result?.restartRequired || !!update.clean),
     };
   }
   const restart = setup && job?.result?.restartRequired === true;
@@ -273,9 +289,12 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       restartOnClose = !presentation.running && restartsOnClose(job) && !!recovery.restart;
       if (restartOnClose) message.textContent = cancelError || (autoclose.checked ? 'Restarting the panel to load the rebuilt host…' : 'Close restarts the panel to load the rebuilt host.');
       restart.hidden = restartOnClose || presentation.running || job?.kind === 'desktop-setup' || !recovery.restart || !(job?.result?.restart || job?.result?.restartRequired);
+      // Update restarts the panel by itself, so its dialog has no autoclose choice.
+      autoclose.closest('label').hidden = job?.kind === 'update';
       // The corner X closes the dialog in every state. A finished job also offers Close as its one clear action:
       // on success, or when closing restarts the panel; a failure keeps Retry or Restart instead.
-      close.hidden = presentation.running || !(presentation.succeeded || restartOnClose);
+      // Restart is the one action when shown; the corner ✕ still closes the dialog.
+      close.hidden = presentation.running || !restart.hidden || !(presentation.succeeded || restartOnClose);
       close.classList.toggle('primary', restart.hidden);
       // Retry only for a job that failed or was cancelled: a success (even one that needs a restart) has nothing to retry.
       retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.state !== 'failed';
@@ -287,7 +306,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       cancel.textContent = 'Cancel';
       // A Rebuild that needs a restart restarts by itself (never forcing; see followStartedJobInPlace), so autoclose does
       // not close it into the forcing close-time restart.
-      if ((presentation.cancelled || presentation.succeeded && !restartOnClose && autoclose.checked) && dialog.open) dialog.close();
+      if ((presentation.cancelled || presentation.succeeded && !restartOnClose && autoclose.checked && job?.kind !== 'update') && dialog.open) dialog.close();
       return presentation;
     },
     show(job = null, error = '') {
@@ -386,9 +405,15 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
           message: job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.' : label === 'Run' ? 'Stopped. Run again when ready.' : 'Stopped. Rebuild again when ready.'});
         if (autoRestartsAfter(job) || job.kind === 'host-rebuild' && job.state === 'done' && rebuildRestartsAfter(job, { panelOutdated: restartsOnClose(job) || await panelOutdated(safe) })) {
           progress.close({ restart: false });
-          // Never force: a running app or active panel work keeps the Restart and Close actions.
-          const outcome = await (await import('./navigation.js')).restartPanelInPlace(safe, {force: false});
-          if (outcome === 'busy') progress.show(job);
+          // No dialog: the panel restarts by itself as soon as it is idle. A running app or active panel work is never
+          // stopped; the restart waits for it, with one quiet notice saying what it waits for.
+          let told = false;
+          const outcome = await (await import('./navigation.js')).restartPanelWhenIdle(safe, {onWaiting: (reason) => {
+            if (told) return; told = true;
+            toast({title: 'Restarts when the panel is idle', tone: 'info', message: reason || 'Current work is still running.'});
+          }});
+          // Only a restart that could not happen brings the dialog back, with the reason and its Restart action.
+          if (outcome?.refused) progress.show({...job, restartRefused: outcome.refused});
         }
         return job;
       }

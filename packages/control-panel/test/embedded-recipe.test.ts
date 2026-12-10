@@ -31,9 +31,12 @@ import { REPO } from '../src/env.ts';
  * Recipe 1, new hash (controller-mapping-editor): embedded-source-refresh.ts lists `controllerMapping` among the
  *   personal app.json fields, so a local controller schema choice is kept when a bundled app's source is refreshed. Like
  *   `headset`, that only decides how app.json merges; it builds nothing, so built output cannot differ.
+ * Recipe 1, new hash (cumulative-panel-fixes): plugin-manager.ts validates a setting's `inUse` label, stores only
+ *   settings that differ from their defaults and reads run status lines. Effective settings are unchanged (defaults
+ *   still apply), so built output cannot differ.
  */
-// Plugin API environment and published-import refactors do not change generated app output.
-const RECORDED = { recipe: 1, files: '03e21d7b93af398026cc4b9cba028e5527dd8f10683d487e99a191059630a4e4' };
+// Combined settings-default fixes, plugin API environment and published imports preserve generated app output.
+const RECORDED = { recipe: 1, files: '624b7862b25d1adc9952fbbca7dab2b22c4e07476077cb54a46f9b82a75a4861' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

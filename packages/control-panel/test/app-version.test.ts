@@ -53,6 +53,17 @@ test('a run carries the manifest version of its Build platform; a package build 
   assert.equal((await runConfig({ ...app, plugins: { [platform]: { version: '0.1.6' } } })).appVersion, '0.1.6', 'a run shows the Build platform version from app.json');
   assert.equal((await runConfig({ ...app, plugins: { other: { version: '9.9.9' } } })).appVersion, '0.1.0', "another platform's version is not the run's: the Build tab's default shows");
   assert.equal((await runConfig(app)).appVersion, '0.1.0', 'no version saved: the version the Build tab shows (0.1.0)');
+  // A run started from Build on another platform (here Station) shows that platform's version, not the Run platform's.
+  panel.packagers.found.push({ dir: REPO, packager: { name: 'station', label: 'Station', standalone: false, needs: { built: true },
+    identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
+    validate: () => [], build: async () => { throw new Error('fixture: no build'); } } });
+  const both = { ...app, plugins: { [platform]: { version: '0.1.6' }, station: { version: '0.1.11' } } };
+  const fromBuild = (await project()).id;
+  panel.runVersionFrom.set(fromBuild, 'host:station');
+  assert.equal((await runConfig(both)).appVersion, '0.1.11', "a run from Build shows Build's own platform version");
+  panel.runVersionFrom.delete(fromBuild);
+  assert.equal((await runConfig(both)).appVersion, '0.1.6', 'a run from Run shows the Run platform version');
+  panel.packagers.found.pop();
   const unpackaged = panel.packagers; panel.packagers = { found: [], problems: [] };
   assert.equal((await runConfig(app)).appVersion, undefined, 'no packager, so no package version: none');
   panel.packagers = unpackaged;

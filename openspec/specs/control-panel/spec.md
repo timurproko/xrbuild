@@ -172,7 +172,12 @@ Update SHALL prepare changed public core dependencies through the pinned frozen 
 #### Scenario: Panel activation while busy
 
 - **WHEN** an Update that requires a restart succeeds while an app runs or other panel work is active
-- **THEN** the panel does not stop that work and the result offers the existing in-place Restart control
+- **THEN** the panel does not stop that work, shows one notice that it restarts when idle, and restarts in place by itself once that work ends, without reopening the dialog
+
+#### Scenario: Automatic restart refused
+
+- **WHEN** an Update that requires a restart succeeds and the panel refuses the automatic restart for a reason other than active work
+- **THEN** the Update dialog reopens, says in one short line that the panel could not restart by itself and offers Restart
 
 #### Scenario: Panel activation after partial failure
 
@@ -365,7 +370,7 @@ A completed Update dialog SHALL show an overall outcome title, one short line pe
 #### Scenario: Complete success
 
 - **WHEN** all repository updates and required follow-up succeed
-- **THEN** the title says Updated, or Updated, restart needed when applicable, and the compact repository lines omit full hashes and command output
+- **THEN** the title says Updated successfully, or Already up to date when nothing moved, and one line names only the repositories that moved with seven-character commits, omitting full hashes and command output
 
 #### Scenario: Partial success
 
@@ -531,7 +536,7 @@ Job progress dialogs SHALL NOT offer View job and SHALL close through the corner
 #### Scenario: Update needs a restart
 
 - **WHEN** an Update finishes, reports that a restart is needed and the panel did not restart automatically
-- **THEN** the dialog shows Restart, the corner X and the Autoclose toggle
+- **THEN** the dialog shows Restart as its only button and the corner X, with no Close button and no Autoclose toggle
 
 #### Scenario: Closing a running job
 
@@ -1091,7 +1096,7 @@ A development launch SHALL run this core with an independent copy of workspace p
 
 ### Requirement: Development snapshot freshness and reuse
 
-Ordinary development launches SHALL reuse snapshot files and settings without recopying workspace assets and warn when source plugins differ; they SHALL copy only prepared runtime generations that are new or re-prepared in the regular user root. Explicit refresh SHALL prepare current source content and retain the prior snapshot as a reported backup. Preparation and running launches SHALL exclude concurrent refresh, including through an in-panel restart.
+Ordinary launches SHALL reuse snapshot files and settings without recopying assets, adopt changed source plugin code, warn only on changed plugin settings, and exactly copy only new or re-prepared runtime generations. Explicit refresh SHALL prepare current source content and retain the prior snapshot as a reported backup. Preparation and running launches SHALL exclude concurrent refresh, including through an in-panel restart.
 
 #### Scenario: Relaunch unchanged snapshot
 - **WHEN** a prepared snapshot launches without refresh
@@ -1102,8 +1107,16 @@ Ordinary development launches SHALL reuse snapshot files and settings without re
 - **THEN** that generation is copied into the snapshot and development settings stay unchanged
 
 #### Scenario: Source plugin changes
-- **WHEN** source plugin files are added, removed or changed
-- **THEN** the command warns that the snapshot is stale and names the refresh flag without replacing development edits
+- **WHEN** source plugin files are added, removed or changed and the snapshot launches without refresh
+- **THEN** the snapshot's plugin code is replaced by the source plugin code, its native builds are rebound, and development settings stay unchanged
+
+#### Scenario: Source plugin settings change
+- **WHEN** the source plugin settings file differs from the one the snapshot was prepared from
+- **THEN** the command warns that the snapshot settings are stale and names the refresh flag without replacing development edits
+
+#### Scenario: Runtime copied exactly
+- **WHEN** a prepared runtime generation contains lock-named or other transient-looking files
+- **THEN** the snapshot copy contains every one of its files, so its recorded inputs still match
 
 #### Scenario: Explicit refresh
 - **WHEN** explicit refresh is requested while the snapshot is idle
@@ -1715,7 +1728,7 @@ Pressing Install for a plugin's prerequisites SHALL start the install as soon as
 #### Scenario: Installing a runtime
 
 - **WHEN** the person presses Install for a plugin whose prerequisites need no file
-- **THEN** the setup dialog opens already installing, its log starts with the plan and licence lines, and no second Install press is asked for
+- **THEN** the setup dialog opens already installing, with the spinner, an installing message and Cancel from its first frame and never an Install button, its log starts with the plan and licence lines, and no second Install press is asked for
 
 #### Scenario: Cancelling the install
 
@@ -2032,12 +2045,12 @@ The panel SHALL keep Run presets in a workspace store and show one Run preset st
 
 ### Requirement: Run keeps the current tab
 
-Pressing Run in the header SHALL start the app on the Run tab's platform and preset without moving the card off Build or Publish. A run from Build on a Build-only platform SHALL save the Run platform for the run, show the Build tab throughout, and give Build its own platform back when the run ends. A run SHALL start only once every platform save in progress has landed.
+Pressing Run in the header SHALL start the app on the Run tab's platform and preset without moving the card off Build or Publish. A run from Build on a Build-only platform SHALL save the Run platform for the run, show the Build tab with its own platform and package fields throughout, show that platform's package version as the app's version, and give Build that platform back when the run ends. A run SHALL start only once every platform save in progress has landed.
 
 #### Scenario: Run from Build
 - **GIVEN** the Build tab shows a Build-only platform such as Station or Headset
 - **WHEN** the person presses Run
-- **THEN** the run uses the Run tab's platform, Build stays selected, and Build shows its own platform again after the run
+- **THEN** the run uses the Run tab's platform, Build stays selected with its own platform, title and version during the run, the app shows that version while loading, and Build keeps that platform after the run
 
 #### Scenario: Run from Publish
 - **WHEN** the person presses Run on the Publish tab
@@ -2125,11 +2138,11 @@ A job dialog SHALL describe the running activity as a sentence, group each activ
 
 ### Requirement: Setup is never a plain disabled button
 
-While a packager's tools are first checked, the Build tab SHALL show a busy Checking… button with a spinner after it and a tooltip reachable by keyboard saying why, and no separate hint line. A re-check of a packager last known to need setup SHALL keep Setup pressable, open the remembered checklist at once, and update it when the check lands.
+While a packager's tools are first checked, the Build tab SHALL show its Setup button (Build when the platform was last known ready) disabled and busy, with a spinner after it and a tooltip reachable by keyboard saying why, and no separate hint line. A re-check of a packager last known to need setup SHALL keep Setup pressable, open the remembered checklist at once, and update it when the check lands.
 
 #### Scenario: First check
 - **WHEN** an app's packager tools are checked for the first time
-- **THEN** the button reads Checking… with a spinner, its tooltip says Setup or Build is ready when the check is done, and no hint line shows
+- **THEN** the button reads Setup, disabled, with a spinner, its tooltip says Setup or Build is ready when the check is done, and no hint line shows
 
 #### Scenario: Re-check after setup was required
 - **WHEN** the person presses Setup while a re-check is still running
@@ -2205,14 +2218,14 @@ Publish, Activate and Delete SHALL decide on the release list as it is when pres
 
 ### Requirement: Busy actions keep their label
 
-A busy action button SHALL keep its label, be disabled and marked busy, with one spinner after the row's last button, so the row does not move. Publish, Update, Unpublish, Activate, Build, Setup and Checking… SHALL follow this; a Delete from a version's menu SHALL show its spinner after the disabled Activate.
+A busy action button SHALL keep its label, be disabled and marked busy, with one spinner after the row's last button, so the row does not move. Publish, Update, Unpublish, Activate, Build and Setup SHALL follow this, also while a packager is first checked; a Delete from a version's menu SHALL show its spinner after the disabled Activate.
 
 #### Scenario: Activate in progress
 - **WHEN** the person activates a version
 - **THEN** Activate keeps its label, the row's buttons stay in place and disabled, and one spinner follows the row
 
 #### Scenario: Spinner placement
-- **WHEN** a busy row shows its spinner, also after Checking… whose button and spinner share a tooltip
+- **WHEN** a busy row shows its spinner, also after a Setup being checked, whose button and spinner share a tooltip
 - **THEN** the spinner is centred on the row's buttons and follows the last one by the row's own gap
 
 ### Requirement: The host Rebuild receipt survives a held read
@@ -2666,3 +2679,33 @@ The Controllers section SHALL show the panel's own line drawing of the left and 
 #### Scenario: Narrow card
 - **WHEN** the card is narrower than the two halves side by side
 - **THEN** the left and right controllers stack, and every callout stays reachable with its colour dot
+
+### Requirement: Settings show what a run actually uses
+
+A plugin's runtime setting MAY declare `inUse`: a pattern for its provider's hand status text and a short label containing `{1}`. An app's Hands section SHALL show that label after the preset status as a neutral chip with `{1}` from the selected value, and as a green chip with the reported value while a run reports matching status text; Settings SHALL show the reported label after the field's control during that run. Invalid declarations SHALL be rejected.
+
+#### Scenario: Library version in use
+
+- **GIVEN** the tracker's library setting declares what it reports when its library loads
+- **WHEN** an app runs and the tracker reports the loaded library version
+- **THEN** the Hands section shows that version as a green chip after the preset status, and Settings shows it after the library dropdown
+
+#### Scenario: No run yet
+
+- **WHEN** no app is running
+- **THEN** the Hands section shows the selected library version as a neutral chip, and Settings shows no label after the field
+
+### Requirement: Plugin settings store only chosen values
+
+Saving a plugin's settings SHALL store only values that differ from each field's default. A value left at its default SHALL not be written, so a plugin that later changes that default applies the new default to everyone who never chose otherwise.
+
+#### Scenario: Save with defaults
+
+- **WHEN** a plugin's settings are saved with every field at its default except one
+- **THEN** the settings file stores only that one value
+
+#### Scenario: Plugin changes a default
+
+- **GIVEN** a plugin's settings were saved while a field was at its default
+- **WHEN** a later version of the plugin changes that field's default
+- **THEN** the panel and launched apps use the new default

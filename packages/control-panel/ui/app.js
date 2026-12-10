@@ -1469,6 +1469,8 @@ function startProjectRun(p) {
   const monitor = displayDisabled ? 0 : Number(m?.plugins?.desktop?.monitor ?? 0);
   return startManagedRun(p, mode, flat, () => api('POST', `${projectUrl(p.id)}/run`, {
     mode, flat, fullscreen, monitor, ...(debugPreset ? { debugPreset } : {}),
+    // From Build, the app shows the version Build shows for its own platform.
+    ...(runSurfacePins.get(p.id)?.surface === 'build' ? { versionFrom: runSurfacePins.get(p.id).choice } : {}),
   }));
 }
 
@@ -2737,12 +2739,13 @@ function packageAction(p) {
   // checklist at once from those steps, and the checklist updates when the check lands.
   const recheckingSetup = checking && settled === 'setup-required' && !!packageSetupSettledStatus.get(setupKey(p))?.steps?.length;
   const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
-  // The very first check has nothing to show yet: the button says it is checking, with why on hover and the shared
-  // spinner after it, never a plain disabled button. No hint line: it would only repeat the button.
+  // A check with nothing pressable yet: the button keeps its own name, disabled, with why on hover and the shared
+  // spinner after it. Setup unless this platform was last known ready (then Build). No hint line: it would only repeat it.
   if (checking && !recheckingReady && !recheckingSetup) {
     const tipText = `Checking the ${label} tools. Setup or Build is ready when the check is done.`;
+    const name = settled === 'ready' ? 'Build' : 'Setup';
     return {
-      button: `<span class="xrb-busy-group" data-package-setup-checking data-tooltip="${esc(tipText)}" role="group" tabindex="0" aria-label="${esc(tipText)}"><button type="button" id="act-package-setup" class="action-button" aria-busy="true" disabled>Checking…</button>${busyAfter('Checking…')}</span>`,
+      button: `<span class="xrb-busy-group" data-package-setup-checking data-tooltip="${esc(tipText)}" role="group" tabindex="0" aria-label="${esc(tipText)}"><button type="button" id="act-package-setup" class="action-button" aria-busy="true" disabled>${name}</button>${busyAfter('Checking…')}</span>`,
       details: '',
     };
   }
@@ -3231,8 +3234,13 @@ function renderDetail(force = false) {
   const buildLockedByRebuild = !!m && m.kind === 'app' && !(state.run && state.run.phase !== 'idle') && !!componentsPending(p) && projectSurface(p) === 'build';
   const sm = buildLockedByRebuild ? settingsManifestFor(m, localStorage.getItem(surfaceChoiceKey(p, 'build')) ?? 'host:') : m;
   const sp = sm === m ? p : { ...p, manifest: sm };
+  // A run started from Build uses the Run tab's platform; Build's own platform stays selected on its tab meanwhile.
+  const buildPin = surface === 'build' && runSurfacePins.get(p.id)?.surface === 'build' ? runSurfacePins.get(p.id) : null;
+  // Its package fields too: the title and version of Build's own platform, never the Run platform's.
+  const pinnedPackaging = buildPin ? p.packagingChoices?.[buildPin.choice] : null;
+  const bp = pinnedPackaging ? { ...p, packaging: pinnedPackaging } : p;
   const controls = m && displaySurface ? (packagedHeadset ? null : headset ? headsetButtons(p, busy) : runButtons(p, busy)) : null;
-  const packageControl = m && surface === 'build' ? packageAction(p) : { button: '', details: '' };
+  const packageControl = m && surface === 'build' ? packageAction(bp) : { button: '', details: '' };
   const publicationControl = m && publishSurface ? publicationFields(p) : { button: '', fields: '' };
   // Develop's Run/Stop lives only in the header (#run-dock), which mirrors the selected app on every tab.
   const heroButton = displaySurface ? '' : publishSurface ? publicationControl.button : packageControl.button;
@@ -3268,7 +3276,7 @@ function renderDetail(force = false) {
     syncRunDock(p);
     return;
   }
-  const pkg = p.packaging?.available ? (m.plugins?.[p.packaging.platform] ?? {}) : identity(m);
+  const pkg = bp.packaging?.available ? (m.plugins?.[bp.packaging.platform] ?? {}) : identity(m);
   const runtimeSettings = displaySurface
     ? `${displayField(m, { monitorsOnly: headset })}${inputField(p, m)}`
     : '';
@@ -3301,7 +3309,7 @@ function renderDetail(force = false) {
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
-  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId)}${moreChipHtml()}</span>` : '' })}</div></div>` : '';
+  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId)}${moreChipHtml()}${handsInUseHtml()}</span>` : '' })}</div></div>` : '';
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). It applies where
   // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
   const debugApplies = m.kind === 'app' && !isHeadset(sm) && activity.debug.available;
@@ -3317,16 +3325,16 @@ function renderDetail(force = false) {
   const collapsed = settingsCollapsed();
   const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${controllersField}${leadField || handsField || debugField || controllersField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings">
-      <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
+      <div class="row settings-toolbar">${m.kind === 'app' ? platformField(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>
     </form>`;
-  const packageFields = surface === 'build' && p.packaging?.available ? `<div class="package-inline">
-    ${identityFields(p, true)}
-    <div class="version-field"${fieldBusy(`plugins.${p.packaging.platform}.version`)}><label>Package version
-      <input class="version" id="act-version" name="plugins.${esc(p.packaging.platform)}.version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version" autocomplete="off">
+  const packageFields = surface === 'build' && bp.packaging?.available ? `<div class="package-inline">
+    ${identityFields(bp, true)}
+    <div class="version-field"${fieldBusy(`plugins.${bp.packaging.platform}.version`)}><label>Package version
+      <input class="version" id="act-version" name="plugins.${esc(bp.packaging.platform)}.version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version" autocomplete="off">
     </label></div>
-  </div><div class="package-extra-fields">${identityFields(p)}</div>${packageControl.details ?? ''}` : '';
+  </div><div class="package-extra-fields">${identityFields(bp)}</div>${packageControl.details ?? ''}` : '';
   const publication = publicationControl.fields ?? '';
   // The builds list folds under its BUILDS header, as Settings does; the header shows how many builds it holds.
   const buildsCollapsed = sectionCollapsed('builds');
@@ -4811,12 +4819,20 @@ const APPS_GLYPH = '🎛️';
 const settingsGlyph = (symbol, detailed = false) => `<span class="plugin-symbol" aria-hidden="true"><span class="plugin-symbol-emoji plugin-symbol-tinted${detailed ? ' xrb-glyph-detail' : ''}">${symbol}</span></span>`;
 const pluginSettingsTimers = new Map();
 
+/** What hand plugins use (e.g. the tracking library version), after the preset's status. */
+function handsInUseHtml() {
+  // The same chip as the preset's Ready and Running: neutral with the selected value, green with what a run actually uses.
+  return (state.plugins?.handsInUse ?? []).filter(item => item?.text).map(item => `<span class="state ${item.running ? 'ok' : 'neutral'}" data-hands-in-use data-tooltip="${item.running ? 'In use by the running app' : 'Selected; used when the app runs'}">${esc(item.text)}</span>`).join('');
+}
+
 function pluginSettingControl(setting, value, disabled) {
   const hint = setting.hint ? `<span class="xrb-help">${esc(setting.hint)}</span>` : '';
   if (setting.type === 'boolean') return `<div class="xrb-stack settings-boolean-field"><label class="toggle"><input type="checkbox" name="${esc(setting.key)}" ${value ? 'checked' : ''} ${disabled ? 'disabled' : ''}> ${esc(setting.label)}</label>${hint}</div>`;
   if (setting.type === 'select') {
     const options = setting.options.map((option) => option.value), labels = Object.fromEntries(setting.options.map((option) => [option.value, option.label]));
-    return field(esc(setting.label), setting.key, value, { options, labels, disabled, hint: setting.hint });
+    // What the last run actually used, right after the dropdown (the plugin reports it, e.g. the loaded library version).
+    const after = setting.inUseText ? `<span class="muted settings-in-use" data-setting-in-use>${esc(setting.inUseText)}</span>` : undefined;
+    return field(esc(setting.label), setting.key, value, { options, labels, disabled, hint: setting.hint, after });
   }
   const control = `<input ${setting.type === 'shortcut' ? 'data-shortcut inputmode="none" autocomplete="off" placeholder="Press shortcut keys"' : ''} type="${setting.type === 'number' ? 'number' : 'text'}" name="${esc(setting.key)}" value="${esc(value ?? '')}" ${setting.min !== undefined ? `min="${esc(setting.min)}"` : ''} ${setting.max !== undefined ? `max="${esc(setting.max)}"` : ''} ${setting.step !== undefined ? `step="${esc(setting.step)}"` : ''} ${disabled ? 'disabled' : ''}>`;
   return renderField(esc(setting.label), control, { hint: setting.hint });
@@ -5546,6 +5562,11 @@ function connect() {
   activity.useEvents(es);
   listenForToasts(es);
   const on = (type, fn) => es.addEventListener(type, (e) => fn(JSON.parse(e.data)));
+  on('hands-in-use', (data) => {
+    if (!state.plugins || !Array.isArray(data?.handsInUse)) return;
+    state.plugins = { ...state.plugins, handsInUse: data.handsInUse };
+    renderDetail();
+  });
   on('run', (r) => {
     // A new run starts from blank meters: nothing from the previous run, and no warm-up values (see statsSettled).
     if (r.phase === 'starting' && r.startedMs !== state.run?.startedMs) { state.status = null; state.statsSince = null; }
