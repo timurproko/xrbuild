@@ -3,6 +3,7 @@ import { IDLE_RATE, headerRateText } from './header-rates.js';
 import { isPanelUnavailable } from './navigation.js';
 import { toast, closeToast } from './toast.js';
 import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
+import { setRunControlTarget } from './run-control-target.js';
 const key = source => source ? `${source.owner}/${source.id}` : '';
 /** Only acquisition controls: no source writes, status paragraphs, recorder or adjustment editor. */
 export function mountHandsLiveControls({ session, view, load, provider = document.getElementById('hands-provider'), onTracking = () => {} }) {
@@ -55,6 +56,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     onTracking(tracking ? { text: tracking[0], tone: tracking[1] } : null);
     let label = lifecycleStatusLabel(tracking ? (phase === 'paused' ? 'paused' : 'running') : phase);
     const running = active && status.source && key(status.source) !== provider.value ? status.source.label : '';
+    setRunControlTarget(root, status.sessionId ? `hands:${status.sessionId}` : null, session.active && !stoppingNow && !cleanupPending);
     setRunStatus(state, label, running);
     setPauseButton(pause, { paused: !!session.paused, enabled: session.active && !stoppingNow && !cleanupPending });
     const fps = Number.isFinite(status.trackingFps) && ['running', 'no-hands'].includes(phase) ? headerRateText(status.trackingFps) : IDLE_RATE;

@@ -18,6 +18,7 @@ import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
+import {setRunControlTarget} from './run-control-target.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
 import { activityText, displayJobLines, failureSummary, progressText, queuedJobText } from './job-lines.js';
 import {mountAppRunHeader} from './app-run-header.js';
@@ -4161,6 +4162,7 @@ function renderRun() {
   // Shared lowercase lifecycle labels, worded like the Hands and Debug session chips.
   const runState = $('#run-state');
   // Hidden until the real run state has arrived, so a refresh never flashes a guessed label first.
+  setRunControlTarget(runState?.closest('[data-panel-run-control]'), r?.projectId ? JSON.stringify([r.projectId, r.startedMs]) : null, r?.phase === 'running');
   if (runState) runState.hidden = !r;
   if (runState) setRunStatus(runState, lifecycleStatusLabel(r?.phase, { startedMs: r?.startedMs, pageFps: s?.pageFps, paused: r?.paused }));
   renderStatsDock(running ? s : null);

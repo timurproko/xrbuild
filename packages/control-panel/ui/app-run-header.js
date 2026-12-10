@@ -1,5 +1,6 @@
 // The running app's status and Stop in the header of every page other than Apps, so an app can be stopped from anywhere.
 import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
+import { setRunControlTarget } from './run-control-target.js';
 
 /** Debug's background scene uses the same runner but belongs to the Debug page, which stops it on leave. */
 export const DEBUG_RUN_ID = 'debug:background';
@@ -36,6 +37,7 @@ export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, i
   let run = null, stopping = false, disposed = false, polling = false;
   const render = () => {
     const view = appRunPresentation(run);
+    setRunControlTarget(slot, view ? JSON.stringify([run.projectId, run.startedMs]) : null, !!view && run.phase === 'running');
     doc.body.dataset.appRun = view ? 'active' : '';
     slot.hidden = !view;
     if (!view) return;

@@ -3,6 +3,7 @@ import { iconSvg } from './design-system.js';
 import { mountNameEditor } from './name-editor.js';
 import { confirmPanelAction } from './panel-extension-confirm.js';
 import { toast } from './toast.js';
+import { runControlTarget, setRunControlTarget } from './run-control-target.js';
 
 export function mountPanelExtensions(doc, drawer, origin) {
   // Design is a local-only preview: no live owner discovery, activation or requests.
@@ -13,39 +14,63 @@ export function mountPanelExtensions(doc, drawer, origin) {
   const rootAbort = new AbortController();
   function runControl(mount, ownerSignal) {
     const slots = new Map();
+    const terminal = text => /^(?:ready|stopped|stopping|failed|error|cleanup)\b/i.test(text);
     const scan = () => {
+      if (ownerSignal.aborted) return;
       for (const host of doc.querySelectorAll('[data-panel-run-control]')) {
-        if (slots.has(host) && !slots.get(host).element.isConnected) { slots.get(host).stop(); slots.delete(host); }
+        const target = runControlTarget(host), current = slots.get(host);
+        if (current && (!current.element.isConnected || current.target.generation !== target.generation)) { current.stop(); slots.delete(host); }
         if (slots.has(host)) continue;
         const pause = host.querySelector('[data-run-pause],.xrb-run-pause'), chip = host.querySelector('.xrb-run-status');
         if (!pause || !chip) continue;
+        const abort = new AbortController();
         const element = doc.createElement('span'); element.className = 'xrb-run-extension'; pause.after(element);
-        let override = null, base = chip.textContent, last = base, baseHidden = chip.hidden;
+        let override = null, base = chip.textContent, last = base, baseHidden = chip.hidden, stop = null, dead = false;
         const paint = () => {
-          const blocked = /failed|error|stopping/i.test(base) || chip.dataset.tone === 'err';
-          const text = override && !blocked ? override.text : base;
+          const blocked = !target.active || terminal(base) || chip.dataset.tone === 'err';
+          if (blocked) override = null;
+          const text = override ? override.text : base;
           last = text;
           if (chip.textContent !== text) chip.textContent = text;
-          chip.classList.toggle('xrb-extension-recording', !!override && !blocked && override.tone === 'recording');
-          chip.hidden = override && !blocked ? false : baseHidden;
+          chip.classList.toggle('xrb-extension-recording', !!override && override.tone === 'recording');
+          chip.hidden = override ? false : baseHidden;
         };
-        const observer = new win.MutationObserver(() => { if (chip.textContent !== last) { base = chip.textContent; baseHidden = chip.hidden; paint(); } });
-        observer.observe(chip, { childList: true, subtree: true, characterData: true });
-        let stop = null, dead = false;
+        const observer = new win.MutationObserver(() => {
+          if (dead) return;
+          if (chip.textContent !== last) { base = chip.textContent; baseHidden = chip.hidden; }
+          // A real terminal status also fences callbacks if an older header writer lacks identity metadata.
+          if (target.active && (terminal(base) || chip.dataset.tone === 'err')) { setRunControlTarget(host, target.id, false); return; }
+          paint();
+        });
+        observer.observe(chip, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-tone'] });
         const setStatus = value => {
-          if (dead || ownerSignal.aborted) return;
+          if (dead || abort.signal.aborted || ownerSignal.aborted || runControlTarget(host).generation !== target.generation) return;
           if (value !== null && (!value || typeof value.text !== 'string' || value.text.length > 100)) throw new Error('Invalid run status');
+          // Read synchronous core writes before the observer's microtask; a late callback cannot erase Stop/error.
+          if (chip.textContent !== last) { base = chip.textContent; baseHidden = chip.hidden; }
+          if (target.active && (terminal(base) || chip.dataset.tone === 'err')) { setRunControlTarget(host, target.id, false); return; }
           override = value; paint();
         };
-        Promise.resolve().then(() => mount({ element, setStatus, signal: ownerSignal })).then(cleanup => {
+        const entry = { element, target, stop() {
+          if (dead) return;
+          dead = true; abort.abort(); observer.disconnect();
+          if (chip.textContent !== last) { base = chip.textContent; baseHidden = chip.hidden; }
+          stop?.(); element.remove(); override = null; chip.textContent = base; chip.hidden = baseHidden; chip.classList.remove('xrb-extension-recording');
+        } };
+        slots.set(host, entry);
+        Promise.resolve().then(() => dead ? undefined : mount({ element, setStatus, signal: abort.signal, target })).then(cleanup => {
           if (dead) cleanup?.(); else stop = cleanup;
-        }).catch(error => { if (!ownerSignal.aborted) console.warn('Panel run contribution unavailable', error); });
-        slots.set(host, { element, stop() { dead = true; observer.disconnect(); stop?.(); element.remove(); override = null; chip.textContent = base; chip.hidden = baseHidden; chip.classList.remove('xrb-extension-recording'); } });
+        }).catch(error => { if (!abort.signal.aborted) console.warn('Panel run contribution unavailable', error); });
       }
       for (const [host, entry] of slots) if (!host.isConnected) { entry.stop(); slots.delete(host); }
     };
-    doc.addEventListener('xrb-run-control-mounted', scan); scan();
-    return () => { doc.removeEventListener('xrb-run-control-mounted', scan); for (const entry of slots.values()) entry.stop(); slots.clear(); };
+    doc.addEventListener('xrb-run-control-mounted', scan); doc.addEventListener('xrb-run-target-changed', scan); scan();
+    const dispose = () => {
+      doc.removeEventListener('xrb-run-control-mounted', scan); doc.removeEventListener('xrb-run-target-changed', scan); ownerSignal.removeEventListener('abort', dispose);
+      for (const entry of slots.values()) entry.stop(); slots.clear();
+    };
+    ownerSignal.addEventListener('abort', dispose, { once: true });
+    return dispose;
   }
   async function activate(item) {
     if (item.version !== 1 || typeof item.key !== 'string' || !item.key.match(/^(bundled|workspace):[a-z0-9-]+$/)) throw new Error('Unsupported panel extension descriptor');
