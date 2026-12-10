@@ -18,15 +18,13 @@ Open [recorder-proposal.html](recorder-proposal.html) directly in a browser. It 
 10. The recorder is a core-owned embedded plugin with standard plugin Settings, including **Max clip duration (seconds)**: approved default **120**, range **5–600**, step **1**. The backend pins each take's limit and enforces its monotonic deadline independently of rendering, visibility and incoming frames.
 11. If the owning app or Hands target stops during capture, automatically finish and save; no confirmation is added to target stop or the duration limit.
 
-## Approved delivery and hold
+## Approved delivery boundary
 
-The approved plan replaces the earlier prototype delivery recommendation with three PRs:
+The person narrowed this change after the original plan: **this PR delivers only neutral published extension slots and the embedded plugin's Settings/local library UI**. Record and Play remain honestly unavailable; the eleven settled end-state UX decisions above are unchanged.
 
-1. **This change:** neutral published extension hosting/slots and raw publication taps, then embedded-plugin settings, library UI and bounded capture/auto-save. Playback stays unavailable.
-2. **Later change:** acknowledged recorded input into the existing Hands session.
-3. **Later change:** compatible managed-app recorded-input admission and transport.
+**Raw native publication tap, capture wiring/saving/current-max feedback, Hands playback and managed-app playback are separate changes/PRs with separate owners and plans.** This supersedes the earlier capture-first three-PR grouping illustrated in the exported mock without altering its visuals. Recording/playing fixtures depict future scope, not working backend functionality here.
 
-Implementation remains on hold until the coordinator confirms core PR 175 has merged. Then update the task branch from the default branch and re-check the plan against the merged plugin API before implementing outcome by outcome. The mock's playing fixture depicts later scope, not functionality delivered by this plan-only attachment.
+Core PR 175 has merged and its published API was rechecked before implementation; the old dependency hold is satisfied. See the current proposal/design/tasks for the exact two-outcome scope.
 
 ## Portable-copy cleanup
 
@@ -37,4 +35,4 @@ Implementation remains on hold until the coordinator confirms core PR 175 has me
 - Replaced the remote syntax-highlighting dependency with a plain local JSON excerpt. No external stylesheet, script, font or image is loaded.
 - The investigation is a public-source summary: private repository/source inventories, workstation paths, unrelated engine comparisons, private plugin revisions and runtime-specific names are omitted. No private code or assets were copied.
 
-None of this material proves native pre-drop fidelity, file durability, backend deadline enforcement, recorded-source adoption or clock/gesture/mesh safety. Those remain explicit implementation tests and acceptance work in the plan.
+None of this material proves native pre-drop fidelity, file durability, backend deadline enforcement, recorded-source adoption or clock/gesture/mesh safety. Those remain explicit tests and acceptance work for the separate raw-tap, capture and playback changes.

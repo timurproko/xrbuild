@@ -80,7 +80,7 @@ Retained recorder implementations and compatibility readers for pose CSV, RGB, R
 
 ### Requirement: New hand recording requires an actual session
 
-Recording SHALL require actual session publications and a compatible versioned provenance contract, never fabricated provider frames. Hands SHALL NOT mount retained recorder UI, legacy tools or a recording-needs-session notice. A compatible new plugin MAY mount its global header/console controls with Record disabled until fresh valid data exists. Retained implementations and storage SHALL remain intact.
+Recording SHALL require actual session publications and a compatible versioned provenance contract, never fabricated provider frames. Hands SHALL NOT mount retained recorder UI, legacy tools or a recording-needs-session notice. A compatible new plugin MAY mount its global header/console controls with Record disabled until a separately delivered compatible capture backend and fresh valid data exist. Retained implementations and storage SHALL remain intact.
 
 #### Scenario: No stream for recording
 - **WHEN** Hands opens without a supported live recording producer
