@@ -189,11 +189,15 @@ App Settings follow project input/platform choices, not the enabled-plugin inven
 Hands and its workspace presets on host platforms; packaged Headset uses its own tracking instead. Global
 plugin settings and Hands mesh controls remain on their normal pages.
 Development changes survive relaunch; there is no automatic write-back. Ordinary relaunch does **not recopy**
-workspace payloads (prepared runtimes follow `~/.xrbuild` as described above). It checks source plugin file stamps (including native binaries and plugin preferences)
-and prints a warning with `--refresh` if the snapshot is older/different. Edits made while the panel is already
-running are checked at the next launch, not synchronized live.
+settings, projects or dependencies (prepared runtimes follow `~/.xrbuild` as described above). **Plugin code always
+follows the source:** every launch checks source plugin file stamps (sources and native binaries), and when they
+changed it replaces the snapshot's `plugins/` folder with the current source plugins, prepared as a first copy prepares
+them. Native build state recorded for the replaced code is dropped, so a plugin without a usable source build shows
+as not built. Development settings, projects and `xrb-plugins.json` stay as they are. A change to the source's plugin
+preferences (`xrb-plugins.json`) only prints a warning naming `--refresh`. Edits made while the panel is already
+running are picked up at the next launch, not synchronized live.
 
-To adopt current source plugins/settings/projects, quit this development panel, then add one flag:
+To adopt current source settings/projects as well, quit this development panel, then add one flag:
 
 ```bash
 XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuild/.xrbuild --refresh --open
