@@ -90,7 +90,9 @@ async function copyTree(source: string, destination: string, boundary: string, e
     // Inside an installed package, `build` is published content (three ships its entry there), not a build cache.
     const installed = path.relative(boundary, real).split(path.sep).includes('node_modules');
     for (const name of await fs.readdir(real)) {
-      if (name === '.git' || transientSnapshotEntry(name) || omit(real, name) || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
+      // A prepared runtime is copied exactly (excludeCaches off): its own files can be named like locks, for example the
+      // empty `.lock` markers a Python install ships, and its receipt lists them.
+      if (name === '.git' || excludeCaches && transientSnapshotEntry(name) || omit(real, name) || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
       await copyTree(path.join(real, name), path.join(destination, name), boundary, excludeCaches, next, log, copied, omit);
     }
     // After the package itself exists, so mutually dependent packages find each other already copied.
