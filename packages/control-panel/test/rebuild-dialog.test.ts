@@ -116,6 +116,7 @@ test('only a successful Update that needs a restart restarts the panel by itself
   // Busy never brings the dialog back: the restart waits for idle with the server's only-when-idle request.
   assert.match(component,/restartPanelWhenIdle\(safe, \{onWaiting:/);
   assert.match(component,/autoclose\.closest\('label'\)\.hidden = job\?\.kind === 'update'/,'Update has no autoclose choice');
+  assert.match(component,/close\.hidden = presentation\.running \|\| !restart\.hidden \|\|/,'a shown Restart is the only button');
   assert.match(component,/if \(outcome\?\.refused\) progress\.show\(\{\.\.\.job, restartRefused: outcome\.refused\}\)/,'a refused automatic restart reopens the dialog with Restart');
   assert.doesNotMatch(component,/presentation\.clean \|\| !recovery\.restart/,'Restart is never hidden for a successful Update that still needs it');
   assert.doesNotMatch(component,/outcome === 'busy'\) progress\.show\(job\)/);

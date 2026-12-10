@@ -291,7 +291,8 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       autoclose.closest('label').hidden = job?.kind === 'update';
       // The corner X closes the dialog in every state. A finished job also offers Close as its one clear action:
       // on success, or when closing restarts the panel; a failure keeps Retry or Restart instead.
-      close.hidden = presentation.running || !(presentation.succeeded || restartOnClose);
+      // Restart is the one action when shown; the corner ✕ still closes the dialog.
+      close.hidden = presentation.running || !restart.hidden || !(presentation.succeeded || restartOnClose);
       close.classList.toggle('primary', restart.hidden);
       // Retry only for a job that failed or was cancelled: a success (even one that needs a restart) has nothing to retry.
       retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.state !== 'failed';
