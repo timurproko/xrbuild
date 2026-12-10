@@ -32,6 +32,23 @@ Saving a plugin's settings SHALL store only values that differ from each field's
 
 ## MODIFIED Requirements
 
+### Requirement: Run keeps the current tab
+
+Pressing Run in the header SHALL start the app on the Run tab's platform and preset without moving the card off Build or Publish. A run from Build on a Build-only platform SHALL save the Run platform for the run, show the Build tab with its own platform selected throughout, and give Build that platform back when the run ends. A run SHALL start only once every platform save in progress has landed.
+
+#### Scenario: Run from Build
+- **GIVEN** the Build tab shows a Build-only platform such as Station or Headset
+- **WHEN** the person presses Run
+- **THEN** the run uses the Run tab's platform, Build stays selected with its own platform shown as selected during the run, and Build keeps that platform after the run
+
+#### Scenario: Run from Publish
+- **WHEN** the person presses Run on the Publish tab
+- **THEN** the run starts and Publish stays selected
+
+#### Scenario: Platform just chosen
+- **WHEN** the person presses Run while a platform choice is still being saved
+- **THEN** the run starts after that save and reads the platform the Run tab shows
+
 ### Requirement: Update completes setup and reports activation requirements
 
 Update SHALL prepare changed public core dependencies through the pinned frozen hook-disabled setup, prepare required changed bundled services and rebuild required native output. Each follow-up SHALL depend only on sources it actually consumes. Failures SHALL preserve fetched commits and retain only unfinished work for retry. Results SHALL distinguish disk changes from loaded code, state pending work, and restart automatically only an idle panel.

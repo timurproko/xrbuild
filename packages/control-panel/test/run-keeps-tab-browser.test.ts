@@ -39,7 +39,9 @@ test('Run from BUILD or PUBLISH starts the run on the Run platform and keeps the
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `${surface} is shown`);
     };
+    let buildChoice = '';
     const platform = async (choice: string) => {
+      buildChoice = choice;
       await evaluate(`document.querySelector('[data-choice="${choice}"]').click()`);
       await until(`!!document.querySelector('[data-choice="${choice}"][aria-pressed="true"]')`, `${choice} is selected`);
     };
@@ -51,6 +53,8 @@ test('Run from BUILD or PUBLISH starts the run on the Run platform and keeps the
       assert.equal(await selectedTab(), from, `while the run starts, ${from} stays selected`);
       await sleep(300);
       assert.equal(await selectedTab(), from, `${from} is still selected while the run is starting`);
+      // The run uses the Run tab's platform; Build keeps showing its own one meanwhile.
+      if (from === 'build') assert.equal(await evaluate(`document.querySelector('[data-choice][aria-pressed="true"]')?.dataset.choice`), buildChoice, 'Build keeps its platform selected during the run');
       await evaluate(`window.__answer()`);
       await sleep(500);
       assert.equal(await selectedTab(), from, `${from} stays selected after the run request is answered`);
