@@ -4,6 +4,8 @@
 
 See proposal.md for motivation and the capture-only boundary of this PR. The approved end state is an embedded recorder plugin, not a recorder service implemented inside the panel or runtime.
 
+Approved UX reference: [portable drawer and Record button states](reference/recorder-proposal.html), with [settled decisions and provenance](reference/README.md). All mock sample data and operations are synthetic; where the mock differs, specification text and the eleven settled decisions win, including this plan's capture-first three-PR split.
+
 Observed code, not assumed capabilities:
 
 - `ui/app-run-header.js`, `ui/index.html` and `ui/hands.html` construct Run/Pause/status directly. `ui/console.js` enumerates three fixed tabs and status-bar items. Neither has a plugin registration slot.

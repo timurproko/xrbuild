@@ -4,6 +4,8 @@
 
 People need to retain actual raw hand input and later replay it through the app or Hands session they already use, without a separate player or replacement processing settings. Deliver capture and its approved console UI first so the person can review real recordings while the harder recorded-input adapters follow in separate changes.
 
+Approved UX reference: [portable drawer and Record button states](reference/recorder-proposal.html), with [the eleven settled decisions](reference/README.md). Mock sample data is synthetic; specification text and those settled decisions take precedence wherever they differ from the mock.
+
 ## What Changes
 
 - Add the core-owned embedded `hand-recorder` plugin. It owns recorder UI, standard plugin settings, capture orchestration, JSON files and library operations; core owns only neutral extension hosting and publication plumbing.
