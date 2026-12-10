@@ -603,6 +603,10 @@
     "CPU_PACKAGE_REASON": {
       "kind": "string"
     },
+    "createPluginSettingsHarness": {
+      "kind": "function",
+      "length": 1
+    },
     "effectiveSettings": {
       "kind": "function",
       "length": 1
@@ -648,6 +652,10 @@
     },
     "recordingDataRoot": {
       "kind": "object"
+    },
+    "recordingReaderSource": {
+      "kind": "function",
+      "length": 0
     },
     "resolveMeshPackageArguments": {
       "kind": "function",

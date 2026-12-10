@@ -1,7 +1,7 @@
 // Shared deterministic fixtures, not part of the application API.
 export * from './fixtures.ts';
 export * from './stability.ts';
-export { readHandsRecording } from './recording.ts';
+export { readHandsRecording, recordingReaderSource } from './recording.ts';
 export * from './hand-provider-fixtures.ts';
 // Focused white-box helpers shared by core regression tests, not app APIs.
 export * from '../src/hand-calibration.ts';

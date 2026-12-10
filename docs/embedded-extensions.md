@@ -36,6 +36,13 @@ Path questions (`coreNativeDependencyRoot`, `pluginSdkRoot`, `pluginCmakeVariabl
 standalone CLI's default host build-output directory; it does not prepare, verify or start a host. Do not reconstruct those paths in plugins. Native builds still
 receive the four explicit CMake variables. The API is a local workspace package, not an npm publication.
 
+The plugin API's testing entry supplies `createPluginSettingsHarness({ plugin, request })`: `render(scope?)` and
+`renderControl(setting, value, disabled?)` use the real settings HTML, and `save(form)` uses the real autosaver with
+your test request callback. Inspect `status`, and call `dispose()` to release timers. This tests plain runtime/panel
+settings without starting the app; configuration destination forms are a separate contract and are refused rather
+than approximated. `recordingReaderSource()` returns the absolute filename of the actual recording reader for
+source-identity/dirty checks; do not infer it from the recording data folder.
+
 ## Ownership and identities
 
 - `<core>/embedded/` belongs to core Git. It is not another repository.

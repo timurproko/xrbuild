@@ -1,5 +1,9 @@
 // Reader for .hands recordings written by app-host --record-hands (native/host/src/hand_recording.h).
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+/** Actual reader implementation, not a compatibility re-export or a guessed sibling of the data. */
+export const recordingReaderSource = (): string => fileURLToPath(import.meta.url);
 import { decodeMessage, MSG_HANDS, type HandsMessage } from '../src/protocol.ts';
 
 export function readHandsRecording(path: string): HandsMessage[] {
