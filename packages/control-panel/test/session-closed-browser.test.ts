@@ -30,30 +30,34 @@ async function stoppablePanel(t: any, name: string) {
 
 const closedState = `(()=>{const d=document.querySelector('[data-xrb-session-closed]');const bar=document.querySelector('.xrb-status-bar');return {
   open:!!d?.open, title:d?.querySelector('h3')?.textContent, message:d?.querySelector('[data-xrb-session-closed-message]')?.textContent,
-  buttons:d?[...d.querySelectorAll('.ask-buttons button')].map(b=>b.textContent):[], spinner:!!d?.querySelector('.xrb-progress-spinner'), icon:!!d?.querySelector('.xrb-progress-status-icon svg'),
+  buttons:d?[...d.querySelectorAll('button')].map(b=>b.textContent):[], spinner:!!d?.querySelector('.xrb-progress-spinner'), icon:!!d?.querySelector('.xrb-progress-status-icon svg'),
   maintenance:[...bar.querySelectorAll('[data-status-item],[data-status-menu]')].filter(b=>!b.hidden).map(b=>b.dataset.statusItem??b.dataset.statusMenu),
   closedItem:!bar.querySelector('[data-status-closed]').hidden}})()`;
 
-test('an open page whose panel stops shows Session closed, offers no maintenance, and reloads when the panel is back', options, async t => {
+test('button-less address-only Session closed preserves native Escape and automatic recovery', options, async t => {
   const panel = await stoppablePanel(t, 'session-closed-');
-  await withBrowser(async ({ navigate, evaluate }) => {
+  await withBrowser(async ({ navigate, evaluate, send }) => {
     await navigate(panel.url, `!!document.xrbStatusBar && !!document.xrbConsole`);
     await evaluate(`window.__marker=true;document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
     await panel.stop();
     await until(evaluate, `!!document.querySelector('[data-xrb-session-closed][open]')`);
     assert.deepEqual(await evaluate(closedState), {
-      open: true, title: 'Session closed', message: `The panel at ${panel.origin} stopped. Start it again, then reload this page.`,
-      buttons: ['Close', 'Reload'], spinner: false, icon: true, maintenance: [], closedItem: true,
+      open: true, title: 'Session closed', message: panel.origin,
+      buttons: [], spinner: false, icon: true, maintenance: [], closedItem: true,
     });
+    await fs.writeFile(path.join(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'), 'session-closed-after.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     assert.equal(await evaluate(`!!document.querySelector('[data-xrb-restart-dialog][open]')`), false, 'no restart progress');
-    // Close leaves the page readable; the bar's Session closed item opens the dialog again.
-    await evaluate(`document.querySelector('[data-xrb-session-close]').click()`);
+    assert.equal(await evaluate(`document.querySelector('[data-xrb-session-closed]').matches(':modal')`), true, 'the page remains dimmed by the native modal');
+    assert.equal(await evaluate(`document.activeElement===document.querySelector('[data-xrb-session-closed]')`), true, 'native focus handles the button-less modal');
+    assert.equal(await evaluate(`(()=>{const e=new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true});document.activeElement.dispatchEvent(e);return e.defaultPrevented})()`), false, 'no custom focus trap prevents Tab');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     assert.equal(await evaluate(`!!document.querySelector('[data-xrb-session-closed][open]')`), false);
     assert.equal(await evaluate(`document.querySelector('[data-status-closed]').textContent`), 'Session closed');
     await evaluate(`document.querySelector('[data-status-closed]').click()`);
     assert.equal(await evaluate(`!!document.querySelector('[data-xrb-session-closed][open]')`), true, 'the item reopens the dialog');
-    // Escape closes it like Close.
-    await evaluate(`document.querySelector('[data-xrb-session-closed]').dispatchEvent(new Event('cancel',{cancelable:true}))||document.querySelector('[data-xrb-session-closed]').close()`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await panel.start();
     await until(evaluate, `!window.__marker && document.readyState==='complete' && !!document.xrbStatusBar`);
     assert.equal(await evaluate(`!!document.querySelector('[data-xrb-session-closed][open]')`), false, 'the fresh page opens without the dialog');

@@ -218,9 +218,20 @@ jobs:
           if (-not $browser) { throw 'An existing browser is required for the shared prerequisite view checks' }
           $env:XRB_TEST_BROWSER = $browser
           New-Item -ItemType Directory -Force $env:XRB_TEST_ROOT | Out-Null
-          node --test --test-concurrency=1 packages/control-panel/test/browser-launch.test.ts packages/control-panel/test/user-prerequisite.test.ts packages/control-panel/test/setup-adapters.test.ts packages/control-panel/test/setup-help.test.ts packages/control-panel/test/setup-file-row-browser.test.ts packages/control-panel/test/design-gallery-browser.test.ts packages/control-panel/test/prerequisite-view-browser.test.ts packages/control-panel/test/prerequisite-delivery.test.ts packages/control-panel/test/prerequisite-foundation.test.ts packages/control-panel/test/hand-mesh-setup-browser.test.ts
+          node --test --test-concurrency=1 packages/control-panel/test/browser-launch.test.ts packages/control-panel/test/user-prerequisite.test.ts packages/control-panel/test/setup-adapters.test.ts packages/control-panel/test/setup-help.test.ts packages/control-panel/test/setup-file-row-browser.test.ts packages/control-panel/test/run-header-layout-browser.test.ts packages/control-panel/test/session-closed-browser.test.ts packages/control-panel/test/design-gallery-browser.test.ts packages/control-panel/test/prerequisite-view-browser.test.ts packages/control-panel/test/prerequisite-delivery.test.ts packages/control-panel/test/prerequisite-foundation.test.ts packages/control-panel/test/hand-mesh-setup-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-foundation
+      - name: Recorder browser regressions
+        shell: pwsh
+        run: |
+          $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'An existing browser is required for recorder interaction checks' }
+          $env:XRB_TEST_BROWSER = $browser
+          $env:XRB_CORE = (Get-Location).Path
+          $env:XRB_PLUGIN_API = Join-Path $env:XRB_CORE 'packages/plugin-api/index.ts'
+          corepack pnpm --dir embedded/plugins/hand-recorder test
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/recorder-browser
       - run: node --test --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/public-build-gate
