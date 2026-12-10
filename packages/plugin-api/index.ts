@@ -2,7 +2,8 @@
 import { fileURLToPath } from 'node:url';
 export const runtimeEntry = (): string => fileURLToPath(import.meta.resolve('@app/runtime'));
 export const PLUGIN_API_VERSION = 1;
-export { nativeDependencyRoot as coreNativeDependencyRoot, pluginSdkRoot, pluginCmakeVariables, panelBrowserFile, coreVersion,
+export { nativeDependencyRoot as coreNativeDependencyRoot, pluginSdkRoot, pluginCmakeVariables, panelBrowserFile, coreVersion, hostRuntimeDirectory,
+  HOST_IMAGE, MAX_INSTALLED_FILES, MAX_INSTALLED_BYTES, assertRuntimePayloadFile, runtimePortableFile, createVendorReviewContext,
   meshUserRoot, MESH_RUNTIME_RECEIPT, MeshRuntimeStale, meshSourceFingerprint, meshRuntimeReceipt, meshDeclarationFingerprint, resolveMeshRuntime,
   handMeshDeclaration, handMeshSettings, handMeshAppliedSettings, meshPreparationAllowance, HandMeshRun,
   meshSetupPlan, meshSetupNeeded, installMeshSetup, MeshSetupUnavailable, MESH_SETUP_EXPORT,

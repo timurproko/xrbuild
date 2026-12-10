@@ -5,8 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { coreNativeDependencyRoot, pluginSdkRoot, pluginCmakeVariables, coreVersion, runtimeEntry, panelBrowserFile } from '../index.ts';
+import { coreNativeDependencyRoot, pluginSdkRoot, pluginCmakeVariables, coreVersion, runtimeEntry, panelBrowserFile, hostRuntimeDirectory } from '../index.ts';
 import { nativeDependencyRoot, resolvedPluginCmakeVars, nativeDependencyPaths, installNativeDependencies } from '@xr-build/control-panel/packaging';
+import { hostPaths } from '@xr-build/control-panel/testing';
 
 test('path questions follow their owners for a checkout and prepared dependency cache', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'plugin-api-paths-'));
@@ -19,6 +20,7 @@ test('path questions follow their owners for a checkout and prepared dependency 
   await write('packages/control-panel/package.json', { version: '0.1.0' });
   assert.equal(await coreVersion(core), '0.1.0');
   assert.equal(pluginSdkRoot(core), path.join(core, 'native/plugin-sdk'));
+  assert.equal(hostRuntimeDirectory(core), hostPaths(core).releaseDir);
   assert.equal(await coreNativeDependencyRoot(core, workspace), await nativeDependencyRoot(core, workspace));
   await installNativeDependencies(core, workspace, { line() {}, async run(_exe, args) {
     const generation = args[1].slice('--output='.length);

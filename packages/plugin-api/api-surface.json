@@ -21,6 +21,10 @@
       "kind": "function",
       "length": 2
     },
+    "assertRuntimePayloadFile": {
+      "kind": "function",
+      "length": 1
+    },
     "bindTargetTools": {
       "kind": "function",
       "length": 2
@@ -72,6 +76,10 @@
     "coreVersion": {
       "kind": "function",
       "length": 1
+    },
+    "createVendorReviewContext": {
+      "kind": "function",
+      "length": 6
     },
     "decodeMeshResult": {
       "kind": "function",
@@ -178,12 +186,19 @@
     "HandVisual": {
       "kind": "class"
     },
+    "HOST_IMAGE": {
+      "kind": "string"
+    },
     "HOST_LOCALE": {
       "kind": "string"
     },
     "hostContent": {
       "kind": "function",
       "length": 0
+    },
+    "hostRuntimeDirectory": {
+      "kind": "function",
+      "length": 1
     },
     "icoFromPngs": {
       "kind": "function",
@@ -236,6 +251,12 @@
     "loadVendorPathExceptions": {
       "kind": "function",
       "length": 3
+    },
+    "MAX_INSTALLED_BYTES": {
+      "kind": "number"
+    },
+    "MAX_INSTALLED_FILES": {
+      "kind": "number"
     },
     "MAX_JOB_LINES": {
       "kind": "number"
@@ -489,6 +510,10 @@
       "kind": "function",
       "length": 0
     },
+    "runtimePortableFile": {
+      "kind": "function",
+      "length": 1
+    },
     "scanDeliveryFile": {
       "kind": "function",
       "length": 2
@@ -575,9 +600,39 @@
     }
   },
   "testing": {
+    "CPU_PACKAGE_REASON": {
+      "kind": "string"
+    },
     "effectiveSettings": {
       "kind": "function",
       "length": 1
+    },
+    "generateVendorPathReviews": {
+      "kind": "function",
+      "length": 1
+    },
+    "handMeshRegistry": {
+      "kind": "function",
+      "length": 1
+    },
+    "legacyDeliveryDecision": {
+      "kind": "function",
+      "length": 0
+    },
+    "manifestFile": {
+      "kind": "function",
+      "length": 1
+    },
+    "meshPackageReason": {
+      "kind": "function",
+      "length": 3
+    },
+    "neededKind": {
+      "kind": "function",
+      "length": 2
+    },
+    "packager": {
+      "kind": "object"
     },
     "peFixture": {
       "kind": "function",
@@ -594,6 +649,10 @@
     "recordingDataRoot": {
       "kind": "object"
     },
+    "resolveMeshPackageArguments": {
+      "kind": "function",
+      "length": 3
+    },
     "reviewFixture": {
       "kind": "function",
       "length": 1
@@ -603,6 +662,10 @@
       "length": 2
     },
     "summarizePathFindings": {
+      "kind": "function",
+      "length": 1
+    },
+    "systemLibrary": {
       "kind": "function",
       "length": 1
     },

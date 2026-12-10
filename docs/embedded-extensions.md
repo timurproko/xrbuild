@@ -32,7 +32,8 @@ version. Additive exports update the pinned `api-surface.json`; removals or inco
 `PLUGIN_API_VERSION` and require a plugin update. Core CI compares names and kinds, including function arity.
 
 Path questions (`coreNativeDependencyRoot`, `pluginSdkRoot`, `pluginCmakeVariables`, `coreVersion`, `runtimeEntry`,
-`panelBrowserFile`) follow their owning core modules. Do not reconstruct those paths in plugins. Native builds still
+`panelBrowserFile`, `hostRuntimeDirectory`) follow their owning core modules. `hostRuntimeDirectory(core)` is the
+standalone CLI's default host build-output directory; it does not prepare, verify or start a host. Do not reconstruct those paths in plugins. Native builds still
 receive the four explicit CMake variables. The API is a local workspace package, not an npm publication.
 
 ## Ownership and identities
