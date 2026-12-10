@@ -4,6 +4,7 @@ import { mountNameEditor } from './name-editor.js';
 import { confirmPanelAction } from './panel-extension-confirm.js';
 import { toast } from './toast.js';
 import { runControlTarget, setRunControlTarget } from './run-control-target.js';
+import { isPanelUnavailable } from './panel-availability.js';
 
 export function mountPanelExtensions(doc, drawer, origin) {
   // Design is a local-only preview: no live owner discovery, activation or requests.
@@ -25,19 +26,19 @@ export function mountPanelExtensions(doc, drawer, origin) {
         if (!pause || !chip) continue;
         const abort = new AbortController();
         const element = doc.createElement('span'); element.className = 'xrb-run-extension'; pause.after(element);
-        let override = null, base = chip.textContent, last = base, baseHidden = chip.hidden, stop = null, dead = false;
+        let override = null, base = chip.textContent, last = base, stop = null, dead = false;
         const paint = () => {
           const blocked = !target.active || terminal(base) || chip.dataset.tone === 'err';
           if (blocked) override = null;
-          const text = override ? override.text : base;
+          const text = (override ? override.text : base).trim() || 'Ready';
           last = text;
           if (chip.textContent !== text) chip.textContent = text;
           chip.classList.toggle('xrb-extension-recording', !!override && override.tone === 'recording');
-          chip.hidden = override ? false : baseHidden;
+          chip.hidden = false;
         };
         const observer = new win.MutationObserver(() => {
           if (dead) return;
-          if (chip.textContent !== last) { base = chip.textContent; baseHidden = chip.hidden; }
+          if (chip.textContent !== last) base = chip.textContent;
           // A real terminal status also fences callbacks if an older header writer lacks identity metadata.
           if (target.active && (terminal(base) || chip.dataset.tone === 'err')) { setRunControlTarget(host, target.id, false); return; }
           paint();
@@ -47,17 +48,17 @@ export function mountPanelExtensions(doc, drawer, origin) {
           if (dead || abort.signal.aborted || ownerSignal.aborted || runControlTarget(host).generation !== target.generation) return;
           if (value !== null && (!value || typeof value.text !== 'string' || value.text.length > 100)) throw new Error('Invalid run status');
           // Read synchronous core writes before the observer's microtask; a late callback cannot erase Stop/error.
-          if (chip.textContent !== last) { base = chip.textContent; baseHidden = chip.hidden; }
+          if (chip.textContent !== last) base = chip.textContent;
           if (target.active && (terminal(base) || chip.dataset.tone === 'err')) { setRunControlTarget(host, target.id, false); return; }
           override = value; paint();
         };
         const entry = { element, target, stop() {
           if (dead) return;
           dead = true; abort.abort(); observer.disconnect();
-          if (chip.textContent !== last) { base = chip.textContent; baseHidden = chip.hidden; }
-          stop?.(); element.remove(); override = null; chip.textContent = base; chip.hidden = baseHidden; chip.classList.remove('xrb-extension-recording');
+          if (chip.textContent !== last) base = chip.textContent;
+          stop?.(); element.remove(); override = null; chip.textContent = base.trim() || 'Ready'; chip.hidden = false; chip.classList.remove('xrb-extension-recording');
         } };
-        slots.set(host, entry);
+        slots.set(host, entry); paint();
         Promise.resolve().then(() => dead ? undefined : mount({ element, setStatus, signal: abort.signal, target })).then(cleanup => {
           if (dead) cleanup?.(); else stop = cleanup;
         }).catch(error => { if (!abort.signal.aborted) console.warn('Panel run contribution unavailable', error); });
@@ -91,6 +92,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
       if (extension.version !== 1 || typeof extension.mount !== 'function') throw new Error('Unsupported panel browser extension');
       const prefix = 'plugin-' + item.key.replace(':', '-') + '-';
       const host = Object.freeze({ version: 1, signal: abort.signal,
+        session: Object.freeze({ get closed() { return !!doc.xrbSessionClosed || !!doc.xrbPanelRestarting; }, isUnavailable: isPanelUnavailable }),
         ui: Object.freeze({ iconSvg, mountNameEditor, notify: toast, confirm: options => confirmPanelAction(doc, options, abort.signal) }),
         consoleTabs: Object.freeze({ register(options) { const owned = drawer.registerTab({ ...options, id: prefix + options.id }); cleanups.push(() => owned.dispose()); return owned; } }),
         runControls: Object.freeze({ register(mount) { const stop = runControl(mount, abort.signal); cleanups.push(stop); return stop; } }),
@@ -98,7 +100,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
           if (abort.signal.aborted || !/^[a-z][a-z0-9/-]{0,80}$/.test(action)) throw new Error('Extension retired or invalid operation');
           const response = await win.fetch(scoped(item.api + action), { method, cache: 'no-store', signal: abort.signal, headers: body === undefined ? undefined : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
           const result = await response.json();
-          if (!response.ok) throw new Error(result.error || 'Extension operation failed');
+          if (!response.ok) { const error = new Error(result.error || 'Extension operation failed'); error.status = response.status; throw error; }
           return result;
         },
       });

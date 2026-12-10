@@ -29,7 +29,7 @@ export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, i
   const pause = doc.createElement('button');
   pause.type = 'button'; setPauseButton(pause);
   const chip = doc.createElement('span');
-  chip.className = 'xrb-run-status'; chip.setAttribute('role', 'status');
+  chip.className = 'xrb-run-status'; chip.setAttribute('role', 'status'); setRunStatus(chip, 'Ready');
   slot.append(button, pause, chip);
   header.append(slot);
   doc.dispatchEvent(new CustomEvent('xrb-run-control-mounted'));

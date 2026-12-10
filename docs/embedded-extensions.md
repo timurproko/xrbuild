@@ -222,6 +222,12 @@ lifecycle, not raw-data eligibility or recorded-input admission. Stop/error or i
 clears overrides and fences delayed setters; a replacement with the same Running text still has a new generation.
 Target stop/error retains priority; `tone: "recording"` supplies the shared red status treatment.
 
+`host.session.closed` reflects the shared closed/restarting state, and `host.session.isUnavailable(error)` uses the
+same transient network/503 classification as core pages. Polling plugins pause while closed/restarting and suppress
+only unavailable-session failures; normal recovery reloads the document and genuine operation errors remain visible.
+Run status always retains Ready for an empty/idle caption, with one nonshrinking slot fitting the standard captions;
+adding a control does not hide the status or move the centered pill's buttons.
+
 `host.ui` supplies shared `iconSvg`, the actual Apps `mountNameEditor`, `notify({id,title,message,tone})` toasts and
 standard `confirm({title,message,ok,cancel,danger})`. A retired UI cancels its pending confirmations. Live extension
 hosting uses a panel-only stylesheet and is never activated on the local-only Design gallery/previews. The test-only

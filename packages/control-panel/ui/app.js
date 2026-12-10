@@ -4161,9 +4161,9 @@ function renderRun() {
   activity.debug.render();
   // Shared lowercase lifecycle labels, worded like the Hands and Debug session chips.
   const runState = $('#run-state');
-  // Hidden until the real run state has arrived, so a refresh never flashes a guessed label first.
+  // Keep the idle Ready caption and its reserved slot visible while state arrives.
   setRunControlTarget(runState?.closest('[data-panel-run-control]'), r?.projectId ? JSON.stringify([r.projectId, r.startedMs]) : null, r?.phase === 'running');
-  if (runState) runState.hidden = !r;
+  if (runState) runState.hidden = false;
   if (runState) setRunStatus(runState, lifecycleStatusLabel(r?.phase, { startedMs: r?.startedMs, pageFps: s?.pageFps, paused: r?.paused }));
   renderStatsDock(running ? s : null);
   syncRunDot();
