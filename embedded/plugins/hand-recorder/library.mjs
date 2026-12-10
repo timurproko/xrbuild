@@ -54,6 +54,18 @@ export class RecordingLibrary {
     return { ...value, revision: state.revision };
   }
   async list() {
+    // Atomic publish/replace/delete can invalidate a passive snapshot between readdir/stat/open.
+    // Retry the whole snapshot, never skip validation or accept a still-linked/invalid file.
+    for (let attempt = 0; ; attempt++) {
+      try { return await this.inventory(); }
+      catch (error) {
+        const changing = error.code === 'ENOENT' || error instanceof LibraryError && ['Recording metadata changed; retry', 'Recording file is linked, invalid or too large'].includes(error.message);
+        if (!changing || attempt === 2) throw error;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+    }
+  }
+  async inventory() {
     if (!await this.ensure()) return [];
     const result = [], iterator = await fs.opendir(this.root);
     let count = 0;

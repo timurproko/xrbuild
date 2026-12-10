@@ -34,21 +34,44 @@ const deadline = async (work: unknown, ms: number) => {
   finally { clearTimeout(timer); }
 };
 
+// Cancellation also covers module evaluation/factories that ignore their signal.
+async function activation<T>(work: Promise<T>, abort: AbortController): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancel = () => {};
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      cancel = () => reject(new Error('Panel extension activation cancelled'));
+      abort.signal.addEventListener('abort', cancel, { once: true });
+      if (abort.signal.aborted) cancel();
+      timer = setTimeout(() => { reject(new Error('Panel extension activation timed out')); abort.abort(); }, 5000);
+    })]);
+  } finally { clearTimeout(timer); abort.signal.removeEventListener('abort', cancel); }
+}
+
 export class PanelExtensions {
   private loaded = new Map<string, Loaded>();
+  private pending = new Set<AbortController>();
+  private cleanups = new WeakMap<object, Promise<void>>();
   private closed = false;
   private refreshing: Promise<void> | null = null;
   private problems: string[] = [];
   private executed = new Map<string, string>();
+  private failed = new Map<string, string>();
   private blocked = false;
   private core: string;
   private workspace: string;
   private capabilities: () => Readonly<Record<string, unknown>>;
   constructor(core: string, workspace: string, capabilities: () => Readonly<Record<string, unknown>> = () => ({})) { this.core = core; this.workspace = workspace; this.capabilities = capabilities; }
-  get busy() { return [...this.loaded.values()].some(e => e.instance.busy?.()); }
+  get busy() { return this.pending.size > 0 || [...this.loaded.values()].some(e => e.instance.busy?.()); }
+  private cleanup(instance?: PanelExtensionInstance): Promise<void> {
+    if (!instance || !['object', 'function'].includes(typeof instance)) return Promise.resolve();
+    let work = this.cleanups.get(instance);
+    if (!work) { work = deadline(Promise.resolve().then(() => instance.close?.()), 5000); this.cleanups.set(instance, work); }
+    return work;
+  }
   private async retire(entry: Loaded) {
-    this.loaded.delete(entry.key); entry.abort.abort();
-    await deadline(Promise.resolve().then(() => entry.instance.close?.()), 5000);
+    if (this.loaded.get(entry.key) === entry) this.loaded.delete(entry.key);
+    entry.abort.abort(); await this.cleanup(entry.instance);
   }
   async refresh(): Promise<void> {
     if (this.closed || this.blocked) return;
@@ -63,6 +86,7 @@ export class PanelExtensions {
     const wanted = new Set(owners.map(p => p.key));
     for (const entry of [...this.loaded.values()]) if (!wanted.has(entry.key)) await this.retire(entry);
     for (const owner of owners) {
+      if (this.closed || this.blocked) break;
       try {
         const resolved = await resolvePluginModule(owner, owner.sourceRoot, owner.meta.exports![EXPORT], this.workspace, this.core, catalog, { runtime: 'source' });
         const context = await pluginServiceContext(owner, this.workspace, this.core, resolved.runtimeRoot);
@@ -73,23 +97,38 @@ export class PanelExtensions {
         if (current) await this.retire(current);
         // Never re-evaluate changed executed modules as if their dependency graph could be unloaded.
         if (this.executed.has(owner.key) && this.executed.get(owner.key) !== identity) throw new PanelExtensionError('Panel extension code changed; restart the panel', 409);
-        const abort = new AbortController();
-        const module = await import(pathToFileURL(resolved.file).href);
-        this.executed.set(owner.key, identity);
-        if (typeof module.createPanelExtension !== 'function') throw new Error('Missing createPanelExtension factory');
+        if (this.failed.has(owner.key)) throw new Error(this.failed.get(owner.key));
+        if (this.closed || this.blocked) break;
+        const abort = new AbortController(); this.pending.add(abort);
         let instance: PanelExtensionInstance | undefined;
         try {
-          instance = await module.createPanelExtension({ ...context, version: 1, signal: abort.signal, capabilities: Object.freeze({ ...this.capabilities() }) }) as PanelExtensionInstance;
-          if (instance?.version !== 1 || typeof instance.request !== 'function' || !instance.browser || !Array.isArray(instance.browser.files) || instance.browser.files.length > 32) throw new Error('Unsupported panel extension contract');
-          for (const file of instance.browser.files) {
-            if (typeof file !== 'string' || !/^[\w./-]+\.(?:m?js|css|json)$/.test(file)) throw new Error('Invalid extension asset');
-            await containedPath(owner.sourceRoot, file);
-          }
-          if (!instance.browser.files.includes(instance.browser.entry) || !/\.m?js$/.test(instance.browser.entry) || (instance.browser.styles ?? []).some(f => !instance!.browser.files.includes(f) || !f.endsWith('.css'))) throw new Error('Undeclared browser entry/style');
-          if (this.closed) throw new Error('Panel extensions are closed');
+          const work = (async () => {
+            this.executed.set(owner.key, identity);
+            const module = await import(pathToFileURL(resolved.file).href);
+            if (abort.signal.aborted) throw new Error('Panel extension activation cancelled');
+            if (typeof module.createPanelExtension !== 'function') throw new Error('Missing createPanelExtension factory');
+            const created = await module.createPanelExtension({ ...context, version: 1, signal: abort.signal, capabilities: Object.freeze({ ...this.capabilities() }) }) as PanelExtensionInstance;
+            instance = created;
+            // A cancelled race can finish much later. It must clean up, never publish an instance.
+            if (abort.signal.aborted) { await this.cleanup(created); throw new Error('Panel extension activation cancelled'); }
+            if (created?.version !== 1 || typeof created.request !== 'function' || !created.browser || !Array.isArray(created.browser.files) || created.browser.files.length > 32) throw new Error('Unsupported panel extension contract');
+            for (const file of created.browser.files) {
+              if (typeof file !== 'string' || !/^[\w./-]+\.(?:m?js|css|json)$/.test(file)) throw new Error('Invalid extension asset');
+              await containedPath(owner.sourceRoot, file);
+            }
+            if (!created.browser.files.includes(created.browser.entry) || !/\.m?js$/.test(created.browser.entry) || (created.browser.styles ?? []).some(f => !created.browser.files.includes(f) || !f.endsWith('.css'))) throw new Error('Undeclared browser entry/style');
+            if (abort.signal.aborted) { await this.cleanup(created); throw new Error('Panel extension activation cancelled'); }
+            return created;
+          })();
+          const ready = await activation(work, abort);
+          if (this.closed || this.blocked || abort.signal.aborted) throw new Error('Panel extension activation cancelled');
           const prefix = `/panel-extensions/${encodeURIComponent(owner.key)}/`;
-          this.loaded.set(owner.key, { identity, key: owner.key, root: owner.sourceRoot, instance, abort, descriptor: { key: owner.key, version: 1, entry: prefix + instance.browser.entry, styles: (instance.browser.styles ?? []).map(f => prefix + f), api: `/api/panel-extensions/${encodeURIComponent(owner.key)}/` } });
-        } catch (error) { abort.abort(); await deadline(Promise.resolve().then(() => instance?.close?.()), 5000); throw error; }
+          this.loaded.set(owner.key, { identity, key: owner.key, root: owner.sourceRoot, instance: ready, abort, descriptor: { key: owner.key, version: 1, entry: prefix + ready.browser.entry, styles: (ready.browser.styles ?? []).map(f => prefix + f), api: `/api/panel-extensions/${encodeURIComponent(owner.key)}/` } });
+        } catch (error) {
+          this.failed.set(owner.key, `${(error as Error).message}; restart the panel`);
+          abort.abort(); await this.cleanup(instance); throw error;
+        }
+        finally { this.pending.delete(abort); }
       } catch (error) { this.problems.push(`${owner.key}: ${(error as Error).message}`); }
     }
   }
@@ -131,11 +170,16 @@ export class PanelExtensions {
   async invalidate() {
     this.blocked = true;
     this.problems = ['Panel extension code changed; restart the panel'];
-    await this.refreshing;
-    await Promise.all([...this.loaded.values()].map(e => this.retire(e)));
+    await this.drain();
+  }
+  private async drain() {
+    // Do not await refresh before delivering cancellation to a factory still inside it.
+    for (const abort of this.pending) abort.abort();
+    const work = [...this.loaded.values()].map(e => this.retire(e));
+    if (this.refreshing) work.push(deadline(this.refreshing, 5000));
+    await Promise.all(work);
   }
   async close() {
-    this.closed = true; await this.refreshing;
-    await Promise.all([...this.loaded.values()].map(e => this.retire(e)));
+    this.closed = true; await this.drain();
   }
 }

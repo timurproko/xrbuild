@@ -19,6 +19,57 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   return { core, workspace, plugin, service };
 }
 
+async function gatedFixture(t: Parameters<typeof fixture>[0]) {
+  const f = await fixture(t), token = path.basename(path.dirname(f.workspace));
+  const probe = { signal: null as AbortSignal | null, release: null as (() => void) | null, closes: 0, starts: 0 };
+  (globalThis as any)[token] = probe;
+  t.after(async () => { delete (globalThis as any)[token]; });
+  await fs.writeFile(path.join(f.plugin, 'server.mjs'), `const p=globalThis[${JSON.stringify(token)}];export async function createPanelExtension(c){p.starts++;p.signal=c.signal;await new Promise(r=>p.release=r);return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},request(){return {}},close(){p.closes++}}}`);
+  return { ...f, probe };
+}
+async function bounded<T>(work: Promise<T>, ms = 1000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try { return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Retirement did not finish promptly')), ms); })]); }
+  finally { clearTimeout(timer); }
+}
+async function until(check: () => boolean) {
+  for (let i = 0; i < 200 && !check(); i++) await new Promise(r => setTimeout(r, 10));
+  assert.ok(check(), 'controlled factory reached the expected state');
+}
+
+for (const action of ['close', 'invalidate'] as const) test(`${action} aborts pending activation promptly and retires a late result exactly once`, async t => {
+  const f = await gatedFixture(t), activating = f.service.status();
+  try {
+    await until(() => !!f.probe.release);
+    assert.equal(f.service.busy, true);
+    await bounded(f.service[action]());
+    assert.equal(f.probe.signal!.aborted, true);
+    assert.equal((await activating).extensions.length, 0);
+    assert.equal((await f.service.status()).extensions.length, 0);
+    f.probe.release!();
+    await until(() => f.probe.closes === 1);
+    assert.equal((await f.service.status()).extensions.length, 0, 'a late factory result never publishes');
+    await f.service.close(); assert.equal(f.probe.closes, 1);
+  } finally { f.probe.release?.(); await activating; }
+});
+
+test('unresponsive activation times out, does not retry on polls, and cannot strand startup', { timeout: 20000 }, async t => {
+  const f = await gatedFixture(t), server = createServer({ repo: f.core, workspace: f.workspace, port: await freePort() });
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  t.after(() => server.close());
+  try {
+    await bounded(server.panel.loadInitialServices(), 12000);
+    assert.equal(f.probe.signal!.aborted, true);
+    const unavailable = await bounded(server.panel.extensions.status());
+    assert.equal(unavailable.extensions.length, 0); assert.match(unavailable.problems.join(), /activation timed out.*restart/);
+    assert.equal(f.probe.starts, 1, 'polling cannot accumulate uncooperative factories');
+    await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
+    assert.equal((await fetch(server.url + 'api/ping')).status, 200);
+    f.probe.release!(); await until(() => f.probe.closes === 1);
+    assert.equal((await server.panel.extensions.status()).extensions.length, 0);
+  } finally { f.probe.release?.(); }
+});
+
 test('selected extension activation is passive, once per owner, and routes contain no source paths', async t => {
   const f = await fixture(t);
   const [a, b] = await Promise.all([f.service.status(), f.service.status()]);
@@ -74,4 +125,34 @@ test('same-origin extension HTTP operations and allowlisted browser files', asyn
   assert.equal((await fetch(origin + descriptor.api + 'state', { method: 'POST', headers: { origin: 'https://foreign.invalid', 'content-type': 'application/json' }, body: '{}' })).status, 403);
   const accepted = await fetch(origin + descriptor.api + 'state', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"value":3}' }).then(r => r.json());
   assert.deepEqual(accepted.body, { value: 3 });
+});
+
+test('completed requests can leave owned background work that blocks idle restart and unconfirmed quit', async t => {
+  const f = await fixture(t);
+  await fs.writeFile(path.join(f.plugin, 'server.mjs'), `export function createPanelExtension(){let active=false;return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},busy(){return active},request(action){if(action==='start')active=true;if(action==='finish')active=false;return {active}}}}`);
+  const server = createServer({ repo: f.core, workspace: f.workspace, port: await freePort() });
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  let restarts = 0, quits = 0;
+  server.panel.onRestart = () => { restarts++; }; server.panel.onQuit = () => { quits++; };
+  await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${server.port}`;
+  const post = (route: string, body: object) => fetch(origin + route, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const descriptor = (await fetch(origin + '/api/panel-extensions').then(r => r.json())).extensions[0];
+  assert.deepEqual(await post(descriptor.api + 'start', {}).then(r => r.json()), { active: true });
+  assert.equal(server.panel.restartWorkPending(), true, 'busy remains after the initiating HTTP request ends');
+  const idle = { confirm: false, ifIdle: true, expectedInstanceId: server.panel.instanceId };
+  const automatic = await post('/api/restart', idle);
+  assert.equal(automatic.status, 409); assert.equal((await automatic.json()).details.retryWhenIdle, true);
+  const manual = await post('/api/restart', { confirm: false });
+  assert.equal(manual.status, 409); assert.equal((await manual.json()).details.needsConfirm, 'restart');
+  const quit = await post('/api/quit', { confirm: false });
+  assert.equal(quit.status, 409); assert.equal((await quit.json()).details.needsConfirm, 'quit');
+  assert.equal(restarts, 0); assert.equal(quits, 0); assert.equal(server.panel.restartPending, false);
+  assert.deepEqual(await post(descriptor.api + 'finish', {}).then(r => r.json()), { active: false });
+  assert.equal(server.panel.restartWorkPending(), false);
+  assert.equal((await post('/api/quit', { confirm: false })).status, 200);
+  assert.equal((await post('/api/restart', idle)).status, 200);
+  await new Promise(r => setTimeout(r, 80));
+  assert.equal(restarts, 1); assert.equal(quits, 1);
 });

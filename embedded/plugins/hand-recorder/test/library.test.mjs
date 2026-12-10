@@ -85,6 +85,31 @@ test('oversized metadata is refused before parsing and unrelated files stay byte
   assert.equal(await fs.readFile(unrelated, 'utf8'), 'Keep these bytes');
 });
 
+test('inventory retries transient publication snapshots but still rejects persistent links', async t => {
+  const { library } = await fixture(t), item = await seed(library), link = library.paths(item.id).meta + '.partial-link';
+  await fs.link(library.paths(item.id).meta, link);
+  const read = library.entry.bind(library); let reads = 0;
+  library.entry = async id => {
+    reads++;
+    try { return await read(id); }
+    catch (error) { if (reads === 1) await fs.unlink(link); throw error; }
+  };
+  assert.equal((await library.list())[0].id, item.id);
+  assert.equal(reads, 2, 'the first linked snapshot is rejected, then a fresh valid snapshot succeeds');
+  await fs.link(library.paths(item.id).meta, link); reads = 0;
+  library.entry = async id => { reads++; return read(id); };
+  await assert.rejects(library.list(), /linked/);
+  assert.equal(reads, 3, 'persistent invalid storage still refuses after bounded retries');
+});
+
+test('inventory restarts after deletion between directory enumeration and entry read', async t => {
+  const { library } = await fixture(t), item = await seed(library), files = library.paths(item.id), raw = await fs.readFile(files.raw);
+  const read = library.entry.bind(library); let first = true;
+  library.entry = async id => { if (first) { first = false; await fs.unlink(files.meta); } return read(id); };
+  assert.deepEqual(await library.list(), []);
+  assert.deepEqual(await fs.readFile(files.raw), raw, 'passive retry never deletes/promotes an orphan raw file');
+});
+
 test('raw format preserves readable native evidence and rejects settings authority or malformed data', () => {
   const frame = { type: 2, version: 2, seq: 4, hostTimeMs: 120, captureTimeMs: 110, trackingHz: 60, capabilities: { pinch: false, grab: false, palm: false }, hands: [] };
   assert.equal(validFrame(frame), true); assert.equal(validFrame({ ...frame, captureTimeMs: Infinity }), false);

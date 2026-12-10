@@ -11,7 +11,7 @@ Approved UX reference: [portable drawer and Record button states](reference/reco
 - Publish selected-owner panel-extension lifecycle, a Node-free browser contract, after-Pause contributions and owned console tabs through the public plugin API.
 - Add the core-owned embedded `hand-recorder` plugin, owning its library UI, readable v2 validation/formatting and local metadata operations. Core stays neutral.
 - Mount Recordings beside Jobs, Logs and Debug, including its status-bar opener, centered empty state, flat single-selection name/time-range rows, shared Apps inline editor and named delete confirmation.
-- Provide one fixed transport below the toolbar with position, persisted non-destructive In/Out and time. Record, Play and Stop remain honestly disabled with unavailable-capability guidance; no capture state or playback is claimed.
+- Provide one fixed transport only when the library contains recordings, with position, persisted non-destructive In/Out and time. The empty drawer shows only its standard centered note. Record/Play/Stop remain honestly disabled; Play/Stop have visible labels and no tooltips, and the disabled empty-library trash action has tooltip Delete.
 - Offer Max clip duration through ordinary plugin Settings: default 120 seconds, integer range 5–600, step 1, revision-safe persistence and validation guidance.
 - Resolve the library only below the server-supplied integration home. Keep raw UUID JSON immutable, metadata revisioned, operations bounded/contained and existing legacy data unchanged.
 - Keep the approved reference folder and eleven decisions as the end-state UX contract, not evidence that deferred backends exist.
@@ -25,6 +25,7 @@ Approved UX reference: [portable drawer and Record button states](reference/reco
 
 ### Modified Capabilities
 
+- `control-panel`: keep visible Ready and a fixed centered run-status slot; simplify Session closed to an address-only button-less dialog while preserving recovery and quiet plugin polling.
 - `hands-module`: permit plugin global header/console contributions without sidebar recording sections or legacy tool mounting.
 
 ## Impact
@@ -36,11 +37,12 @@ Approved UX reference: [portable drawer and Record button states](reference/reco
 
 ## Approved delivery boundary
 
-The person narrowed this existing approved change to **exactly two outcomes**:
+The person narrowed the backend scope to UI/library only, then explicitly approved a **third UI-polish outcome**:
 
 1. Neutral published plugin contribution slots.
 2. Embedded recorder, standard Max clip duration setting and real Recordings drawer/local library UI.
+3. Fixed visible Ready/status slot on all shared run headers, minimal empty Recordings and concise tooltips, quiet plugin polling on session closure, and an address-only button-less Session closed dialog with preserved automatic recovery.
 
 The former raw-tap and capture outcomes leave PR 177. **Raw native tap, capture wiring/saving/current-max feedback, Hands playback and managed-app playback each belong to separate changes/PRs with their own plans and owners.** The coordinator manages dependencies; this worker does not implement those backends. Record and Play cannot become enabled merely because the UI is present.
 
-The original PR-175 dependency is satisfied: it merged before implementation. This scope revision is explicitly approved; it does not change any settled UX decision or authorize a merge.
+The original PR-175 dependency is satisfied: it merged before implementation. These scope refinements are explicitly approved and supersede the mock's empty transport/tooltips where stated. They do not authorize a merge. The same change is redrafted for this addition; the prior bot finalization stays in history and acceptance is regenerated only by delivery automation.

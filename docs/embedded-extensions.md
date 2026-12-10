@@ -205,15 +205,35 @@ Browser files are an exact contained allowlist of at most 32 JS/CSS/JSON files, 
 same-origin URLs and the JSON operation routes; it never exposes source paths. An unavailable/disabled/conflicting
 owner cannot fall back to another source. Changed executed code needs an actual panel restart, not cache-busting a
 transitive module graph. Configuration in the initial context is a snapshot: services read the current revision via
-the published configuration API for subsequent operations. Plugin changes respect the service's busy indication.
+the published configuration API for subsequent operations. Plugin changes, unconfirmed quit/restart and automatic
+idle restart respect extension-owned background busy work even after its initiating request has returned. Activation
+and cleanup each have a five-second bound. Pending factories/module evaluation are cancelled immediately on
+retirement; late factory results are cleaned up, never published. Failed activation requires restart rather than
+accumulating a new uncooperative factory on every poll.
 
 The browser entry exports `version: 1` and `mount(host)` (or the object from `definePanelExtension`). Its host has
 `request(action, { method, body })`, `signal`, `consoleTabs.register({ id, label })` and
 `runControls.register(mount)`. IDs are owner-qualified by core. Console registration returns only owned `toolbar`,
 `strip`, `body`, `show()` and `dispose()` mounts: the strip stays below the toolbar, the body scrolls, and core keeps
-status-bar opening, focus, resize and persisted order. Run mounting receives `element`, `signal` and `setStatus(null
-or { text, tone })`; core inserts it immediately after Pause on Apps/Hands/shared app headers. Target stop/error
-retains priority over a plugin status; `tone: "recording"` supplies the shared red status treatment.
+status-bar opening, focus, resize and persisted order. Run mounting receives `element`, immutable
+`target: { id, generation, active }`, a target-generation `signal`, and `setStatus(null or { text, tone })`;
+core inserts it immediately after Pause on Apps/Hands/shared app headers. These identities describe the header's
+lifecycle, not raw-data eligibility or recorded-input admission. Stop/error or identity replacement aborts old mounts,
+clears overrides and fences delayed setters; a replacement with the same Running text still has a new generation.
+Target stop/error retains priority; `tone: "recording"` supplies the shared red status treatment.
+
+`host.session.closed` reflects shared closed/restarting state; `unreachable` records failed transport until a reachable
+response. `isUnavailable(error)` shares core's network/503/preparation classification. `session.poll(read, options)`
+starts an abort-owned, nonoverlapping poll: it pauses while closed/restarting, backs off unavailable reads exponentially
+(up to 10 seconds by default), resumes automatically, and calls `onError` once per persistent genuine error until a
+successful read resets it. `interval` defaults to 750 ms; `maxDelay` is optional. Its returned function stops polling.
+Use `request()` inside `read` and let errors propagate to the helper. User actions can catch genuine reachable errors
+and notify once. Scoped requests refuse closed sessions without fetching; shared `ui.notify` also suppresses notices
+while closed, restarting or known unreachable, including late callbacks. Recovery retains the normal reload path.
+Run status always retains Ready for an empty/idle caption, with one nonshrinking slot fitting the standard captions;
+adding a control does not hide the status or move the centered pill's buttons. Caption-only status tooltips are
+suppressed on Apps, Hands and active-app headers; existing app/provider detail and genuinely truncated captions retain
+their useful tooltips. Extension status overrides follow the same policy and preserve the core detail.
 
 `host.ui` supplies shared `iconSvg`, the actual Apps `mountNameEditor`, `notify({id,title,message,tone})` toasts and
 standard `confirm({title,message,ok,cancel,danger})`. A retired UI cancels its pending confirmations. Live extension

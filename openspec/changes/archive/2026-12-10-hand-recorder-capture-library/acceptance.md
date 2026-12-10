@@ -4,11 +4,15 @@ Verdict: accepted only when an authorized human directly merges the containing e
 
 The maintainer integration decision accepts these scenarios:
 - Selected enabled plugins mount owned console and after-Pause contributions through versioned published contracts.
-- Recordings provides the standard empty state, flat single selection, shared inline naming and named deletion confirmation.
-- Immutable raw JSON stays in the resolved integration home with separate revisioned names and non-destructive ranges.
+- Recordings provides flat single selection, shared inline naming, revisioned ranges and named deletion confirmation.
+- Immutable raw JSON stays under the resolved integration home with separate revisioned metadata and no motion-data export.
 - Normal duration Settings default to 120 seconds with integer bounds of 5 to 600 and revision-safe persistence.
 - Record, Play and Stop remain unavailable without simulated capture progress or a separate player.
 - Design previews make no live extension requests and audited packaged prerequisite resources retain their existing pins.
+- Ready remains visible in one fixed status slot while header buttons retain their positions and the pill stays centered.
+- Empty Recordings renders no transport, trash is disabled with tooltip Delete, and Play and Stop never have tooltips.
+- Session closed has no buttons and shows only the origin URL while native Escape, its status-bar opener and automatic recovery remain.
+- Recorder polling pauses quietly for closed or restarting sessions, resumes on recovery and still reports genuine library errors.
 
 ```openspec-delivery
 {
@@ -22,15 +26,19 @@ The maintainer integration decision accepts these scenarios:
   "specBaseSha": "b5d4d58e37279cbe21053d7d2df8366351cbb0c5",
   "acceptanceScenarios": [
     "Selected enabled plugins mount owned console and after-Pause contributions through versioned published contracts.",
-    "Recordings provides the standard empty state, flat single selection, shared inline naming and named deletion confirmation.",
-    "Immutable raw JSON stays in the resolved integration home with separate revisioned names and non-destructive ranges.",
+    "Recordings provides flat single selection, shared inline naming, revisioned ranges and named deletion confirmation.",
+    "Immutable raw JSON stays under the resolved integration home with separate revisioned metadata and no motion-data export.",
     "Normal duration Settings default to 120 seconds with integer bounds of 5 to 600 and revision-safe persistence.",
     "Record, Play and Stop remain unavailable without simulated capture progress or a separate player.",
-    "Design previews make no live extension requests and audited packaged prerequisite resources retain their existing pins."
+    "Design previews make no live extension requests and audited packaged prerequisite resources retain their existing pins.",
+    "Ready remains visible in one fixed status slot while header buttons retain their positions and the pill stays centered.",
+    "Empty Recordings renders no transport, trash is disabled with tooltip Delete, and Play and Stop never have tooltips.",
+    "Session closed has no buttons and shows only the origin URL while native Escape, its status-bar opener and automatic recovery remain.",
+    "Recorder polling pauses quietly for closed or restarting sessions, resumes on recovery and still reports genuine library errors."
   ],
-  "archiveDigest": "5b5106d5e0d955471cecd5bbbfbb86738a900c5935705b1152e3306fcd6a0b3b",
-  "specDigest": "be3324ca3c7417189855e69fa098ee0439667dec66b38328b0e23936f2564989",
-  "tasksDigest": "ec399b83e3e179fb4701951909a316791c6231e8dc647e56c62742491ceb7c90",
+  "archiveDigest": "52b83b982327d028fc0ce46281d90f00e5e4f73992bf918d6679aaae1d0e7be6",
+  "specDigest": "e1f79c4012a85cf9e2ce796b0edf4e0485ca08544396d4e8702b9d0ece485552",
+  "tasksDigest": "fb352a9c518469c5df5f1bb4305e02d29002fa46b764395aac26c5861a9c3195",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
