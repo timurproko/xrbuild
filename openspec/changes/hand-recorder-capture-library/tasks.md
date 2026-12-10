@@ -23,11 +23,11 @@ The person approved the original two UI/library outcomes and subsequently added 
 
 ## 3. Stable headers, minimal empty drawer and quiet closed-session UX
 
-- [ ] 3.1 Keep Ready visible in Apps, Hands and shared active-app headers with a fixed nonshrinking status slot and centered pill; verify equal slot/button geometry across Ready, Running, Recording, Saving, Stopped and empty status, plus before/after port-5192 screenshots.
-- [ ] 3.2 Render no transport for an empty Recordings library, keep its standard centered empty note and disabled header trash action with exact Delete tooltip; remove all Play/Stop tooltips while retaining visible accessible labels; verify real browser empty/list transitions and tooltip attributes.
-- [ ] 3.3 Publish browser session availability/classification and pause plugin polling quietly on closed/restarting sessions; preserve genuine library error notices and verify failed-fetch, paused-poll and resumed-poll regressions.
-- [ ] 3.4 Remove all Session closed buttons and show only the origin URL under the unchanged title/icon; preserve backdrop/indicator/native Escape and automatic recovery; verify disposable stop/restart browser tests and any existing gallery representation.
-- [ ] 3.5 Update scoped docs/specs and final acceptance, keep the dev panel alive between announced restarts, and run only focused affected UI/lifecycle tests before the final push and report.
+- [x] 3.1 Keep Ready visible in Apps, Hands and shared active-app headers with a fixed nonshrinking status slot and centered pill; verify equal slot/button geometry across Ready, Running, Recording, Saving, Stopped and empty status, plus before/after port-5192 screenshots.
+- [x] 3.2 Render no transport for an empty Recordings library, keep its standard centered empty note and disabled header trash action with exact Delete tooltip; remove all Play/Stop tooltips while retaining visible accessible labels; verify real browser empty/list transitions and tooltip attributes.
+- [x] 3.3 Publish browser session availability/classification and pause plugin polling quietly on closed/restarting sessions; preserve genuine library error notices and verify failed-fetch, paused-poll and resumed-poll regressions.
+- [x] 3.4 Remove all Session closed buttons and show only the origin URL under the unchanged title/icon; preserve backdrop/indicator/native Escape and automatic recovery; verify disposable stop/restart browser tests and any existing gallery representation.
+- [x] 3.5 Update scoped docs/specs and final acceptance, keep the dev panel alive between announced restarts, and run only focused affected UI/lifecycle tests before the final push and report.
 
 ## Workflow follow-up
 

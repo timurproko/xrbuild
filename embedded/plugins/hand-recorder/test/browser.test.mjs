@@ -28,7 +28,8 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     assert.equal(await evaluate('document.querySelector(".recorder-play,.recorder-stop,.recorder-track,.recorder-time")'), null, 'empty library renders no transport');
     assert.deepEqual(await evaluate('(()=>{const b=document.querySelector(".xrb-console button[aria-label^=Delete]");return [b.disabled,b.dataset.tooltip,b.getAttribute("aria-label")]})()'), [true, 'Delete', 'Delete selected recording']);
     const emptyCenter = await evaluate('(()=>{const r=document.querySelector(".hand-recorder-library .empty-note").getBoundingClientRect();return r.y+r.height/2})()');
-    await evaluate('document.querySelector("[data-console-item=log]").click()');
+    await evaluate('document.querySelector("[data-console-item=log]").click();document.querySelector("#log-clear").click()');
+    await wait('!document.querySelector("#log-empty").hidden');
     const logsCenter = await evaluate('(()=>{const r=document.querySelector("#log-empty").getBoundingClientRect();return r.y+r.height/2})()');
     assert.ok(Math.abs(emptyCenter - logsCenter) < 1, 'empty Recordings aligns with standard empty Logs');
     await evaluate('document.querySelector("[data-console-item=plugin-bundled-hand-recorder-recordings]").click()');
