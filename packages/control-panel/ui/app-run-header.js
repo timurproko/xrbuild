@@ -1,5 +1,7 @@
 // The running app's status and Stop in the header of every page other than Apps, so an app can be stopped from anywhere.
-import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
+import { setRunButtonLabel, setPauseButton, lifecycleStatusLabel } from './design-system.js';
+import { setHeaderRunStatus as setRunStatus } from './run-status.js';
+import { setRunControlTarget } from './run-control-target.js';
 
 /** Debug's background scene uses the same runner but belongs to the Debug page, which stops it on leave. */
 export const DEBUG_RUN_ID = 'debug:background';
@@ -22,19 +24,21 @@ export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, i
   if (!header || header.querySelector('[data-app-run-header]')) return () => {};
   // The same run control as each page's own: Stop and the app's status in one centred pill.
   const slot = doc.createElement('div');
-  slot.className = 'xrb-run-control'; slot.dataset.appRunHeader = 'control'; slot.hidden = true;
+  slot.className = 'xrb-run-control'; slot.dataset.appRunHeader = 'control'; slot.dataset.panelRunControl = ''; slot.hidden = true;
   const button = doc.createElement('button');
   button.type = 'button'; setRunButtonLabel(button, 'Stop');
   const pause = doc.createElement('button');
   pause.type = 'button'; setPauseButton(pause);
   const chip = doc.createElement('span');
-  chip.className = 'xrb-run-status'; chip.setAttribute('role', 'status');
+  chip.className = 'xrb-run-status'; chip.setAttribute('role', 'status'); setRunStatus(chip, 'Ready');
   slot.append(button, pause, chip);
   header.append(slot);
+  doc.dispatchEvent(new CustomEvent('xrb-run-control-mounted'));
 
   let run = null, stopping = false, disposed = false, polling = false;
   const render = () => {
     const view = appRunPresentation(run);
+    setRunControlTarget(slot, view ? JSON.stringify([run.projectId, run.startedMs]) : null, !!view && run.phase === 'running');
     doc.body.dataset.appRun = view ? 'active' : '';
     slot.hidden = !view;
     if (!view) return;

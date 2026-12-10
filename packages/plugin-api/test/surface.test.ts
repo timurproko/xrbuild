@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import * as main from '../index.ts';
 import * as testing from '../testing.ts';
+import * as browser from '../browser.js';
 
 function surface(entry: object) {
   return Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => [name,
     typeof value === 'function' ? /^class\s/.test(Function.prototype.toString.call(value)) ? { kind: 'class' } : { kind: 'function', length: value.length }
       : { kind: value === null ? 'null' : typeof value }]));
 }
-const actual = { version: main.PLUGIN_API_VERSION, main: surface(main), testing: surface(testing) };
+const actual = { version: main.PLUGIN_API_VERSION, main: surface(main), testing: surface(testing), browser: surface(browser) };
 const file = new URL('../api-surface.json', import.meta.url);
 if (process.env.UPDATE_PLUGIN_API_SURFACE === '1') await fs.writeFile(file, JSON.stringify(actual, null, 2) + '\n');
 test('plugin API export surface is pinned', async () => {

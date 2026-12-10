@@ -2,7 +2,9 @@ import { handsActivity } from './hands-activity.js';
 import { IDLE_RATE, headerRateText } from './header-rates.js';
 import { isPanelUnavailable } from './navigation.js';
 import { toast, closeToast } from './toast.js';
-import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
+import { setRunButtonLabel, setPauseButton, lifecycleStatusLabel } from './design-system.js';
+import { setHeaderRunStatus as setRunStatus } from './run-status.js';
+import { setRunControlTarget } from './run-control-target.js';
 const key = source => source ? `${source.owner}/${source.id}` : '';
 /** Only acquisition controls: no source writes, status paragraphs, recorder or adjustment editor. */
 export function mountHandsLiveControls({ session, view, load, provider = document.getElementById('hands-provider'), onTracking = () => {} }) {
@@ -14,6 +16,8 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   // Start/Stop and its status form the header's run control.
   const pause = document.getElementById('hands-pause') ?? document.createElement('button'); pause.type = 'button'; pause.id = 'hands-pause'; pause.dataset.runPause = '';
   root.replaceChildren(button, pause, state); if (!root.isConnected) (provider.closest('label') ?? provider).before(root);
+  root.dataset.panelRunControl = '';
+  document.dispatchEvent(new CustomEvent('xrb-run-control-mounted'));
   // The session's start, running provider, diagnostics and stop reasons are recorded by the panel for the console's
   // Logs (source Hands). Only what this page alone learns is sent from here: another page owning acquisition, or
   // cleanup that is still pending.
@@ -53,6 +57,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     onTracking(tracking ? { text: tracking[0], tone: tracking[1] } : null);
     let label = lifecycleStatusLabel(tracking ? (phase === 'paused' ? 'paused' : 'running') : phase);
     const running = active && status.source && key(status.source) !== provider.value ? status.source.label : '';
+    setRunControlTarget(root, status.sessionId ? `hands:${status.sessionId}` : null, session.active && !stoppingNow && !cleanupPending);
     setRunStatus(state, label, running);
     setPauseButton(pause, { paused: !!session.paused, enabled: session.active && !stoppingNow && !cleanupPending });
     const fps = Number.isFinite(status.trackingFps) && ['running', 'no-hands'].includes(phase) ? headerRateText(status.trackingFps) : IDLE_RATE;

@@ -17,7 +17,7 @@ import { embeddedWorkspacePlan } from '../src/embedded-workspace.ts';
  * every declared dependency of every installed plugin package and imports every bundled plugin service module from the
  * narrowed generation.
  */
-const EXPECTED_MODULES = ['plugins/debug/debug-tools.mjs', 'plugins/input-hands/calibration-tools.mjs', 'plugins/input-hands/hands-tools.mjs', 'plugins/input-hands/native-rebuild.mjs', 'plugins/platform-headset/packager/src/packager.mjs', 'plugins/publisher-azure/src/service.mjs', 'plugins/publisher-webxr/src/local-service.mjs', 'plugins/publisher-webxr/src/production-service.mjs'];
+const EXPECTED_MODULES = ['plugins/debug/debug-tools.mjs', 'plugins/hand-recorder/server.mjs', 'plugins/input-hands/calibration-tools.mjs', 'plugins/input-hands/hands-tools.mjs', 'plugins/input-hands/native-rebuild.mjs', 'plugins/platform-headset/packager/src/packager.mjs', 'plugins/publisher-azure/src/service.mjs', 'plugins/publisher-webxr/src/local-service.mjs', 'plugins/publisher-webxr/src/production-service.mjs'];
 const withinGeneration = (runtime: string, file: string) => !path.relative(path.dirname(runtime), file).startsWith('..');
 const scopeEnv =(scope: string) => { const previous = process.env.XRB_REBUILD_SCOPE; process.env.XRB_REBUILD_SCOPE = scope; return () => { if (previous === undefined) delete process.env.XRB_REBUILD_SCOPE; else process.env.XRB_REBUILD_SCOPE = previous; }; };
 

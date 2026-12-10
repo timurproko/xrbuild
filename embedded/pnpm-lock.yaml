@@ -38,6 +38,8 @@ importers:
 
   plugins/debug: {}
 
+  plugins/hand-recorder: {}
+
   plugins/input-hands: {}
 
   plugins/input-hands/samples/hand-tracking:

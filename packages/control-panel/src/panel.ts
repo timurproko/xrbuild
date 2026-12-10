@@ -22,6 +22,7 @@ import { prepareEmbeddedProject, refreshEmbeddedProject, embeddedSourcesChanged,
 import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutput, markEffectiveBuildFailed } from './embedded-project-output.ts';
 import { metadataText, UPGRADE_NOTE } from './embedded-inputs.ts';
 import { DebugTools } from './debug-tools.ts';
+import { PanelExtensions } from './panel-extensions.ts';
 import { packageDeliveryNeeds, stagePackagerInputs } from './package-staging.ts';
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
 import { checkUsedDependency, prepareDeliveryDependencies, usedPluginDependencies } from './delivery-dependency-setup.ts';
@@ -483,6 +484,7 @@ export class Panel {
   /** loopback URL supplied to panel-launched native apps for local workspace navigation */
   panelUrl: string | null = null;
   readonly debugTools: DebugTools;
+  readonly extensions: PanelExtensions;
   /** when this process started: code changed on disk after it needs a restart (panelFreshness) */
   startedMs = Math.floor(performance.timeOrigin);
   /** the last panel freshness scan, reused briefly so several open pages do not repeat it */
@@ -507,6 +509,7 @@ export class Panel {
     this.repo = repo;
     this.workspace = workspace;
     this.debugTools = new DebugTools(repo, workspace);
+    this.extensions = new PanelExtensions(repo, workspace);
     this.desktopSetup = new DesktopSetup(repo, workspace);
     this.projects = projects;
     this.bootstrapPackageLock = bootstrapPackageLock;
@@ -869,8 +872,18 @@ export class Panel {
       : new HttpError(409, this.servicesProblem ?? fallback, { needsRebuild: true });
   }
 
+  /** The same background-work admission for manual quit/restart and automatic idle restart. */
+  private maintenanceActivity(): string[] {
+    return [this.runner.busy ? `${this.runner.projectId} is running` : '',
+      ...this.jobs.active().map(j => `${j.title} is ${j.state}`),
+      this.extensions.busy ? 'Panel extension work is running' : '',
+      this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.settingsWrites.size || this.changingPlugins || this.maintainingCache || this.restartWorkPending() || this.captureOwner ? 'Panel work is preparing or changing' : '',
+    ].filter(Boolean);
+  }
+
   private async withPluginMutation<T>(work: () => Promise<T>): Promise<T> {
     this.refuseCaptureConflict();
+    if (this.extensions.busy) throw new HttpError(409, 'Finish the active panel extension operation before changing plugins');
     if (this.handSessions.busy || this.savingHands || this.restartPending || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size)
       throw new HttpError(409, 'Stop running apps and jobs and wait for launch/settings preparation before changing plugins');
     this.changingPlugins = true;
@@ -1015,6 +1028,7 @@ export class Panel {
     this.packagers = packagers; this.publishers = publishers;
     this.servicesRevision = after.revision; this.servicesPending = false; this.servicesNeedRestart = false; this.servicesProblem = null; this.servicesCheckedMs = Date.now();
     this.pluginsSwapped = retiring.length ? [...new Set(retiring.map(entry => entry.owner))].sort() : [];
+    await this.extensions.refresh();
     await this.onPluginSourcesChanged();
   }
   /** Owners of the services the last refresh replaced with a new generation's; empty when it replaced none. */
@@ -3745,8 +3759,7 @@ ${target.identity.slug}`;
         if (afterRead) throw new HttpError(409, afterRead, { retryWhenIdle: true });
         if ((confirm !== undefined && typeof confirm !== 'boolean') || (ifIdle !== undefined && typeof ifIdle !== 'boolean')) throw new HttpError(400, 'Restart flags must be boolean');
         if (ifIdle && (confirm !== false || expectedInstanceId !== this.instanceId)) throw new HttpError(409, 'Automatic restart requires the current panel instance and cannot force active work');
-        const busy = [this.runner.busy ? `${this.runner.projectId} is running` : '', ...this.jobs.active().map((j) => `${j.title} is ${j.state}`),
-          this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.settingsWrites.size || this.changingPlugins || this.maintainingCache || this.restartWorkPending() || this.captureOwner ? 'Panel work is preparing or changing' : ''].filter(Boolean);
+        const busy = this.maintenanceActivity();
         if (busy.length && !confirm) throw new HttpError(409, ifIdle ? 'Waiting for the panel to become idle' : `${busy.join('; ')}. Restart anyway? The host is stopped cleanly first.`, ifIdle ? { retryWhenIdle: true } : { needsConfirm: 'restart' });
         sendJson(res, 200, { restarting: true, pid: process.pid, instanceId: this.instanceId, repo: this.repo, workspace: this.workspace, projects: this.projects });
         if (!this.restartPending) {
@@ -3760,7 +3773,7 @@ ${target.identity.slug}`;
         const { confirm } = await readJson<{ confirm?: boolean }>(req);
         const maintenance = restartBlocker(this.jobs.active().map(job => job.kind));
         if (maintenance) throw new HttpError(409, maintenance, { retryWhenIdle: true });
-        const busy = [this.runner.busy ? `${this.runner.projectId} is running` : '', ...this.jobs.active().map((j) => `${j.title} is ${j.state}`)].filter(Boolean);
+        const busy = this.maintenanceActivity();
         if (busy.length && !confirm) throw new HttpError(409, `${busy.join('; ')}. Quit anyway? The host is stopped cleanly first.`, { needsConfirm: 'quit' });
         sendJson(res, 200, { quitting: true });
         log('[panel] quit requested');
@@ -3783,11 +3796,12 @@ ${target.identity.slug}`;
     for (const job of maintenance) this.jobs.cancel(job.id);
     await Promise.all(maintenance.map(job => this.jobs.wait(job)));
     // Start both retirements before awaiting optional verification. Input owners stop independently.
+    const extensions = this.extensions.close();
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
     this.stopPackageWatch();
     if (this.runner.busy) await this.runner.stop();
     await this.remoteUpdates.close();
-    await Promise.all([hands, mesh]);
+    await Promise.all([hands, mesh, extensions]);
   }
 }
