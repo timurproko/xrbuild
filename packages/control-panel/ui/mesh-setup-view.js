@@ -83,7 +83,7 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
     state('idle'); update({ message: adapter.initialMessage ?? 'Reading the setup plan…', output: adapter.initialOutput ?? 'Reading the setup plan…' });
     // Install was already pressed: reading the plan is part of installing, so it shows progress and Cancel, never a
     // second Install. Cancel before the job starts just closes the dialog.
-    if (start) { state('running'); install.hidden = true; cancel.hidden = false; }
+    if (start) { state('running'); install.hidden = true; cancel.hidden = false; update({ message: adapter.installing ?? 'Installing…', output: 'Starting…' }); }
     (async () => {
       try {
         const value = await adapter.plan();

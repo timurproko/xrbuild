@@ -72,7 +72,7 @@ import { digest, plainPath } from './package-content.ts';
 // Re-pinned (install-started-progress): setup.mjs shows progress and Cancel instead of a second Install while the plan
 // is read after Install was pressed. Markers unchanged (61, same identities); no template or stylesheet change.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['a4bd206b75559a1f05def1607a6222ba3902f2c2ee64cfda51eb4cd7d7eb762c', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
+  'setup.mjs': ['52d3466464419626cf4dec933f2ad2d77649893852e3b21fd90029b40783d44c', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
   'design-system.css': ['8ba677d9250f69e35d82476aa0d6efda5624e2837fc011e8ce6c07e644b68397', 1035, '366b8e272c3b52d15003a9b064f4632caab19848198597759e1e34c760e219a5'],
   'style.css': ['208fcd169105fd540a3a08c63c4bef656fe4b8a16f407ea8a5afe411d64fa253', 65, '1c9124f7169d5466dd74444dd319734838996510d4335e2754b0f6a1877c727e'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
