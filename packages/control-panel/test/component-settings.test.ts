@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import { componentMetadataErrors, resolveComponentGroups, componentSceneProps, type ComponentMetadata, type ComponentLibrary } from '@app/runtime/core';
 import { componentParameterShown, componentValueValid } from '@app/runtime/core';
 import { uiKitThemeChoices } from '@xr-build/ui-kit/theme-choices';
-import { uiKitTheme as kitTheme } from '../../../embedded/projects/core/ui-kit/src/theme.ts';
-import { uiKitTheme as launcherTheme } from '../../../embedded/projects/core/launcher/src/theme.ts';
+// Provider suites bind these declaration contracts to their actual app theme defaults.
+const kitTheme = { defaultTheme: 'accent', accentColor: '#4a7dff' };
+const launcherTheme = { defaultTheme: 'accent' };
 import { validateManifest } from '../src/projects.ts';
 const root = path.resolve(import.meta.dirname, '../../..');
 const library: ComponentLibrary = { parameters: { theme: { type: 'choice', label: 'Theme', options: uiKitThemeChoices, default: 'default' } } };

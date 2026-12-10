@@ -34,7 +34,12 @@ Shortcut bootstrap remains dependency-free before installation: it owns launch s
 re-exports that published selection. Bootstrap dependency checks understand subpath-only service packages.
 Plugins use the separately versioned and pinned [plugin API](embedded-extensions.md#published-plugin-api), not these
 core internals. Core and embedded dependency graphs remain separate. Embedded-owned tests belong with their owner;
-page integration coverage must not be dropped merely to satisfy the boundary check.
+page integration coverage must not be dropped merely to satisfy the boundary check. Debug and hand-input owners
+have explicit package test scripts, discovered by the embedded lane without enrolling them in the core workspace.
+Project integration tests anchor a resolver at the promised plugin API filename, then resolve published core testing
+entries by package name; the API package declares the React testing dependency. They never guess implementation paths.
+Mixed declaration/launch/publication checks assert the same data contract on both sides; provider behavior runs in
+its owner's suite and core staging/discovery/runtime behavior remains in core tests.
 
 ## Layout
 

@@ -97,6 +97,10 @@ importers:
       '@xr-build/sdk':
         specifier: workspace:*
         version: link:../sdk
+    devDependencies:
+      '@xr-build/react':
+        specifier: workspace:*
+        version: link:../react
 
   packages/react:
     dependencies:

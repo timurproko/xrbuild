@@ -10,8 +10,9 @@ const require=createRequire(import.meta.url);
 import {build} from 'vite';
 import configFactory from '../vite.config.js';
 const core=process.env.XRB_CORE,scratch=process.env.XRB_TEST_ROOT??path.join(core,'.artifacts');
-const {createProject}=await import(pathToFileURL(path.join(core,'packages/control-panel/src/workspace.ts')));
-const {componentApp}=await import(pathToFileURL(path.join(core,'packages/react/test/component-app.fixture.mjs')));
+const coreModules=createRequire(path.join(core,'packages/plugin-api/index.ts'));
+const {createProject}=await import(pathToFileURL(coreModules.resolve('@xr-build/control-panel/dev')));
+const {componentApp}=await import(pathToFileURL(coreModules.resolve('@xr-build/react/testing')));
 async function generated(t){await fs.mkdir(scratch,{recursive:true});const home=await fs.mkdtemp(path.join(scratch,'template-components-'));t.after(()=>fs.rm(home,{recursive:true,force:true}));await createProject(core,home,'fresh-components','Fresh Components','combined');return {home,root:path.join(home,'projects/unsorted/fresh-components')};}
 test('new project has pure public exports, exact text/ring animation and owned teardown',async t=>{
  const {root}=await generated(t),pkg=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8'));

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const {componentApp}=await import(pathToFileURL(path.join(process.env.XRB_CORE,'packages/react/test/component-app.fixture.mjs')));
+const {componentApp}=await import(pathToFileURL(createRequire(path.join(process.env.XRB_CORE,'packages/plugin-api/index.ts')).resolve('@xr-build/react/testing')));
 const cards=state=>{const result=[];state.app.scene.traverse(object=>{if(object.userData.launcherCard)result.push(object);});return result;};
 export const href='http://127.0.0.1:5398/?app-panel=http%3A%2F%2F127.0.0.1%3A5191%2F&app-project=bundled%3Alauncher';
 test('mounted catalog recovers identical local inventory after failure without a published fallback',async()=>{

@@ -10,16 +10,17 @@ globalThis.innerWidth = 800;
 globalThis.innerHeight = 450;
 const core = process.env.APP_TEST_SUPPORT;
 assert.ok(core, 'APP_TEST_SUPPORT must point to the repository test-support checkout (not needed for app builds)');
-const requireCore = createRequire(path.join(core, 'packages/react/package.json'));
+const coreModules = createRequire(path.join(core, 'packages/plugin-api/index.ts'));
+const requireCore = createRequire(coreModules.resolve('@xr-build/react/testing'));
 const React = requireCore('react');
 const jsx = requireCore('react/jsx-runtime');
 const THREE = requireCore('three');
-const ts = createRequire(path.join(core, 'package.json'))('typescript');
-const bridge = await import(pathToFileURL(path.join(core, 'packages/runtime/src/react/index.ts')).href);
-const sdk = await import(pathToFileURL(path.join(core, 'packages/runtime/src/index.ts')).href);
-const { fixture, settle, installPointerEvents } = await import(pathToFileURL(path.join(core, 'packages/react/test/fixture.ts')).href);
-const { openHand } = await import(pathToFileURL(path.join(core, 'packages/sdk/test/fixtures.ts')).href);
-const { pointerProvenance } = await import(pathToFileURL(path.join(core, 'packages/sdk/src/pointer.ts')).href);
+const ts = createRequire(coreModules.resolve('@xr-build/control-panel/testing'))('typescript');
+const bridge = await import(pathToFileURL(coreModules.resolve('@app/runtime/react')).href);
+const sdk = await import(pathToFileURL(coreModules.resolve('@app/runtime')).href);
+const { fixture, settle, installPointerEvents } = await import(pathToFileURL(coreModules.resolve('@xr-build/react/testing')).href);
+const { openHand } = await import(pathToFileURL(coreModules.resolve('@app/runtime/testing')).href);
+const { pointerProvenance } = await import(pathToFileURL(coreModules.resolve('@app/runtime/testing')).href);
 // Node selects Fiber's CJS main; match its Three catalogue, as Vite's dedupe does for ESM builds.
 requireCore('@react-three/fiber').extend(THREE);
 

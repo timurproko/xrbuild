@@ -7,7 +7,6 @@ import { launchParameters, compatibleLaunchUrl } from '@app/runtime/core';
 import { wantsAutoEnter } from '@app/runtime/core';
 import * as retainedBundle from './fixtures/legacy-launch-context.ts';
 import { handSourcePolicy as retainedHandPolicy } from './fixtures/legacy-hand-policy.ts';
-import { twaManifestData } from '../../../embedded/plugins/platform-headset/packager/src/mobile-build.mjs';
 
 test('new Launcher URLs remain readable by the frozen pre-migration app bundle', () => {
   const parent = new URL('http://127.0.0.1:5191/preview/launcher/?app-camera=perspective&app-hand=off&app-mouse=0&app-cursor=ring&app-preview-route=/preview/launcher/&app-preview-token=abcdefghijklmnop&app-preview-panel=http://127.0.0.1:5191&app-preview-session=abcdefghijklmnop&app-preview-fullscreen=1&app-hand-project=launcher');
@@ -52,10 +51,9 @@ test('core boundary synchronizes old and new launch aliases rather than leaving 
   assert.equal(url.searchParams.get('xrb-mouse'), '0'); assert.equal(url.searchParams.get('xrb-camera'), 'orthographic');
 });
 
-test('headset-generated start URLs request XR end to end, and installed legacy URLs remain supported', () => {
-  const manifest = twaManifestData({ packageId: 'com.example.app', host: 'example.test', scopePath: '/apps/demo/', title: 'Demo', version: '1.0.0', versionCode: 10000, keystore: 'existing', alias: 'mobile', iconUrl: 'https://example.test/icon.png' });
-  assert.equal(manifest.startUrl, '/apps/demo/?app-xr=enter');
-  assert.equal(wantsAutoEnter(new URL(manifest.startUrl, 'https://example.test').search), true);
+test('the runtime accepts the headset XR-entry contract and installed legacy URLs', () => {
+  // The packager owner separately asserts that its real generated manifest emits this exact URL.
+  assert.equal(wantsAutoEnter(new URL('/apps/demo/?app-xr=enter', 'https://example.test').search), true);
   assert.equal(wantsAutoEnter('?xrb-xr=enter'), true);
   assert.equal(wantsAutoEnter('?app-xr=manual&xrb-xr=enter'), false);
 });

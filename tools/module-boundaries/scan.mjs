@@ -38,6 +38,13 @@ export function collect(root) {
   for (const file of all.filter(f => /\.(?:[cm]?js|tsx?)$/.test(f))) {
     const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
     const from = owner(root, file), relative = slash(path.relative(root, file));
+    const requires = new Set(['require']);
+    function findRequires(node) {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer
+        && ts.isCallExpression(node.initializer) && node.initializer.expression.getText(source) === 'createRequire') requires.add(node.name.text);
+      ts.forEachChild(node, findRequires);
+    }
+    findRequires(source);
     const record = (node, target, kind) => results.push({ file: relative, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, target, kind });
     const check = (node, specifier, kind = 'import') => {
       if (specifier.startsWith('.')) {
@@ -59,8 +66,10 @@ export function collect(root) {
       if (ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument) && literal(n.argument.literal)) check(n, literal(n.argument.literal));
       if (ts.isCallExpression(n)) {
         const callee = n.expression.getText(source), value = literal(n.arguments[0]);
-        if ((callee === 'require' || callee === 'import') && value) check(n, value);
-        if (/^(?:path\.)?(join|resolve)$/.test(callee) && /^(core|REPO|repo|CORE|\w+\.core)$/.test(n.arguments[0]?.getText(source))) {
+        const resolution = ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'resolve'
+          && requires.has(n.expression.expression.getText(source));
+        if ((callee === 'require' || callee === 'import' || resolution) && value) check(n, value);
+        if (/^(?:path\.)?(join|resolve)$/.test(callee) && /^(core|REPO|repo|CORE|\w+\.core|process\.env\.XRB_CORE)$/.test(n.arguments[0]?.getText(source))) {
           const parts = n.arguments.slice(1).map(a => literal(a) ?? (ts.isTemplateExpression(a) ? a.head.text + '*' : '*'));
           const target = parts.join('/');
           if ((/^(packages|tools)\//.test(target) || target === 'packages' || target === 'tools')
