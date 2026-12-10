@@ -245,5 +245,7 @@ test('the panel keeps what a run reported in use and shows it right after the se
   assert.equal(handStatusText('[hands] tracker: TrackLib 1.2.1 loaded\r'), 'TrackLib 1.2.1 loaded');
   assert.equal(handStatusText('    4.512 [panel] host exited with code 0'), null);
   assert.match(panel, /inUseText: this\.settingsInUse\.get\(/);
+  assert.match(panel, /sendJson\(res, 200, \{ \.\.\.available, providers, handProviders, handAvailability, handsInUse,/, 'the Hands section gets what the run used');
+  assert.match(app, /\$\{presetStatusHtml\(presetId\)\}\$\{moreChipHtml\(\)\}\$\{handsInUseHtml\(\)\}<\/span>/, 'it shows right after the preset status');
   assert.match(app, /const after = setting\.inUseText \? `<span class="muted settings-in-use" data-setting-in-use>\$\{esc\(setting\.inUseText\)\}<\/span>` : undefined;\s*return field\(esc\(setting\.label\), setting\.key, value, \{ options, labels, disabled, hint: setting\.hint, after \}\)/);
 });

@@ -2682,13 +2682,13 @@ The Controllers section SHALL show the panel's own line drawing of the left and 
 
 ### Requirement: Settings show what a run actually uses
 
-A plugin's runtime setting MAY declare `inUse`: a pattern for its provider's hand status text and a short label containing `{1}`. When a run reports matching status text, Settings SHALL show that label, with `{1}` replaced, right after the field's control until the panel restarts. Invalid declarations SHALL be rejected.
+A plugin's runtime setting MAY declare `inUse`: a pattern for its provider's hand status text and a short label containing `{1}`. When a run reports matching status text, Settings SHALL show that label, with `{1}` replaced, after the field's control, and an app's Hands section SHALL show it after the preset status, until the panel restarts. Invalid declarations SHALL be rejected.
 
 #### Scenario: Library version in use
 
 - **GIVEN** the tracker's library setting declares what it reports when its library loads
 - **WHEN** an app runs and the tracker reports the loaded library version
-- **THEN** Settings shows that version right after the library dropdown
+- **THEN** Settings shows that version after the library dropdown, and the app's Hands section shows it after the preset status
 
 #### Scenario: No run yet
 

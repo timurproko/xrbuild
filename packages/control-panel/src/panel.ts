@@ -3540,7 +3540,10 @@ ${target.identity.slug}`;
           const preset = await readHandPreset(this.repo, this.workspace, id).catch(() => null);
           return preset ? [[id, handAvailabilityByPlatform({ exists: preset.provider !== null, provider: preset.provider }, handProviders)]] : [];
         }))).flat());
-        sendJson(res, 200, { ...available, providers, handProviders, handAvailability,
+        // What the last run reported its enabled plugins actually use (`inUse`), shown in the app's Hands section.
+        const handsInUse = catalog.selected.filter(plugin => pluginEnabled(plugin, prefs)).flatMap(plugin => (plugin.meta?.settings ?? [])
+          .filter(field => field.inUse).map(field => this.settingsInUse.get(`${plugin.key}\u0000${field.key}`)).filter((text): text is string => !!text));
+        sendJson(res, 200, { ...available, providers, handProviders, handAvailability, handsInUse,
           disabled: [...new Map([...disabled.map(({ name, role }) => ({ name, role })), ...disabledNames]
             .map((provider) => [`${provider.role}:${provider.name}`, provider])).values()],
           packagers: platformsFor(this.packagers, 'host'), headsetPlatforms: platformsFor(this.packagers, 'webxr'), standaloneTargets,
