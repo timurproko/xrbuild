@@ -9,7 +9,7 @@ The maintainer integration decision accepts these scenarios:
 - A finished Update dialog shows Restart as its only button whenever a restart is still needed.
 - Pressing Install never shows a second Install button while the setup plan is read.
 - Saving plugin settings at their defaults writes nothing for those fields.
-- The tracker library setting shows the library version the last run loaded, right after its dropdown.
+- The library version the last run loaded shows after the tracker setting's dropdown and in the app's Hands section.
 
 ```openspec-delivery
 {
@@ -28,10 +28,10 @@ The maintainer integration decision accepts these scenarios:
     "A finished Update dialog shows Restart as its only button whenever a restart is still needed.",
     "Pressing Install never shows a second Install button while the setup plan is read.",
     "Saving plugin settings at their defaults writes nothing for those fields.",
-    "The tracker library setting shows the library version the last run loaded, right after its dropdown."
+    "The library version the last run loaded shows after the tracker setting's dropdown and in the app's Hands section."
   ],
-  "archiveDigest": "c54c21dde87a3d598adda8ee3b68f2dd5706ca999f31dae754ed5eb139896926",
-  "specDigest": "8b45da135ca3e91c7aa743f174b2e9f08df7b8a93bdf379f97ca75bdc6d183ce",
+  "archiveDigest": "3e30efed6d7647e6bb7cb6a7ec3d195bab1c23df48f806a5d677e2edde96d39c",
+  "specDigest": "73f8617b0a84f9009a551ae8c72cdbc5a5c169459ac7da156127ab85cadfcab7",
   "tasksDigest": "6678442c17f5b0a326f231a689f3583943f4d2bfb0d8c1e9093a0860e89b3b19",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
