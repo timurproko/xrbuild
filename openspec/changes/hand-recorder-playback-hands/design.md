@@ -168,7 +168,9 @@ During implementation add these exact new focused tests or update the plan befor
 
 ### Physical-device acceptance still required
 
-With an explicitly started real tracker and installed optional correction/mesh, play a fixture in the same running Hands session. Confirm camera/process ownership remains uninterrupted through Play/Pause/seek/Stop/end; a competing native session remains Busy. Confirm unchanged preset/correction/mesh configuration, expected transformed motion, safe pinch/drag cancellation and actual mesh association. Stop replay with the real hand absent, then enter view: no cached hand appears before new capture. Finally stop the Hands target and verify actual driver release/reacquisition separately. Device publication clock distributions, driver stability while muted, processor performance, physical pose accuracy and gesture feel cannot be certified by fixtures. No private recording or device runtime is needed or published by this plan.
+**Person-confirmed hardware scope: the person's sole working tracker only.** No other provider is an acceptance target; its private provider identity stays outside this public plan. No pre-existing real recording exists. Once piece 3 capture works, capture a real clip from that tracker with the recorder itself and use that clip for hardware playback acceptance. Until then, tests stay on synthetic fixtures only; they are not real-device playback evidence.
+
+With that tracker explicitly started and optional correction/mesh installed as applicable, play that recorder-captured clip in the same running Hands session. Confirm camera/process ownership remains uninterrupted through Play/Pause/seek/Stop/end; a competing session attempting the same provider remains Busy. Confirm unchanged preset/correction/mesh configuration, expected transformed motion, safe pinch/drag cancellation and actual mesh association. Stop replay with the real hand absent, then enter view: no cached hand appears before new capture. Finally stop the Hands target and verify actual driver release/reacquisition separately. Device publication clock distributions, driver stability while muted, processor performance, physical pose accuracy and gesture feel cannot be certified by synthetic fixtures. No motion recording or device runtime is published by this plan.
 
 ## Risks / Trade-offs
 
@@ -185,7 +187,7 @@ No file or preset migration. New capability is additive and absent for unsupport
 
 ## Open Questions for the person (non-blocking)
 
-- Which real provider and optional processor should be used for the physical-device acceptance, and may an existing local recording be used privately? Default remains synthetic public fixtures with no private motion committed.
+- Which optional processor should accompany the sole-tracker physical-device check, if available? Provider and recording source are settled in the checklist above; until the recorder can capture that real clip, tests remain synthetic-only, with no private motion committed.
 - Is bounded cold-start seek acceptable in practice for long-memory correction modules? Revision 2 deliberately promises safe one-second causal warm-up, not whole-history equivalence; any later demand for exact history is separate scope, not an unresolved implementation choice.
 
 ## Decisions made without another UX question
