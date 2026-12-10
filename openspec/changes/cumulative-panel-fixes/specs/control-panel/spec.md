@@ -1,0 +1,167 @@
+## ADDED Requirements
+
+### Requirement: Settings show what a run actually uses
+
+A plugin's runtime setting MAY declare `inUse`: a pattern for its provider's hand status text and a short label containing `{1}`. When a run reports matching status text, Settings SHALL show that label, with `{1}` replaced, right after the field's control until the panel restarts. Invalid declarations SHALL be rejected.
+
+#### Scenario: Library version in use
+
+- **GIVEN** the tracker's library setting declares what it reports when its library loads
+- **WHEN** an app runs and the tracker reports the loaded library version
+- **THEN** Settings shows that version right after the library dropdown
+
+#### Scenario: No run yet
+
+- **WHEN** no run since the panel started has reported matching status text
+- **THEN** no label is shown after the field
+
+### Requirement: Plugin settings store only chosen values
+
+Saving a plugin's settings SHALL store only values that differ from each field's default. A value left at its default SHALL not be written, so a plugin that later changes that default applies the new default to everyone who never chose otherwise.
+
+#### Scenario: Save with defaults
+
+- **WHEN** a plugin's settings are saved with every field at its default except one
+- **THEN** the settings file stores only that one value
+
+#### Scenario: Plugin changes a default
+
+- **GIVEN** a plugin's settings were saved while a field was at its default
+- **WHEN** a later version of the plugin changes that field's default
+- **THEN** the panel and launched apps use the new default
+
+## MODIFIED Requirements
+
+### Requirement: Update completes setup and reports activation requirements
+
+Update SHALL prepare changed public core dependencies through the pinned frozen hook-disabled setup, prepare required changed bundled services and rebuild required native output. Each follow-up SHALL depend only on sources it actually consumes. Failures SHALL preserve fetched commits and retain only unfinished work for retry. Results SHALL distinguish disk changes from loaded code, state pending work, and restart automatically only an idle panel.
+
+#### Scenario: Public core dependencies changed
+
+- **WHEN** an accepted core fast-forward changes required public app dependency inputs
+- **THEN** Update runs the pinned frozen-lockfile install with lifecycle hooks disabled, streams its output and reports failure if dependencies cannot be prepared, even if workspace source update was refused
+
+#### Scenario: Native rebuild required
+
+- **WHEN** either repository advanced or has unfinished build work
+- **THEN** Update rebuilds safe native plugins and the host when missing or outdated, without automatically installing native prerequisites or private JS packages; work requiring a refused source alone is deferred and named
+
+#### Scenario: Panel activation
+
+- **WHEN** core code or loaded workspace plugin code changed during an Update that succeeded and the panel is idle
+- **THEN** the panel restarts in place and reloads the page without asking for a Restart click
+
+#### Scenario: Panel activation while busy
+
+- **WHEN** an Update that requires a restart succeeds while an app runs or other panel work is active
+- **THEN** the panel does not stop that work, shows one notice that it restarts when idle, and restarts in place by itself once that work ends, without reopening the dialog
+
+#### Scenario: Automatic restart refused
+
+- **WHEN** an Update that requires a restart succeeds and the panel refuses the automatic restart for a reason other than active work
+- **THEN** the Update dialog reopens, says in one short line that the panel could not restart by itself and offers Restart
+
+#### Scenario: Panel activation after partial failure
+
+- **WHEN** core code or loaded workspace plugin code changed during an Update that failed
+- **THEN** the result preserves the Restart requirement and offers the existing in-place Restart control without automatically restarting
+
+#### Scenario: Post-pull failure
+
+- **WHEN** preparation or rebuild fails after one or both repositories advanced
+- **THEN** Update reports the actual before/after commits, fails rather than claiming completion and retains resumable unfinished work without rerunning completed independent work unnecessarily
+
+#### Scenario: Public service inputs changed
+
+- **WHEN** Update pulls changed embedded service inputs
+- **THEN** it prepares current public services before reporting that preparation complete, and names any remaining preparation or activation needed
+
+#### Scenario: Retry at an unchanged commit
+
+- **WHEN** service preparation failed after a successful pull and Update is retried at the same commit
+- **THEN** it retries unfinished preparation and reports actual readiness instead of falsely claiming completion
+
+### Requirement: Maintenance progress dialog actions
+
+Job progress dialogs SHALL NOT offer View job and SHALL close through the corner X, which only hides the dialog while its job keeps running. While a job runs the only action SHALL be Cancel, shown from the first frame. When a finished job needs a restart that was not performed automatically, the action SHALL be Restart; after a failure Retry SHALL be offered where recovery applies.
+
+#### Scenario: Update needs a restart
+
+- **WHEN** an Update finishes, reports that a restart is needed and the panel did not restart automatically
+- **THEN** the dialog shows Restart as its only button and the corner X, with no Close button and no Autoclose toggle
+
+#### Scenario: Closing a running job
+
+- **WHEN** a job is running and its dialog's corner X is pressed
+- **THEN** the dialog closes and the job keeps running in Jobs
+
+### Requirement: Update results are concise and detailed output is not repeated
+
+A completed Update dialog SHALL show an overall outcome title, one short line per repository with seven-character before/after commits or already up to date and a refusal reason if any, and at most one next-action line. It SHALL expose Restart when required. Full revisions and step details SHALL remain in job output, with one terminal summary rather than copies appended by failure handling.
+
+#### Scenario: Complete success
+
+- **WHEN** all repository updates and required follow-up succeed
+- **THEN** the title says Updated successfully, or Already up to date when nothing moved, and one line names only the repositories that moved with seven-character commits, omitting full hashes and command output
+
+#### Scenario: Partial success
+
+- **WHEN** core updated but a genuine workspace source conflict remains
+- **THEN** the title says Core updated; workspace needs attention, names the conflicting paths on the workspace line and combines remaining recovery/restart guidance into at most one next-action line
+
+#### Scenario: Local defaults retained
+
+- **WHEN** upstream settings or a generated workspace lock were skipped to preserve local user data
+- **THEN** the workspace line concisely names the skipped defaults, and at most one next-action line explains inspection/adoption together with any restart or deferred work
+
+#### Scenario: Job and CLI failure output
+
+- **WHEN** an Update fails through the panel job runner or terminal command
+- **THEN** output contains one full per-repository revision record and one terminal result, with a short failure envelope instead of replaying the summary or restart sentence multiple times
+
+### Requirement: Development snapshot freshness and reuse
+
+Ordinary launches SHALL reuse snapshot files and settings without recopying assets, adopt changed source plugin code, warn only on changed plugin settings, and exactly copy only new or re-prepared runtime generations. Explicit refresh SHALL prepare current source content and retain the prior snapshot as a reported backup. Preparation and running launches SHALL exclude concurrent refresh, including through an in-panel restart.
+
+#### Scenario: Relaunch unchanged snapshot
+- **WHEN** a prepared snapshot launches without refresh
+- **THEN** settings and asset files remain unchanged and no workspace or runtime payload is recopied
+
+#### Scenario: Runtime prepared after the snapshot
+- **WHEN** a runtime generation is prepared or re-prepared in the regular user root and the snapshot launches without refresh
+- **THEN** that generation is copied into the snapshot and development settings stay unchanged
+
+#### Scenario: Source plugin changes
+- **WHEN** source plugin files are added, removed or changed and the snapshot launches without refresh
+- **THEN** the snapshot's plugin code is replaced by the source plugin code, its native builds are rebound, and development settings stay unchanged
+
+#### Scenario: Source plugin settings change
+- **WHEN** the source plugin settings file differs from the one the snapshot was prepared from
+- **THEN** the command warns that the snapshot settings are stale and names the refresh flag without replacing development edits
+
+#### Scenario: Runtime copied exactly
+- **WHEN** a prepared runtime generation contains lock-named or other transient-looking files
+- **THEN** the snapshot copy contains every one of its files, so its recorded inputs still match
+
+#### Scenario: Explicit refresh
+- **WHEN** explicit refresh is requested while the snapshot is idle
+- **THEN** current source content is prepared, the old snapshot remains at a reported backup path and the refreshed copy starts
+
+#### Scenario: Restart keeps the snapshot
+- **WHEN** the development panel restarts in place
+- **THEN** the launcher retains the snapshot lease and restarts the child with the same copied workspace and isolated home, without refreshing assets or settings
+
+### Requirement: Install starts the prerequisite install at once
+
+Pressing Install for a plugin's prerequisites SHALL start the install as soon as its plan is read, without a second Install press, when the plan needs no file from the person. The plan's lines (destination, what is downloaded, from whom, under which licence) SHALL stay at the top of the log above the install output. A cancelled or failed install SHALL offer Install again in the same dialog.
+
+#### Scenario: Installing a runtime
+
+- **WHEN** the person presses Install for a plugin whose prerequisites need no file
+- **THEN** the setup dialog opens already installing, with the spinner, an installing message and Cancel from its first frame and never an Install button, its log starts with the plan and licence lines, and no second Install press is asked for
+
+#### Scenario: Cancelling the install
+
+- **GIVEN** the install started at once
+- **WHEN** the person cancels it
+- **THEN** the dialog says the install was cancelled and offers Install, which continues where it stopped
