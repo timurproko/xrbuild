@@ -18,7 +18,7 @@
   <header class="xrb-app-bar xrb-app-bar--wrap">
     <h1 class="xrb-brand">XR Build <button id="hands-menu-button" class="xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Hands</button></h1>
     <!-- Present and disabled from the first paint; live controls adopt it once loaded. -->
-    <div class="hands-header-run xrb-run-control"><div id="hands-session-actions" class="hands-session-actions"><button type="button" id="hands-start-stop" class="xrb-run-button" aria-label="Start" data-tooltip="Start" disabled><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m5 3 7 5-7 5Z" fill="currentColor"/></svg><span class="xrb-visually-hidden">Start</span></button><button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled></button><span id="hands-live-state" class="xrb-run-status" role="status" data-tone="idle">Ready</span></div></div>
+    <div class="hands-header-run xrb-run-control"><div id="hands-session-actions" class="hands-session-actions" data-panel-run-control><button type="button" id="hands-start-stop" class="xrb-run-button" aria-label="Start" data-tooltip="Start" disabled><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m5 3 7 5-7 5Z" fill="currentColor"/></svg><span class="xrb-visually-hidden">Start</span></button><button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled></button><span id="hands-live-state" class="xrb-run-status" role="status" data-tone="idle">Ready</span></div></div>
     <span class="spacer"></span>
     <div id="hands-stats" class="stats-dock" data-header-rates="hands" aria-label="Hands frame rates"></div>
   </header>

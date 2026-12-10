@@ -9,6 +9,7 @@
 // When the panel stops answering and nothing is restarting or preparing it, the session is closed: the bar shows the
 // Session closed dialog (session-closed.js) instead of offering maintenance that needs the stopped server.
 import { mountConsole, whenPageReady } from './console.js';
+import { mountPanelExtensions } from './panel-extensions.js';
 import { iconSvg, openFloating } from './design-system.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 
@@ -280,12 +281,13 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (update?.devSnapshot) doc.xrbUpdateUnavailable = true;
     if (update) set('update', { needed: !!update.available, reason: updateReason(update) });
   };
-  let drawer = null;
+  let drawer = null, stopExtensions = null;
   const configure = ({ actions: next = {}, origin: nextOrigin = null, console: options = {} } = {}) => {
     current = { ...current, ...next };
     // The console needs the panel: it mounts with the first known origin.
     if (nextOrigin && !drawer) {
       drawer = mountConsole(doc, { ...options, bar, origin: nextOrigin });
+      stopExtensions = mountPanelExtensions(doc, drawer, nextOrigin);
       // A finished Rebuild or Update changes what is needed: read the status routes again at once.
       drawer.onJob((job, previous) => { if (['host-rebuild', 'update'].includes(job.kind) && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) void refresh(); });
     }
@@ -297,7 +299,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
   };
   let mounts = 0;
-  const remove = () => { clearInterval(timer); clearInterval(recoverTimer); doc.removeEventListener('xrb-events', watchStream); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); moreMenu.remove(); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
+  const remove = () => { clearInterval(timer); clearInterval(recoverTimer); doc.removeEventListener('xrb-events', watchStream); stopExtensions?.(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); moreMenu.remove(); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
   const api = { bar, set, refresh, configure, syncBlocked, closeSession,
     /** Whether the panel stopped and the page shows Session closed. */
     get sessionClosed() { return closed; },

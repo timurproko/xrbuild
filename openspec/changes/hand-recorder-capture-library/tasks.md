@@ -4,12 +4,12 @@ Implementation preconditions: this draft plan is approved and core PR 175 is mer
 
 ## 1. Published panel extension lifecycle and contribution slots
 
-- [ ] 1.1 Publish additive versioned server/browser extension contexts through the merged plugin API and update its pinned surface; verify API-surface, import-boundary and Node-free browser graph tests.
-- [ ] 1.2 Recognize the contained panel-extension export and activate selected enabled owner factories once per panel/home with scoped routes/events/config; verify missing/disabled/conflicting owner, containment and unsupported-version service tests.
-- [ ] 1.3 Add the checked plugin browser loader and shared UI helper facade, including the actual Apps name editor and standard confirmation; verify browser activation and unavailable-capability tests without core-source imports.
-- [ ] 1.4 Add owned immediately-after-Pause contributions on Apps, Hands and shared active-app headers with target-bound status priority; verify placement, accessibility, target replacement and lifecycle-error browser tests.
-- [ ] 1.5 Add owned console tabs/status-bar openers and toolbar/fixed-strip/body mounts while retaining resize/focus/order persistence; verify contribution registration and existing console browser regressions.
-- [ ] 1.6 Integrate bounded retirement with service busy/reload/shutdown behavior and document the new public contracts in owner docs; verify disable/reload/late-callback tests and that closing UI leaves backend work alive.
+- [x] 1.1 Publish additive versioned server/browser extension contexts through the merged plugin API and update its pinned surface; verify API-surface, import-boundary and Node-free browser graph tests.
+- [x] 1.2 Recognize the contained panel-extension export and activate selected enabled owner factories once per panel/home with scoped routes/events/config; verify missing/disabled/conflicting owner, containment and unsupported-version service tests.
+- [x] 1.3 Add the checked plugin browser loader and shared UI helper facade, including the actual Apps name editor and standard confirmation; verify browser activation and unavailable-capability tests without core-source imports.
+- [x] 1.4 Add owned immediately-after-Pause contributions on Apps, Hands and shared active-app headers with target-bound status priority; verify placement, accessibility, target replacement and lifecycle-error browser tests.
+- [x] 1.5 Add owned console tabs/status-bar openers and toolbar/fixed-strip/body mounts while retaining resize/focus/order persistence; verify contribution registration and existing console browser regressions.
+- [x] 1.6 Integrate bounded retirement with service busy/reload/shutdown behavior and document the new public contracts in owner docs; verify disable/reload/late-callback tests and that closing UI leaves backend work alive.
 
 ## 2. Embedded recorder settings and real library UI
 

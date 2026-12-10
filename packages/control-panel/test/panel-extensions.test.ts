@@ -1,0 +1,77 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { PanelExtensions } from '../src/panel-extensions.ts';
+import { createServer } from '../src/server.ts';
+import { REPO } from '../src/env.ts';
+import { freePort } from '../src/host-runner.ts';
+
+async function fixture(t: { after(fn: () => Promise<void>): void }) {
+  const base = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(base, { recursive: true });
+  const root = await fs.mkdtemp(path.join(base, 'extensions-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins/example');
+  await fs.mkdir(core); await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', title: 'Example', version: '0.1.0', exports: { 'panel-extension': './server.mjs' } }));
+  await fs.writeFile(path.join(plugin, 'browser.mjs'), 'export const version=1;export function mount(){}');
+  await fs.writeFile(path.join(plugin, 'server.mjs'), `let starts=0;export function createPanelExtension(c){starts++;return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},request(action,method,body){if(action==='state')return {starts,version:c.version,aborted:c.signal.aborted,method,body};throw Error('unknown action')}}}`);
+  const service = new PanelExtensions(core, workspace);
+  t.after(async () => { await service.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  return { core, workspace, plugin, service };
+}
+
+test('selected extension activation is passive, once per owner, and routes contain no source paths', async t => {
+  const f = await fixture(t);
+  const [a, b] = await Promise.all([f.service.status(), f.service.status()]);
+  assert.deepEqual(a, b); assert.equal(a.extensions.length, 1);
+  assert.equal(a.extensions[0].key, 'workspace:example');
+  assert.match(a.extensions[0].entry, /^\/panel-extensions\/workspace%3Aexample\/browser\.mjs$/);
+  await assert.rejects(fs.stat(path.join(f.workspace, 'config')), { code: 'ENOENT' });
+  await assert.rejects(fs.stat(path.join(f.workspace, 'recordings')), { code: 'ENOENT' });
+  await fs.writeFile(path.join(f.workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['example'] }));
+  assert.equal((await f.service.status()).extensions.length, 0);
+});
+
+test('bad contracts, changed executed code and undeclared assets cannot become stale fallback', async t => {
+  const f = await fixture(t);
+  await f.service.status();
+  await fs.appendFile(path.join(f.plugin, 'server.mjs'), '\n// changed\n');
+  const result = await f.service.status();
+  assert.equal(result.extensions.length, 0); assert.match(result.problems.join(), /restart/);
+  assert.equal((await f.service.status()).extensions.length, 0);
+});
+
+test('unsupported contracts and missing or conflicting selected owners are unavailable', async t => {
+  const f = await fixture(t);
+  await fs.writeFile(path.join(f.plugin, 'server.mjs'), `export function createPanelExtension(){return {version:2,browser:{entry:'browser.mjs',files:['browser.mjs']},request(){}}}`);
+  const invalid = await f.service.status();
+  assert.equal(invalid.extensions.length, 0); assert.match(invalid.problems.join(), /Unsupported/);
+  await fs.rm(path.join(f.plugin, 'server.mjs'));
+  assert.equal((await f.service.status()).extensions.length, 0);
+  const embedded = path.join(f.core, 'embedded/plugins/example'); await fs.mkdir(embedded, { recursive: true });
+  await fs.copyFile(path.join(f.plugin, 'xrb-plugin.json'), path.join(embedded, 'xrb-plugin.json'));
+  const conflict = await f.service.status(); assert.equal(conflict.extensions.length, 0); assert.ok(conflict.problems.length);
+});
+
+test('global invalidation and close permanently retire subscriptions and descriptors', async t => {
+  const f = await fixture(t);
+  await f.service.status(); await f.service.invalidate();
+  assert.equal((await f.service.status()).extensions.length, 0);
+  assert.match((await f.service.status()).problems.join(), /restart/);
+  await f.service.close(); assert.equal((await f.service.status()).extensions.length, 0);
+});
+
+test('same-origin extension HTTP operations and allowlisted browser files', async t => {
+  const f = await fixture(t), port = await freePort(), server = createServer({ repo: f.core, workspace: f.workspace, port });
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${port}`;
+  const descriptor = (await fetch(origin + '/api/panel-extensions').then(r => r.json())).extensions[0];
+  const state = await fetch(origin + descriptor.api + 'state').then(r => r.json());
+  assert.equal(state.starts, 1); assert.equal(state.aborted, false);
+  assert.equal((await fetch(origin + descriptor.entry)).status, 200);
+  assert.equal((await fetch(origin + descriptor.entry.replace('browser.mjs', 'server.mjs'))).status, 404);
+  assert.equal((await fetch(origin + descriptor.api + 'state', { method: 'POST', headers: { origin: 'https://foreign.invalid', 'content-type': 'application/json' }, body: '{}' })).status, 403);
+  const accepted = await fetch(origin + descriptor.api + 'state', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"value":3}' }).then(r => r.json());
+  assert.deepEqual(accepted.body, { value: 3 });
+});

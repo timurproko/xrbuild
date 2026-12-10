@@ -22,7 +22,7 @@ export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, i
   if (!header || header.querySelector('[data-app-run-header]')) return () => {};
   // The same run control as each page's own: Stop and the app's status in one centred pill.
   const slot = doc.createElement('div');
-  slot.className = 'xrb-run-control'; slot.dataset.appRunHeader = 'control'; slot.hidden = true;
+  slot.className = 'xrb-run-control'; slot.dataset.appRunHeader = 'control'; slot.dataset.panelRunControl = ''; slot.hidden = true;
   const button = doc.createElement('button');
   button.type = 'button'; setRunButtonLabel(button, 'Stop');
   const pause = doc.createElement('button');
@@ -31,6 +31,7 @@ export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, i
   chip.className = 'xrb-run-status'; chip.setAttribute('role', 'status');
   slot.append(button, pause, chip);
   header.append(slot);
+  doc.dispatchEvent(new CustomEvent('xrb-run-control-mounted'));
 
   let run = null, stopping = false, disposed = false, polling = false;
   const render = () => {

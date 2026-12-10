@@ -354,9 +354,15 @@
       "kind": "function",
       "length": 0
     },
+    "PANEL_EXTENSION_VERSION": {
+      "kind": "number"
+    },
     "panelBrowserFile": {
       "kind": "function",
       "length": 1
+    },
+    "PanelExtensionError": {
+      "kind": "class"
     },
     "PanelFrame": {
       "kind": "class"
@@ -688,6 +694,15 @@
     "vendorPE": {
       "kind": "function",
       "length": 0
+    }
+  },
+  "browser": {
+    "definePanelExtension": {
+      "kind": "function",
+      "length": 1
+    },
+    "PANEL_EXTENSION_VERSION": {
+      "kind": "number"
     }
   }
 }

@@ -191,6 +191,36 @@ and uses `#helper` as its publisher/packager/tool module. The target must be the
 export must be a contained owner module. This declaration is a component API, not source-export approval. Factories
 retain the declaring plugin's configuration/identity. Containment is not a sandbox for arbitrary plugin code.
 
+## Panel extension contributions (version 1)
+
+A selected enabled plugin may declare `exports: { "panel-extension": "./server.mjs" }`. This explicit source-only
+component must be self-contained like Debug; discovery never installs or builds it. `createPanelExtension(context)`
+receives the normal owner/config/home/plugin API context, `version: 1`, an AbortSignal and advertised optional
+capabilities. No factory may start acquisition or recording implicitly. The plugin API publishes the contract and
+`PanelExtensionError` through its main entry; the Node-free `@xr-build/plugin-api/browser` entry publishes
+`definePanelExtension(mount)`. The additive package version is 1.1; `PLUGIN_API_VERSION` remains 1.
+
+The factory returns `{ version: 1, browser: { entry, files, styles? }, request(action, method, body), busy?(), close?() }`.
+Browser files are an exact contained allowlist of at most 32 JS/CSS/JSON files, each at most 2 MiB. Core owns their
+same-origin URLs and the JSON operation routes; it never exposes source paths. An unavailable/disabled/conflicting
+owner cannot fall back to another source. Changed executed code needs an actual panel restart, not cache-busting a
+transitive module graph. Configuration in the initial context is a snapshot: services read the current revision via
+the published configuration API for subsequent operations. Plugin changes respect the service's busy indication.
+
+The browser entry exports `version: 1` and `mount(host)` (or the object from `definePanelExtension`). Its host has
+`request(action, { method, body })`, `signal`, `consoleTabs.register({ id, label })` and
+`runControls.register(mount)`. IDs are owner-qualified by core. Console registration returns only owned `toolbar`,
+`strip`, `body`, `show()` and `dispose()` mounts: the strip stays below the toolbar, the body scrolls, and core keeps
+status-bar opening, focus, resize and persisted order. Run mounting receives `element`, `signal` and `setStatus(null
+or { text, tone })`; core inserts it immediately after Pause on Apps/Hands/shared app headers. Target stop/error
+retains priority over a plugin status; `tone: "recording"` supplies the shared red status treatment.
+
+`host.ui` supplies shared `iconSvg`, the actual Apps `mountNameEditor`, and standard `confirm({title,message,ok,cancel,danger})`.
+Plugins must not import core UI paths or inject into unrelated DOM. UI disposal aborts its requests and removes owned
+mounts without stopping a valid backend operation. Disable/owner change/shutdown aborts the service and invokes close
+under a five-second cleanup allowance; no late request may publish a result for a retired instance. Raw observation
+and recorded-input capabilities are independent and are not advertised by this initial hosting contract.
+
 ## Debug module and topics
 
 The core owns the `/debug/` page, its route, the menu entry and the reserved `/debug/` and `/charts/` prefixes. The

@@ -14,6 +14,8 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   // Start/Stop and its status form the header's run control.
   const pause = document.getElementById('hands-pause') ?? document.createElement('button'); pause.type = 'button'; pause.id = 'hands-pause'; pause.dataset.runPause = '';
   root.replaceChildren(button, pause, state); if (!root.isConnected) (provider.closest('label') ?? provider).before(root);
+  root.dataset.panelRunControl = '';
+  document.dispatchEvent(new CustomEvent('xrb-run-control-mounted'));
   // The session's start, running provider, diagnostics and stop reasons are recorded by the panel for the console's
   // Logs (source Hands). Only what this page alone learns is sent from here: another page owning acquisition, or
   // cleanup that is still pending.

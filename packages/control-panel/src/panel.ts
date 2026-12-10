@@ -22,6 +22,7 @@ import { prepareEmbeddedProject, refreshEmbeddedProject, embeddedSourcesChanged,
 import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutput, markEffectiveBuildFailed } from './embedded-project-output.ts';
 import { metadataText, UPGRADE_NOTE } from './embedded-inputs.ts';
 import { DebugTools } from './debug-tools.ts';
+import { PanelExtensions } from './panel-extensions.ts';
 import { packageDeliveryNeeds, stagePackagerInputs } from './package-staging.ts';
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
 import { checkUsedDependency, prepareDeliveryDependencies, usedPluginDependencies } from './delivery-dependency-setup.ts';
@@ -483,6 +484,7 @@ export class Panel {
   /** loopback URL supplied to panel-launched native apps for local workspace navigation */
   panelUrl: string | null = null;
   readonly debugTools: DebugTools;
+  readonly extensions: PanelExtensions;
   /** when this process started: code changed on disk after it needs a restart (panelFreshness) */
   startedMs = Math.floor(performance.timeOrigin);
   /** the last panel freshness scan, reused briefly so several open pages do not repeat it */
@@ -507,6 +509,7 @@ export class Panel {
     this.repo = repo;
     this.workspace = workspace;
     this.debugTools = new DebugTools(repo, workspace);
+    this.extensions = new PanelExtensions(repo, workspace);
     this.desktopSetup = new DesktopSetup(repo, workspace);
     this.projects = projects;
     this.bootstrapPackageLock = bootstrapPackageLock;
@@ -871,6 +874,7 @@ export class Panel {
 
   private async withPluginMutation<T>(work: () => Promise<T>): Promise<T> {
     this.refuseCaptureConflict();
+    if (this.extensions.busy) throw new HttpError(409, 'Finish the active panel extension operation before changing plugins');
     if (this.handSessions.busy || this.savingHands || this.restartPending || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size)
       throw new HttpError(409, 'Stop running apps and jobs and wait for launch/settings preparation before changing plugins');
     this.changingPlugins = true;
@@ -904,7 +908,7 @@ export class Panel {
     for (const [file, stamp] of snapshot.code) this.executedPluginCode.set(file, stamp);
   }
   async loadInitialServices(): Promise<void> {
-    try { await this.refreshPluginServices(); }
+    try { await this.refreshPluginServices(); await this.extensions.refresh(); }
     catch (error) {
       // Keep the control panel available for explicit setup/recovery; never activate the previous source.
       this.servicesPending = true; this.servicesProblem = (error as Error).message;
@@ -1015,6 +1019,7 @@ export class Panel {
     this.packagers = packagers; this.publishers = publishers;
     this.servicesRevision = after.revision; this.servicesPending = false; this.servicesNeedRestart = false; this.servicesProblem = null; this.servicesCheckedMs = Date.now();
     this.pluginsSwapped = retiring.length ? [...new Set(retiring.map(entry => entry.owner))].sort() : [];
+    await this.extensions.refresh();
     await this.onPluginSourcesChanged();
   }
   /** Owners of the services the last refresh replaced with a new generation's; empty when it replaced none. */
@@ -3783,11 +3788,12 @@ ${target.identity.slug}`;
     for (const job of maintenance) this.jobs.cancel(job.id);
     await Promise.all(maintenance.map(job => this.jobs.wait(job)));
     // Start both retirements before awaiting optional verification. Input owners stop independently.
+    const extensions = this.extensions.close();
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
     this.stopPackageWatch();
     if (this.runner.busy) await this.runner.stop();
     await this.remoteUpdates.close();
-    await Promise.all([hands, mesh]);
+    await Promise.all([hands, mesh, extensions]);
   }
 }

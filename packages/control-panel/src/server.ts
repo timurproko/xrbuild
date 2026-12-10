@@ -332,7 +332,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   let closing = false, activeMutations = 0;
   panel.restartWorkPending = () => activeMutations > 0 || managedTools.pendingWork();
   const managedTools = new ManagedTools({ core, workspace, projects, port, server: () => server, prepare: () => panel.prepareManagedTools(), available: () => { const status = panel.pluginServiceStatus(); return status.pending ? status.problem ?? 'Plugin services are changing; wait for setup/refresh to finish' : null; } });
-  panel.onPluginSourcesChanged = async (restartRequired) => { if (restartRequired) managedTools.invalidatePluginRuntimes(); await managedTools.navigation(); };
+  panel.onPluginSourcesChanged = async (restartRequired) => { if (restartRequired) { managedTools.invalidatePluginRuntimes(); await panel.extensions.invalidate(); } await managedTools.navigation(); };
   const handsTools = new HandsTools(core, workspace);
   const calibrationTools = new CalibrationTools(core, workspace, () => panel.acquireCapture('Calibration'));
   const debugTools = panel.debugTools;
@@ -371,6 +371,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       return sendJson(res, 503, { error: 'The panel is restarting' });
     }
 
+    if (url.pathname === '/api/panel-extensions' || url.pathname.startsWith('/api/panel-extensions/') || url.pathname.startsWith('/panel-extensions/')) {
+      await panel.synchronizePluginServices(method !== 'GET');
+      if (await panel.extensions.handle(req, res)) return;
+      throw new HttpError(404, 'Extension route not found');
+    }
     if (isRetiredHandsPath(url.pathname) || /^\/__(?:handtracking|xrbuild)(?:\/|$)/.test(url.pathname)) throw new HttpError(404, 'not found');
     if (url.pathname === '/api/calibration' && method === 'GET') return sendJson(res, 200, await calibrationTools.status());
     if (url.pathname.startsWith('/calibration/tools/') || url.pathname.startsWith('/api/calibration/')) {
