@@ -30,8 +30,8 @@ The maintainer integration decision accepts these scenarios:
     "Saving plugin settings at their defaults writes nothing for those fields.",
     "The library version the last run loaded shows after the tracker setting's dropdown and in the app's Hands section."
   ],
-  "archiveDigest": "ae81f10061b869f447f8999a509982add9e7f9d10c55f4d983e6509d4bcc57a4",
-  "specDigest": "96ade42865bb0ca0701eb75c3e61c41d144db702b3394a24f65b5a7c21d34543",
+  "archiveDigest": "15a82f678086722bca2b65ecb8a6b42a1acc749cfb72f29c92aa13f354f4b602",
+  "specDigest": "cf46c27b7ea1cdc4d62a51bd456fc372e29a609bb456d1c5734ba64d5932a26f",
   "tasksDigest": "6678442c17f5b0a326f231a689f3583943f4d2bfb0d8c1e9093a0860e89b3b19",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
