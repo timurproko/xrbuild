@@ -111,8 +111,9 @@ until later current-target recorded-input support; there is no separate player o
 The round Record control is immediately after Pause but remains disabled grey. Raw native tap and capture wiring,
 saving and current/max feedback are separate changes; this UI has no capture commands or simulated progress.
 Opening this UI never starts hardware. Ready remains visible in the fixed shared status slot; adding Record never
-moves Play/Pause or recenters the pill when captions change. Closed/restarting panel sessions pause polling quietly,
-not as recorder errors, and shared recovery reloads the page automatically. **Settings → Hand recorder → Max clip duration (seconds)** uses normal
+moves Play/Pause or recenters the pill when captions change. Record has the one-word tooltip **Record**, even disabled. Closed/restarting panel sessions pause polling quietly;
+unreachable reads back off without toasts, persistent errors never repeat per poll, and shared recovery reloads the page
+automatically. A failed reachable user action may still report once. **Settings → Hand recorder → Max clip duration (seconds)** uses normal
 revision-safe plugin config, default **120**, integer range **5–600**, step **1**; it is not part of a hand preset.
 
 The library belongs to the server-resolved integration home's `recordings` directory, not the projects or model-runtime

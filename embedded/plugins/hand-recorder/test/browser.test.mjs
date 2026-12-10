@@ -25,6 +25,8 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     assert.equal(await evaluate('document.querySelector(".hand-recorder-library .empty-note").textContent'), 'No recordings yet.');
     assert.equal(await evaluate('document.querySelector(".recorder-record").disabled'), true);
     assert.equal(await evaluate('document.querySelector(".recorder-record").onclick'), null);
+    assert.deepEqual(await evaluate('(()=>{const b=document.querySelector(".recorder-record");return [b.dataset.tooltip,b.getAttribute("title"),b.getAttribute("aria-label")]})()'), ['Record', null, 'Record'], 'disabled Record has the one-word shared tooltip');
+    assert.equal(await evaluate('document.body.innerText.includes("Raw capture is delivered separately")'), false);
     assert.equal(await evaluate('document.querySelector(".recorder-play,.recorder-stop,.recorder-track,.recorder-time")'), null, 'empty library renders no transport');
     assert.deepEqual(await evaluate('(()=>{const b=document.querySelector(".xrb-console button[aria-label^=Delete]");return [b.disabled,b.dataset.tooltip,b.getAttribute("aria-label")]})()'), [true, 'Delete', 'Delete selected recording']);
     const emptyCenter = await evaluate('(()=>{const r=document.querySelector(".hand-recorder-library .empty-note").getBoundingClientRect();return r.y+r.height/2})()');
@@ -120,11 +122,7 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
       assert.equal(await evaluate('document.querySelector(".hand-recorder-transport").getBoundingClientRect().right<=innerWidth'), true);
       await fs.writeFile(path.join(base, `recorder-library-${theme}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     }
-    await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").click();document.querySelector("dialog.ask button.danger-solid").click()');
-    await wait('!!document.querySelector(".hand-recorder-library .empty-note")');
-    assert.equal(await evaluate('document.querySelector(".recorder-play,.recorder-track,.recorder-time")'), null, 'deleting the last clip removes the whole transport');
-    assert.equal(await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").disabled'), true);
-    await evaluate(`window.__actualFetch=window.fetch;window.__recorderPolls=0;window.__offline=true;window.__storageError=false;
+    await evaluate(`window.__actualFetch=window.fetch;window.__recorderPolls=0;window.__offline=true;window.__storageError=false;window.__actionError=false;window.__actionCalls=0;
       window.fetch=async(input,init)=>{
         const route=new URL(input,location.href).pathname;
         if(route.endsWith('/panel-extensions/bundled%3Ahand-recorder/state')){
@@ -132,20 +130,42 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
           if(window.__offline)throw new TypeError('Failed to fetch');
           if(window.__storageError)return new Response(JSON.stringify({error:'Example library error'}),{status:409,headers:{'content-type':'application/json'}});
         }
+        if(route.endsWith('/panel-extensions/bundled%3Ahand-recorder/range')&&window.__actionError){window.__actionCalls++;return new Response(JSON.stringify({error:'Example range conflict'}),{status:409,headers:{'content-type':'application/json'}});}
         return window.__actualFetch(input,init);
       };`);
-    await pause(1700);
-    assert.ok(await evaluate('window.__recorderPolls>0'));
+    await pause(3300);
+    assert.ok(await evaluate('window.__recorderPolls>0&&window.__recorderPolls<=2'), 'unreachable polling backs off instead of fetching every interval');
     assert.equal(await evaluate('!!document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")'), false, 'unavailable transport is not a recorder error');
-    const stoppedAt = await evaluate('document.xrbSessionClosed=true;window.__recorderPolls');
-    await pause(1700);
-    assert.equal(await evaluate('window.__recorderPolls'), stoppedAt, 'closed session pauses polling');
-    await evaluate('window.__offline=false;document.xrbSessionClosed=false');
+    const stoppedAt = await evaluate('window.__recorderPolls');
+    for (const flag of ['xrbPanelRestarting', 'xrbSessionClosed']) {
+      await evaluate(`document.xrbPanelRestarting=false;document.xrbSessionClosed=false;document[${JSON.stringify(flag)}]=true`);
+      await pause(3100);
+      assert.equal(await evaluate('window.__recorderPolls'), stoppedAt, `${flag} pauses a mounted recorder across four normal intervals`);
+      assert.equal(await evaluate('!!document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")'), false, `${flag} produces zero toasts`);
+    }
+    await evaluate('window.__offline=false;document.xrbPanelRestarting=false;document.xrbSessionClosed=false');
     await wait(`window.__recorderPolls>${stoppedAt}`);
     await evaluate('window.__storageError=true');
     await wait('!!document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")');
     assert.match(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]").textContent'), /Example library error/, 'real library failures are still reported');
-    await evaluate('window.fetch=window.__actualFetch');
+    await evaluate('window.__errorCard=document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")');
+    await pause(2400);
+    assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")===window.__errorCard'), true, 'a persistent poll error is reported once, not once per poll');
+    const recoveredAt = await evaluate('window.__storageError=false;window.__recorderPolls');
+    await wait(`window.__recorderPolls>${recoveredAt}`);
+    await evaluate('window.__errorCard.querySelector(".xrb-toast-close").click();window.__actionError=true;const i=document.querySelector(".recorder-in");i.value="3";i.dispatchEvent(new Event("change"))');
+    await wait('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")?.textContent.includes("Example range conflict")');
+    await evaluate('window.__actionCard=document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")');
+    await pause(2400);
+    assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")===window.__actionCard'), true, 'a failed reachable user action still reports once');
+    assert.equal(await evaluate('window.__actionCalls'), 1);
+    assert.equal((await library.entry(ids[1])).in, 0, 'a failed range save changes no metadata');
+    await evaluate('window.__actionCard.querySelector(".xrb-toast-close").click();window.fetch=window.__actualFetch');
+    await wait('!document.querySelector(".xrb-console button[aria-label^=Delete]").disabled');
+    await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").click();document.querySelector("dialog.ask button.danger-solid").click()');
+    await wait('!!document.querySelector(".hand-recorder-library .empty-note")');
+    assert.equal(await evaluate('document.querySelector(".recorder-play,.recorder-track,.recorder-time")'), null, 'deleting the last clip removes the whole transport');
+    assert.equal(await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").disabled'), true);
     await navigate(server.base + '/settings/?module=bundled%3Ahand-recorder', '!!document.querySelector("input[name=maxClipDurationSeconds]")');
     assert.deepEqual(await evaluate('(()=>{const n=document.querySelector("input[name=maxClipDurationSeconds]");return [n.value,n.min,n.max,n.step]})()'), ['120', '5', '600', '1']);
   });

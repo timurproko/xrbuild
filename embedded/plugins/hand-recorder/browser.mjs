@@ -16,14 +16,14 @@ export function mount(host) {
   let state = null, selected = null, at = 0, signature = '', editing = false, disposed = false, polling = false, mutation = false, readGeneration = 0, pendingRead = null;
   let rangeDraft = null;
   const report = error => {
-    if (disposed || host.signal.aborted || host.session?.closed || host.session?.isUnavailable(error)) return;
+    if (disposed || host.signal.aborted || host.session?.closed || host.session?.isUnavailable?.(error)) return;
     host.ui.notify({ id: 'hand-recorder-error', title: 'Hand recorder', message: error.message, tone: 'err' });
   };
   const chosen = () => state?.entries.find(e => e.id === selected) ?? null;
   async function change(action, body) {
     if (mutation || disposed || host.session?.closed) return;
     mutation = true; readGeneration++; renderControls();
-    try { await host.request(action, { method: 'POST', body }); signature = ''; if (pendingRead) await pendingRead; await refresh(); }
+    try { await host.request(action, { method: 'POST', body }); signature = ''; if (pendingRead) await pendingRead.catch(() => {}); await refresh(); }
     catch (error) { if (!disposed) report(error); }
     finally { mutation = false; if (!disposed) renderControls(); }
   }
@@ -133,7 +133,7 @@ export function mount(host) {
   }, { capture: true, signal: host.signal });
   const stopRun = host.runControls.register(({ element }) => {
     const button = doc.createElement('button'); button.type = 'button'; button.className = 'xrb-run-button recorder-record'; button.innerHTML = dot; button.disabled = true;
-    button.setAttribute('aria-label', 'Record raw hands'); button.setAttribute('aria-pressed', 'false'); button.dataset.tooltip = 'Raw capture is delivered separately'; element.append(button);
+    button.setAttribute('aria-label', 'Record'); button.setAttribute('aria-pressed', 'false'); button.dataset.tooltip = 'Record'; element.append(button);
     return () => button.remove();
   });
   function refresh() {
@@ -147,12 +147,12 @@ export function mount(host) {
       state = next;
       if (selected && !chosen()) { selected = null; rangeDraft = null; }
       renderList(); renderControls();
-    } catch (error) { if (!disposed) report(error); }
+    } catch (error) { if (!disposed && generation === readGeneration) throw error; }
     finally { polling = false; pendingRead = null; }
     })();
     return pendingRead;
   }
-  renderList(); renderControls(); void refresh();
-  const timer = doc.defaultView.setInterval(refresh, 750);
-  return () => { disposed = true; doc.defaultView.clearInterval(timer); stopRun(); tab.dispose(); };
+  renderList(); renderControls();
+  const stopPoll = host.session.poll(refresh, { interval: 750, onError: report });
+  return () => { disposed = true; stopPoll(); stopRun(); tab.dispose(); };
 }
