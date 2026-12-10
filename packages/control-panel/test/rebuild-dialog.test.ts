@@ -32,7 +32,12 @@ test('update presentation follows its steps and reports Git refusals and the res
   const refused=rebuildPresentation({id:7,kind:'update',state:'failed',error:'Pull: Incoming source changes would overwrite local work in a.txt; preserve or reconcile that file and retry Update.',lines:['step check','step fetch','step lfs','step pull','error: Your local changes would be overwritten']});
   assert.equal(refused.title,'Update needs attention');assert.equal(refused.step,'pull');assert.match(refused.message,/a\.txt; preserve or reconcile/);assert.match(refused.output,/would be overwritten/);assert.equal(refused.succeeded,false);
   const recovery=rebuildPresentation({kind:'update',state:'failed',result:{repositories:[{role:'core',state:'failed'}]},lines:['failed']});
-  assert.match(recovery.message,/See the output below for recovery details\./);
+  assert.equal(recovery.message,'Nothing was updated.');assert.equal(recovery.output,'Core: needs attention','the problem shows in the copyable block');assert.equal(recovery.outputHidden,false);
+  // One line of what moved; the refusal and next step go to the copyable block.
+  const partial=rebuildPresentation({kind:'update',state:'failed',lines:[],result:{title:'Core updated; workspace needs attention',nextAction:'Resolve repository issues and retry Update.',repositories:[
+    {role:'core',roles:['core'],state:'updated',from:'c2b3e6d0',to:'634d5c10'},{role:'workspace',roles:['workspace'],state:'failed',error:'Pull: Workspace: local changes would be overwritten in xrb-plugins.json'}]}});
+  assert.equal(partial.message,'Core: c2b3e6d → 634d5c1.');
+  assert.equal(partial.output,'Workspace: local changes would be overwritten in xrb-plugins.json\nResolve repository issues and retry Update.');
   assert.doesNotMatch(recovery.message,/View job/);
   const summary='Core: 1111111 → 2222222. Workspace: 3333333 → 4444444. Restart required; Update did not restart the panel.';
   const done=rebuildPresentation({id:7,kind:'update',state:'done',lines:['step rebuild'],result:{state:'updated',summary}});
@@ -40,7 +45,7 @@ test('update presentation follows its steps and reports Git refusals and the res
   // A clean success restarts by itself: one line, no Restart action, nothing to ask.
   const needsRestart=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],result:{restartRequired:true,title:'Updated, restart needed',repositories:[
     {role:'core',roles:['core'],state:'updated',from:'c2b3e6d0000',to:'634d5c10000'},{role:'workspace',roles:['workspace'],state:'up-to-date'}]}});
-  assert.equal(needsRestart.title,'Updated successfully');assert.equal(needsRestart.message,'Core c2b3e6d → 634d5c1.','an unchanged repository is left out');
+  assert.equal(needsRestart.title,'Updated successfully');assert.equal(needsRestart.message,'Core: c2b3e6d → 634d5c1.','an unchanged repository is left out');
   assert.equal(needsRestart.succeeded,true);assert.equal(needsRestart.clean,true);assert.doesNotMatch(needsRestart.message,/\n|Restart/);
   const refusedRestart=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],restartRefused:'Restart is turned off here',result:{restartRequired:true,title:'Updated, restart needed',repositories:[{role:'core',roles:['core'],state:'updated',from:'a',to:'b'}]}});
   assert.equal(refusedRestart.title,'Updated, restart needed');assert.equal(refusedRestart.message,'The panel could not restart by itself.','one short line, never the server wording');

@@ -79,17 +79,27 @@ function updatePresentation(job, error, running, failed, phase) {
   const advanced = result?.repositories?.find(repo => repo.state === 'updated'), refused = result?.repositories?.filter(repo => repo.state === 'failed') ?? [];
   const legacyTitle = failed && advanced && refused.length === 1
     ? `${advanced.role === 'core' ? 'Core' : 'Workspace'} updated; ${refused[0].role} needs attention` : '';
+  // Only what moved, on one line: an unchanged repository adds nothing.
+  const changes = result?.repositories?.filter(repo => repo.state === 'updated').map(repo => {
+    const label = (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
+    return `${label}: ${repo.from?.slice(0, 7) ?? 'unknown'} → ${repo.to?.slice(0, 7) ?? 'unknown'}`;
+  });
   // A clean success is one short line: the panel restarts by itself, so there is nothing left to ask or do.
   if (!running && !error && !failed && UPDATE_SUCCESS_TITLES.has(result?.title ?? 'Updated') && !refused.length) {
-    // Only what moved: an unchanged repository adds nothing to the line.
-    const changes = result?.repositories?.filter(repo => repo.state === 'updated').map(repo => {
-      const label = (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
-      return `${label} ${repo.from?.slice(0, 7) ?? 'unknown'} → ${repo.to?.slice(0, 7) ?? 'unknown'}`;
-    });
     // The automatic restart was refused: the update itself succeeded, and Restart is the one thing left to do.
     if (job?.restartRefused) return { step: step.id, title: 'Updated, restart needed', progress: null, message: 'The panel could not restart by itself.' };
     return { step: step.id, title: upToDate || result?.title === 'Already up to date' ? 'Already up to date' : 'Updated successfully', progress: null,
       message: changes?.length ? `${changes.join(' · ')}.` : result?.summary?.split('\n')[0] || 'Core and workspace are current.', clean: true };
+  }
+  // A finished result that needs attention: what moved on one line, and what went wrong in the copyable output block.
+  if (!running && !error && result?.repositories) {
+    const problems = [...refused.map(repo => {
+      const label = (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
+      return `${label}: ${(repo.error || 'needs attention').replace(/^(Check|Fetch|LFS|Pull): (Core|Workspace): /, '')}`;
+    }), ...(result.nextAction ? [result.nextAction] : [])];
+    return { step: step.id, title: result.title || legacyTitle || (failed ? 'Update needs attention' : 'Updated'), progress: null,
+      message: changes?.length ? `${changes.join(' · ')}.` : 'Nothing was updated.',
+      detail: problems.join('\n') || (job?.error ? failureSummary(job.error, '') : '') };
   }
   return {
     step: step.id,
@@ -170,8 +180,8 @@ export function rebuildPresentation(job, error = '') {
     return {
       state: running ? 'running' : failed ? 'failed' : 'done',
       ...update,
-      output: !running && job.result?.repositories ? '' : job.lines?.length ? displayJobLines(job.lines).join('\n') : error ? error : 'Waiting for output…',
-      outputHidden: !running && !!job.result?.repositories,
+      output: update.detail ? update.detail : !running && job.result?.repositories ? '' : job.lines?.length ? displayJobLines(job.lines).join('\n') : error ? error : 'Waiting for output…',
+      outputHidden: !running && !!job.result?.repositories && !update.detail,
       running,
       succeeded: !running && !failed && (!job?.result?.restartRequired || !!update.clean),
     };
@@ -232,7 +242,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   const close = dialog.querySelector('[data-xrb-rebuild-close]');
   let currentJob = null, cancelPending = false, cancelError = '', restartOnClose = false, skipCloseRestart = false;
   let logReader = (job, fallback) => job?.lines?.length ? job.lines.join('\n') : fallback;
-  const disposeCopy = installJobLogCopy(dialog.querySelector('[data-xrb-rebuild-copy]'), () => logReader(currentJob, output.textContent));
+  const disposeCopy = installJobLogCopy(dialog.querySelector('[data-xrb-rebuild-copy]'), () => output.dataset.detail ? output.textContent : logReader(currentJob, output.textContent));
   let recovery = {};
   const retry = dialog.querySelector('[data-xrb-rebuild-retry]');
   const restart = dialog.querySelector('[data-xrb-rebuild-restart]');
@@ -279,6 +289,8 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       if (cancelError || !keepHeader) message.textContent = cancelError || presentation.message;
       message.style.whiteSpace = job?.kind === 'update' ? 'pre-line' : '';
       copyBlock.hidden = output.hidden = !!presentation.outputHidden;
+      // A result's problem text is what Copy takes, not the whole job log.
+      if (presentation.detail) output.dataset.detail = '1'; else delete output.dataset.detail;
       message.title = message.textContent;
       // The whole log shows; it follows new lines only while scrolled to its end, with an arrow back to them otherwise.
       if (!sameJob) followLog(output).toEnd();
