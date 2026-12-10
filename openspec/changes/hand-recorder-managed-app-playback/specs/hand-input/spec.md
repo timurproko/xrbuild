@@ -108,7 +108,15 @@ Source adoption, seek/range discontinuity, failure, release and retirement SHALL
 
 #### Scenario: Seek into held gesture or contact
 - **WHEN** Play, seek or range editing starts inside native/computed pinch, grab, penetrating poke or a volume activation region
-- **THEN** causal warm-up cannot replay historical actions or invent a new press until release/exit and an eligible subsequent edge, subject to the owner's R1 resolution
+- **THEN** the managed consumer uses the shared activation barrier and cannot invent a press until eligible visible neutral, exit or front-side retraction evidence and a later normal activation
+
+#### Scenario: Repeated or hidden observations cannot re-arm
+- **WHEN** a managed consumer warms up, loses hands, repeats a sampled capture or waits while its contact activation barrier is set
+- **THEN** none of those events substitutes for the shared valid visible re-arm evidence or emits activation
+
+#### Scenario: Realtime returns inside a contact
+- **WHEN** the first eligible fresh realtime hand after release already overlaps a volume or touches, penetrates or lies behind a modal poke surface
+- **THEN** the same shared contact barrier applies as for recorded adoption and permits normal later interaction only after its visible re-arm and subsequent activation conditions
 
 #### Scenario: Bounded seek approximation
 - **WHEN** a managed app seeks into a clip with earlier history longer or denser than the shared warm-up bounds
