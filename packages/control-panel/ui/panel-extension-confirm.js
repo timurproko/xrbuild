@@ -1,5 +1,6 @@
 // The standard ask surface, usable from owned plugin mounts on every panel page.
-export function confirmPanelAction(doc, { title, message = '', ok = 'OK', cancel = 'Cancel', danger = false }) {
+export function confirmPanelAction(doc, { title, message = '', ok = 'OK', cancel = 'Cancel', danger = false }, signal) {
+  if (signal?.aborted) return Promise.resolve(false);
   return new Promise(resolve => {
     const dialog = doc.createElement('dialog'); dialog.className = 'xrb-dialog ask';
     const form = doc.createElement('form'); form.method = 'dialog';
@@ -13,7 +14,9 @@ export function confirmPanelAction(doc, { title, message = '', ok = 'OK', cancel
     row.append(spacer, no, yes); form.append(header, description, row); dialog.append(form); doc.body.append(dialog);
     const previous = doc.activeElement;
     let done = false;
-    const finish = value => { if (done) return; done = true; dialog.close(); dialog.remove(); previous?.focus?.({ preventScroll: true }); resolve(value); };
+    const abort = () => finish(false);
+    const finish = value => { if (done) return; done = true; signal?.removeEventListener('abort', abort); dialog.close(); dialog.remove(); previous?.focus?.({ preventScroll: true }); resolve(value); };
+    signal?.addEventListener('abort', abort, { once: true });
     no.onclick = () => finish(false); yes.onclick = () => finish(true);
     dialog.oncancel = event => { event.preventDefault(); finish(false); };
     dialog.showModal(); no.focus();

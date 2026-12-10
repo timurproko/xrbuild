@@ -2,8 +2,12 @@
 import { iconSvg } from './design-system.js';
 import { mountNameEditor } from './name-editor.js';
 import { confirmPanelAction } from './panel-extension-confirm.js';
+import { toast } from './toast.js';
 
 export function mountPanelExtensions(doc, drawer, origin) {
+  // Design is a local-only preview: no live owner discovery, activation or requests.
+  if (/^\/(?:design|design-system)(?:\/|$)/.test(doc.defaultView?.location?.pathname ?? '')) return () => {};
+  const sheet = doc.createElement('link'); sheet.rel = 'stylesheet'; sheet.href = new URL('/panel-extensions.css', origin).href; doc.head.append(sheet);
   const win = doc.defaultView, owners = new Map();
   let disposed = false, loading = false;
   const rootAbort = new AbortController();
@@ -62,7 +66,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
       if (extension.version !== 1 || typeof extension.mount !== 'function') throw new Error('Unsupported panel browser extension');
       const prefix = 'plugin-' + item.key.replace(':', '-') + '-';
       const host = Object.freeze({ version: 1, signal: abort.signal,
-        ui: Object.freeze({ iconSvg, mountNameEditor, confirm: options => confirmPanelAction(doc, options) }),
+        ui: Object.freeze({ iconSvg, mountNameEditor, notify: toast, confirm: options => confirmPanelAction(doc, options, abort.signal) }),
         consoleTabs: Object.freeze({ register(options) { const owned = drawer.registerTab({ ...options, id: prefix + options.id }); cleanups.push(() => owned.dispose()); return owned; } }),
         runControls: Object.freeze({ register(mount) { const stop = runControl(mount, abort.signal); cleanups.push(stop); return stop; } }),
         async request(action, { method = 'GET', body } = {}) {
@@ -97,5 +101,5 @@ export function mountPanelExtensions(doc, drawer, origin) {
   doc.addEventListener('xrb-events', stream);
   const timer = win.setInterval(refresh, 3000);
   void refresh();
-  return () => { disposed = true; rootAbort.abort(); win.clearInterval(timer); doc.removeEventListener('xrb-events', stream); for (const owner of owners.values()) owner.retire(); owners.clear(); };
+  return () => { disposed = true; sheet.remove(); rootAbort.abort(); win.clearInterval(timer); doc.removeEventListener('xrb-events', stream); for (const owner of owners.values()) owner.retire(); owners.clear(); };
 }

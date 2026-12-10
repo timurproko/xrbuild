@@ -892,13 +892,6 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-console .log-debug { display: inline-flex; gap: 4px; }
 .xrb-console .log-debug[hidden] { display: none; }
 .xrb-console-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.xrb-extension-strip { flex: none; }
-.xrb-extension-strip[hidden] { display: none; }
-.xrb-run-extension { display: contents; }
-.xrb-run-status.xrb-extension-recording { color: var(--err); }
-.xrb-dialog.ask form { display: flex; flex-direction: column; gap: 12px; }
-.xrb-dialog.ask p { margin: 0; white-space: pre-wrap; }
-.xrb-dialog.ask .ask-buttons { margin-top: 6px; }
 /* Each tab's panel is the one scroll container: it fills the space between the toolbar and the status bar, its items
    keep their natural size (no inner scrollbars) and the last one scrolls fully into view. */
 .xrb-console-body > [role="tabpanel"] { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }

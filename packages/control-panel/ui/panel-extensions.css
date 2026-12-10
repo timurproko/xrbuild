@@ -1,0 +1,8 @@
+/* Panel-only hosting, not part of the packaged prerequisite view's audited cascade. */
+.xrb-extension-strip { flex: none; }
+.xrb-extension-strip[hidden] { display: none; }
+.xrb-run-extension { display: contents; }
+.xrb-run-status.xrb-extension-recording { color: var(--err); }
+.xrb-dialog.ask form { display: flex; flex-direction: column; gap: 12px; }
+.xrb-dialog.ask p { margin: 0; white-space: pre-wrap; }
+.xrb-dialog.ask .ask-buttons { margin-top: 6px; }
