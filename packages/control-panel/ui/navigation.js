@@ -145,8 +145,8 @@ export async function restartPanelInPlace(origin=location.origin,{force=true}={}
 /**
  * Restarts the panel as soon as it is idle, with no dialog while it waits: a running app or active panel work is never
  * stopped, the restart simply happens once it ends (the server's "only when idle" restart). `onWaiting` receives the
- * server's reason each time it is still busy. Resolves when the restart starts, or 'stopped' when the panel instance
- * changed meanwhile (another restart already happened).
+ * server's reason each time it is still busy. Resolves when the restart starts, 'stopped' when the panel instance
+ * changed meanwhile (another restart already happened), or { refused } with the server's reason otherwise.
  */
 export async function restartPanelWhenIdle(origin=location.origin,{onWaiting=()=>{},pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}) {
   const safe=panelOrigin(origin); if(!safe) throw new Error('Invalid local panel origin');
@@ -159,7 +159,8 @@ export async function restartPanelWhenIdle(origin=location.origin,{onWaiting=()=
     catch{return restartPanelInPlace(safe,{force:false});}
     const body=await response.json().catch(()=>({}));
     if(response.status===409&&body?.details?.retryWhenIdle===true){onWaiting(body.error??'');await pause(1000);continue;}
-    if(!response.ok)return 'stopped';
+    // Another restart already replaced this instance: nothing is left to do. Any other refusal is reported to the caller.
+    if(!response.ok)return ping?.instanceId&&(await fetch(new URL('/api/ping',safe),{cache:'no-store'}).then(r=>r.json()).catch(()=>null))?.instanceId!==ping.instanceId?'stopped':{refused:body?.error||`Restart failed (${response.status})`};
     const dialog=showRestarting();
     return finishRestart(dialog,safe,body,{minimumUntil:Date.now()+1500});
   }

@@ -40,8 +40,11 @@ test('update presentation follows its steps and reports Git refusals and the res
   // A clean success restarts by itself: one line, no Restart action, nothing to ask.
   const needsRestart=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],result:{restartRequired:true,title:'Updated, restart needed',repositories:[
     {role:'core',roles:['core'],state:'updated',from:'c2b3e6d0000',to:'634d5c10000'},{role:'workspace',roles:['workspace'],state:'up-to-date'}]}});
-  assert.equal(needsRestart.title,'Updated successfully');assert.equal(needsRestart.message,'Core c2b3e6d → 634d5c1 · Workspace up to date.');
+  assert.equal(needsRestart.title,'Updated successfully');assert.equal(needsRestart.message,'Core c2b3e6d → 634d5c1.','an unchanged repository is left out');
   assert.equal(needsRestart.succeeded,true);assert.equal(needsRestart.clean,true);assert.doesNotMatch(needsRestart.message,/\n|Restart/);
+  const refusedRestart=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],restartRefused:'Restart is turned off here',result:{restartRequired:true,title:'Updated, restart needed',repositories:[{role:'core',roles:['core'],state:'updated',from:'a',to:'b'}]}});
+  assert.equal(refusedRestart.title,'Updated, restart needed');assert.equal(refusedRestart.message,'The panel did not restart: Restart is turned off here');
+  assert.equal(refusedRestart.succeeded,false,'a refused automatic restart keeps Restart as the main action');
   const attention=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],result:{title:'Updated; preparation needs attention',nextAction:'Pending: Rebuild; retry Update.',repositoryLines:['Core: a → b.']}});
   assert.equal(attention.title,'Updated; preparation needs attention','anything left to do keeps the detailed result');assert.equal(attention.clean,undefined);
   const current=rebuildPresentation({id:7,kind:'update',state:'done',lines:['step fetch'],result:{state:'up-to-date',summary:'Workspace already up to date (1111111). Nothing was rebuilt.'}});
@@ -113,6 +116,8 @@ test('only a successful Update that needs a restart restarts the panel by itself
   // Busy never brings the dialog back: the restart waits for idle with the server's only-when-idle request.
   assert.match(component,/restartPanelWhenIdle\(safe, \{onWaiting:/);
   assert.match(component,/autoclose\.closest\('label'\)\.hidden = job\?\.kind === 'update'/,'Update has no autoclose choice');
+  assert.match(component,/if \(outcome\?\.refused\) progress\.show\(\{\.\.\.job, restartRefused: outcome\.refused\}\)/,'a refused automatic restart reopens the dialog with Restart');
+  assert.doesNotMatch(component,/presentation\.clean \|\| !recovery\.restart/,'Restart is never hidden for a successful Update that still needs it');
   assert.doesNotMatch(component,/outcome === 'busy'\) progress\.show\(job\)/);
   assert.match(navigation,/export async function restartPanelWhenIdle/);
   assert.match(navigation,/JSON\.stringify\(\{confirm:false,ifIdle:true,expectedInstanceId:ping\?\.instanceId\}\)/);
