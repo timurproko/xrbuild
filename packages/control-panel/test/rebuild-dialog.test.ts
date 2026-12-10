@@ -105,7 +105,12 @@ test('only a successful Update that needs a restart restarts the panel by itself
   assert.equal(autoRestartsAfter(null),false);
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [component,navigation]=await Promise.all(['rebuild-dialog.js','navigation.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
-  assert.match(component,/restartPanelInPlace\(safe, \{force: false\}\);\s*if \(outcome === 'busy'\) progress\.show\(job\)/);
+  // Busy never brings the dialog back: the restart waits for idle with the server's only-when-idle request.
+  assert.match(component,/restartPanelWhenIdle\(safe, \{onWaiting:/);
+  assert.doesNotMatch(component,/outcome === 'busy'\) progress\.show\(job\)/);
+  assert.match(navigation,/export async function restartPanelWhenIdle/);
+  assert.match(navigation,/JSON\.stringify\(\{confirm:false,ifIdle:true,expectedInstanceId:ping\?\.instanceId\}\)/);
+  assert.match(navigation,/response\.status===409&&body\?\.details\?\.retryWhenIdle===true\)\{onWaiting/);
   assert.match(navigation,/JSON\.stringify\(\{confirm:force\}\)/);
   assert.match(navigation,/if\(!force&&response\.status===409\)\{dialog\.close\(\);return 'busy';\}/);
 });
@@ -125,7 +130,7 @@ test('closing a finished Rebuild that needs a restart restarts the panel; other 
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{}},{panelOutdated:true}),true,'changed panel code needs a restart too');
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{}}),false,'no restart when none is needed');
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'failed',result:{restart:true}},{panelOutdated:true}),false,'failures never restart');
-  assert.match(source, /progress\.close\(\{ restart: false \}\);\r?\n\s*\/\/ Never force/);
+  assert.match(source, /progress\.close\(\{ restart: false \}\);\r?\n\s*\/\/ No dialog: the panel restarts by itself as soon as it is idle/);
 });
 
 test('progress shows after a dialog title as the current step of the total, never a time or a percentage', async () => {

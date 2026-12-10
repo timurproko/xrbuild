@@ -386,9 +386,13 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
           message: job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.' : label === 'Run' ? 'Stopped. Run again when ready.' : 'Stopped. Rebuild again when ready.'});
         if (autoRestartsAfter(job) || job.kind === 'host-rebuild' && job.state === 'done' && rebuildRestartsAfter(job, { panelOutdated: restartsOnClose(job) || await panelOutdated(safe) })) {
           progress.close({ restart: false });
-          // Never force: a running app or active panel work keeps the Restart and Close actions.
-          const outcome = await (await import('./navigation.js')).restartPanelInPlace(safe, {force: false});
-          if (outcome === 'busy') progress.show(job);
+          // No dialog: the panel restarts by itself as soon as it is idle. A running app or active panel work is never
+          // stopped; the restart waits for it, with one quiet notice saying what it waits for.
+          let told = false;
+          await (await import('./navigation.js')).restartPanelWhenIdle(safe, {onWaiting: (reason) => {
+            if (told) return; told = true;
+            toast({title: 'Restarts when the panel is idle', tone: 'info', message: reason || 'Current work is still running.'});
+          }});
         }
         return job;
       }
