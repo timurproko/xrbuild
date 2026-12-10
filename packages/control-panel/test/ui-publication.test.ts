@@ -94,7 +94,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /title: 'Move published route\?', message: `\$\{error\.message\} The old route is not kept automatically\.`, ok: 'Move'/, 'route move confirmation uses polished copy and a compact action label');
   assert.match(app, /if \(p\.manifest\?\.kind !== 'app'\) return \{ button: '', fields: '' \};/, 'only app projects can publish');
   assert.match(app, /const publicationControl = m && publishSurface \? publicationFields\(p\) : \{ button: '', fields: '' \}/, 'publication controls appear only on Publish, independently of the selected package target');
-  assert.match(app, /const packageControl = m && surface === 'build' \? packageAction\(p\)/, 'package controls appear only on Build');
+  assert.match(app, /const packageControl = m && surface === 'build' \? packageAction\(bp\)/, 'package controls appear only on Build');
   assert.match(app, /`action-button \$\{danger \? 'danger-solid' : 'primary'\}`/, 'dialog confirmation actions share button dimensions');
   assert.match(app, /const buildSettings = !displaySurface && \(packageFields \|\| publication\) \?/);
   assert.match(app, /project-workflow-tabs xrb-tabs" role="tablist"[\s\S]*data-surface="display"[\s\S]*>Run<[\s\S]*data-surface="build"[\s\S]*>Build</);
