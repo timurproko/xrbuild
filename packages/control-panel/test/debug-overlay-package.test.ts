@@ -7,7 +7,7 @@ import { DebugTools } from '../src/debug-tools.ts';
 import { REPO } from '../src/env.ts';
 import { stagePackagerInputs } from '../src/package-staging.ts';
 import { buildDelivery } from '../src/build-pipeline.ts';
-import { stageDesktopPackage } from '../../desktop-package/src/packager.ts';
+import { stageDesktopPackage } from '@xr-build/desktop-package/testing';
 import type { PackagerBuildOptions } from '../src/packagers.ts';
 import { assertDebugAssets, portableDebugConfig } from '../src/package-content.ts';
 import { debugScratchRoot } from './helpers/debug-scratch.ts';

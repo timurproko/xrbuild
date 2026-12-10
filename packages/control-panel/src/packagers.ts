@@ -48,9 +48,9 @@ export const BUILD_TARGETS: readonly BuildTarget[] = ['host', 'webxr'];
 export interface RoleSelection {
   handMeshAdmission?: import('./published-mesh-admission.ts').PublishedMeshAdmission;
   handMesh?: { version: 1; manifest: 'hand-mesh/mesh.json'; prerequisite?: { version: 1; id: string; view: 'prerequisites/index.html' } };
-  debug?: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig;
-  handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
-  handProfileRun?: import('../../runtime/src/hand-profile-control.ts').HandProfileEnvelope;
+  debug?: import('@app/runtime/core').DebugOverlayConfig;
+  handProfile?: import('@app/runtime/core').HandProfile;
+  handProfileRun?: import('@app/runtime/core').HandProfileEnvelope;
   /** Legacy first host input; packaged hosts use inputs when present. */
   input: string;
   inputs?: string[];
@@ -133,13 +133,13 @@ export interface PackagerBuildOptions {
   selection: RoleSelection;
   /** Resolved SDK source policy frozen into the staged web output. */
   handPolicy?: 'off' | 'native' | 'webxr';
-  handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
+  handProfile?: import('@app/runtime/core').HandProfile;
   /** A headset build's declared hands and controllers inputs, stamped into its page; absent on other targets. */
   headsetInputs?: import('./hand-policy-document.ts').XrInputs;
   /** A headset build's resolved controller mapping, stamped into its page; absent on other targets. */
   controllerMapping?: import('./controller-mapping-document.ts').StampedControllerMapping;
   /** Checked extra input snapshot for hosted debug overlays; omitted for None and WebXR. */
-  debug?: { config: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig; cardsDir: string; chartsDir: string };
+  debug?: { config: import('@app/runtime/core').DebugOverlayConfig; cardsDir: string; chartsDir: string };
   /** Project display name, available for package metadata defaults. */
   projectName: string;
   /** the manifest's `plugins.<platform>` section: the declared identity fields, version included */
@@ -238,7 +238,7 @@ export interface PackagerMetadata {
 }
 
 /** Absence of needs selects the previous-contract shim for one release only. */
-export type Packager = PackagerMetadata & DeliveryTarget;
+export type Packager = PackagerMetadata & DeliveryTarget & { context?: PluginServiceContext }; 
 
 export interface FoundPackager {
   packager: Packager;
@@ -316,6 +316,7 @@ export async function discoverPackagers(repo: string, workspace: string): Promis
       if (useFactory && typeof mod.createPackager === 'function' && !plugin) throw new Error('a packager factory must belong to a plugin');
       const p = useFactory && typeof mod.createPackager === 'function' ? await mod.createPackager(await pluginServiceContext(plugin!, workspace, repo, resolved.runtimeRoot)) : legacy;
       if (!isPackager(p)) throw new Error(`the module does not export a packager (name, identityFields, validate, build; target ${BUILD_TARGETS.join(' or ')} when set)`);
+      if (!useFactory && plugin) p.context = await pluginServiceContext(plugin, workspace, repo, resolved.runtimeRoot);
       found.push({ packager: p, dir, ...(plugin ? { plugin, loaded: loadedFrom(plugin, dir, resolved.runtimeRoot, xrBuild) } : {}) });
     } catch (e) {
       problems.push(`${where}: ${(e as Error).message}`);

@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 // @ts-expect-error plain module of the development launcher
-import { LOG_LINES, failureReason, startPreparingPage } from '../../../tools/dev-panel/preparing.mjs';
+import { LOG_LINES, failureReason, startPreparingPage } from '@xr-build/dev-panel/preparing';
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../ui');
 const get = (port: number, pathname: string, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${port}${pathname}`, { headers });

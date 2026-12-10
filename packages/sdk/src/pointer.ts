@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/pointer.ts';
+export { projectToPanel, choosePointerHand, pointerProvenance, type PointerProvenance, type PointerTarget, type PointerEmulationOptions, type PointerState, PointerEmulation } from '@app/runtime/core';

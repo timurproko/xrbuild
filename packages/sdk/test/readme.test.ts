@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import * as sdk from '../../runtime/src/index.ts';
+import * as sdk from '@app/runtime';
 const README = readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const code = [...README.matchAll(/```(?:ts|js)\n([\s\S]*?)```/g)].map(m => m[1]).join('\n');
 test('README imports from the neutral runtime exist', () => {

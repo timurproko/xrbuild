@@ -1,5 +1,5 @@
 // Personal run choices, never edits to the product manifest or executable configuration.
-import { isControllerSchemaId } from '../../runtime/src/controller-schemas.ts';
+import { isControllerSchemaId } from '@app/runtime';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { assertWritablePath } from './project-access.ts';
 import { projectFile } from './embedded-projects.ts';
 import { validAppHandPreset } from './hand-preset-id.ts';
-import { isCursorScale, isCursorStyle, isStoredCursorScale } from '../../runtime/src/cursor-style.ts';
+import { isCursorScale, isCursorStyle, isStoredCursorScale } from '@app/runtime';
 import { HttpError } from './http.ts';
 import { projectManifest, manifestFile, MANIFEST, logicalInputs, selectionOf, type Manifest, type Project } from './projects.ts';
 import { providerRunSchemas, applyProviderRunOverrides, selectedRunProviders, privateRunField, type ProviderRunOverride, type ProviderRunSchema, type ProviderSettingsOptions } from './project-provider-settings.ts';

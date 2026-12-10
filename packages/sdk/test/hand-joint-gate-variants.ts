@@ -1,5 +1,5 @@
 /** Plain offline SDK composition; not the ingress hook's sample-time length restoration. */
-import { gateHandStep, JOINT_GATE_POLICY, type JointGateState } from '../../runtime/src/hand-joint-gate.ts';
+import { gateHandStep, JOINT_GATE_POLICY, type JointGateState } from '@app/runtime/hand-joint-gate';
 import type { Variant, JointGateEvidence } from './stability.ts';
 import type { Vec3 } from '../src/protocol.ts';
 export interface GateVariantState { readonly hands:Readonly<Record<string,JointGateState>>; readonly captureTimeMs:number }

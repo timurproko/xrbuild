@@ -297,7 +297,7 @@ async function main() {
   const plugins = pluginsArg ? pluginsArg.slice('--plugins='.length).split(',').map((n) => n.trim()).filter(Boolean) : null;
   const wsArg = args.find((a) => a === '--workspace' || a.startsWith('--workspace='));
   // `--workspace=.xrbuild` in a development worktree without its own private workspace is the main checkout's.
-  const { workspaceChoice } = await import('../../packages/control-panel/src/env.ts');
+  const { workspaceChoice } = await import('@xr-build/control-panel/dev');
   const workspace = wsArg ? (wsArg.includes('=') ? workspaceChoice(wsArg.slice('--workspace='.length)).path : workspaceDir()) : null;
   const outputs = args.filter(arg => arg === '--output' || arg.startsWith('--output='));
   if (outputs.length > 1 || outputs.length && (outputs[0] === '--output' || outputs[0] === '--output=' || workspace || plugins || updateLock || only)) {

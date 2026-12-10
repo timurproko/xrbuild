@@ -5,7 +5,8 @@
   "description": "Dependency-free chart primitives (graph, bars, meter) shared by panel modules and app pages",
   "type": "module",
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./testing": "./test/testing.js"
   },
   "types": "./src/index.d.ts",
   "scripts": {

@@ -8,8 +8,8 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { saveHandsState, readHandsState } from '../src/hands-state.ts';
 import { LiveHands } from '../src/hands-live.ts';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
-import { MSG_HAND_PROFILE_ACK, MSG_SET_HAND_PROFILE, decodeProfileControl, encodeProfileControl } from '../../sdk/src/hand-profile-control.ts';
+import { handProfile } from '@app/runtime/core';
+import { MSG_HAND_PROFILE_ACK, MSG_SET_HAND_PROFILE, decodeProfileControl, encodeProfileControl } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 async function fixture() {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withPostprocessing } from './helpers/postprocessing-browser.ts';
-import { handProfile, HAND_APPEARANCE_DEFAULTS } from '../../sdk/src/hand-profile.ts';
+import { handProfile, HAND_APPEARANCE_DEFAULTS } from '@app/runtime/core';
 const skip = !process.env.XRB_TEST_BROWSER;
 type Browser = Parameters<Parameters<typeof withPostprocessing>[0]>[0];
 async function wait(browser: Browser, expression: string) {

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {test} from 'node:test';
 import React from 'react';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const {componentApp,componentReact}=await import(pathToFileURL(path.join(process.env.XRB_CORE,'packages/react/test/component-app.fixture.mjs')));
+const {componentApp,componentReact}=await import(pathToFileURL(createRequire(path.join(process.env.XRB_CORE,'packages/plugin-api/index.ts')).resolve('@xr-build/react/testing')));
 const href='http://127.0.0.1:5398/?app-panel=http%3A%2F%2F127.0.0.1%3A5191%2F&app-project=launcher';
 const fetchCatalog=async()=>Response.json({projects:Array.from({length:5},(_,i)=>({id:`scene-${i+1}`,entryExists:true,manifest:{kind:'app',name:`Scene ${i+1}`,description:'A component app.'}}))});
 function objects(state,fn){const found=[];state.app.scene.traverse(o=>{if(fn(o))found.push(o);});return found;}
@@ -18,7 +19,7 @@ function handPress(state,control,time){const target=control.targets[0];const p=t
  for(const [index,z]of [0.06,-target.travel*0.8,0.06].entries()){position=target.object.localToWorld(p.clone().add(control.position.clone().set(0,0,z)));state.tick(time+index*16);}
 }
 test('Launcher declares transparent composition without freezing theme-owned opacity',async()=>{
- const {defaultTheme}=await import(pathToFileURL(path.join(process.env.XRB_CORE,'packages/ui-kit/src/index.ts')));
+ const {defaultTheme}=await import(pathToFileURL(createRequire(path.join(process.env.XRB_CORE,'packages/plugin-api/index.ts')).resolve('@app/runtime/ui')));
  const theme={...defaultTheme,id:'custom-composition',visuals:Object.fromEntries(Object.entries(defaultTheme.visuals).map(([role,recipe])=>[role,{...recipe,material(material){material.transparent=false;material.opacity=0.5;return material;}}]))};
  const state=await componentApp(root,{href,fetch:fetchCatalog});
  try{

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHandStream, validHandFrame } from '../ui/hands-stream.js';
-import { HandInput } from '../../sdk/src/hands.ts';
-import { HandFrameIngress } from '../../sdk/src/hand-source.ts';
-import { decodeMessage, type HandsMessage } from '../../runtime/src/protocol.ts';
-import { handsMessage } from '../../runtime/test/fixtures.ts';
+import { HandInput } from '@app/runtime/core';
+import { HandFrameIngress } from '@app/runtime/core';
+import { decodeMessage, type HandsMessage } from '@app/runtime';
+import { handsMessage } from '@app/runtime/testing';
 
 const empty = () => ({ type: 2, version: 2, seq: 1, hostTimeMs: 10, captureTimeMs: 10, trackingHz: 60, capabilities: { pinch: false, grab: false, palm: false }, hands: [] });
 test('Hands admission is profile-gated, epoch-fenced, ordered and reset on disposal', () => {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createXrbApp } from '../../sdk/src/index.ts';
+import { createXrbApp } from '@xr-build/sdk';
 
 export function fixture() {
   const calls: string[] = [];

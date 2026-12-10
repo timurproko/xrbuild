@@ -18,3 +18,14 @@ export { Switch } from './switch.ts';
 export { robotHead, Trackball } from './trackball.ts';
 export { COLORS, TUNING, material, glass, roundedBox, roundedDisc, disc, approach } from './theme.ts';
 export { play, setMuted, setVolume, Glide, pitchOf } from './sound.ts';
+// Compatibility helpers used by the deprecated per-file control shims.
+export { slab, puck, createAccentTheme, ACCENT } from './accent-theme.ts';
+export { PINCH_RELEASE_GRACE, PINCH_REACH_AHEAD, PINCH_RADIUS } from './control.ts';
+export { buttonVisual, switchVisual, segmentVisual, sliderVisual, dialVisual, boxVisual } from './default-visuals.ts';
+export { SCREW_RANGE } from './dial.ts';
+export { VisualResources } from './resources.ts';
+export { sampleHead, SAMPLE_HEAD_HALF } from './sample-head.ts';
+export { SLIDER_HOLD_LIFT } from './slider.ts';
+export { uiKitThemeChoices } from './theme-choices.ts';
+export { ROUND_ICON_SIZE, iconStrokeFor } from './theme.ts';
+export { referenceGeometry, registerVisualStyle, visualStyles, styleMesh, replaceStyledGeometry, ON_CAP, onCapColor, type PreparedStyle, type VisualStyle } from './visual-theme.ts';

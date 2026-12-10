@@ -11,7 +11,7 @@ import { scanDeliveryFile } from '../src/delivery-scan.ts';
 import { summarizePathFindings } from '../src/vendor-path-reviews.ts';
 import { buildDelivery, prepareDelivery } from '../src/build-pipeline.ts';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
-import { packager } from '../../desktop-package/src/packager.ts';
+import { packager } from '@xr-build/desktop-package/testing';
 import { inspectZip } from '../src/artifact-zip.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';

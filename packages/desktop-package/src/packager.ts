@@ -1,13 +1,10 @@
 import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { PackagerBuildOptions, TargetBuildOptions } from '../../control-panel/src/packagers.ts';
-import { copyContent, plainPath, assertDebugAssets, assertPackageDestination, stagedContentFingerprint, type ContentPlan } from '../../control-panel/src/package-content.ts';
-import { buildDelivery, prepareDelivery } from '../../control-panel/src/build-pipeline.ts';
-import { artifactInventory, reconcileArtifact, inspectInstalledFolder, type HostedArtifactAdapter } from '../../control-panel/src/hosted-artifact.ts';
-import { inspectZip } from '../../control-panel/src/artifact-zip.ts';
-import { archiveVerifiedFolder } from '../../control-panel/src/target-access.ts';
-import { stagedHostConfig } from '../../control-panel/src/host-package-config.ts';
+import { copyContent, plainPath, assertDebugAssets, assertPackageDestination, stagedContentFingerprint,
+  buildDelivery, prepareDelivery, artifactInventory, reconcileArtifact, inspectInstalledFolder, inspectZip,
+  archiveVerifiedFolder, stagedHostConfig, type PackagerBuildOptions, type TargetBuildOptions,
+  type ContentPlan, type HostedArtifactAdapter } from '@xr-build/control-panel/packaging';
 
 const invalidFile = /[\\/:*?"<>|\x00-\x1f]/g;
 const safeName = (value: string) => {

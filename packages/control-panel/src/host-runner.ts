@@ -5,7 +5,7 @@
 // session); a forced end is the last resort after 20 s, because it can leave a 3D display in 3D or
 // its device in a bad state.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { compatibleLaunchUrl } from '../../runtime/src/launch-parameters.ts';
+import { compatibleLaunchUrl } from '@app/runtime/core';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -15,7 +15,7 @@ import { LineSplitter, stripAnsi } from './jobs.ts';
 import { dataDir } from './env.ts';
 import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
 import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionReservation } from './hand-acquisition.ts';
-import type { CursorStyle } from '../../runtime/src/cursor-style.ts';
+import type { CursorStyle } from '@app/runtime';
 
 export type RunMode = 'built' | 'dev';
 

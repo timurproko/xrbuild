@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/icon-object.ts';
+export { updateIcon, fitIcon, iconControls, loadAppIcon, type IconFactory, IconStage } from '@app/runtime';

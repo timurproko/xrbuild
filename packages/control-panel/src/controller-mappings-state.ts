@@ -6,11 +6,11 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
 import { HttpError } from './http.ts';
-import { controllerInputInfo, isCoreControllerAction, type ControllerInput, type ControllerMapping } from '../../runtime/src/controller-mapping.ts';
+import { controllerInputInfo, isCoreControllerAction, type ControllerInput, type ControllerMapping } from '@app/runtime';
 import {
   BUILT_IN_SCHEMAS, CONTROLLER_SLOTS, DEFAULT_SCHEMA_ID, USER_SCHEMA_ID, builtInSchema, controllerLabelError, isBuiltInSchemaId,
   schemaBindingsErrors, toControllerMapping, type AppControllerAction, type ControllerSchema, type SchemaBindings,
-} from '../../runtime/src/controller-schemas.ts';
+} from '@app/runtime';
 
 export interface StoredControllerSchema { id: string; name: string; basedOn?: string; bindings: SchemaBindings }
 export interface ControllerMappingsStore { version: 1; schemas: StoredControllerSchema[] }

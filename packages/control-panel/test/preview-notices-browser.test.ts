@@ -7,7 +7,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { previewNoticesDocument } from '../src/preview-notices-document.ts';
-import { relayPreviewNotice } from '../../runtime/src/preview-notice.ts';
+import { relayPreviewNotice } from '@app/runtime/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 const repo = path.resolve(import.meta.dirname, '../../..');

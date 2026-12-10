@@ -8,7 +8,7 @@ import {createRequire} from 'node:module';
 import {spawn, execFile} from 'node:child_process';
 import {StringDecoder} from 'node:string_decoder';
 import {windowsListenerQuery} from './windows-listeners.mjs';
-import {automaticDevLaunch} from '../dev-panel/selection.mjs';
+import {automaticDevLaunch} from './selection.mjs';
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export function canonical(value) {
@@ -100,8 +100,15 @@ export function dependencyProblems(snapshot) {
       if (!inside(canonical(snapshot.root), canonical(location))) throw Error('outside this core');
       if (installed.name !== name || !versionMatches(installed.version, spec)) throw Error('wrong version');
       if (p.manifest.dependencies?.[name]) {
-        const resolved = createRequire(path.join(consumer, 'package.json')).resolve(name);
-        if (!fs.statSync(resolved).isFile() || !inside(canonical(snapshot.root), canonical(resolved))) throw Error('missing or ambient module');
+        const require = createRequire(path.join(consumer, 'package.json'));
+        // A service package may publish only named entries, with no executable root.
+        const entries = installed.exports && typeof installed.exports === 'object' && !Array.isArray(installed.exports)
+          && !Object.hasOwn(installed.exports, '.') ? Object.keys(installed.exports).filter(key => key.startsWith('./') && !key.includes('*')) : ['.'];
+        if (!entries.length) throw Error('no published entry');
+        for (const entry of entries) {
+          const resolved = require.resolve(name + (entry === '.' ? '' : entry.slice(1)));
+          if (!fs.statSync(resolved).isFile() || !inside(canonical(snapshot.root), canonical(resolved))) throw Error('missing or ambient module');
+        }
       }
     } catch { problems.push(`${name} (${p.dir}) is missing or incompatible`); }
   }

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { defaultIcon, type IconColor, type IconShape } from '../../app-icon/src/icon.ts';
+import { defaultIcon, type IconColor, type IconShape } from '@xr-build/app-icon';
 
 export const APP_FAVICON_FILE = 'app-icon.png';
 const LINK_TAG = /<link\b[^>]*>/gi;

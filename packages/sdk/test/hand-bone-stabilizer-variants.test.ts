@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { providerFrame } from '../../runtime/test/hand-provider-fixtures.ts';
+import { providerFrame } from '@app/runtime/testing';
 import { readHandsRecording } from './recording.ts';
 import { DEFAULT_RECORDINGS, benchmarkRecording } from './stability-bench.ts';
 import { replayVariant, BUILTIN_VARIANTS } from './stability.ts';

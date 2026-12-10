@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime/ui instead. */
-export * from '../../runtime/src/ui/sample-head.ts';
+export { sampleHead, SAMPLE_HEAD_HALF } from '@app/runtime/ui';

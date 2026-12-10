@@ -80,7 +80,7 @@ test('Pause holds a native run and every run control shows it',async()=>{
 });
 
 test('the runtime holds animation frames while paused and runs them on resume',async()=>{
-  const {installFramePause}=await import('../../runtime/src/frame-pause.ts');
+  const {installFramePause}=await import('@app/runtime/testing');
   const queue:FrameRequestCallback[]=[]; let id=0;
   const win={requestAnimationFrame:(cb:FrameRequestCallback)=>{queue.push(cb);return ++id;},cancelAnimationFrame:()=>{}};
   const pause=installFramePause(win as never), ran:number[]=[];
@@ -101,16 +101,8 @@ test('a paused Hands session keeps its last hands on screen',async()=>{
   assert.match(session,/s\.retired = true; s\.pending = null; view\.setFrozen\?\.\(false\);/);
 });
 
-test('a paused run holds the debug cards still and resume shows the newest values',async()=>{
-  const {createDebugClient}=await import('../../../embedded/plugins/debug/browser/client.mjs');
-  const client=createDebugClient({WebSocket:class{} as never}), seen:number[]=[];
-  const stop=client.subscribe('core.frame',()=>seen.push(1));
-  const before=seen.length;
-  client.setPaused(true); client.setPlugins([]); assert.equal(seen.length,before,'no card update while paused');
-  client.setPaused(false); assert.ok(seen.length>before,'resume refreshes the cards');
-  stop(); client.close();
-  const [board,app]=await Promise.all([fs.readFile(path.resolve(import.meta.dirname,'../../../embedded/plugins/debug/browser/board.mjs'),'utf8'),fs.readFile(path.resolve(import.meta.dirname,'../ui/app.js'),'utf8')]);
-  assert.match(board,/client\.setPaused\(!!live\?\.paused\);/);
+test('the console forwards run pause state to its Debug client',async()=>{
+  // Client pause/replay and board wiring are tested by the Debug owner's suite.
   // The console's Debug tab (every page) holds the running app's widgets while it is paused.
   assert.match(await fs.readFile(new URL('../ui/console-debug.js',import.meta.url),'utf8'),/view\.client\?\.setPaused\?\.\(!!run\?\.paused\);/);
 });

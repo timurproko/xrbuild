@@ -4,9 +4,11 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {pathToFileURL} from 'node:url';
 import {test} from 'node:test';
+import {createRequire} from 'node:module';
 const core=process.env.XRB_CORE;
+const coreModules=createRequire(path.join(core,'packages/plugin-api/index.ts'));
 if(!core)throw Error('Public catalog checks require explicit XRB_CORE');
-const {validateManifest}=await import(pathToFileURL(path.join(core,'packages/control-panel/src/projects.ts')).href);
+const {validateManifest}=await import(pathToFileURL(coreModules.resolve('@xr-build/control-panel/packaging')).href);
 const groups=['core/launcher','core/ui-kit','archive/eyes-check','archive/hands-check','archive/hello-cube','archive/rig-check','archive/touch-check'];
 test('all seven product projects retain sections/archives and portable inactive defaults',async()=>{
  for(const group of groups){const m=JSON.parse(await fs.readFile(path.join(core,'embedded/projects',group,'app.json'),'utf8'));

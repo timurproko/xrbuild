@@ -1,3 +1,4 @@
+import { pluginApiPath } from './plugin-api-location.ts';
 import type { ResolvedPlugin } from './extension-catalog.ts';
 import { readUserPluginConfig, type UserPluginConfig } from './plugin-config.ts';
 
@@ -18,6 +19,7 @@ export function notifyPanel(toast: PanelToast): void {
 /** Factories receive the owning source and selected writable workspace, not process-global environment state. */
 export interface PluginServiceContext {
   core?: string;
+  pluginApi: string;
   workspace: string;
   plugin: ResolvedPlugin;
   config: UserPluginConfig | null;
@@ -27,5 +29,5 @@ export interface PluginServiceContext {
   toast(toast: PanelToast): void;
 }
 export async function pluginServiceContext(plugin: ResolvedPlugin, workspace: string, core?: string, runtimeRoot: string | null = null): Promise<PluginServiceContext> {
-  return { core, workspace, toast: toast => notifyPanel({ ...toast, title: toast?.title || plugin.meta.title || plugin.id }), plugin: runtimeRoot && plugin.origin === 'bundled' ? { ...plugin, installRoot: runtimeRoot } : plugin, runtimeRoot, config: plugin.meta.config === undefined ? null : await readUserPluginConfig(workspace, plugin.id, plugin.meta.config, { create: false }) };
+  return { core, pluginApi: pluginApiPath(core), workspace, toast: toast => notifyPanel({ ...toast, title: toast?.title || plugin.meta.title || plugin.id }), plugin: runtimeRoot && plugin.origin === 'bundled' ? { ...plugin, installRoot: runtimeRoot } : plugin, runtimeRoot, config: plugin.meta.config === undefined ? null : await readUserPluginConfig(workspace, plugin.id, plugin.meta.config, { create: false }) };
 }

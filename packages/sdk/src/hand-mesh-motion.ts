@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/hand-mesh-motion.ts';
+export { retainedMeshMotion, rebaseRetainedMeshTransform, meshMotion, MESH_MAX_RESIDUAL_M } from '@app/runtime/core';

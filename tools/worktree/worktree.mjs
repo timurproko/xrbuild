@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { coreNativeDepsDir, migrateLegacyNativeDeps } from '../fetch-deps/native-deps.mjs';
+import { coreNativeDepsDir, migrateLegacyNativeDeps } from '@xr-build/fetch-deps/native-deps';
 
 // The branch types of the shared delivery workflow.
 const TYPES = ['feature', 'fix', 'refactor', 'docs', 'test', 'chore', 'style'];

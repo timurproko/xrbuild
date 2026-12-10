@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
 import { HttpError } from './http.ts';
-import { handProfile, type HandProfile } from '../../runtime/src/hand-profile.ts';
+import { handProfile, type HandProfile } from '@app/runtime/core';
 import { correctionChoice } from './hand-correction-state.ts';
 import { meshChoice, type MeshChoice } from './hand-mesh-state.ts';
 import { readHandsState, writeHandsState, validHandProviderKey, type HandsState } from './hands-state.ts';

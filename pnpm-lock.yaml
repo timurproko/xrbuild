@@ -14,6 +14,9 @@ importers:
       '@types/three':
         specifier: 0.170.0
         version: 0.170.0
+      '@xr-build/control-panel':
+        specifier: workspace:*
+        version: link:packages/control-panel
       typescript:
         specifier: 5.9.3
         version: 5.9.3
@@ -24,6 +27,21 @@ importers:
 
   packages/control-panel:
     dependencies:
+      '@app/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@xr-build/app-icon':
+        specifier: workspace:*
+        version: link:../app-icon
+      '@xr-build/dev-panel':
+        specifier: workspace:*
+        version: link:../../tools/dev-panel
+      '@xr-build/fetch-deps':
+        specifier: workspace:*
+        version: link:../../tools/fetch-deps
+      '@xr-build/vendored':
+        specifier: workspace:*
+        version: link:../../tools/vendored
       acorn:
         specifier: 8.15.0
         version: 8.15.0
@@ -36,14 +54,62 @@ importers:
       yaml:
         specifier: 2.8.3
         version: 2.8.3
+    devDependencies:
+      '@xr-build/charts':
+        specifier: workspace:*
+        version: link:../charts
+      '@xr-build/desktop-package':
+        specifier: workspace:*
+        version: link:../desktop-package
+      '@xr-build/embedded-tools':
+        specifier: workspace:*
+        version: link:../../tools/embedded
+      '@xr-build/panel-bootstrap':
+        specifier: workspace:*
+        version: link:../../tools/panel-bootstrap
+      '@xr-build/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      '@xr-build/ui-kit':
+        specifier: workspace:*
+        version: link:../ui-kit
 
-  packages/desktop-package: {}
+  packages/desktop-package:
+    dependencies:
+      '@xr-build/control-panel':
+        specifier: workspace:*
+        version: link:../control-panel
+
+  packages/plugin-api:
+    dependencies:
+      '@app/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@xr-build/app-icon':
+        specifier: workspace:*
+        version: link:../app-icon
+      '@xr-build/control-panel':
+        specifier: workspace:*
+        version: link:../control-panel
+      '@xr-build/desktop-package':
+        specifier: workspace:*
+        version: link:../desktop-package
+      '@xr-build/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+    devDependencies:
+      '@xr-build/react':
+        specifier: workspace:*
+        version: link:../react
 
   packages/react:
     dependencies:
       '@app/runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@xr-build/sdk':
+        specifier: workspace:*
+        version: link:../sdk
     devDependencies:
       '@react-three/fiber':
         specifier: 9.8.2
@@ -54,6 +120,9 @@ importers:
       '@types/react-dom':
         specifier: 19.2.3
         version: 19.2.3(@types/react@19.2.14)
+      '@xr-build/ui-kit':
+        specifier: workspace:*
+        version: link:../ui-kit
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -101,6 +170,9 @@ importers:
         specifier: workspace:*
         version: link:../runtime
     devDependencies:
+      '@xr-build/control-panel':
+        specifier: workspace:*
+        version: link:../control-panel
       three:
         specifier: 0.170.0
         version: 0.170.0
@@ -136,19 +208,66 @@ importers:
         specifier: 4.20.6
         version: 4.20.6
 
-  tools/fetch-deps: {}
+  tools/dev-panel:
+    dependencies:
+      '@xr-build/control-panel':
+        specifier: workspace:*
+        version: link:../../packages/control-panel
+      '@xr-build/panel-bootstrap':
+        specifier: workspace:*
+        version: link:../panel-bootstrap
 
-  tools/name-guard: {}
+  tools/embedded:
+    dependencies:
+      '@xr-build/control-panel':
+        specifier: workspace:*
+        version: link:../../packages/control-panel
 
-  tools/panel-bootstrap: {}
+  tools/fetch-deps:
+    dependencies:
+      '@xr-build/control-panel':
+        specifier: workspace:*
+        version: link:../../packages/control-panel
+
+  tools/module-boundaries:
+    devDependencies:
+      '@xr-build/panel-bootstrap':
+        specifier: workspace:*
+        version: link:../panel-bootstrap
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  tools/name-guard:
+    dependencies:
+      '@xr-build/vendored':
+        specifier: workspace:*
+        version: link:../vendored
+
+  tools/panel-bootstrap:
+    devDependencies:
+      '@xr-build/control-panel':
+        specifier: workspace:*
+        version: link:../../packages/control-panel
 
   tools/pr-automation: {}
 
-  tools/public-history: {}
+  tools/public-history:
+    dependencies:
+      '@xr-build/name-guard':
+        specifier: workspace:*
+        version: link:../name-guard
+      '@xr-build/vendored':
+        specifier: workspace:*
+        version: link:../vendored
 
   tools/vendored: {}
 
-  tools/worktree: {}
+  tools/worktree:
+    dependencies:
+      '@xr-build/fetch-deps':
+        specifier: workspace:*
+        version: link:../fetch-deps
 
 packages:
 

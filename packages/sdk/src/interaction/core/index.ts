@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../../../runtime/src/interaction/core/index.ts';
+export { Interactor, MOUSE_ID, FIRST_CONTROLLER_ID, isHandId, type InteractorOptions, type RayPointerState, type RayDownOptions, Target, PokeTarget, PinchTarget, GrabTarget, VolumeTarget, isRaySource, type AnyTarget, type TargetKind, type EventSource, type RaySource, type TargetEvent, type TargetState, type TargetListener, type PokeOptions, type PointOptions, DEFAULT_TUNING, type InteractionTuning, MouseCursor, type MouseCursorOptions } from '@app/runtime';

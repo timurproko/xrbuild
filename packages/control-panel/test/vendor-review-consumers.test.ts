@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { packager } from '../../desktop-package/src/packager.ts';
+import { packager } from '@xr-build/desktop-package/testing';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
 import { archiveSourceDelivery } from '../src/source-export.ts';
 import { inspectZip } from '../src/artifact-zip.ts';

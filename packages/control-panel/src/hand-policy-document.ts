@@ -1,4 +1,4 @@
-import { handProfile, type HandProfile } from '../../runtime/src/hand-profile.ts';
+import { handProfile, type HandProfile } from '@app/runtime/core';
 export type HandPolicy = 'off' | 'native' | 'webxr';
 /** What a headset build declares as input (`__APP_XR_INPUTS__`); only headset pages carry it. */
 export type ControllerModelsMode = 'realistic' | 'simple' | 'off';

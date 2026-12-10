@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { refineHandStep, HAND_ANGLE_LIMITS, type RefinerState } from '../src/hand-refiner.ts';
 import { providerFrame } from './hand-provider-fixtures.ts';
-import { JOINT_GROUPS } from '../../sdk/test/stability.ts';
+import { JOINT_GROUPS } from '@app/runtime/testing';
 
 for(const side of ['left','right'] as const) for(const turned of [false,true]) {
   test(`provider-convention ${side}, rotated=${turned}: positive feasible palmward curl`,()=>{

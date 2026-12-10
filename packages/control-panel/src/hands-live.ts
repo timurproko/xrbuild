@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { type HandProfile } from '../../runtime/src/hand-profile.ts';
-import { type HandDrawing, type HandProfileEnvelope, MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, encodeProfileControl, decodeProfileControl, matchesProfileAck } from '../../runtime/src/hand-profile-control.ts';
+import { type HandProfile } from '@app/runtime/core';
+import { type HandDrawing, type HandProfileEnvelope, MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, encodeProfileControl, decodeProfileControl, matchesProfileAck } from '@app/runtime/core';
 export const HAND_PROFILE_ACK_TIMEOUT_MS = 3000;
 export class LiveHands {
   envelope: HandProfileEnvelope;

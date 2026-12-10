@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime/ui instead. */
-export * from '../../runtime/src/ui/trackball.ts';
+export { robotHead, Trackball } from '@app/runtime/ui';

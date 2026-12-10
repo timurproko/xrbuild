@@ -9,7 +9,7 @@ import { legacyDeliveryDecision, logDeliveryDecisions, portableClosureSummary } 
 import type { DeliveryDecision } from './delivery-prerequisites.ts';
 import { meshChoice } from './hand-mesh-state.ts';
 import { meshDeliveryOwner, resolveMeshPackage, verifyMeshPackage } from './hand-mesh-package.ts';
-import { handProfile } from '../../runtime/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 import { assertPrerequisiteHost } from './prerequisite-support.ts';
 import { SETUP_RESOURCE_PREFIX } from './prerequisite-resources.ts';
 import { frozenHostConfig } from './host-package-config.ts';

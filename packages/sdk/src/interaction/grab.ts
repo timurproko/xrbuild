@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../../runtime/src/interaction/grab.ts';
+export { palmQuaternion, pinchCentre, nearestTarget, type GrabRotateOptions, GrabRotate, type SelectTarget } from '@app/runtime/core';

@@ -1,7 +1,7 @@
 // Operational runtime inventories. These checks are not a redistribution audit or a build-code sandbox.
-import { validCameraOptions, validDebugWidget, type DebugOverlayConfig } from '../../runtime/src/debug-overlay.ts';
+import { validCameraOptions, validDebugWidget, type DebugOverlayConfig } from '@app/runtime/core';
 import { validShortcut } from '../ui/shortcut.js';
-import { handProfile } from '../../runtime/src/hand-profile.ts';
+import { handProfile, type HandProfile } from '@app/runtime/core';
 import { debugTopicDeclarations, type PluginDebugConfig } from './debug-topic-contract.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -11,8 +11,8 @@ import { PANEL_DIR } from './env.ts';
 import { machineLocalValue, permitsTargetMachinePath } from './target-machine-paths.ts';
 import type { ProgressSink } from './progress-report.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { isCursorScale, isCursorStyle } from '../../runtime/src/cursor-style.ts';
-import { isAppVersion } from '../../runtime/src/host.ts';
+import { isCursorScale, isCursorStyle } from '@app/runtime';
+import { isAppVersion } from '@app/runtime/core';
 
 export const RUNTIME_MANIFEST = 'xrb-runtime.json';
 const HOST_FILES = new Set(['app-host.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'natives_blob.bin', 'libcef.dll', 'chrome_elf.dll', 'libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll']);
@@ -339,7 +339,7 @@ async function stagedContentFingerprintPass(root: string, signal?: AbortSignal, 
 export function stagedContentFingerprint(...args: Parameters<typeof stagedContentFingerprintPass>) { return withPathPass(() => stagedContentFingerprintPass(...args)); }
 
 /** Only selected provider configuration; do not ship incidental project state. */
-export function portableHostConfig(o: { targetMachinePaths?: object; handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile; debugTopics?: PluginDebugConfig; debug?: DebugOverlayConfig } }) {
+export function portableHostConfig(o: { targetMachinePaths?: object; handProfile?: HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; handProfile?: HandProfile; debugTopics?: PluginDebugConfig; debug?: DebugOverlayConfig } }) {
   if (!o.config) throw new Error('the desktop package needs the effective host configuration');
   const selection = o.selection, selected = new Set([selection.input, ...(selection.inputs ?? []), selection.display, selection.platform].filter(Boolean));
   for (const id of selected) if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)) throw new Error('Invalid package provider identity');

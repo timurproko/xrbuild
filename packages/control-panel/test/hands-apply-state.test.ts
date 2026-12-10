@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { handsEditorRevisions } from '../ui/hands-editor-revisions.js';
 import { LiveHands, HAND_PROFILE_ACK_TIMEOUT_MS } from '../src/hands-live.ts';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 
 const a = 'a'.repeat(64), b = 'b'.repeat(64), c = 'c'.repeat(64);
 test('revision histories distinguish incorporated own notifications from concurrent foreign edits', () => {

@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import React, { useRef } from 'react';
 import * as THREE from 'three';
 import { mountXrbApp, useXrbPointer, useXrbTarget } from '../src/index.ts';
-import { createXrbApp, PinchTarget } from '../../sdk/src/index.ts';
-import { pointerProvenance } from '../../sdk/src/pointer.ts';
-import { openHand } from '../../sdk/test/fixtures.ts';
-import type { Hand } from '../../sdk/src/hands.ts';
+import { createXrbApp, PinchTarget } from '@xr-build/sdk';
+import { pointerProvenance } from '@app/runtime/core';
+import { openHand } from '@xr-build/sdk/testing';
+import type { Hand } from '@app/runtime/core';
 import { fixture, installPointerEvents } from './fixture.ts';
 
 (globalThis as Record<string, unknown>).innerWidth = 800;

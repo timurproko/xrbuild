@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { HandMeshClient, meshRuntime, pageMeshRuntime } from '../../runtime/src/hand-mesh-client.ts';
-import { MESH_RETENTION_POLICY as policy } from '../../runtime/src/hand-mesh-retention.ts';
-import { encodeMeshResult } from '../../runtime/src/hand-mesh-protocol.ts';
-import { poseAt } from '../../sdk/test/mesh-motion-bench.ts';
+import { HandMeshClient, meshRuntime, pageMeshRuntime } from '@app/runtime/core';
+import { MESH_RETENTION_POLICY as policy } from '@app/runtime/core';
+import { encodeMeshResult } from '@app/runtime/core';
+import { poseAt } from '@xr-build/sdk/testing';
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 test('actual app and Hands construction snippets share tracked lifetime and retirement fences', async t => {

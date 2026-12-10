@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { handMeshDeclaration, meshPreparationAllowance } from '../src/hand-mesh-contract.ts';
-import { MESH_CAPABILITIES } from '../../sdk/src/hand-mesh-protocol.ts';
-import { HandInput } from '../../sdk/src/hands.ts';
-import { handsMessage } from '../../sdk/test/fixtures.ts';
-import { decodeMessage, type HandsMessage } from '../../sdk/src/protocol.ts';
+import { MESH_CAPABILITIES } from '@app/runtime/core';
+import { HandInput } from '@app/runtime/core';
+import { handsMessage } from '@xr-build/sdk/testing';
+import { decodeMessage, type HandsMessage } from '@app/runtime';
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 function plugin(allowance = 30000) {
   return { owner: 'workspace:fixture', id: 'surface', label: 'Fixture', available: true, reason: '', program: process.execPath,

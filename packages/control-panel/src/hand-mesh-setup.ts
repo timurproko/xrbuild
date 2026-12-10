@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { pluginApiPath } from './plugin-api-location.ts';
 import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
 import { createWriteStream } from 'node:fs';
 import path from 'node:path';
@@ -103,15 +104,15 @@ async function savedSettings(core: string, workspace: string, owner: string): Pr
 }
 
 /** The first declared kind the current settings need that is not installed yet (null when everything needed is there). */
-export async function neededKind(module: SetupModule, settings: Record<string, unknown>): Promise<MeshSetupKind | null> {
+export async function neededKind(module: SetupModule, settings: Record<string, unknown>, context: object = {}): Promise<MeshSetupKind | null> {
   const kinds = validKinds(module.setupKinds); if (!kinds.length) return null;
-  const status = await module.status?.({}).catch(() => null) as Record<string, unknown> | null;
+  const status = await module.status?.(context).catch(() => null) as Record<string, unknown> | null;
   return kinds.find(k => (!k.requires || settings[k.requires.setting] === k.requires.value) && !installedKind(status, k.id)) ?? null;
 }
 
 /** Which declared runtime the plugin's saved settings still need, and the setting that asks for it, for the layer card's Install. */
 export async function meshSetupNeeded(core: string, workspace: string, owner: string): Promise<{ kind: string; label: string; setting: string | null } | null> {
-  try { const { module } = await setupModule(core, workspace, owner); const kind = await neededKind(module, await savedSettings(core, workspace, owner)); return kind && { kind: kind.id, label: kind.label, setting: kind.requires?.setting ?? null }; }
+  try { const { module } = await setupModule(core, workspace, owner); const kind = await neededKind(module, await savedSettings(core, workspace, owner), { core, workspace, pluginApi: pluginApiPath(core) }); return kind && { kind: kind.id, label: kind.label, setting: kind.requires?.setting ?? null }; }
   catch { return null; }
 }
 
@@ -149,10 +150,11 @@ export async function receiveMeshSetupInput(body: Readable, extension: string, u
 /** What the setup would download, from where and under which licences. Downloads nothing. */
 export async function meshSetupPlan(core: string, workspace: string, owner: string): Promise<MeshSetupPlan> {
   const { module, plugin } = await setupModule(core, workspace, owner);
-  const kinds = validKinds(module.setupKinds), needed = await neededKind(module, await savedSettings(core, workspace, owner));
+  const context = { core, workspace, pluginApi: pluginApiPath(core) };
+  const kinds = validKinds(module.setupKinds), needed = await neededKind(module, await savedSettings(core, workspace, owner), context);
   const kind = needed ?? kinds[0] ?? null;
-  const plan = module.plan(kind ? { kind: kind.id } : {});
-  const status = await module.status?.({}).catch(() => null) as Record<string, unknown> | null;
+  const plan = module.plan({ ...context, ...(kind ? { kind: kind.id } : {}) });
+  const status = await module.status?.(context).catch(() => null) as Record<string, unknown> | null;
   const installed = kind ? !needed && installedKind(status, kind.id) : installedKind(status, 'cpu');
   // Python downloads join the same plan and consent: they are listed with the plugin's, and the lock binds the consent.
   const python = installed ? null : pythonRequest(plan.python, plugin.meta.python);
@@ -228,7 +230,7 @@ export async function installMeshSetup(core: string, workspace: string, owner: s
   if (refresh && module.refresh) {
     // Already installed: re-check its files and bind them to the current plugin version instead of downloading again.
     ctx.line(`Checking the installed ${plugin.meta.title ?? plugin.id} runtime for this plugin version.`);
-    await module.refresh({ core, workspace, owner: plugin.key, signal });
+    await module.refresh({ core, pluginApi: pluginApiPath(core), workspace, owner: plugin.key, signal });
     ctx.line(`${plugin.meta.title ?? plugin.id} is ready.`);
     return;
   }
@@ -250,7 +252,7 @@ export async function installMeshSetup(core: string, workspace: string, owner: s
     install: (dest, options = {}) => installPythonRuntime(declaration, dest, { set: python.set, interpreter: python.interpreter, findLinks: options.findLinks, onProgress, signal }) };
   // The plugin consented to its own plan; a '+' suffix only binds the shared Python part of the same consent.
   await module.install({ ...(kind ? { kind } : {}), ...(from ? { from } : {}), ...(interpreter ? { python: interpreter } : {}),
-    consent: consent.split('+')[0], core, workspace, owner: plugin.key, signal, onProgress });
+    consent: consent.split('+')[0], core, pluginApi: pluginApiPath(core), workspace, owner: plugin.key, signal, onProgress });
   // A setup that ignores the signal still finishes, so report the cancel only when it actually stopped.
   signal?.throwIfAborted();
   ctx.line(`${plugin.meta.title ?? plugin.id} installed.`);

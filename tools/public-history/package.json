@@ -1,1 +1,6 @@
-{ "name": "@xr-build/public-history", "version": "0.0.0", "private": true, "type": "module", "scripts": { "test": "node --test" } }
+{
+  "name": "@xr-build/public-history", "version": "0.0.0", "private": true, "type": "module",
+  "exports": { ".": "./audit.mjs" },
+  "dependencies": { "@xr-build/name-guard": "workspace:*", "@xr-build/vendored": "workspace:*" },
+  "scripts": { "test": "node --test" }
+}

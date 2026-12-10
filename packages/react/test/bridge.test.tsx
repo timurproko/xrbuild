@@ -139,7 +139,7 @@ test('headset session transitions cannot install a Fiber XR loop; components adv
   } });
   // The SDK discovers XR during creation, so create a new runtime after installing it.
   f.app.dispose();
-  const { createXrbApp } = await import('../../sdk/src/index.ts');
+  const { createXrbApp } = await import('@xr-build/sdk');
   const app = createXrbApp(f.renderer, { autoStart: false, xrb: { pointer: false, xr: { button: false } } });
   const xrFrame = { getViewerPose: () => null } as unknown as XRFrame;
   f.renderer.xr.getFrame = () => xrFrame;

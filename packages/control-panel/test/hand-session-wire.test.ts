@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decodeMessage } from '../../sdk/src/protocol.ts';
+import { decodeMessage } from '@app/runtime';
 import { providerPacket, sessionPacket, createSessionClock } from '../ui/hands-session-wire.js';
 function packet(count = 0) { const data = new Uint8Array(32 + count * 456), v = new DataView(data.buffer); v.setUint8(0, 2); v.setUint8(1, 2); v.setUint32(4, 1, true); v.setFloat64(8, 1010, true); v.setFloat64(16, 1000, true); v.setFloat32(24, 120, true); v.setUint8(28, count); v.setUint8(29, 7); return data; }
 test('raw packet validation preserves empty/all-255 hands and rejects normalization, duplicates, invalid fields and lengths', () => {

@@ -11,7 +11,7 @@ import { readHandsState, saveHandsState, saveHandAdjustments } from '../src/hand
 import { listProviders } from '../src/host-build.ts';
 import { discoverHandProviders } from '../src/hand-providers.ts';
 import { providerRunSchemas } from '../src/project-provider-settings.ts';
-import { appLaunchUrl, appResumeUrl } from '../../sdk/src/launch-context.ts';
+import { appLaunchUrl, appResumeUrl } from '@app/runtime/core';
 
 async function fixture() {
   const root = await fs.realpath(await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hand-context-')));

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import React from 'react';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const { componentApp }=await import(pathToFileURL(path.join(process.env.XRB_CORE,'packages/react/test/component-app.fixture.mjs')));
+const { componentApp }=await import(pathToFileURL(createRequire(path.join(process.env.XRB_CORE,'packages/plugin-api/index.ts')).resolve('@xr-build/react/testing')));
 const all=state=>{const controls=[];state.app.scene.updateMatrixWorld(true);state.app.scene.traverse(o=>{if(o.userData.control===o)controls.push(o);});return controls;};
 
 test('public entry exports scene and controls without running the showcase',async()=>{

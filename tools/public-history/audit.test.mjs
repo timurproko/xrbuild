@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { audit } from './audit.mjs';
-import { hashOf } from '../name-guard/name-guard.mjs';
+import { hashOf } from '@xr-build/name-guard';
 
 const scratch = fileURLToPath(new URL('../../.artifacts/', import.meta.url));
 const banned = new Set([hashOf('restrictedfixture')]);

@@ -19,7 +19,7 @@ export { hostPaths, hostCachePaths, resolvedHostPaths } from './host-artifacts.t
 export { nativeBinaryFingerprint } from './plugin-artifacts.ts';
 import { mergeProviderProbes, providerQuery } from './native-provider-validation.ts';
 import { nativeDependencyRoot } from './native-dependencies.ts';
-import { coreNativeDepsDir } from '../../../tools/fetch-deps/native-deps.mjs';
+import { coreNativeDepsDir } from '@xr-build/fetch-deps/native-deps';
 import { rebuildPluginContributions } from './plugin-native-rebuild.ts';
 import { acquireHostBuildLock } from './host-build-lock.ts';
 import { timed } from './step-timing.ts';
@@ -233,8 +233,15 @@ export async function nativePluginPlan(repo: string, workspace: string, includeD
 export function resolvedPluginCmakeVars(repo: string, project: NativePluginProject, coreDependencies = coreNativeDepsDir(repo)): string[] {
   const p = (value: string) => value.split(path.sep).join('/');
   const dependencies = canonicalFuturePath(project.plugin.dependencyRoot) === canonicalFuturePath(coreNativeDepsDir(repo)) ? coreDependencies : project.plugin.dependencyRoot;
-  return [`-DXRB_PLUGIN_SDK=${p(path.join(repo, 'native/plugin-sdk'))}`, `-DXRB_THIRD_PARTY=${p(dependencies)}`,
-    `-DXRB_CORE_THIRD_PARTY=${p(coreDependencies)}`, `-DXRB_PLUGIN_BIN_DIR=${p(project.outputDir)}`];
+  return pluginCmakeVariables({ core: repo, workspace: project.plugin.workspaceRoot, dependencyRoot: dependencies, bin: project.outputDir, coreDependencies });
+}
+
+export const pluginSdkRoot = (core: string): string => path.join(core, 'native/plugin-sdk');
+
+export function pluginCmakeVariables({ core, workspace, dependencyRoot = path.join(workspace, 'third_party'), bin, coreDependencies = coreNativeDepsDir(core) }: { core: string; workspace: string; dependencyRoot?: string; bin: string; coreDependencies?: string }): string[] {
+  const p = (value: string) => value.split(path.sep).join('/');
+  return [`-DXRB_PLUGIN_SDK=${p(pluginSdkRoot(core))}`, `-DXRB_THIRD_PARTY=${p(dependencyRoot)}`,
+    `-DXRB_CORE_THIRD_PARTY=${p(coreDependencies)}`, `-DXRB_PLUGIN_BIN_DIR=${p(bin)}`];
 }
 
 export async function resolvedHostFreshness(repo: string, workspace: string, coreOnly = false, origin?: 'bundled' | 'workspace'): Promise<HostFreshness> {

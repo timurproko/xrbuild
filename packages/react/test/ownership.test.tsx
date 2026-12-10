@@ -119,7 +119,7 @@ test('disposal during asynchronous renderer XR setup retires the late session', 
   } });
   const original = f.renderer.xr.setSession.bind(f.renderer.xr);
   f.renderer.xr.setSession = async (session) => { entered(); await gate; await original(session); };
-  const { createXrbApp } = await import('../../sdk/src/index.ts');
+  const { createXrbApp } = await import('@xr-build/sdk');
   const app = createXrbApp(f.renderer, { autoStart: false, xrb: { pointer: false, xr: { button: false } } });
   try {
     await settle(); const entering = app.xrb.enterXR(); await ready;

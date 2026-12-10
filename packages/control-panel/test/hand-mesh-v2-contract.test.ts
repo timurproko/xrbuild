@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
-import { MESH_CAPABILITIES, unknownMeshObservations, decodeMeshResult } from '../../sdk/src/hand-mesh-protocol.ts';
+import { MESH_CAPABILITIES, unknownMeshObservations, decodeMeshResult } from '@app/runtime/core';
 import { fileURLToPath } from 'node:url';
 const fixture = fileURLToPath(new URL('./fixtures/hand-mesh-sidecar.mjs', import.meta.url));
 export const modernPlugin = () => ({ owner: 'workspace:fixture', id: 'surface', label: 'Fixture', reason: '', available: true, program: process.execPath,

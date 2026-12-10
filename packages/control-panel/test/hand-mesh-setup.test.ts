@@ -16,9 +16,9 @@ const handMesh = { version: 2, id: 'surface', label: 'Fixture mesh', program: 'p
   capabilities: ['final-pose-observations-v1'], settingsVersion: 1, settings: [{ key: 'quality', label: 'Quality', type: 'number', min: 1, max: 3, default: 2 }] };
 // A stand-in installer: it records the call instead of downloading anything.
 const setupModule = `export const calls = [];
-export function plan() { return { consent: 'c0ffee', destination: 'home/g1', downloadBytes: 2097152, installedBytes: 4194304, licences: ['MIT'],
+export function plan(options) { globalThis.fixturePlan = options; return { consent: 'c0ffee', destination: 'home/g1', downloadBytes: 2097152, installedBytes: 4194304, licences: ['MIT'],
   items: [{ kind: 'asset', name: 'model', version: '1', publisher: 'Example', licence: 'MIT', bytes: 2097152, url: 'https://example.invalid/m', sha256: 'x' }] }; }
-export async function status() { return { cpu: { installed: false } }; }
+export async function status(options) { globalThis.fixtureStatus = options; return { cpu: { installed: false } }; }
 export async function install(options) { globalThis.fixtureInstall = options; options.onProgress({ step: 'download', done: 1048576, total: 2097152 }); options.onProgress({ step: 'self-check' }); }`;
 
 test('post-processing plugins offer their prerequisite setup and stay selectable before it runs', async () => {
@@ -34,9 +34,15 @@ test('post-processing plugins offer their prerequisite setup and stay selectable
     assert.deepEqual({ consent: plan.consent, installed: plan.installed, items: plan.items }, { consent: 'c0ffee', installed: false,
       items: [{ name: 'model', version: '1', publisher: 'Example', licence: 'MIT', bytes: 2097152 }] }, 'the plan exposes sizes and licences, not download URLs');
     assert.equal(plan.steps, null, 'a plan that declares no steps gets no step counter');
+    const { pathToFileURL } = await import('node:url');
+    for (const options of [(globalThis as any).fixturePlan, (globalThis as any).fixtureStatus]) {
+      assert.equal(options.core, core);
+      assert.equal((await import(pathToFileURL(options.pluginApi).href)).PLUGIN_API_VERSION, 1);
+    }
     const lines: string[] = [];
     await installMeshSetup(core, workspace, 'workspace:fixture-mesh', 'c0ffee', { line: text => lines.push(text), run: async () => {} });
     const options = (globalThis as any).fixtureInstall;
+    assert.equal((await import(pathToFileURL(options.pluginApi).href)).PLUGIN_API_VERSION, 1);
     assert.equal(options.consent, 'c0ffee'); assert.equal(options.owner, 'workspace:fixture-mesh'); assert.equal(options.core, core); assert.equal(options.workspace, workspace);
     assert.equal(lines[0], 'Installing Fixture mesh.'); assert.deepEqual(lines.slice(1), ['download: 1.0 MB of 2.0 MB (50%)', 'self-check…', 'Fixture mesh installed.']);
     await assert.rejects(meshSetupPlan(core, workspace, 'workspace:missing'), MeshSetupUnavailable);
@@ -95,6 +101,8 @@ test('a runtime prepared for an older plugin version needs setup, and Install re
     const lines: string[] = [];
     await installMeshSetup(core, workspace, 'workspace:fixture-mesh', plan.consent, { line: text => lines.push(text), run: async () => {} }, undefined, plan.kind, plan.refresh);
     assert.equal((globalThis as any).fixtureRefresh.owner, 'workspace:fixture-mesh');
+    const { pathToFileURL } = await import('node:url');
+    assert.equal((await import(pathToFileURL((globalThis as any).fixtureRefresh.pluginApi).href)).PLUGIN_API_VERSION, 1);
     assert.equal((globalThis as any).fixtureInstall, undefined, 'nothing is downloaded or reinstalled');
     assert.match(lines.at(-1) ?? '', /ready/);
   } finally {

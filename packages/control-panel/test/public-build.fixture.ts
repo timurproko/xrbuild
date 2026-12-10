@@ -15,7 +15,7 @@ import { DeliveryGateError, verifyDelivery } from '../src/delivery-gates.ts';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
 import { runProcess } from '../src/jobs.ts';
 import { readZipEntry } from '../src/packages.ts';
-import { packager } from '../../desktop-package/src/packager.ts';
+import { packager } from '@xr-build/desktop-package/testing';
 import type { PackagerBuildOptions } from '../src/packagers.ts';
 import { peFixture } from './pe.fixture.ts';
 

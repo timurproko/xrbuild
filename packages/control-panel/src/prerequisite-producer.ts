@@ -62,7 +62,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // fetch-deps" when the JSON header is missing; host-build.ts passes the core root from coreNativeDepsDir. The panel
 // still passes XRB_THIRD_PARTY explicitly, the pinned files are the same, and the sources, flags and metadata of a
 // compiled host are unchanged. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'ef3ccee452cd073a146497ba016578a5347fda055e4774e77a6f47173a97d365';
+// Reviewed after module-api-boundaries: native inputs and portable verification are unchanged. host-build.ts uses
+// the published dependency entry and delegates the same CMake variables to pluginCmakeVariables; host-artifacts.ts
+// adds the pure hostRuntimeDirectory query. Only these recipe bytes changed; flags, receipts and metadata did not.
+// The audited setup resources remain unchanged and the Rebuild metadata test checks both pins together.
+export const REVIEWED_PREREQUISITE_PRODUCER = '0ef0ab66b89844eb8c3a163827f12b36c30d1474581bbb6913aeb56135fdd680';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

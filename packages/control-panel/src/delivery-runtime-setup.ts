@@ -2,6 +2,7 @@
 // Resolution itself stays data only (delivery-prerequisites.ts); this step runs first, in the Build job, and only for
 // a missing or outdated generation of a plugin that exports a preparation. Everything else stays blocked as before.
 import fs from 'node:fs/promises';
+import { pluginApiPath } from './plugin-api-location.ts';
 import { pathToFileURL } from 'node:url';
 import { exclusion, readDeliveryDeclaration, type DeliveryNode, type DeliveryOwner, type DeliveryUse } from './delivery-prerequisites.ts';
 import { deliveryRuntimeDeclaration } from './delivery-runtime.ts';
@@ -20,7 +21,7 @@ export interface DeliveryRuntimePreparation {
   node: { id: string; label: string; runtime: { id: string; generation: string; program: string } };
   /** The plugin's settings for each app role that selected this runtime. */
   settings: Record<string, unknown>[];
-  owner: string; sourceRoot: string; dependencyRoot: string; userRoot: string; core: string; workspace: string;
+  owner: string; sourceRoot: string; dependencyRoot: string; userRoot: string; core: string; workspace: string; pluginApi: string;
   log(line: string): void; signal?: AbortSignal;
 }
 interface PreparationModule { prepare(options: DeliveryRuntimePreparation): Promise<unknown> }
@@ -84,7 +85,7 @@ export async function prepareDeliveryRuntimes(owners: DeliveryOwner[], use: Deli
       const module = await import(`${pathToFileURL(resolved.file).href}?delivery-runtime-setup=${stat.mtimeMs}-${stat.size}`) as Partial<PreparationModule>;
       if (typeof module.prepare !== 'function') throw new Error(`${node.label}: the plugin's runtime preparation has no prepare function`);
       await module.prepare({ node: preparedNode(node), settings: structuredClone(settings), owner: owner.key, sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, userRoot,
-        core: context.core, workspace: context.workspace, log: context.log, signal: context.signal });
+        core: context.core, pluginApi: pluginApiPath(context.core), workspace: context.workspace, log: context.log, signal: context.signal });
     })().finally(() => running.delete(key));
     running.set(key, pending);
     await pending;

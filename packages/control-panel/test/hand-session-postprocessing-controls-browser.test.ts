@@ -9,7 +9,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { HandMeshProcess } from '../src/hand-mesh-process.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
-import { MESH_CAPABILITIES } from '../../sdk/src/hand-mesh-protocol.ts';
+import { MESH_CAPABILITIES } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 test('merged post-processing controls apply, prepare, fail/retry, select None and switch plugins on a real Hands mesh owner', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 45000 }, async t => {

@@ -7,7 +7,7 @@ import { validateSettings, effectiveSettings, type PluginSetting } from '../src/
 import { DebugTools } from '../src/debug-tools.ts';
 import { REPO } from '../src/env.ts';
 import { debugScratchRoot } from './helpers/debug-scratch.ts';
-import { FakeDocument } from '../../charts/test/fake-dom.js';
+import { FakeDocument } from '@xr-build/charts/testing';
 
 /** The built-in Cameras preset: the cameras card, then a second one showing the IR stream. */
 const CAMERAS_CARDS = ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }];

@@ -10,7 +10,7 @@ import { stagePackagerInputs } from '../src/package-staging.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { readProject } from '../src/projects.ts';
-import { DEFAULT_CONTROLLER_MAPPING } from '../../runtime/src/controller-mapping.ts';
+import { DEFAULT_CONTROLLER_MAPPING } from '@app/runtime';
 
 const html = '<!doctype html><html><head><script type="module" src="main.js"></script></head><body></body></html>';
 const baked = (page: string) => {

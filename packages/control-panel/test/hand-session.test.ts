@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { HandSessions } from '../src/hand-session.ts';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 const worker = process.env.XRB_TEST_PROVIDER_WORKER, helper = process.env.XRB_TEST_ACQUISITION_HELPER;
 const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
 async function fixture(options: { prepare?: (request: any) => Promise<any>; heartbeatMs?: number } = {}) {

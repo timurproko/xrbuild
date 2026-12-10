@@ -11,9 +11,9 @@ import { freePort } from '../src/host-runner.ts';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { HandMeshProcess } from '../src/hand-mesh-process.ts';
 import { readProject } from '../src/projects.ts';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
-import { MESH_CAPABILITIES } from '../../sdk/src/hand-mesh-protocol.ts';
+import { MESH_CAPABILITIES } from '@app/runtime/core';
 const wait = (ms = 5) => new Promise(r => setTimeout(r, ms));
 async function until(check: () => boolean) { for (let i = 0; i < 400; i++) { if (check()) return; await wait(); } assert.fail('Mesh session did not settle'); }
 

@@ -76,6 +76,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      # Published workspace imports need their local links even in this lightweight lane.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @xr-build/name-guard...
       - run: node tools/name-guard/name-guard.mjs check
       # Vendored packages must equal their pinned public upstream archive byte for byte: a PR re-downloads the packages it
       # changes; pushes to main, the nightly run and dispatch check every package.
@@ -182,7 +185,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm check:types
-      - run: pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci
+      - name: Embedded owner tests including software-only calibration browser checks
+        shell: pwsh
+        run: |
+          $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'An existing browser is required for embedded calibration UI checks' }
+          $env:XRB_TEST_BROWSER = $browser
+          pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci
       # Compiles both synthetic origins against the public ABI header without CEF, devices or private assets.
       - run: node --test --test-concurrency=1 packages/control-panel/test/native-build.fixture.ts packages/control-panel/test/embedded-workflows.fixture.ts packages/control-panel/test/service-artifacts.test.ts packages/control-panel/test/package-staging.test.ts packages/control-panel/test/project-provider-settings.test.ts packages/control-panel/test/cache-maintenance.test.ts
 

@@ -6,7 +6,8 @@
   "dependencies": { "@app/runtime": "workspace:*" },
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./test/testing.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\""
@@ -15,6 +16,7 @@
     "three": ">=0.160.0"
   },
   "devDependencies": {
+    "@xr-build/control-panel": "workspace:*",
     "three": "0.170.0"
   }
 }

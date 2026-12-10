@@ -6,8 +6,8 @@ import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { packager, stageDesktopPackage } from '../src/packager.ts';
-import { peFixture } from '../../control-panel/test/pe.fixture.ts';
-import { portableHostConfig, RUNTIME_MANIFEST } from '../../control-panel/src/package-content.ts';
+import { peFixture } from '@xr-build/control-panel/testing';
+import { portableHostConfig, RUNTIME_MANIFEST } from '@xr-build/control-panel/packaging';
 
 const REPO = path.resolve(import.meta.dirname, '../../..');
 async function fixture(t: TestContext) {

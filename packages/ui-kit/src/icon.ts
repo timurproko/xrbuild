@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime/ui instead. */
-export * from '../../runtime/src/ui/icon.ts';
+export { type IconNode, type IconOptions, Icon } from '@app/runtime/ui';

@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { peFixture } from '../../control-panel/test/pe.fixture.ts';
+import { peFixture } from '@xr-build/control-panel/testing';
 import { packager, stageDesktopPackage } from '../src/packager.ts';
 
 test('desktop is the standalone host packager', () => {

@@ -112,7 +112,7 @@ const { readPluginPayload } = await import('../../src/plugin-payload.ts');
 const { scanDeliveryFile } = await import('../../src/delivery-scan.ts');
 const { deliveryFindings } = await import('../../src/delivery-gates.ts');
 const { handMeshDeclaration } = await import('../../src/hand-mesh-contract.ts');
-const { handProfile } = await import('../../../runtime/src/hand-profile.ts');
+const { handProfile } = await import('@app/runtime/core');
 
 // ---------------------------------------------------------------------------------------------------------------
 // Synthetic closure. Bytes are random with the high bit set: no printable runs, so content scans find nothing,

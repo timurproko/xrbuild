@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime/ui instead. */
-export * from '../../runtime/src/ui/label.ts';
+export { type LabelOptions, Label } from '@app/runtime/ui';
