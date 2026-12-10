@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime/ui instead. */
-export * from '../../runtime/src/ui/theme.ts';
+export { material, roundedBox, roundedDisc, glass, disc, COLORS, ROUND_ICON_SIZE, iconStrokeFor, TUNING, approach } from '@app/runtime/ui';

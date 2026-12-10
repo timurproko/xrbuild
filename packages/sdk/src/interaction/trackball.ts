@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../../runtime/src/interaction/trackball.ts';
+export { type TrackballOptions, type TrackballAxis, Trackball } from '@app/runtime';

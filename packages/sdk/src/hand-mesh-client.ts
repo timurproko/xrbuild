@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/hand-mesh-client.ts';
+export { pageMeshRuntime, meshRuntime, meshDiagnostics, HandMeshClient } from '@app/runtime/core';

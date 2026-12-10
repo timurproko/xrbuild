@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/channel.ts';
+export { type SocketLike, type ChannelOptions, HostChannel } from '@app/runtime/core';

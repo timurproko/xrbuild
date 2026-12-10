@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime/ui instead. */
-export * from '../../runtime/src/ui/board.ts';
+export { type BoardOptions, Board } from '@app/runtime/ui';

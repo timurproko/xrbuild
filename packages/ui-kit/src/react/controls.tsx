@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime/ui instead. */
-export * from '../../../runtime/src/ui/react/controls.tsx';
+export { Button, Switch, Segmented, Slider, Dial, Trackball, Dialog, Label, Icon, GlassEdge, Board, type ComponentProps, type ButtonProps, type SwitchProps, type SegmentedProps, type SliderProps, type DialProps, type TrackballProps, type DialogProps, type LabelProps, type IconProps, type GlassEdgeProps, type BoardOptions, type BoardProps } from '@app/runtime/ui/react';

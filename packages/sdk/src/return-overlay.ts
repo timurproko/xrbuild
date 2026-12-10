@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/return-overlay.ts';
+export { returnTargetFromLaunch, loadReturnOverlay } from '@app/runtime';

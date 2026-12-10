@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/app-shell.ts';
+export { escapeAction, previewCloseContext, installAppShell, type EscapeAction, type AppShellOptions } from '@app/runtime/core';

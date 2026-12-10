@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime/ui instead. */
-export * from '../../runtime/src/ui/visual-theme.ts';
+export { referenceGeometry, accentThemeFor, resolveUiKitTheme, registerVisualStyle, visualStyles, setVisualComposition, styleMesh, replaceStyledGeometry, visualRoles, type VisualRole, type GeometryInput, type VisualRecipe, type UiKitTheme, type UiKitThemeId, type UiKitThemeSelection, type ThemeOptions, defaultTheme, accentTheme, glassTheme, hardwareTheme, ON_CAP, onCapColor, type PreparedStyle, type VisualStyle, type VisualComposition } from '@app/runtime/ui';

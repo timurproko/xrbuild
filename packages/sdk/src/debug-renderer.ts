@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/debug-renderer.ts';
+export { RENDERER_TOPIC, RENDERER_DECLARATION, type RendererInfoLike, type RendererTopicOptions, RendererTopic } from '@app/runtime/core';

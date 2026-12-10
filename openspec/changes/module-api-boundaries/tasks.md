@@ -41,10 +41,10 @@
 
 ## 6. The deprecated sdk, ui-kit and react aliases import the runtime only through its published entries
 
-- [ ] 6.1 sdk shims and index import `@app/runtime`, `@app/runtime/core` or other runtime entries by name.
-- [ ] 6.2 ui-kit shims import `@app/runtime/ui` entries; react imports runtime react and `@xr-build/sdk` by name and declares it; drop the sdk include from `packages/react/tsconfig.json`.
-- [ ] 6.3 Server `/sdk/*.js` routes and the workspace `jsconfig.json` paths keep serving the same files.
-- [ ] 6.4 Remove the corresponding baseline entries; sdk, ui-kit and react tests pass.
+- [x] 6.1 sdk shims and index import `@app/runtime`, `@app/runtime/core` or other runtime entries by name.
+- [x] 6.2 ui-kit shims import `@app/runtime/ui` entries; react imports runtime react and `@xr-build/sdk` by name and declares it; drop the sdk include from `packages/react/tsconfig.json`.
+- [x] 6.3 Server `/sdk/*.js` routes and the workspace `jsconfig.json` paths keep serving the same files.
+- [x] 6.4 Remove the corresponding baseline entries; sdk, ui-kit and react tests pass.
 
 ## 7. Control panel, desktop packager, tools and native fixtures import other packages only through published entries
 

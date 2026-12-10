@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/webxr.ts';
+export { detectXrMode, wantsAutoEnter, virtualDisplay, handKeypoints, wireHand, eyesInPanel, headOf, rigMatrix, type XrMode, type XrPose, type XrView, type XrViewerPose, type XrGamepadLike, type XrInputSource, type XrInputSourceEventLike, type XrSessionLike, type XrFrameLike, type XrSystemLike, type XrPanelOptions, type XrOptions, XR_PANEL_DEFAULTS, XR_PANEL_DISTANCE_LIMITS, XR_JOINTS, XR_HAND_CAPABILITIES, VirtualPanel, XrHands, type XrHandRayState, type XrControllerState, XrControllers } from '@app/runtime/core';

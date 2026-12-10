@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../../../runtime/src/interaction/core/interactor.ts';
+export { nearestSurface, MOUSE_ID, FIRST_CONTROLLER_ID, isHandId, type RayPointerState, type RayDownOptions, type MouseObserver, type InteractorOptions, Interactor, KP } from '@app/runtime/core';

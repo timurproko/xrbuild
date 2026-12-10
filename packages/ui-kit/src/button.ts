@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime/ui instead. */
-export * from '../../runtime/src/ui/button.ts';
+export { type ButtonOptions, Button } from '@app/runtime/ui';

@@ -1,7 +1,7 @@
 /** @deprecated Apps should import @app/runtime. Compatibility is confined to core. */
-import { AppRuntime, Runtime, type AppOptions, type AppFrame, type RuntimeOptions } from '../../runtime/src/index.ts';
-export * from '../../runtime/src/index.ts';
-export { Runtime as Xrb, type RuntimeOptions as XrbOptions, type RuntimeView as XrbView } from '../../runtime/src/index.ts';
+import { AppRuntime, Runtime, type AppOptions, type AppFrame, type RuntimeOptions } from '@app/runtime';
+export * from '@app/runtime';
+export { Runtime as Xrb, type RuntimeOptions as XrbOptions, type RuntimeView as XrbView } from '@app/runtime';
 
 export interface XrbAppFrame extends AppFrame { xrb: Runtime }
 export type XrbAppOptions = Omit<AppOptions, 'setup' | 'frame'> & {

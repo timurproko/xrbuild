@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/hand-source.ts';
+export { handSourcePolicy, headsetInputs, prepareHandFrame, type HandSourcePolicy, type HeadsetInputs, HandFrameIngress } from '@app/runtime/core';
