@@ -371,6 +371,18 @@ export function validateSettings(fields: PluginSetting[], values: unknown): Reco
   return result;
 }
 
+/**
+ * What is stored for a plugin's settings: only values that differ from the field's default. A value left at its default
+ * is not written, so a plugin that later changes that default reaches everyone who never chose otherwise.
+ */
+export function storedSettings(fields: PluginSetting[], values: unknown): Record<string, SettingValue> {
+  const valid = validateSettings(fields, values);
+  return Object.fromEntries(Object.entries(valid).filter(([key, value]) => {
+    const field = fields.find((f) => f.key === key);
+    return field?.default === undefined || JSON.stringify(field.default) !== JSON.stringify(value);
+  }));
+}
+
 /** Schema defaults followed by saved values; per-project config overrides these at launch. */
 export function effectiveSettings(fields: PluginSetting[], saved: Record<string, SettingValue> = {}): Record<string, SettingValue> {
   const defaults = Object.fromEntries(fields.filter((f) => f.default !== undefined).map((f) => [f.key, f.default!]));

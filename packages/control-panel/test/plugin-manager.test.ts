@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { pluginBinDirs } from '../src/host-build.ts';
 import { Panel } from '../src/panel.ts';
-import { effectiveSettings, pluginFolders, pluginIcon, pluginMeta, readPluginPrefs, savePluginPrefs, validateSettings } from '../src/plugin-manager.ts';
+import { effectiveSettings, pluginFolders, pluginIcon, pluginMeta, readPluginPrefs, savePluginPrefs, validateSettings, storedSettings, type PluginSetting } from '../src/plugin-manager.ts';
 
 test('workspace plugins: preferences, metadata, safe icons and settings', async () => {
   const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-plugin-manager-'));
@@ -201,4 +201,19 @@ test('a plugin declared off by default stays off until enabled, and is listed of
   } finally {
     await fs.rm(workspace, { recursive: true, force: true });
   }
+});
+
+test('saved plugin settings keep only values that differ from their defaults, so a changed default reaches them', () => {
+  const fields = [
+    { key: 'profile', label: 'Library', type: 'select', default: '2.0.0', options: [{ value: '2.0.0', label: 'a' }, { value: 'rnd4', label: 'b' }] },
+    { key: 'minCameras', label: 'Cameras', type: 'number', default: 0, min: 0, max: 8 },
+    { key: 'path', label: 'Path', type: 'text', default: '' },
+    { key: 'note', label: 'Note', type: 'text' },
+  ] as PluginSetting[];
+  assert.deepEqual(storedSettings(fields, { profile: '2.0.0', minCameras: 0, path: '', note: '' }), { note: '' }, 'a field without a default is kept as chosen');
+  assert.deepEqual(storedSettings(fields, { profile: 'rnd4', minCameras: 2, path: 'C:/x' }), { profile: 'rnd4', minCameras: 2, path: 'C:/x' });
+  // The plugin's default moves: a value never chosen follows it.
+  const later = fields.map(f => f.key === 'profile' ? { ...f, default: 'rnd4' } : f) as PluginSetting[];
+  assert.equal(effectiveSettings(later, storedSettings(fields, { profile: '2.0.0' })).profile, 'rnd4');
+  assert.throws(() => storedSettings(fields, { profile: 'nope' }), /invalid setting profile/);
 });

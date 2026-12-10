@@ -64,7 +64,7 @@ import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
 import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, MeshSetupUnavailable, receiveMeshSetupInput } from './hand-mesh-setup.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
-import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, type PluginSetting, type SettingValue } from './plugin-manager.ts';
+import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, storedSettings, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
@@ -3169,12 +3169,12 @@ ${target.identity.slug}`;
             if (plugin.meta.enabledByDefault === false) prefs.enabled = body.enabled ? [...new Set([...(prefs.enabled ?? []).filter(other), preferenceKey])] : (prefs.enabled ?? []).filter(other);
           }
           if (body.settings !== undefined) {
-            try { prefs.settings[preferenceKey] = validateSettings(meta.settings ?? [], body.settings); }
+            try { prefs.settings[preferenceKey] = storedSettings(meta.settings ?? [], body.settings); }
             catch (e) { throw new HttpError(400, (e as Error).message); }
           }
           if (body.panelSettings !== undefined) {
             if (!pluginEnabled(plugin, prefs)) throw new HttpError(409, 'enable the plugin before changing its settings');
-            try { prefs.panelSettings[preferenceKey] = validateSettings(meta.panelSettings ?? [], body.panelSettings); }
+            try { prefs.panelSettings[preferenceKey] = storedSettings(meta.panelSettings ?? [], body.panelSettings); }
             catch (e) { throw new HttpError(400, (e as Error).message); }
           }
         }, this.repo, runtimeChange ? () => this.refreshPluginServices() : undefined);
