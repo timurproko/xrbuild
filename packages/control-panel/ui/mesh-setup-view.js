@@ -81,11 +81,16 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
     dialog.querySelector('[data-setup-x]').addEventListener('click', hide);
     dialog.addEventListener('cancel', event => { event.preventDefault(); hide(); });
     state('idle'); update({ message: adapter.initialMessage ?? 'Reading the setup plan…', output: adapter.initialOutput ?? 'Reading the setup plan…' });
+    // Install was already pressed: reading the plan is part of installing, so it shows progress and Cancel, never a
+    // second Install. Cancel before the job starts just closes the dialog.
+    if (start) { state('running'); install.hidden = true; cancel.hidden = false; }
     (async () => {
       try {
         const value = await adapter.plan();
         if (hidden) return;
         plan = value; update(value);
+        // A plan that needs a file waits for the person after all: back to Choose file and Install.
+        if (start && plan.input) { state('idle'); install.hidden = false; cancel.hidden = true; }
         if (plan.input) {
           const link = setupHelpLink(plan.input.helpLink);
           fileRow.hidden = false; fileInput.accept = plan.input.accept;
