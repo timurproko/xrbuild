@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "scripts": { "test": "node --test" },
-  "devDependencies": { "typescript": "5.9.3" }
+  "devDependencies": { "typescript": "5.9.3", "@xr-build/panel-bootstrap": "workspace:*" }
 }

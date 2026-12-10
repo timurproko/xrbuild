@@ -4,12 +4,25 @@
   "private": true,
   "description": "Local developer control panel: projects, builds, packages, runs on the display, debug views",
   "type": "module",
-  "exports": { "./packaging": "./src/packaging.ts", "./testing": "./src/testing.ts" },
+  "exports": { "./packaging": "./src/packaging.ts", "./testing": "./src/testing.ts", "./dev": "./src/dev.ts" },
   "dependencies": {
+    "@app/runtime": "workspace:*",
+    "@xr-build/app-icon": "workspace:*",
+    "@xr-build/dev-panel": "workspace:*",
+    "@xr-build/fetch-deps": "workspace:*",
+    "@xr-build/vendored": "workspace:*",
     "acorn": "8.15.0",
     "esbuild": "0.25.12",
     "typescript": "5.9.3",
     "yaml": "2.8.3"
+  },
+  "devDependencies": {
+    "@xr-build/sdk": "workspace:*",
+    "@xr-build/desktop-package": "workspace:*",
+    "@xr-build/embedded": "workspace:*",
+    "@xr-build/charts": "workspace:*",
+    "@xr-build/ui-kit": "workspace:*",
+    "@xr-build/panel-bootstrap": "workspace:*"
   },
   "scripts": {
     "start": "node src/server.ts --open",

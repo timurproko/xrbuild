@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "description": "Deprecated core alias for @app/runtime/react",
-  "dependencies": { "@app/runtime": "workspace:*" },
-  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@app/runtime": "workspace:*", "@xr-build/sdk": "workspace:*" },
+  "exports": { ".": "./src/index.ts", "./testing": "./test/testing.ts" },
   "scripts": {
     "test": "tsx --test test/*.test.tsx",
     "check:types": "tsc -p tsconfig.json"
@@ -17,6 +17,7 @@
     "three": ">=0.160.0"
   },
   "devDependencies": {
+    "@xr-build/ui-kit": "workspace:*",
     "@react-three/fiber": "9.8.2",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",

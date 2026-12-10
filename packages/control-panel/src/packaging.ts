@@ -39,5 +39,6 @@ export { validateManifest, selectionOf, buildTargetOf, nextVersion, compareVersi
 export { discoverPublishers } from './publishers.ts';
 export { readUserPluginConfig, readUserPluginConfigState, writeUserPluginConfig } from './plugin-config.ts';
 export { inspectZip } from './artifact-zip.ts';
+export { assertDebugAssets, assertPackageDestination, type ContentPlan } from './package-content.ts';
 export { discoverPackagers, pluginDirOf } from './packagers.ts';
 export { MAX_JOB_LINES, JOB_LINE_QUIET_MS, keptJobLine, appendJobLine, trimJobLines, pipelineStage, stageProgress, lineProgress, progressText, displayJobLine, activityText, displayJobLines, failureSummary, queuedJobText } from '../ui/job-lines.js';

@@ -34,10 +34,10 @@
 
 ## 5. Every core package publishes the entries other packages use, including core-only runtime and testing entries
 
-- [ ] 5.1 runtime `./core` entry (`src/core.ts`) with exactly the internals control-panel and the aliases need; header and README mark it core-only; `entries.test.ts` asserts templates and embedded projects never import it.
-- [ ] 5.2 `exports` for app-icon (`.`), desktop-package (`.`), control-panel (`./packaging`, `./dev`, `./testing`), plus `./testing` entries for sdk, runtime, react, charts and ui-kit helpers.
-- [ ] 5.3 `package.json` with `exports` for `tools/dev-panel` and `tools/embedded`; workspace dependencies declared by every consumer; lockfile updated with the pinned frozen-install policy.
-- [ ] 5.4 Tests: each new entry resolves from a consumer with `import.meta.resolve`; panel-bootstrap core snapshot accepts the graph.
+- [x] 5.1 runtime `./core` entry (`src/core.ts`) with exactly the internals control-panel and the aliases need; header and README mark it core-only; `entries.test.ts` asserts templates and embedded projects never import it.
+- [x] 5.2 `exports` for app-icon (`.`), desktop-package (`.`), control-panel (`./packaging`, `./dev`, `./testing`), plus `./testing` entries for sdk, runtime, react, charts and ui-kit helpers.
+- [x] 5.3 `package.json` with `exports` for `tools/dev-panel` and `tools/embedded`; workspace dependencies declared by every consumer; lockfile updated with the pinned frozen-install policy.
+- [x] 5.4 Tests: each new entry resolves from a consumer with `import.meta.resolve`; panel-bootstrap core snapshot accepts the graph.
 
 ## 6. The deprecated sdk, ui-kit and react aliases import the runtime only through its published entries
 

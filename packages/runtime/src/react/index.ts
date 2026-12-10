@@ -1,4 +1,4 @@
 /** Opt-in React component layer. The vanilla SDK never imports this entry. */
-export { mountApp, type MountAppOptions, type AppMount } from './runtime.tsx';
+export { mountApp, RuntimeContext, type MountAppOptions, type AppMount } from './runtime.tsx';
 export { useRuntime, useFrame, useHands, usePointer, useTarget } from './hooks.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from '../index.ts';

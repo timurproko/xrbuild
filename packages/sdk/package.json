@@ -16,6 +16,7 @@
     "three": ">=0.160.0"
   },
   "devDependencies": {
+    "@xr-build/control-panel": "workspace:*",
     "three": "0.170.0"
   }
 }

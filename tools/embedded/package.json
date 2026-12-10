@@ -1,0 +1,8 @@
+{
+  "name": "@xr-build/embedded",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./embedded.ts" },
+  "dependencies": { "@xr-build/control-panel": "workspace:*" }
+}

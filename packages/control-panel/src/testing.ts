@@ -5,3 +5,7 @@ export { withBrowser, sleep } from '../test/browser-fixture.ts';
 export { peImports } from './pe-imports.ts';
 export { effectiveSettings } from './plugin-manager.ts';
 export { summarizePathFindings } from './vendor-path-reviews.ts';
+export { buildPrerequisiteResources } from './prerequisite-resources.ts';
+export { surfacePrerequisite } from '../test/user-prerequisite.fixture.ts';
+export { resolvedHostPaths } from './host-artifacts.ts';
+export { assertIsolatedWindowsDesktop } from '../test/isolated-windows.ts';

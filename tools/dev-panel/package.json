@@ -1,0 +1,8 @@
+{
+  "name": "@xr-build/dev-panel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./selection.mjs", "./preparing": "./preparing.mjs", "./cli": "./dev-panel.mjs" },
+  "dependencies": { "@xr-build/control-panel": "workspace:*" }
+}
