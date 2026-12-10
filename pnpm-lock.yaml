@@ -138,6 +138,12 @@ importers:
 
   tools/fetch-deps: {}
 
+  tools/module-boundaries:
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   tools/name-guard: {}
 
   tools/panel-bootstrap: {}

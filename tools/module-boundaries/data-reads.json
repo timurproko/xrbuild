@@ -1,0 +1,416 @@
+[
+  {
+    "file": "packages/control-panel/src/app-migration-source.ts",
+    "target": "../../runtime/src/*",
+    "kind": "url",
+    "reason": "Type-check the app migration against the standalone runtime source."
+  },
+  {
+    "file": "packages/control-panel/src/debug-tools.ts",
+    "target": "packages/charts/src",
+    "kind": "core-path",
+    "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
+  },
+  {
+    "file": "packages/control-panel/src/host-artifacts.ts",
+    "target": "tools/fetch-deps/deps.lock.json",
+    "kind": "core-path",
+    "reason": "Fingerprint pinned native dependency inputs or spawn the explicit dependency fetch CLI."
+  },
+  {
+    "file": "packages/control-panel/src/native-dependencies.ts",
+    "target": "tools/fetch-deps/deps.lock.json",
+    "kind": "core-path",
+    "reason": "Fingerprint pinned native dependency inputs or spawn the explicit dependency fetch CLI."
+  },
+  {
+    "file": "packages/control-panel/src/native-dependencies.ts",
+    "target": "tools/fetch-deps/sources.mjs",
+    "kind": "core-path",
+    "reason": "Fingerprint pinned native dependency inputs or spawn the explicit dependency fetch CLI."
+  },
+  {
+    "file": "packages/control-panel/src/native-dependencies.ts",
+    "target": "tools/fetch-deps/fetch-deps.mjs",
+    "kind": "core-path",
+    "reason": "Fingerprint pinned native dependency inputs or spawn the explicit dependency fetch CLI."
+  },
+  {
+    "file": "packages/control-panel/src/packagers.ts",
+    "target": "packages",
+    "kind": "core-path",
+    "reason": "Discover packagers from package metadata."
+  },
+  {
+    "file": "packages/control-panel/src/panel-freshness.ts",
+    "target": "packages/*/src",
+    "kind": "core-path",
+    "reason": "Fingerprint pinned native dependency inputs or spawn the explicit dependency fetch CLI."
+  },
+  {
+    "file": "packages/control-panel/src/plugin-artifacts.ts",
+    "target": "tools/fetch-deps/deps.lock.json",
+    "kind": "core-path",
+    "reason": "Fingerprint pinned native dependency inputs or spawn the explicit dependency fetch CLI."
+  },
+  {
+    "file": "packages/control-panel/src/runtime-mirror.ts",
+    "target": "packages/runtime",
+    "kind": "core-path",
+    "reason": "Vendor the standalone runtime as data."
+  },
+  {
+    "file": "packages/control-panel/src/server.ts",
+    "target": "packages/charts/src/index.js",
+    "kind": "core-path",
+    "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
+  },
+  {
+    "file": "packages/control-panel/src/server.ts",
+    "target": "packages/runtime/package.json",
+    "kind": "core-path",
+    "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
+  },
+  {
+    "file": "packages/control-panel/src/server.ts",
+    "target": "packages/runtime/src/*",
+    "kind": "core-path",
+    "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
+  },
+  {
+    "file": "packages/control-panel/src/update-runtime.ts",
+    "target": "tools/panel-bootstrap/update-setup.mjs",
+    "kind": "core-path",
+    "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
+  },
+  {
+    "file": "packages/control-panel/src/workspace.ts",
+    "target": "packages/*/src/index.ts",
+    "kind": "core-path",
+    "reason": "Generate workspace editor paths without importing source."
+  },
+  {
+    "file": "packages/control-panel/test/app-cursor-setting.test.ts",
+    "target": "packages/runtime/src/interaction/core/cursor-drawing.ts",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/app-cursor-setting.test.ts",
+    "target": "packages/runtime/src/interaction/core/cursor.ts",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/app-debug-panel-browser.test.ts",
+    "target": "packages/charts/src",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/app-debug-panel-browser.test.ts",
+    "target": "packages/runtime/src/debug-overlay.ts",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/app-debug-panel-browser.test.ts",
+    "target": "packages/runtime/src/debug-overlay-dom.ts",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/calibration-bridge-build.test.ts",
+    "target": "tools/fetch-deps/deps.lock.json",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/calibration-bridge-build.test.ts",
+    "target": "tools/fetch-deps/sources.mjs",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/debug-plugin-native.test.ts",
+    "target": "../../../embedded/plugins/input-hands/xrb-plugin.json",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/design-system.test.ts",
+    "target": "../../../embedded/plugins/debug/browser/cards.mjs",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/dev-launch.test.ts",
+    "target": "tools/dev-panel/dev-panel.mjs",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/dev-launch.test.ts",
+    "target": "../../../tools/dev-panel/dev-panel.mjs",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/dev-workspace.test.ts",
+    "target": "tools/dev-panel/dev-panel.mjs",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/embedded-project-workflows.test.ts",
+    "target": "packages/sdk/src/new.ts",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/embedded-workspace.test.ts",
+    "target": "tools/embedded/embedded.ts",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/env.test.ts",
+    "target": "tools/add-to-start.vbs",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/env.test.ts",
+    "target": "tools/add-dev-to-start.vbs",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/hand-mesh-policy.test.ts",
+    "target": "../../runtime/src/index.ts",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/hand-provider-format.test.ts",
+    "target": "../../sdk/package.json",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/native-dependencies.test.ts",
+    "target": "tools/fetch-deps/deps.lock.json",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/native-dependencies.test.ts",
+    "target": "tools/fetch-deps/sources.mjs",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/native-dependencies.test.ts",
+    "target": "tools/fetch-deps/fetch-deps.mjs",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/platform-targets.test.ts",
+    "target": "packages/*",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/plugin-config-settings.test.ts",
+    "target": "../../../embedded/plugins/platform-headset/xrb-plugin.json",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/prerequisite-built-package.fixture.ts",
+    "target": "packages/runtime",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/preview-notices-browser.test.ts",
+    "target": "packages/runtime/src/index.ts",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/runtime-mirror.test.ts",
+    "target": "packages/runtime",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/service-artifacts.test.ts",
+    "target": "packages/charts/src",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/source-export.test.ts",
+    "target": "packages/runtime/src",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/source-export.test.ts",
+    "target": "packages/runtime/*",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/update-checkout.test.ts",
+    "target": "../../../templates/workspace/.gitignore",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/update-setup.test.ts",
+    "target": "tools/panel-bootstrap/update-setup.mjs",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/workspace-onboarding.test.ts",
+    "target": "packages",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/workspace-onboarding.test.ts",
+    "target": "packages/runtime",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/workspace.test.ts",
+    "target": "packages/sdk/src/index.ts",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/react/test/component-app.fixture.mjs",
+    "target": "packages/ui-kit/package.json",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/runtime/test/hand-refiner-recordings.test.ts",
+    "target": "../../sdk/test/data/*",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/sdk/test/hand-appearance.test.ts",
+    "target": "../../../native/host/src/hand_profile.h",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/sdk/test/native-shell-fallback.test.ts",
+    "target": "../../../native/host/src/host_info.cpp",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/sdk/test/native-shell-fallback.test.ts",
+    "target": "../../../native/host/src/main.cpp",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/sdk/test/native-shell-fallback.test.ts",
+    "target": "../../../native/host/src/presenter.cpp",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/sdk/test/return-overlay.test.ts",
+    "target": "../../runtime/src/return-control.ts",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/sdk/test/return-overlay.test.ts",
+    "target": "../../runtime/src/index.ts",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/ui-kit/test/jsx-runtime.test.ts",
+    "target": "../../runtime/src/ui/react/",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/ui-kit/test/jsx-runtime.test.ts",
+    "target": "../../react/package.json",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/ui-kit/test/sound.test.ts",
+    "target": "../../runtime/src/return-control.ts",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/ui-kit/test/sound.test.ts",
+    "target": "../../runtime/src/ui/dialog.ts",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "tools/dev-panel/dev-panel.mjs",
+    "target": "packages/control-panel/ui",
+    "kind": "core-path",
+    "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
+  },
+  {
+    "file": "tools/dev-panel/dev-panel.mjs",
+    "target": "packages/control-panel/src/server.ts",
+    "kind": "core-path",
+    "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
+  },
+  {
+    "file": "tools/pr-automation/ci-policy.test.mjs",
+    "target": "../../packages/control-panel/package.json",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "tools/pr-automation/ci-policy.test.mjs",
+    "target": "../panel-bootstrap/package.json",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "tools/pr-automation/ci-policy.test.mjs",
+    "target": "../../embedded/package.json",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "embedded/plugins/input-hands/samples/hand-tracking/typecheck.mjs",
+    "target": "packages/control-panel/ui/navigation.d.ts",
+    "kind": "core-path",
+    "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
+  },
+  {
+    "file": "embedded/plugins/input-hands/samples/hand-tracking/typecheck.mjs",
+    "target": "packages/control-panel/ui/design-system.d.ts",
+    "kind": "core-path",
+    "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
+  },
+  {
+    "file": "embedded/projects/archive/hello-cube/test/cleanup.test.mjs",
+    "target": "packages/react/package.json",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  }
+]

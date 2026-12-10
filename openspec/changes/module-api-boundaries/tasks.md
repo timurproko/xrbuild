@@ -1,11 +1,11 @@
 ## 1. A boundary test fails CI on new cross-package internal imports, from a shrinking baseline
 
-- [ ] 1.1 `tools/module-boundaries/` workspace package (`@xr-build/module-boundaries`, `"test": "node --test"`), no dependencies beyond Node and the repository's TypeScript for parsing.
-- [ ] 1.2 Scanner: walk `packages/`, `tools/`, `embedded/`, `native/`, `templates/` sources (skip `node_modules`, `dist`, `build`, `.artifacts`); collect static/dynamic imports, `require`, type `import('…')`, `new URL('…', import.meta.url)` and `path.join|resolve(<core|REPO|repo|CORE>, 'packages/…')` calls with file and line.
-- [ ] 1.3 Rules: relative import leaving its package root into another package or tool; package import of a subpath not in the target's `exports`; core path join not listed in `data-reads.json`; embedded code reaching core other than through the plugin API.
-- [ ] 1.4 `data-reads.json`: each allowed data read (runtime vendoring, served files, recipe fingerprints, packager discovery, spawned CLIs, migration type check, fixture data reads) with a reason.
-- [ ] 1.5 `baseline.json` generated from today's tree; the test fails on a violation not in it and on a baseline entry that no longer occurs, printing the exact lines and how to update.
-- [ ] 1.6 Tests with fixture trees for every rule, the data allowlist and both baseline failures; CI runs it through the recursive package test step (update `tools/pr-automation/ci-policy.test.mjs` only if the step list changes).
+- [x] 1.1 `tools/module-boundaries/` workspace package (`@xr-build/module-boundaries`, `"test": "node --test"`), no dependencies beyond Node and the repository's TypeScript for parsing.
+- [x] 1.2 Scanner: walk `packages/`, `tools/`, `embedded/`, `native/`, `templates/` sources (skip `node_modules`, `dist`, `build`, `.artifacts`); collect static/dynamic imports, `require`, type `import('…')`, `new URL('…', import.meta.url)` and `path.join|resolve(<core|REPO|repo|CORE>, 'packages/…')` calls with file and line.
+- [x] 1.3 Rules: relative import leaving its package root into another package or tool; package import of a subpath not in the target's `exports`; core path join not listed in `data-reads.json`; embedded code reaching core other than through the plugin API.
+- [x] 1.4 `data-reads.json`: each allowed data read (runtime vendoring, served files, recipe fingerprints, packager discovery, spawned CLIs, migration type check, fixture data reads) with a reason.
+- [x] 1.5 `baseline.json` generated from today's tree; the test fails on a violation not in it and on a baseline entry that no longer occurs, printing the exact lines and how to update.
+- [x] 1.6 Tests with fixture trees for every rule, the data allowlist and both baseline failures; CI runs it through the recursive package test step (update `tools/pr-automation/ci-policy.test.mjs` only if the step list changes).
 
 ## 2. Core publishes the versioned plugin API package with its export surface pinned by a test
 
