@@ -917,7 +917,7 @@ export class Panel {
     for (const [file, stamp] of snapshot.code) this.executedPluginCode.set(file, stamp);
   }
   async loadInitialServices(): Promise<void> {
-    try { await this.refreshPluginServices(); await this.extensions.refresh(); }
+    try { await this.refreshPluginServices(); }
     catch (error) {
       // Keep the control panel available for explicit setup/recovery; never activate the previous source.
       this.servicesPending = true; this.servicesProblem = (error as Error).message;
