@@ -87,7 +87,7 @@ function updatePresentation(job, error, running, failed, phase) {
       return `${label} ${repo.from?.slice(0, 7) ?? 'unknown'} → ${repo.to?.slice(0, 7) ?? 'unknown'}`;
     });
     // The automatic restart was refused: the update itself succeeded, and Restart is the one thing left to do.
-    if (job?.restartRefused) return { step: step.id, title: 'Updated, restart needed', progress: null, message: `The panel did not restart: ${job.restartRefused}` };
+    if (job?.restartRefused) return { step: step.id, title: 'Updated, restart needed', progress: null, message: 'The panel could not restart by itself.' };
     return { step: step.id, title: upToDate || result?.title === 'Already up to date' ? 'Already up to date' : 'Updated successfully', progress: null,
       message: changes?.length ? `${changes.join(' · ')}.` : result?.summary?.split('\n')[0] || 'Core and workspace are current.', clean: true };
   }

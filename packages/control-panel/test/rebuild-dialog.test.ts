@@ -43,7 +43,7 @@ test('update presentation follows its steps and reports Git refusals and the res
   assert.equal(needsRestart.title,'Updated successfully');assert.equal(needsRestart.message,'Core c2b3e6d → 634d5c1.','an unchanged repository is left out');
   assert.equal(needsRestart.succeeded,true);assert.equal(needsRestart.clean,true);assert.doesNotMatch(needsRestart.message,/\n|Restart/);
   const refusedRestart=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],restartRefused:'Restart is turned off here',result:{restartRequired:true,title:'Updated, restart needed',repositories:[{role:'core',roles:['core'],state:'updated',from:'a',to:'b'}]}});
-  assert.equal(refusedRestart.title,'Updated, restart needed');assert.equal(refusedRestart.message,'The panel did not restart: Restart is turned off here');
+  assert.equal(refusedRestart.title,'Updated, restart needed');assert.equal(refusedRestart.message,'The panel could not restart by itself.','one short line, never the server wording');
   assert.equal(refusedRestart.succeeded,false,'a refused automatic restart keeps Restart as the main action');
   const attention=rebuildPresentation({id:7,kind:'update',state:'done',lines:[],result:{title:'Updated; preparation needs attention',nextAction:'Pending: Rebuild; retry Update.',repositoryLines:['Core: a → b.']}});
   assert.equal(attention.title,'Updated; preparation needs attention','anything left to do keeps the detailed result');assert.equal(attention.clean,undefined);
