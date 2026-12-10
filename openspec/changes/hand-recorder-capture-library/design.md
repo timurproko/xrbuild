@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for motivation and the person's approved two-outcome boundary. This change delivers neutral panel contribution infrastructure and the embedded recorder's real library/settings UI, not native observation or capture.
+See proposal.md for motivation and the person's approved UI/library boundary and additional UI-polish outcome. This change delivers neutral panel contribution infrastructure and the embedded recorder's real library/settings UI, not native observation or capture.
 
 The [portable UX reference](reference/recorder-proposal.html) and [eleven settled decisions](reference/README.md) remain authoritative for appearance and the eventual product. All fixture data is synthetic. Specification text and those decisions override mock differences; future recording/playing fixtures do not imply backend support in this PR.
 
@@ -16,18 +16,19 @@ Core PR 175 is merged and its published version-one plugin API was rechecked bef
 
 ## Decisions
 
-### 1. Exactly two outcomes, followed by separate owned changes
+### 1. Three UI outcomes, followed by separate backend changes
 
 | Delivery | Result |
 | --- | --- |
 | This PR, outcome 1 | Selected-owner extension host, browser-safe helpers and owned after-Pause/header/console/status-bar slots. |
 | This PR, outcome 2 | Embedded plugin, normal duration Settings, readable v2 validation and actual local library UI/operations; unavailable Record/Play/Stop. |
+| This PR, outcome 3 | Fixed visible Ready/status slot, minimal empty Recordings and concise tooltips, quiet session-close polling, address-only button-less closed-session dialog and automatic recovery. |
 | Separate raw-tap change | Owned native app/Hands publications before latest-wins drops, explicit overflow/retirement and source freshness. |
 | Separate capture change | Backend capture lease, streaming recoverable writer, monotonic limit, exactly-once save and real Recording/Saving/current-max UI. |
 | Separate Hands playback change | Acknowledged recorded input into the existing Hands session with current processing. |
 | Separate app playback change | Compatible managed-app admission/transport/consumer acknowledgement with current processing. |
 
-This supersedes the earlier capture-first three-PR grouping, not the eleven UX decisions. Each later owner needs its own plan/spec deltas and capability tests. No synthetic source or mocked animation may masquerade as real capture/playback.
+This supersedes the earlier capture-first three-PR grouping. The person's later explicit empty-drawer/tooltip/session decisions qualify the reference's future-state fixtures; the original eleven end-state decisions remain recorded with this addendum. Each later owner needs its own plan/spec deltas and capability tests. No synthetic source or mocked animation may masquerade as real capture/playback.
 
 ### 2. Published owner-selected extension lifecycle
 
@@ -61,9 +62,17 @@ Current inventory bounds are 32 KiB metadata, 1000 completed items and 4000 dire
 
 Recordings is beside Jobs/Logs/Debug and opens from the status bar. Empty content is exactly **No recordings yet.** Rows contain only name and `In – Out of total`; selection stays singular with modifiers/keyboard. Right-click Rename uses the actual Apps editor: selected text, internal apply/cancel, Enter/apply commit, Escape cancel, focus-leaving commit, trimmed 100-character maximum and blank-preserves-name. Delete is exactly **Delete recording?**, muted selected name, **Cancel / Delete**; stale identity/revision cannot delete a different item.
 
-One fixed strip below the toolbar holds Play/Stop, position, In/Out and time; only the list scrolls. In/Out persist without raw rewrites. **Record, Play and Stop remain disabled** because no recording/recorded-input capability is advertised in this delivery. No hidden target start, fake Playing, capture animation or separate player supplies missing backends. Future end-at-Out behavior remains as settled, not the mock's illustrative looping counter.
+With at least one recording, one fixed strip below the toolbar holds Play/Stop, position, In/Out and time; only the list scrolls. With no recordings the strip is absent and only the standard centered empty note fills the body. The header trash action is disabled when empty, matching Logs' disabled Clear; tooltip is exactly Delete while its accessible name identifies the selected recording. Play/Stop have visible labels, no native/custom tooltips and no substitute visible explanation. In/Out persist without raw rewrites. **Record, Play and Stop remain disabled** because no recording/recorded-input capability is advertised. No hidden start, fake Playing, capture animation or separate player supplies missing backends. Future end-at-Out behavior remains as settled, not the mock's illustrative looping counter.
 
-### 6. Handover without inventing backend work
+### 6. Fixed Ready and quiet session lifecycle
+
+All visible shared run controls retain Ready when idle or before real state arrives. Status width is fixed for the longest supported caption including Recording/Saving; it cannot shrink, hide or empty and shift Start/Pause/Record. The pill remains centered. Panel-only host styling preserves the audited prerequisite cascade's unchanged pins. Target-bound contribution retirement cannot restore a stale hidden flag over Ready.
+
+The published browser facade exposes session availability and the same unavailable-request classification as core pages. Plugin reads pause quietly while the core marks the session closed/restarting, suppress transient network/503 notices and resume through core recovery/reload. Genuine library errors remain errors.
+
+Session closed retains its title, muted icon, backdrop and status-bar opener but has no buttons and describes only the normalized panel origin URL. Native button-less modal focus is used without a custom focus trap; Escape dismisses it, the indicator reopens it, and existing background recovery still automatically reloads on the same origin or follows an answering preparer. Tests stop/restart only disposable fixtures, never the persistent review panel.
+
+### 7. Handover without inventing backend work
 
 A branch `feature/hand-raw-tap` is preserved from the pushed two-outcome implementation checkpoint for the coordinator's next worker. No native tap, `rawHandPublicationsV1`, native tests or capture backend were implemented in this worker's copy. Its base may contain unwired future-state UI scaffolding from the earlier wider plan; removing that scaffolding from this PR does not constitute working capture. The private task handover note identifies exact revisions and remaining questions; no machine paths or private evidence enter committed artifacts.
 

@@ -1,10 +1,10 @@
-# hand-recorder Specification
+# Spec Delta
 
 ## Purpose
 
 Provides a private local hand-recording library and standard settings through an embedded plugin, with compact unavailable-capability controls in the existing panel header and console.
 
-## Requirements
+## ADDED Requirements
 
 ### Requirement: Embedded recorder ownership
 
@@ -84,7 +84,7 @@ Recordings SHALL be a tab beside Jobs, Logs and Debug in the existing console wi
 
 #### Scenario: Empty library
 - **WHEN** no saved recordings exist
-- **THEN** the drawer shows the standard centered plain No recordings yet. note
+- **THEN** the drawer body shows only the standard centered plain No recordings yet. note, with no transport strip
 
 ### Requirement: Existing inline rename behavior
 
@@ -100,7 +100,7 @@ Recording names SHALL use the actual shared Apps name editor: selected text, int
 
 ### Requirement: Named selected-recording deletion
 
-The toolbar Delete action SHALL target only the selected recording after standard confirmation with title Delete recording?, its name as muted description and Cancel / Delete. Cancel SHALL preserve it. Confirmation SHALL recheck identity/revision and refuse an actively used file; other recordings SHALL remain unchanged.
+The toolbar Delete action SHALL have tooltip Delete and an accessible name identifying the selected recording, remain disabled when empty, and target only the selected recording after standard confirmation with title Delete recording?, its name as muted description and Cancel / Delete. Cancel SHALL preserve it. Confirmation SHALL recheck identity/revision and refuse an actively used file; other recordings SHALL remain unchanged.
 
 #### Scenario: Confirm one deletion
 - **WHEN** the person confirms Delete for a selected recording
@@ -112,7 +112,7 @@ The toolbar Delete action SHALL target only the selected recording after standar
 
 ### Requirement: One fixed range transport
 
-The drawer SHALL have one transport fixed below its toolbar with unavailable Play/Stop, one position track, In/Out handles and time for the selection. Range edits SHALL persist non-destructively within the selected duration. Only the list SHALL scroll. Live capture current/max and new-take selection SHALL belong to a separate capture change.
+Only a nonempty library SHALL have one transport fixed below its toolbar with unavailable Play/Stop, position, In/Out and time. Play/Stop SHALL have visible accessible labels and no native/custom tooltips in any state. Ordered range edits SHALL persist non-destructively within duration. Only the list SHALL scroll. Capture feedback remains a separate change.
 
 #### Scenario: Range changes
 - **WHEN** the person adjusts In or Out to a valid ordered range
@@ -124,7 +124,7 @@ The drawer SHALL have one transport fixed below its toolbar with unavailable Pla
 
 ### Requirement: Honest staged playback availability
 
-Play and Stop SHALL remain unavailable in this delivery with capability guidance. Hands playback and managed-app playback SHALL be separate changes. No separate player, viewport changes, layer chooser, automatic hardware acquisition or recorded-profile application SHALL stand in for missing current-target recorded input.
+Play and Stop SHALL remain unavailable in this delivery without tooltip or substitute visible explanation. Hands playback and managed-app playback SHALL be separate changes. No separate player, viewport changes, layer chooser, automatic hardware acquisition or recorded-profile application SHALL stand in for missing current-target recorded input.
 
 #### Scenario: Selected saved item
 - **WHEN** a clip is selected but no recorded-input adapter exists

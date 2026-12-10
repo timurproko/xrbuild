@@ -8,16 +8,15 @@ Provides a stable Hands configuration surface centred on the selected skeleton s
 
 ### Requirement: Core-owned Hands surface
 
-Hands SHALL remain accessible without optional input/tool plugins or compiled viewers at its sole page /hands/, titled Hands, with the 3D viewer, existing side-panel tabs and Start/status from first paint. Its sidebar SHALL have no recording section. Selected compatible plugins MAY contribute global header/console controls. Old diagnostic and /hand-tracking/ routes SHALL remain not found without redirects or a second diagnostic page.
+Hands SHALL remain accessible without optional input/tool plugins or compiled viewers. `/hands/` SHALL be the sole Hands page, titled Hands, with the 3D viewer beside one side panel of Setup, Transform, Display and Post-process tabs, present with Start and status from the first paint, and no recording section. Old diagnostic routes and `/hand-tracking/` SHALL return normal not-found responses without redirects, and no separate diagnostic page or link SHALL remain.
 
 #### Scenario: Diagnostic plugin absent
 - **WHEN** the user opens Hands without the optional hand tools plugin or checked tool build
 - **THEN** the core layout, provider picker and available core controls still open without recording placeholders
 
 #### Scenario: Diagnostic installed
-- **WHEN** the optional legacy recording implementation is available
-- **THEN** Hands still exposes no legacy recording UI or second diagnostic page, while retained recorder code and stored data remain intact
-- **AND** a separately selected compatible recorder plugin may contribute only its global header and console UI
+- **WHEN** the optional recording implementation is available
+- **THEN** Hands still exposes no recording UI or second diagnostic page, while retained recorder code and stored data remain intact
 
 #### Scenario: Old route requested
 - **WHEN** a client requests `/hands-diagnostics`, `/hands-diagnostics/`, `/hand-tracking`, `/hand-tracking/` or their children
@@ -30,7 +29,7 @@ Hands SHALL remain accessible without optional input/tool plugins or compiled vi
 
 ### Requirement: Minimal provider picker with availability
 
-Hands SHALL keep Start/Stop and session status in the header and the autosaving Skeleton provider in Setup, listing only workspace-installed trackers. Selection SHALL save silently, retain missing identities and offer inline retry. Acquisition SHALL keep its launch source until Stop. Diagnostics SHALL use console Logs under Hands, without viewer centre text, Save/Reload, sidebar recorder UI or generated substitutes; plugin header/console controls remain separate.
+Hands SHALL lead the viewer toolbar with Start/Stop and show the session status in the header. The Setup tab SHALL hold the autosaving Skeleton provider, listing only workspace-installed trackers. Selection SHALL save silently, retain missing identities and offer inline retry. Acquisition SHALL keep its launch source until Stop. Diagnostics SHALL go to the console's Logs under Hands, with no viewer centre text, Save/Reload, recording UI or generated substitutes.
 
 #### Scenario: Saved source unavailable
 - **WHEN** the chosen provider is disabled, missing or failed
@@ -54,7 +53,7 @@ Hands SHALL keep Start/Stop and session status in the header and the autosaving 
 - **AND** before Start it shows no hand and no centre text or cached app history
 
 #### Scenario: Non-live data is not provider input
-- **WHEN** calibration data or retained legacy replay is available
+- **WHEN** calibration data or replay is available
 - **THEN** it does not impersonate the selected provider's live hand
 
 #### Scenario: Source Save independent of tools
@@ -242,24 +241,23 @@ Hands SHALL NOT contain a Calibration tab or camera calibration action. Camera c
 
 ### Requirement: Existing recordings remain readable
 
-Retained recorder implementations and compatibility readers for pose CSV, RGB, RGB-D and paired recordings SHALL remain intact but unmounted from Hands. Their original coordinates, timing and provenance SHALL remain unchanged. The new plugin's global header/console UI SHALL NOT mount those legacy tools or migrate, delete or rewrite their files.
+Recorder implementations and list/import/read/export/playback compatibility for pose CSV, RGB, RGB-D and paired recordings SHALL remain intact but unmounted and unreachable from Hands. Their original coordinates, timing and provenance SHALL remain unchanged. Removing their page UI SHALL NOT delete or rewrite stored recordings. Future UI placement is outside this change.
 
 #### Scenario: Existing CSV replay
-- **WHEN** the Hands page gains compatible recorder plugin contributions
-- **THEN** the existing CSV reader/replay implementation remains available in source without migration or relabelling of stored data, but Hands offers no legacy recording action
+- **WHEN** the Hands page is simplified
+- **THEN** the existing CSV reader/replay implementation remains available in source without migration or relabelling of stored data, but Hands offers no recording action
 
 #### Scenario: Existing media replay
-- **WHEN** recorder plugin contributions are added
+- **WHEN** recording UI is removed
 - **THEN** RGB/depth and paired-media readers remain intact without requiring model re-inference or two-view fusion, and stored files remain untouched
 
 ### Requirement: New hand recording requires an actual session
 
-Recording SHALL require actual session publications and a compatible versioned provenance contract, never fabricated provider frames. Hands SHALL NOT mount retained recorder UI, legacy tools or a recording-needs-session notice. A compatible new plugin MAY mount its global header/console controls with Record disabled until a separately delivered compatible capture backend and fresh valid data exist. Retained implementations and storage SHALL remain intact.
+Retained selected-provider recorder code SHALL require actual session frames and a compatible versioned provenance contract, never fabricated provider frames. Hands SHALL NOT mount recorder UI, legacy recording tools or a recording-needs-session notice. Removing that UI SHALL NOT delete its implementation or existing storage.
 
 #### Scenario: No stream for recording
 - **WHEN** Hands opens without a supported live recording producer
-- **THEN** it shows no Record section, notice or pretend-working capture action and generates no replacement frames
-- **AND** any compatible plugin's global Record control stays disabled
+- **THEN** it shows no Record section, placeholder or pretend-working capture action and generates no replacement frames
 
 #### Scenario: Legacy provenance retained
 - **WHEN** retained recording compatibility code reads old camera-relative or camera-metric data

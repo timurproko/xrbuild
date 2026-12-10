@@ -18,9 +18,19 @@ Open [recorder-proposal.html](recorder-proposal.html) directly in a browser. It 
 10. The recorder is a core-owned embedded plugin with standard plugin Settings, including **Max clip duration (seconds)**: approved default **120**, range **5–600**, step **1**. The backend pins each take's limit and enforces its monotonic deadline independently of rendering, visibility and incoming frames.
 11. If the owning app or Hands target stops during capture, automatically finish and save; no confirmation is added to target stop or the duration limit.
 
+## Later explicitly approved UI refinements
+
+The person subsequently clarified the same PR's UI, overriding the exported mock where these details differ:
+- With zero recordings, only the standard centered **No recordings yet.** note fills the body; no transport is rendered. The trash action stays disabled like empty Logs' Clear action, with tooltip exactly **Delete** and a meaningful separate accessible name.
+- Play/Stop have visible labels and **no tooltip**, enabled or disabled, and no explanation is moved into another visible element.
+- **Ready** remains visible in every idle shared run header. One fixed status slot fits Recording/Saving and the other standard captions without moving Play/Pause/Record or uncentering the pill.
+- A closed panel is not a recorder error: polling pauses quietly and resumes through existing session recovery. **Session closed** retains its title/icon/backdrop/indicator but has no buttons and describes only the panel origin URL. Native Escape dismisses it; automatic reload on recovery remains.
+
+These refinements add a third UI-polish outcome; raw tap/capture/playback remain separate. The original eleven decisions above remain the historical end-state reference, not a claim that every exported fixture depicts these later refinements.
+
 ## Approved delivery boundary
 
-The person narrowed this change after the original plan: **this PR delivers only neutral published extension slots and the embedded plugin's Settings/local library UI**. Record and Play remain honestly unavailable; the eleven settled end-state UX decisions above are unchanged.
+The person narrowed this change after the original plan: **this PR delivers neutral published extension slots, the embedded plugin's Settings/local library UI and the later approved UI-polish outcome above**. Record and Play remain honestly unavailable; the eleven settled end-state UX decisions above are unchanged.
 
 **Raw native publication tap, capture wiring/saving/current-max feedback, Hands playback and managed-app playback are separate changes/PRs with separate owners and plans.** This supersedes the earlier capture-first three-PR grouping illustrated in the exported mock without altering its visuals. Recording/playing fixtures depict future scope, not working backend functionality here.
 

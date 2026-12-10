@@ -1,6 +1,6 @@
 # Tasks
 
-The person approved narrowing this existing change to exactly the following two outcomes. Core PR 175's merge dependency is satisfied. Raw native tap, capture wiring/saving/current-max feedback, Hands playback and managed-app playback are separate changes, not implementation tasks here.
+The person approved the original two UI/library outcomes and subsequently added the third UI-polish outcome below. Core PR 175's merge dependency is satisfied. Raw native tap, capture wiring/saving/current-max feedback, Hands playback and managed-app playback are separate changes, not implementation tasks here.
 
 ## 1. Published panel extension lifecycle and contribution slots
 
@@ -20,6 +20,14 @@ The person approved narrowing this existing change to exactly the following two 
 - [x] 2.5 Wire the shared inline name editor and exact Delete recording? confirmation, plus one fixed transport with persisted In/Out and unavailable Play/Stop; verify Enter/Escape/blur/blank rename, confirmation identity and range/scroll-layout browser tests.
 - [x] 2.6 Document local library/settings and honest unavailable recording/playback in plugin/Hands docs; review real port-5192 empty/settings UI, keep list-fixture proof outside the checkout and never start hardware or plant production examples implicitly.
 - [x] 2.7 Finish the approved scope cleanup: remove unwired future capture commands/status/transport hooks, expose integer-setting error guidance and update owner docs; verify focused owner tests, disabled controls and the pushed real panel before final handoff.
+
+## 3. Stable headers, minimal empty drawer and quiet closed-session UX
+
+- [ ] 3.1 Keep Ready visible in Apps, Hands and shared active-app headers with a fixed nonshrinking status slot and centered pill; verify equal slot/button geometry across Ready, Running, Recording, Saving, Stopped and empty status, plus before/after port-5192 screenshots.
+- [ ] 3.2 Render no transport for an empty Recordings library, keep its standard centered empty note and disabled header trash action with exact Delete tooltip; remove all Play/Stop tooltips while retaining visible accessible labels; verify real browser empty/list transitions and tooltip attributes.
+- [ ] 3.3 Publish browser session availability/classification and pause plugin polling quietly on closed/restarting sessions; preserve genuine library error notices and verify failed-fetch, paused-poll and resumed-poll regressions.
+- [ ] 3.4 Remove all Session closed buttons and show only the origin URL under the unchanged title/icon; preserve backdrop/indicator/native Escape and automatic recovery; verify disposable stop/restart browser tests and any existing gallery representation.
+- [ ] 3.5 Update scoped docs/specs and final acceptance, keep the dev panel alive between announced restarts, and run only focused affected UI/lifecycle tests before the final push and report.
 
 ## Workflow follow-up
 
