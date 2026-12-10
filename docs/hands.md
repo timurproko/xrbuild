@@ -99,16 +99,20 @@ unwired from product pages, as source for a future provider. No such provider is
 ## Recordings console (library/settings delivery)
 
 The embedded recorder contributes **Recordings** beside Jobs, Logs and Debug, including a status-bar opener.
-The empty state is **No recordings yet.** Saved rows have only their name and range, with one selection.
+With no recordings, the body shows only centered **No recordings yet.**, without transport controls; trash stays disabled
+with tooltip **Delete**. Saved rows have only their name and range, with one selection.
 Right-click a name to **Rename** using the shared Apps editor; Enter/apply or leaving focus commits, Escape/cancel
 cancels and a blank keeps the previous name. The toolbar Delete action asks **Delete recording?**, identifies the
 selected name and offers **Cancel / Delete**. Revisions protect edits against other clients.
 
-One fixed transport below the toolbar holds position and non-destructive In/Out. **Play and Stop are unavailable**
+For a nonempty library, one fixed transport below the toolbar holds position and non-destructive In/Out. Play/Stop
+have visible labels and no tooltip. **Play and Stop are unavailable**
 until later current-target recorded-input support; there is no separate player or recorded-profile application.
 The round Record control is immediately after Pause but remains disabled grey. Raw native tap and capture wiring,
 saving and current/max feedback are separate changes; this UI has no capture commands or simulated progress.
-Opening this UI never starts hardware. **Settings → Hand recorder → Max clip duration (seconds)** uses normal
+Opening this UI never starts hardware. Ready remains visible in the fixed shared status slot; adding Record never
+moves Play/Pause or recenters the pill when captions change. Closed/restarting panel sessions pause polling quietly,
+not as recorder errors, and shared recovery reloads the page automatically. **Settings → Hand recorder → Max clip duration (seconds)** uses normal
 revision-safe plugin config, default **120**, integer range **5–600**, step **1**; it is not part of a hand preset.
 
 The library belongs to the server-resolved integration home's `recordings` directory, not the projects or model-runtime

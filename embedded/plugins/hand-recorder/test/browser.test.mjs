@@ -25,8 +25,13 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     assert.equal(await evaluate('document.querySelector(".hand-recorder-library .empty-note").textContent'), 'No recordings yet.');
     assert.equal(await evaluate('document.querySelector(".recorder-record").disabled'), true);
     assert.equal(await evaluate('document.querySelector(".recorder-record").onclick'), null);
-    assert.equal(await evaluate('document.querySelector(".recorder-play").disabled'), true);
-    assert.equal(await evaluate('document.querySelector(".recorder-stop").disabled'), true);
+    assert.equal(await evaluate('document.querySelector(".recorder-play,.recorder-stop,.recorder-track,.recorder-time")'), null, 'empty library renders no transport');
+    assert.deepEqual(await evaluate('(()=>{const b=document.querySelector(".xrb-console button[aria-label^=Delete]");return [b.disabled,b.dataset.tooltip,b.getAttribute("aria-label")]})()'), [true, 'Delete', 'Delete selected recording']);
+    const emptyCenter = await evaluate('(()=>{const r=document.querySelector(".hand-recorder-library .empty-note").getBoundingClientRect();return r.y+r.height/2})()');
+    await evaluate('document.querySelector("[data-console-item=log]").click()');
+    const logsCenter = await evaluate('(()=>{const r=document.querySelector("#log-empty").getBoundingClientRect();return r.y+r.height/2})()');
+    assert.ok(Math.abs(emptyCenter - logsCenter) < 1, 'empty Recordings aligns with standard empty Logs');
+    await evaluate('document.querySelector("[data-console-item=plugin-bundled-hand-recorder-recordings]").click()');
     await assert.rejects(fs.stat(library.root), { code: 'ENOENT' });
     const ids = [randomUUID(), randomUUID()];
     for (const [index, id] of ids.entries()) {
@@ -102,6 +107,11 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     assert.equal((await library.list())[0].id, ids[1]);
     assert.equal(await evaluate('document.querySelectorAll(".hand-recorder-transport").length'), 1);
     assert.equal(await evaluate('document.querySelector(".recorder-play").disabled'), true);
+    for (const disabled of [true, false]) {
+      await evaluate(`for(const b of document.querySelectorAll('.recorder-play,.recorder-stop'))b.disabled=${disabled}`);
+      assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".recorder-play,.recorder-stop")).map(b=>[b.getAttribute("title"),b.getAttribute("data-tooltip"),b.hasAttribute("data-no-tooltip")])'), [[null, null, true], [null, null, true]], 'Play/Stop have no tooltips in either enabled state');
+    }
+    await evaluate('for(const b of document.querySelectorAll(".recorder-play,.recorder-stop"))b.disabled=true');
     await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 800, deviceScaleFactor: 1, mobile: false });
     for (const theme of ['light', 'dark']) {
       await evaluate(`document.documentElement.dataset.theme='${theme}';document.querySelector('.recorder-name').dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true,shiftKey:true}))`);
@@ -109,6 +119,32 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
       assert.equal(await evaluate('document.querySelector(".hand-recorder-transport").getBoundingClientRect().right<=innerWidth'), true);
       await fs.writeFile(path.join(base, `recorder-library-${theme}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     }
+    await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").click();document.querySelector("dialog.ask button.danger-solid").click()');
+    await wait('!!document.querySelector(".hand-recorder-library .empty-note")');
+    assert.equal(await evaluate('document.querySelector(".recorder-play,.recorder-track,.recorder-time")'), null, 'deleting the last clip removes the whole transport');
+    assert.equal(await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").disabled'), true);
+    await evaluate(`window.__actualFetch=window.fetch;window.__recorderPolls=0;window.__offline=true;window.__storageError=false;
+      window.fetch=async(input,init)=>{
+        const route=new URL(input,location.href).pathname;
+        if(route.endsWith('/panel-extensions/bundled%3Ahand-recorder/state')){
+          window.__recorderPolls++;
+          if(window.__offline)throw new TypeError('Failed to fetch');
+          if(window.__storageError)return new Response(JSON.stringify({error:'Example library error'}),{status:409,headers:{'content-type':'application/json'}});
+        }
+        return window.__actualFetch(input,init);
+      };`);
+    await pause(1700);
+    assert.ok(await evaluate('window.__recorderPolls>0'));
+    assert.equal(await evaluate('!!document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")'), false, 'unavailable transport is not a recorder error');
+    const stoppedAt = await evaluate('document.xrbSessionClosed=true;window.__recorderPolls');
+    await pause(1700);
+    assert.equal(await evaluate('window.__recorderPolls'), stoppedAt, 'closed session pauses polling');
+    await evaluate('window.__offline=false;document.xrbSessionClosed=false');
+    await wait(`window.__recorderPolls>${stoppedAt}`);
+    await evaluate('window.__storageError=true');
+    await wait('!!document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")');
+    assert.match(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]").textContent'), /Example library error/, 'real library failures are still reported');
+    await evaluate('window.fetch=window.__actualFetch');
     await navigate(server.base + '/settings/?module=bundled%3Ahand-recorder', '!!document.querySelector("input[name=maxClipDurationSeconds]")');
     assert.deepEqual(await evaluate('(()=>{const n=document.querySelector("input[name=maxClipDurationSeconds]");return [n.value,n.min,n.max,n.step]})()'), ['120', '5', '600', '1']);
   });

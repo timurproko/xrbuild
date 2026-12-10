@@ -5,18 +5,23 @@ const dot = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
 export function mount(host) {
   const tab = host.consoleTabs.register({ id: 'recordings', label: 'Recordings' });
   const doc = tab.body.ownerDocument;
-  tab.body.classList.add('hand-recorder-library'); tab.strip.classList.add('hand-recorder-transport');
-  const remove = doc.createElement('button'); remove.type = 'button'; remove.className = 'xrb-icon-button'; remove.setAttribute('aria-label', 'Delete selected recording'); remove.dataset.tooltip = 'Delete selected recording'; remove.innerHTML = host.ui.iconSvg('trash'); tab.toolbar.append(remove);
-  tab.strip.innerHTML = '<button type="button" class="small recorder-play" disabled>▶ Play</button><button type="button" class="small recorder-stop" disabled>■ Stop</button><div class="recorder-track"><div class="recorder-fill"></div><input class="xrb-range recorder-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position"><input class="recorder-handle recorder-in" type="range" min="0" max="1" step="0.01" value="0" aria-label="In point"><input class="recorder-handle recorder-out" type="range" min="0" max="1" step="0.01" value="0" aria-label="Out point"><span class="recorder-in-label">In</span><span class="recorder-out-label">Out</span></div><output class="recorder-time">– / –</output>';
-  const play = tab.strip.querySelector('.recorder-play'), stop = tab.strip.querySelector('.recorder-stop'), position = tab.strip.querySelector('.recorder-position'), rangeIn = tab.strip.querySelector('.recorder-in'), rangeOut = tab.strip.querySelector('.recorder-out'), readout = tab.strip.querySelector('.recorder-time');
-  play.title = 'Playback is unavailable until recorded-input support is installed'; stop.title = 'No recording is playing';
+  tab.body.classList.add('hand-recorder-library');
+  const remove = doc.createElement('button'); remove.type = 'button'; remove.className = 'xrb-icon-button'; remove.setAttribute('aria-label', 'Delete selected recording'); remove.dataset.tooltip = 'Delete'; remove.innerHTML = host.ui.iconSvg('trash'); tab.toolbar.append(remove);
+  const transport = doc.createElement('template');
+  transport.innerHTML = '<button type="button" class="small recorder-play" data-no-tooltip disabled>▶ Play</button><button type="button" class="small recorder-stop" data-no-tooltip disabled>■ Stop</button><div class="recorder-track"><div class="recorder-fill"></div><input class="xrb-range recorder-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position"><input class="recorder-handle recorder-in" type="range" min="0" max="1" step="0.01" value="0" aria-label="In point"><input class="recorder-handle recorder-out" type="range" min="0" max="1" step="0.01" value="0" aria-label="Out point"><span class="recorder-in-label">In</span><span class="recorder-out-label">Out</span></div><output class="recorder-time">– / –</output>';
+  const transportNodes = [...transport.content.childNodes];
+  const position = transport.content.querySelector('.recorder-position'), rangeIn = transport.content.querySelector('.recorder-in'), rangeOut = transport.content.querySelector('.recorder-out'), readout = transport.content.querySelector('.recorder-time');
+  const inLabel = transport.content.querySelector('.recorder-in-label'), outLabel = transport.content.querySelector('.recorder-out-label'), fill = transport.content.querySelector('.recorder-fill');
   const list = doc.createElement('div'); list.className = 'list'; tab.body.append(list);
   let state = null, selected = null, at = 0, signature = '', editing = false, disposed = false, polling = false, mutation = false, readGeneration = 0, pendingRead = null;
   let rangeDraft = null;
-  const report = error => host.ui.notify({ id: 'hand-recorder-error', title: 'Hand recorder', message: error.message, tone: 'err' });
+  const report = error => {
+    if (disposed || host.signal.aborted || host.session?.closed || host.session?.isUnavailable(error)) return;
+    host.ui.notify({ id: 'hand-recorder-error', title: 'Hand recorder', message: error.message, tone: 'err' });
+  };
   const chosen = () => state?.entries.find(e => e.id === selected) ?? null;
   async function change(action, body) {
-    if (mutation || disposed) return;
+    if (mutation || disposed || host.session?.closed) return;
     mutation = true; readGeneration++; renderControls();
     try { await host.request(action, { method: 'POST', body }); signature = ''; if (pendingRead) await pendingRead; await refresh(); }
     catch (error) { if (!disposed) report(error); }
@@ -70,10 +75,13 @@ export function mount(host) {
     }
   }
   function renderControls() {
+    const hasItems = !!state?.entries.length;
+    tab.strip.classList.toggle('hand-recorder-transport', hasItems);
+    if (hasItems && !tab.strip.firstChild) tab.strip.append(...transportNodes);
+    if (!hasItems && tab.strip.firstChild) tab.strip.replaceChildren();
     const entry = rangeDraft?.id === selected ? rangeDraft : chosen();
     remove.disabled = !entry || mutation || !!rangeDraft;
     for (const input of [position, rangeIn, rangeOut]) { input.max = String(entry?.duration ?? 1); input.disabled = !entry || mutation; }
-    const inLabel = tab.strip.querySelector('.recorder-in-label'), outLabel = tab.strip.querySelector('.recorder-out-label'), fill = tab.strip.querySelector('.recorder-fill');
     inLabel.hidden = outLabel.hidden = !entry; fill.hidden = !entry;
     at = entry ? Math.min(entry.out, Math.max(entry.in, at)) : 0; position.value = String(at); rangeIn.value = String(entry?.in ?? 0); rangeOut.value = String(entry?.out ?? 0);
     const duration = entry?.duration || 1; fill.style.left = `${100 * (entry?.in ?? 0) / duration}%`; fill.style.width = `${100 * ((entry?.out ?? 0) - (entry?.in ?? 0)) / duration}%`;
@@ -129,7 +137,7 @@ export function mount(host) {
     return () => button.remove();
   });
   function refresh() {
-    if (disposed) return Promise.resolve();
+    if (disposed || host.session?.closed) return Promise.resolve();
     if (polling) return pendingRead;
     const generation = readGeneration;
     polling = true;
