@@ -1,0 +1,119 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { UUID, MAX_CLIP_BYTES } from './format.mjs';
+
+export class LibraryError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
+const missing = e => { if (e.code === 'ENOENT') return null; throw e; };
+const revision = bytes => createHash('sha256').update(bytes).digest('hex');
+async function directory(file, create = false) {
+  const absolute = path.resolve(file), parts = absolute.slice(path.parse(absolute).root.length).split(path.sep);
+  let current = path.parse(absolute).root;
+  for (const part of parts) {
+    current = path.join(current, part);
+    let stat = await fs.lstat(current).catch(missing);
+    if (!stat && create) { await fs.mkdir(current).catch(e => { if (e.code !== 'EEXIST') throw e; }); stat = await fs.lstat(current); }
+    if (!stat) return false;
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw new LibraryError('Recording storage must use ordinary directories');
+  }
+  return true;
+}
+async function fileInfo(file, max) {
+  const stat = await fs.lstat(file);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > max) throw new LibraryError('Recording file is linked, invalid or too large');
+  return stat;
+}
+async function metadata(file) {
+  const before = await fileInfo(file, 32768), handle = await fs.open(file, 'r');
+  try {
+    const after = await handle.stat();
+    if (before.dev !== after.dev || before.ino !== after.ino || after.nlink !== 1 || after.size > 32768) throw new LibraryError('Recording metadata changed; retry', 409);
+    const buffer = Buffer.alloc(32769); let size = 0;
+    while (size < buffer.length) { const { bytesRead } = await handle.read(buffer, size, buffer.length - size, null); if (!bytesRead) break; size += bytesRead; }
+    if (size > 32768) throw new LibraryError('Recording metadata exceeds its size bound', 413);
+    const bytes = buffer.subarray(0, size);
+    return { value: JSON.parse(bytes.toString('utf8')), revision: revision(bytes) };
+  } finally { await handle.close(); }
+}
+function checked(value, id) {
+  if (!value || value.version !== 1 || value.id !== id || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 100 || /[\x00-\x1f]/.test(value.name) || !Number.isFinite(value.duration) || value.duration <= 0 || value.duration > 600 || !Number.isFinite(value.in) || !Number.isFinite(value.out) || value.in < 0 || value.in >= value.out || value.out > value.duration) throw new LibraryError('Invalid recording metadata');
+  return value;
+}
+export class RecordingLibrary {
+  constructor(home, { active = () => null } = {}) { this.root = path.join(path.resolve(home), 'recordings'); this.active = active; }
+  paths(id) {
+    if (typeof id !== 'string' || !UUID.test(id)) throw new LibraryError('Invalid recording ID');
+    return { raw: path.join(this.root, `${id}.json`), meta: path.join(this.root, `${id}.meta.json`) };
+  }
+  async ensure(create = false) { return directory(this.root, create); }
+  async entry(id) {
+    const files = this.paths(id);
+    if (!await this.ensure()) throw new LibraryError('Recording no longer exists', 404);
+    const state = await metadata(files.meta), value = checked(state.value, id);
+    await fileInfo(files.raw, MAX_CLIP_BYTES);
+    return { ...value, revision: state.revision };
+  }
+  async list() {
+    if (!await this.ensure()) return [];
+    const result = [], iterator = await fs.opendir(this.root);
+    let count = 0;
+    for await (const item of iterator) {
+      if (++count > 4000) throw new LibraryError('Recording inventory exceeds its bound; review storage', 413);
+      if (!item.name.endsWith('.meta.json')) continue;
+      const id = item.name.slice(0, -10);
+      if (!UUID.test(id)) continue;
+      if (result.length >= 1000) throw new LibraryError('Recording library exceeds 1000 items', 413);
+      result.push(await this.entry(id));
+    }
+    return result.sort((a, b) => String(b.createdUtc ?? '').localeCompare(String(a.createdUtc ?? '')) || a.id.localeCompare(b.id));
+  }
+  async locked(work, create = false) {
+    if (!await this.ensure(create)) throw new LibraryError('Recording no longer exists', 404);
+    const file = path.join(this.root, '.library.lock');
+    const handle = await fs.open(file, 'wx').catch(e => { if (e.code === 'EEXIST') throw new LibraryError('Recording library is busy; retry', 409); throw e; });
+    try { return await work(); } finally { await handle.close(); await fs.unlink(file); }
+  }
+  async writeMeta(id, value, replace) {
+    const { meta } = this.paths(id), temp = `${meta}.partial-${randomUUID()}`;
+    const handle = await fs.open(temp, 'wx');
+    try { await handle.writeFile(JSON.stringify(checked(value, id), null, 2) + '\n'); await handle.sync(); }
+    finally { await handle.close(); }
+    try {
+      if (replace) await fs.rename(temp, meta);
+      else { await fs.link(temp, meta); await fs.unlink(temp); }
+    } catch (error) { await fs.rm(temp, { force: true }); throw error; }
+  }
+  /** Only the capture writer calls this after publishing a validated raw file. */
+  async commit(value) {
+    const { raw } = this.paths(value.id);
+    return this.locked(async () => {
+      await fileInfo(raw, MAX_CLIP_BYTES);
+      await this.writeMeta(value.id, value, false);
+      return this.entry(value.id);
+    }, true);
+  }
+  async edit(action, input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new LibraryError('Recording operation requires an ID and revision');
+    const files = this.paths(input.id);
+    return this.locked(async () => {
+      const current = await this.entry(input.id);
+      if (input.revision !== current.revision) throw new LibraryError('Recording changed; reload before editing', 409);
+      if (this.active() === input.id) throw new LibraryError('Finish this recording operation before changing the file', 409);
+      const value = { ...current }; delete value.revision;
+      if (action === 'rename') {
+        if (typeof input.name !== 'string' || input.name.length > 100 || /[\x00-\x1f]/.test(input.name)) throw new LibraryError('Name must contain at most 100 characters');
+        if (!input.name.trim()) return current;
+        value.name = input.name.trim();
+      } else if (action === 'range') { value.in = input.in; value.out = input.out; checked(value, value.id); }
+      else if (action === 'delete') {
+        const suffix = `.deleting-${randomUUID()}`, raw = files.raw + suffix, meta = files.meta + suffix;
+        await fs.rename(files.raw, raw);
+        try { await fs.rename(files.meta, meta); } catch (error) { await fs.rename(raw, files.raw); throw error; }
+        await fs.unlink(raw); await fs.unlink(meta);
+        return { deleted: current.id };
+      } else throw new LibraryError('Unknown recording operation');
+      await this.writeMeta(value.id, value, true);
+      return this.entry(value.id);
+    });
+  }
+}

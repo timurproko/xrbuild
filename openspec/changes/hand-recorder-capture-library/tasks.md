@@ -13,12 +13,12 @@ Implementation preconditions: this draft plan is approved and core PR 175 is mer
 
 ## 2. Embedded recorder settings and real library UI
 
-- [ ] 2.1 Add embedded/plugins/hand-recorder with type plugin, contained server/browser declarations and standard integer maxClipDurationSeconds config default 120, bounds 5–600 and step 1; verify catalog discovery and standard Settings persistence/revision/busy tests.
-- [ ] 2.2 Add plugin-owned readable v2 validation and immutable UUID JSON/revisioned metadata inventory with the server-supplied integration-home root; verify round-trip fields/precision, bounds and integration-home versus projects/model-runtime tests.
-- [ ] 2.3 Add contained same-origin library read/rename/range/delete operations with checked revisions and active-file guards; verify invalid IDs, path/link refusal, concurrent edits, named deletion/cancel and unrelated-file preservation tests.
-- [ ] 2.4 Mount Recordings beside existing tabs with its status opener, centered empty note, flat name/range rows and single selection; verify empty/no-selection/selected fixtures and modifier/keyboard selection in light/dark narrow browser tests.
-- [ ] 2.5 Wire the shared inline name editor and exact Delete recording? confirmation, plus one fixed transport with persisted In/Out and unavailable Play/Stop; verify Enter/Escape/blur/blank rename, confirmation identity and range/scroll-layout browser tests.
-- [ ] 2.6 Document the new local library, settings and staged playback limitation in plugin/Hands docs; review the real port-5192 empty/library/settings UI and retain proof outside the checkout without starting hardware implicitly.
+- [x] 2.1 Add embedded/plugins/hand-recorder with type plugin, contained server/browser declarations and standard integer maxClipDurationSeconds config default 120, bounds 5–600 and step 1; verify catalog discovery and standard Settings persistence/revision/busy tests.
+- [x] 2.2 Add plugin-owned readable v2 validation and immutable UUID JSON/revisioned metadata inventory with the server-supplied integration-home root; verify round-trip fields/precision, bounds and integration-home versus projects/model-runtime tests.
+- [x] 2.3 Add contained same-origin library read/rename/range/delete operations with checked revisions and active-file guards; verify invalid IDs, path/link refusal, concurrent edits, named deletion/cancel and unrelated-file preservation tests.
+- [x] 2.4 Mount Recordings beside existing tabs with its status opener, centered empty note, flat name/range rows and single selection; verify empty/no-selection/selected fixtures and modifier/keyboard selection in light/dark narrow browser tests.
+- [x] 2.5 Wire the shared inline name editor and exact Delete recording? confirmation, plus one fixed transport with persisted In/Out and unavailable Play/Stop; verify Enter/Escape/blur/blank rename, confirmation identity and range/scroll-layout browser tests.
+- [x] 2.6 Document the new local library, settings and staged playback limitation in plugin/Hands docs; review the real port-5192 empty/library/settings UI and retain proof outside the checkout without starting hardware implicitly.
 
 ## 3. Session-bound raw hand publication observation
 

@@ -1,0 +1,132 @@
+// All core access is supplied by the published version-one browser host.
+export const version = 1;
+const time = value => { const seconds = Math.max(0, Math.floor(value || 0)); return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`; };
+const dot = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="4" fill="currentColor"/></svg>';
+export function mount(host) {
+  const tab = host.consoleTabs.register({ id: 'recordings', label: 'Recordings' });
+  const doc = tab.body.ownerDocument;
+  tab.body.classList.add('hand-recorder-library'); tab.strip.classList.add('hand-recorder-transport');
+  const remove = doc.createElement('button'); remove.type = 'button'; remove.className = 'xrb-icon-button'; remove.setAttribute('aria-label', 'Delete selected recording'); remove.dataset.tooltip = 'Delete selected recording'; remove.innerHTML = host.ui.iconSvg('trash'); tab.toolbar.append(remove);
+  tab.strip.innerHTML = '<button type="button" class="small recorder-play" disabled>▶ Play</button><button type="button" class="small recorder-stop" disabled>■ Stop</button><div class="recorder-track"><div class="recorder-fill"></div><input class="xrb-range recorder-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position"><input class="recorder-handle recorder-in" type="range" min="0" max="1" step="0.01" value="0" aria-label="In point"><input class="recorder-handle recorder-out" type="range" min="0" max="1" step="0.01" value="0" aria-label="Out point"><span class="recorder-in-label">In</span><span class="recorder-out-label">Out</span></div><output class="recorder-time">– / –</output>';
+  const play = tab.strip.querySelector('.recorder-play'), stop = tab.strip.querySelector('.recorder-stop'), position = tab.strip.querySelector('.recorder-position'), rangeIn = tab.strip.querySelector('.recorder-in'), rangeOut = tab.strip.querySelector('.recorder-out'), readout = tab.strip.querySelector('.recorder-time');
+  play.title = 'Playback is unavailable until recorded-input support is installed'; stop.title = 'No recording is playing';
+  const list = doc.createElement('div'); list.className = 'list'; tab.body.append(list);
+  let state = null, selected = null, at = 0, signature = '', editing = false, disposed = false, polling = false, mutation = false, seenSave = null, readGeneration = 0, pendingRead = null;
+  const controls = new Set();
+  const report = error => host.ui.notify({ id: 'hand-recorder-error', title: 'Hand recorder', message: error.message, tone: 'err' });
+  const chosen = () => state?.entries.find(e => e.id === selected) ?? null;
+  async function change(action, body) {
+    if (mutation || disposed) return;
+    mutation = true; readGeneration++; renderControls();
+    try { await host.request(action, { method: 'POST', body }); signature = ''; if (pendingRead) await pendingRead; await refresh(); }
+    catch (error) { if (!disposed) report(error); }
+    finally { mutation = false; if (!disposed) renderControls(); }
+  }
+  function select(id) {
+    if (editing) return;
+    selected = id; at = chosen()?.in ?? 0;
+    for (const row of list.children) { const active = row.dataset.id === id; row.dataset.selected = String(active); row.querySelector('.recorder-name')?.setAttribute('aria-pressed', String(active)); }
+    renderControls();
+  }
+  function rename(entry, element) {
+    if (editing || mutation) return;
+    selected = entry.id; editing = true;
+    let editor;
+    const finish = (save, name) => {
+      editor?.dispose(); editing = false; signature = ''; renderList(); renderControls();
+      if (save && name && name !== entry.name) void change('rename', { id: entry.id, revision: entry.revision, name });
+    };
+    editor = host.ui.mountNameEditor(element, { value: entry.name, label: 'Recording name', alignText: true, onCommit: name => finish(true, name), onCancel: () => finish(false) });
+  }
+  function renderList() {
+    if (editing || disposed) return;
+    const entries = state?.entries ?? [], next = JSON.stringify(entries);
+    if (next === signature) return;
+    signature = next; list.replaceChildren();
+    if (!entries.length) { const empty = doc.createElement('div'); empty.className = 'empty-note'; empty.textContent = 'No recordings yet.'; list.append(empty); return; }
+    for (const entry of entries) {
+      const row = doc.createElement('div'); row.className = 'item tone-neutral recorder-row'; row.dataset.id = entry.id; row.dataset.selected = String(entry.id === selected);
+      const stripe = doc.createElement('span'); stripe.className = 'stripe';
+      const main = doc.createElement('span'); main.className = 'main';
+      const title = doc.createElement('span'); title.className = 'title';
+      const button = doc.createElement('button'); button.type = 'button'; button.className = 'recorder-name'; button.textContent = entry.name; button.title = entry.name; button.setAttribute('aria-pressed', String(entry.id === selected));
+      const detail = doc.createElement('span'); detail.className = 'detail'; detail.textContent = `${time(entry.in)} – ${time(entry.out)} of ${time(entry.duration)}`;
+      title.append(button); main.append(title, detail); row.append(stripe, main); list.append(row);
+      row.onclick = () => select(entry.id);
+      const openRename = event => {
+        event.preventDefault(); event.stopPropagation(); select(entry.id);
+        const menu = doc.createElement('div'); menu.className = 'menu recorder-menu'; menu.setAttribute('role', 'menu');
+        const action = doc.createElement('button'); action.type = 'button'; action.setAttribute('role', 'menuitem'); action.textContent = 'Rename'; menu.append(action); doc.body.append(menu);
+        const rect = button.getBoundingClientRect(); menu.style.left = `${Math.max(8, Math.min(event.clientX || rect.left, doc.defaultView.innerWidth - 170))}px`; menu.style.top = `${Math.max(8, Math.min(event.clientY || rect.bottom, doc.defaultView.innerHeight - 60))}px`;
+        const close = () => { menu.remove(); doc.removeEventListener('pointerdown', outside); doc.removeEventListener('keydown', key); host.signal.removeEventListener('abort', close); };
+        const outside = e => { if (!menu.contains(e.target)) close(); };
+        const key = e => { if (e.key === 'Escape') { close(); button.focus(); } };
+        doc.addEventListener('pointerdown', outside); doc.addEventListener('keydown', key); host.signal.addEventListener('abort', close, { once: true });
+        action.onclick = () => { close(); rename(entry, title); }; action.focus();
+      };
+      button.oncontextmenu = openRename;
+      button.onkeydown = event => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') openRename(event); };
+    }
+  }
+  function renderControls() {
+    const entry = chosen(), capture = state?.capture, recording = capture?.phase === 'recording', saving = capture?.phase === 'saving', busy = recording || saving;
+    remove.disabled = !entry || mutation;
+    for (const input of [position, rangeIn, rangeOut]) { input.max = String(busy ? capture.maximum : entry?.duration ?? 1); input.disabled = busy || !entry || mutation; }
+    rangeIn.hidden = busy; rangeOut.hidden = busy;
+    const inLabel = tab.strip.querySelector('.recorder-in-label'), outLabel = tab.strip.querySelector('.recorder-out-label'), fill = tab.strip.querySelector('.recorder-fill');
+    inLabel.hidden = outLabel.hidden = !entry || busy; fill.hidden = !entry || busy;
+    position.classList.toggle('recorder-capture', busy); readout.classList.toggle('recorder-capture', busy);
+    if (busy) { position.value = String(capture.elapsed); readout.textContent = `${time(capture.elapsed)} / ${time(capture.maximum)}`; }
+    else {
+      at = entry ? Math.min(entry.out, Math.max(entry.in, at)) : 0; position.value = String(at); rangeIn.value = String(entry?.in ?? 0); rangeOut.value = String(entry?.out ?? 0);
+      const duration = entry?.duration || 1; fill.style.left = `${100 * (entry?.in ?? 0) / duration}%`; fill.style.width = `${100 * ((entry?.out ?? 0) - (entry?.in ?? 0)) / duration}%`;
+      inLabel.style.left = `${100 * (entry?.in ?? 0) / duration}%`; outLabel.style.left = `${100 * (entry?.out ?? 0) / duration}%`;
+      readout.textContent = entry ? `${time(at)} / ${time(entry.duration)}` : '– / –';
+    }
+    for (const control of controls) {
+      control.button.disabled = mutation || saving || !recording && !state?.available;
+      control.button.setAttribute('aria-pressed', String(recording)); control.button.classList.toggle('recorder-active', recording);
+      const label = recording ? 'Stop recording' : saving ? 'Saving recording' : 'Record raw hands';
+      control.button.setAttribute('aria-label', label); control.button.dataset.tooltip = !recording && !saving && !state?.available ? state?.reason ?? 'Waiting for recording capability' : label;
+      control.setStatus(recording ? { text: 'Recording', tone: 'recording' } : saving ? { text: 'Saving' } : null);
+    }
+  }
+  remove.onclick = async () => {
+    const entry = chosen(); if (!entry || mutation) return;
+    if (await host.ui.confirm({ title: 'Delete recording?', message: entry.name, ok: 'Delete', cancel: 'Cancel', danger: true })) {
+      if (disposed || selected !== entry.id) return;
+      await change('delete', { id: entry.id, revision: entry.revision });
+    }
+  };
+  position.oninput = () => { at = Number(position.value); renderControls(); };
+  for (const [input, side] of [[rangeIn, 'in'], [rangeOut, 'out']]) input.onchange = () => {
+    const entry = chosen(); if (!entry) return;
+    void change('range', { id: entry.id, revision: entry.revision, in: side === 'in' ? Number(input.value) : entry.in, out: side === 'out' ? Number(input.value) : entry.out });
+  };
+  const stopRun = host.runControls.register(({ element, setStatus }) => {
+    const button = doc.createElement('button'); button.type = 'button'; button.className = 'xrb-run-button recorder-record'; button.innerHTML = dot; button.disabled = true; element.append(button);
+    const control = { button, setStatus }; controls.add(control); renderControls();
+    button.onclick = () => void change(state?.capture?.phase === 'recording' ? 'finish' : 'record', {});
+    return () => { controls.delete(control); setStatus(null); button.remove(); };
+  });
+  function refresh() {
+    if (disposed) return Promise.resolve();
+    if (polling) return pendingRead;
+    const generation = readGeneration;
+    polling = true;
+    pendingRead = (async () => { try {
+      const next = await host.request('state');
+      if (disposed || generation !== readGeneration) return;
+      state = next;
+      if (state.lastSaved && state.lastSaved !== seenSave) { seenSave = state.lastSaved; selected = state.lastSaved; at = 0; }
+      if (selected && !chosen()) selected = null;
+      renderList(); renderControls();
+    } catch (error) { if (!disposed) { for (const control of controls) control.button.disabled = true; report(error); } }
+    finally { polling = false; pendingRead = null; }
+    })();
+    return pendingRead;
+  }
+  renderList(); renderControls(); void refresh();
+  const timer = doc.defaultView.setInterval(refresh, 750);
+  return () => { disposed = true; doc.defaultView.clearInterval(timer); stopRun(); tab.dispose(); };
+}

@@ -694,6 +694,10 @@
     "vendorPE": {
       "kind": "function",
       "length": 0
+    },
+    "withBrowser": {
+      "kind": "function",
+      "length": 1
     }
   },
   "browser": {

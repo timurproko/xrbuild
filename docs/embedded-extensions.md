@@ -215,7 +215,10 @@ status-bar opening, focus, resize and persisted order. Run mounting receives `el
 or { text, tone })`; core inserts it immediately after Pause on Apps/Hands/shared app headers. Target stop/error
 retains priority over a plugin status; `tone: "recording"` supplies the shared red status treatment.
 
-`host.ui` supplies shared `iconSvg`, the actual Apps `mountNameEditor`, and standard `confirm({title,message,ok,cancel,danger})`.
+`host.ui` supplies shared `iconSvg`, the actual Apps `mountNameEditor`, `notify({id,title,message,tone})` toasts and
+standard `confirm({title,message,ok,cancel,danger})`. A retired UI cancels its pending confirmations. Live extension
+hosting uses a panel-only stylesheet and is never activated on the local-only Design gallery/previews. The test-only
+`@xr-build/plugin-api/testing` entry exposes `withBrowser` for isolated owner browser tests using published contracts.
 Plugins must not import core UI paths or inject into unrelated DOM. UI disposal aborts its requests and removes owned
 mounts without stopping a valid backend operation. Disable/owner change/shutdown aborts the service and invokes close
 under a five-second cleanup allowance; no late request may publish a result for a retired instance. Raw observation

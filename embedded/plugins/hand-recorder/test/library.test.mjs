@@ -1,0 +1,111 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { RecordingLibrary } from '../library.mjs';
+import { clipLimit, validFrame, validateRecording, rawJSON } from '../format.mjs';
+
+async function fixture(t) {
+  const base = process.env.XRB_TEST_ROOT;
+  if (!base) throw new Error('Tests require an explicit XRB_TEST_ROOT');
+  await fs.mkdir(base, { recursive: true });
+  const home = await fs.mkdtemp(path.join(base, 'recorder-')), library = new RecordingLibrary(home);
+  t.after(() => fs.rm(home, { recursive: true, force: true, maxRetries: 5 }));
+  return { home, library };
+}
+const entry = id => ({ version: 1, id, name: 'Example take', duration: 24, in: 0, out: 24, createdUtc: '2026-01-01T00:00:00Z' });
+async function seed(library) {
+  const id = randomUUID(); await library.ensure(true);
+  const frame = { type: 2, version: 2, seq: 4, hostTimeMs: 120, captureTimeMs: 110, trackingHz: 60, capabilities: { pinch: false, grab: false, palm: false }, hands: [] };
+  const doc = validateRecording({ kind: 'xrbuild-hand-session', version: 2, id, source: { owner: 'workspace:example', id: 'native' }, sessionId: 'synthetic', epoch: 'synthetic', frameSpace: 'panel-metres', axes: 'x-right,y-up,z-viewer', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms', samples: [{ sequence: 1, captureTimeMs: 110, publishTimeMs: 120, frame }] });
+  await fs.writeFile(library.paths(id).raw, rawJSON(doc));
+  return library.commit(entry(id));
+}
+
+test('library reads are passive and use only the explicit integration home', async t => {
+  const { home, library } = await fixture(t);
+  assert.deepEqual(await library.list(), []);
+  await assert.rejects(fs.stat(library.root), { code: 'ENOENT' });
+  assert.equal(library.root, path.join(home, 'recordings'));
+  const item = await seed(library); assert.equal((await library.list())[0].id, item.id);
+});
+
+test('rename/range are revisioned, non-destructive, trimmed and blank-safe', async t => {
+  const { library } = await fixture(t), item = await seed(library), raw = await fs.readFile(library.paths(item.id).raw);
+  const renamed = await library.edit('rename', { ...item, name: '  Renamed  ' });
+  assert.equal(renamed.name, 'Renamed'); assert.notEqual(renamed.revision, item.revision);
+  await assert.rejects(library.edit('rename', { ...item, name: 'stale' }), /changed/);
+  const blank = await library.edit('rename', { ...renamed, name: ' ' }); assert.equal(blank.name, 'Renamed');
+  const range = await library.edit('range', { ...blank, in: 2, out: 19 }); assert.equal(range.in, 2); assert.equal(range.out, 19);
+  await assert.rejects(library.edit('range', { ...range, in: 22, out: 21 }), /metadata/);
+  assert.deepEqual(await fs.readFile(library.paths(item.id).raw), raw);
+});
+
+test('delete affects only the named revision and cannot delete an active file', async t => {
+  const { library } = await fixture(t), a = await seed(library), b = await seed(library);
+  library.active = () => a.id; await assert.rejects(library.edit('delete', a), /Finish/);
+  library.active = () => null;
+  assert.deepEqual(await library.edit('delete', a), { deleted: a.id });
+  assert.equal((await library.list()).length, 1); assert.equal((await library.list())[0].id, b.id);
+});
+
+test('invalid IDs, linked metadata, invalid ranges, overlong names and concurrent locks refuse safely', async t => {
+  const { library } = await fixture(t), a = await seed(library);
+  assert.throws(() => library.paths('../outside'), /ID/);
+  await assert.rejects(library.edit('rename', { ...a, name: 'x'.repeat(101) }), /100/);
+  const link = path.join(library.root, 'linked-copy'); await fs.link(library.paths(a.id).meta, link);
+  await assert.rejects(library.entry(a.id), /linked/); await fs.unlink(link);
+  await fs.writeFile(path.join(library.root, '.library.lock'), 'another writer');
+  await assert.rejects(library.edit('delete', a), /busy/);
+  assert.equal((await fs.readFile(path.join(library.root, '.library.lock'), 'utf8')), 'another writer');
+});
+
+test('independent readers/writers reject stale metadata instead of overwriting newer edits', async t => {
+  const { home, library } = await fixture(t), a = await seed(library), peer = new RecordingLibrary(home);
+  const next = await peer.edit('rename', { ...a, name: 'Peer' });
+  await assert.rejects(library.edit('rename', { ...a, name: 'Old' }), /changed/);
+  assert.equal((await library.entry(a.id)).revision, next.revision);
+});
+
+test('integration home, projects and model runtime never share recording storage; linked roots refuse', async t => {
+  const { home } = await fixture(t), integration = path.join(home, 'integration'), projects = path.join(home, 'projects'), runtime = path.join(home, 'model-runtime');
+  await Promise.all([integration, projects, runtime].map(p => fs.mkdir(p)));
+  const library = new RecordingLibrary(integration); await seed(library);
+  for (const other of [projects, runtime]) await assert.rejects(fs.stat(path.join(other, 'recordings')), { code: 'ENOENT' });
+  const linked = path.join(home, 'linked-home'); await fs.symlink(integration, linked, process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(new RecordingLibrary(linked).list(), /ordinary directories/);
+});
+
+test('oversized metadata is refused before parsing and unrelated files stay byte-identical', async t => {
+  const { library } = await fixture(t), item = await seed(library), unrelated = path.join(library.root, 'unrelated.txt');
+  await fs.writeFile(unrelated, 'Keep these bytes');
+  await fs.writeFile(library.paths(item.id).meta, ' '.repeat(32769));
+  await assert.rejects(library.entry(item.id), /too large/);
+  assert.equal(await fs.readFile(unrelated, 'utf8'), 'Keep these bytes');
+});
+
+test('raw format preserves readable native evidence and rejects settings authority or malformed data', () => {
+  const frame = { type: 2, version: 2, seq: 4, hostTimeMs: 120, captureTimeMs: 110, trackingHz: 60, capabilities: { pinch: false, grab: false, palm: false }, hands: [] };
+  assert.equal(validFrame(frame), true); assert.equal(validFrame({ ...frame, captureTimeMs: Infinity }), false);
+  const sample = { sequence: 1, captureTimeMs: 110, publishTimeMs: 120, frame };
+  const doc = { kind: 'xrbuild-hand-session', version: 2, id: randomUUID(), source: { owner: 'workspace:example', id: 'native' }, sessionId: 'session', epoch: 'epoch', frameSpace: 'panel-metres', axes: 'x-right,y-up,z-viewer', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms', samples: [sample] };
+  assert.equal(validateRecording(doc), doc);
+  const points = Array.from({ length: 21 }, (_, i) => [i / 7, -i / 13, 0.1234567890123456]);
+  const hand = { id: 17, handedness: 1, grabbing: true, pinch: [true, false, true, false], keypoints: points, scores: points.map((_, i) => i / 21), pinchPositions: points.slice(0, 4), grabPosition: points[3], palm: points.slice(4, 8) };
+  const detailed = { ...frame, capabilities: { pinch: true, grab: true, palm: true }, hands: [hand] };
+  assert.equal(validFrame(detailed), true);
+  assert.equal(validFrame({ ...detailed, hands: [{ ...hand, scores: [NaN] }] }), false);
+  const complete = { ...doc, samples: [{ ...sample, frame: detailed }, { sequence: 2, captureTimeMs: 111, publishTimeMs: 121, frame: { ...detailed, captureTimeMs: 111, hostTimeMs: 121 } }, { sequence: 3, captureTimeMs: 112, publishTimeMs: 122, frame: { ...frame, captureTimeMs: 112, hostTimeMs: 122 } }] };
+  assert.deepEqual(validateRecording(JSON.parse(rawJSON(complete))), complete);
+  assert.throws(() => rawJSON({ bad: Infinity }), /finite/);
+  const cyclic = {}; cyclic.self = cyclic; assert.throws(() => rawJSON(cyclic), /cyclic/);
+  assert.deepEqual(validateRecording(JSON.parse(JSON.stringify(doc))), doc);
+  assert.throws(() => validateRecording({ ...doc, profile: {} }), /settings/);
+  assert.throws(() => validateRecording({ ...doc, samples: [sample, sample] }), /order/);
+});
+
+test('duration limits are integer server limits, not just HTML increments', () => {
+  assert.equal(clipLimit(), 120); assert.equal(clipLimit(5), 5); assert.equal(clipLimit(600), 600);
+  for (const value of [0, 4, 601, 5.5, '120', null, Infinity, NaN]) assert.throws(() => clipLimit(value), /integer/);
+});
