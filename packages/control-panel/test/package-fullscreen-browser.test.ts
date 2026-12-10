@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
-import { packager } from '../../desktop-package/src/packager.ts';
+import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 test('Build takes Fullscreen from the Run values: no Build toggle, the RUN section shows what the package starts with', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {

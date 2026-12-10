@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { appVersionDocument } from '../src/publication.ts';
-import { getAppVersion } from '../../runtime/src/host.ts';
+import { getAppVersion } from '@app/runtime/core';
 // @ts-expect-error The bundled Azure publisher and its in-memory test storage are plain JavaScript modules.
 import { createAzurePublisher } from '../../../embedded/plugins/publisher-azure/src/publisher.mjs';
 // @ts-expect-error As above.

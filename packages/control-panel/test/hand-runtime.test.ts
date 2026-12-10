@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { Panel } from '../src/panel.ts';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 import { readHandsState, saveHandsState, saveHandAdjustments } from '../src/hands-state.ts';
 import { handPolicyDocument } from '../src/hand-policy-document.ts';
 import { stagePackagerInputs } from '../src/package-staging.ts';

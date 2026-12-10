@@ -8,7 +8,7 @@ import { freePort } from '../src/host-runner.ts';
 import { readProject } from '../src/projects.ts';
 import { mutateHandPresets, readHandPresetsState, readHandPreset, writeHandPresetState } from '../src/hands-presets-state.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
-import { MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, decodeProfileControl, encodeProfileControl } from '../../runtime/src/hand-profile-control.ts';
+import { MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, decodeProfileControl, encodeProfileControl } from '@app/runtime/core';
 import { handsRuntimeRequests } from '../ui/hands-runtime-target.js';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 

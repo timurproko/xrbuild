@@ -10,7 +10,7 @@ import { checkRequest } from '../src/http.ts';
 import { freePort } from '../src/host-runner.ts';
 import { APP_NAME, autoRouteSelection, createServer, ensureAutoRouteTarget, launch, recoverStaleShortcutPanel, shortcutLaunchFromArgs, shortcutRecoveryPatterns, silentRestartInvocation, type PanelServer } from '../src/server.ts';
 import { launchPreviewBrowser, Panel } from '../src/panel.ts';
-import { CURSOR_STYLES, DEFAULT_CURSOR_STYLE } from '../../runtime/src/cursor-style.ts';
+import { CURSOR_STYLES, DEFAULT_CURSOR_STYLE } from '@app/runtime';
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 

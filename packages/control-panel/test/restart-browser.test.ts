@@ -67,7 +67,7 @@ test('a genuinely unavailable restart shows the whole recovery message without a
 
 // A launcher refresh or relaunch outside the browser puts the preparer on the panel's port under an open page.
 async function externalPreparation(t: any, name: string) {
-  const { startPreparingPage } = await import('../../../tools/dev-panel/preparing.mjs');
+  const { startPreparingPage } = await import('@xr-build/dev-panel/preparing');
   const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
   const root = await fs.mkdtemp(path.join(parent, name));
   const port = await freePort(), config = { repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), developerMode: true, port };

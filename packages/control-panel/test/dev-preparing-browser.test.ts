@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { withBrowser, sleep } from './browser-fixture.ts';
 // @ts-expect-error plain module of the development launcher
-import { startPreparingPage } from '../../../tools/dev-panel/preparing.mjs';
+import { startPreparingPage } from '@xr-build/dev-panel/preparing';
 
 const ui = path.resolve(import.meta.dirname, '../ui');
 const until = async (read: () => Promise<unknown>, expected: unknown, what: string) => {

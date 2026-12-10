@@ -8,9 +8,9 @@ import { createDebugClient } from '../../../embedded/plugins/debug/browser/clien
 // @ts-ignore
 import { createCards } from '../../../embedded/plugins/debug/browser/cards.mjs';
 // @ts-ignore
-import * as charts from '../../charts/src/index.js';
+import * as charts from '@xr-build/charts';
 // @ts-ignore
-import { FakeDocument } from '../../charts/test/fake-dom.js';
+import { FakeDocument } from '@xr-build/charts/testing';
 const exe = process.env.XRB_PLUGIN_DEBUG_TEST_EXE;
 async function until(predicate: () => boolean, label: string) {
   const deadline = Date.now() + 5000;

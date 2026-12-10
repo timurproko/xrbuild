@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import { stripTypeScriptTypes } from 'node:module';
 import type { ChildProcess } from 'node:child_process';
 import { createServer } from '../src/server.ts';
-import { appLaunchUrl } from '../../sdk/src/launch-context.ts';
+import { appLaunchUrl } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 test('real browser Escape only returns; explicit close relay rejects foreign sources', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {

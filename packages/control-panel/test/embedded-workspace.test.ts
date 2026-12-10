@@ -10,7 +10,7 @@ import { embeddedWorkspacePlan, runEmbeddedWorkspace, embeddedStateRoot, EMBEDDE
 import { buildInventory } from '../src/embedded-inputs.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { rebuildBundledProject, resolveProjectOutput, projectBuildRoot } from '../src/project-build.ts';
-import { parseEmbeddedArgs } from '../../../tools/embedded/embedded.ts';
+import { parseEmbeddedArgs } from '@xr-build/embedded-tools';
 
 async function fixture(t: TestContext) {
   const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');

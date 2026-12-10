@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { meshFixtureOutput, stopMeshFixture } from './helpers/mesh-process-fixture.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
-import { decodeMeshResult, MESH_MAX_SOURCE_AGE_MS, type MeshFrame } from '../../sdk/src/hand-mesh-protocol.ts';
+import { decodeMeshResult, MESH_MAX_SOURCE_AGE_MS, type MeshFrame } from '@app/runtime/core';
 const fixture = fileURLToPath(new URL('./fixtures/hand-mesh-sidecar.mjs', import.meta.url));
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 export const frame = (sequence = 0, epoch = 'consumer'): MeshFrame => ({ type: 'frame', epoch, sequence, revision: 0, sentMs: performance.now(), sampleMs: performance.now() + 8,

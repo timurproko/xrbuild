@@ -19,9 +19,9 @@ import { createCards, CORE_TOPICS, defaultReason, formatValue } from '../../../e
 // @ts-ignore
 import { libraryGroups } from '../../../embedded/plugins/debug/browser/board.mjs';
 // @ts-ignore
-import * as charts from '../../charts/src/index.js';
+import * as charts from '@xr-build/charts';
 // @ts-ignore
-import { FakeDocument } from '../../charts/test/fake-dom.js';
+import { FakeDocument } from '@xr-build/charts/testing';
 
 const parent = process.env.XRB_TEST_ROOT ?? path.resolve(REPO, '.artifacts');
 async function scratch(name: string) { await fs.mkdir(parent, { recursive: true }); return fs.mkdtemp(path.join(parent, `${name}-`)); }

@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { packager } from '../../desktop-package/src/packager.ts';
+import { packager } from '@xr-build/desktop-package/testing';
 import { readHandPreset, writeHandPresetState } from '../src/hands-presets-state.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { CPU_PACKAGE_REASON } from '../src/hand-package-support.ts';

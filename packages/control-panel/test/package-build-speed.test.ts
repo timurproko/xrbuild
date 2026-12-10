@@ -9,7 +9,7 @@ import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-stagi
 import { assertPackageDestination, checkedCopy, verifyContent, digest, entriesFingerprint, plainPath, stagedContentFingerprint, withPathPass } from '../src/package-content.ts';
 import { verifyDelivery } from '../src/delivery-gates.ts';
 import { verifyMeshPackage } from '../src/hand-mesh-package.ts';
-import { handProfile } from '../../runtime/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, meshSourceFingerprint, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { peFixture } from './pe.fixture.ts';

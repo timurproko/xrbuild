@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
-import { connectComponentSettings } from '../../sdk/src/component-settings-client.ts';
+import { connectComponentSettings } from '@app/runtime/core';
 
 test('managed built/dev preview and native scopes expose only the active project and current committed values', async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel as any;

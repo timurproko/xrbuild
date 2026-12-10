@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appLaunchContext, appLaunchUrl, appResumeUrl, appResumeProjectionFromLocation, isNativeLauncherDocument } from '../../runtime/src/launch-context.ts';
-import { cameraProjectionFromLaunch } from '../../runtime/src/index.ts';
-import { handSourcePolicy } from '../../runtime/src/hand-source.ts';
-import { launchParameters, compatibleLaunchUrl } from '../../runtime/src/launch-parameters.ts';
-import { wantsAutoEnter } from '../../runtime/src/webxr.ts';
+import { appLaunchContext, appLaunchUrl, appResumeUrl, appResumeProjectionFromLocation, isNativeLauncherDocument } from '@app/runtime/core';
+import { cameraProjectionFromLaunch } from '@app/runtime';
+import { handSourcePolicy } from '@app/runtime/core';
+import { launchParameters, compatibleLaunchUrl } from '@app/runtime/core';
+import { wantsAutoEnter } from '@app/runtime/core';
 import * as retainedBundle from './fixtures/legacy-launch-context.ts';
 import { handSourcePolicy as retainedHandPolicy } from './fixtures/legacy-hand-policy.ts';
 import { twaManifestData } from '../../../embedded/plugins/platform-headset/packager/src/mobile-build.mjs';

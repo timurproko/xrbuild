@@ -5,10 +5,10 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from 'node:http';
-import { HandMeshClient } from '../../runtime/src/hand-mesh-client.ts';
-import { HandInput } from '../../runtime/src/hands.ts';
-import { decodeMessage, type HandsMessage } from '../../runtime/src/protocol.ts';
-import { handsMessage } from '../../runtime/test/fixtures.ts';
+import { HandMeshClient } from '@app/runtime/core';
+import { HandInput } from '@app/runtime/core';
+import { decodeMessage, type HandsMessage } from '@app/runtime';
+import { handsMessage } from '@app/runtime/testing';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
 

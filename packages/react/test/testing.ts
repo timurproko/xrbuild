@@ -1,3 +1,7 @@
-// React fixtures require the same JSX loader as React consumers.
+// Lightweight fixtures do not load VM-based component compilation until requested.
+import React from 'react';
 export * from './fixture.ts';
-export { componentApp, componentReact } from './component-app.fixture.mjs';
+export { React as componentReact };
+export async function componentApp(root: string, options: object = {}) {
+  return (await import('./component-app.fixture.mjs')).componentApp(root, options);
+}

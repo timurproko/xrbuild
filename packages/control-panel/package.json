@@ -19,7 +19,7 @@
   "devDependencies": {
     "@xr-build/sdk": "workspace:*",
     "@xr-build/desktop-package": "workspace:*",
-    "@xr-build/embedded": "workspace:*",
+    "@xr-build/embedded-tools": "workspace:*",
     "@xr-build/charts": "workspace:*",
     "@xr-build/ui-kit": "workspace:*",
     "@xr-build/panel-bootstrap": "workspace:*"

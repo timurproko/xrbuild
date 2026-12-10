@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { installCore, installerEnvironment } from '../../../tools/panel-bootstrap/runtime.mjs';
+import { installCore, installerEnvironment } from '@xr-build/panel-bootstrap';
 import { CORE_MARKER, WORKSPACE_MARKER, runUpdate, runUpdateCommand, UpdateFailure, type UpdateResult } from '../src/update.ts';
 import { rebuildUpdatedSources, setupUpdatedCore, updatedSourceOutputsReady } from '../src/update-runtime.ts';
 import { JobRunner } from '../src/jobs.ts';

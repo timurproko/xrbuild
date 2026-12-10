@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { containingGitCheckout, defaultDevSnapshotRoot, devPluginStamp, devSnapshotEnv, lockDevSnapshot, prepareDevSnapshot } from '../src/dev-workspace.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT, resolveMeshRuntime } from '../src/hand-mesh-runtime.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
-import { MESH_CAPABILITIES } from '../../sdk/src/hand-mesh-protocol.ts';
+import { MESH_CAPABILITIES } from '@app/runtime/core';
 import { nativeArtifacts, writeNativeReceipt } from '../src/plugin-artifacts.ts';
 import { handMeshRegistry } from '../src/hand-mesh-plugins.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';

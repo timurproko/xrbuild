@@ -5,7 +5,7 @@ import test from 'node:test';
 import {
   CONTROLLER_MAPPINGS_FILE, controllerMappingsPayload, mutateControllerMappings, readControllerMappings, resolveAppControllerMapping, schemaRevision,
 } from '../src/controller-mappings-state.ts';
-import { DEFAULT_CONTROLLER_MAPPING } from '../../runtime/src/controller-mapping.ts';
+import { DEFAULT_CONTROLLER_MAPPING } from '@app/runtime';
 
 async function roots(t: test.TestContext) {
   const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });

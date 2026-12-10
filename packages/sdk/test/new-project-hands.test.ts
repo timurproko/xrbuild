@@ -7,9 +7,9 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { createXrbApp, PinchTarget } from '../src/index.ts';
 import { FakeSocket, handsMessage, openHand } from './fixtures.ts';
-import { createProject } from '../../control-panel/src/workspace.ts';
-import { readProject, saveManifest } from '../../control-panel/src/projects.ts';
-import { Panel } from '../../control-panel/src/panel.ts';
+import { createProject } from '@xr-build/control-panel/dev';
+import { readProject, saveManifest } from '@xr-build/control-panel/dev';
+import { Panel } from '@xr-build/control-panel/dev';
 
 const core = path.resolve(import.meta.dirname, '../../..');
 function renderer() {

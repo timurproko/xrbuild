@@ -11,7 +11,7 @@ import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-stagi
 import { bindTargetMachinePaths } from '../src/target-machine-paths.ts';
 import { verifyDelivery } from '../src/delivery-gates.ts';
 import { digest, portableHostConfig } from '../src/package-content.ts';
-import { stageDesktopPackage, packager } from '../../desktop-package/src/packager.ts';
+import { stageDesktopPackage, packager } from '@xr-build/desktop-package/testing';
 import { readZipEntry } from '../src/packages.ts';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
 import { bindPrerequisiteResources, buildPrerequisiteResources, SETUP_RESOURCE_PREFIX } from '../src/prerequisite-resources.ts';

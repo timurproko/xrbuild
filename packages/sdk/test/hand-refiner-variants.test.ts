@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { forwardHandKinematics, neutralRefinerPose, type Point } from '../../runtime/src/hand-refiner.ts';
+import { forwardHandKinematics, neutralRefinerPose, type Point } from '@app/runtime/hand-refiner';
 import { readHandsRecording } from './recording.ts';
 import { DEFAULT_RECORDINGS, benchmarkFiles } from './stability-bench.ts';
 import { replayVariant } from './stability.ts';

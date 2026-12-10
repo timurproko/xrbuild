@@ -7,10 +7,10 @@ import { prepareDelivery, buildDelivery } from '../src/build-pipeline.ts';
 import { containerArtifact, writeContainer } from './helpers/hosted-container.ts';
 import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
-import { handProfile } from '../../runtime/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
-import { stageDesktopPackage } from '../../desktop-package/src/packager.ts';
+import { stageDesktopPackage } from '@xr-build/desktop-package/testing';
 import { peFixture } from './pe.fixture.ts';
 
 async function fixture(t: TestContext) {

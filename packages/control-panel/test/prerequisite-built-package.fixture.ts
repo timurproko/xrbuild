@@ -19,8 +19,8 @@ import { prerequisiteProducerFingerprint, REVIEWED_PREREQUISITE_PRODUCER } from 
 import { buildPrerequisiteResources } from '../src/prerequisite-resources.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
-import { handProfile } from '../../runtime/src/hand-profile.ts';
-import { packager, desktopArtifact } from '../../desktop-package/src/packager.ts';
+import { handProfile } from '@app/runtime/core';
+import { packager, desktopArtifact } from '@xr-build/desktop-package/testing';
 import { buildDelivery } from '../src/build-pipeline.ts';
 import { inspectZip } from '../src/artifact-zip.ts';
 import { archiveVerifiedFolder } from '../src/target-access.ts';

@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { portableHostConfig } from '../src/package-content.ts';
-import { isAppVersion } from '../../runtime/src/host.ts';
+import { isAppVersion } from '@app/runtime/core';
 
 // The app's version reaches the runtime's host info (`appVersion`) through the host configuration: a package carries
 // the version it is built with, a run from the panel the version its package would be built with (app.json, else the Build tab's default), else none.

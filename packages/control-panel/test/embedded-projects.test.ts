@@ -8,12 +8,12 @@ import { promisify } from 'node:util';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 import { handPolicyDocument } from '../src/hand-policy-document.ts';
 import { previewNoticesDocument } from '../src/preview-notices-document.ts';
 import { controllerMappingDocument, stampedControllerMapping } from '../src/controller-mapping-document.ts';
 import { schemaRevision } from '../src/controller-mappings-state.ts';
-import { DEFAULT_CONTROLLER_MAPPING } from '../../runtime/src/controller-mapping.ts';
+import { DEFAULT_CONTROLLER_MAPPING } from '@app/runtime';
 import { freePort } from '../src/host-runner.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { copyBundledProject } from '../src/embedded-projects.ts';
@@ -25,7 +25,7 @@ import { createProject, createWorkspace } from '../src/workspace.ts';
 import { assertWritablePath } from '../src/project-access.ts';
 import type { Manifest } from '../src/projects.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
-import { defaultIcon } from '../../app-icon/src/icon.ts';
+import { defaultIcon } from '@xr-build/app-icon';
 
 async function fixture(t: TestContext) {
   const artifacts = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });

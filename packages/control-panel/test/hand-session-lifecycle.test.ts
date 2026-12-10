@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import { HandSessions } from '../src/hand-session.ts';
 import { createHandsSession } from '../ui/hands-session.js';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 const delay = (ms = 5) => new Promise<void>(r => setTimeout(r, ms));
 const selection = { provider: { owner: 'core', id: 'simulated' }, revision: 'a'.repeat(64), registryRevision: 'registry' };
 async function until(check: () => boolean) { for (let i = 0; i < 200; i++) { if (check()) return; await delay(); } assert.fail('Lifecycle transition did not settle'); }

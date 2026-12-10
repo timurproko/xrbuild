@@ -9,7 +9,7 @@ import { bindPrerequisiteResources, buildPrerequisiteResources, resourceHash, SE
 import { prerequisiteHostMetadata, assertPrerequisiteHost, assertPrerequisiteTarget } from '../src/prerequisite-support.ts';
 import { verifyDelivery } from '../src/delivery-gates.ts';
 import { artifactInventory, reconcileArtifact, inspectInstalledFolder } from '../src/hosted-artifact.ts';
-import { desktopArtifact, stageDesktopPackage } from '../../desktop-package/src/packager.ts';
+import { desktopArtifact, stageDesktopPackage } from '@xr-build/desktop-package/testing';
 import { prerequisitePackageFixture, stagePrerequisiteFixture } from './prerequisite-package.fixture.ts';
 
 test('closure contains inventoried converter/resources, not provisioned user data or author inputs, for both Embed values', async t => {

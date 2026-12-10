@@ -80,7 +80,7 @@ test('Pause holds a native run and every run control shows it',async()=>{
 });
 
 test('the runtime holds animation frames while paused and runs them on resume',async()=>{
-  const {installFramePause}=await import('../../runtime/src/frame-pause.ts');
+  const {installFramePause}=await import('@app/runtime/testing');
   const queue:FrameRequestCallback[]=[]; let id=0;
   const win={requestAnimationFrame:(cb:FrameRequestCallback)=>{queue.push(cb);return ++id;},cancelAnimationFrame:()=>{}};
   const pause=installFramePause(win as never), ran:number[]=[];

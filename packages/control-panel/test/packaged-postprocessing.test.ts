@@ -6,11 +6,11 @@ import { REPO } from '../src/env.ts';
 import { prepareDelivery } from '../src/build-pipeline.ts';
 import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
 import { publishedMeshAdmission } from '../src/published-mesh-admission.ts';
-import { handProfile } from '../../runtime/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { resolveMeshPackage, type MeshPackageInput } from '../src/hand-mesh-package.ts';
-import { packager, stageDesktopPackage } from '../../desktop-package/src/packager.ts';
+import { packager, stageDesktopPackage } from '@xr-build/desktop-package/testing';
 import { inspectZip } from '../src/artifact-zip.ts';
 
 async function fixture(t: TestContext) {

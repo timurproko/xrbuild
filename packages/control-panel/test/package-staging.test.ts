@@ -5,9 +5,9 @@ import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { peFixture } from './pe.fixture.ts';
 import { stagePackagerInputs } from '../src/package-staging.ts';
-import { stageDesktopPackage } from '../../desktop-package/src/packager.ts';
+import { stageDesktopPackage } from '@xr-build/desktop-package/testing';
 import { prepareDelivery, buildDelivery } from '../src/build-pipeline.ts';
-import { handProfile } from '../../runtime/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 import { stagedHostConfig } from '../src/host-package-config.ts';
 
 async function fixture(t: TestContext) {

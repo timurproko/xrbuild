@@ -408,7 +408,7 @@ test('a run from the panel follows the app cursor live: style and scale change, 
 });
 
 test('a packaged app or a page without a panel run never reads a live cursor', async () => {
-  const { appCursorEndpoint, watchAppCursor } = await import('../../runtime/src/app-cursor-client.ts');
+  const { appCursorEndpoint, watchAppCursor } = await import('@app/runtime');
   assert.equal(appCursorEndpoint('https://app.local/index.html'), null, 'a package has no panel');
   assert.equal(appCursorEndpoint('https://example.com/?app-panel=http%3A%2F%2F127.0.0.1%3A5192%2F&app-project=x&app-hand-profile-run=r'), null, 'only the run itself');
   assert.equal(appCursorEndpoint('http://127.0.0.1:5192/preview/x/?app-panel=http%3A%2F%2F127.0.0.1%3A5192%2F&app-project=x&app-preview-token=t&app-preview-session=s&app-preview-route=%2Fpreview%2Fx%2F')?.pathname, '/api/app-cursor', 'a browser run reads it');

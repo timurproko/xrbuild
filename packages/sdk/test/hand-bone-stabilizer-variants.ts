@@ -1,6 +1,6 @@
 /** Explicit offline seam only: no plugin activation, ingress or display-time adapter. */
-import { stabilizeHandStep, STABILIZER_POLICY, type StabilizerState } from '../../runtime/src/hand-bone-stabilizer.ts';
-import { HAND_SEGMENTS } from '../../runtime/src/hand-calibration.ts';
+import { stabilizeHandStep, STABILIZER_POLICY, type StabilizerState } from '@app/runtime/hand-bone-stabilizer';
+import { HAND_SEGMENTS } from '@app/runtime/testing';
 import type { Variant, StabilizerEvidence } from './stability.ts';
 import type { Vec3 } from '../src/protocol.ts';
 export interface BoneVariantState { readonly hands:Readonly<Record<string,StabilizerState>>; readonly sequence:number; readonly captureTimeMs:number;

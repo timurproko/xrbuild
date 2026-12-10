@@ -5,8 +5,8 @@ import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { LiveHands } from '../src/hands-live.ts';
-import { handProfile } from '../../runtime/src/hand-profile.ts';
-import { MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, decodeProfileControl, encodeProfileControl } from '../../runtime/src/hand-profile-control.ts';
+import { handProfile } from '@app/runtime/core';
+import { MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, decodeProfileControl, encodeProfileControl } from '@app/runtime/core';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 

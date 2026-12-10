@@ -8,7 +8,7 @@ const pictures=process.env.XRB_TEST_ARTIFACTS || path.join(task,'.artifacts');
 fs.mkdirSync(pictures,{recursive:true});
 
 test('real startup modal paints before repair; logs, retry, themes, reconnect and same-tab handoff', {skip:!process.env.XRB_TEST_BROWSER && 'set XRB_TEST_BROWSER for isolated browser acceptance'}, async t=>{
-  const {withBrowser}=await import('../../../packages/control-panel/test/browser-fixture.ts');
+  const {withBrowser}=await import('@xr-build/control-panel/testing');
   const f=fixture(t),reserve=http.createServer();await new Promise(r=>reserve.listen(0,'127.0.0.1',r));f.target.port=reserve.address().port;await new Promise(r=>reserve.close(r));
   let attempts=0,browserRef,visibleBeforeInstall=false,hold;
   const held=new Promise(r=>hold=r);
@@ -60,7 +60,7 @@ test('real startup modal paints before repair; logs, retry, themes, reconnect an
 });
 
 test('port conflict modal keeps or switches a busy panel and foreign process, without implicit consent',{skip:!process.env.XRB_TEST_BROWSER && 'set XRB_TEST_BROWSER for isolated browser acceptance'},async t=>{
-  const {withBrowser}=await import('../../../packages/control-panel/test/browser-fixture.ts');
+  const {withBrowser}=await import('@xr-build/control-panel/testing');
   for(const panel of [true,false])for(const keep of [true,false]) {
     const f=fixture(t);f.install();
     const app=http.createServer((req,res)=>{res.setHeader('content-type','text/html');res.end('<h1 id="fixture-app">Selected panel</h1>');});
