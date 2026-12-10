@@ -4,15 +4,16 @@ import { decodeMessage, type HandsMessage } from '@app/runtime';
 import { connectRawObserver, type RawObserverBootstrap } from './raw-hand-socket.ts';
 export const RAW_HAND_PUBLICATIONS_VERSION = 1;
 export const RAW_HAND_PUBLICATION_LIMITS = Object.freeze({ records: 64, bytes: 8 * 1024 * 1024, eventBytes: 128 * 1024, hands: 255, sources: 32, handles: 8, freshnessMs: 250, uncertaintyMs: 50 });
-export interface RawSource { owner: string; id: string; runtimeName: string; label?: string }
+export const RAW_HAND_PUBLICATION_FORMAT = Object.freeze({ frameSpace: 'panel-metres', axes: 'x-right,y-up,z-viewer', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms' } as const);
+export interface RawSource { owner: string; id: string; runtimeName: string; label?: string; version?: string }
 export interface RawIdentity { sourceId: string; sourceEpoch: string; observationEpoch: string; targetId: string; sessionId: string; owner: string; provider: string }
-export interface RawSourceDescriptor extends RawIdentity { version: 1; label: string; kind: 'app' | 'hands'; eligible: boolean; reason: string; lastSequence: number; captureAgeMs: number | null; uncertaintyMs: number | null }
+export interface RawSourceDescriptor extends RawIdentity { version: 1; label: string; providerVersion: string; kind: 'app' | 'hands'; eligible: boolean; reason: string; lastSequence: number; captureAgeMs: number | null; uncertaintyMs: number | null }
 export interface RawPublication extends RawIdentity { version: 1; kind: 'publication'; sequence: number; captureTimeMs: number; publishTimeMs: number; frameSize: number; nativeHands: Uint8Array; frame: HandsMessage }
 export interface RawGap extends RawIdentity { version: 1; kind: 'gap'; sequence: number; throughSequence: number; captureTimeMs: number | null; publishTimeMs: number | null; reason: string; joint: number }
 export interface RawTerminal extends RawIdentity { version: 1; kind: 'terminal'; reason: string; lastAcceptedSequence: number; firstMissingSequence: number | null; drainComplete: boolean }
 export type RawPublicationEvent = RawPublication | RawGap | RawTerminal;
 export interface RawObservationHandle { readonly startAfterSequence: number; read(): Promise<RawPublicationEvent | null>; close(): void }
-export interface RawHandPublicationsV1 { readonly version: 1; readonly limits: typeof RAW_HAND_PUBLICATION_LIMITS; sources(): { revision: number; sources: RawSourceDescriptor[] }; subscribeSources(listener: (state: { revision: number; sources: RawSourceDescriptor[] }) => void): () => void; observe(request: Pick<RawIdentity, 'sourceId' | 'sourceEpoch' | 'observationEpoch'>, options?: { signal?: AbortSignal }): RawObservationHandle }
+export interface RawHandPublicationsV1 { readonly version: 1; readonly limits: typeof RAW_HAND_PUBLICATION_LIMITS; readonly format: typeof RAW_HAND_PUBLICATION_FORMAT; sources(): { revision: number; sources: RawSourceDescriptor[] }; subscribeSources(listener: (state: { revision: number; sources: RawSourceDescriptor[] }) => void): () => void; observe(request: Pick<RawIdentity, 'sourceId' | 'sourceEpoch' | 'observationEpoch'>, options?: { signal?: AbortSignal }): RawObservationHandle }
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 const uint = (n: unknown, max = 0xffffffff): n is number => Number.isSafeInteger(n) && Number(n) >= 0 && Number(n) <= max;
 const text = (s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f\x7f]/.test(s);
@@ -136,6 +137,20 @@ export class RawHandPublicationBroker {
     if (this.handles >= 8) throw new Error('Raw observation handle limit');
     this.handles++; const handle = new Handle(s, () => { this.handles--; }, [options.signal, ownerSignal]); s.handles.add(handle); return handle;
   }
+  capability(scope: { owner: string; workspace: string; signal: AbortSignal }): RawHandPublicationsV1 {
+    const { owner, workspace, signal } = scope;
+    assert(text(owner) && typeof workspace === 'string' && workspace.length > 0);
+    const guard = () => { if (signal.aborted || this.closed) throw new Error('owner-retired'); };
+    return Object.freeze({ version: 1 as const, limits: RAW_HAND_PUBLICATION_LIMITS, format: RAW_HAND_PUBLICATION_FORMAT,
+      sources: () => { guard(); return this.sources(); },
+      subscribeSources: (listener: (state: { revision: number; sources: RawSourceDescriptor[] }) => void) => {
+        guard(); const stop = this.subscribeSources(state => { if (!signal.aborted) listener(state); });
+        const dispose = () => { stop(); signal.removeEventListener('abort', dispose); };
+        signal.addEventListener('abort', dispose, { once: true }); return dispose;
+      },
+      observe: (request: Pick<RawIdentity, 'sourceId' | 'sourceEpoch' | 'observationEpoch'>, options?: { signal?: AbortSignal }) => { guard(); return this.observe(request, options, signal); },
+    });
+  }
   close() { if (this.closed) return; this.closed = true; clearInterval(this.timer); for (const p of [...this.producers]) p.close('source-retired'); this.listeners.clear(); }
 }
 export class RawProducer {
@@ -149,7 +164,7 @@ export class RawProducer {
     const group: SourceState['group'] = { records: [], bytes: 0 };
     this.sources = info.sources.map(source => {
       for (const v of [source.owner, source.id, source.runtimeName]) assert(text(v));
-      const s: SourceState = { descriptor: { version: 1, sourceId: randomUUID(), sourceEpoch: epoch, observationEpoch: epoch, targetId: info.targetId, sessionId: info.sessionId, owner: source.owner, provider: source.id, label: source.label ?? source.id, kind: info.kind, eligible: false, reason: 'runtime-unsupported', lastSequence: 0, captureAgeMs: null, uncertaintyMs: null }, sequence: 0, capture: -1, published: -1, intact: false, running: false, supported: false, retired: false, offset: null, uncertainty: null, records: [], next: 0, terminal: null, group, handles: new Set() };
+      const s: SourceState = { descriptor: { version: 1, sourceId: randomUUID(), sourceEpoch: epoch, observationEpoch: epoch, targetId: info.targetId, sessionId: info.sessionId, owner: source.owner, provider: source.id, label: source.label ?? source.id, providerVersion: source.version ?? '', kind: info.kind, eligible: false, reason: 'runtime-unsupported', lastSequence: 0, captureAgeMs: null, uncertaintyMs: null }, sequence: 0, capture: -1, published: -1, intact: false, running: false, supported: false, retired: false, offset: null, uncertainty: null, records: [], next: 0, terminal: null, group, handles: new Set() };
       broker.register(s); return s;
     });
   }

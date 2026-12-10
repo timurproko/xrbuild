@@ -511,7 +511,7 @@ export class Panel {
     this.repo = repo;
     this.workspace = workspace;
     this.debugTools = new DebugTools(repo, workspace);
-    this.extensions = new PanelExtensions(repo, workspace);
+    this.extensions = new PanelExtensions(repo, workspace, scope => ({ rawHandPublicationsV1: this.rawHandPublications.capability(scope) }));
     this.runner.rawPublications = this.rawHandPublications;
     this.desktopSetup = new DesktopSetup(repo, workspace);
     this.projects = projects;

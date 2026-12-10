@@ -3,22 +3,46 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PanelExtensions } from '../src/panel-extensions.ts';
+import { RawHandPublicationBroker } from '../src/raw-hand-publications.ts';
+import { rawPacket } from './raw-hand.fixture.ts';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 
-async function fixture(t: { after(fn: () => Promise<void>): void }) {
+async function fixture(t: { after(fn: () => Promise<void>): void }, capabilities?: ConstructorParameters<typeof PanelExtensions>[2]) {
   const base = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(base, { recursive: true });
   const root = await fs.mkdtemp(path.join(base, 'extensions-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins/example');
   await fs.mkdir(core); await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', title: 'Example', version: '0.1.0', exports: { 'panel-extension': './server.mjs' } }));
   await fs.writeFile(path.join(plugin, 'browser.mjs'), 'export const version=1;export function mount(){}');
   await fs.writeFile(path.join(plugin, 'server.mjs'), `let starts=0;export function createPanelExtension(c){starts++;return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},request(action,method,body){if(action==='state')return {starts,version:c.version,aborted:c.signal.aborted,method,body};throw Error('unknown action')}}}`);
-  const service = new PanelExtensions(core, workspace);
+  const service = new PanelExtensions(core, workspace, capabilities);
   t.after(async () => { await service.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
   return { core, workspace, plugin, service };
 }
 
+for (const pendingActivation of [false, true]) test(`owner-scoped raw capability retires pending reads and late activation (${pendingActivation})`, async t => {
+  const broker = new RawHandPublicationBroker(() => 1000, () => ({ close() {} }));
+  const producer = broker.createProducer({ targetId: 'target', sessionId: 'session', kind: 'app', origin: 'http://127.0.0.1:33333', sources: [{ owner: 'core', id: 'simulated', runtimeName: 'simulated' }] });
+  producer.attach({ version: 1, url: 'ws://127.0.0.1:33334/hands', sources: ['simulated'] }); producer.running(); producer.clock(1000, 100, 100, 1000); producer.accept(rawPacket(producer, 1));
+  const scopes: any[] = [];
+  const f = await fixture(t, scope => { scopes.push(scope); return { rawHandPublicationsV1: broker.capability(scope) }; });
+  const key = path.basename(path.dirname(f.workspace)), probe: any = { source: broker.sources().sources[0], snapshots: 0, release: null, closes: 0 };
+  (globalThis as any)[key] = probe;
+  t.after(async () => { broker.close(); delete (globalThis as any)[key]; });
+  await fs.writeFile(path.join(f.plugin, 'server.mjs'), `const p=globalThis[${JSON.stringify(key)}];export async function createPanelExtension(c){p.cap=c.capabilities.rawHandPublicationsV1;p.handle=p.cap.observe(p.source);p.pending=p.handle.read();p.cap.subscribeSources(()=>p.snapshots++);if(${pendingActivation})await new Promise(r=>p.release=r);return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},request(){return {}},close(){p.closes++}}}`);
+  const loading = f.service.status();
+  try {
+    await until(() => !!probe.pending);
+    assert.equal(scopes[0].owner, 'workspace:example'); assert.equal(scopes[0].workspace, f.workspace); assert.equal(Object.isFrozen(scopes[0]), true);
+    if (!pendingActivation) { assert.equal((await loading).extensions.length, 1); assert.equal(f.service.busy, false, 'passive observation is not capture activity'); await fs.writeFile(path.join(f.workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['example'] })); await f.service.refresh(); }
+    else await bounded(f.service.close());
+    const end = await bounded(probe.pending); assert.equal(end.kind, 'terminal'); assert.equal(end.reason, 'owner-retired'); assert.throws(() => probe.cap.sources(), /owner-retired/);
+    const snapshots = probe.snapshots; producer.accept(rawPacket(producer, 2)); await Promise.resolve(); assert.equal(probe.snapshots, snapshots, 'owner listeners removed'); assert.equal(broker.sources().sources[0].eligible, true, 'provider observation remains independent');
+    probe.release?.(); await loading; if (pendingActivation) await until(() => probe.closes === 1);
+    assert.equal((await f.service.status()).extensions.length, 0); assert.equal(await probe.handle.read(), null);
+  } finally { probe.release?.(); await loading; await f.service.close(); }
+});
 async function gatedFixture(t: Parameters<typeof fixture>[0]) {
   const f = await fixture(t), token = path.basename(path.dirname(f.workspace));
   const probe = { signal: null as AbortSignal | null, release: null as (() => void) | null, closes: 0, starts: 0 };

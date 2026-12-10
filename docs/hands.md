@@ -108,8 +108,12 @@ selected name and offers **Cancel / Delete**. Revisions protect edits against ot
 For a nonempty library, one fixed transport below the toolbar holds position and non-destructive In/Out. Play/Stop
 have visible labels and no tooltip. **Play and Stop are unavailable**
 until later current-target recorded-input support; there is no separate player or recorded-profile application.
-The round Record control is immediately after Pause but remains disabled grey. Raw native tap and capture wiring,
-saving and current/max feedback are separate changes; this UI has no capture commands or simulated progress.
+The round Record control is immediately after Pause but remains disabled grey. Core now exposes a passive,
+bounded before-drop publication capability for managed native Hand runs and Hands sessions through the
+[versioned plugin contract](embedded-extensions.md#raw-hand-publications-optional-server-capability-version-1),
+with original data/clocks, fresh-source eligibility and explicit loss/retirement. It neither starts hardware nor takes
+another acquisition lease. Capture wiring, saving and current/max feedback remain separate; this UI has no
+capture commands or simulated progress.
 Opening this UI never starts hardware. Ready remains visible in the fixed shared status slot; adding Record never
 moves Play/Pause or recenters the pill when captions change. Record has the one-word tooltip **Record**, even disabled. Closed/restarting panel sessions pause polling quietly;
 unreachable reads back off without toasts, persistent errors never repeat per poll, and shared recovery reloads the page

@@ -1,6 +1,6 @@
 # Tasks
 
-Plan only. Implementation requires explicit approval. PR targets main and depends on PR 177 merging first; that dependency is satisfied by main commit d1537c1dfdc988e90e4257f268271af42cd1024d, merged into this branch without rewriting. Piece 3 owns capture/writing; PR 179's SHARED CONTRACT revision 2 C1–C9 at commit 35b03093f5d868ca6ed8a72c29632570f2a35b98 owns recorded-input playback, including contact re-arming and shared conformance fixtures.
+Implementation approved for the three native/core outcomes below. PR targets main and depends on PR 177 merging first; that dependency is satisfied by main commit d1537c1dfdc988e90e4257f268271af42cd1024d, merged into this branch without rewriting. Piece 3 owns capture/writing; PR 179's SHARED CONTRACT revision 2 C1–C9 at commit 35b03093f5d868ca6ed8a72c29632570f2a35b98 owns recorded-input playback, including contact re-arming and shared conformance fixtures.
 
 ## 1. Both native producers preserve bounded owned publications before live drops
 
@@ -18,9 +18,9 @@ Plan only. Implementation requires explicit approval. PR targets main and depend
 
 ## 3. Selected extensions receive the pinned versioned read-only capability
 
-- [ ] 3.1 Publish version-one types/constants/validators through the plugin API and its reviewed owning entry, bump the additive package minor and update api-surface.json; the focused API, surface and browser tests confirm compatibility and a Node-free browser graph.
-- [ ] 3.2 Bind rawHandPublicationsV1 per selected extension/home/AbortSignal within the merged bounded activation lifecycle and advertise it only after outcomes 1–2 work; focused API/extension tests cover snapshot/watermark/copy isolation, pending reads and late activation retirement, busy/restart preservation and refusal to treat header generations as source eligibility, without provider control.
-- [ ] 3.3 Document public methods/events/limits, original sequence/clocks and physical-device checks in docs/embedded-extensions.md and Hands/session docs; focused regressions retain shared host.session polling/lifecycle and the unchanged disabled Record tooltip, while the report leaves writing, activity arbitration and revision-2 C1–C9 playback out of scope.
+- [x] 3.1 Publish version-one types/constants/validators through the plugin API and its reviewed owning entry, bump the additive package minor and update api-surface.json; the focused API, surface and browser tests confirm compatibility and a Node-free browser graph.
+- [x] 3.2 Bind rawHandPublicationsV1 per selected extension/home/AbortSignal within the merged bounded activation lifecycle and advertise it only after outcomes 1–2 work; focused API/extension tests cover snapshot/watermark/copy isolation, pending reads and late activation retirement, busy/restart preservation and refusal to treat header generations as source eligibility, without provider control.
+- [x] 3.3 Document public methods/events/limits, original sequence/clocks and physical-device checks in docs/embedded-extensions.md and Hands/session docs; focused regressions retain shared host.session polling/lifecycle and the unchanged disabled Record tooltip, while the report leaves writing, activity arbitration and revision-2 C1–C9 playback out of scope.
 
 ## Physical follow-up
 

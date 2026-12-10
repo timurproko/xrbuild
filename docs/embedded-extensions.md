@@ -244,6 +244,60 @@ mounts without stopping a valid backend operation. Disable/owner change/shutdown
 under a five-second cleanup allowance; no late request may publish a result for a retired instance. Raw observation
 and recorded-input capabilities are independent and are not advertised by this initial hosting contract.
 
+## Raw hand publications (optional server capability version 1)
+
+Plugin API package 1.2 adds `RawHandPublicationsV1`, `RAW_HAND_PUBLICATIONS_VERSION`,
+`RAW_HAND_PUBLICATION_LIMITS`, `RAW_HAND_PUBLICATION_FORMAT` and `validRawHandPublication`;
+`PLUGIN_API_VERSION` remains 1. The selected extension receives
+`context.capabilities.rawHandPublicationsV1` bound to its owner, resolved integration home and
+activation signal. A missing capability/version is unavailable, never permission to import a core
+implementation or attach to a browser channel. Discovery starts no hardware and writes nothing.
+
+- `sources()` returns `{revision,sources}`. Descriptors identify the actual target/session/source/observation
+  epochs, provider owner/id, label, provider version when known, last sequence, eligibility/reason, capture age
+  and clock uncertainty. Unknown provider version is empty. Header target generations and run flags are not
+  source eligibility. Old runtimes remain ordinary live runs but report `runtime-unsupported` for observation.
+- `subscribeSources(listener)` asynchronously sends the current snapshot and coalesced revisioned changes;
+  its idempotent return function removes it. Snapshots are owned copies, not raw pose callbacks.
+- `observe({sourceId,sourceEpoch,observationEpoch}, {signal}?)` rechecks a current eligible source and returns
+  a handle with an atomic `startAfterSequence` watermark, `read()` and idempotent `close()`. No earlier history
+  is promised. One read may be pending. Each result owns its bytes/decoded objects independently of other
+  listeners and future native callback reuse. Sources can become temporarily stale without retiring an
+  existing handle; the raw stream preserves actual publications rather than inventing missing frames.
+- `read()` returns a publication, gap or terminal event, then null after terminal delivery. Events repeat all
+  bound identities. Publications include dedicated sequence, original capture/publication clocks, native
+  frame size, authoritative `nativeHands` bytes and a checked convenience `frame`. Native optional fields,
+  reserved bytes, all 21 joints/scores and up to 255 hands are retained. Empty and unchanged callbacks remain
+  real observations. The ABI has no original provider packet counter: `frame.seq` is the separate raw-wire
+  sequence, not a mixed host-channel sequence or the dedicated publication counter.
+- Gaps include `sequence..throughSequence`, reason/joint and nullable original clocks for unsafe headers.
+  A rejected/sanitized callback is not intact raw evidence or a genuine empty detection. Terminal events
+  include reason, `lastAcceptedSequence`, `firstMissingSequence` when known and `drainComplete`. Abrupt
+  transport/process loss has an unknown tail; it never certifies complete native drain. Subscriber overrun
+  reports that handle's verified prefix rather than claiming delivery of unread data.
+
+The frozen format declares provider-published panel metres, x-right/y-up/z-viewer axes, no global adjustments
+and original windows-qpc-ms clocks. Current geometry, filtering, correction, rendering and mesh never enter
+this tap. Checked four-timestamp mapping is eligibility metadata only: original clocks are not rewritten.
+Actual capture age must be at most 250 ms with uncertainty at most 50 ms; a recent receipt of an old capture
+cannot qualify. Fresh valid empty observations qualify. Debug background, Hand-off, browser-only and unmanaged
+sources do not. Temporary staleness and terminal source retirement remain distinct.
+
+Native and panel stages have separate finite bounds: 64 records/8 MiB per producer, at most 32 source slots,
+128-KiB binary transport events and at most eight observation handles per home. The broker history is shared
+across that producer's sources and counts native and convenience numeric payloads; terminal control has an
+independent latch. A slow handle retires with `subscriber-overflow`; native contention/overflow or transport
+loss explicitly retires observation without waiting for consumer capacity or affecting live acquisition.
+No automatic reconnect revives a retired epoch. A source must be discovered and bound anew; missing intervals
+cannot be repaired. The handle/listener limits apply even when a plugin never reads its results.
+
+Disable, failed/timed-out pending activation, late factory return, owner change and shutdown abort owned reads
+and remove listeners through the existing five-second lifecycle. Passive observation does not claim capture
+activity or keep idle restart busy forever; existing extension `busy()` still protects actual owned work.
+No method starts/stops a provider, acquires/releases its device lease or admits recorded input. This capability
+alone does not enable Record, write files or add capture/playback behavior. Browser contribution lifecycle,
+shared polling/session helpers and the existing disabled Record tooltip remain unchanged.
+
 ## Debug module and topics
 
 The core owns the `/debug/` page, its route, the menu entry and the reserved `/debug/` and `/charts/` prefixes. The

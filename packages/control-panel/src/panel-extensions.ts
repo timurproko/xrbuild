@@ -7,6 +7,9 @@ import { containedPath, resolvePluginCatalog } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
 import { HttpError, readJson, sendJson } from './http.ts';
+import type { RawHandPublicationsV1 } from './raw-hand-publications.ts';
+export interface PanelExtensionCapabilityScope { readonly owner: string; readonly workspace: string; readonly signal: AbortSignal }
+export type PanelExtensionCapabilities = Readonly<Record<string, unknown> & { rawHandPublicationsV1?: RawHandPublicationsV1 }>;
 
 export const PANEL_EXTENSION_VERSION = 1;
 export class PanelExtensionError extends Error {
@@ -17,7 +20,7 @@ export interface PanelExtensionContext extends PluginServiceContext {
   version: 1;
   signal: AbortSignal;
   /** Optional, version-negotiated server capabilities. No device is started by discovery. */
-  capabilities: Readonly<Record<string, unknown>>;
+  capabilities: PanelExtensionCapabilities;
 }
 export interface PanelExtensionInstance {
   version: 1;
@@ -60,8 +63,8 @@ export class PanelExtensions {
   private blocked = false;
   private core: string;
   private workspace: string;
-  private capabilities: () => Readonly<Record<string, unknown>>;
-  constructor(core: string, workspace: string, capabilities: () => Readonly<Record<string, unknown>> = () => ({})) { this.core = core; this.workspace = workspace; this.capabilities = capabilities; }
+  private capabilities: (scope: PanelExtensionCapabilityScope) => PanelExtensionCapabilities;
+  constructor(core: string, workspace: string, capabilities: (scope: PanelExtensionCapabilityScope) => PanelExtensionCapabilities = () => ({})) { this.core = core; this.workspace = workspace; this.capabilities = capabilities; }
   get busy() { return this.pending.size > 0 || [...this.loaded.values()].some(e => e.instance.busy?.()); }
   private cleanup(instance?: PanelExtensionInstance): Promise<void> {
     if (!instance || !['object', 'function'].includes(typeof instance)) return Promise.resolve();
@@ -107,7 +110,7 @@ export class PanelExtensions {
             const module = await import(pathToFileURL(resolved.file).href);
             if (abort.signal.aborted) throw new Error('Panel extension activation cancelled');
             if (typeof module.createPanelExtension !== 'function') throw new Error('Missing createPanelExtension factory');
-            const created = await module.createPanelExtension({ ...context, version: 1, signal: abort.signal, capabilities: Object.freeze({ ...this.capabilities() }) }) as PanelExtensionInstance;
+            const created = await module.createPanelExtension({ ...context, version: 1, signal: abort.signal, capabilities: Object.freeze({ ...this.capabilities(Object.freeze({ owner: owner.key, workspace: this.workspace, signal: abort.signal })) }) }) as PanelExtensionInstance;
             instance = created;
             // A cancelled race can finish much later. It must clean up, never publish an instance.
             if (abort.signal.aborted) { await this.cleanup(created); throw new Error('Panel extension activation cancelled'); }
