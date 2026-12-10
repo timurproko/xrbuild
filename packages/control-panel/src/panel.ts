@@ -53,6 +53,7 @@ function withPackageRun(m: Manifest, run: RunPresetValues | undefined): Manifest
 }
 import { launchBlocker, restartBlocker, type LaunchState } from './launch-blockers.ts';
 import { log } from './env.ts';
+import { pluginApiPath } from './plugin-api-location.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
 import { staleContributions } from './plugin-native-rebuild.ts';
@@ -1502,7 +1503,7 @@ export class Panel {
 
   /** Environment of an app script: the core source tree supplying its SDK. */
   appEnv(): Record<string, string> {
-    return { XRB_CORE: this.repo };
+    return { XRB_CORE: this.repo, XRB_PLUGIN_API: pluginApiPath(this.repo) };
   }
 
   /**

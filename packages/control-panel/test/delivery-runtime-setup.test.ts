@@ -16,6 +16,8 @@ import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '${runtimeUrl}';
 import { deliveryRuntimeDeclaration } from '${deliveryUrl}';
 import { readFileSync } from 'node:fs';
 export async function prepare(options) {
+  const { pathToFileURL } = await import('node:url');
+  if ((await import(pathToFileURL(options.pluginApi))).PLUGIN_API_VERSION !== 1) throw new Error('plugin API not importable');
   (globalThis.preparations ??= []).push({ ...options, log: undefined, signal: undefined });
   options.log('copying the model');
   ${body}

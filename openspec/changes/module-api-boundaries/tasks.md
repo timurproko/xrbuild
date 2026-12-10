@@ -19,10 +19,10 @@
 
 ## 3. Core hands every plugin script and process the plugin API location and the running core
 
-- [ ] 3.1 Add `pluginApi` to the argument objects of `delivery-runtime-setup`, `delivery-dependency-setup`, mesh setup `plan`/`status`/`refresh`/`install` and packager context.
-- [ ] 3.2 Legacy `packager` exports receive the same context (set before `prepare`/`build`) so packagers stop reading `XRB_CORE` at load.
-- [ ] 3.3 Panel sets `XRB_PLUGIN_API` and assigns `XRB_CORE` to the running core (no `??=`); dev snapshot and embedded test environments set both consistently.
-- [ ] 3.4 Tests: each hook receives `pluginApi` pointing at an importable module whose `PLUGIN_API_VERSION` is 1; a stale shell `XRB_CORE` no longer wins.
+- [x] 3.1 Add `pluginApi` to the argument objects of `delivery-runtime-setup`, `delivery-dependency-setup`, mesh setup `plan`/`status`/`refresh`/`install` and packager context.
+- [x] 3.2 Legacy `packager` exports receive the same context (set before `prepare`/`build`) so packagers stop reading `XRB_CORE` at load.
+- [x] 3.3 Panel sets `XRB_PLUGIN_API` and assigns `XRB_CORE` to the running core (no `??=`); dev snapshot and embedded test environments set both consistently.
+- [x] 3.4 Tests: each hook receives `pluginApi` pointing at an importable module whose `PLUGIN_API_VERSION` is 1; a stale shell `XRB_CORE` no longer wins.
 
 ## 4. Core's embedded plugins and their tests reach core only through the plugin API
 

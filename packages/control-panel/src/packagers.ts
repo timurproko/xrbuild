@@ -238,7 +238,7 @@ export interface PackagerMetadata {
 }
 
 /** Absence of needs selects the previous-contract shim for one release only. */
-export type Packager = PackagerMetadata & DeliveryTarget;
+export type Packager = PackagerMetadata & DeliveryTarget & { context?: PluginServiceContext }; 
 
 export interface FoundPackager {
   packager: Packager;
@@ -316,6 +316,7 @@ export async function discoverPackagers(repo: string, workspace: string): Promis
       if (useFactory && typeof mod.createPackager === 'function' && !plugin) throw new Error('a packager factory must belong to a plugin');
       const p = useFactory && typeof mod.createPackager === 'function' ? await mod.createPackager(await pluginServiceContext(plugin!, workspace, repo, resolved.runtimeRoot)) : legacy;
       if (!isPackager(p)) throw new Error(`the module does not export a packager (name, identityFields, validate, build; target ${BUILD_TARGETS.join(' or ')} when set)`);
+      if (!useFactory && plugin) p.context = await pluginServiceContext(plugin, workspace, repo, resolved.runtimeRoot);
       found.push({ packager: p, dir, ...(plugin ? { plugin, loaded: loadedFrom(plugin, dir, resolved.runtimeRoot, xrBuild) } : {}) });
     } catch (e) {
       problems.push(`${where}: ${(e as Error).message}`);

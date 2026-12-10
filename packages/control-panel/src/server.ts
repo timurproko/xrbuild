@@ -2,6 +2,7 @@
 // XR Build control panel: a local server (127.0.0.1 only) with a browser UI for the
 // projects in the user's workspace (projects/<section>/<project>): settings, web and package builds, runs on the
 // display, live status and debug views. Start: start.vbs (no console) or `pnpm panel`.
+import { pluginEnvironment } from './plugin-api-location.ts';
 import { controllerMappingDocument } from './controller-mapping-document.ts';
 import { execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -1081,8 +1082,8 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
     return { result: 'port-taken', server: null };
   }
   const s = createServer({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects: selectedProjects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
-  // Workspace packagers load the core's modules from XRB_CORE (they never import it by a relative path).
-  process.env.XRB_CORE ??= s.panel.repo;
+  // All plugin children inherit the running core, never a stale shell selection.
+  Object.assign(process.env, pluginEnvironment(s.panel.repo));
   await s.panel.loadInitialServices();
   await s.managedTools.prepareConfigured();
   await new Promise<void>((resolve, reject) => {

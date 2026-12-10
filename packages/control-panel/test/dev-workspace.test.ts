@@ -186,7 +186,9 @@ test('isolated child environment redirects plugin home/runtime state and ignores
   const f = await fixture(t), snapshot = await prepareDevSnapshot(f.options);
   const env = devSnapshotEnv(snapshot, { XRB_HOME: f.source, XRB_PROJECTS_HOME: f.source, XRB_CORE: f.source, LOCALAPPDATA: f.source });
   assert.equal(env.XRB_HOME, snapshot.workspace); assert.equal(env.XRB_PROJECTS_HOME, snapshot.workspace);
-  assert.equal(env.XRB_CORE, undefined); assert.equal(env.LOCALAPPDATA, path.join(snapshot.home, 'AppData/Local'));
+  assert.equal(path.resolve(env.XRB_CORE!), path.resolve(import.meta.dirname, '../../..'));
+  assert.equal(env.XRB_PLUGIN_API, path.join(env.XRB_CORE!, 'packages/plugin-api/index.ts'));
+  assert.equal(env.LOCALAPPDATA, path.join(snapshot.home, 'AppData/Local'));
   const child = spawnSync(process.execPath, ['-e', 'console.log(require("os").homedir())'], { env, encoding: 'utf8', windowsHide: true });
   assert.equal(child.status, 0); assert.equal(child.stdout.trim(), snapshot.home);
 });

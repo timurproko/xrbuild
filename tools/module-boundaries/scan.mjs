@@ -64,6 +64,7 @@ export function collect(root) {
           const parts = n.arguments.slice(1).map(a => literal(a) ?? (ts.isTemplateExpression(a) ? a.head.text + '*' : '*'));
           const target = parts.join('/');
           if ((/^(packages|tools)\//.test(target) || target === 'packages' || target === 'tools')
+            && !/^packages\/plugin-api\/(index|testing)\.ts$/.test(target)
             && !path.resolve(root, target).startsWith(from + path.sep)) record(n, target, 'core-path');
         }
       }

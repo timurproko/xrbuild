@@ -1,5 +1,6 @@
 // Opt-in development snapshots. Never executes workspace code or installers while preparing.
 import fs from 'node:fs/promises';
+import { pluginEnvironment } from './plugin-api-location.ts';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -380,8 +381,8 @@ export async function containingGitCheckout(dir: string): Promise<string | null>
 export function devSnapshotEnv(snapshot: Pick<DevSnapshot, 'root' | 'workspace' | 'home'>, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const inherited = { ...env };
   for (const key of Object.keys(inherited)) if (['npm_config_store_dir', 'npm_config_cache', 'npm_config_virtual_store_dir'].includes(key.toLowerCase())) delete inherited[key];
-  return { ...inherited, HOME: snapshot.home, USERPROFILE: snapshot.home, LOCALAPPDATA: path.join(snapshot.home, 'AppData', 'Local'),
-    XRB_HOME: snapshot.workspace, XRB_PROJECTS_HOME: snapshot.workspace, XRB_CORE: undefined,
+  return { ...pluginEnvironment(undefined, inherited), HOME: snapshot.home, USERPROFILE: snapshot.home, LOCALAPPDATA: path.join(snapshot.home, 'AppData', 'Local'),
+    XRB_HOME: snapshot.workspace, XRB_PROJECTS_HOME: snapshot.workspace,
     XRB_DEV_SNAPSHOT: snapshot.root, COREPACK_HOME: path.join(snapshot.home, '.cache', 'corepack'),
     PNPM_HOME: path.join(snapshot.home, '.local', 'pnpm'), npm_config_store_dir: path.join(snapshot.home, '.pnpm-store'),
     npm_config_cache: path.join(snapshot.home, '.cache', 'npm') };
