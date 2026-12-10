@@ -222,11 +222,18 @@ lifecycle, not raw-data eligibility or recorded-input admission. Stop/error or i
 clears overrides and fences delayed setters; a replacement with the same Running text still has a new generation.
 Target stop/error retains priority; `tone: "recording"` supplies the shared red status treatment.
 
-`host.session.closed` reflects the shared closed/restarting state, and `host.session.isUnavailable(error)` uses the
-same transient network/503 classification as core pages. Polling plugins pause while closed/restarting and suppress
-only unavailable-session failures; normal recovery reloads the document and genuine operation errors remain visible.
+`host.session.closed` reflects shared closed/restarting state; `unreachable` records failed transport until a reachable
+response. `isUnavailable(error)` shares core's network/503/preparation classification. `session.poll(read, options)`
+starts an abort-owned, nonoverlapping poll: it pauses while closed/restarting, backs off unavailable reads exponentially
+(up to 10 seconds by default), resumes automatically, and calls `onError` once per persistent genuine error until a
+successful read resets it. `interval` defaults to 750 ms; `maxDelay` is optional. Its returned function stops polling.
+Use `request()` inside `read` and let errors propagate to the helper. User actions can catch genuine reachable errors
+and notify once. Scoped requests refuse closed sessions without fetching; shared `ui.notify` also suppresses notices
+while closed, restarting or known unreachable, including late callbacks. Recovery retains the normal reload path.
 Run status always retains Ready for an empty/idle caption, with one nonshrinking slot fitting the standard captions;
-adding a control does not hide the status or move the centered pill's buttons.
+adding a control does not hide the status or move the centered pill's buttons. Caption-only status tooltips are
+suppressed on Apps, Hands and active-app headers; existing app/provider detail and genuinely truncated captions retain
+their useful tooltips. Extension status overrides follow the same policy and preserve the core detail.
 
 `host.ui` supplies shared `iconSvg`, the actual Apps `mountNameEditor`, `notify({id,title,message,tone})` toasts and
 standard `confirm({title,message,ok,cancel,danger})`. A retired UI cancels its pending confirmations. Live extension

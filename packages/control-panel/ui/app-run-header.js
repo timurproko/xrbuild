@@ -1,5 +1,6 @@
 // The running app's status and Stop in the header of every page other than Apps, so an app can be stopped from anywhere.
-import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
+import { setRunButtonLabel, setPauseButton, lifecycleStatusLabel } from './design-system.js';
+import { setHeaderRunStatus as setRunStatus } from './run-status.js';
 import { setRunControlTarget } from './run-control-target.js';
 
 /** Debug's background scene uses the same runner but belongs to the Debug page, which stops it on leave. */

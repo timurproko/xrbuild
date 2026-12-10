@@ -2,7 +2,8 @@ import { handsActivity } from './hands-activity.js';
 import { IDLE_RATE, headerRateText } from './header-rates.js';
 import { isPanelUnavailable } from './navigation.js';
 import { toast, closeToast } from './toast.js';
-import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
+import { setRunButtonLabel, setPauseButton, lifecycleStatusLabel } from './design-system.js';
+import { setHeaderRunStatus as setRunStatus } from './run-status.js';
 import { setRunControlTarget } from './run-control-target.js';
 const key = source => source ? `${source.owner}/${source.id}` : '';
 /** Only acquisition controls: no source writes, status paragraphs, recorder or adjustment editor. */

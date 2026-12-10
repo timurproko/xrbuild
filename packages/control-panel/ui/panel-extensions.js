@@ -5,13 +5,17 @@ import { confirmPanelAction } from './panel-extension-confirm.js';
 import { toast } from './toast.js';
 import { runControlTarget, setRunControlTarget } from './run-control-target.js';
 import { isPanelUnavailable } from './panel-availability.js';
+import { pollPanel } from './panel-poll.js';
+import { syncRunStatusTooltip } from './run-status.js';
 
 export function mountPanelExtensions(doc, drawer, origin) {
   // Design is a local-only preview: no live owner discovery, activation or requests.
   if (/^\/(?:design|design-system)(?:\/|$)/.test(doc.defaultView?.location?.pathname ?? '')) return () => {};
   const sheet = doc.createElement('link'); sheet.rel = 'stylesheet'; sheet.href = new URL('/panel-extensions.css', origin).href; doc.head.append(sheet);
   const win = doc.defaultView, owners = new Map();
-  let disposed = false, loading = false;
+  let disposed = false, loading = false, unreachable = false;
+  const sessionClosed = () => !!doc.xrbSessionClosed || !!doc.xrbPanelRestarting;
+  const quietNotice = Object.freeze({ close() {} });
   const rootAbort = new AbortController();
   function runControl(mount, ownerSignal) {
     const slots = new Map();
@@ -34,7 +38,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
           last = text;
           if (chip.textContent !== text) chip.textContent = text;
           chip.classList.toggle('xrb-extension-recording', !!override && override.tone === 'recording');
-          chip.hidden = false;
+          chip.hidden = false; syncRunStatusTooltip(chip);
         };
         const observer = new win.MutationObserver(() => {
           if (dead) return;
@@ -43,7 +47,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
           if (target.active && (terminal(base) || chip.dataset.tone === 'err')) { setRunControlTarget(host, target.id, false); return; }
           paint();
         });
-        observer.observe(chip, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-tone'] });
+        observer.observe(chip, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-tone', 'data-run-status-detail'] });
         const setStatus = value => {
           if (dead || abort.signal.aborted || ownerSignal.aborted || runControlTarget(host).generation !== target.generation) return;
           if (value !== null && (!value || typeof value.text !== 'string' || value.text.length > 100)) throw new Error('Invalid run status');
@@ -56,7 +60,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
           if (dead) return;
           dead = true; abort.abort(); observer.disconnect();
           if (chip.textContent !== last) base = chip.textContent;
-          stop?.(); element.remove(); override = null; chip.textContent = base.trim() || 'Ready'; chip.hidden = false; chip.classList.remove('xrb-extension-recording');
+          stop?.(); element.remove(); override = null; chip.textContent = base.trim() || 'Ready'; chip.hidden = false; chip.classList.remove('xrb-extension-recording'); syncRunStatusTooltip(chip);
         } };
         slots.set(host, entry); paint();
         Promise.resolve().then(() => dead ? undefined : mount({ element, setStatus, signal: abort.signal, target })).then(cleanup => {
@@ -92,16 +96,26 @@ export function mountPanelExtensions(doc, drawer, origin) {
       if (extension.version !== 1 || typeof extension.mount !== 'function') throw new Error('Unsupported panel browser extension');
       const prefix = 'plugin-' + item.key.replace(':', '-') + '-';
       const host = Object.freeze({ version: 1, signal: abort.signal,
-        session: Object.freeze({ get closed() { return !!doc.xrbSessionClosed || !!doc.xrbPanelRestarting; }, isUnavailable: isPanelUnavailable }),
-        ui: Object.freeze({ iconSvg, mountNameEditor, notify: toast, confirm: options => confirmPanelAction(doc, options, abort.signal) }),
+        session: Object.freeze({
+          get closed() { return sessionClosed(); }, get unreachable() { return unreachable; }, isUnavailable: isPanelUnavailable,
+          poll(read, options = {}) {
+            const stop = pollPanel(win, { ...options, read, signal: abort.signal, isClosed: sessionClosed }); cleanups.push(stop); return stop;
+          },
+        }),
+        ui: Object.freeze({ iconSvg, mountNameEditor,
+          notify: options => abort.signal.aborted || sessionClosed() || unreachable ? quietNotice : toast(options),
+          confirm: options => confirmPanelAction(doc, options, abort.signal) }),
         consoleTabs: Object.freeze({ register(options) { const owned = drawer.registerTab({ ...options, id: prefix + options.id }); cleanups.push(() => owned.dispose()); return owned; } }),
         runControls: Object.freeze({ register(mount) { const stop = runControl(mount, abort.signal); cleanups.push(stop); return stop; } }),
         async request(action, { method = 'GET', body } = {}) {
           if (abort.signal.aborted || !/^[a-z][a-z0-9/-]{0,80}$/.test(action)) throw new Error('Extension retired or invalid operation');
-          const response = await win.fetch(scoped(item.api + action), { method, cache: 'no-store', signal: abort.signal, headers: body === undefined ? undefined : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
-          const result = await response.json();
-          if (!response.ok) { const error = new Error(result.error || 'Extension operation failed'); error.status = response.status; throw error; }
-          return result;
+          if (sessionClosed()) { const error = new Error('The panel is restarting or closed'); error.status = 503; throw error; }
+          try {
+            const response = await win.fetch(scoped(item.api + action), { method, cache: 'no-store', signal: abort.signal, headers: body === undefined ? undefined : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+            const result = await response.json().catch(error => { if (response.ok) throw error; return {}; });
+            if (!response.ok) { const error = new Error(result.error || 'Extension operation failed'); error.status = response.status; throw error; }
+            unreachable = false; return result;
+          } catch (error) { if (error?.name !== 'AbortError') unreachable = isPanelUnavailable(error); throw error; }
         },
       });
       const stop = await extension.mount(host);
@@ -111,22 +125,22 @@ export function mountPanelExtensions(doc, drawer, origin) {
     } catch (error) { retire(); throw error; }
   }
   async function refresh() {
-    if (disposed || loading) return;
+    if (disposed || loading || sessionClosed()) return;
     loading = true;
     try {
       const response = await win.fetch(new URL('/api/panel-extensions', origin), { signal: rootAbort.signal, cache: 'no-store' });
-      if (!response.ok) return;
-      const value = await response.json();
+      const value = await response.json().catch(error => { if (response.ok) throw error; return {}; });
+      if (!response.ok) { const error = new Error(value.error || 'Panel extensions unavailable'); error.status = response.status; throw error; }
+      unreachable = false;
       if (value.version !== 1 || !Array.isArray(value.extensions) || value.extensions.length > 32) throw new Error('Unsupported extension host');
       for (const [key, owner] of owners) if (!value.extensions.some(item => item.key === key && JSON.stringify(item) === owner.identity)) { owner.retire(); owners.delete(key); }
       for (const item of value.extensions) if (!owners.has(item.key)) await activate(item);
-    } catch (error) { if (!disposed) console.warn('Panel extensions unavailable', error); }
+    } catch (error) { if (error?.name !== 'AbortError') unreachable = isPanelUnavailable(error); throw error; }
     finally { loading = false; }
   }
-  const onPlugins = () => void refresh();
+  const onPlugins = () => void refresh().catch(error => { if (!disposed && !isPanelUnavailable(error)) console.warn('Panel extensions unavailable', error); });
   const stream = event => event.detail?.addEventListener?.('plugins-changed', onPlugins, { signal: rootAbort.signal });
   doc.addEventListener('xrb-events', stream);
-  const timer = win.setInterval(refresh, 3000);
-  void refresh();
-  return () => { disposed = true; sheet.remove(); rootAbort.abort(); win.clearInterval(timer); doc.removeEventListener('xrb-events', stream); for (const owner of owners.values()) owner.retire(); owners.clear(); };
+  const stopRefresh = pollPanel(win, { read: refresh, signal: rootAbort.signal, isClosed: sessionClosed, interval: 3000, onError: error => console.warn('Panel extensions unavailable', error) });
+  return () => { disposed = true; sheet.remove(); rootAbort.abort(); stopRefresh(); doc.removeEventListener('xrb-events', stream); for (const owner of owners.values()) owner.retire(); owners.clear(); };
 }

@@ -13,7 +13,7 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
   await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', title: 'Example', version: '0.1.0', exports: { 'panel-extension': './server.mjs' } }));
   await fs.writeFile(path.join(plugin, 'server.mjs'), `export function createPanelExtension(){return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},request(){return {}}}}`);
-  await fs.writeFile(path.join(plugin, 'browser.mjs'), `export const version=1;export function mount(host){const tab=host.consoleTabs.register({id:'example',label:'Example'});tab.body.innerHTML='<div class="empty-note">No examples yet.</div>';tab.strip.textContent='Fixed strip';host.runControls.register(context=>{(window.__extensionRuns??=[]).push(context);const {element}=context;const b=element.ownerDocument.createElement('button');b.textContent='Example control';element.append(b);return ()=>b.remove()});}`);
+  await fs.writeFile(path.join(plugin, 'browser.mjs'), `export const version=1;export function mount(host){window.__extensionHost=host;const tab=host.consoleTabs.register({id:'example',label:'Example'});tab.body.innerHTML='<div class="empty-note">No examples yet.</div>';tab.strip.textContent='Fixed strip';host.runControls.register(context=>{(window.__extensionRuns??=[]).push(context);const {element}=context;const b=element.ownerDocument.createElement('button');b.textContent='Example control';element.append(b);return ()=>b.remove()});}`);
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -62,5 +62,48 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
     assert.equal(await evaluate('window.__targetChip.textContent'), 'Failed');
     assert.equal(await evaluate('window.__currentC.signal.aborted'), true);
     assert.equal(await evaluate('window.__targetChip.classList.contains("xrb-extension-recording")'), false);
+    // A generic mounted contribution uses only the supplied session/request/notice APIs.
+    await evaluate(`window.__fetch=window.fetch;window.__hostFetches=0;window.__hostErrors=0;window.__hostSuccesses=0;window.__hostMode='offline';
+      window.fetch=async(input,init)=>{
+        if(new URL(input,location.href).pathname.endsWith('/panel-extensions/workspace%3Aexample/state')){
+          window.__hostFetches++;
+          if(window.__hostMode==='offline')throw new TypeError('Failed to fetch');
+          if(window.__hostMode==='preparing')return new Response(JSON.stringify({error:'The panel is still being prepared'}),{status:404});
+          if(window.__hostMode==='failed')return new Response(JSON.stringify({error:'Example operation failed'}),{status:409});
+        }
+        return window.__fetch(input,init);
+      };
+      document.xrbPanelRestarting=true;
+      const host=window.__extensionHost;
+      window.__stopPoll=host.session.poll(async()=>{await host.request('state');window.__hostSuccesses++},{interval:100,maxDelay:800,onError:error=>{window.__hostErrors++;host.ui.notify({id:'example-error',title:'Example',message:error.message,tone:'err'})}});`);
+    for (const flag of ['xrbPanelRestarting', 'xrbSessionClosed']) {
+      await evaluate(`document.xrbPanelRestarting=false;document.xrbSessionClosed=false;document[${JSON.stringify(flag)}]=true;window.__extensionHost.ui.notify({id:'example-poll',title:'Example',message:'Failed to fetch',tone:'err'});window.__extensionHost.request('state').catch(error=>window.__extensionHost.ui.notify({id:'example-poll',title:'Example',message:error.message,tone:'err'}))`);
+      await sleep(450);
+      assert.equal(await evaluate('window.__hostFetches'), 0, `${flag}: shared host makes no requests over several intervals`);
+      assert.equal(await evaluate('!!document.querySelector(".xrb-toast[data-toast-id=example-poll]")'), false, `${flag}: even direct plugin notifications are quiet`);
+    }
+    await evaluate('document.xrbSessionClosed=false;document.xrbPanelRestarting=false');
+    await sleep(550);
+    assert.ok(await evaluate('window.__hostFetches>0&&window.__hostFetches<=2'), 'shared polling backs off network failures');
+    await evaluate(`(async()=>{await window.__extensionHost.request('state').catch(error=>window.__extensionHost.ui.notify({id:'example-poll',title:'Example',message:error.message,tone:'err'}));window.__hostMode='preparing'})()`);
+    await sleep(900);
+    assert.equal(await evaluate('window.__hostErrors'), 0);
+    assert.equal(await evaluate('!!document.querySelector(".xrb-toast[data-toast-id=example-poll]")'), false, 'unreachable/preparing responses never toast');
+    await evaluate('window.__hostMode="ok"');
+    for (let i=0;i<100&&!await evaluate('window.__hostSuccesses>0');i++) await sleep(20);
+    assert.ok(await evaluate('window.__hostSuccesses>0'), 'polling resumes by itself after reconnect');
+    await evaluate('window.__hostMode="failed"');
+    for (let i=0;i<100&&!await evaluate('window.__hostErrors>0');i++) await sleep(20);
+    await sleep(350);
+    assert.equal(await evaluate('window.__hostErrors'), 1, 'one report for a persistent reachable operation error');
+    const success = await evaluate('window.__hostMode="ok";window.__hostSuccesses');
+    for (let i=0;i<100&&!await evaluate(`window.__hostSuccesses>${success}`);i++) await sleep(20);
+    await evaluate('window.__hostMode="failed"');
+    for (let i=0;i<100&&!await evaluate('window.__hostErrors===2');i++) await sleep(20);
+    assert.equal(await evaluate('window.__hostErrors'), 2, 'successful recovery resets the error episode');
+    const stopped = await evaluate('window.__stopPoll();window.__hostFetches');
+    await sleep(350);
+    assert.equal(await evaluate('window.__hostFetches'), stopped, 'disposed polling stays stopped');
+    await evaluate('window.fetch=window.__fetch');
   });
 });
