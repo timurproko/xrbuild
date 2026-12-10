@@ -228,6 +228,12 @@ test('public embedded contracts select frozen typechecked/compiler checks withou
   assert.match(job('embedded'), /needs\.changes\.outputs\.embedded == 'true'/);
   for (const command of ['pnpm install --frozen-lockfile --ignore-scripts', 'pnpm check:types', 'pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci', 'test/native-build.fixture.ts', 'test/service-artifacts.test.ts', 'test/package-staging.test.ts']) assert.ok(job('embedded').includes(command), command);
   assert.doesNotMatch(job('embedded'), /fetch-deps\.mjs|--open|--core-only|lfs: true|secrets\./);
+  assert.match(job('embedded'), /\$env:XRB_TEST_BROWSER = \$browser[\s\S]*pnpm test:embedded/);
+  const debugOwner = JSON.parse(readFileSync(new URL('../../embedded/plugins/debug/package.json', import.meta.url), 'utf8'));
+  const handOwner = JSON.parse(readFileSync(new URL('../../embedded/plugins/input-hands/package.json', import.meta.url), 'utf8'));
+  for (const owner of [debugOwner, handOwner]) assert.match(owner.scripts.test, /test\/\*\.test\.ts/, 'moved suites remain in the explicit embedded lane');
+  const nativeOwner = readFileSync(new URL('../../embedded/plugins/debug/test/native.test.ts', import.meta.url), 'utf8');
+  assert.match(nativeOwner, /skip: !exe/, 'native integration keeps exactly its existing executable condition');
   assert.match(job('node'), /pnpm check:types/);
 });
 

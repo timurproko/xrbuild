@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { collect, violations, key, ratchet, repo } from './scan.mjs';
+import { collect, violations, repo } from './scan.mjs';
 
-test('repository boundaries only shrink', () => {
+test('repository has no module boundary violations or baseline escape hatch', () => {
   const data = JSON.parse(fs.readFileSync(new URL('./data-reads.json', import.meta.url)));
-  const baseline = JSON.parse(fs.readFileSync(new URL('./baseline.json', import.meta.url)));
-  assert.deepEqual(ratchet(violations(repo, data), baseline), [], 'Use published entries; remove resolved baseline entries. Never add new exceptions.');
+  assert.deepEqual(violations(repo, data), [], 'Use published entries; data reads do not permit loading code.');
+  for (const file of ['baseline.json', 'prune.mjs']) assert.equal(fs.existsSync(new URL(file, import.meta.url)), false, `${file} must not return`);
 });
-test('all import syntaxes, export maps, embedded rule, data reads and ratchet', t => {
+test('all import syntaxes, export maps, embedded rule and reasoned data reads', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'module-boundaries-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const put = (name, value) => { const f = path.join(root, name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, value); };
@@ -37,8 +37,5 @@ import '@test/a'; import '@test/a/testing';`);
   const allowed = all.find(v => v.kind === 'core-path');
   assert.equal(violations(root, [{ ...allowed, reason: 'fixture data' }]).length, 9);
   assert.equal(violations(root, [{ ...allowed, reason: '' }]).length, 12);
-  const baseline = [...new Set(all.map(key))];
-  assert.deepEqual(ratchet(all, baseline), []);
-  assert.match(ratchet(all, [])[0], /New boundary violation: packages\/b\/index.ts:1/);
-  assert.match(ratchet([], baseline)[0], /Stale baseline entry/);
+  assert.ok(violations(root).some(v => v.file === 'packages/b/index.ts' && v.line === 1));
 });

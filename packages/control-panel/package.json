@@ -26,6 +26,7 @@
   },
   "scripts": {
     "start": "node src/server.ts --open",
+    "test:serve": "node test/http-server.fixture.ts",
     "test": "node --test --test-concurrency=2 \"test/**/*.test.ts\""
   }
 }

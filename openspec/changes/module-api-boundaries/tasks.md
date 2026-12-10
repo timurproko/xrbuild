@@ -56,7 +56,7 @@
 
 ## 8. Cross-package tests use published testing entries, and the boundary baseline is empty and removed
 
-- [ ] 8.1 Move every cross-package test import to the owning package's `.` or `./testing` entry, including runtime ↔ sdk helper reversal and embedded tests.
-- [ ] 8.2 Baseline empty; delete `baseline.json` and its code path so any violation fails.
+- [x] 8.1 Move every cross-package test import to the owning package's `.` or `./testing` entry, including runtime ↔ sdk helper reversal and embedded tests.
+- [x] 8.2 Baseline empty; delete `baseline.json` and its code path so any violation fails.
 - [x] 8.3 `docs/development.md`: the module boundary rule, the entries each package publishes, and how to add one.
-- [ ] 8.4 Approved clarification: move embedded-owned tests to their owners with CI coverage; split mixed page tests without widening the plugin API, adding an adapter or changing the bootstrap graph. Report any test that cannot retain its checks.
+- [x] 8.4 Approved clarification: move embedded-owned tests to their owners with CI coverage; split mixed page tests without widening the plugin API, adding an adapter or changing the bootstrap graph. Report any test that cannot retain its checks.

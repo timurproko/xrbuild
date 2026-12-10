@@ -3,20 +3,26 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import test from 'node:test';
+import path from 'node:path';
+import os from 'node:os';
+import { register } from 'node:module';
+import { panelFixture } from './panel-fixture.mjs';
 // @ts-ignore standalone browser modules
-import { createDebugClient } from '../../../embedded/plugins/debug/browser/client.mjs';
+import { createDebugClient } from '../browser/client.mjs';
 // @ts-ignore
-import { createCards } from '../../../embedded/plugins/debug/browser/cards.mjs';
-// @ts-ignore
-import * as charts from '@xr-build/charts';
-// @ts-ignore
-import { FakeDocument } from '@xr-build/charts/testing';
+import { createCards } from '../browser/cards.mjs';
+import { FakeDocument } from './fake-dom.mjs';
 const exe = process.env.XRB_PLUGIN_DEBUG_TEST_EXE;
 async function until(predicate: () => boolean, label: string) {
   const deadline = Date.now() + 5000;
   while (!predicate()) { if (Date.now() >= deadline) throw new Error(`Timed out: ${label}`); await new Promise(resolve => setTimeout(resolve, 10)); }
 }
-test('synthetic DLL -> native host callbacks -> channel -> Debug client -> generic metrics card', { skip: !exe }, async () => {
+test('synthetic DLL -> native host callbacks -> channel -> Debug client -> generic metrics card', { skip: !exe }, async t => {
+  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'debug-native-'));
+  const panel = await panelFixture(root);
+  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true }); });
+  register(new URL('./http-loader.mjs', import.meta.url));
+  const charts = await import(panel.base + '/charts/index.js');
   const host = spawn(exe!, ['--sample-server'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   let output = '', failure = '';
   host.stdout.on('data', bytes => { output += bytes; }); host.stderr.on('data', bytes => { failure += bytes; });
@@ -25,7 +31,7 @@ test('synthetic DLL -> native host callbacks -> channel -> Debug client -> gener
   try {
     await until(() => output.includes('@channel ') || host.exitCode !== null || !!failure, 'native server startup');
     const url = output.match(/@channel (\S+)/)?.[1]; assert.ok(url, output + failure);
-    const manifest = JSON.parse(await fs.readFile(new URL('../../../embedded/plugins/input-hands/xrb-plugin.json', import.meta.url), 'utf8'));
+    const manifest = JSON.parse(await fs.readFile(new URL('../../input-hands/xrb-plugin.json', import.meta.url), 'utf8'));
     client.setPlugins([{ id: 'input-hands', title: manifest.title, enabled: true, topics: manifest.debugTopics.map((topic: any) => ({ ...topic, op: 'declare', topic: `plugin.input-hands.${topic.topic}` })) }]);
     const document = new FakeDocument(), root = document.createElement('div'); document.body.appendChild(root);
     const topic = 'plugin.input-hands.synthetic', cards = createCards(charts);

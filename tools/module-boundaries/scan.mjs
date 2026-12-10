@@ -88,13 +88,7 @@ export function collect(root) {
   }
   return results;
 }
-export const key = ({ file, target, kind }) => `${file}|${kind}|${target}`;
 export function violations(root, dataReads = []) {
   return collect(root).filter(v => !dataReads.some(d => d.file === v.file && d.target === v.target && d.kind === v.kind && d.reason?.trim()));
-}
-export function ratchet(actual, baseline) {
-  const live = new Set(actual.map(key)), old = new Set(baseline);
-  return [...actual.filter(v => !old.has(key(v))).map(v => `New boundary violation: ${v.file}:${v.line} ${v.kind} ${v.target}`),
-    ...[...old].filter(k => !live.has(k)).map(k => `Stale baseline entry: ${k}; remove it from tools/module-boundaries/baseline.json`)];
 }
 export const repo = fileURLToPath(new URL('../../', import.meta.url));

@@ -1,4 +1,7 @@
 [
+  { "file": "tools/pr-automation/ci-policy.test.mjs", "target": "../../embedded/plugins/debug/package.json", "kind": "url", "reason": "Read owner package metadata to assert moved suites stay in the explicit CI lane; no module loading." },
+  { "file": "tools/pr-automation/ci-policy.test.mjs", "target": "../../embedded/plugins/input-hands/package.json", "kind": "url", "reason": "Read owner package metadata to assert moved suites stay in the explicit CI lane; no module loading." },
+  { "file": "tools/pr-automation/ci-policy.test.mjs", "target": "../../embedded/plugins/debug/test/native.test.ts", "kind": "url", "reason": "Read test text to pin its unchanged optional executable condition; no module loading." },
   {
     "file": "packages/control-panel/src/app-migration-source.ts",
     "target": "../../runtime/src/*",
@@ -132,8 +135,8 @@
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
   },
   {
-    "file": "packages/control-panel/test/debug-plugin-native.test.ts",
-    "target": "../../../embedded/plugins/input-hands/xrb-plugin.json",
+    "file": "embedded/plugins/debug/test/native.test.ts",
+    "target": "../../input-hands/xrb-plugin.json",
     "kind": "url",
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
   },

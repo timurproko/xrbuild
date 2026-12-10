@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "exports": { ".": "./debug-tools.mjs" },
-  "scripts": { "test": "node --test test/*.test.mjs" }
+  "scripts": { "test": "node --test test/*.test.mjs test/*.test.ts" }
 }

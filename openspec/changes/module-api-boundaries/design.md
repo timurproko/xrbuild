@@ -145,6 +145,12 @@ no import exception is added, and the version-1 plugin API is not widened for te
 split without losing its checks is reported by path and reason rather than exempted. This clarifies outcome 8;
 the eight delivered outcomes and their order are unchanged.
 
+Final owner integrations use process/HTTP boundaries, not a module adapter: the panel's declared `test:serve` package
+script starts its real server on an isolated loopback port using the published development entry. Owner tests use
+normal page/API routes; Debug loads the real published `/charts/index.js` browser entry through a loopback-only ESM
+loader. No core function bag, owner-module proxy or additional plugin API export is supplied. The embedded CI lane
+runs the moved calibration cases with an existing browser; native Debug retains its executable-presence condition.
+
 ## Risks / Trade-offs
 
 - `@app/runtime/core` ships inside every vendored app runtime copy. Mitigation: documented core-only, excluded from

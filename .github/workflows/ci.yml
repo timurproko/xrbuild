@@ -185,7 +185,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm check:types
-      - run: pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci
+      - name: Embedded owner tests including software-only calibration browser checks
+        shell: pwsh
+        run: |
+          $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'An existing browser is required for embedded calibration UI checks' }
+          $env:XRB_TEST_BROWSER = $browser
+          pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci
       # Compiles both synthetic origins against the public ABI header without CEF, devices or private assets.
       - run: node --test --test-concurrency=1 packages/control-panel/test/native-build.fixture.ts packages/control-panel/test/embedded-workflows.fixture.ts packages/control-panel/test/service-artifacts.test.ts packages/control-panel/test/package-staging.test.ts packages/control-panel/test/project-provider-settings.test.ts packages/control-panel/test/cache-maintenance.test.ts
 

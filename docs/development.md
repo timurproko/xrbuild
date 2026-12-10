@@ -18,7 +18,7 @@ package's `src/` or `test/` path. Add the narrow owning entry and a `workspace:*
 refresh the lockfile with pinned pnpm and disabled lifecycle scripts. Test helpers use `./testing`, not production
 entries. `tools/module-boundaries` checks static/dynamic/type imports, URLs and core-joined package paths in CI.
 Listed data reads (vendoring, serving assets, fingerprints and fixture bytes) require an explicit reason; they do not
-permit loading code. The temporary baseline can only shrink (`node tools/module-boundaries/prune.mjs`).
+permit loading code. There is no import baseline or pruning escape hatch: every boundary violation fails CI.
 
 Published entries:
 
@@ -39,7 +39,10 @@ have explicit package test scripts, discovered by the embedded lane without enro
 Project integration tests anchor a resolver at the promised plugin API filename, then resolve published core testing
 entries by package name; the API package declares the React testing dependency. They never guess implementation paths.
 Mixed declaration/launch/publication checks assert the same data contract on both sides; provider behavior runs in
-its owner's suite and core staging/discovery/runtime behavior remains in core tests.
+its owner's suite and core staging/discovery/runtime behavior remains in core tests. Owner integration suites can
+launch the panel package's `test:serve` fixture CLI on an isolated loopback port and exercise its real public HTTP
+routes. Debug tests load the real `/charts/index.js` browser entry through a loopback-only ESM loader; calibration
+browser tests still mount the real panel page. No module bridge, source-path import or plugin API addition is used.
 
 ## Layout
 
