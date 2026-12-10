@@ -64,7 +64,7 @@ import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
 import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, MeshSetupUnavailable, receiveMeshSetupInput } from './hand-mesh-setup.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
-import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, storedSettings, type PluginSetting, type SettingValue } from './plugin-manager.ts';
+import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
@@ -336,6 +336,8 @@ export class Panel {
     if (!drained) this.meshStatus = 'Skeleton fallback: mesh child cleanup failed; retry cleanup before using mesh';
   }
   private handRuntimeStates = new Map<string, string>();
+  /** Per plugin and setting: what the last run reported it actually uses (`inUse`), kept until the panel restarts. */
+  private settingsInUse = new Map<string, string>();
   private savingHands = false;
   private activeHandPresetId = 'default';
   private sessionHandPresetId = 'default';
@@ -566,7 +568,24 @@ export class Panel {
       if (this.activeHandSource && s?.handState) this.handRuntimeStates.set(handProviderKey(this.activeHandSource), s.handState);
       hub.send('status', s);
     });
-    this.runner.on('log', (text) => hub.send('run-log', text));
+    this.runner.on('log', (text) => {
+      hub.send('run-log', text);
+      // A plugin's hand status line ("[hands] <provider>: <text>") can say what a setting actually uses, e.g. the library version.
+      const status = handStatusText(String(text));
+      if (status) void this.noteSettingsInUse(status);
+    });
+  }
+
+  private async noteSettingsInUse(status: string) {
+    try {
+      const catalog = await resolvePluginCatalog(this.workspace, this.repo, true);
+      for (const plugin of catalog.selected) for (const field of plugin.meta?.settings ?? []) {
+        const text = settingInUseText(field, status), key = `${plugin.key}\u0000${field.key}`;
+        if (!text || this.settingsInUse.get(key) === text) continue;
+        this.settingsInUse.set(key, text);
+        this.hub.send('plugins-changed', { id: plugin.key });
+      }
+    } catch { /* The label is advisory: a catalog that cannot be read leaves it unchanged. */ }
   }
 
   private handsDelivery(presetId = 'default') {
@@ -1595,7 +1614,7 @@ export class Panel {
         problem, providers: presentedProviders,
         debugTopics: meta.debugTopics, warnings: meta.debugWarnings ?? [],
         packager: isPackager, built: !native.length || native.every((p) => p.built && !p.outdated),
-        settings: meta.settings, values: effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs)),
+        settings: meta.settings?.map(field => field.inUse ? { ...field, inUseText: this.settingsInUse.get(`${plugin.key}\u0000${field.key}`) ?? null } : field), values: effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs)),
         ...await this.pluginConfigView(plugin),
         // Per enabling setting: whether the publisher it turns on still needs configuration.
         // A publisher without an enabling setting is listed under '' (the plugin's general configuration).

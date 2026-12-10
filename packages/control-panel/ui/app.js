@@ -4816,7 +4816,9 @@ function pluginSettingControl(setting, value, disabled) {
   if (setting.type === 'boolean') return `<div class="xrb-stack settings-boolean-field"><label class="toggle"><input type="checkbox" name="${esc(setting.key)}" ${value ? 'checked' : ''} ${disabled ? 'disabled' : ''}> ${esc(setting.label)}</label>${hint}</div>`;
   if (setting.type === 'select') {
     const options = setting.options.map((option) => option.value), labels = Object.fromEntries(setting.options.map((option) => [option.value, option.label]));
-    return field(esc(setting.label), setting.key, value, { options, labels, disabled, hint: setting.hint });
+    // What the last run actually used, right after the dropdown (the plugin reports it, e.g. the loaded library version).
+    const after = setting.inUseText ? `<span class="muted settings-in-use" data-setting-in-use>${esc(setting.inUseText)}</span>` : undefined;
+    return field(esc(setting.label), setting.key, value, { options, labels, disabled, hint: setting.hint, after });
   }
   const control = `<input ${setting.type === 'shortcut' ? 'data-shortcut inputmode="none" autocomplete="off" placeholder="Press shortcut keys"' : ''} type="${setting.type === 'number' ? 'number' : 'text'}" name="${esc(setting.key)}" value="${esc(value ?? '')}" ${setting.min !== undefined ? `min="${esc(setting.min)}"` : ''} ${setting.max !== undefined ? `max="${esc(setting.max)}"` : ''} ${setting.step !== undefined ? `step="${esc(setting.step)}"` : ''} ${disabled ? 'disabled' : ''}>`;
   return renderField(esc(setting.label), control, { hint: setting.hint });

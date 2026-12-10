@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { pluginBinDirs } from '../src/host-build.ts';
 import { Panel } from '../src/panel.ts';
-import { effectiveSettings, pluginFolders, pluginIcon, pluginMeta, readPluginPrefs, savePluginPrefs, validateSettings, storedSettings, type PluginSetting } from '../src/plugin-manager.ts';
+import { effectiveSettings, pluginFolders, pluginIcon, pluginMeta, readPluginPrefs, savePluginPrefs, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting } from '../src/plugin-manager.ts';
 
 test('workspace plugins: preferences, metadata, safe icons and settings', async () => {
   const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-plugin-manager-'));
@@ -216,4 +216,34 @@ test('saved plugin settings keep only values that differ from their defaults, so
   const later = fields.map(f => f.key === 'profile' ? { ...f, default: 'rnd4' } : f) as PluginSetting[];
   assert.equal(effectiveSettings(later, storedSettings(fields, { profile: '2.0.0' })).profile, 'rnd4');
   assert.throws(() => storedSettings(fields, { profile: 'nope' }), /invalid setting profile/);
+});
+
+test('a runtime setting can show what the running app actually uses, read from its hand status line', async () => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-plugin-in-use-'));
+  try {
+    const dir = path.join(workspace, 'plugins', 'input-tracker');
+    await fs.mkdir(dir, { recursive: true });
+    const write = (inUse: unknown, source = 'settings') => fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Pose Input', type: 'input', version: '0.1.0',
+      ...(source === 'settings' ? { settings: [{ key: 'profile', label: 'Tracking library', type: 'select', default: '2.0.0', options: [{ value: '2.0.0', label: '2.0.0' }], inUse }] }
+        : { panel: { settings: [{ key: 'profile', label: 'Tracking library', type: 'select', default: '2.0.0', options: [{ value: '2.0.0', label: '2.0.0' }], inUse }] } }) }));
+    await write({ pattern: 'TrackLib (\\d+\\.\\d+\\.\\d+) loaded', text: 'In use: TrackLib {1}' });
+    const field = (await pluginMeta(workspace, 'input-tracker')).settings![0];
+    assert.equal(settingInUseText(field, 'TrackLib 2.0.0 loaded'), 'In use: TrackLib 2.0.0');
+    assert.equal(settingInUseText(field, 'Calibration loaded'), null, 'other status lines leave it unchanged');
+    for (const bad of [{ pattern: '(', text: 'x {1}' }, { pattern: 'a(b)', text: 'no placeholder' }, { pattern: 'a(b)', text: 'x {1}', extra: 1 }, 'text']) {
+      await write(bad); await assert.rejects(pluginMeta(workspace, 'input-tracker'), /invalid inUse/, JSON.stringify(bad));
+    }
+    await write({ pattern: 'a(b)', text: 'x {1}' }, 'panel');
+    await assert.rejects(pluginMeta(workspace, 'input-tracker'), /invalid inUse/, 'only runtime settings report what they use');
+  } finally { await fs.rm(workspace, { recursive: true, force: true }); }
+});
+
+test('the panel keeps what a run reported in use and shows it right after the setting dropdown', async () => {
+  const [panel, app] = await Promise.all([fs.readFile(new URL('../src/panel.ts', import.meta.url), 'utf8'), fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8')]);
+  assert.match(panel, /const status = handStatusText\(String\(text\)\);\s*if \(status\) void this\.noteSettingsInUse\(status\)/);
+  assert.equal(handStatusText('    4.512 [hands] Pose Input: TrackLib 2.0.0 loaded'), 'TrackLib 2.0.0 loaded', 'the host prefixes its seconds');
+  assert.equal(handStatusText('[hands] tracker: TrackLib 1.2.1 loaded\r'), 'TrackLib 1.2.1 loaded');
+  assert.equal(handStatusText('    4.512 [panel] host exited with code 0'), null);
+  assert.match(panel, /inUseText: this\.settingsInUse\.get\(/);
+  assert.match(app, /const after = setting\.inUseText \? `<span class="muted settings-in-use" data-setting-in-use>\$\{esc\(setting\.inUseText\)\}<\/span>` : undefined;\s*return field\(esc\(setting\.label\), setting\.key, value, \{ options, labels, disabled, hint: setting\.hint, after \}\)/);
 });
