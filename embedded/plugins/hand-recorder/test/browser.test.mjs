@@ -70,6 +70,20 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     await openEditor();
     await evaluate('document.querySelector("[data-name-input]").value="Renamed synthetic example";document.querySelector("[data-name-input]").blur()');
     await wait('Array.from(document.querySelectorAll(".recorder-name")).some(e=>e.textContent==="Renamed synthetic example")');
+    // A real held pointer spans multiple polls; immediate synthetic change misses this regression.
+    const track = await evaluate('(()=>{const r=document.querySelector(".recorder-in").getBoundingClientRect();return {x:r.x,y:r.y,w:r.width}})()');
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: track.x + 3, y: track.y + 10 });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: track.x + 3, y: track.y + 10, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: track.x + track.w / 4, y: track.y + 10, button: 'left', buttons: 1 });
+    const draftIn = await evaluate('Number(document.querySelector(".recorder-in").value)');
+    assert.ok(draftIn > 5 && draftIn < 7, `pointer moved In to ${draftIn}`);
+    await pause(1600);
+    assert.equal(await evaluate('Number(document.querySelector(".recorder-in").value)'), draftIn, 'polling preserves the held draft');
+    assert.equal((await library.entry(ids[0])).in, 0, 'a held drag is not saved before release');
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: track.x + track.w / 4, y: track.y + 10, button: 'left', clickCount: 1 });
+    for (let i = 0; i < 100 && (await library.entry(ids[0])).in !== draftIn; i++) await pause(40);
+    assert.equal((await library.entry(ids[0])).in, draftIn, 'release commits the held value');
+    await wait('!document.querySelector(".recorder-in").disabled');
     await evaluate('(()=>{const input=document.querySelector(".recorder-in");input.value="2";input.dispatchEvent(new Event("change"))})()');
     for (let i = 0; i < 100 && (await library.entry(ids[0])).in !== 2; i++) await pause(40);
     assert.equal((await library.entry(ids[0])).in, 2);

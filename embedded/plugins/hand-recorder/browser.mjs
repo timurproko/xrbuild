@@ -12,6 +12,7 @@ export function mount(host) {
   play.title = 'Playback is unavailable until recorded-input support is installed'; stop.title = 'No recording is playing';
   const list = doc.createElement('div'); list.className = 'list'; tab.body.append(list);
   let state = null, selected = null, at = 0, signature = '', editing = false, disposed = false, polling = false, mutation = false, readGeneration = 0, pendingRead = null;
+  let rangeDraft = null;
   const report = error => host.ui.notify({ id: 'hand-recorder-error', title: 'Hand recorder', message: error.message, tone: 'err' });
   const chosen = () => state?.entries.find(e => e.id === selected) ?? null;
   async function change(action, body) {
@@ -23,6 +24,7 @@ export function mount(host) {
   }
   function select(id) {
     if (editing) return;
+    if (selected !== id) rangeDraft = null;
     selected = id; at = chosen()?.in ?? 0;
     for (const row of list.children) { const active = row.dataset.id === id; row.dataset.selected = String(active); row.querySelector('.recorder-name')?.setAttribute('aria-pressed', String(active)); }
     renderControls();
@@ -68,8 +70,8 @@ export function mount(host) {
     }
   }
   function renderControls() {
-    const entry = chosen();
-    remove.disabled = !entry || mutation;
+    const entry = rangeDraft?.id === selected ? rangeDraft : chosen();
+    remove.disabled = !entry || mutation || !!rangeDraft;
     for (const input of [position, rangeIn, rangeOut]) { input.max = String(entry?.duration ?? 1); input.disabled = !entry || mutation; }
     const inLabel = tab.strip.querySelector('.recorder-in-label'), outLabel = tab.strip.querySelector('.recorder-out-label'), fill = tab.strip.querySelector('.recorder-fill');
     inLabel.hidden = outLabel.hidden = !entry; fill.hidden = !entry;
@@ -86,10 +88,41 @@ export function mount(host) {
     }
   };
   position.oninput = () => { at = Number(position.value); renderControls(); };
-  for (const [input, side] of [[rangeIn, 'in'], [rangeOut, 'out']]) input.onchange = () => {
-    const entry = chosen(); if (!entry) return;
-    void change('range', { id: entry.id, revision: entry.revision, in: side === 'in' ? Number(input.value) : entry.in, out: side === 'out' ? Number(input.value) : entry.out });
+  const commitRange = draft => {
+    if (!draft || disposed || draft.id !== selected) return;
+    rangeDraft = null;
+    if (draft.in === draft.originalIn && draft.out === draft.originalOut) { renderControls(); return; }
+    void change('range', { id: draft.id, revision: draft.revision, in: draft.in, out: draft.out });
   };
+  for (const [input, side] of [[rangeIn, 'in'], [rangeOut, 'out']]) {
+    const begin = pointerId => {
+      const entry = chosen(); if (!entry || mutation) return null;
+      return rangeDraft ??= { ...entry, originalIn: entry.in, originalOut: entry.out, pointerId, side };
+    };
+    input.addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      if (rangeDraft && rangeDraft.pointerId !== event.pointerId) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+      begin(event.pointerId);
+    }, { capture: true });
+    input.oninput = () => {
+      const draft = begin(null); if (!draft || draft.side !== side) return;
+      draft[side] = Number(input.value); renderControls();
+    };
+    input.onchange = () => {
+      const draft = begin(null); if (!draft || draft.side !== side) return;
+      draft[side] = Number(input.value); commitRange(draft);
+    };
+  }
+  // The shared pointer adapter emits change during pointerup. Reconcile only after it has finished.
+  for (const type of ['pointerup', 'pointercancel']) doc.addEventListener(type, event => {
+    const draft = rangeDraft;
+    if (!draft || draft.pointerId !== event.pointerId) return;
+    queueMicrotask(() => {
+      if (disposed || rangeDraft !== draft) return;
+      if (type === 'pointercancel') { rangeDraft = null; renderControls(); }
+      else commitRange(draft);
+    });
+  }, { capture: true, signal: host.signal });
   const stopRun = host.runControls.register(({ element }) => {
     const button = doc.createElement('button'); button.type = 'button'; button.className = 'xrb-run-button recorder-record'; button.innerHTML = dot; button.disabled = true;
     button.setAttribute('aria-label', 'Record raw hands'); button.setAttribute('aria-pressed', 'false'); button.dataset.tooltip = 'Raw capture is delivered separately'; element.append(button);
@@ -104,7 +137,7 @@ export function mount(host) {
       const next = await host.request('state');
       if (disposed || generation !== readGeneration) return;
       state = next;
-      if (selected && !chosen()) selected = null;
+      if (selected && !chosen()) { selected = null; rangeDraft = null; }
       renderList(); renderControls();
     } catch (error) { if (!disposed) report(error); }
     finally { polling = false; pendingRead = null; }
