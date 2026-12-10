@@ -1,4 +1,5 @@
 // Shared source-only snapshots and frozen installation for trusted embedded package code.
+import { pluginApiPath } from './plugin-api-location.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, lstatSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -332,7 +333,7 @@ export function embeddedSnapshotRunner(core: string, workspace: string, work: st
   const shared = !!key && !lstatQuiet(own);
   const store = shared ? path.join(embeddedStateRoot(core, workspace), `store-${key}`) : own;
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:npm_|pnpm_|git_|node_(?:options|path|auth_token)$|ssh_(?:auth_sock|askpass)$|corepack_npm_)/i.test(key)));
-  const env = { ...inherited, GIT_CEILING_DIRECTORIES: snapshot, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', COREPACK_ENABLE_PROJECT_SPEC: '1', COREPACK_ENABLE_STRICT: '1', XRB_CORE: canonicalFuturePath(core), XRB_HOME: snapshot, XRB_PROJECTS_HOME: snapshot, XRB_TEST_ROOT: path.join(workspace, 'build', 'tests', inputHash(work).slice(0, 16)),
+  const env = { ...inherited, GIT_CEILING_DIRECTORIES: snapshot, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', COREPACK_ENABLE_PROJECT_SPEC: '1', COREPACK_ENABLE_STRICT: '1', XRB_CORE: canonicalFuturePath(core), XRB_PLUGIN_API: pluginApiPath(core), XRB_HOME: snapshot, XRB_PROJECTS_HOME: snapshot, XRB_TEST_ROOT: path.join(workspace, 'build', 'tests', inputHash(work).slice(0, 16)),
     APP_TEST_SUPPORT: canonicalFuturePath(core), APP_TEST_ROOT: path.join(workspace, 'build', 'tests', inputHash(work).slice(0, 16)),
     npm_config_userconfig: config, npm_config_globalconfig: globalConfig, npm_config_store_dir: store, npm_config_enable_pre_post_scripts: 'false' };
   const pnpm = async (ctx: JobContext, args: string[], cwd: string) => {

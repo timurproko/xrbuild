@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import React, { useRef } from 'react';
 import * as THREE from 'three';
 import { mountXrbApp, useXrbPointer } from '../src/index.ts';
-import { createXrbApp } from '../../sdk/src/index.ts';
+import { createXrbApp } from '@xr-build/sdk';
 import { fixture } from './fixture.ts';
 
 (globalThis as Record<string, unknown>).innerWidth = 800;

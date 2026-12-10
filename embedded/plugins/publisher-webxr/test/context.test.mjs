@@ -11,7 +11,7 @@ import {publisherGitEnvironment} from '../src/production.mjs';
 import {fixture as productionFixture,config as productionConfig} from './fixture.mjs';
 const candidate=path.resolve(import.meta.dirname,'..'),core=process.env.XRB_CORE,scratch=process.env.XRB_TEST_ROOT;
 if(!path.isAbsolute(core??'')||!path.isAbsolute(scratch??''))throw Error('Explicit selected core and private test scratch are required');
-const {discoverPublishers}=await import(pathToFileURL(path.join(core,'packages/control-panel/src/publishers.ts')));
+const {discoverPublishers}=await import(pathToFileURL(process.env.XRB_PLUGIN_API??path.join(core,'packages/plugin-api/index.ts')));
 const meta=JSON.parse(await fs.readFile(path.join(candidate,'xrb-plugin.json'),'utf8'));
 const defaults=Object.fromEntries(meta.config.map(f=>[f.key,f.default]));
 const id=n=>`11111111-1111-4111-8111-${String(n).padStart(12,'0')}`,pub=(n=1)=>({id:id(n),slug:'demo-'+n});

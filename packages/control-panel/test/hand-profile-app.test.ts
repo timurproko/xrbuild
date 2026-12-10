@@ -8,10 +8,10 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { LiveHands } from '../src/hands-live.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
-import { createXrbApp } from '../../sdk/src/index.ts';
-import { decodeMessage } from '../../sdk/src/protocol.ts';
-import { handsMessage, openHand } from '../../sdk/test/fixtures.ts';
+import { handProfile } from '@app/runtime/core';
+import { createXrbApp } from '@xr-build/sdk';
+import { decodeMessage } from '@app/runtime';
+import { handsMessage, openHand } from '@xr-build/sdk/testing';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 test('packaged apps read neutral hand metadata while legacy in-panel aliases remain supported', () => {

@@ -7,7 +7,7 @@ import { EventEmitter, once } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import { HandSessions } from '../src/hand-session.ts';
 import { createHandsSession } from '../ui/hands-session.js';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 const delay = (ms = 5) => new Promise<void>(r => setTimeout(r, ms));
 async function until(check: () => boolean, timeout = 2000) { const by = Date.now() + timeout; while (!check()) { assert.ok(Date.now() < by, 'cleanup attempt did not settle'); await delay(); } }
 const selection = { provider: { owner: 'core', id: 'simulated' }, revision: 'r', registryRevision: 'g' };

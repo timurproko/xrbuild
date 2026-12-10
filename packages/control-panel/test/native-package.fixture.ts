@@ -15,7 +15,7 @@ import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { buildDelivery } from '../src/build-pipeline.ts';
 import { DebugTools } from '../src/debug-tools.ts';
-import { packager } from '../../desktop-package/src/packager.ts';
+import { packager } from '@xr-build/desktop-package/testing';
 import { nativeBuildRootLeak } from '../src/portable-native.ts';
 
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;

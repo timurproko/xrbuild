@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, test } from 'node:test';
-import { defaultIcon } from '../../app-icon/src/icon.ts';
+import { defaultIcon } from '@xr-build/app-icon';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from '../src/browser-build.ts';
 import { verifyBuildReceipt, writeBuildReceipt } from '../src/publication.ts';
 

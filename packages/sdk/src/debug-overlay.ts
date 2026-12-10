@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/debug-overlay.ts';
+export { validCameraOptions, validDebugWidget, overlayColumns, overlayEyes, type DebugCameraOptions, type DebugWidget, type DebugOverlayConfig, type OverlayMount, type DebugOverlayOptions, type DebugOverlayLiveControls, type OverlayLoader, DebugOverlay } from '@app/runtime/core';

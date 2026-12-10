@@ -10,12 +10,12 @@ import { readProject } from '../src/projects.ts';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { HandMeshProcess } from '../src/hand-mesh-process.ts';
 import { fileURLToPath } from 'node:url';
-import { HandMeshClient } from '../../sdk/src/hand-mesh-client.ts';
-import { HandInput } from '../../sdk/src/hands.ts';
-import { HandVisual } from '../../sdk/src/hand-visual.ts';
-import { PanelFrame } from '../../sdk/src/stereo.ts';
-import { decodeMessage, type HandsMessage } from '../../sdk/src/protocol.ts';
-import { handsMessage } from '../../sdk/test/fixtures.ts';
+import { HandMeshClient } from '@app/runtime/core';
+import { HandInput } from '@app/runtime/core';
+import { HandVisual } from '@app/runtime/core';
+import { PanelFrame } from '@app/runtime/core';
+import { decodeMessage, type HandsMessage } from '@app/runtime';
+import { handsMessage } from '@xr-build/sdk/testing';
 
 test('managed mesh gateway survives dev startup, follows None and keeps missing choices without blocking input', { skip: !process.env.XRB_TEST_MESH_SUPERVISOR }, async t => {
   let cleanupFails = false;

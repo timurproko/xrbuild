@@ -1,4 +1,4 @@
-import { correctionFilteringPolicy, type CorrectionFilteringPolicy } from '../../runtime/src/hand-correction.ts';
+import { correctionFilteringPolicy, type CorrectionFilteringPolicy } from '@app/runtime/hand-correction';
 import { handMeshDeclaration, handMeshSettings } from './hand-mesh-contract.ts';
 import type { PluginSetting, SettingValue } from './plugin-manager.ts';
 

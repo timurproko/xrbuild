@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import React, { StrictMode, useRef } from 'react';
 import * as THREE from 'three';
 import { mountXrbApp, useXrb, useXrbFrame, useXrbHands, useXrbPointer, useXrbTarget } from '../src/index.ts';
-import { PinchTarget } from '../../sdk/src/index.ts';
+import { PinchTarget } from '@xr-build/sdk';
 import { fixture, settle } from './fixture.ts';
 
 (globalThis as Record<string, unknown>).innerWidth = 800;
@@ -33,8 +33,8 @@ test('hooks read the current SDK hand sample without a component render per fram
   // A minimal sampling sentinel: scene mapping is separately covered by SDK tests.
   f.app.xrb.hands.sample = () => [];
   // Install a complete SDK hand fixture for both sampling and scene conversion.
-  type HandInput = import('../../sdk/src/hands.ts').HandInput;
-  const { openHand } = await import('../../sdk/test/fixtures.ts');
+  type HandInput = import('@app/runtime/core').HandInput;
+  const { openHand } = await import('@xr-build/sdk/testing');
   const points = openHand([0, 0, 0]);
   const sample = { ...hand, handedness: 'right', keypoints: points, rawKeypoints: points, pinching: false, grabbing: false,
     pinchPoint: points[8], tip: points[8], coasting: false, lastSeen: 0 };

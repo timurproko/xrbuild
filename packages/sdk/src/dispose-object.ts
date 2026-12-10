@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/dispose-object.ts';
+export { disposeObject } from '@app/runtime/core';

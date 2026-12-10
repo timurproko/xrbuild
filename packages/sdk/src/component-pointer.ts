@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/component-pointer.ts';
+export { type ComponentPointerType, type ComponentPointerEvent, type ComponentPointerHandlers, type ComponentPointerOptions, ComponentPointer } from '@app/runtime/core';

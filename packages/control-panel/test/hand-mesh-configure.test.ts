@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
-import { MESH_CAPABILITIES, unknownMeshObservations, decodeMeshResult } from '../../sdk/src/hand-mesh-protocol.ts';
+import { MESH_CAPABILITIES, unknownMeshObservations, decodeMeshResult } from '@app/runtime/core';
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 export const plugin = () => ({ owner: 'workspace:fixture', id: 'surface', label: 'Fixture', reason: '', available: true, program: process.execPath,
   declaration: handMeshDeclaration({ version: 2, id: 'surface', label: 'Fixture', program: 'runtime.exe', args: [fileURLToPath(new URL('./fixtures/hand-mesh-sidecar.mjs', import.meta.url))], settingsVersion: 1,

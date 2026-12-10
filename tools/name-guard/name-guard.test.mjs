@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { sha256 } from '../vendored/manifest.mjs';
+import { sha256 } from '@xr-build/vendored/manifest';
 import { addKeys, checkRepo, checksContents, findNames, hashOf, hookDecision, nameKeys, words } from './name-guard.mjs';
 
 // Made-up names: the guard's own tests name nothing real.

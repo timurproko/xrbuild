@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/component-settings-client.ts';
+export { componentSettingsEndpoint, connectComponentSettings } from '@app/runtime/core';

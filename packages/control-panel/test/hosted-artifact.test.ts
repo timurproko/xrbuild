@@ -8,7 +8,7 @@ import { buildDelivery, prepareDelivery } from '../src/build-pipeline.ts';
 import { artifactInventory, reconcileArtifact, publishArtifact, MAX_INSTALLED_BYTES } from '../src/hosted-artifact.ts';
 import { inspectZip } from '../src/artifact-zip.ts';
 import { containerArtifact, writeContainer } from './helpers/hosted-container.ts';
-import { zipFixture } from '../../../embedded/plugins/platform-headset/packager/test/zip-fixture.mjs';
+import { zipFixture } from './helpers/zip-fixture.mjs';
 import type { TargetBuildOptions, PackagerBuildOptions } from '../src/packagers.ts';
 const hash = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 async function fixture(t: TestContext) {

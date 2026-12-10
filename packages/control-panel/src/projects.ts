@@ -4,14 +4,14 @@
 import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, type IconShape } from '../../app-icon/src/icon.ts';
+import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, type IconShape } from '@xr-build/app-icon';
 import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers.ts';
 import { publicationProblems, type PublicationConfig } from './publication.ts';
 import { validAppHandPreset } from './hand-preset-id.ts';
-import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isCursorStyle, isStoredCursorScale } from '../../runtime/src/cursor-style.ts';
-import { componentMetadataErrors, type ComponentMetadata } from '../../runtime/src/component-settings.ts';
+import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isCursorStyle, isStoredCursorScale } from '@app/runtime';
+import { componentMetadataErrors, type ComponentMetadata } from '@app/runtime/core';
 
-import { appActionsErrors, isControllerSchemaId, type AppControllerAction } from '../../runtime/src/controller-schemas.ts';
+import { appActionsErrors, isControllerSchemaId, type AppControllerAction } from '@app/runtime';
 export const MANIFEST = 'app.json';
 export const LEGACY_MANIFEST = 'xrb-project.json';
 /** Prefer the neutral file even when invalid; never silently fall back to older settings. */

@@ -7,12 +7,12 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
-import { MESH_CAPABILITIES } from '../../sdk/src/hand-mesh-protocol.ts';
-import { decodeMessage } from '../../sdk/src/protocol.ts';
-import { handsMessage } from '../../sdk/test/fixtures.ts';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { MESH_CAPABILITIES } from '@app/runtime/core';
+import { decodeMessage } from '@app/runtime';
+import { handsMessage } from '@xr-build/sdk/testing';
+import { handProfile } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
-import { surfaceFor, poseAt } from '../../sdk/test/mesh-motion-bench.ts';
+import { surfaceFor, poseAt } from '@xr-build/sdk/testing';
 
 test('opaque SDK skin has single-sided lighting from front and rear without inheriting skeleton opacity', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
   const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(root, { recursive: true });

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { saveHandsState, readHandsState, saveHandAdjustments } from '../src/hands-state.ts';
-import { HAND_APPEARANCE_DEFAULTS } from '../../sdk/src/hand-profile.ts';
+import { HAND_APPEARANCE_DEFAULTS } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 async function until(evaluate: (s: string) => Promise<any>, expression: string) {

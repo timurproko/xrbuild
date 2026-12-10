@@ -1,1 +1,6 @@
-{ "name": "@xr-build/worktree", "version": "0.0.0", "private": true, "type": "module", "scripts": { "test": "node --test" } }
+{
+  "name": "@xr-build/worktree", "version": "0.0.0", "private": true, "type": "module",
+  "exports": { ".": "./worktree.mjs" },
+  "dependencies": { "@xr-build/fetch-deps": "workspace:*" },
+  "scripts": { "test": "node --test" }
+}

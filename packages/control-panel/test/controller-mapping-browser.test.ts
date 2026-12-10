@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
-import { packager } from '../../desktop-package/src/packager.ts';
+import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 test('Settings > Controllers: headset apps only, a built-in is read-only until duplicated, edits save to the schema and survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async () => {

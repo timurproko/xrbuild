@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { DebugOverlayConfig } from '../../runtime/src/debug-overlay.ts';
+import type { DebugOverlayConfig } from '@app/runtime/core';
 import { readUserPluginConfigState, writeUserPluginConfig } from './plugin-config.ts';
 import { validShortcut } from '../ui/shortcut.js';
 import { PANEL_DIR } from './env.ts';

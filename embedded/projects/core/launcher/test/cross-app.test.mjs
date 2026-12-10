@@ -3,9 +3,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {test} from 'node:test';
+import {createRequire} from 'node:module';
 const core=process.env.XRB_CORE,scratch=process.env.XRB_TEST_ROOT??path.join(core,'.artifacts');
-const {componentApp}=await import(pathToFileURL(path.join(core,'packages/react/test/component-app.fixture.mjs')));
-const {createProject}=await import(pathToFileURL(path.join(core,'packages/control-panel/src/workspace.ts')));
+const coreModules=createRequire(path.join(core,'packages/plugin-api/index.ts'));
+const {componentApp}=await import(pathToFileURL(coreModules.resolve('@xr-build/react/testing')));
+const {createProject}=await import(pathToFileURL(coreModules.resolve('@xr-build/control-panel/dev')));
 test('a separate consumer mounts exported app scenes under one runtime and releases removed subtrees',async t=>{
  await fs.mkdir(scratch,{recursive:true});const workspace=await fs.mkdtemp(path.join(scratch,'cross-app-consumer-'));t.after(()=>fs.rm(workspace,{recursive:true,force:true}));
  await createProject(core,workspace,'library','Library','combined');const root=path.join(workspace,'consumer');await fs.mkdir(path.join(root,'src'),{recursive:true});

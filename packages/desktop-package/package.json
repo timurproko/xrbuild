@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "description": "Built-in portable Windows desktop package",
+  "exports": { ".": "./src/packager.ts", "./testing": "./src/packager.ts" },
+  "dependencies": { "@xr-build/control-panel": "workspace:*" },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\""
   },

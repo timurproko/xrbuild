@@ -6,7 +6,7 @@ import { userPrerequisite } from '../src/user-prerequisite.ts';
 import { prepareDelivery } from '../src/build-pipeline.ts';
 import { panelSetupAdapter } from '../ui/hands-mesh-setup.js';
 import { packagedSetupAdapter } from '../ui/packaged-setup.js';
-import { stageDesktopPackage } from '../../desktop-package/src/packager.ts';
+import { stageDesktopPackage } from '@xr-build/desktop-package/testing';
 import { prerequisitePackageFixture, stagePrerequisiteFixture } from './prerequisite-package.fixture.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
-import { MESH_CAPABILITIES, unknownMeshObservations, decodeMeshResult } from '../../sdk/src/hand-mesh-protocol.ts';
+import { MESH_CAPABILITIES, unknownMeshObservations, decodeMeshResult } from '@app/runtime/core';
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function fixture(t: any, version: 1 | 2, capabilities = [...MESH_CAPABILITIES] as string[], modern = true) {
   const p = { owner: 'workspace:fixture', id: 'surface', label: 'Fixture', available: true, reason: '', program: process.execPath,

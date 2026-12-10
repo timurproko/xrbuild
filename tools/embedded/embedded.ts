@@ -2,10 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { REPO } from '../../packages/control-panel/src/env.ts';
-import { runProcess } from '../../packages/control-panel/src/jobs.ts';
-import { setupEmbeddedServices } from '../../packages/control-panel/src/service-artifacts.ts';
-import { runEmbeddedWorkspace, type EmbeddedOperation } from '../../packages/control-panel/src/embedded-workspace.ts';
+import { REPO, runProcess, setupEmbeddedServices, runEmbeddedWorkspace, type EmbeddedOperation } from '@xr-build/control-panel/dev';
 
 export function parseEmbeddedArgs(args: string[]) {
   if (args.length === 1 && args[0] === '--help') return null;

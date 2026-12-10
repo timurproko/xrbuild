@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 import type * as THREE from 'three';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
-import { createXrbApp } from '../../sdk/src/index.ts';
-import { FakeSocket, handsMessage, openHand } from '../../sdk/test/fixtures.ts';
+import { createXrbApp } from '@xr-build/sdk';
+import { FakeSocket, handsMessage, openHand } from '@xr-build/sdk/testing';
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 test('real fake sidecar draws two mid-detail meshes through standard SDK drawing without app code', { skip: !process.env.XRB_TEST_MESH_SUPERVISOR }, async () => {

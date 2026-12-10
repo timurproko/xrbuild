@@ -28,14 +28,14 @@ test('bridge build recipe uses verified workspace-only native dependencies and r
   await write(path.join(cached, 'nlohmann/nlohmann/json.hpp'), header);
   const receipt = JSON.stringify({ version: 1, core: canonicalFuturePath(core), revision: digest(Buffer.concat([lock, sources])), generation, output: nativeBinaryFingerprint(cached) });
   await write(cache.receipt, receipt);
-  // A disposable product points at the real resolver, not a stub of its result.
-  await write(path.join(core, 'packages/control-panel/src/native-dependencies.ts'), `export {nativeDependencyRoot} from ${JSON.stringify(pathToFileURL(path.join(REPO, 'packages/control-panel/src/native-dependencies.ts')).href)};`);
-  await write(path.join(core, 'packages/control-panel/src/host-build.ts'), 'export function findCmake(){return "fixture-cmake";}export function visualStudioGenerator(){return "fixture-generator";}');
+  // Run the real published API against the disposable product/cache, never private-path shims.
+  const pluginApi = path.join(REPO, 'packages/plugin-api/index.ts');
+  assert.ok(!(await fs.readdir(core)).includes('packages'), 'the fixture has no core implementation modules');
   assert.equal((await nativeDependencyStatus(core, workspace)).ready, true);
   assert.equal(await nativeDependencyRoot(core, workspace), cached);
   await assert.rejects(fs.access(path.join(core, '.cache/native-deps/nlohmann/nlohmann/json.hpp')), /ENOENT/);
   const commands = path.join(root, 'commands.jsonl');
-  const build = () => execute(process.execPath, ['--loader', pathToFileURL(path.join(import.meta.dirname, 'fixtures/bridge-build-loader.mjs')).href, path.join(REPO, 'embedded/plugins/input-hands/samples/hand-tracking/bridge/build.mjs')], { env: { ...process.env, XRB_CORE: core, XRB_HOME: workspace, XRB_BRIDGE_CMAKE: 'fixture-cmake', XRB_BRIDGE_GENERATOR: 'fixture-generator', XRB_BRIDGE_TEST_COMMANDS: commands } });
+  const build = () => execute(process.execPath, ['--loader', pathToFileURL(path.join(import.meta.dirname, 'fixtures/bridge-build-loader.mjs')).href, path.join(REPO, 'embedded/plugins/input-hands/samples/hand-tracking/bridge/build.mjs')], { env: { ...process.env, XRB_CORE: core, XRB_PLUGIN_API: pluginApi, XRB_HOME: workspace, XRB_BRIDGE_CMAKE: 'fixture-cmake', XRB_BRIDGE_GENERATOR: 'fixture-generator', XRB_BRIDGE_TEST_COMMANDS: commands } });
   await build();
   const calls = (await fs.readFile(commands, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { exe: string; args: string[] });
   assert.equal(calls.length, 3, 'configure, compile and self-test boundaries only');

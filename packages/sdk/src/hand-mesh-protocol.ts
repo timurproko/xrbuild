@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/hand-mesh-protocol.ts';
+export { validMeshStateCapabilities, validMeshCapabilities, unknownMeshObservations, validMeshObservations, validMeshState, meshAssociation, validMeshFrame, meshPacket, readMeshPacket, encodeMeshResult, decodeMeshResult, MESH_MAX_SOURCE_AGE_MS, MESH_HOLD_LIMIT_MS, meshMaxAge, MESH_PROTOCOL_VERSION, MESH_CAPABILITIES, type MeshCapability, MESH_STATE_CAPABILITIES, type MeshStateCapability, MESH_MAX_BYTES, MESH_MAX_VERTICES, MESH_MAX_INDICES, type MeshPose, type MeshFrame, MESH_PREPARATION_STEPS, type MeshState, type MeshSurface, type MeshDrawSurface, type MeshResult, type MeshRuntime, type MeshTransport } from '@app/runtime/core';

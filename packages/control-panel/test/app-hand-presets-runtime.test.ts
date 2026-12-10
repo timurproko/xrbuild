@@ -9,7 +9,7 @@ import { readProject } from '../src/projects.ts';
 import { readHandsState, saveHandsState, saveHandAdjustments } from '../src/hands-state.ts';
 import { readHandPreset, readHandPresetsState, mutateHandPresets, writeHandPresetState } from '../src/hands-presets-state.ts';
 import { stagePackagerInputs } from '../src/package-staging.ts';
-import { appLaunchUrl } from '../../sdk/src/launch-context.ts';
+import { appLaunchUrl } from '@app/runtime/core';
 
 async function fixture(t: test.TestContext) {
   const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });

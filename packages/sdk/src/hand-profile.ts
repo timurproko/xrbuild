@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/hand-profile.ts';
+export { handProfile, type HandAppearance, type HandProfile, HAND_APPEARANCE_DEFAULTS, HAND_APPEARANCE_RANGES, object, sameHandGeometry } from '@app/runtime/core';

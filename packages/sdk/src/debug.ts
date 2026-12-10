@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/debug.ts';
+export { type AppDebugDeclaration, type DebugPublisherChannel, AppDebug } from '@app/runtime/core';

@@ -94,7 +94,13 @@ test('New project retains the canonical template after embedded starter retireme
   assert.equal(catalog.projects.filter(p => p.origin === 'bundled').length, 7);
   assert.equal(await fs.readFile(preserved, 'utf8'), 'preserve personal state');
   const plan = await embeddedWorkspacePlan(REPO);
-  assert.equal(plan.packages.length, 8); assert.ok(!plan.packages.some(p => p.relative === 'projects/unsorted/test'));
+  // Debug and hand-input now enroll their owner suites; the retired starter is still absent.
+  assert.deepEqual(plan.packages.map(p => p.relative).sort(), [
+    '.app-runtime', 'plugins/debug', 'plugins/input-hands', 'plugins/input-hands/samples/hand-tracking',
+    'plugins/platform-headset/packager', 'plugins/publisher-azure', 'plugins/publisher-webxr',
+    'projects/archive/hello-cube', 'projects/core/launcher', 'projects/core/ui-kit',
+  ]);
+  assert.ok(!plan.packages.some(p => p.relative === 'projects/unsorted/test'));
 });
 
 test('a plugin sample imports as an independent project in the plugins section', async t => {

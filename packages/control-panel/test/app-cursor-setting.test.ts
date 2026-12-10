@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validateManifest } from '../src/projects.ts';
 import { validateRunOverrides, withRunSettings } from '../src/project-run-settings.ts';
-import { CURSOR_STYLES } from '../../runtime/src/cursor-style.ts';
+import { CURSOR_STYLES } from '@app/runtime';
 
 const app = { name: 'sample', kind: 'app', entry: 'dist', target: 'host', display: 'desktop', inputs: ['mouse'] };
 

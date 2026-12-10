@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { isRuntimeFile, RUNTIME_PACKAGE } from './app-runtime.ts';
+import { appRuntimeBytes, isRuntimeFile, RUNTIME_PACKAGE } from './app-runtime.ts';
 
 export interface RuntimeMirror { stop(): void; settled(): Promise<void> }
 export interface RuntimeMirrorOptions { source: string; target: string; log?: (line: string) => void; debounceMs?: number }
@@ -33,7 +33,8 @@ async function syncFile(source: string, target: string, rel: string): Promise<'c
   const from = path.join(source, rel);
   const stat = await fsp.stat(from).catch(() => null);
   if (stat?.isDirectory()) return null;
-  const next = stat ? await readOrNull(from) : null;
+  const original = stat ? await readOrNull(from) : null;
+  const next = original === null ? null : appRuntimeBytes(rel, original);
   if (next === null) {
     if (await readOrNull(to) === null) return null;
     await fsp.rm(to, { force: true });

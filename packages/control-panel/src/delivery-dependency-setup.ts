@@ -2,6 +2,7 @@
 // Resolution (plugin-payload.ts) only reads them; this step runs first, in the Build job: the declaring plugin prepares a
 // missing one through its export, and without that export Build names it instead of failing mid-resolution.
 import fs from 'node:fs/promises';
+import { pluginApiPath } from './plugin-api-location.ts';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { exclusion, readDeliveryDeclaration, readDeliveryJson, type DeliveryOwner, type DeliveryUse } from './delivery-prerequisites.ts';
@@ -22,7 +23,7 @@ export const DELIVERY_DEPENDENCY_SETUP_EXPORT = 'delivery-dependency-setup';
  */
 export interface DeliveryDependencyPreparation {
   dependency: PayloadDependency;
-  owner: string; sourceRoot: string; dependencyRoot: string; userRoot: string; core: string; workspace: string;
+  owner: string; sourceRoot: string; dependencyRoot: string; userRoot: string; core: string; workspace: string; pluginApi: string;
   log(line: string): void; signal?: AbortSignal;
 }
 interface DependencyPreparationModule { prepare(options: DeliveryDependencyPreparation): Promise<unknown> }
@@ -181,7 +182,7 @@ export async function prepareDeliveryDependencies(owners: DeliveryOwner[], use: 
       const module = await import(`${pathToFileURL(resolved.file).href}?delivery-dependency-setup=${stat.mtimeMs}-${stat.size}`) as Partial<DependencyPreparationModule>;
       if (typeof module.prepare !== 'function') throw new Error(`the plugin's dependency preparation has no prepare function`);
       await module.prepare({ dependency: { ...dependency }, owner: owner.key, sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, userRoot: owner.userRoot ?? meshUserRoot(),
-        core: context.core, workspace: context.workspace, log: context.log, signal: context.signal });
+        core: context.core, pluginApi: pluginApiPath(context.core), workspace: context.workspace, log: context.log, signal: context.signal });
     })().finally(() => running.delete(key));
     running.set(key, pending);
     await pending.catch(error => { throw failure(owner, dependency.id, error, 'a file could not be read or written', context.signal, 'preparation failed: '); });

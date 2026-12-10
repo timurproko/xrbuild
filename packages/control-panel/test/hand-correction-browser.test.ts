@@ -7,9 +7,9 @@ import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { readHandsState } from '../src/hands-state.ts';
 import { LiveHands } from '../src/hands-live.ts';
-import { handProfile } from '../../runtime/src/hand-profile.ts';
-import { decodeMessage } from '../../runtime/src/protocol.ts';
-import { handsMessage } from '../../runtime/test/fixtures.ts';
+import { handProfile } from '@app/runtime/core';
+import { decodeMessage } from '@app/runtime';
+import { handsMessage } from '@app/runtime/testing';
 
 test('correction reuses layer controls, stays Off by default and saves without capture or altering mesh/adjustment drafts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const parent = process.env.XRB_TEST_ROOT ?? '.artifacts'; await fs.mkdir(parent, { recursive: true });

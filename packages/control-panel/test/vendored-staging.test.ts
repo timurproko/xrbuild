@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { verifyDelivery } from '../src/delivery-gates.ts';
 // @ts-expect-error plain JavaScript module without type declarations
-import { NOTICE, stageVendored } from '../../../tools/vendored/stage.mjs';
+import { NOTICE, stageVendored } from '@xr-build/vendored/stage';
 
 // A made-up vendored package staged into a package tree: the unchanged package leak gate must accept it.
 test('vendored files staged with their licence and notice pass the package leak gate', async t => {

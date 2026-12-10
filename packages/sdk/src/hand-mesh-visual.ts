@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/hand-mesh-visual.ts';
+export { HANDS_RENDER_ORDER, HandMeshVisual } from '@app/runtime/core';

@@ -6,7 +6,7 @@ import { checkCorrectionModuleClosure } from './hand-correction-plugins.ts';
 import { resolvePluginCatalog } from './extension-catalog.ts';
 import { correctionChoice, correctionKey, liveCorrectionRegistry } from './hand-correction-state.ts';
 import { handCorrectionSettings } from './hand-correction-contract.ts';
-import type { HandCorrectionDescriptor } from '../../runtime/src/hand-correction-loader.ts';
+import type { HandCorrectionDescriptor } from '@app/runtime/core';
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 /** Owned immutable working artifacts, never a package/export inventory or raw source route. */
 export class HandCorrectionArtifacts {

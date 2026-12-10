@@ -25,6 +25,9 @@ export function hostPaths(repo: string) {
       ...['acquisition.h', 'acquisition_main.cpp', 'main.cpp', 'supervise.cpp', 'published_frame.h', 'input_registry.cpp', 'CMakeLists.txt', 'tests'].map(name => path.join(repo, 'native/provider-session', name)),
     ]) };
 }
+/** Standalone CLI default; this query does not prepare or start a host. */
+export function hostRuntimeDirectory(core: string): string { return hostPaths(core).releaseDir; }
+
 export function hostCachePaths(repo: string, workspace: string) {
   const core = canonicalFuturePath(repo), user = canonicalFuturePath(workspace);
   const key = createHash('sha256').update(process.platform === 'win32' ? core.toLowerCase() : core).digest('hex').slice(0, 20);

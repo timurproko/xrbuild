@@ -7,8 +7,8 @@ import { once } from 'node:events';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { LiveHands, sendHandProfile } from '../src/hands-live.ts';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
-import { MSG_HAND_PROFILE_ACK, MSG_SET_HAND_PROFILE, decodeProfileControl, encodeProfileControl, HandProfileReceiver } from '../../sdk/src/hand-profile-control.ts';
+import { handProfile } from '@app/runtime/core';
+import { MSG_HAND_PROFILE_ACK, MSG_SET_HAND_PROFILE, decodeProfileControl, encodeProfileControl, HandProfileReceiver } from '@app/runtime/core';
 
 test('native controller waits for matching SDK ack, not a host send; stale ack cannot claim success', async () => {
   const live = new LiveHands(handProfile(), 'a'.repeat(64)), applied: number[] = [];

@@ -8,7 +8,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { readProject } from '../src/projects.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
-import { MSG_HAND_PROFILE_ACK, encodeProfileControl } from '../../sdk/src/hand-profile-control.ts';
+import { MSG_HAND_PROFILE_ACK, encodeProfileControl } from '@app/runtime/core';
 
 test('native launch sequence-zero acknowledgement updates Hands without Apply and listener retires with the run', async () => {
   const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hands-native-ack-'));

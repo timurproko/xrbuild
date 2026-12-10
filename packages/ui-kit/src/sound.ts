@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime/ui instead. */
-export * from '../../runtime/src/ui/sound.ts';
+export { play, setMuted, setVolume, Glide, pitchOf } from '@app/runtime/ui';

@@ -11,6 +11,39 @@ repository-development commands or the separate XR Build Dev Start-menu shortcut
 Related: [Confidentiality](confidentiality.md) for what must stay out of this repository, and
 [Private workspace](private-workspace.md) for the ignored `.xrbuild/` clone.
 
+## Module boundaries
+
+Cross-package source and tests import only a package name and one of its declared `exports`, never another
+package's `src/` or `test/` path. Add the narrow owning entry and a `workspace:*` consumer dependency before using it;
+refresh the lockfile with pinned pnpm and disabled lifecycle scripts. Test helpers use `./testing`, not production
+entries. `tools/module-boundaries` checks static/dynamic/type imports, URLs and core-joined package paths in CI.
+Listed data reads (vendoring, serving assets, fingerprints and fixture bytes) require an explicit reason; they do not
+permit loading code. There is no import baseline or pruning escape hatch: every boundary violation fails CI.
+
+Published entries:
+
+- Runtime: the documented app, React and UI entries; `@app/runtime/core` is core-only, and `/testing` holds shared
+  protocol/recording/hand-analysis fixtures. Templates and embedded apps never use `/core`.
+- Deprecated SDK, React and UI Kit: their compatibility entries plus `/testing`; charts: root and `/testing`.
+- App icon: root; Desktop package: root and `/testing`.
+- Control panel: `/packaging`, `/dev` and `/testing` (no executable root import).
+- Tools: dev-panel selection, `/preparing` and `/cli`; embedded-tools CLI; fetch-deps and `/native-deps`; vendored
+  root, `/stage` and `/manifest`; name-guard; public-history; worktree; panel-bootstrap root, `/update` and `/selection`.
+
+Shortcut bootstrap remains dependency-free before installation: it owns launch selection internally and dev-panel
+re-exports that published selection. Bootstrap dependency checks understand subpath-only service packages.
+Plugins use the separately versioned and pinned [plugin API](embedded-extensions.md#published-plugin-api), not these
+core internals. Core and embedded dependency graphs remain separate. Embedded-owned tests belong with their owner;
+page integration coverage must not be dropped merely to satisfy the boundary check. Debug and hand-input owners
+have explicit package test scripts, discovered by the embedded lane without enrolling them in the core workspace.
+Project integration tests anchor a resolver at the promised plugin API filename, then resolve published core testing
+entries by package name; the API package declares the React testing dependency. They never guess implementation paths.
+Mixed declaration/launch/publication checks assert the same data contract on both sides; provider behavior runs in
+its owner's suite and core staging/discovery/runtime behavior remains in core tests. Owner integration suites can
+launch the panel package's `test:serve` fixture CLI on an isolated loopback port and exercise its real public HTTP
+routes. Debug tests load the real `/charts/index.js` browser entry through a loopback-only ESM loader; calibration
+browser tests still mount the real panel page. No module bridge, source-path import or plugin API addition is used.
+
 ## Layout
 
 - `native/host` - `app-host.exe`: CEF off-screen browser -> frame on the display (side by side for a 3D display);

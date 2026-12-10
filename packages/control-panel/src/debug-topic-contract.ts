@@ -1,5 +1,5 @@
 // Data-only manifest declarations, shared by discovery, launch and portable packages.
-import { validDeclaration, DEBUG_MAX_PAYLOAD_BYTES, type DebugDeclaration } from '../../runtime/src/protocol.ts';
+import { validDeclaration, DEBUG_MAX_PAYLOAD_BYTES, type DebugDeclaration } from '@app/runtime';
 import type { PluginCatalog } from './extension-catalog.ts';
 import { pluginEnabled, pluginOwnsPath } from './extension-catalog.ts';
 export type PluginDebugTopic = Omit<DebugDeclaration, 'op'>;

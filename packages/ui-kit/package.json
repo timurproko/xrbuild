@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./react": "./src/react/index.ts",
+    "./testing": "./test/testing.ts",
     "./theme-choices": "./src/theme-choices.ts"
   },
   "scripts": {

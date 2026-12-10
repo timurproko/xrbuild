@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { stageVendored, type StagedVendoredFile } from '../../../tools/vendored/stage.mjs';
+import { stageVendored, type StagedVendoredFile } from '@xr-build/vendored/stage';
 import { REPO } from './env.ts';
 
 /** The built app's folder for controller models; the runtime reads the same name (`CONTROLLER_MODELS_FOLDER`). */

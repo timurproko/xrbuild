@@ -1,0 +1,31 @@
+// Stable location: core passes this absolute filename to plugins. Do not move it.
+import { fileURLToPath } from 'node:url';
+export const runtimeEntry = (): string => fileURLToPath(import.meta.resolve('@app/runtime'));
+export const PLUGIN_API_VERSION = 1;
+export { nativeDependencyRoot as coreNativeDependencyRoot, pluginSdkRoot, pluginCmakeVariables, panelBrowserFile, coreVersion, hostRuntimeDirectory,
+  HOST_IMAGE, MAX_INSTALLED_FILES, MAX_INSTALLED_BYTES, assertRuntimePayloadFile, runtimePortableFile, createVendorReviewContext,
+  meshUserRoot, MESH_RUNTIME_RECEIPT, MeshRuntimeStale, meshSourceFingerprint, meshRuntimeReceipt, meshDeclarationFingerprint, resolveMeshRuntime,
+  handMeshDeclaration, handMeshSettings, handMeshAppliedSettings, meshPreparationAllowance, HandMeshRun,
+  meshSetupPlan, meshSetupNeeded, installMeshSetup, MeshSetupUnavailable, MESH_SETUP_EXPORT,
+  meshPackageInput, meshDeliveryOwner, resolveMeshPackage, verifyMeshPackage,
+  pythonDeclaration, pythonEnvPlan, pythonRuntimePlan, ensurePythonEnv, installPythonRuntime, pythonRoot,
+  resolvePluginCatalog, pluginByReference, pluginPreferenceValues, containedPath, withinRoot,
+  findCmake, visualStudioGenerator, nativePluginPlan, resolvedPluginCmakeVars, recordPluginBuildSuccess,
+  nativeDirectory, nativeArtifacts, writeNativeReceipt, canonicalFuturePath, buildInventory,
+  buildDelivery, prepareDelivery, prepareDeliveryWithReviews, scanDeliveryFile, containsDeliveryPath,
+  verifyDelivery, deliveryFindings, DeliveryGateError, resolvePrerequisites, readDeliveryDeclaration, deliveryDeclaration, PrerequisiteError, deliveryHash, DELIVERY_MANIFEST,
+  deliveryRuntimeDeclaration, resolveDeclaredRuntime, RUNTIME_MANIFEST, HOST_LOCALE, plainPath, digest, portableFile,
+  hostContent, pluginContent, appContent, checkedCopy, copyContent, verifyContent, portableHostConfig, entriesFingerprint, stagedContentFingerprint, contentSize,
+  readPluginPayload, readPluginPrefs, pluginMeta, validateSettings, loadVendorPathExceptions, parseVendorPathExceptions,
+  frozenHostConfig, stagedHostConfig, installedPath, artifactInventory, reconcileArtifact, inspectInstalledFolder, publishArtifact,
+  withTargetAccess, bindTargetTools, archiveVerifiedFolder, validateManifest, selectionOf, buildTargetOf, nextVersion, compareVersions,
+  discoverPublishers, discoverPackagers, readUserPluginConfig, readUserPluginConfigState, writeUserPluginConfig,
+  MAX_JOB_LINES, JOB_LINE_QUIET_MS, keptJobLine, appendJobLine, trimJobLines, pipelineStage, stageProgress, lineProgress, progressText, displayJobLine, activityText, displayJobLines, failureSummary, queuedJobText
+} from '@xr-build/control-panel/packaging';
+export { defaultIcon, defaultIco, icoFromPngs, ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape } from '@xr-build/app-icon';
+export { HandInput, KP, HandVisual, DEFAULT_HAND_STYLE, PanelFrame } from '@app/runtime';
+export { HandMeshClient, meshRuntime, MESH_PROTOCOL_VERSION, MESH_MAX_BYTES, MESH_MAX_VERTICES, MESH_MAX_INDICES,
+  MESH_MAX_SOURCE_AGE_MS, MESH_HOLD_LIMIT_MS, MESH_CAPABILITIES, meshPacket, readMeshPacket, encodeMeshResult, decodeMeshResult,
+  validMeshFrame, validMeshState, validMeshCapabilities, validMeshObservations, unknownMeshObservations
+} from '@app/runtime/core';
+

@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/component-settings.ts';
+export { componentValueValid, componentParameterShown, componentMetadataErrors, resolveComponentGroups, componentSceneProps, type ComponentWhen, type ComponentChoice, type ComponentColor, type ComponentParameter, type ComponentLibrary, type ComponentConsumer, type ComponentValues, type ComponentMetadata, type ComponentGroup } from '@app/runtime/core';

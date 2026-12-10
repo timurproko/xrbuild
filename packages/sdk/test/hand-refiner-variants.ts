@@ -1,5 +1,5 @@
 /** Explicit offline comparison only. Not correction-plugin activation or a display-time adapter. */
-import { refineHandStep, type RawRefinerFrame, type RefinerOptions, type RefinerState, type Point } from '../../runtime/src/hand-refiner.ts';
+import { refineHandStep, type RawRefinerFrame, type RefinerOptions, type RefinerState, type Point } from '@app/runtime/hand-refiner';
 import type { Vec3 } from '../src/protocol.ts';
 import type { Variant, AnatomyEvidence } from './stability.ts';
 

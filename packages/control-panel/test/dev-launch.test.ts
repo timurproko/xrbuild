@@ -3,8 +3,8 @@ import { test, type TestContext } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { automaticDevLaunch, defaultDevSnapshotRoot, devWorkspaceSource } from '../../../tools/dev-panel/selection.mjs';
-import { selectedTarget } from '../../../tools/panel-bootstrap/runtime.mjs';
+import { automaticDevLaunch, defaultDevSnapshotRoot, devWorkspaceSource } from '@xr-build/dev-panel';
+import { selectedTarget } from '@xr-build/panel-bootstrap';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 

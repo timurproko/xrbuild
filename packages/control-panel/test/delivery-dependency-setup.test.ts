@@ -42,6 +42,8 @@ async function fixture(t: TestContext, options: Options = {}) {
   await write('bin/surface.dll', 'DLL'); await write('bin/LICENSE.txt', 'TERMS');
   if (options.body !== undefined) await write('package/prepare-deps.mjs', `import fs from 'node:fs/promises'; import path from 'node:path';
 export async function prepare(options) {
+  const { pathToFileURL } = await import('node:url');
+  if ((await import(pathToFileURL(options.pluginApi))).PLUGIN_API_VERSION !== 1) throw new Error('plugin API not importable');
   (globalThis.dependencyPreparations ??= []).push({ ...options, log: undefined, signal: undefined });
   options.log('downloading 13 B from the supplier archive');
   const dest = path.join(options.dependencyRoot, options.dependency.dest);

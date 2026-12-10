@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { meshDiagnostics, meshDiagnostic, tagMeshDiagnostic, meshVisualDiagnostic } from '../../runtime/src/hand-mesh-diagnostics.ts';
+import { meshDiagnostics, meshDiagnostic, tagMeshDiagnostic, meshVisualDiagnostic } from '@app/runtime/testing';
 
 test('visibility trace is opt-in, bounded, ordered and owns its snapshots', () => {
   meshDiagnostics.stop();

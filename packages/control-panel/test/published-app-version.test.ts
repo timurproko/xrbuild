@@ -5,11 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { appVersionDocument } from '../src/publication.ts';
-import { getAppVersion } from '../../runtime/src/host.ts';
-// @ts-expect-error The bundled Azure publisher and its in-memory test storage are plain JavaScript modules.
-import { createAzurePublisher } from '../../../embedded/plugins/publisher-azure/src/publisher.mjs';
-// @ts-expect-error As above.
-import { memoryStorage, publicSite, WEB } from '../../../embedded/plugins/publisher-azure/test/fakes.mjs';
+import { getAppVersion } from '@app/runtime/core';
 
 const freePort = async () => {
   const probe = http.createServer(); await new Promise<void>(r => probe.listen(0, '127.0.0.1', r));
@@ -34,8 +30,8 @@ test('the stamp replaces any app-version meta and goes first in the head', () =>
 });
 
 // Through the bundled Localhost publisher on a free port, with the panel's real publication staging: each versioned
-// publish serves its own version, activating an older release serves that release's version, and the bytes the panel
-// hands a versioned publisher are what the Azure publisher retains. A legacy publisher gets no stamp.
+// publish serves its own version, activating an older release serves that release's version, and the bytes handed to
+// the publisher meet the stamped-page contract. Provider-owned retention/activation runs in its own suite.
 test('each published release reports its own version; activation serves the activated release; legacy publishes carry none', { timeout: 120000 }, async () => {
   const root = path.resolve(import.meta.dirname, '../../..'), artifacts = process.env.XRB_TEST_ROOT ?? path.join(root, '.artifacts');
   await fs.mkdir(artifacts, { recursive: true });
@@ -70,13 +66,11 @@ export const publisher={name:'legacy-fixture',origin:'https://legacy.example.tes
   assert.ok(found('local-test') && found('legacy-fixture'), `both publishers load: ${panel.panel.publishers.problems.join('; ')}`);
   // The fixture's dist is the build; publication staging (where the stamp lands) runs for real.
   (panel.panel as any).ensureBrowserBuild = async () => {}; (panel.panel as any).rebuildBrowserOutput = async () => {};
-  // Every versioned publisher receives the same staged copy: hand it to the Azure publisher on in-memory storage too.
-  const storage = memoryStorage(), azure = createAzurePublisher({ origin: WEB, routePrefix: 'apps', verifyTimeoutMs: 3000 }, { storage, fetch: publicSite(storage, WEB).fetch, sleep: async () => {}, lockWaitMs: 1000 });
-  const azureReleases: Array<{ version: string; releaseId: string }> = [];
+  // Capture the actual core staging boundary without importing a provider implementation.
+  const stagedPages: Array<{ version: string; html: string }> = [];
   const localReleases = found('local-test').releases, localPublish = localReleases.publish.bind(localReleases);
-  localReleases.publish = async (o: { version: string }) => {
-    const retained = await azure.releases.publish({ ...o, expectedRevision: null, log: () => {} });
-    azureReleases.push({ version: o.version, releaseId: retained.releaseId });
+  localReleases.publish = async (o: { version: string; app: string }) => {
+    stagedPages.push({ version: o.version, html: await fs.readFile(path.join(o.app, 'index.html'), 'utf8') });
     return localPublish(o);
   };
   await new Promise<void>(r => panel.server.listen(port, '127.0.0.1', r));
@@ -108,11 +102,12 @@ export const publisher={name:'legacy-fixture',origin:'https://legacy.example.tes
     await done(await request('POST', '/api/projects/sample/activate', { releaseId: first.releaseId, confirm: true, expectedRevision: current.revision }));
     assert.equal(pageVersion(await served()), '0.1.0', 'the activated older release reports its own version');
 
-    // The Azure publisher retained exactly the stamped pages, and activating its older release serves that version.
-    assert.deepEqual(azureReleases.map(r => r.version), ['0.1.0', '0.1.1']);
-    for (const r of azureReleases) assert.equal(stamped(storage.blobs.get(`releases/77777777-7777-4777-8777-777777777777/${r.releaseId}/index.html`).body.toString()), r.version, `Azure retains ${r.version} with its stamp`);
-    await azure.releases.activate({ publication: { id: '77777777-7777-4777-8777-777777777777', slug: 'sample' }, releaseId: azureReleases[0]!.releaseId, expectedRevision: null, log: () => {} });
-    assert.equal(stamped(storage.blobs.get('apps/sample/index.html').body.toString()), '0.1.0', 'Azure activation serves the older release with its version');
+    assert.deepEqual(stagedPages.map(r => r.version), ['0.1.0', '0.1.1']);
+    for (const r of stagedPages) {
+      assert.equal(stamped(r.html), r.version, 'the staged-page stamp contract consumed by provider-owned retention tests');
+      assert.equal(r.html.match(/name="app-version"/g)?.length, 1);
+      assert.match(r.html, /<p id="app">App<\/p>/);
+    }
 
     await done(await request('POST', '/api/projects/legacy/publish', {}));
     const legacy = await fs.readFile(path.join(legacyDir, 'received.html'), 'utf8');

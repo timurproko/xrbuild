@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/debug-overlay-dom.ts';
+export { mountOverlay } from '@app/runtime/core';

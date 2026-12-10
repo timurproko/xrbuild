@@ -1,0 +1,693 @@
+{
+  "version": 1,
+  "main": {
+    "activityText": {
+      "kind": "function",
+      "length": 1
+    },
+    "appContent": {
+      "kind": "function",
+      "length": 0
+    },
+    "appendJobLine": {
+      "kind": "function",
+      "length": 2
+    },
+    "archiveVerifiedFolder": {
+      "kind": "function",
+      "length": 2
+    },
+    "artifactInventory": {
+      "kind": "function",
+      "length": 2
+    },
+    "assertRuntimePayloadFile": {
+      "kind": "function",
+      "length": 1
+    },
+    "bindTargetTools": {
+      "kind": "function",
+      "length": 2
+    },
+    "buildDelivery": {
+      "kind": "function",
+      "length": 3
+    },
+    "buildInventory": {
+      "kind": "function",
+      "length": 1
+    },
+    "buildTargetOf": {
+      "kind": "function",
+      "length": 1
+    },
+    "canonicalFuturePath": {
+      "kind": "function",
+      "length": 1
+    },
+    "checkedCopy": {
+      "kind": "function",
+      "length": 4
+    },
+    "compareVersions": {
+      "kind": "function",
+      "length": 2
+    },
+    "containedPath": {
+      "kind": "function",
+      "length": 2
+    },
+    "containsDeliveryPath": {
+      "kind": "function",
+      "length": 1
+    },
+    "contentSize": {
+      "kind": "function",
+      "length": 0
+    },
+    "copyContent": {
+      "kind": "function",
+      "length": 0
+    },
+    "coreNativeDependencyRoot": {
+      "kind": "function",
+      "length": 2
+    },
+    "coreVersion": {
+      "kind": "function",
+      "length": 1
+    },
+    "createVendorReviewContext": {
+      "kind": "function",
+      "length": 6
+    },
+    "decodeMeshResult": {
+      "kind": "function",
+      "length": 1
+    },
+    "DEFAULT_HAND_STYLE": {
+      "kind": "object"
+    },
+    "defaultIco": {
+      "kind": "function",
+      "length": 0
+    },
+    "defaultIcon": {
+      "kind": "function",
+      "length": 0
+    },
+    "DELIVERY_MANIFEST": {
+      "kind": "string"
+    },
+    "deliveryDeclaration": {
+      "kind": "function",
+      "length": 1
+    },
+    "deliveryFindings": {
+      "kind": "function",
+      "length": 0
+    },
+    "DeliveryGateError": {
+      "kind": "class"
+    },
+    "deliveryHash": {
+      "kind": "function",
+      "length": 1
+    },
+    "deliveryRuntimeDeclaration": {
+      "kind": "function",
+      "length": 1
+    },
+    "digest": {
+      "kind": "function",
+      "length": 2
+    },
+    "discoverPackagers": {
+      "kind": "function",
+      "length": 2
+    },
+    "discoverPublishers": {
+      "kind": "function",
+      "length": 2
+    },
+    "displayJobLine": {
+      "kind": "function",
+      "length": 1
+    },
+    "displayJobLines": {
+      "kind": "function",
+      "length": 0
+    },
+    "encodeMeshResult": {
+      "kind": "function",
+      "length": 1
+    },
+    "ensurePythonEnv": {
+      "kind": "function",
+      "length": 2
+    },
+    "entriesFingerprint": {
+      "kind": "function",
+      "length": 1
+    },
+    "failureSummary": {
+      "kind": "function",
+      "length": 1
+    },
+    "findCmake": {
+      "kind": "function",
+      "length": 0
+    },
+    "frozenHostConfig": {
+      "kind": "function",
+      "length": 1
+    },
+    "HandInput": {
+      "kind": "class"
+    },
+    "handMeshAppliedSettings": {
+      "kind": "function",
+      "length": 2
+    },
+    "HandMeshClient": {
+      "kind": "class"
+    },
+    "handMeshDeclaration": {
+      "kind": "function",
+      "length": 1
+    },
+    "HandMeshRun": {
+      "kind": "class"
+    },
+    "handMeshSettings": {
+      "kind": "function",
+      "length": 2
+    },
+    "HandVisual": {
+      "kind": "class"
+    },
+    "HOST_IMAGE": {
+      "kind": "string"
+    },
+    "HOST_LOCALE": {
+      "kind": "string"
+    },
+    "hostContent": {
+      "kind": "function",
+      "length": 0
+    },
+    "hostRuntimeDirectory": {
+      "kind": "function",
+      "length": 1
+    },
+    "icoFromPngs": {
+      "kind": "function",
+      "length": 1
+    },
+    "ICON_COLORS": {
+      "kind": "object"
+    },
+    "ICON_SHAPES": {
+      "kind": "object"
+    },
+    "inspectInstalledFolder": {
+      "kind": "function",
+      "length": 3
+    },
+    "installedPath": {
+      "kind": "function",
+      "length": 1
+    },
+    "installMeshSetup": {
+      "kind": "function",
+      "length": 6
+    },
+    "installPythonRuntime": {
+      "kind": "function",
+      "length": 2
+    },
+    "isIconColor": {
+      "kind": "function",
+      "length": 1
+    },
+    "isIconShape": {
+      "kind": "function",
+      "length": 1
+    },
+    "JOB_LINE_QUIET_MS": {
+      "kind": "number"
+    },
+    "keptJobLine": {
+      "kind": "function",
+      "length": 1
+    },
+    "KP": {
+      "kind": "object"
+    },
+    "lineProgress": {
+      "kind": "function",
+      "length": 1
+    },
+    "loadVendorPathExceptions": {
+      "kind": "function",
+      "length": 3
+    },
+    "MAX_INSTALLED_BYTES": {
+      "kind": "number"
+    },
+    "MAX_INSTALLED_FILES": {
+      "kind": "number"
+    },
+    "MAX_JOB_LINES": {
+      "kind": "number"
+    },
+    "MESH_CAPABILITIES": {
+      "kind": "object"
+    },
+    "MESH_HOLD_LIMIT_MS": {
+      "kind": "number"
+    },
+    "MESH_MAX_BYTES": {
+      "kind": "number"
+    },
+    "MESH_MAX_INDICES": {
+      "kind": "number"
+    },
+    "MESH_MAX_SOURCE_AGE_MS": {
+      "kind": "number"
+    },
+    "MESH_MAX_VERTICES": {
+      "kind": "number"
+    },
+    "MESH_PROTOCOL_VERSION": {
+      "kind": "number"
+    },
+    "MESH_RUNTIME_RECEIPT": {
+      "kind": "string"
+    },
+    "MESH_SETUP_EXPORT": {
+      "kind": "string"
+    },
+    "meshDeclarationFingerprint": {
+      "kind": "function",
+      "length": 1
+    },
+    "meshDeliveryOwner": {
+      "kind": "function",
+      "length": 2
+    },
+    "meshPackageInput": {
+      "kind": "function",
+      "length": 3
+    },
+    "meshPacket": {
+      "kind": "function",
+      "length": 1
+    },
+    "meshPreparationAllowance": {
+      "kind": "function",
+      "length": 1
+    },
+    "meshRuntime": {
+      "kind": "function",
+      "length": 1
+    },
+    "meshRuntimeReceipt": {
+      "kind": "function",
+      "length": 3
+    },
+    "MeshRuntimeStale": {
+      "kind": "class"
+    },
+    "meshSetupNeeded": {
+      "kind": "function",
+      "length": 3
+    },
+    "meshSetupPlan": {
+      "kind": "function",
+      "length": 3
+    },
+    "MeshSetupUnavailable": {
+      "kind": "class"
+    },
+    "meshSourceFingerprint": {
+      "kind": "function",
+      "length": 2
+    },
+    "meshUserRoot": {
+      "kind": "function",
+      "length": 0
+    },
+    "nativeArtifacts": {
+      "kind": "function",
+      "length": 4
+    },
+    "nativeDirectory": {
+      "kind": "function",
+      "length": 2
+    },
+    "nativePluginPlan": {
+      "kind": "function",
+      "length": 2
+    },
+    "nextVersion": {
+      "kind": "function",
+      "length": 0
+    },
+    "panelBrowserFile": {
+      "kind": "function",
+      "length": 1
+    },
+    "PanelFrame": {
+      "kind": "class"
+    },
+    "parseVendorPathExceptions": {
+      "kind": "function",
+      "length": 1
+    },
+    "pipelineStage": {
+      "kind": "function",
+      "length": 1
+    },
+    "plainPath": {
+      "kind": "function",
+      "length": 1
+    },
+    "PLUGIN_API_VERSION": {
+      "kind": "number"
+    },
+    "pluginByReference": {
+      "kind": "function",
+      "length": 2
+    },
+    "pluginCmakeVariables": {
+      "kind": "function",
+      "length": 1
+    },
+    "pluginContent": {
+      "kind": "function",
+      "length": 2
+    },
+    "pluginMeta": {
+      "kind": "function",
+      "length": 2
+    },
+    "pluginPreferenceValues": {
+      "kind": "function",
+      "length": 2
+    },
+    "pluginSdkRoot": {
+      "kind": "function",
+      "length": 1
+    },
+    "portableFile": {
+      "kind": "function",
+      "length": 1
+    },
+    "portableHostConfig": {
+      "kind": "function",
+      "length": 1
+    },
+    "prepareDelivery": {
+      "kind": "function",
+      "length": 2
+    },
+    "prepareDeliveryWithReviews": {
+      "kind": "function",
+      "length": 2
+    },
+    "PrerequisiteError": {
+      "kind": "class"
+    },
+    "progressText": {
+      "kind": "function",
+      "length": 1
+    },
+    "publishArtifact": {
+      "kind": "function",
+      "length": 5
+    },
+    "pythonDeclaration": {
+      "kind": "function",
+      "length": 1
+    },
+    "pythonEnvPlan": {
+      "kind": "function",
+      "length": 3
+    },
+    "pythonRoot": {
+      "kind": "function",
+      "length": 0
+    },
+    "pythonRuntimePlan": {
+      "kind": "function",
+      "length": 1
+    },
+    "queuedJobText": {
+      "kind": "function",
+      "length": 1
+    },
+    "readDeliveryDeclaration": {
+      "kind": "function",
+      "length": 1
+    },
+    "readMeshPacket": {
+      "kind": "function",
+      "length": 1
+    },
+    "readPluginPayload": {
+      "kind": "function",
+      "length": 0
+    },
+    "readPluginPrefs": {
+      "kind": "function",
+      "length": 1
+    },
+    "readUserPluginConfig": {
+      "kind": "function",
+      "length": 3
+    },
+    "readUserPluginConfigState": {
+      "kind": "function",
+      "length": 3
+    },
+    "reconcileArtifact": {
+      "kind": "function",
+      "length": 4
+    },
+    "recordPluginBuildSuccess": {
+      "kind": "function",
+      "length": 1
+    },
+    "resolveDeclaredRuntime": {
+      "kind": "function",
+      "length": 5
+    },
+    "resolvedPluginCmakeVars": {
+      "kind": "function",
+      "length": 2
+    },
+    "resolveMeshPackage": {
+      "kind": "function",
+      "length": 3
+    },
+    "resolveMeshRuntime": {
+      "kind": "function",
+      "length": 1
+    },
+    "resolvePluginCatalog": {
+      "kind": "function",
+      "length": 2
+    },
+    "resolvePrerequisites": {
+      "kind": "function",
+      "length": 0
+    },
+    "RUNTIME_MANIFEST": {
+      "kind": "string"
+    },
+    "runtimeEntry": {
+      "kind": "function",
+      "length": 0
+    },
+    "runtimePortableFile": {
+      "kind": "function",
+      "length": 1
+    },
+    "scanDeliveryFile": {
+      "kind": "function",
+      "length": 2
+    },
+    "selectionOf": {
+      "kind": "function",
+      "length": 1
+    },
+    "stagedContentFingerprint": {
+      "kind": "function",
+      "length": 0
+    },
+    "stagedHostConfig": {
+      "kind": "function",
+      "length": 2
+    },
+    "stageProgress": {
+      "kind": "function",
+      "length": 1
+    },
+    "trimJobLines": {
+      "kind": "function",
+      "length": 1
+    },
+    "unknownMeshObservations": {
+      "kind": "function",
+      "length": 0
+    },
+    "validateManifest": {
+      "kind": "function",
+      "length": 2
+    },
+    "validateSettings": {
+      "kind": "function",
+      "length": 2
+    },
+    "validMeshCapabilities": {
+      "kind": "function",
+      "length": 1
+    },
+    "validMeshFrame": {
+      "kind": "function",
+      "length": 1
+    },
+    "validMeshObservations": {
+      "kind": "function",
+      "length": 1
+    },
+    "validMeshState": {
+      "kind": "function",
+      "length": 1
+    },
+    "verifyContent": {
+      "kind": "function",
+      "length": 0
+    },
+    "verifyDelivery": {
+      "kind": "function",
+      "length": 2
+    },
+    "verifyMeshPackage": {
+      "kind": "function",
+      "length": 1
+    },
+    "visualStudioGenerator": {
+      "kind": "function",
+      "length": 1
+    },
+    "withinRoot": {
+      "kind": "function",
+      "length": 2
+    },
+    "withTargetAccess": {
+      "kind": "function",
+      "length": 5
+    },
+    "writeNativeReceipt": {
+      "kind": "function",
+      "length": 5
+    },
+    "writeUserPluginConfig": {
+      "kind": "function",
+      "length": 5
+    }
+  },
+  "testing": {
+    "CPU_PACKAGE_REASON": {
+      "kind": "string"
+    },
+    "createPluginSettingsHarness": {
+      "kind": "function",
+      "length": 1
+    },
+    "effectiveSettings": {
+      "kind": "function",
+      "length": 1
+    },
+    "generateVendorPathReviews": {
+      "kind": "function",
+      "length": 1
+    },
+    "handMeshRegistry": {
+      "kind": "function",
+      "length": 1
+    },
+    "legacyDeliveryDecision": {
+      "kind": "function",
+      "length": 0
+    },
+    "manifestFile": {
+      "kind": "function",
+      "length": 1
+    },
+    "meshArchiveTarget": {
+      "kind": "function",
+      "length": 1
+    },
+    "meshPackageReason": {
+      "kind": "function",
+      "length": 3
+    },
+    "neededKind": {
+      "kind": "function",
+      "length": 2
+    },
+    "packager": {
+      "kind": "object"
+    },
+    "peFixture": {
+      "kind": "function",
+      "length": 0
+    },
+    "peImports": {
+      "kind": "function",
+      "length": 1
+    },
+    "readHandsRecording": {
+      "kind": "function",
+      "length": 1
+    },
+    "recordingDataRoot": {
+      "kind": "object"
+    },
+    "recordingReaderSource": {
+      "kind": "function",
+      "length": 0
+    },
+    "resolveMeshPackageArguments": {
+      "kind": "function",
+      "length": 3
+    },
+    "reviewFixture": {
+      "kind": "function",
+      "length": 1
+    },
+    "stageDesktopPackage": {
+      "kind": "function",
+      "length": 2
+    },
+    "summarizePathFindings": {
+      "kind": "function",
+      "length": 1
+    },
+    "systemLibrary": {
+      "kind": "function",
+      "length": 1
+    },
+    "vendorBuildFixture": {
+      "kind": "function",
+      "length": 1
+    },
+    "vendorPE": {
+      "kind": "function",
+      "length": 0
+    }
+  }
+}

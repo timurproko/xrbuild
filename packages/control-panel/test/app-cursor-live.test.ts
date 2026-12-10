@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
-import { watchAppCursor } from '../../runtime/src/app-cursor-client.ts';
+import { watchAppCursor } from '@app/runtime';
 
 // A running app reads its cursor live from GET /api/app-cursor, in the same run scope as its component settings. A built
 // Desktop run's page is https://app.local and a dev-server run's page is on the dev server's port, so the panel must answer

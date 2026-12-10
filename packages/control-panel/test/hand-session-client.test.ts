@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decodeMessage } from '../../sdk/src/protocol.ts';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { decodeMessage } from '@app/runtime';
+import { handProfile } from '@app/runtime/core';
 import { createHandsSession } from '../ui/hands-session.js';
 const epoch = 'a'.repeat(64), sessionId = '12345678-1234-1234-1234-123456789abc';
 function envelope(sequence = 1, count = 0) {

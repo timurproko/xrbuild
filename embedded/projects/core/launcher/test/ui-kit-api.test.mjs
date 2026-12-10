@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {test} from 'node:test';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const {componentApp}=await import(pathToFileURL(path.join(process.env.XRB_CORE,'packages/react/test/component-app.fixture.mjs')));
+const {componentApp}=await import(pathToFileURL(createRequire(path.join(process.env.XRB_CORE,'packages/plugin-api/index.ts')).resolve('@xr-build/react/testing')));
 test('Launcher imports public UI Kit app components, never its bootstrap or private controls',async()=>{
  const source=await readFile(path.join(root,'src/scene.tsx'),'utf8');
  const names=source.match(/import\s*\{([^}]+)\}\s*from '@app\/ui-components'/)[1].split(',').map(s=>s.trim()).sort();assert.deepEqual(names,['Board','Button','Dialog','Label','UiKitThemeProvider','type UiKitThemeSelection']);

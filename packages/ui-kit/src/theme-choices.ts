@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime/ui instead. */
-export * from '../../runtime/src/ui/theme-choices.ts';
+export { uiKitThemeChoices, type UiKitThemeId } from '@app/runtime/ui/theme-choices';

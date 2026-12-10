@@ -4,9 +4,9 @@ import type * as THREE from 'three';
 import { fileURLToPath } from 'node:url';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
-import { MESH_CAPABILITIES } from '../../sdk/src/hand-mesh-protocol.ts';
-import { createXrbApp, PinchTarget } from '../../sdk/src/index.ts';
-import { FakeSocket, handsMessage, openHand } from '../../sdk/test/fixtures.ts';
+import { MESH_CAPABILITIES } from '@app/runtime/core';
+import { createXrbApp, PinchTarget } from '@xr-build/sdk';
+import { FakeSocket, handsMessage, openHand } from '@xr-build/sdk/testing';
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 test('modern managed SDK keeps a pinch hold through quality, reprepare, None, replacement and failure', { skip: !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 15000 }, async () => {
   const keys = ['innerWidth', 'innerHeight', '__XRB_HOST__', 'WebSocket', 'location', 'fetch'];

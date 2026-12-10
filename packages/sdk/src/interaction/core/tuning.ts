@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../../../runtime/src/interaction/core/tuning.ts';
+export { type InteractionTuning, DEFAULT_TUNING } from '@app/runtime';

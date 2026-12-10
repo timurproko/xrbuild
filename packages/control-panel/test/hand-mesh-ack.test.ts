@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { handMeshDeclaration, handMeshSettings, handMeshAppliedSettings } from '../src/hand-mesh-contract.ts';
-import { MESH_CAPABILITIES } from '../../sdk/src/hand-mesh-protocol.ts';
+import { MESH_CAPABILITIES } from '@app/runtime/core';
 const pause = () => new Promise(resolve => setTimeout(resolve, 10));
 function plugin(args: string[] = []) {
   return { owner: 'workspace:fixture', id: 'surface', label: 'Fixture', available: true, reason: '', program: process.execPath,

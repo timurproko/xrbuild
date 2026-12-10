@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHandsSession } from '../ui/hands-session.js';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { handProfile } from '@app/runtime/core';
 const id = '12345678-1234-1234-1234-123456789abc';
 function fixture(hangStatus = false, requestTimeoutMs = 20) {
   let busy = false, loseReply = false, failStop = false, holdStatus = false, releaseStatus: (() => void) | undefined;

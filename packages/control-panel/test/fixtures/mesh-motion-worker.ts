@@ -1,7 +1,7 @@
 /** Synthetic geometry and realistic latency only. No provider, model, device or installation. */
-import { meshPacket, readMeshPacket, encodeMeshResult } from '../../../sdk/src/hand-mesh-protocol.ts';
-import { surfaceFor } from '../../../sdk/test/mesh-motion-bench.ts';
-import { workerDelay, omitHand, type TimingProfile } from '../../../sdk/test/mesh-motion-metrics.ts';
+import { meshPacket, readMeshPacket, encodeMeshResult } from '@app/runtime/core';
+import { surfaceFor } from '@xr-build/sdk/testing';
+import { workerDelay, omitHand, type TimingProfile } from '@xr-build/sdk/testing';
 let bytes = Buffer.alloc(0), configuration: any = null;
 process.stdin.on('data', chunk => {
   bytes = Buffer.concat([bytes, chunk]);

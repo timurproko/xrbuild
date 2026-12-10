@@ -1,5 +1,5 @@
 // The only test processor. No model, device, download or product installation.
-import { meshPacket, readMeshPacket, encodeMeshResult } from '../../../sdk/src/hand-mesh-protocol.ts';
+import { meshPacket, readMeshPacket, encodeMeshResult } from '@app/runtime/core';
 let bytes = Buffer.alloc(0), settings = {}, start, lastControl, stopping = false;
 const flag = name => process.argv.includes(`--${name}`);
 process.stdin.on('end', () => { if (!flag('ignore-stop') && !(flag('late-ack-on-stop') && stopping)) process.exit(0); });

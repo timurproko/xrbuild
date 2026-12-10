@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readHandsRecording } from '../../sdk/test/recording.ts';
-import { JOINT_GROUPS } from '../../sdk/test/stability.ts';
+import { readHandsRecording } from '@app/runtime/testing';
+import { JOINT_GROUPS } from '@app/runtime/testing';
 import { refineHandStep, type RefinerState } from '../src/hand-refiner.ts';
 const bounds={wrist:10,MCP:8,thumb:12,PIP:12,DIP:12,tips:15};
 for(const file of ['rig-2026-10-08.hands','touch-2026-10-09.hands']) test(`provider recording ${file}: causal clean-still group distances`,t=>{

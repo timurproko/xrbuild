@@ -5,13 +5,13 @@ import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { createPackager } from '../../../embedded/plugins/platform-headset/packager/src/packager.mjs';
-import { buildApk } from '../../../embedded/plugins/platform-headset/packager/src/mobile-build.mjs';
-import { buildDelivery } from '../src/build-pipeline.ts';
-import { prepareSourceDelivery } from '../src/source-staging.ts';
-import { platformSource } from './helpers/platform-source.ts';
-import { apkFixture, assetEntries, zipFixture } from '../../../embedded/plugins/platform-headset/packager/test/zip-fixture.mjs';
-import { readZipEntry } from '../src/packages.ts';
+import { pathToFileURL } from 'node:url';
+import { createPackager } from '../src/packager.mjs';
+import { buildApk } from '../src/mobile-build.mjs';
+import { platformSource } from './platform-source.ts';
+import { apkFixture, assetEntries, zipFixture, unzipFixture } from './zip-fixture.mjs';
+const { buildDelivery } = await import(pathToFileURL(process.env.XRB_PLUGIN_API ?? path.join(process.env.XRB_CORE!, 'packages/plugin-api/index.ts')).href);
+const readZipEntry = async (file: string, name: string) => unzipFixture(await fs.readFile(file)).find(([entry]: [string, Buffer]) => entry === name)[1].toString('utf8');
 
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
@@ -30,7 +30,7 @@ test('headset pipeline embeds the source-export bytes before signing, through it
   await fs.writeFile(path.join(source.sourceDir, '_parts/helper.js'), 'export const helper = true;');
   const packageFile = path.join(source.sourceDir, 'package.json'), declaration = JSON.parse(await fs.readFile(packageFile, 'utf8'));
   declaration.imports = { '#hidden': './.hidden/required.js', '#helper': './_parts/helper.js' }; await fs.writeFile(packageFile, JSON.stringify(declaration));
-  const exported = await prepareSourceDelivery(source, path.join(root, 'export'));
+  let exported: { files: Record<string, string> };
   const app = path.join(root, 'built-app'); await fs.mkdir(path.join(app, '_chunks'), { recursive: true }); await fs.writeFile(path.join(app, 'index.html'), '<html>Headset</html>');
   await fs.writeFile(path.join(app, '_chunks/code.js'), 'export const chunk = true;');
   const icon = path.join(root, 'icon.png'), png = Buffer.alloc(24); Buffer.from('89504e470d0a1a0a', 'hex').copy(png); await fs.writeFile(icon, png);
@@ -62,6 +62,13 @@ test('headset pipeline embeds the source-export bytes before signing, through it
   const options = { app, runtimeDir: '', plugins: [], selection: { input: 'none', display: 'desktop', platform: '' }, source, icon,
     identity: { id: 'com.example.app', title: 'Headset fixture', version: '1.0.0' }, projectName: 'Headset fixture', launchUrl: 'https://example.test/apps/fixture/',
     out: path.join(workspace, 'output'), workDir: path.join(workspace, 'work'), log() {} };
+  // Observe the canonical source at the published target boundary in a separate pipeline run.
+  // Stop before any target work; no private source-staging API or alternate exporter is used.
+  const observed = new Error('source observed');
+  await assert.rejects(buildDelivery({ name: 'source-probe', needs: { built: true, source: true },
+    async prepare(input: any) { exported = input.source; throw observed; }, async build() { throw observed; },
+  }, options, path.join(root, 'source-probe')), (error: unknown) => error === observed);
+  assert.ok(exported!);
   const result = await buildDelivery(packager, options, path.join(root, 'staged'));
   assert.equal(signed, true);
   // Inspect the delivered APK, independently of the pre-compilation copy and production verifier.

@@ -373,7 +373,7 @@ test('native run, package and icon jobs use the same published host runtime', as
   const p: Project = { id: 'demo', dir: path.join(f.workspace, 'projects/unsorted/demo'), section: 'unsorted', manifest: { name: 'Demo', kind: 'app', entry: '.', icon: 'icon.png' }, errors: [], manifestMtimeMs: 0 };
   await f.write(p.dir, 'xrb-project.json', p.manifest); await f.write(p.dir, 'index.html', '<html><head></head><body>fixture</body></html>');
   // Valid tiny image, only user-owned output may be finalized.
-  const { defaultIcon } = await import('../../app-icon/src/icon.ts');
+  const { defaultIcon } = await import('@xr-build/app-icon');
   await fs.writeFile(path.join(p.dir, 'icon.png'), defaultIcon(16));
   let exe = '', iconArgs: string[] = [], packaged = '';
   panel.runner.start = async request => { exe = request.hostExe; };

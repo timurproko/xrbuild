@@ -12,7 +12,7 @@ import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { buildDelivery } from '../src/build-pipeline.ts';
 import { inspectZip } from '../src/artifact-zip.ts';
 import { copyContent, digest, hostContent } from '../src/package-content.ts';
-import { packager } from '../../desktop-package/src/packager.ts';
+import { packager } from '@xr-build/desktop-package/testing';
 
 const exec = promisify(execFile);
 const runtime = process.env.XRB_TEST_PORTABLE_HOST_RUNTIME ?? (process.env.XRB_TEST_NATIVE_WORKSPACE

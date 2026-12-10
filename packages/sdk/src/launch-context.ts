@@ -1,2 +1,2 @@
 /** @deprecated Import from @app/runtime instead. */
-export * from '../../runtime/src/launch-context.ts';
+export { isNativeLauncherDocument, appLaunchContext, appLaunchContextFromLocation, appResumeProjectionFromLocation, appResumeUrl, appLaunchUrl, type CameraProjection, type AppLaunchContext, type LaunchLocationLike } from '@app/runtime/core';

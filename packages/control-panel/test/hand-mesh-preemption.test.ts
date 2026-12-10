@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
-import { MESH_CAPABILITIES, meshPacket } from '../../sdk/src/hand-mesh-protocol.ts';
+import { MESH_CAPABILITIES, meshPacket } from '@app/runtime/core';
 const pause = () => new Promise(resolve => setTimeout(resolve, 10));
 const actions = ['None', 'selection', 'setting', 'device', 'Stop'] as const;
 function plugin(args: string[] = []) {

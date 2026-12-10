@@ -3,7 +3,7 @@
 // this module owns the card library, the board and the preset store.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createPresetStore, PresetStoreError } from './preset-store.mjs';
 import { resolveAppPreset } from './browser/presets.mjs';
 
@@ -44,7 +44,7 @@ export function createDebugTools(context) {
         const name = url.pathname.slice('/debug/tools/'.length);
         if (!Object.hasOwn(BROWSER_FILES, name)) return false;
         if (!['GET', 'HEAD'].includes(method)) { res.writeHead(405).end(); return true; }
-        const source = await fs.readFile(name === 'dom-controls.mjs' ? context.controlsFile ?? path.join(context.core,'packages/control-panel/ui/dom-controls.js') : path.join(BROWSER, name));
+        const source = await fs.readFile(name === 'dom-controls.mjs' ? context.controlsFile ?? (await import(pathToFileURL(context.pluginApi ?? process.env.XRB_PLUGIN_API ?? path.join(context.core,'packages/plugin-api/index.ts')).href)).panelBrowserFile('dom-controls.js') : path.join(BROWSER, name));
         res.writeHead(200, { 'Content-Type': `${BROWSER_FILES[name]}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         res.end(method === 'HEAD' ? undefined : source);
         return true;

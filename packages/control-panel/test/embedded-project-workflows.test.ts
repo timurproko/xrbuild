@@ -14,7 +14,7 @@ import { buildInventory } from '../src/embedded-inputs.ts';
 import { embeddedProjectRoot, prepareEmbeddedProject, withEmbeddedProjectLock } from '../src/embedded-project-state.ts';
 import { effectiveProjectOutput } from '../src/embedded-project-output.ts';
 import { runProcess } from '../src/jobs.ts';
-import { defaultIcon } from '../../app-icon/src/icon.ts';
+import { defaultIcon } from '@xr-build/app-icon';
 import { reviewWorkingCache, cleanWorkingCache } from '../src/cache-maintenance.ts';
 import { readProjectRunSettings, saveProjectRunSettings } from '../src/project-run-settings.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
