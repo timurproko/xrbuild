@@ -134,6 +134,42 @@ Source transitions SHALL cancel gestures, holds and pointer presses without clic
 - **WHEN** transport Stop completes while Pause is set
 - **THEN** recorded drawing clears, Pause stays set and Resume requires a fresh post-Resume capture
 
+### Requirement: Discontinuities cannot activate existing contacts
+
+After adoption, source change, seek or range reset, activation SHALL require visible re-arming evidence per hand and target. Pinch/grab SHALL require neutral state before a later eligible closing edge. Existing poke/volume contacts SHALL require exit or front-side retraction before eligible later re-entry. Warm-up, missing/stale hands and repeated capture samples SHALL NOT arm contacts or generate activation.
+
+#### Scenario: Open hand appears inside an activating volume
+- **WHEN** the first visible pose after adoption, seek or range reset has enough overlapping points to engage a volume while pinch and grab are false
+- **THEN** it generates no start, press, click or activation until a later valid visible observation fully exits the release envelope and an eligible subsequent observation re-enters to the normal engagement threshold
+
+#### Scenario: Penetrating or modal poke at first visible pose
+- **WHEN** a discontinuity places the fingertip touching, penetrating or behind a modal sheet
+- **THEN** no poke activation occurs until valid visible front-side retraction relative to the unshifted physical surface and a later eligible approach/press, without arming merely from modal surface shifting or lateral escape behind it
+
+#### Scenario: Hidden or repeated evidence
+- **WHEN** warm-up is outside the target or rendering repeats an inside capture, briefly loses the hand or advances wall time
+- **THEN** none of that clears the contact barrier or substitutes for a later valid visible exit/retraction observation
+
+#### Scenario: Normal interaction after re-arming
+- **WHEN** visible neutral/exit/retraction evidence is followed by eligible later pinch/grab closing or poke/volume re-entry
+- **THEN** ordinary mapped-target thresholds, hysteresis, modal behavior and interaction events work without permanent contact suppression or pose mutation
+
+#### Scenario: Realtime return or reused identity
+- **WHEN** a source switch returns a fresh live hand inside a contact region or reuses a hand ID
+- **THEN** it cannot inherit an armed contact or activate from that discontinuity and follows the same re-arm rule
+
+### Requirement: Shared adapter conformance handoff
+
+Both adapters SHALL use one versioned test-only trace/oracle bundle and deterministic clock/consumer-driving harness from published testing entries. Shared cases SHALL drive actual input/ACK processing and include contact re-arming across source/timeline discontinuities. Adapter bindings SHALL NOT replace shared expected traces or expose test control through production entry points.
+
+#### Scenario: Hands and managed adapter run contact conformance
+- **WHEN** either adapter runs the shared contact-rearm trace with volume overlap, open fingers and touching/penetrating/modal poke
+- **THEN** the same oracle requires zero discontinuity activation and normal later interactions only after visible exit/retraction and eligible re-entry
+
+#### Scenario: Clock or consumer scheduling differs by adapter
+- **WHEN** an adapter binds the shared test-only harness to its transport and serialized consumer work
+- **THEN** wall-time advancement alone cannot invent input consumption or ACKs and the same ordered state/event expectations apply without global clock replacement
+
 ### Requirement: Muted acquisition retains ownership
 
 Recorded ownership SHALL mute live delivery before processing/mesh but retain acquisition, authenticated drain/ACK, clocks and health monitoring. Playback SHALL NOT release, restart or reconfigure the live provider. Replay health SHALL remain distinct from live viewport freshness; actual target retirement SHALL retire playback.

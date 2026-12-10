@@ -21,3 +21,15 @@ The plugin API SHALL publish version 1 of a target-neutral recorded input capabi
 #### Scenario: Provider ABI compatibility
 - **WHEN** a provider built against the unchanged native input ABI supplies live input
 - **THEN** recorded input support does not require that provider to implement replay or a new hand packet layout
+
+### Requirement: Recorded input conformance is test-only and reusable
+
+The API testing entry SHALL re-export the shared versioned recorded-input trace/oracle bundle and deterministic clock/consumer harness from the runtime testing entry, with pinned exports. Both adapters SHALL consume those same helpers. Production entries SHALL expose neither the fixture bundle nor test-driving controls.
+
+#### Scenario: Adapter imports conformance helpers
+- **WHEN** a Hands or managed-app adapter test imports the shared conformance bundle/harness through its published testing entry
+- **THEN** it receives the same versioned trace data and oracle rather than a copied adapter-specific expectation
+
+#### Scenario: Normal application or plugin import
+- **WHEN** production code imports the API's normal entry
+- **THEN** no fixture, test-clock or consumer-driving helper is exported or activated
