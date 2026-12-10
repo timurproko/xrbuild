@@ -4,20 +4,21 @@ import http from 'node:http';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import { HandSessions } from '../src/hand-session.ts';
+import { RawHandPublicationBroker, type RawProducer } from '../src/raw-hand-publications.ts';
 import { createHandsSession } from '../ui/hands-session.js';
 import { handProfile } from '@app/runtime/core';
 const delay = (ms = 5) => new Promise<void>(r => setTimeout(r, ms));
 const selection = { provider: { owner: 'core', id: 'simulated' }, revision: 'a'.repeat(64), registryRevision: 'registry' };
 async function until(check: () => boolean) { for (let i = 0; i < 200; i++) { if (check()) return; await delay(); } assert.fail('Lifecycle transition did not settle'); }
 /** OS/ABI coverage lives in native tests; these fakes make every service await/deadline controllable. */
-async function fixture(t: any, heartbeatMs = 1000000) {
+async function fixture(t: any, heartbeatMs = 1000000, rawPublications?: RawHandPublicationBroker) {
   let now = 0, origin = '', acquired = 0, released = 0, reserved = 0, reservationClosed = 0, bootstraps = 0;
   let mode = 'running', finishPrepare: any, finishReserve: any;
   t.mock.method(performance, 'now', () => now);
   const children: any[] = [], sockets: any[] = [], statuses: any[] = [], activity: string[] = [];
   const prepared = { workerExe: 'fixture/xrb-provider-session.exe', helperExe: 'fixture/xrb-acquisition.exe', runtimeName: 'simulated', config: {}, source: { owner: 'core', id: 'simulated', label: 'Synthetic', version: '1' }, profile: handProfile(), revision: selection.revision };
   const reservation = () => ({ ticket: 'b'.repeat(64), async handoff() {}, async close() { reservationClosed++; } });
-  const service = new HandSessions({ origin: () => origin, platform: 'win32', heartbeatMs, activity: (level, text) => { activity.push(`${level}: ${text}`); },
+  const service = new HandSessions({ origin: () => origin, platform: 'win32', heartbeatMs, rawPublications, activity: (level, text) => { activity.push(`${level}: ${text}`); },
     acquire: () => { acquired++; return () => { released++; }; },
     prepare: async () => mode === 'preparing' ? new Promise(r => { finishPrepare = () => r(prepared); }) : prepared,
     reserve: (async () => { reserved++; return mode === 'reserving' ? new Promise(r => { finishReserve = () => r(reservation()); }) : reservation(); }) as any,
@@ -25,6 +26,8 @@ async function fixture(t: any, heartbeatMs = 1000000) {
       const child: any = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.closed = false; child.killed = 0;
       child.exit = () => { if (!child.closed) { child.closed = true; child.stdout.end(); child.stderr.end(); child.emit('close', 0, null); } };
       child.stdin = new Writable({ write(_data, _encoding, callback) {
+        const body = JSON.parse(_data.toString());
+        if (body.rawObserver) { child.bootstrap = body; child.stdout.write('@provider ' + JSON.stringify({ phase: 'raw-observer', version: 1, url: 'ws://127.0.0.1:2223/hands', sources: ['simulated'] }) + '\n'); }
         if (mode !== 'starting') child.stdout.write('@provider ' + JSON.stringify({ phase: 'running', url: 'ws://127.0.0.1:2222/hands' }) + '\n'); callback();
       } });
       child.stdin.on('finish', () => { if (!['hang-stop', 'join-pending'].includes(mode)) child.exit(); }); child.kill = () => { child.killed++; child.exit(); };
@@ -51,6 +54,22 @@ async function fixture(t: any, heartbeatMs = 1000000) {
     async close() { mode = 'running'; children.forEach(c => c.exit()); await service.close(); await new Promise<void>(r => server.close(() => r())); },
   };
 }
+test('Hands binds a private raw bootstrap to its existing acquisition, and observer disposal never releases that lease', async t => {
+  const broker = new RawHandPublicationBroker(() => performance.now(), () => ({ close() {} }));
+  let producer: RawProducer | undefined;
+  const create = broker.createProducer.bind(broker); broker.createProducer = info => producer = create(info);
+  const f = await fixture(t, 1000000, broker);
+  try {
+    const owner = (await f.call('/bootstrap', {})).body.capability;
+    const launched = await f.call('', selection, owner); assert.equal(launched.status, 200);
+    assert.equal(f.acquired, 1); assert.equal(f.reserved, 1); assert.equal(f.released, 0);
+    const raw = f.children[0].bootstrap.rawObserver; assert.equal(raw.token.length, 64); assert.notEqual(raw.token, launched.body.observer);
+    assert.equal(JSON.stringify(launched.body).includes(raw.token), false); assert.equal(broker.sources().sources[0].sessionId, launched.body.sessionId);
+    assert.ok(producer); producer.clock(0, 100, 100, 0);
+    broker.close(); assert.equal(f.service.status(owner).phase, 'running'); assert.equal(f.released, 0, 'raw closure cannot release provider ownership');
+    await f.call('/stop', { sessionId: launched.body.sessionId }, owner); assert.equal(f.released, 1); assert.equal(broker.sources().sources.length, 0);
+  } finally { broker.close(); await f.close(); }
+});
 for (const phase of ['preparing', 'reserving', 'starting', 'running']) test(`Stop during ${phase} drains ownership once and the next explicit Start succeeds`, async t => {
   const f = await fixture(t);
   try {

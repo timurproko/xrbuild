@@ -11,10 +11,10 @@ Plan only. Implementation requires explicit approval. PR targets main and depend
 
 ## 2. The panel brokers authenticated source epochs and fresh-data eligibility
 
-- [ ] 2.1 Bind the broker and private bootstrap to managed app and Hands launch snapshots, stripping inherited secrets and refusing Debug, Hand-off, unmanaged and unsupported targets; focused host/session fixtures check no acquisition start or extra lease.
-- [ ] 2.2 Implement checked QPC mapping and independent 250-ms capture-age eligibility expiry; raw-hand-publications.test.ts covers waiting, valid empty/repeated data, old captures received recently, uncertainty/future bounds, staleness recovery and clock discontinuity.
-- [ ] 2.3 Implement bounded shared broker history, atomic start watermark and ordered owned event reads; raw-hand-publications.test.ts covers accepted-prefix ordering, subscriber overrun, exact terminal settlement and late-source refusal.
-- [ ] 2.4 Add raw-hand-transport.test.ts with isolated native fixtures covering authentication, old epochs, slow/paused live delivery, full queues, graceful stop and process loss; document freshness, passive ownership and old-runtime guidance in the relevant Hands/session docs.
+- [x] 2.1 Bind the broker and private bootstrap to managed app and Hands launch snapshots, stripping inherited secrets and refusing Debug, Hand-off, unmanaged and unsupported targets; focused host/session fixtures check no acquisition start or extra lease.
+- [x] 2.2 Implement checked QPC mapping and independent 250-ms capture-age eligibility expiry; raw-hand-publications.test.ts covers waiting, valid empty/repeated data, old captures received recently, uncertainty/future bounds, staleness recovery and clock discontinuity.
+- [x] 2.3 Implement bounded shared broker history, atomic start watermark and ordered owned event reads; raw-hand-publications.test.ts covers accepted-prefix ordering, subscriber overrun, exact terminal settlement and late-source refusal.
+- [x] 2.4 Add raw-hand-transport.test.ts with isolated native fixtures covering authentication, old epochs, slow/paused live delivery, full queues, graceful stop and process loss; document freshness, passive ownership and old-runtime guidance in the relevant Hands/session docs.
 
 ## 3. Selected extensions receive the pinned versioned read-only capability
 

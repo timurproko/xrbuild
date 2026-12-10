@@ -4,12 +4,14 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import net from 'node:net';
 import { randomBytes } from 'node:crypto';
+import { RawHandPublicationBroker } from '../src/raw-hand-publications.ts';
+import type { RawObserverBootstrap } from '../src/raw-hand-socket.ts';
 const exe = process.env.XRB_TEST_RAW_PUBLICATIONS;
 const origin = 'http://127.0.0.1:33333';
 const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
 async function until(f: () => boolean) { const end = Date.now() + 4000; while (!f()) { if (Date.now() > end) throw new Error('fixture deadline'); await delay(5); } }
-async function fixture() {
-  const boot = { version: 1, token: randomBytes(32).toString('hex'), epoch: randomBytes(32).toString('hex'), origin };
+async function fixture(bootstrap?: RawObserverBootstrap) {
+  const boot = bootstrap ?? { version: 1, token: randomBytes(32).toString('hex'), epoch: randomBytes(32).toString('hex'), origin };
   const child = spawn(exe!, ['--serve'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   let lines = '', url = '', done = 0; child.stderr.resume(); child.stdin.on('error', () => {});
   child.stdout.setEncoding('utf8').on('data', text => { lines += text; for (;;) { const at = lines.indexOf('\n'); if (at < 0) break; const line = lines.slice(0, at); lines = lines.slice(at + 1); if (line === 'done\r' || line === 'done') done++; else if (line.startsWith('{')) url = JSON.parse(line).url; } });
@@ -42,6 +44,22 @@ async function connect(url: string, peerOrigin = origin) {
   return { socket, packets, response, get closed() { return closed; }, send: (bytes: Uint8Array) => socket.write(masked(bytes)), async next() { await until(() => packets.length > 0); return packets.shift()!; }, ack(packet: Buffer) { const ack = Buffer.alloc(5); ack[0] = 110; ack.writeUInt32LE(packet.readUInt32LE(4), 1); socket.write(masked(ack)); } };
 }
 const metadata = (p: Buffer) => JSON.parse(p.subarray(84, 84 + p.readUInt32LE(80)).toString());
+test('real native observer feeds the production broker with checked clocks, both sources and verified retirement', { skip: !exe }, async () => {
+  const broker = new RawHandPublicationBroker();
+  const sources = ['fixture-app', 'fixture-hands'].map(runtimeName => ({ owner: 'core', id: runtimeName, runtimeName }));
+  const producer = broker.createProducer({ targetId: 'fixture', sessionId: 'fixture-session', kind: 'app', origin, sources });
+  const f = await fixture(producer.bootstrap);
+  try {
+    producer.attach({ version: 1, url: f.url, sources: sources.map(s => s.runtimeName) }); producer.running(); await f.publish(1);
+    await until(() => broker.sources().sources[0]?.eligible === true);
+    const h = broker.observe(broker.sources().sources[0]); await f.publish(1); const event = await h.read();
+    assert.equal(event?.kind, 'publication'); if (event?.kind !== 'publication') throw new Error(); assert.equal(event.sequence, 2); assert.equal(event.nativeHands.length, 456);
+    await f.publish(1, 1, 0); await until(() => broker.sources().sources[1]?.eligible === true);
+    const empty = broker.observe(broker.sources().sources[1]); await f.publish(1, 1, 0); const zero = await empty.read(); assert.equal(zero?.kind, 'publication'); if (zero?.kind === 'publication') assert.equal(zero.frame.hands.length, 0);
+    const retired = h.read(); await f.close(); const end = await retired; assert.equal(end?.kind, 'terminal'); if (end?.kind === 'terminal') assert.equal(end.drainComplete, true);
+    assert.equal(await h.read(), null); empty.close();
+  } finally { broker.close(); await f.close(); }
+});
 test('native raw observer authenticates exact Origin, token, epoch and protocol without URL credentials', { skip: !exe }, async () => {
   const f = await fixture();
   try {
