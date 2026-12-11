@@ -2980,8 +2980,8 @@ const runValueChips = (values) => {
   if (values.headset) {
     const h = values.headset;
     return [values.inputs.map(name => inputs[name] ?? name).join(', ') || 'No input',
-      h.handRay ? `Hand ray${h.hands ? '' : ' (Hands off)'}` : 'Hand ray off',
-      `${CONTROLLER_MODEL_LABELS[h.controllerModels]}${h.controllers ? '' : ' (Controllers off)'}`];
+      ...(h.hands ? [h.handRay ? 'Hand ray' : 'Hand ray off'] : []),
+      ...(h.controllers ? [CONTROLLER_MODEL_LABELS[h.controllerModels]] : [])];
   }
   return [runDisplayLabel(values), values.flat ? '2D' : '3D', values.display !== 'desktop' || values.fullscreen ? 'Fullscreen' : 'Windowed', values.inputs.map((name) => inputs[name] ?? name).join(', ') || 'No input'];
 };
@@ -3136,7 +3136,7 @@ function openRunAdjust(projectId) {
       ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Run borderless on the selected display."><input type="checkbox" data-run-option="fullscreen" ${fullscreenMode(p) ? 'checked' : ''}> Fullscreen</label>`
       : `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="3D displays always run fullscreen."><input type="checkbox" checked disabled> Fullscreen</label>`;
     const flat = `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="${desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : 'Start the display and managed camera in 2D.'}"><input type="checkbox" data-run-option="flat" ${flatMode(p) ? 'checked' : ''}> 2D</label>`;
-    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}>${isPackagedHeadset(m) ? `<div class="settings-grid run-adjust-grid">${headsetInputField(p, m, true)}${controllerModelsField(p, m, true)}</div><div class="row run-adjust-toggles">${headsetHandRay(p, m, true)}</div>` : `<div class="row run-adjust-toggles">${full}${flat}</div><div class="settings-grid run-adjust-grid">${displayField(m)}${inputField(p, m)}</div>`}</fieldset>`;
+    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}>${isPackagedHeadset(m) ? `<div class="settings-grid run-adjust-grid">${headsetRunFields(p, m, true)}</div>` : `<div class="row run-adjust-toggles">${full}${flat}</div><div class="settings-grid run-adjust-grid">${displayField(m)}${inputField(p, m)}</div>`}</fieldset>`;
     menu?.refresh();
     const button = dialog.querySelector('[data-presets-button]');
     if (button) button.disabled = running;
@@ -3314,7 +3314,7 @@ function renderDetail(force = false) {
   }
   const pkg = bp.packaging?.available ? (m.plugins?.[bp.packaging.platform] ?? {}) : identity(m);
   const runtimeSettings = displaySurface
-    ? packagedHeadset ? `${headsetInputField(p, m)}${controllerModelsField(p, m)}` : `${displayField(m, { monitorsOnly: headset })}${inputField(p, m)}`
+    ? packagedHeadset ? headsetRunFields(p, m) : `${displayField(m, { monitorsOnly: headset })}${inputField(p, m)}`
     : '';
   // App settings (Hands, component groups) are their own card below the workflow card, visible on every tab.
   const live = runOverrides(p)?.componentSettings;
@@ -3328,7 +3328,7 @@ function renderDetail(force = false) {
       : field(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`;
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
-  const displayOptions = displaySurface ? packagedHeadset ? headsetHandRay(p, m) : `${controls?.view ?? ''}${controls?.dev ?? ''}`
+  const displayOptions = displaySurface ? packagedHeadset ? '' : `${controls?.view ?? ''}${controls?.dev ?? ''}`
     : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
@@ -3741,10 +3741,16 @@ async function savePackageChoice(p, change) {
   await loadProjects();
 }
 /** A headset build's Hands and Controllers inputs, both on by default (a Meta Quest uses both), and the hand ray, off by default. */
-const HEADSET_HAND_RAY_TIP = 'Point at controls out of reach with a hand\'s ray and pinch to press. The ray hides while a finger is near a control.';
 function headsetHandRay(p, m, dialog = false) {
   const on = headsetInputs(m);
-  return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, 'handRay') ? 'aria-busy="true"' : ''} data-tooltip="${esc(on.hands ? HEADSET_HAND_RAY_TIP : 'Needs Hands.')}"><input type="checkbox" id="${dialog ? 'dialog-' : ''}act-headset-handRay" data-headset-input="handRay" ${on.handRay ? 'checked' : ''} ${on.hands && !projectRunning(p) ? '' : 'disabled'}> Hand ray</label>`;
+  if (!on.hands) return '';
+  const label = `${dialog ? 'dialog-' : ''}settings-headset-hand-ray-label`;
+  return renderField(`<span id="${label}">Hand ray</span>`, `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="${dialog ? 'dialog-' : ''}act-headset-handRay" aria-labelledby="${label}" data-headset-input="handRay" data-no-tooltip ${on.handRay ? 'checked' : ''} ${projectRunning(p) ? 'disabled' : ''}></span></span>`, { tag: 'div' });
+}
+function headsetRunFields(p, m, dialog = false) {
+  // Reserve the models column while hidden, so Hand ray stays in the third grid slot (row two).
+  const models = controllerModelsField(p, m, dialog);
+  return `${headsetInputField(p, m, dialog)}${models || '<div aria-hidden="true"></div>'}${headsetHandRay(p, m, dialog)}`;
 }
 function headsetInputField(p, m, dialog = false) {
   const on = headsetInputs(m), name = dialog ? 'headsetDialogInputs' : 'headsetInputs';
@@ -3756,9 +3762,9 @@ const CONTROLLER_MODELS_TIP = 'How controllers look in the headset: realistic mo
 /** Controller models: Realistic (default), Simple ray or Off; only while Controllers is checked. */
 function controllerModelsField(p, m, dialog = false) {
   const on = headsetInputs(m), name = dialog ? 'headsetDialogControllerModels' : 'headsetControllerModels';
+  if (!on.controllers) return '';
   return field('Controller models', name, on.controllerModels, { options: CONTROLLER_MODEL_MODES,
-    optionLabels: CONTROLLER_MODEL_LABELS, raw: true, disabled: !on.controllers || projectRunning(p),
-    title: on.controllers ? CONTROLLER_MODELS_TIP : 'Needs Controllers.' });
+    optionLabels: CONTROLLER_MODEL_LABELS, raw: true, disabled: projectRunning(p), title: CONTROLLER_MODELS_TIP });
 }
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
   ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);

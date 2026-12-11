@@ -36,16 +36,17 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#settings .platform-options button')].map(e=>e.textContent.trim()).sort()`), ['Browser', 'Desktop', 'Headset']);
     assert.equal(await evaluate(`!!document.querySelector('#settings [name="display"]')`), false);
     assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['controller']);
-    assert.equal(await evaluate(`document.querySelector('[data-headset-input="handRay"]').disabled && document.querySelector('[data-headset-input="handRay"]').checked`), true, 'disabled saved hand ray is preserved');
+    assert.equal(await evaluate(`!!document.querySelector('[data-headset-input="handRay"]')`), false, 'Hand ray is hidden while Hands is off');
+    assert.equal((await f.get()).manifest.headset.handRay, true, 'the hidden ray value is preserved');
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'simple');
     await evaluate(`document.querySelector('[name="headsetControllerModels"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e=>e.textContent.trim())`), ['Off', 'Realistic', 'Simple ray']);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'simple', 'opening the reordered list does not change the stored value');
-    const layout = await evaluate(`(()=>{const input=document.querySelector('[name="headsetInputs"]').closest('.dropdown'),model=document.querySelector('[name="headsetControllerModels"]').closest('.dropdown'),a=input.getBoundingClientRect(),b=model.getBoundingClientRect();return {width:Math.abs(a.width-b.width),height:Math.abs(a.height-b.height),row:Math.abs(a.top-b.top),label:model.closest('label').textContent.trim(),rayInToolbar:!!document.querySelector('[data-headset-input="handRay"]').closest('.settings-toolbar'),details:!!input.dataset.details};})()`);
+    const layout = await evaluate(`(()=>{const input=document.querySelector('[name="headsetInputs"]').closest('.dropdown'),model=document.querySelector('[name="headsetControllerModels"]').closest('.dropdown'),a=input.getBoundingClientRect(),b=model.getBoundingClientRect();return {width:Math.abs(a.width-b.width),height:Math.abs(a.height-b.height),row:Math.abs(a.top-b.top),label:model.closest('label').textContent.trim(),rayInToolbar:!!document.querySelector('.settings-toolbar [data-headset-input="handRay"]'),details:!!input.dataset.details};})()`);
     assert.ok(layout.width < 1 && layout.height < 1 && layout.row < 1, 'Input and appearance use equal standard half-width fields');
-    assert.match(layout.label, /^Controller models/); assert.equal(layout.rayInToolbar, true); assert.equal(layout.details, false);
+    assert.match(layout.label, /^Controller models/); assert.equal(layout.rayInToolbar, false); assert.equal(layout.details, false);
     await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
     const list = await evaluate(`(()=>{const list=document.querySelector('.dropdown-list'),owner=document.querySelector('[name="headsetInputs"]').closest('.dropdown');return {labels:[...list.querySelectorAll('[role="option"]')].map(e=>e.textContent.trim()),details:list.querySelectorAll('.xrb-option-detail').length,width:Math.abs(list.getBoundingClientRect().width-owner.getBoundingClientRect().width)};})()`);
     assert.deepEqual(list.labels, ['Hands','Controllers']); assert.equal(list.details, 0); assert.ok(list.width < 1, 'Input menu matches its field width');
@@ -76,7 +77,8 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     }
     await evaluate(`document.querySelector('.component-settings-card [data-tab="run"]').click()`);
     assert.equal(await evaluate(`document.querySelector('[name="runPreset"]').value`), 'custom');
-    assert.match(await evaluate(`document.querySelector('.run-chips').textContent`), /Controllers.*Hand ray \(Hands off\).*Simple ray/);
+    assert.match(await evaluate(`document.querySelector('.run-chips').textContent`), /Controllers.*Simple ray/);
+    assert.equal(await evaluate(`document.querySelector('.run-chips').textContent.includes('Hand ray')`), false, 'no inactive ray summary');
     const store = (await f.request('GET', '/api/run/presets')).json;
     const values = headsetRunValues({ headset: { hands: true, controllers: true, handRay: true, controllerModels: 'off' } });
     const preset = (await f.request('POST', '/api/run/presets', { name: 'Headset proof', values, revision: store.revision })).json;
@@ -91,6 +93,35 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     await until(`!!document.querySelector('[name="headsetInputs"]')`);
     assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['hand', 'controller']);
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'off');
+    const rayPosition = () => evaluate(`(()=>{const grid=document.querySelector('#settings .runtime-settings'),field=grid.querySelector('[data-headset-input="handRay"]').closest('.xrb-field-label'),a=grid.getBoundingClientRect(),b=field.getBoundingClientRect();return {slot:[...grid.children].indexOf(field),x:Math.round(b.x-a.x),y:Math.round(b.y-a.y)};})()`);
+    const position = await rayPosition(); assert.equal(position.slot, 2);
+    assert.equal(await evaluate(`document.querySelector('[data-headset-input="handRay"]').getAttribute('role')`), 'switch');
+    assert.equal(await evaluate(`!!document.querySelector('[data-headset-input="handRay"]').closest('.settings-debug-switch .xrb-switch')`), true, 'the Debug Overlay switch component is reused');
+    assert.equal(await evaluate(`!!document.querySelector('.settings-toolbar [data-headset-input="handRay"]')`), false, 'Platform has no extra headset options');
+    for (const checked of [false, true]) {
+      await evaluate(`document.querySelector('#settings [data-headset-input="handRay"]').click()`);
+      await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>(p.manifest.headset?.handRay===true)===${checked})`);
+    }
+    const setInputs = async (inputs: string[]) => {
+      await evaluate(`(()=>{const input=document.querySelector('[name="headsetInputs"]');input.value=${JSON.stringify(JSON.stringify(inputs))};input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>(p.manifest.headset?.hands!==false)===${inputs.includes('hand')}&&(p.manifest.headset?.controllers!==false)===${inputs.includes('controller')})`);
+    };
+    for (const inputs of [['hand'], ['controller'], [], ['hand','controller']]) {
+      await setInputs(inputs);
+      assert.equal(await evaluate(`!!document.querySelector('[name="headsetControllerModels"]')`), inputs.includes('controller'));
+      assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input="handRay"]')`), inputs.includes('hand'));
+      if (inputs.includes('hand')) assert.deepEqual(await rayPosition(), position, 'Hand ray never moves into the hidden models slot');
+      const chips = await evaluate(`[...document.querySelectorAll('.run-chips > .state')].map(e=>e.textContent.trim()).filter(s=>s&&s!=='…')`);
+      assert.deepEqual(chips, [inputs.map(s=>s==='hand'?'Hands':'Controllers').join(', ')||'No input', ...(inputs.includes('hand')?['Hand ray']:[]), ...(inputs.includes('controller')?['Off']:[])]);
+      const saved = (await f.get()).manifest.headset;
+      assert.equal(saved.handRay, true); assert.equal(saved.controllerModels, 'off', 'hidden preferences remain saved');
+      if (inputs.length === 1 && inputs[0] === 'hand') {
+        await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
+        assert.equal(await evaluate(`!!document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]')`), false);
+        assert.equal(await evaluate(`document.querySelector('.run-adjust-dialog [data-headset-input="handRay"]').getAttribute('role')`), 'switch');
+        await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
+      }
+    }
     await evaluate(`document.querySelector('[data-choice="host:"]').click()`);
     await until(`document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !document.querySelector('#run-dock button').disabled`);
     assert.equal(await evaluate(`!!document.querySelector('#settings [name="display"]')`), true);
@@ -101,6 +132,6 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
     await until(`document.querySelector('[name="headsetInputs"]') && document.querySelector('#run-dock button').disabled`);
     await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.target==='webxr'&&p.manifest.platform==='headset')`);
-    assert.deepEqual((await f.get()).manifest.headset, values.headset, 'platform switches do not lose headset settings');
+    assert.deepEqual(headsetRunValues((await f.get()).manifest).headset, values.headset, 'platform switches do not lose headset settings');
   });
 });
