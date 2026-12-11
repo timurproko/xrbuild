@@ -89,8 +89,8 @@ Task groups match PR outcome order; master item numbers remain explicit. A PR ti
 - [ ] 21.2 Freshly inspect every mapping menu on the isolated panel.
 
 ## 22. Simplified controller illustration (master 15)
-- [ ] 22.1 Obtain a compliant separate licence/publication decision before publishing restricted derivative assets.
-- [ ] 22.2 Deliver approved outlines without the three decoration groups and verify both hands, retaining truthful provenance and gates.
+- [x] 22.1 Obtain a compliant separate licence/publication decision before publishing restricted derivative assets.
+- [x] 22.2 Deliver approved outlines without the three decoration groups and verify both hands, retaining truthful provenance and gates.
 
 ## 23. Drawing interaction (master 16)
 - [x] 23.1 Implement same-control menu toggling and own-colour hover/focus/open fill with transparent idle using asset-independent regressions.

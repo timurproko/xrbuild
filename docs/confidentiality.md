@@ -66,6 +66,25 @@ A package is the customer's app, so nothing it ships names the build tool (`xrb`
 - Never put private repository links, source inventories or client details in anything public: code,
   documentation, specifications or commit messages.
 
+## Approved controller-reference adaptation
+
+The owner explicitly approved this public panel-UI adaptation on 2026-12-11 after inspecting both hands. It is
+converted/cropped public reference artwork with project overlays, not an independently drawn original. This
+reviewed snapshot is limited to the following files (SHA-256 of UTF-8 bytes with LF line endings):
+
+| Panel UI file | Approved SHA-256 |
+| --- | --- |
+| `packages/control-panel/ui/controller-reference-derived.svg` | `4d48f8c780d1d092488983526eda5c8c20526d97ef296cd8c34c0183c66043af` |
+| `packages/control-panel/ui/controller-reference-attribution.txt` | `aa2c630597457e0448311a7f6a797a978ada78bc4354fb183b476ef2baf5b43a` |
+| `packages/control-panel/ui/controller-art.js` | `40c1a925ffbf51c3631aae0dd51382d291bf06d0876bfecd144d6a9aba50f013` |
+
+Source: public controller reference pack v1.8, entry `Controller_Pro_01.ai`, SHA-256
+`c7abf4b97d5eb67083ee6c3f9ebf0b58afc0c3aa6172bad28df0b1623e89db36`.
+The accompanying notice records the restricted product-reference terms and original ownership of artwork and
+trademarks. Approval covers this panel controller-input reference only, not a general-purpose art licence or a
+customer-app payload. No original reference-pack files, private history or binaries are imported. This is an
+explicitly reviewed adaptation, not a vendored third-party package; naming and integrity checks remain unchanged.
+
 ## Public export
 
 - Moving private source into this repository is a separate decision, never a side effect of other work. Approval
