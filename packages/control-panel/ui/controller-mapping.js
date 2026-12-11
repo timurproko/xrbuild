@@ -172,6 +172,8 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
       reset: async () => {},
       onSelected: async () => { draw(); },
     });
+    // Schemas were loaded with the section. Seed synchronously so the first click never waits for a refresh.
+    menu.refresh(listed());
     const button = slot.querySelector('[data-presets-button]');
     button.disabled = running;
     if (running) button.dataset.tooltip = 'Locked while the app runs';

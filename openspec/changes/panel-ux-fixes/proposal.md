@@ -10,6 +10,7 @@ Controller settings duplicate preset selection and management inside the content
 - Select controller schemas only from that icon's shared preset menu; remove the separate Schema dropdown.
 - Keep Duplicate in each preset's context menu, like Hands, and remove the content Duplicate button and built-in read-only instructional text.
 - Preserve mapping persistence, built-in protection, user-schema management, fallback diagnostics and running-session locks.
+- Populate the shared controller presets menu from the section's cache before the first click, refreshing silently without a loading-menu state.
 - Keep this as the first approved outcome of the cumulative panel fixes stream; later requested fixes extend this same change through explicit scope updates.
 
 ## Capabilities

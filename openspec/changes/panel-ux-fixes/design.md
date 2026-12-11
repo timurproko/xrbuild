@@ -20,6 +20,8 @@ The shared `preset-menu.js` already provides selection, protected built-ins, con
 4. Tie header menu disposal and remounting to the current Settings card/controller editor lifecycle. Lock the header trigger during a running session and keep preset clicks independent of card collapse. Redraws caused by remote schema changes must update both the map and header menu without leaving stale listeners.
 5. Update the existing real-browser controller test to drive schema selection and duplication through the header menu, assert that the removed controls/text are absent, exercise collapse isolation and retain persistence, app actions, read-only and concurrent-save coverage. Add focused document/state checks only as needed and update the owner documentation.
 
+6. Seed the shared menu's existing refresh API synchronously from the loaded controller store immediately after mounting. The normal background read may still check for external edits, but the first click already has rows. This needs no shared preset component change or additional request on the critical click path.
+
 ## Risks / Trade-offs
 
 - Header slot outlives a content redraw or a project switch → dispose the old menu explicitly and mount against the current card; cover repeated selection and navigation.

@@ -83,7 +83,8 @@ A schema edit reaches an app at its next build or preview; a running app keeps t
 Headset apps (a WebXR target with a platform) show **Controllers** in their Settings card:
 
 - The **presets icon in the Settings header**, immediately before its chevron, chooses the app's schema. It stays
-  available in compact Settings too; there is no separate Schema dropdown in the content.
+  available in compact Settings too; there is no separate Schema dropdown in the content. The menu opens immediately
+  from the section's cached schemas while any background refresh runs silently.
 - Right-click a preset in that menu for **Duplicate**. Select the resulting copy from the same menu to edit it.
   Built-ins stay read-only and cannot be renamed or deleted. User presets also offer Rename, Delete and
   drag-to-reorder; Delete names how many apps fall back to Default.

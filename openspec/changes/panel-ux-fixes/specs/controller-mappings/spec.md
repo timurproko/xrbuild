@@ -29,3 +29,12 @@ For an app with controller mapping settings, the panel SHALL place one icon-only
 #### Scenario: Host app has no controller presets control
 - **WHEN** the selected app has no controller mapping settings
 - **THEN** the Settings card does not show a controller presets icon
+
+### Requirement: Controller presets open from cached section data
+
+The controller presets menu SHALL use the schemas already loaded for its settings section before the first click. Opening the icon SHALL synchronously show the available preset rows, without a loading state, while refreshing remote changes in the background.
+
+#### Scenario: Refresh is slower than the first click
+- **WHEN** the section has loaded its schemas and a background refresh remains pending as the person opens the presets icon
+- **THEN** the menu immediately shows the cached presets with their selected state
+- **AND** no Loading presets row is shown

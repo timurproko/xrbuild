@@ -68,7 +68,15 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       // Compact Settings keep the header preset control; opening it never toggles the card.
       await evaluate(`${card}.querySelector('[data-collapse]').click()`);
       await until(`${card}.hasAttribute('data-collapsed')`);
-      await openPresets();
+      // A stalled background refresh must not replace the cached rows with a Loading menu on the first click.
+      assert.equal(await evaluate(`(()=>{
+        const real=window.fetch;window.__presetResponses=[];window.__holdPresetRefresh=true;
+        window.fetch=async(...args)=>{const response=await real(...args);if(String(args[0]).endsWith('/api/controllers/mappings')&&window.__holdPresetRefresh)await new Promise(r=>window.__presetResponses.push(r));return response;};
+        window.__restorePresetFetch=()=>{window.__holdPresetRefresh=false;window.__presetResponses.splice(0).forEach(r=>r());window.fetch=real;};
+        ${presets}.querySelector('[data-presets-button]').click();
+        return !!${presets}.querySelector('.xrb-preset-menu:not([hidden]) [data-preset-id="default"]')&&!${presets}.textContent.includes('Loading presets');
+      })()`), true, 'the first click synchronously shows cached schemas while a refresh is pending');
+      await evaluate(`window.__restorePresetFetch()`);
       assert.equal(await evaluate(`${card}.hasAttribute('data-collapsed')`), true);
       assert.equal(await evaluate(`${presets}.querySelector('[data-preset-id="default"]').getAttribute('aria-checked')`), 'true');
       await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
