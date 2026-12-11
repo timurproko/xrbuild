@@ -2,6 +2,7 @@
 // Absent in a normal browser: the SDK then falls back to emulation.
 
 import type { NativeCursorStyle } from './cursor-style.ts';
+import type { NativeRecordedInputBridge } from './recorded-input-native.ts';
 
 export interface DisplayInfo {
   /** active panel area in metres */
@@ -50,6 +51,9 @@ export interface HostInfo {
   /** Producer-pushed bounded wire batches; the native subscription never exposes a credential. */
   channelListen?(reply: (value: NativeMeshReply) => void): number;
   channelUnlisten?(subscription: number): void;
+  /** Native-context-bound recorded-input callbacks; absent from ordinary browser/package admission. */
+  recordedInputListen?: NativeRecordedInputBridge['recordedInputListen'];
+  recordedInputSend?: NativeRecordedInputBridge['recordedInputSend'];
   /** Frozen debug configuration; absent for None and browser-only launches. */
   debugJson?: string;
   /** Page-scoped native shell bridge; the host rejects non-fullscreen close requests. */

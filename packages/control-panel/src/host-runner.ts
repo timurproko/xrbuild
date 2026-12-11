@@ -17,6 +17,9 @@ import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
 import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionReservation } from './hand-acquisition.ts';
 import type { RawHandPublicationBroker, RawProducer, RawSource } from './raw-hand-publications.ts';
 import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
+import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorded-input-native.ts';
+import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
+import type { RecordedInputBroker } from './recorded-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
 import type { CursorStyle } from '@app/runtime';
 
@@ -106,6 +109,8 @@ export interface RunRequest {
   handProfileRunId?: string;
   /** Core-resolved provider identities, never inferred from a page/channel or run caption. */
   rawSources?: RawSource[];
+  /** Trusted Panel policy only; never inferred from host info or page launch flags. */
+  recordedInput?: Pick<ManagedNativeInputOptions, 'approveDocument'> & { enabledKinds: string[] };
   /** Required by managed native Hand launches; never passed to browser previews or Hand-off runs. */
   acquisitionHelper?: string;
   cursor?: CursorStyle;
@@ -130,7 +135,7 @@ export interface RunRequest {
 }
 
 export function devProcessEnvironment(env?: Record<string, string>, isolated = false): NodeJS.ProcessEnv {
-  return withoutRawObserverEnvironment(isolated ? { ...env } : { ...process.env, ...env });
+  return withoutRecordedInputEnvironment(withoutRawObserverEnvironment(isolated ? { ...env } : { ...process.env, ...env }));
 }
 
 export function rawObservationLaunch(req: Pick<RunRequest, 'projectId' | 'handPolicy' | 'rawSources' | 'panelUrl'>) {
@@ -327,6 +332,8 @@ export class HostRunner extends EventEmitter {
   private handReservation: HandAcquisitionReservation | null = null;
   private startEpoch = 0;
   rawPublications: RawHandPublicationBroker | null = null;
+  recordedInputs: RecordedInputBroker | null = null;
+  private nativeInput: ManagedNativeInputRun | null = null;
   private rawObserver: RawProducer | null = null;
   reserveAcquisition = reserveHandAcquisition;
   checkAcquisitionHost = checkHandAcquisitionHost;
@@ -378,6 +385,7 @@ export class HostRunner extends EventEmitter {
     // A new or ended run is never paused.
     if (patch.phase === 'idle' || patch.phase === 'starting') patch = { ...patch, paused: false };
     this.s = { ...this.s, ...patch };
+    if (typeof patch.paused === 'boolean') this.nativeInput?.setPaused(patch.paused);
     this.emit('state', this.state());
   }
 
@@ -503,16 +511,28 @@ export class HostRunner extends EventEmitter {
       }
       current();
       this.addLog(`[panel] ${path.basename(req.hostExe)} ${args.join(' ')}`);
-      const { APP_HAND_LEASE_TICKET: _ambientTicket, ...hostEnvironment } = withoutRawObserverEnvironment(process.env);
+      const { APP_HAND_LEASE_TICKET: _ambientTicket, ...hostEnvironment } = withoutRecordedInputEnvironment(withoutRawObserverEnvironment(process.env));
       if (this.rawPublications && rawObservationLaunch(req)) {
         try { this.rawObserver = this.rawPublications.createProducer({ targetId: req.projectId, sessionId: req.handProfileRunId ?? String(epoch), kind: 'app', origin: new URL(req.panelUrl!).origin, sources: req.rawSources! }); }
         catch { /* Optional observation cannot prevent ordinary acquisition. */ }
       }
+      if (this.recordedInputs && req.recordedInput && req.panelUrl && req.projectId !== DEBUG_SESSION_ID) {
+        const url = args.filter(a => a.startsWith('--url=')).at(-1)?.slice(6) ?? 'https://app.local/index.html';
+        const label = (req.projectName ?? req.projectId).replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 160).trim() || 'App';
+        this.nativeInput = new ManagedNativeInputRun(this.recordedInputs, { origin: new URL(req.panelUrl).origin,
+          root: { url, appId: req.projectId, surfaceId: 'native-main', label, enabledKinds: req.recordedInput.enabledKinds }, approveDocument: req.recordedInput.approveDocument });
+      }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
-      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}) } });
+      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}) } });
       this.host = host;
-      const observation = this.rawObserver;
+      const observation = this.rawObserver, input = this.nativeInput;
       const out = new LineSplitter(line => {
+        const inputAt = line.indexOf('@recorded-input ');
+        if (inputAt >= 0) {
+          if (inputAt > 0) this.onHostLine(line.slice(0, inputAt));
+          try { if (line.length - inputAt > 4096) throw new Error(); input?.attach(JSON.parse(line.slice(inputAt + 16))); } catch { input?.close(); }
+          return;
+        }
         const at = line.indexOf('@rawhands ');
         if (at < 0) { this.onHostLine(line); return; }
         if (at > 0) this.onHostLine(line.slice(0, at));
@@ -533,6 +553,7 @@ export class HostRunner extends EventEmitter {
       current();
       if (this.host === host && host.exitCode === null) { this.set({ phase: 'running' }); this.rawObserver?.running(); }
     } catch (e) {
+      this.nativeInput?.close(); this.nativeInput = null;
       this.rawObserver?.close('source-retired'); this.rawObserver = null;
       // Join this launch's child, not whatever a later launch may have installed. A kill
       // request is not proof of exit, including failed spawn and concurrent Stop paths.
@@ -576,6 +597,7 @@ export class HostRunner extends EventEmitter {
     out.flush();
     if (this.host !== host) return;
     this.host = null;
+    this.nativeInput?.close(); this.nativeInput = null;
     this.rawObserver?.close('source-retired'); this.rawObserver = null;
     this.stopDev();
     const projectId = this.s.projectId!;
@@ -600,8 +622,10 @@ export class HostRunner extends EventEmitter {
 
   /** Clean stop; forced only if the host is still there after the grace period. */
   async stop(graceMs = STOP_GRACE_MS): Promise<void> {
-    this.rawObserver?.close('source-retired'); this.rawObserver = null;
     this.startEpoch++;
+    const input = this.nativeInput; this.nativeInput = null;
+    await input?.stop(); // actual cleanup while the old document and live producer still exist
+    this.rawObserver?.close('source-retired'); this.rawObserver = null;
     const reservation = this.handReservation; this.handReservation = null;
     await reservation?.close();
     const preview = this.preview;

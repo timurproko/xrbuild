@@ -16,16 +16,18 @@ interface Current {
   registration?: ReturnType<RecordedInputBroker['registerTarget']>; descriptor?: RecordedInputTarget;
 }
 const text = (s: unknown) => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f\x7f]/.test(s);
+const validRoute = (r: ManagedInputRoute) => r && [r.appId,r.surfaceId,r.label].every(text) && typeof r.url === 'string' && r.url.length > 0 && r.url.length <= 8192 && Array.isArray(r.enabledKinds) && r.enabledKinds.length <= 32 && r.enabledKinds.every(text) && new Set(r.enabledKinds).size === r.enabledKinds.length;
 /** One explicitly managed run; construction itself neither creates targets nor starts hardware. */
 export class ManagedRecordedInputAuthority {
   readonly targetId = randomUUID();
   readonly runEpoch: string;
-  private readonly routes: ManagedInputRoute[];
+  private routes: ManagedInputRoute[];
   private current?: Current;
   private generation = 0;
   private closed = false;
   private paused: boolean;
   private cleanup: Promise<boolean> = Promise.resolve(true);
+  private retiring = new Map<string, NonNullable<Current['registration']>>();
   private readonly broker: RecordedInputBroker;
   private readonly browserId: number;
   constructor(broker: RecordedInputBroker, browserId: number,
@@ -35,7 +37,15 @@ export class ManagedRecordedInputAuthority {
     this.runEpoch = options.runEpoch; this.paused = options.paused ?? false;
     this.routes = recordedInputCopy([options.root, ...(options.children ?? [])], 262144);
     check(this.routes.length <= 32 && new Set(this.routes.map(r => r.url)).size === this.routes.length, 'invalid-managed-route');
-    for (const r of this.routes) check(r && [r.appId,r.surfaceId,r.label].every(text) && typeof r.url === 'string' && r.url.length > 0 && r.url.length <= 8192 && Array.isArray(r.enabledKinds) && r.enabledKinds.length <= 32 && r.enabledKinds.every(text) && new Set(r.enabledKinds).size === r.enabledKinds.length, 'invalid-managed-route');
+    for (const r of this.routes) check(validRoute(r), 'invalid-managed-route');
+  }
+  /** Called only by trusted core policy after an authenticated actual-native observation. */
+  approveNextDocument(value: ManagedInputRoute) {
+    check(!this.closed && !this.current, 'consumer-not-retired');
+    const r = recordedInputCopy(value, 16384); check(validRoute(r), 'invalid-managed-route');
+    const root = this.routes[0];
+    if (r.url === root.url) { check(r.appId === root.appId && r.surfaceId === root.surfaceId && r.label === root.label && JSON.stringify(r.enabledKinds) === JSON.stringify(root.enabledKinds), 'invalid-managed-route'); return; }
+    this.routes = recordedInputCopy([root, r], 262144);
   }
   observeDocument(value: ManagedInputDocumentObservation): ManagedInputPermit | null {
     const o = recordedInputCopy(value, 16384);
@@ -68,7 +78,12 @@ export class ManagedRecordedInputAuthority {
     const next = { ...c.descriptor, supported: recordedInputCopy(support, 32768).map(s => ({ ...s, enabled: c.route.enabledKinds.includes(s.kind) })) };
     c.registration.update(next); c.descriptor = next;
   }
-  loseDocument(generation: number) { if (this.current?.generation === generation) this.retireCurrent(); }
+  loseDocument(generation: number) { if (this.current?.generation === generation) { this.retireCurrent(); return this.cleanup; } }
+  /** Actual native context/transport loss, distinct from retirement with a reachable cleanup path. */
+  unreachableConsumer(consumerEpoch: string) {
+    if (this.current?.permit.consumerEpoch === consumerEpoch) this.retireCurrent();
+    this.retiring.get(consumerEpoch)?.consumerLost();
+  }
   async retire() { this.closed = true; this.retireCurrent(); return this.cleanup; }
   private owned(permit: ManagedInputPermit) {
     check(!this.closed && this.current?.permit === permit, 'consumer-retired'); return this.current;
@@ -80,6 +95,8 @@ export class ManagedRecordedInputAuthority {
     // An applied release may still await live resync. Keep the barrier pending until the
     // broker verifies ownership removal; only a genuine cleanup failure quarantines the run.
     const completion = current.registration.whenCleanupComplete();
+    this.retiring.set(current.permit.consumerEpoch, current.registration);
+    void completion.then(() => this.retiring.delete(current.permit.consumerEpoch));
     this.cleanup = Promise.all([this.cleanup, completion]).then(([prior, verified]) => prior && verified, () => false);
   }
 }

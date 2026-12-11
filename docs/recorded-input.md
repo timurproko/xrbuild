@@ -136,12 +136,13 @@ insert historical text. Mouse-only modifier snapshots reconstruct held state as 
 recorded neutral then fresh evidence; a pointer snapshot cannot clear a keyboard-owned held-modifier barrier.
 Transaction-route conflicts, unknown state and unbounded held/transaction history fail safely.
 
-## Managed authority and atomic adoption (slice A)
+## Managed authority and atomic adoption (slices A/B)
 
-These are integration seams, **not an active managed playback feature**. No production caller constructs the
-managed authority or registers kind sinks yet. The native ordered lane belongs to slice B; real hand, mouse,
-physical keyboard and text adapters belong to later slices. Synthetic ACKs prove none of their delivery fidelity.
-The contract stays pinned to revision 4, with no reader, scheduler, input policy, consent or UI changes.
+These are integration seams, **not an active managed playback feature**. Core-managed native runs now connect
+actual CEF documents to the common broker/consumer through an ordered lane. Both production kind registries
+remain empty: hand, mouse, physical keyboard and text implementations belong to later slices. Transport/codecs,
+page declarations and synthetic sinks prove none of their input fidelity. Revision 4 remains pinned; there is no
+new reader, scheduler, track chooser, consent gate, editable-field suppression or recorder UI.
 
 Core creates one `ManagedRecordedInputAuthority` per managed run, supplying its opaque run epoch, owning native
 browser and exact root/approved-child routes plus resolved enabled-kind snapshots. `observeDocument` accepts
@@ -157,12 +158,12 @@ permit may register afterward; the retired lease never transfers.
 `native/host/src/recorded_input_authority.h` checks actual browser/main-frame/current-URL/run/generation tuples
 and a private per-context nonce. Its constructor requires the native lane's fresh cryptographic nonce factory;
 generation counters alone cannot authorize an old context. Tokens never belong in URLs, descriptors or logs.
-The optional authority receives CEF browser creation, load/navigation, address, renderer-loss and close callbacks
-through `HostClient`. It is not created by ordinary host flags, packaged mesh admission or URL claims. Slice B
-must configure it from the resolved managed launch, carry grants over its scoped lane, and forward renderer
-context-release notifications to the generation-checked `contextLost` hook. That renderer IPC and real CEF lane
-acceptance are not implemented or certified here. The lane must retain a cleanup-only path for the retired
-consumer: closing data authority cannot bypass acknowledged native source cleanup or authorize old data again.
+The optional authority receives actual CEF browser/main-frame/context lifecycle through `HostClient` and
+`recorded_input_bridge`. Only the owned core launch bootstrap creates it, not host flags, mesh admission or URL
+claims. Core approves each exact observed root/child/return URL using its captured root and catalog/input policy;
+only the immutable root plus one current approved route is retained. A retired context keeps only exact cleanup
+and live-resync return authority. Actual context/peer loss fails pending cleanup without freeing unknown activity.
+Renderer-view destruction identified only by browser number cannot revoke a replacement V8 context.
 
 `ManagedRecordedInputConsumer` has no default sinks. Each registered `ManagedInputKindAdapter` declares only
 implemented schema/modes and supplies pure synchronous preflight, synchronous gate acquisition, applied adoption,
@@ -188,6 +189,40 @@ conformance remain adapter obligations; seek does not rewind application state.
 
 Focused software checks: `node --test packages/control-panel/test/managed-recorded-input.test.ts packages/control-panel/test/recorded-input.test.ts`. The pure native policy executable is
 `recorded-input-authority-tests` (also included in `host-tests`); it starts no CEF page or hardware.
+
+## Ordered native binding (slice B)
+
+`HostRunner` gives only its owned native child a fresh `APP_RECORDED_INPUT` bootstrap. Ambient copies are stripped
+from native/dev launches; the host clears its environment before CEF/provider children start. Neither bootstrap
+credentials nor private context nonces enter page globals, clips, descriptors or routine logs. Endpoint markers
+are not trusted peers: SHA-256 HMAC authenticates both directions with distinct run/role prefixes and monotonic
+counters. A spoofed endpoint never receives the key. Disconnects do not reconnect or transfer a lease.
+
+The separate `/recorded-input` session reuses socket framing/authentication, not pose coalescing. It has one
+global data transaction and one reserved control transaction. Each event envelope is bounded by the common
+2 MiB event budget plus 128 KiB metadata; control retains the common 1 MiB whole-checkpoint-set budget plus
+32 KiB metadata. Replies are at most 32 KiB, with 16 FIFO outputs, eight bounded UI dispatches and two native
+context records. Renderer output has bounded operation/metadata slots too. Overflow or invalid authentication
+retires the lane rather than overwriting a selected event or returning false credit. Socket dequeue ACKs are
+transport flow control only, never adoption, consumption or cleanup.
+
+`connectNativeRecordedInput` binds the actual `ManagedRecordedInputConsumer` outside rendering. It forwards
+shared normalized requests unchanged, cancels old operation signals and emits exact role-separated results only
+after application. At most two active and two cancelled-but-unsettled calls are retained; an unresponsive sink
+cannot grow a clip queue. Core alone owns pacing, the replay clock, activity and five-second wall deadlines.
+Original timing/mapping/provenance remains intact; later adapters must prove their actual clock/sink mapping.
+
+Native kind/schema/mode declarations come from compiled native backends and intersect actual SDK adapters.
+Both production registries are empty today. A codec, host connection, copied launch context or page-supplied
+support list cannot advertise an unimplemented mode. Kind implementations must still prove native gates,
+postprocessing, default actions, cancellation and fresh-live resync before registering their modes.
+
+The explicit `recorded-input-cef.fixture.ts` lane executes real CEF context binding and the actual shared
+serialized consumer with synthetic sinks: mixed ordering, zero-render controls, cancellation under backpressure,
+wrong-role replies, foreign-frame refusal, retired cleanup/resync, actual child handoff and peer-loss quarantine.
+It does not certify hand contact, mouse/key native default actions or text fidelity. Run it against a freshly
+built `recorded-input-cef-tests.exe` with `XRB_TEST_RECORDED_INPUT_HOST` naming its directory. Native CI runs this
+fixture through the existing isolated-desktop runner and immutable runtime discovery.
 
 ## Shared capture/playback reservation
 

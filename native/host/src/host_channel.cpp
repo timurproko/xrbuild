@@ -222,7 +222,7 @@ bool Server::start() {
   return true;
 }
 
-std::string Server::url() const { return "ws://127.0.0.1:" + std::to_string(port_) + (sessionToken.empty() ? "/?token=" + token_ : "/hands"); }
+std::string Server::url() const { return "ws://127.0.0.1:" + std::to_string(port_) + (sessionToken.empty() ? "/?token=" + token_ : sessionPath); }
 
 void Server::stop() {
   if (!running_.exchange(false)) return;
@@ -342,7 +342,7 @@ void Server::serve(std::shared_ptr<Client> c) {
   };
   std::string wsKey = header("sec-websocket-key");
   const bool session = !sessionToken.empty();
-  bool tokenOk = session ? req.starts_with("GET /hands HTTP/1.1\r\n") && header("origin") == sessionOrigin && header("host") == "127.0.0.1:" + std::to_string(port_)
+  bool tokenOk = session ? req.starts_with("GET " + sessionPath + " HTTP/1.1\r\n") && header("origin") == sessionOrigin && header("host") == "127.0.0.1:" + std::to_string(port_)
     : req.find("token=" + token_) != std::string::npos;
   if (session) tokenOk = tokenOk && req.find("\r\n\r\n") != std::string::npos && header("sec-websocket-version") == "13" && wsKey.size() == 24;
   if (wsKey.empty() || !tokenOk) {
@@ -435,7 +435,7 @@ void Server::serve(std::shared_ptr<Client> c) {
   // ---- reader: client frames are masked; handle binary, ping and close
   for (;;) {
     uint8_t opcode = 0; std::vector<uint8_t> payload;
-    if (!receivePayload(c->sock, session ? 16384 : 1 << 20, session, &opcode, &payload, session ? GetTickCount64() + 5000 : 0)) break;
+    if (!receivePayload(c->sock, session ? sessionIncomingMaxBytes : 1 << 20, session, &opcode, &payload, session ? GetTickCount64() + 5000 : 0)) break;
     if (session && (opcode != 2 && opcode != 8 && opcode != 9 || (opcode == 8 || opcode == 9) && payload.size() > 125)) break;
     if (session && opcode == 2 && payload.size() == 5 && payload[0] == 110) {
       uint32_t sequence = 0; memcpy(&sequence, payload.data() + 1, 4);

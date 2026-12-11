@@ -318,6 +318,11 @@ jobs:
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_ROOT: ${{ runner.temp }}/published-app-mesh
+      - name: Ordered recorded-input actual CEF consumer boundary
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test --test-concurrency=1 packages/control-panel/test/recorded-input-cef.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_ROOT: ${{ runner.temp }}/recorded-input-cef
       - name: Isolated live session SDK browser checks
         shell: pwsh
         run: |

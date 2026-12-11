@@ -48,5 +48,14 @@ inline int testRecordedInputAuthority() {
   DocumentAuthority repeated("managed-run-3", {root}, [] { return "synthetic-repeated-token"; });
   repeated.bind(9); repeated.loaded(9, "main", true, root.url); repeated.loaded(9, "main", true, root.url);
   expect(!repeated.current(), "repeated nonce fails closed");
+  DocumentAuthority dynamic("managed-run-4", {root}, [&] { return "synthetic-approved-" + std::to_string(++issued); });
+  dynamic.bind(10); dynamic.loaded(10, "main", true, root.url);
+  expect(!dynamic.approveNextDocument(child), "core cannot rewrite policy while data authority is active");
+  dynamic.beforeBrowse(10, true);
+  auto changedRoot = root; changedRoot.enabledKinds.clear();
+  expect(!dynamic.approveNextDocument(changedRoot), "immutable root launch policy");
+  expect(dynamic.approveNextDocument(child), "trusted core approves exact next child after retirement");
+  dynamic.loaded(10, "main", true, child.url); expect(dynamic.current() && dynamic.current()->route.appId == "child", "new child receives its own policy");
+  dynamic.close(10); expect(!dynamic.approveNextDocument(root), "approval cannot reopen a closed run");
   return failures;
 }

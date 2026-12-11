@@ -93,6 +93,13 @@ export class RecordedInputBroker {
       // Only the old consumer's release ACK may free its activity reservation.
       const cleanup = l ? this.release(l, 'target-retired') : undefined;
       this.changed(); return cleanup;
+    }, consumerLost: () => {
+      // A real native context/peer loss cannot finish a previously pending live-resync barrier.
+      // Retain activity ownership, invalidate late proofs, and notify eventual cleanup waiters.
+      if (!target.retired) { target.retired = true; if (this.targetsById.get(d.targetId) === target) this.targetsById.delete(d.targetId); }
+      const l = this.owners.get(target);
+      if (l) { this.invalidate(l, 'cleanup-unverified'); l.phase = 'failed'; l.reason = 'cleanup-unverified'; l.controlBusy = false; l.releaseWork = undefined; this.changed(l); }
+      else this.changed();
     }, whenCleanupComplete: (): Promise<boolean> => {
       check(target.retired, 'target-not-retired');
       const l = this.owners.get(target);

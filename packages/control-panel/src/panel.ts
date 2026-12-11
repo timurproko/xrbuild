@@ -67,6 +67,8 @@ import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, Mesh
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
 import { RecordedInputBroker } from './recorded-input.ts';
+import { nativeInputDocumentPolicy, nativeInputKinds } from './recorded-input-policy.ts';
+import type { ManagedInputRoute } from './managed-recorded-input.ts';
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
@@ -515,6 +517,7 @@ export class Panel {
     this.debugTools = new DebugTools(repo, workspace);
     this.extensions = new PanelExtensions(repo, workspace, scope => ({ rawHandPublicationsV1: this.rawHandPublications.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope) }));
     this.runner.rawPublications = this.rawHandPublications;
+    this.runner.recordedInputs = this.recordedInputs;
     this.desktopSetup = new DesktopSetup(repo, workspace);
     this.projects = projects;
     this.bootstrapPackageLock = bootstrapPackageLock;
@@ -2704,6 +2707,27 @@ ${target.identity.slug}`;
     finally { this.preparingNativeRun = false; }
   }
 
+  private async nativeRecordedDocument(url: string, root: ManagedInputRoute): Promise<ManagedInputRoute | null> {
+    if (!this.panelUrl) return null;
+    const origin = new URL(this.panelUrl).origin;
+    const ownRoot = nativeInputDocumentPolicy(url, root, origin, []); if (ownRoot) return ownRoot;
+    const page = new URL(url); if (page.origin !== origin || !page.pathname.startsWith('/preview/')) return null;
+    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects);
+    const children = [];
+    for (const { project: p } of catalog.projects) {
+      if (isArchivedId(p.id) || !p.manifest || p.stateProblem || buildTargetOf(p.manifest) === 'webxr') continue;
+      const prefix = projectPreviewRoute(p);
+      let enabledKinds: string[] = [], label = p.manifest.name;
+      if (page.pathname.startsWith(prefix)) {
+        const effective = p.readOnly ? withRunSettings(p, await readProjectRunSettings(this.repo, this.workspace, p)) : p;
+        const m = this.manifestOf(effective); enabledKinds = nativeInputKinds(selectionOf(m).inputs ?? []); label = m.name;
+      }
+      children.push({ prefix, generations: p.origin === 'bundled', appId: p.id,
+        label: label.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 160).trim() || 'App', enabledKinds });
+    }
+    return nativeInputDocumentPolicy(url, root, origin, children);
+  }
+
   private async runNative(p: Project, mode: RunMode, flat: boolean, cameraView: boolean, desktop?: { fullscreen: boolean; monitor: number }, debugPreset?: string): Promise<void> {
     const m = this.manifestOf(p);
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
@@ -2761,6 +2785,7 @@ ${target.identity.slug}`;
         projectId: p.id, projectName: m.name, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         rawSources,
+        recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
         builtUrl: mode === 'built' && this.panelUrl
           ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
         devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, flat, switchView: selection.display !== 'desktop', cameraView,
