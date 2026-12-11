@@ -7,7 +7,7 @@ export function signingGuidance(packageId){
 export async function signingStep(paths,packageId){
  const step={id:'signing',label:'App signing identity',installable:false};
  try{await signingKey(paths,packageId);return{...step,state:'ready'};}
- catch{return{...step,state:'missing',detail:'Preserve existing files. Manually provision android.keystore and secret.json (alias/password) for this package ID; see the Headset README. Setup never creates keys.'};}
+ catch{return{...step,state:'missing',detail:`Manually provision config/plugins/platform-headset/signing/${packageId}/ with android.keystore + secret.json.`};}
 }
 export async function signingKey(paths,packageId){
  const dir=signingDir(paths,packageId),keystore=path.join(dir,'android.keystore');
