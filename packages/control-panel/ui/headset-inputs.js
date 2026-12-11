@@ -3,7 +3,7 @@
 // (controllerModels: realistic unless stored as simple or off).
 
 export const HEADSET_INPUT_KEYS = ['hands', 'controllers', 'handRay'];
-export const CONTROLLER_MODEL_MODES = ['realistic', 'simple', 'off'];
+export const CONTROLLER_MODEL_MODES = ['off', 'realistic', 'simple'];
 export const CONTROLLER_MODEL_LABELS = { realistic: 'Realistic', simple: 'Simple ray', off: 'Off' };
 
 /** @returns {{ hands: boolean, controllers: boolean, handRay: boolean, controllerModels: 'realistic' | 'simple' | 'off' }} */

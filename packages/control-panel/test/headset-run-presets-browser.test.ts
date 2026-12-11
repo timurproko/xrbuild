@@ -38,6 +38,11 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['controller']);
     assert.equal(await evaluate(`document.querySelector('[data-headset-input="handRay"]').disabled && document.querySelector('[data-headset-input="handRay"]').checked`), true, 'disabled saved hand ray is preserved');
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'simple');
+    await evaluate(`document.querySelector('[name="headsetControllerModels"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e=>e.textContent.trim())`), ['Off', 'Realistic', 'Simple ray']);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'simple', 'opening the reordered list does not change the stored value');
     const layout = await evaluate(`(()=>{const input=document.querySelector('[name="headsetInputs"]').closest('.dropdown'),model=document.querySelector('[name="headsetControllerModels"]').closest('.dropdown'),a=input.getBoundingClientRect(),b=model.getBoundingClientRect();return {width:Math.abs(a.width-b.width),height:Math.abs(a.height-b.height),row:Math.abs(a.top-b.top),label:model.closest('label').textContent.trim(),rayInToolbar:!!document.querySelector('[data-headset-input="handRay"]').closest('.settings-toolbar'),details:!!input.dataset.details};})()`);
     assert.ok(layout.width < 1 && layout.height < 1 && layout.row < 1, 'Input and appearance use equal standard half-width fields');
     assert.match(layout.label, /^Controller models/); assert.equal(layout.rayInToolbar, true); assert.equal(layout.details, false);

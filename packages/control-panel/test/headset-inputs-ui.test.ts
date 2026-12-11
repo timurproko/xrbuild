@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { headsetInputs, withControllerModels, withHeadsetInput } from '../ui/headset-inputs.js';
+import { CONTROLLER_MODEL_MODES, headsetInputs, withControllerModels, withHeadsetInput } from '../ui/headset-inputs.js';
 import { validateManifest } from '../src/projects.ts';
 
 test('the Build tab shows both headset inputs on by default and stores only an explicit false', () => {
@@ -31,6 +31,7 @@ test('the hand ray is off by default, stored only as true, and removed again whe
 });
 
 test('controller models are realistic by default, stored only as simple or off, and removed again for realistic', () => {
+  assert.deepEqual(CONTROLLER_MODEL_MODES, ['off', 'realistic', 'simple'], 'Off leads the choices without changing the default');
   const m = { name: 'App', kind: 'app', target: 'webxr', platform: 'headset' };
   assert.equal(headsetInputs(m).controllerModels, 'realistic');
   assert.equal(headsetInputs({ headset: { controllerModels: 'unknown' } }).controllerModels, 'realistic');
