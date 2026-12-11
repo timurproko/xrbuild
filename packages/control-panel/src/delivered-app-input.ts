@@ -1,0 +1,148 @@
+// Read-only, transient managed-document evidence. Registration never crosses the extension facade.
+import { randomBytes, randomUUID } from 'node:crypto';
+import { connectRawObserver, type RawObserverBootstrap } from './raw-hand-socket.ts';
+export const DELIVERED_INPUT_LIMITS = Object.freeze({ records: 64, bytes: 1024 * 1024, aggregateBytes: 4 * 1024 * 1024, handles: 8, sources: 32, eventBytes: 120 * 1024, textBytes: 64 * 1024, stateItems: 256 });
+export interface DeliveredIdentity { sourceId: string; sourceEpoch: string; runEpoch: string; documentEpoch: string; targetId: string; surfaceId: string }
+export interface DeliveredSource extends DeliveredIdentity { initialState: { known: false }; documentClock: { offsetMs: number; uncertaintyMs: number }; enabledKinds: string[]; available: boolean; reason: string; focused: boolean; lastSequence: number; clockMapping: { offsetMs: number; uncertaintyMs: number } | null; control: DeliveredControl }
+export interface DeliveredControl { commandId: number; revision: number; paused: boolean; known: boolean; frontierMs: number; appliedMs: number | null; throughSequence: number }
+export interface DeliveredPublication extends DeliveredIdentity { kind: 'publication'; sequence: number; sourceSequence: number; inputKind: 'mouse' | 'keyboard'; observedMs: number; arrivalMs: number; sourceTimeMs: number; uncertaintyMs: number; data: Readonly<Record<string, unknown>> }
+export interface DeliveredTerminal extends DeliveredIdentity { kind: 'terminal'; reason: string; lastAcceptedSequence: number; firstMissingSequence: number | null }
+export type DeliveredEvent = DeliveredPublication | DeliveredTerminal;
+export interface DeliveredHandle { readonly startAfterSequence: number; read(): Promise<DeliveredEvent | null>; close(): void }
+export interface DeliveredAppInputV1 { readonly version: 1; readonly limits: typeof DELIVERED_INPUT_LIMITS; sources(): { revision: number; sources: DeliveredSource[] }; subscribeSources(listener: (state: { revision: number; sources: DeliveredSource[] }) => void): () => void; observe(identity: Pick<DeliveredIdentity, 'sourceId' | 'sourceEpoch' | 'documentEpoch'>, options?: { signal?: AbortSignal }): DeliveredHandle }
+const token = (s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f\x7f]/.test(s);
+const time = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+const integer = (n: unknown): n is number => Number.isSafeInteger(n) && Number(n) >= 0;
+function check(ok: unknown): asserts ok { if (!ok) throw new Error('Invalid delivered-input evidence'); }
+function fields(value: any, required: string[], optional: string[] = []) { check(value && Object.getPrototypeOf(value) === Object.prototype && required.every(k => Object.hasOwn(value, k)) && Object.keys(value).every(k => required.includes(k) || optional.includes(k))); }
+function validateData(kind: 'mouse' | 'keyboard', data: any) {
+  check(data && typeof data === 'object');
+  if (data.type === 'focus') { fields(data, ['type', 'focused']); check(typeof data.focused === 'boolean'); return; }
+  if (data.type === 'cancel') { fields(data, ['type', 'reason']); check(token(data.reason)); return; }
+  if (kind === 'mouse') {
+    fields(data, ['type', 'pointerId', 'button', 'buttons', 'modifiers', 'mode', 'x', 'y', 'viewport'], ['wheel']);
+    check(['move', 'down', 'up', 'wheel', 'lost-capture'].includes(data.type) && integer(data.pointerId) && Number.isInteger(data.button) && data.button >= -1 && data.button <= 4 && integer(data.buttons) && data.buttons <= 31 && integer(data.modifiers) && data.modifiers <= 31 && data.mode === 'absolute' && Number.isFinite(data.x) && Number.isFinite(data.y));
+    fields(data.viewport, ['width', 'height', 'scale', 'generation']); check([data.viewport.width, data.viewport.height, data.viewport.scale].every(n => Number.isFinite(n) && n > 0) && integer(data.viewport.generation));
+    if (data.type === 'wheel') { fields(data.wheel, ['x', 'y', 'z', 'unit']); check([data.wheel.x, data.wheel.y, data.wheel.z].every(Number.isFinite) && ['pixel', 'line', 'page'].includes(data.wheel.unit)); } else check(!Object.hasOwn(data, 'wheel'));
+  } else if (data.type === 'text') {
+    fields(data, ['type', 'transactionId', 'transactionSequence', 'phase', 'route', 'text', 'inputType', 'isComposing']);
+    check(integer(data.transactionId) && data.transactionId > 0 && data.transactionSequence === data.transactionId && ['intent', 'character', 'composition', 'commit', 'cancel'].includes(data.phase) && ['native-default', 'committed-edit'].includes(data.route) && typeof data.text === 'string' && Buffer.byteLength(data.text) <= DELIVERED_INPUT_LIMITS.textBytes && token(data.inputType) && typeof data.isComposing === 'boolean');
+  } else {
+    fields(data, ['type', 'code', 'key', 'location', 'repeat', 'modifiers', 'transactionId']);
+    check(['down', 'up'].includes(data.type) && token(data.code) && typeof data.key === 'string' && data.key.length <= 160 && integer(data.location) && data.location <= 3 && typeof data.repeat === 'boolean' && (!data.repeat || data.type === 'down') && integer(data.modifiers) && data.modifiers <= 31 && (data.transactionId === null || integer(data.transactionId) && data.transactionId > 0));
+  }
+}
+function own<T>(value: T): T { const copy = structuredClone(value); const freeze = (v: any) => { if (v && typeof v === 'object') { Object.values(v).forEach(freeze); Object.freeze(v); } }; freeze(copy); return copy; }
+const identity = (s: DeliveredIdentity): DeliveredIdentity => ({ sourceId: s.sourceId, sourceEpoch: s.sourceEpoch, runEpoch: s.runEpoch, documentEpoch: s.documentEpoch, targetId: s.targetId, surfaceId: s.surfaceId });
+interface RecordEntry { event: DeliveredPublication; size: number }
+class Handle implements DeliveredHandle {
+  readonly startAfterSequence: number;
+  private sequence: number; private end: DeliveredTerminal | null = null; private closed = false; private waiting: ((value: DeliveredEvent | null) => void) | null = null;
+  private stops: (() => void)[] = [];
+  private producer: DeliveredProducer; private released: () => void;
+  constructor(producer: DeliveredProducer, signals: (AbortSignal | undefined)[], released: () => void) {
+    this.producer = producer; this.released = released;
+    this.startAfterSequence = this.sequence = producer.descriptor!.lastSequence;
+    for (const signal of signals) if (signal) { const abort = () => this.terminate('owner-retired'); signal.addEventListener('abort', abort, { once: true }); this.stops.push(() => signal.removeEventListener('abort', abort)); if (signal.aborted) abort(); }
+  }
+  read(): Promise<DeliveredEvent | null> { if (this.waiting) return Promise.reject(new Error('One observation read may be pending')); const value = this.next(); return value === undefined ? new Promise(resolve => { this.waiting = resolve; }) : Promise.resolve(value); }
+  private next(): DeliveredEvent | null | undefined {
+    if (this.end) { const e = this.end; this.end = null; return e; }
+    if (this.closed) return null;
+    const p = this.producer;
+    if (p.records[0] && this.sequence + 1 < p.records[0].event.sequence) { this.terminate('subscriber-overflow'); return this.next(); }
+    const item = p.records.find(r => r.event.sequence === this.sequence + 1);
+    if (!item) return undefined;
+    this.sequence = item.event.sequence; return own(item.event);
+  }
+  notify() { if (!this.waiting) return; const value = this.next(); if (value === undefined) return; const resolve = this.waiting; this.waiting = null; resolve(value); }
+  terminate(reason: string) { if (this.closed) return; this.end = own({ ...identity(this.producer.descriptor!), kind: 'terminal', reason, lastAcceptedSequence: this.sequence, firstMissingSequence: reason.includes('overflow') ? this.sequence + 1 : null }); this.closed = true; this.released(); for (const stop of this.stops.splice(0)) stop(); this.notify(); }
+  close() { this.terminate('owner-retired'); }
+}
+export interface DeliveredLaunch { targetId: string; runEpoch: string; surfaceId: string; url: string; enabledKinds: string[]; origin: string }
+export class DeliveredAppInputBroker {
+  private producers = new Set<DeliveredProducer>(); private listeners = new Set<(value: ReturnType<DeliveredAppInputBroker['sources']>) => void>(); private handles = 0; private revision = 0; private bytes = 0; private closed = false;
+  readonly now: () => number; readonly connect: typeof connectRawObserver;
+  constructor(now = () => performance.now(), connect = connectRawObserver) { this.now = now; this.connect = connect; }
+  sources() { return own({ revision: this.revision, sources: [...this.producers].flatMap(p => p.descriptor ? [p.descriptor] : []) }); }
+  changed() { this.revision++; for (const listener of this.listeners) try { listener(this.sources()); } catch { /* observers cannot affect the app */ } }
+  reserve(bytes: number) { if (this.bytes + bytes > DELIVERED_INPUT_LIMITS.aggregateBytes) return false; this.bytes += bytes; return true; }
+  free(bytes: number) { this.bytes -= bytes; }
+  createProducer(info: DeliveredLaunch) {
+    check(!this.closed && this.producers.size < DELIVERED_INPUT_LIMITS.sources && [info.targetId, info.runEpoch, info.surfaceId].every(token));
+    const url = new URL(info.url); check(['https:', 'http:'].includes(url.protocol) && !url.username && !url.password && info.url.length <= 8192);
+    check(info.enabledKinds.length <= 3 && new Set(info.enabledKinds).size === info.enabledKinds.length && info.enabledKinds.every(k => ['hands', 'mouse', 'keyboard'].includes(k)));
+    check(/^http:\/\/127\.0\.0\.1:\d+$/.test(info.origin));
+    const p = new DeliveredProducer(this, own(info)); this.producers.add(p); return p;
+  }
+  capability(scope: { signal: AbortSignal }): DeliveredAppInputV1 {
+    const guard = () => { if (this.closed || scope.signal.aborted) throw new Error('owner-retired'); };
+    return Object.freeze({ version: 1 as const, limits: DELIVERED_INPUT_LIMITS, sources: () => { guard(); return this.sources(); }, subscribeSources: (listener: (value: ReturnType<DeliveredAppInputBroker['sources']>) => void) => {
+      guard(); check(this.listeners.size < 32); const wrapped = (value: ReturnType<DeliveredAppInputBroker['sources']>) => { if (!scope.signal.aborted) listener(value); };
+      const stop = () => { this.listeners.delete(wrapped); scope.signal.removeEventListener('abort', stop); }; this.listeners.add(wrapped); scope.signal.addEventListener('abort', stop, { once: true }); try { wrapped(this.sources()); } catch (error) { stop(); throw error; } return stop;
+    }, observe: (id: Pick<DeliveredIdentity, 'sourceId' | 'sourceEpoch' | 'documentEpoch'>, options: { signal?: AbortSignal } = {}) => {
+      guard(); const p = [...this.producers].find(p => p.descriptor?.sourceId === id.sourceId && p.descriptor?.sourceEpoch === id.sourceEpoch && p.descriptor?.documentEpoch === id.documentEpoch);
+      check(p?.descriptor?.available && !options.signal?.aborted && this.handles < DELIVERED_INPUT_LIMITS.handles);
+      this.handles++; let h: Handle; h = new Handle(p, [scope.signal, options.signal], () => { this.handles--; p.handles.delete(h); }); p.handles.add(h); return h;
+    } });
+  }
+  remove(p: DeliveredProducer) { this.producers.delete(p); this.changed(); }
+  close() { this.closed = true; for (const p of [...this.producers]) p.close('broker-retired'); this.listeners.clear(); }
+}
+export class DeliveredProducer {
+  readonly bootstrap: RawObserverBootstrap & { runEpoch: string; surfaceId: string; url: string; enabledKinds: string[] };
+  descriptor: DeliveredSource | null = null;
+  readonly records: RecordEntry[] = []; readonly handles = new Set<Handle>();
+  private connection: ReturnType<typeof connectRawObserver> | null = null; private wire = 0; private offset: number | null = null; private uncertainty: number | null = null; private retired = false; private kindSequences = { mouse: 0, keyboard: 0 }; private sourceTimes = { mouse: -1, keyboard: -1 }; private observed = -1; private transaction: { id: number; route: string; closed: boolean } | null = null;
+  private broker: DeliveredAppInputBroker; readonly info: DeliveredLaunch;
+  constructor(broker: DeliveredAppInputBroker, info: DeliveredLaunch) { this.broker = broker; this.info = info; this.bootstrap = { version: 1, token: randomBytes(32).toString('hex'), epoch: randomBytes(32).toString('hex'), origin: info.origin, runEpoch: info.runEpoch, surfaceId: info.surfaceId, url: info.url, enabledKinds: [...info.enabledKinds] }; }
+  attach(receipt: unknown) {
+    check(!this.connection && !this.retired); const r = receipt as any; check(r?.version === 1 && typeof r.url === 'string');
+    this.connection = this.broker.connect(r.url, this.bootstrap, { packet: bytes => this.packet(bytes), lost: () => this.close('transport-lost'), clock: (p0, h1, h2, p3) => {
+      if (![p0, h1, h2, p3].every(time) || p3 < p0 || h2 < h1 || p3 - p0 < h2 - h1) return this.close('clock-invalid');
+      const uncertainty = ((p3 - p0) - (h2 - h1)) / 2; if (uncertainty > 50) return;
+      const offset = (p0 + p3 - h1 - h2) / 2;
+      if (this.offset !== null && Math.abs(offset - this.offset) > uncertainty + this.uncertainty! + .001) return this.close('clock-discontinuity');
+      this.offset = offset; this.uncertainty = uncertainty; this.refresh();
+    } }, this.broker.now);
+  }
+  private refresh() { if (this.descriptor) { this.descriptor.clockMapping = this.offset === null ? null : { offsetMs: this.offset, uncertaintyMs: this.uncertainty! }; this.descriptor.available = !!this.descriptor.clockMapping && this.descriptor.control.known && !this.retired; this.descriptor.reason = this.retired ? this.descriptor.reason : !this.descriptor.clockMapping ? 'clock-unavailable' : !this.descriptor.control.known ? 'pause-unverified' : ''; this.broker.changed(); } }
+  private packet(bytes: Buffer) {
+    try {
+      check(bytes.length >= 80 && bytes.length <= 128 * 1024 && bytes[0] === 25 && bytes[1] === 1 && bytes[2] === 0 && bytes[3] === 0 && time(bytes.readDoubleLE(8)) && bytes.subarray(16, 80).toString() === this.bootstrap.epoch && bytes.readUInt32LE(4) === this.wire + 1); this.wire++;
+      const m = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(80))); check(m && typeof m === 'object');
+      if (m.kind === 'register') {
+        fields(m, ['kind', 'documentEpoch', 'sourceEpoch', 'runEpoch', 'surfaceId', 'url', 'clock']); fields(m.clock, ['offsetMs', 'uncertaintyMs']);
+        check(token(m.documentEpoch) && token(m.sourceEpoch) && m.runEpoch === this.info.runEpoch && m.surfaceId === this.info.surfaceId && m.url === this.info.url && [m.sourceEpoch, m.documentEpoch].every(v => v !== this.bootstrap.token && v !== this.bootstrap.epoch) && Number.isFinite(m.clock.offsetMs) && time(m.clock.uncertaintyMs) && m.clock.uncertaintyMs <= 50);
+        this.retireDocument('document-replaced'); this.kindSequences = { mouse: 0, keyboard: 0 }; this.sourceTimes = { mouse: -1, keyboard: -1 }; this.observed = -1; this.transaction = null;
+        this.descriptor = { ...identity({ sourceId: randomUUID(), sourceEpoch: m.sourceEpoch, runEpoch: this.info.runEpoch, documentEpoch: m.documentEpoch, targetId: this.info.targetId, surfaceId: this.info.surfaceId }), initialState: { known: false }, documentClock: { ...m.clock }, enabledKinds: [...this.info.enabledKinds], available: false, reason: 'control-unavailable', focused: false, lastSequence: 0, clockMapping: null, control: { commandId: 0, revision: 0, paused: false, known: false, frontierMs: 0, appliedMs: null, throughSequence: 0 } }; this.refresh(); return;
+      }
+      const d = this.descriptor; check(d && m.documentEpoch === d.documentEpoch);
+      if (m.kind === 'terminal') { check(token(m.reason)); if (m.reason === 'document-retired') { this.retireDocument(m.reason); this.descriptor = null; this.broker.changed(); } else this.close(m.reason); return; }
+      if (m.kind === 'ready') {
+        fields(m, ['kind', 'documentEpoch', 'commandId', 'revision', 'paused', 'frontierMs', 'appliedMs', 'throughSequence']);
+        check(m.commandId === 0 && m.revision === 0 && typeof m.paused === 'boolean' && time(m.frontierMs) && time(m.appliedMs) && m.frontierMs <= m.appliedMs && m.throughSequence === d.lastSequence);
+        const control = { commandId: 0, revision: 0, paused: m.paused, known: true, frontierMs: m.frontierMs, appliedMs: m.appliedMs, throughSequence: m.throughSequence };
+        if (d.control.known) check(JSON.stringify(d.control) === JSON.stringify(control));
+        d.control = control; this.refresh(); return;
+      }
+      fields(m, ['kind', 'documentEpoch', 'sequence', 'sourceSequence', 'inputKind', 'observedMs', 'sourceTimeMs', 'uncertaintyMs', 'data'], ['boundary']);
+      check((m.boundary === undefined || typeof m.boundary === 'boolean') && m.kind === 'publication' && integer(m.sequence) && m.sequence === d.lastSequence + 1 && ['mouse', 'keyboard'].includes(m.inputKind) && this.info.enabledKinds.includes(m.inputKind));
+      const kind = m.inputKind as 'mouse' | 'keyboard'; check(m.sourceSequence === this.kindSequences[kind] + 1 && time(m.observedMs) && time(m.sourceTimeMs) && time(m.uncertaintyMs) && m.uncertaintyMs <= 50);
+      check(m.sourceTimeMs >= this.sourceTimes[kind] && m.observedMs >= this.observed && m.sourceTimeMs + d.documentClock.offsetMs <= m.observedMs + m.uncertaintyMs + d.documentClock.uncertaintyMs + 50);
+      validateData(kind, m.data);
+      if (m.data.type === 'text') {
+        const old = this.transaction, data = m.data;
+        check(!old || data.transactionId > old.id || data.transactionId === old.id && !old.closed && data.route === old.route);
+        this.transaction = { id: data.transactionId, route: data.route, closed: ['commit', 'cancel'].includes(data.phase) };
+      }
+      const size = bytes.length; check(size <= (kind === 'mouse' ? 16 * 1024 : DELIVERED_INPUT_LIMITS.eventBytes));
+      while (this.records.length >= DELIVERED_INPUT_LIMITS.records || this.records.reduce((n, r) => n + r.size, 0) + size > DELIVERED_INPUT_LIMITS.bytes) { const old = this.records.shift()!; this.broker.free(old.size); }
+      if (!this.broker.reserve(size)) { this.close('producer-overflow'); return; }
+      const event: DeliveredPublication = own({ ...identity(d), kind: 'publication', sequence: m.sequence, sourceSequence: m.sourceSequence, inputKind: kind, observedMs: m.observedMs, sourceTimeMs: m.sourceTimeMs, uncertaintyMs: m.uncertaintyMs, arrivalMs: this.broker.now(), data: m.data });
+      this.sourceTimes[kind] = m.sourceTimeMs; this.observed = m.observedMs; this.kindSequences[kind] = m.sourceSequence; d.lastSequence = m.sequence; this.records.push({ event, size }); for (const h of this.handles) h.notify();
+    } catch { this.close('invalid-input'); }
+  }
+  private retireDocument(reason: string) { for (const h of [...this.handles]) h.terminate(reason); for (const r of this.records.splice(0)) this.broker.free(r.size); }
+  close(reason = 'source-retired') { if (this.retired) return; this.retired = true; this.retireDocument(reason); this.connection?.close(); if (this.descriptor) { this.descriptor.reason = reason; this.descriptor.available = false; } this.broker.remove(this); }
+}

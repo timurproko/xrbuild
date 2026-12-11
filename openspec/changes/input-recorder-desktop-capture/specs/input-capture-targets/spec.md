@@ -52,18 +52,6 @@ The producer SHALL distinguish physical code/key/location/repeat/modifiers from 
 - **WHEN** page code changes a field without admitted browser input or dispatches an untrusted edit event
 - **THEN** it is not relabelled physical delivered typing or recovered by reading the field value
 
-### Requirement: Secure-target classification without capture policy
-
-Every keyboard/text publication and relevant focus state SHALL declare ordinary, secure or unknown target sensitivity. Password inputs SHALL be secure; opaque or unclassifiable sinks SHALL be unknown. Transactions SHALL conservatively retain secure/unknown evidence across target changes. Classification SHALL inspect security metadata, not field values or identifying DOM snapshots. This seam SHALL NOT implement clip refusal/redaction or silently change the future capture policy.
-
-#### Scenario: Password input changes during composition
-- **WHEN** a transaction begins at a password field and the target type or focus later changes
-- **THEN** its associated key/text evidence remains marked secure through commit or cancellation
-
-#### Scenario: Opaque target or custom secure control
-- **WHEN** sensitivity cannot be established or a control declares itself secure
-- **THEN** classification is unknown or secure respectively, never falsely ordinary or a claim that all secrets were detected
-
 ### Requirement: Consumer-applied Desktop control frontiers
 
 Managed Desktop Pause/Resume SHALL publish uncertainty from intent and require actual consumer application bound to run, document, command and revision. Receipts SHALL carry monotonic application/frontier and delivered-sequence evidence; native/HTTP success SHALL NOT restore known state. Lost results SHALL reconcile without blind replay. A five-second wall deadline SHALL retire unverified observation authority, not stop the app or publish a clip.

@@ -11,7 +11,7 @@ Desktop currently submits a limited set of mouse/key messages to the embedded br
 - Bind grants and publications to the actual run, browser/main frame, document/source generation, app surface and enabled policy. Navigation, renderer loss, replacement and ownership loss retire the producer; no page/extension can mint producer authority.
 - Add run/document/command-bound **consumer-applied** Pause/Resume frontiers, uncertainty from intent, authenticated reconciliation and a five-second wall deadline; keep control available while rendering is paused.
 - Publish immutable bounded source/event/control descriptors, original clocks/mappings, sequences, idle availability and explicit overflow/loss/unsupported reasons through an additive owner-scoped capture subscription capability.
-- Mark keyboard/text target sensitivity as secure, ordinary or unknown, including password fields and transaction-wide conservative propagation. Keep local typed-text privacy documentation, including the warning that future clips/partials may contain what the user typed. Refusal versus redaction is a coordinator question below, not a silently changed capture policy.
+- Observe all delivered typing without field classification, exclusions or altered text. Keep the one-line privacy warning that future clips may contain what was typed.
 
 No new visible surface or contract exception: presence belongs in state and accessibility descriptions only. This seam supplies state; recorder accessibility wiring, mouse/keyboard clip capture, writer/recovery/Max integration, playback and browser-platform capture are later work.
 
@@ -23,7 +23,7 @@ None; extend neutral capture hosting and the existing privacy documentation requ
 
 ### Modified Capabilities
 
-- `input-capture-targets`: authenticated delivered-input producer, applied Desktop control frontiers, provenance, bounded subscriptions, mode/focus boundaries and secure-target classification.
+- `input-capture-targets`: authenticated delivered-input producer, applied Desktop control frontiers, provenance, bounded subscriptions, mode/focus boundaries.
 - `hand-recorder`: privacy documentation for the future typed-input source, without implementing track capture or changing current availability/files/UI.
 
 ## Impact
@@ -32,6 +32,6 @@ Native host changes are required in presenter input forwarding, browser/renderer
 
 Native protocol/state and document delivery can be tested without a device or physical display using pure state tests, an isolated hidden-window translator fixture and the real software-rendered windowless browser harness. Physical keyboard layout/IME behavior, OS clipboard shortcuts and real focus/capture feel remain explicitly unverified by those tests; see design.md for the synthetic coverage boundary. A skipped native fixture is not acceptance.
 
-## Question for coordinator: future secure-input capture
+## Settled typing policy
 
-**Should the later capture slice refuse on secure/unknown input rather than redact it? Recommendation: refuse new capture while the current sink is secure/unknown, and stop an active take before the first secure/unknown event with an explicit incomplete safe prefix.** Redaction would silently change typing, key defaults, shortcuts and later replay behavior, and masking text alone still leaks physical key data. This changes the earlier all-typing capture policy only if explicitly approved; neither option is implemented by this seam. The seam marks sensitivity and retains bounded transient evidence, never writes it to a clip or routine log.
+Observe all delivered typing as-is. The person deferred any field-specific policy; this seam adds no classification or filtering. Clips may contain what was typed.

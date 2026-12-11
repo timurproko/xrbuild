@@ -10,7 +10,7 @@ Observed path: `presenter.cpp:63–79` → policy/scaling/debug-shortcut gates i
 
 **Goals:** an authenticated read-only observation source for actual managed Desktop document delivery; complete supported absolute mouse/key/text provenance; a trustworthy applied-control frontier; finite transient memory and an idle live producer usable by later capture.
 
-**Non-Goals:** recording/journals/checkpoints/Max/recovery, changes to `hands-capture.mjs` or recorder eligibility, playback/injection gates, browser-platform capture, cross-source clip ordering, controller/head input, app-state rewind, OS hooks/SendInput/window activation, global clipboard reads, field-value snapshots, new visible UI or a secure-input capture-policy implementation. Existing hand acquisition and Hands Pause remain independent.
+**Non-Goals:** recording/journals/checkpoints/Max/recovery, changes to `hands-capture.mjs` or recorder eligibility, playback/injection gates, browser-platform capture, cross-source clip ordering, controller/head input, app-state rewind, OS hooks/SendInput/window activation, global clipboard reads, field-value snapshots, new visible UI or field-specific capture policy. Existing hand acquisition and Hands Pause remain independent.
 
 ## Decisions
 
@@ -34,7 +34,7 @@ Observe trusted keydown/up, beforeinput/input, composition start/update/end and 
 
 Beforeinput is intent, not proof of insertion: later preventDefault/cancel or lack of a resulting edit cannot be relabelled committed text. App-created untrusted edit events or script-only field mutations are not browser-delivered physical input; report unsupported/unknown coverage rather than sampling values. A transaction carries one authoritative native-default or committed-edit route, so the later playback owner can avoid both key defaults and a duplicate text insertion. This slice implements no text replay and does not claim that generic DOM event dispatch can type. Keep the seam evidence schema separate from v3 file and normalized replay codecs; mapping those formats belongs to later owners.
 
-Conservative target classification accompanies **all keyboard/text events and focus state**, not just the committed string: `secureTarget: ordinary | secure | unknown`. Recognize native password inputs, inherited secure status across a transaction and an additive secure declaration for custom editable controls; no declaration may downgrade a password/unknown sink. Inspect only target type/security metadata via original accessors, not value/name/selector/DOM snapshots. Retargeted closed roots, inaccessible/custom sinks whose security cannot be established are unknown, not ordinary. An initially secure transaction stays secure through commit/cancel even if focus/type changes. This is classification, not secret detection.
+All delivered typing is observed as-is, with no field classification, text substitution or exclusion. Do not inspect field type, security attributes or identifying DOM snapshots. Any later field-specific policy is out of this delivery.
 
 ### 4. Applied Pause/Resume and serialized frontiers
 
@@ -54,11 +54,9 @@ Publication envelopes preserve source per-kind sequence, one document delivery o
 
 Proposed hard bounds at each native/renderer/broker hop: 64 queued data records and 1 MiB per current producer, 4 MiB aggregate broker payload, 8 observation handles, 32 descriptors, 256 digital state items, 128 KiB keyboard envelope, 64 KiB UTF-8 text and 16 KiB mouse envelope. Validate structure and encoded size before copy; no oversized allocation then truncation. One reserved control/terminal latch bypasses movement/text backlog; no event coalescing that can lose down/up/text. Producer overflow terminates that source; a slow subscriber terminates that handle with last-accepted/first-missing sequence. No spill-to-disk, unbounded replay cache, payload logging or automatic reconnect across epochs. Pin measured peak memory and callback-cost fixtures before advertising support; reduce limits if needed, never raise these ceilings silently.
 
-### 6. Privacy and the explicit policy question
+### 6. Privacy
 
-Update public input/recorder documentation: the seam transiently carries app typing, potentially including password/secure-field input. Future clip capture could put what the user typed into local `<resolved integration home>/recordings/` clips/partials; files may contain sensitive text. This seam persists none, uploads none, exposes no raw payload in routine diagnostics and ships no input data in apps/packages/exports. Synthetic fixture text only.
-
-**Coordinator question for the next capture slice: refuse or redact secure/unknown input? Recommend refusal:** unavailable start while focused sink is secure/unknown, or end an active take before its first secure/unknown event with an explicit incomplete safe prefix. Do not silently continue with masked text or physical keys, which both leaks information and violates same-input replay. This recommendation is **not yet policy**, changes the earlier all-typing decision only if approved, and is not implemented here. Classification metadata is implemented regardless; it does not promise complete secret detection. No new consent dialog or visible UI is proposed.
+Keep the one-line documentation warning: clips may contain what was typed. This seam carries all delivered typing transiently, without field classification or filtering; it persists none, uploads none, logs no payload and ships no input data in packages/exports. Fixtures use synthetic text only.
 
 ## Validation and native coverage boundary
 
@@ -67,7 +65,7 @@ Native host changes are required. No functional requirement needs a hand tracker
 | Layer | Planned synthetic proof | Explicit limit |
 | --- | --- | --- |
 | Native pure policy/translator | Actual authority/sequence/bound validators; hidden fixture-owned window messages for coordinates/buttons/wheel/focus/capture/IME translation; stale grants and overflow | Does not exercise physical drivers, real desktop foreground changes or IME candidate UI |
-| Real off-screen browser | Native key/button/wheel and composition APIs drive trusted document events; assert actual synthetic field edits, beforeinput prevented versus input committed, composition/cancel, secure markers, event trust, capture loss and document retirement | No SendInput, OS hook, pointer warp, window activation or real user typing |
+| Real off-screen browser | Native key/button/wheel and composition APIs drive trusted document events; assert actual synthetic field edits, beforeinput prevented versus input committed, composition/cancel, event trust, capture loss and document retirement | No SendInput, OS hook, pointer warp, window activation or real user typing |
 | Text/paste classification | Trusted real-browser editing/composition fixtures plus injected test-only synthetic paste-notification traces verify transaction routing/classification without reading or overwriting the user's clipboard | Synthetic paste traces are not proof of the OS clipboard shortcut; physical layout/IME/paste acceptance remains unverified |
 | Runtime and authenticated panel lifecycle | Real apply-hook ACK; lost Pause and Resume results, held reads, stale run/document/command/revision, five-second deadline, paused frame loop and before/equal/after-frontier delivery | Fake process/clock fixtures prove lifecycle only; combine with real browser hook fixture, not fabricated consumer success |
 | Producer and API | Idle availability, ordering/ties, immutable copies, independent subscriber overflow, reserved terminal/control capacity, bounded text/state, no private imports or producer grant | No take/writer/recovery/Max or cross-source acceptance claim |
@@ -80,8 +78,6 @@ This revision changes planning files only. Local validation now is pinned OpenSp
 
 - [Observer spoofing or wrong document] → early native-owned private closure, original trusted event accessors, actual sender/frame checks, fresh grants and no page submission API.
 - [Key intent mistaken for typing] → correlate resulting browser edits/composition separately; refused/unrepresentable coverage is explicit.
-- [Password marker misses opaque/custom controls] → unknown classification and conservative transaction propagation; no claim to detect all secrets.
-- [A new capture policy is smuggled into the seam] → ask refusal/redaction explicitly; implement neither, and retain sensitivity metadata outside immutable file schemas.
 - [Pause echo mistaken for consumer state] → actual apply-hook ACK and exact run/document/command/frontier evidence under a wall deadline.
 - [Movement/large text starves controls] → finite hop and aggregate budgets, reserved terminal/control latch and honest loss.
 - [Native test skips conceal missing production wiring] → real native build and windowless browser tests are required evidence, reported separately from pure traces.

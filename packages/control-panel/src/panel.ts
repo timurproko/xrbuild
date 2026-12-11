@@ -67,6 +67,7 @@ import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, Mesh
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
 import { InputCaptureTargets } from './capture-targets.ts';
+import { DeliveredAppInputBroker } from './delivered-app-input.ts';
 import { RecordedInputBroker } from './recorded-input.ts';
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting, type SettingValue } from './plugin-manager.ts';
@@ -429,6 +430,7 @@ export class Panel {
   private readonly settingsWrites = new Set<string>();
   readonly runner = new HostRunner();
   readonly rawHandPublications = new RawHandPublicationBroker();
+  readonly deliveredAppInputs = new DeliveredAppInputBroker();
   readonly recordedInputs = new RecordedInputBroker();
   readonly captureTargets: InputCaptureTargets;
   desktopSetup: DesktopSetup;
@@ -517,7 +519,7 @@ export class Panel {
     this.debugTools = new DebugTools(repo, workspace);
     this.captureTargets = new InputCaptureTargets(this.rawHandPublications, () => [this.runner.captureState(),this.handSessions?.captureState()].filter((t): t is NonNullable<typeof t> => !!t));
     this.runner.on('state',()=>this.captureTargets.changed());
-    this.extensions = new PanelExtensions(repo, workspace, scope => ({ inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope) }));
+    this.extensions = new PanelExtensions(repo, workspace, scope => ({ deliveredAppInputV1: this.deliveredAppInputs.capability(scope), inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope) }));
     this.runner.rawPublications = this.rawHandPublications;
     this.desktopSetup = new DesktopSetup(repo, workspace);
     this.projects = projects;
@@ -3819,7 +3821,7 @@ ${target.identity.slug}`;
     await Promise.all(maintenance.map(job => this.jobs.wait(job)));
     // Start both retirements before awaiting optional verification. Input owners stop independently.
     const extensions = this.extensions.close(), recorded = this.recordedInputs.close();
-    this.captureTargets.close(); this.rawHandPublications.close();
+    this.captureTargets.close(); this.rawHandPublications.close(); this.deliveredAppInputs.close();
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
     this.stopPackageWatch();
