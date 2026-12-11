@@ -9,7 +9,7 @@ const canonical = (file: string) => process.platform === 'win32' ? path.resolve(
 const missing = (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; };
 interface FileNames { private: boolean; names: Set<string> }
 export interface SigningFileIndex {
-  assertFile(file: string, stat: BigIntStats, allowClosedLinks?: boolean): Promise<void>;
+  assertFile(file: string, stat: BigIntStats, allowNonSigningLinks?: boolean): Promise<void>;
   assertNotSigning(file: string, stat: BigIntStats): void;
   assertTree(): Promise<void>;
 }
@@ -39,17 +39,13 @@ export async function signingFileIndex(roots: string[]): Promise<SigningFileInde
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Snapshot/source input must be a regular file');
     if (privateSigningPath(file) || files.get(identity(stat))?.private) throw new Error(`Input aliases private signing material; preserve it outside snapshots and delivery: ${file}`);
   };
-  const assertFile = async (file: string, stat: BigIntStats, allowClosedLinks = false): Promise<void> => {
+  const assertFile = async (file: string, stat: BigIntStats, allowNonSigningLinks = false): Promise<void> => {
+    // Always check identity first, including dependency/runtime trees. pnpm's ordinary external-store links
+    // do not weaken that boundary and must not require enumerating unrelated global storage.
     assertNotSigning(file, stat);
-    if (stat.nlink === 1n) return;
-    const entry = files.get(identity(stat));
-    if (!allowClosedLinks || !entry || BigInt(entry.names.size) !== stat.nlink) throw new Error(`Input hard link is not fully accounted for by permitted non-private inputs: ${file}`);
-    // Do not turn a changed/deleted/private alias into an independently owned copy.
-    for (const name of entry.names) {
-      const current = await fs.lstat(name, { bigint: true }).catch(missing);
-      if (!current?.isFile() || current.isSymbolicLink() || identity(current) !== identity(stat) || current.nlink !== stat.nlink) throw new Error(`Input hard link ownership changed during inspection: ${file}`);
-      assertNotSigning(name, current);
-    }
+    // Only metadata that may be rewritten requires exclusive ownership. Snapshot content is materialized
+    // independently through checked handles, so non-signing hardlinks retain the pre-existing copy behavior.
+    if (!allowNonSigningLinks && stat.nlink !== 1n) throw new Error(`Snapshot metadata input must be regular and unlinked: ${file}`);
   };
   return { assertFile, assertNotSigning, async assertTree() {
     for (const entry of files.values()) {
