@@ -50,6 +50,22 @@ test('station target receives only a verified inventory, immutable metadata and 
   assert.equal(f.log.some(line => line.includes('previous packager contract')), false);
 });
 
+test('provided cancellation stays a live optional signal in target preparation and execution', async t => {
+  const f = await fixture(t), controller = new AbortController();
+  let prepared: AbortSignal | undefined, executed: AbortSignal | undefined;
+  const target: PipelineTarget = { name: 'station', needs: { built: true },
+    async prepare(o) { prepared = o.signal; assert.equal(o.signal, controller.signal); assert.ok(Object.isFrozen(o)); return {}; },
+    async build(o) {
+      executed = o.signal; assert.equal(o.signal, controller.signal); assert.equal(o.signal!.aborted, false);
+      assert.deepEqual(Object.keys(o).sort(), ['built', 'log', 'out', 'project', 'signal', 'tools']);
+      assert.throws(() => { (o as { signal?: AbortSignal }).signal = undefined; }, TypeError);
+      return { file: '', sizeBytes: 0 };
+    },
+  };
+  await buildDelivery(target, { ...f.options, signal: controller.signal }, path.join(f.root, 'staged'));
+  controller.abort(); assert.equal(prepared!.aborted, true); assert.equal(executed!.aborted, true);
+});
+
 test('new targets cannot write the legacy work folder or read an original plugin folder', async t => {
   const f = await fixture(t);
   for (const [index, attempt] of [() => fs.mkdir(f.options.workDir), () => fs.readFile(path.join(f.options.pluginDirs!.station, 'station.dll'))].entries()) {

@@ -66,6 +66,10 @@ A package is the customer's app, so nothing it ships names the build tool (`xrb`
 - Never put private repository links, source inventories or client details in anything public: code,
   documentation, specifications or commit messages.
 
+## Local signing identities
+
+Per-app headset signing storage under `config/plugins/platform-headset/signing/` is private machine state, including operation controls and temporary generations. Explicit Build creates an absent identity automatically with current-user permissions; existing/partial files are never replaced. Before writing secrets, Build establishes the workspace ignore entry and refuses already tracked signing paths. Never force-add signing material. Development snapshot copying inventories only metadata (device/file ID and link count) under signing storage; it never reads its file contents. A neutral-named hardlink to any protected identity is refused before copying, even inside dependency/runtime folders. Normal non-signing hardlinks can be copied independently into development snapshots, including pnpm's default external-store links; the signing file-ID check always runs first, even inside dependency trees. Source/package delivery inputs separately retain their strict ownership checks and the narrow audited source-mirror exception. Every snapshot audit and copy, including reuse, checks one combined protected file-ID set from the source workspace, runtime storage and the existing snapshot, so a snapshot file aliasing the source's identity is refused; snapshots made before this isolation require explicit refresh/new storage because independent copies no longer retain their original file identity. Refresh preserves the old snapshot as a private backup, never copies its credentials into the new workspace. Package and source gates refuse signing material. Keep both identity files in a private encrypted backup outside Git and snapshots. These are local-development identities, not release signing; losing the original key prevents updates to installed apps.
+
 ## Public export
 
 - Moving private source into this repository is a separate decision, never a side effect of other work. Approval

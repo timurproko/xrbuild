@@ -2376,6 +2376,10 @@ ${target.identity.slug}`;
     const label = str('id') ?? m.name;
     const platform = packaging.platform;
     return { title: `build and package (${packager.name}): ${label} ${version}`, work: async (ctx: JobContext) => {
+      throwIfJobCancelled(ctx);
+      // Explicit Build only: private machine resources are ready before staging or replacing old output.
+      await packager.prepareBuild?.({ identity: Object.freeze({ ...identity }), log: line => ctx.line(line), signal: ctx.signal });
+      throwIfJobCancelled(ctx);
       const { runtimeDir, pluginDirs, pluginPayloads } = headset ? { runtimeDir: '', pluginDirs: {} as Record<string, string>, pluginPayloads: {} } : await hostInputs();
       // Confirmed: the existing package of this version goes first, then the same version is built.
       for (const pkg of replaced) {
