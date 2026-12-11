@@ -21,7 +21,7 @@ A recording SHALL use readable xrbuild-input-session version 3 JSON with a UUID,
 
 ### Requirement: Unchanged hand codec
 
-A hand track SHALL retain the existing readable version-two hand document and original sample/frame shape, including source/session/epoch, capture/publication clocks and observation sequence. Shared timing SHALL be separate from that document. Existing standalone v2 readers and files SHALL remain unchanged.
+A v3 hand track SHALL wrap unchanged v2 sample/frame data in typed event envelopes, preserving source/session/epoch, capture/publication clocks and observation sequence. The single bounded reader SHALL normalize standalone validated v2 into one hand track without rewriting or relabelling stored files.
 
 #### Scenario: Native evidence round trip
 - **WHEN** a synthetic hand track contains repeated poses, valid zero-hand publications, optional signals, confidences and signed zero
@@ -33,7 +33,7 @@ A hand track SHALL retain the existing readable version-two hand document and or
 
 ### Requirement: One deterministic active timeline
 
-The format SHALL use active monotonic milliseconds, exclude target-paused time and retain original source clocks and mapping segments. Iteration SHALL order all tracks and boundaries by timeline offset and a unique equal-time ingress ordinal. Timing references SHALL be bijective with payloads. Duration SHALL include trailing idle gaps, not just the last sample.
+The format SHALL use active monotonic milliseconds, exclude target-paused time and retain original clocks/mappings. Each track SHALL store its own typed events with track and global clip sequences. A bounded watermark merge SHALL assign global order by offset and ingress tie order, failing on lateness. Duration SHALL include trailing idle gaps. Initial/checkpoint state SHALL be explicit and bounded.
 
 #### Scenario: Delayed and equal-time sources
 - **WHEN** a hand sample arrives after a keyboard event but maps to an earlier offset, or two events share an offset
@@ -44,7 +44,7 @@ The format SHALL use active monotonic milliseconds, exclude target-paused time a
 - **THEN** paused wall time is excluded while ordinary silence remains a gap on the common advancing timeline without fake input
 
 #### Scenario: Invalid timing
-- **WHEN** offsets move backwards within a track, reference missing samples, cross an invalid clock segment or lie outside the clip interval
+- **WHEN** offsets move backwards within a track, sequences lose input without gap evidence, cross an invalid clock segment or lie outside the clip interval
 - **THEN** validation refuses the recording rather than clamping timestamps or reordering source history
 
 ### Requirement: Typed keyboard and mouse evidence

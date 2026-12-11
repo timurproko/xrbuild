@@ -8,7 +8,7 @@ This is a plan for the **first** independently reviewable capture PR: plugin-own
 
 The full capture delivery and dependencies are in `design.md`, including concrete managed/native and browser tap points, typing, Pause/deadline semantics and approved UI integration. Each later slice needs its own plan/approval and targets main; those slices are not extra Implementation outcomes in this PR.
 
-The first implementation is conditional on agreement with the shared playback contract owner's revision 3. Revision 2 in PR 179 cannot replay this multi-track format as written. This plan does not edit PRs 178, 179 or 180 or claim their proposed interfaces exist.
+Implementation is approved against recordedInputV1 revision 3 at immutable commit 2ab4cfb870c3d5914a8a1df93983b56709ba284f. Capture owns the single v3 file codec, writer and bounded v2/v3 reader; PR 179 consumes that reader. The aligned design lists precise contract-owner corrections for confirmed active-time Max, reader ownership and finalized partial-prefix semantics. Merged PR 180 is now part of the base. Approved UI integration moves into slice 2 so hands recording is usable before later source additions; this storage slice still does not enable Record.
 
 ## Capabilities
 

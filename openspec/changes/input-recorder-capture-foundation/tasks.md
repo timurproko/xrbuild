@@ -1,24 +1,24 @@
-# Tasks — first capture PR only
+# Tasks — approved storage foundation
 
-Plan approval is required before code. The generic revision-3 playback pin is not yet available; task 1.1 is an explicit implementation gate, not permission to invent it. C2-C5 in design.md are later separately planned PRs and are not tracked outcomes here.
+Pinned recordedInputV1 revision 3 at 2ab4cfb870c3d5914a8a1df93983b56709ba284f. Capture owns the only file reader; shared contract corrections R1-R3 and moving approved UI into slice 2 are recorded in design.md. Production source acquisition/UI are outside this PR.
 
 ## 1. Typed multi-track format and bounded reader preserve the v2 hand codec
 
-- [ ] 1.1 Agree and record the shared playback owner's approved revision-3 commit and actual exported type names, including text effect roles, global event frontier, idle tracks and partial prefixes; completion is the explicit pin/projection agreement in design.md before implementation.
-- [ ] 1.2 Add plugin-local v3 codec/descriptor/timing/boundary validation and separate mouse/keyboard codecs while retaining existing v2 validation and signed-zero behavior; verify with input-format.test.mjs covering the reference JSON, typing, empty/repeated hands and invalid versions/identities/units.
-- [ ] 1.3 Add bounded streaming preflight, pinned-file cursors and cross-track iterator ordered by offset/ordinal with at most two decoded payloads globally; verify input-reader.test.mjs covers delayed/equal-time sources, timing bijection, changed files, finite bounds, malformed tails and peak allocation counters.
-- [ ] 1.4 Document the v3 schema, byte/count/track bounds, source-clock evidence, active-time units and v2 compatibility in the plugin README; verify examples against the new validators and run only the outcome-1 focused commands listed in design.md.
+- [ ] 1.1 Align/pin revision 3, concrete schema, reader ownership and active-time/explicit-recovery decisions; verify the aligned design and reference example agree with the implemented validators.
+- [ ] 1.2 Implement checked owned/frozen hand/mouse/keyboard event and checkpoint/gap/clock schemas; verify input-format.test.mjs covers raw precision, text routes, empty tracks, bounds and invalid fields/state.
+- [ ] 1.3 Implement one bounded streaming v2/v3 reader, global merge, supported-track projection, checkpoint lookup and pinned file identity; verify input-reader.test.mjs covers chunked JSON, order, partials and changed files.
+- [ ] 1.4 Document the concrete reader/format API and limits; run only named outcome-1 tests and validate the committed synthetic reference.
 
 ## 2. Bounded journal writer publishes immutable raw files and metadata exactly once
 
-- [ ] 2.1 Add contained exclusive take journals, generation/phase manifest, length/checksum framing, byte/count reservation and independent terminal latch; verify capture-writer.test.mjs forces short writes, queue/record/byte bounds and preserves admitted raw numeric/text evidence.
-- [ ] 2.2 Add one finish promise per take and streaming per-track assembly with validated synced raw publication followed by the existing sidecar visibility commit; verify duplicate/concurrent finish, no-replace conflicts, disk-full and sync/link/rename/metadata failures leave at most one row.
-- [ ] 2.3 Measure maximum 255-hand encoded records, 1000-Hz mixed fixtures, queue memory and existing 512-MiB/600000-record ceilings; capture-writer.test.mjs must assert bounded admission and report measurements without coalescing or whole-clip allocation.
-- [ ] 2.4 Document one-second checkpoint loss allowance, platform-specific sync guarantees, finalization states and failure retention; run the outcome-2 focused command and retain no personal input fixtures or payload logs.
+- [ ] 2.1 Implement bounded candidate admission, watermark ordering, sequence assignment and explicit lateness/overflow terminal state; verify capture-writer.test.mjs includes mixed/equal-time cases and queue memory counters.
+- [ ] 2.2 Implement checked journals/durable checkpoints and idempotent streaming finalization with raw-before-sidecar visibility; verify short writes, disk faults, concurrent finish and no-replace conflicts.
+- [ ] 2.3 Measure maximum 255-hand encoded records and 1000-Hz synthetic movement; verify aggregate byte/count ceilings and honest refusal without thinning or whole-clip allocation.
+- [ ] 2.4 Document durability/checkpoint cadence and production lifecycle ownership; run the named writer tests with no real input/devices.
 
 ## 3. Explicit partial recovery reconciles library publication without passive changes
 
-- [ ] 3.1 Add explicit UUID-scoped recovery and maintenance CLI with contained paths, owner/process-start/generation checks and narrow offline confirmation; verify capture-recovery.test.mjs refuses live/unknown owners, PID reuse, foreign locks and linked paths without altering unrelated data.
-- [ ] 3.2 Recover only complete verified prefixes with incomplete reason and original evidence; verify torn/checksum-invalid tails, empty/zero-duration prefixes, clock boundaries and immutable hash conflicts through isolated crash fixtures.
-- [ ] 3.3 Reconcile raw-before-meta and meta-before-cleanup interruptions idempotently; verify repeated recovery returns the same committed entry, leaves diagnosis journals intact and library.test.mjs preserves passive inventory, revision/active-file guards and sidecar seconds.
-- [ ] 3.4 Document the exact recovery CLI and explicit cleanup/lock guidance without adding panel UI; run the outcome-3 focused commands and demonstrate storage helpers leave production Record/Play/Stop disabled and create no device or source session.
+- [ ] 3.1 Implement explicit UUID/generation-scoped maintenance recovery and owner checks; verify live/unknown/PID-reused owners, foreign locks and linked paths refuse.
+- [ ] 3.2 Implement durable verified-prefix recovery and publication-phase reconciliation; verify crash/torn/checksum faults and repeated raw-before-meta/meta-before-cleanup recovery preserve one UUID and incomplete evidence.
+- [ ] 3.3 Document the recovery CLI and retained-journal/unknown-lock handling; verify recovery/library tests, sidecar seconds and passive inventory behavior.
+- [ ] 3.4 Run public-build and embedded-boundary job test steps in isolated scratch roots, record exact commands/results and exact-head CI snapshot; confirm no production controls/acquisition changed and all disposable processes stopped.
