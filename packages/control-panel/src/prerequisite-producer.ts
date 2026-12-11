@@ -72,7 +72,13 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // its CEF-free fixtures. These seven files alone reproduce the identity delta from the previous reviewed tree.
 // No prerequisite consumer, setup resource, admission policy or portable recipe changes. The unchanged
 // Rebuild metadata test still requires both the reviewed producer and audited setup resources to agree.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'e076f0de69a63402b7477ba8fcf6195448320cfaf7188d30b1060204dc3650f3';
+// Reviewed after managed-recorded-input-authority: host/{CMakeLists.txt,src/cef_client.h,
+// src/recorded_input_authority.h,tests/host_tests.cpp,tests/recorded_input_authority_tests.{cpp,h}}
+// add a core-configured document policy, optional lifecycle hooks and CEF-free policy tests. No production
+// route instantiates the authority. Restoring these six inputs alone reproduces the previous reviewed identity.
+// Prerequisite consumers, setup resources, dependency pins and portable recipes are unchanged; the Rebuild
+// metadata test still requires both the reviewed producer and audited setup resources to agree.
+export const REVIEWED_PREREQUISITE_PRODUCER = '15670a92ca913a16362cc73add76f277d3f595a99b1bf4c89fd3ebb7ca67ab6b';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
