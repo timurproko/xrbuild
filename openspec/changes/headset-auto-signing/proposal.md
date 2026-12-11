@@ -25,7 +25,7 @@ None.
 
 ## Impact
 
-- Based on PR #186's preflight implementation, merged into this task branch from `origin/fix/headset-signing-preflight` at `51f4620a2ec2c3dea78f7dd869d9ae0a1e24e90b`; PR #186 was still open when inspected. The draft targets the repository default branch `main` and depends on #186 landing first.
+- Initially based on PR #186's preflight implementation at `51f4620a2ec2c3dea78f7dd869d9ae0a1e24e90b`. After #186 merged, adopted current `origin/main` at `85742164` by merge (no published-history rewrite), preserving its full-package-ID diagnostic regression for blocked identities. This PR targets `main`; the dependency has landed.
 - Headset packager signing, ownership and mobile-build modules; generic packager pre-build lifecycle and panel admission; development workspace snapshot copying; focused signing, pipeline, source-export and public leak fixtures.
 - No automatic tool downloads, device launch, store/release signing, import form, project identity change or new runtime dependency is planned.
 - The owner approved fully automatic UX: no new dialog, button, toast or step, and a simply ready signing row. Local-development-only scope and deferred import are confirmed coordinator defaults; implementation is authorized.

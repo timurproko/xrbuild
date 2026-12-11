@@ -78,7 +78,7 @@ test('source producer excludes whole signing storage without reading private gen
   const declaration = JSON.parse(await originalRead(path.join(f.source, 'package.json'), 'utf8'));
   declaration.imports = { '#private': `./${signing}/.app.preparing-123/neutral.bin` };
   await f.put('app/package.json', JSON.stringify(declaration));
-  await assert.rejects(prepareSourceDelivery(f.options, f.folder+'-blocked'), /excluded|not.*payload|not.*deliver|missing|signing|forbidden/i);
+  await assert.rejects(prepareSourceDelivery(f.options, f.folder+'-blocked'), /excluded from source payload/i);
 });
 
 test('source target archives verified input and refuses changed trees', { skip: process.platform !== 'win32' }, async t => {

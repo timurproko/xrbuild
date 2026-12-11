@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import {ignoreSigningStorage} from '../src/signing-ignore.mjs';
 const git=promisify(execFile);
 test('new workspace signing storage is ignored before Git initialization and ordinary staging',async t=>{
- assert.ok(process.env.XRB_TEST_ROOT);const root=await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT,'signing-git-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ assert.ok(process.env.XRB_TEST_ROOT);await fs.mkdir(process.env.XRB_TEST_ROOT,{recursive:true});const root=await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT,'signing-git-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  const paths={workspace:root,config:path.join(root,'config/plugins/platform-headset')};
  await ignoreSigningStorage(paths);const first=await fs.readFile(path.join(root,'.gitignore'));
  await ignoreSigningStorage(paths);assert.deepEqual(await fs.readFile(path.join(root,'.gitignore')),first);

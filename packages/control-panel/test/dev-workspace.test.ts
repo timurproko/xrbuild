@@ -70,6 +70,8 @@ test('snapshot skips signing before reads, including aliases, and refresh preser
   await f.write(`${signing}/com.example.app/secret.json`, { password: 'synthetic-only-password', location: f.source });
   await f.write(`${signing}/com.example.app/android.keystore`, 'synthetic-only-key');
   await f.write(`${signing}/.com.example.app.preparing-crashed/sentinel.bin`, 'synthetic-only-generation');
+  await f.write('config/plugins/platform-neutral/tools/android-user/debug.keystore', 'synthetic-legacy-key');
+  await f.write('legacy/secret.json', 'synthetic-legacy-secret');
   await f.write('projects/unsorted/sample/signing/art.js', 'ordinary authored asset');
   await fs.symlink(path.join(f.source, signing), path.join(f.source, 'alias-to-private-signing'), 'junction');
   const originalRead = fs.readFile.bind(fs);
@@ -83,6 +85,8 @@ test('snapshot skips signing before reads, including aliases, and refresh preser
   const first = await prepareDevSnapshot(f.options);
   await assert.rejects(fs.access(path.join(first.workspace, signing)));
   await assert.rejects(fs.access(path.join(first.workspace, 'alias-to-private-signing')));
+  await assert.rejects(fs.access(path.join(first.workspace, 'config/plugins/platform-neutral/tools/android-user/debug.keystore')));
+  await assert.rejects(fs.access(path.join(first.workspace, 'legacy/secret.json')));
   assert.equal(await originalRead(path.join(first.workspace, 'projects/unsorted/sample/signing/art.js'), 'utf8'), 'ordinary authored asset');
   const devKey = path.join(first.workspace, signing, 'com.example.dev/secret.json');
   await fs.mkdir(path.dirname(devKey), { recursive: true }); await fs.writeFile(devKey, 'dev-only-identity');
@@ -93,11 +97,13 @@ test('snapshot skips signing before reads, including aliases, and refresh preser
   assert.equal(await originalRead(path.join(refreshed.backup!, 'workspace', signing, 'com.example.dev/secret.json'), 'utf8'), 'dev-only-identity');
 });
 
-test('snapshot refuses unaccounted hardlink aliases without copying their private bytes', async t => {
+test('snapshot retains independent copies of authored shared dependency files', async t => {
   const f = await fixture(t);
-  await f.write('config/plugins/platform-neutral/signing/com.example.app/secret.json', 'synthetic-private');
-  await fs.link(path.join(f.source, 'config/plugins/platform-neutral/signing/com.example.app/secret.json'), path.join(f.source, 'unaccounted.bin'));
-  await assert.rejects(prepareDevSnapshot(f.options), /unaccounted shared file/);
+  await f.write('projects/unsorted/sample/libraries/shared/package.json', { name: 'synthetic-library' });
+  await fs.link(path.join(f.source, 'projects/unsorted/sample/libraries/shared/package.json'), path.join(f.source, 'shared-metadata.json'));
+  const snapshot = await prepareDevSnapshot(f.options);
+  assert.equal((await fs.stat(path.join(snapshot.workspace, 'shared-metadata.json'))).nlink, 1);
+  assert.equal(JSON.parse(await fs.readFile(path.join(snapshot.workspace, 'shared-metadata.json'), 'utf8')).name, 'synthetic-library');
 });
 
 test('relaunch reuses unchanged plugin files and settings without copying', async t => {

@@ -8,7 +8,7 @@ import {signingKey} from '../src/signing.mjs';
 import {privateProcess} from '../src/private-process.mjs';
 import {ANDROID_SDK} from '../src/install.mjs';
 async function fixture(t){
- assert.ok(process.env.XRB_TEST_ROOT);const root=await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT,'signer-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));return root;
+ assert.ok(process.env.XRB_TEST_ROOT);await fs.mkdir(process.env.XRB_TEST_ROOT,{recursive:true});const root=await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT,'signer-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));return root;
 }
 test('actual signer call uses fixed helper and binary stdin, never passwords in process arguments',async t=>{
  const root=await fixture(t),toolchain={jdkPath:path.join(root,'jdk'),sdkPath:path.join(root,'sdk')};

@@ -153,9 +153,14 @@ test('public gates reject private signing storage and standalone identity files 
   await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'signing-leaks-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
+  let forbidden = '';
+  for (const method of ['open', 'readFile'] as const) {
+    const original = fs[method].bind(fs) as (...args: any[]) => any;
+    t.mock.method(fs, method, (...args: any[]) => { assert.notEqual(path.resolve(String(args[0])), forbidden, 'private signing content must not be opened/read by the gate'); return original(...args); });
+  }
   for (const profile of ['package', 'source'] as const) for (const name of ['app/config/plugins/platform-neutral/signing/com.example.app/neutral.bin', 'config/plugins/platform-neutral/signing/.app.preparing-123/neutral.bin', 'app/android.keystore', 'app/secret.json']) {
     const folder = path.join(root, String(Math.random()).slice(2)), file = path.join(folder, name);
-    await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, 'synthetic-private-sentinel');
+    await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, 'synthetic-private-sentinel'); forbidden = path.resolve(file);
     await assert.rejects(verifyDelivery(folder, { [name]: 'not-needed-private-file-must-not-be-read' }, () => {}, profile), (error: unknown) => {
       assert.ok(error instanceof DeliveryGateError);
       assert.ok(error.findings.some(finding => /private signing storage/.test(finding.reason)));

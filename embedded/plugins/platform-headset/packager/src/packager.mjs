@@ -35,7 +35,7 @@ export async function createPackager(context,dependencies={}){
    if(o?.identity){
     const invalid=identityErrors(o.identity).find(error=>error.field==='id');if(invalid)return{state:'unavailable',reason:invalid.message,steps};
     const signing=await signingStep(paths,o.identity.id);steps.push(signing);
-    if(signing.state!=='ready')return{state:'setup-required',steps,reason:signingGuidance(o.identity.id)};
+    if(signing.state!=='ready')return{state:'setup-required',steps,reason:signing.detail?.startsWith('Headset signing operation is active')?signing.detail:signingGuidance(o.identity.id)};
    }
    if(steps.every(step=>step.state==='ready'))return{state:'ready',steps};
    return{state:'setup-required',steps,reason:'Headset builds need a reviewed Android toolchain: run Headset setup from the Build tab, or add your own toolchain.json to config/plugins/platform-headset and set toolchainConfigured to true in its config.json.'};

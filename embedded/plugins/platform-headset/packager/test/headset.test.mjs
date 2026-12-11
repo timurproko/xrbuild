@@ -81,6 +81,12 @@ test('blocked signing row retains the full directory for the longest accepted pa
  assert.equal(step.state,'blocked');assert.ok(step.detail.includes('config/plugins/platform-headset/signing/'+id+'/'));
  assert.ok(step.detail.length<=300,'the row must pass the core setup-status validator without truncation');
 });
+test('interrupted signing is explicitly reported without adopting a stale lock',async t=>{
+ const f=await fixture(t);await configuredTools(f);await f.write(path.join(f.config,'signing/.control/com.example.app.lock'),'foreign operation');
+ const p=await createPackager(f.context),status=await p.setupStatus({identity:f.options.project.identity});
+ assert.equal(status.state,'setup-required');assert.match(status.reason,/active or was interrupted/);assert.match(status.steps.at(-1).detail,/interrupted/);
+ assert.equal(await fs.readFile(path.join(f.config,'signing/.control/com.example.app.lock'),'utf8'),'foreign operation');
+});
 test('complete synthetic signing status is app-specific and leaves identity bytes unchanged',async t=>{
  const f=await fixture(t);await configuredTools(f);const p=await createPackager(f.context);
  const identity=f.options.project.identity,status=await p.setupStatus({identity});

@@ -102,7 +102,6 @@ async function copyTree(source: string, destination: string, boundary: string, e
     if (real !== source) await copyStoreSiblings(real, destination, boundary, excludeCaches, next, log, copied, omit);
   } else {
     if (!stat.isFile()) throw new Error(`Snapshot refuses a special file: ${source}`);
-    if (stat.nlink !== 1 && !path.relative(boundary, real).split(path.sep).includes('node_modules')) throw new Error(`Snapshot refuses an unaccounted shared file: ${source}`);
     await fs.copyFile(real, destination, constants.COPYFILE_EXCL);
     const after = await fs.stat(real);
     if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ino !== stat.ino) throw new Error(`Source changed during copy: ${source}`);

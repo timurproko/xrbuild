@@ -8,7 +8,7 @@ export function signingGuidance(packageId){
 export async function signingStep(paths,packageId){
  const step={id:'signing',label:'App signing identity',installable:false};
  try{await identityState(paths,packageId);return{...step,state:'ready'};}
- catch{return{...step,state:'blocked',detail:`Preserve config/plugins/platform-headset/signing/${packageId}/. Restore original identity; see README.`};}
+ catch(error){return{...step,state:'blocked',detail:error.message?.startsWith('Headset signing operation is active')?error.message:`Preserve config/plugins/platform-headset/signing/${packageId}/. Restore original identity; see README.`};}
 }
 export async function signingKey(paths,packageId){
  const dir=signingDir(paths,packageId),keystore=path.join(dir,'android.keystore');
