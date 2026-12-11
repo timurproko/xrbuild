@@ -112,13 +112,30 @@ for(const paused of [true,false])test(`held lost ${paused?'Pause':'Resume'} reco
   try{
     await session.start(selection);f.advance(100);producer.clock(100,100,100,100);producer.accept(rawPacket(producer,1,100));
     const recorder=await f.recorder(broker),target=f.service.captureState()!;await recorder('capture-start',{commandId:'held-control',headerId:target.headerId,targetEpoch:target.targetEpoch});
-    f.advance(100);producer.accept(rawPacket(producer,2,200));await delay(5);if(!paused)await session.setPaused(true);
+    f.advance(100);producer.accept(rawPacket(producer,2,200));await delay(5);
+    // This continuation case needs a strictly pre-frontier sample; exact ties must seal a prefix.
+    f.advance(1);if(!paused)await session.setPaused(true);
     f.advance(100);lose=true;const work=session.setPaused(paused);await until(()=>held);
     assert.equal(f.service.captureState()!.pauseKnown,false);assert.equal(view.frozen,!paused);
     const before=(await recorder()).capture.take.elapsedMs;f.advance(1000);producer.accept(rawPacket(producer,3,1300));await delay(30);
     const pending=(await recorder()).capture;assert.equal(pending.phase,'recording');assert.equal(pending.take.pauseKnown,false);assert.equal(pending.take.elapsedMs,before);assert.equal(view.frozen,!paused,'consumer still has the opposite state while reconciliation is held');
     lose=false;release();await work;assert.equal(f.service.captureState()!.pauseKnown,true);assert.equal(view.frozen,paused);assert.equal((await recorder()).capture.take.elapsedMs,before,'ACK cannot repair the interval by counting it retrospectively');
     if(paused)await session.setPaused(false);f.advance(50);await delay(30);assert.equal((await recorder()).capture.take.elapsedMs,before+50);
+  }finally{lose=false;release?.();session.dispose();await f.close();broker.close();}
+});
+for(const admittedOffset of [4,5,6])test(`real HTTP Pause excludes admitted offset ${admittedOffset} at the exclusive frontier 5`,async t=>{
+  const broker=new RawHandPublicationBroker(()=>performance.now(),()=>({close(){}}));let producer!:RawProducer;const create=broker.createProducer.bind(broker);broker.createProducer=info=>(producer=create(info));
+  const f=await fixture(t,1000000,broker);let lose=false,held=false,release!:()=>void;
+  const {session}=f.client(async(url,next)=>{const response=await next();if(lose&&url.endsWith('/pause'))throw new Error('Synthetic lost control reply');if(lose&&url.endsWith('/status')){held=true;await new Promise<void>(resolve=>release=resolve);}return response;});
+  try{
+    await session.start(selection);f.advance(100);producer.clock(100,100,100,100);producer.accept(rawPacket(producer,1,100));
+    const recorder=await f.recorder(broker),target=f.service.captureState()!;await recorder('capture-start',{commandId:'frontier-neighbour',headerId:target.headerId,targetEpoch:target.targetEpoch});
+    const id=(await recorder()).capture.take.id;producer.accept(rawPacket(producer,2,100+admittedOffset));await delay(5);f.advance(5);
+    lose=true;const control=session.setPaused(true);await until(()=>held);assert.equal(f.service.captureState()!.pauseKnown,false);
+    if(admittedOffset>=5){assert.ok(['saving','saved'].includes((await recorder()).capture.phase),'the boundary must seal before confirmation, not because of manual Stop');await recorder('capture-stop',{takeId:id});const state=(await recorder()).capture;assert.equal(state.phase,'saved');assert.equal(state.latestSavedPartialReason,'pause-unverified');}
+    else assert.equal((await recorder()).capture.phase,'recording');
+    f.advance(1500);lose=false;release();await control;await session.setPaused(false);f.advance(10);producer.accept(rawPacket(producer,3,1615));await delay(5);f.advance(10);await recorder('capture-stop',{takeId:id});
+    const saved=await recorder();assert.equal(saved.entries.length,1);assert.equal(saved.entries[0].duration,admittedOffset<5?.025:.005);assert.equal(saved.capture.saveSerial,1);assert.equal(saved.capture.latestSavedPartialReason,admittedOffset<5?'user-prefix':'pause-unverified');
   }finally{lose=false;release?.();session.dispose();await f.close();broker.close();}
 });
 test('a stale applied-consumer ACK cannot confirm a newer control or a replacement session',async t=>{

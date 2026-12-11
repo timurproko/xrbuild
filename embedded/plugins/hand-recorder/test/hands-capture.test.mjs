@@ -100,6 +100,16 @@ test('an unconfirmed control has a wall deadline and saves only its verified pre
 test('unverified control at the arm frontier cannot invent a positive usable prefix',async t=>{
   const f=await fixture(t);await f.start();f.target={...f.target,pauseKnown:false,changedAtMs:f.wall};f.advance(5000);await f.capture.finish();assert.equal(f.capture.status().take.elapsedMs,0);assert.equal(f.capture.status().phase,'error');assert.equal(f.releases,1);assert.deepEqual(await new RecordingLibrary(f.home).list(),[]);
 });
+for(const admittedOffset of [4,5,6])test(`already-admitted offset ${admittedOffset} respects the exclusive pause frontier at 5`,async t=>{
+  const f=await fixture(t);await f.start();f.emit(2,100+admittedOffset);await flush();f.advance(5);
+  f.target={...f.target,paused:true,pauseKnown:false,changedAtMs:f.wall};
+  if(admittedOffset>=5){assert.ok(['saving','saved'].includes(f.capture.status().phase),'frontier input must automatically seal the verified prefix');await f.capture.finish();}else assert.equal(f.capture.status().phase,'recording');
+  f.advance(1500);f.target={...f.target,pauseKnown:true,changedAtMs:f.wall};f.target={...f.target,paused:false,changedAtMs:f.wall};
+  f.advance(10);f.emit(3,f.wall-900);await flush();f.advance(10);await f.capture.finish();const r=await f.read();
+  if(admittedOffset<5){assert.equal(r.header.durationMs,25);assert.deepEqual(r.events.filter(e=>e.data.type==='publication').map(e=>[e.sourceSequence,e.offsetMs]),[[2,4],[3,15]]);}
+  else{assert.equal(r.header.durationMs,5);assert.equal(r.header.integrity.reason,'pause-unverified');assert.deepEqual(r.events,[],'the frontier and later observations are excluded, even after confirmation');}
+  assert.equal(f.finishes,1);assert.equal(f.releases,1);
+});
 test('already-admitted future input is excluded by a verified uncertain-frontier prefix',async t=>{
   const f=await fixture(t);await f.start();f.emit(2,110);await flush();f.advance(5);f.target={...f.target,pauseKnown:false,changedAtMs:f.wall};await f.capture.finish();const r=await f.read();assert.equal(r.header.durationMs,5);assert.equal(r.header.integrity.reason,'pause-unverified');assert.deepEqual(r.events,[]);
 });

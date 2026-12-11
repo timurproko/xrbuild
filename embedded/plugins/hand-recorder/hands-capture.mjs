@@ -67,8 +67,8 @@ export function createHandsCapture({workspace,capabilities={},settings=()=>({}),
         if(!t.paused)t.intervals.at(-1).end=wall;
         t.paused=true;t.pauseUncertain=true;clearDeadline(t);
         t.uncertainTimer=timeout(()=>{t.uncertainTimer=null;if(t.phase==='recording'&&t.pauseUncertain)void finish('pause-unverified',now(),true);},5000);t.uncertainTimer?.unref?.();
-        // Already-admitted future observations cannot be reclassified into a held interval.
-        if(t.readers.some(r=>r.lastOffset>elapsed(t,wall)))void finish('pause-unverified',wall,true);
+        // The newly closed interval is half-open: its frontier and later offsets are unverified.
+        if(t.readers.some(r=>r.lastOffset>=elapsed(t,wall)))void finish('pause-unverified',wall,true);
       }
       return;
     }
