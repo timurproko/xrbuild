@@ -20,19 +20,26 @@ export type RecordedMouse = {
   mode: 'absolute'; wheelX: number; wheelY: number; wheelZ: number; wheelUnit: 'pixel' | 'line' | 'page'; captureGeneration: number;
 };
 export type RecordedHands = { type: 'hands'; frame: HandsMessage };
+export type RecordedInputStateRecord = { type: 'state'; action: 'checkpoint'; state: { known: boolean; held?: string[]; modifiers?: number; focus?: boolean | null; capture?: string | null; composition?: string | null } }
+  | { type: 'state'; action: 'focus'; focused: boolean }
+  | { type: 'state'; action: 'cancel'; reason: string }
+  | { type: 'state'; action: 'clock-segment'; mapping: { segment: number; sourceOriginMs: number; offsetOriginMs: number; scale: 1; uncertaintyMs: number | null } };
 export interface RecordedInputGap { type: 'gap'; throughSequence: number; reason: string }
 export interface RecordedInputTrack {
   trackId: string; kind: string; schema: string; mode: string; units: string; stage: string;
+  /** Required state-record protocol, when present. Old consumers must refuse this admitted track. */
+  stateRecords?: 1;
   source: { owner: string; id: string; epoch: string };
   clock: { domain: string; mappingOffsetMs: number | null; uncertaintyMs: number | null };
 }
 export interface RecordedInputEvent {
   trackId: string; trackSequence: number; clipSequence: number; offsetMs: number;
   sourceSequence: number | null; originalCaptureMs: number | null; originalPublishMs: number | null; arrivalMs: number | null;
-  uncertaintyMs: number | null; origin: 'source' | 'derived' | 'replay' | 'cleanup'; data: RecordedHands | RecordedMouse | RecordedKeyboard | RecordedInputGap;
+  uncertaintyMs: number | null; origin: 'source' | 'boundary' | 'derived' | 'replay' | 'cleanup'; data: RecordedHands | RecordedMouse | RecordedKeyboard | RecordedInputGap | RecordedInputStateRecord;
 }
 export interface RecordedInputTarget {
   targetId: string; targetEpoch: string; consumerEpoch: string; surfaceId: string; label: string; kind: string; running: boolean; paused: boolean;
+  stateRecords?: 1;
   supported: { kind: string; schema: string; mode: string; enabled: boolean; available: boolean; reason: string }[];
 }
 export interface RecordedInputIdentity { targetId: string; targetEpoch: string; consumerEpoch: string; leaseId: string; timelineEpoch: number }
@@ -113,6 +120,16 @@ function hands(d: any) {
   const f = d.frame, vec = (v: any) => Array.isArray(v) && v.length === 3 && v.every(finite), list = (v: any, n: number, check: (a: any) => boolean) => Array.isArray(v) && v.length === n && v.every(check);
   return obj(f) && keys(f, ['type','version','seq','hostTimeMs','captureTimeMs','trackingHz','capabilities','hands']) && f.type === 2 && f.version === 2 && uint(f.seq) && f.seq <= 0xffffffff && finite(f.captureTimeMs) && f.captureTimeMs >= 0 && finite(f.hostTimeMs) && f.hostTimeMs >= f.captureTimeMs && finite(f.trackingHz) && f.trackingHz >= 0 && f.trackingHz <= 1000 && obj(f.capabilities) && keys(f.capabilities, ['pinch','grab','palm']) && Object.values(f.capabilities).every(v => typeof v === 'boolean') && Array.isArray(f.hands) && f.hands.length <= 255 && new Set(f.hands.map((h: any) => h.id)).size === f.hands.length && f.hands.every((h: any) => obj(h) && keys(h, ['id','handedness','grabbing','pinch','keypoints','scores','pinchPositions','grabPosition','palm']) && Number.isInteger(h.id) && h.id >= -2147483648 && h.id <= 2147483647 && [-1,0,1].includes(h.handedness) && typeof h.grabbing === 'boolean' && list(h.pinch, 4, v => typeof v === 'boolean') && list(h.keypoints, 21, vec) && list(h.scores, 21, v => finite(v) && v >= 0 && v <= 1) && list(h.pinchPositions, 4, vec) && vec(h.grabPosition) && list(h.palm, 4, vec));
 }
+/** Validate state-only records independently of the track's observation codec; never a physical action. */
+function recordedInputStateRecord(d: unknown): d is RecordedInputStateRecord {
+  if (!obj(d) || d.type !== 'state') return false;
+  if (d.action === 'focus') return keys(d, ['type','action','focused']) && typeof d.focused === 'boolean';
+  if (d.action === 'cancel') return keys(d, ['type','action','reason']) && id(d.reason);
+  if (d.action === 'clock-segment') { const m = d.mapping; return keys(d, ['type','action','mapping']) && obj(m) && keys(m, ['segment','sourceOriginMs','offsetOriginMs','scale','uncertaintyMs']) && uint(m.segment) && [m.sourceOriginMs,m.offsetOriginMs].every(v => finite(v) && v >= 0) && m.scale === 1 && (m.uncertaintyMs === null || finite(m.uncertaintyMs) && m.uncertaintyMs >= 0); }
+  if (d.action !== 'checkpoint' || !keys(d, ['type','action','state']) || !obj(d.state)) return false;
+  const s = d.state;
+  return s.known === false ? keys(s, ['known']) : s.known === true && keys(s, ['known','held','modifiers','focus','capture','composition']) && Array.isArray(s.held) && s.held.length <= 256 && s.held.every(id) && new Set(s.held).size === s.held.length && uint(s.modifiers) && s.modifiers <= 31 && (s.focus === null || typeof s.focus === 'boolean') && (s.capture === null || id(s.capture)) && (s.composition === null || typeof s.composition === 'string' && s.composition.length <= 16384);
+}
 export interface RecordedInputCodec { kind: string; schema: string; maxBytes: number; validate(data: unknown): boolean }
 /** A registry never creates a target or starts a device. Future kinds register independently. */
 export class RecordedInputCodecs {
@@ -123,11 +140,11 @@ export class RecordedInputCodecs {
   event(value: unknown, track: RecordedInputTrack): RecordedInputEvent {
     const codec = this.get(track.kind, track.schema); recordedInputAssert(codec, 'unsupported-schema');
     const e = recordedInputCopy(value, codec.maxBytes) as RecordedInputEvent;
-    recordedInputAssert(obj(e) && keys(e, ['trackId','trackSequence','clipSequence','offsetMs','sourceSequence','originalCaptureMs','originalPublishMs','arrivalMs','uncertaintyMs','origin','data']) && e.trackId === track.trackId && uint(e.trackSequence) && e.trackSequence > 0 && uint(e.clipSequence) && e.clipSequence > 0 && finite(e.offsetMs) && e.offsetMs >= 0 && (e.sourceSequence === null || uint(e.sourceSequence)) && [e.originalCaptureMs,e.originalPublishMs,e.arrivalMs,e.uncertaintyMs].every(v => v === null || finite(v) && v >= 0) && (e.originalCaptureMs === null || e.originalPublishMs === null || e.originalPublishMs >= e.originalCaptureMs) && ['source','derived','replay','cleanup'].includes(e.origin) && (e.data?.type === 'gap' ? obj(e.data) && keys(e.data, ['type','throughSequence','reason']) && uint(e.data.throughSequence) && e.data.throughSequence >= e.trackSequence && id(e.data.reason) : codec.validate(e.data)));
+    recordedInputAssert(obj(e) && keys(e, ['trackId','trackSequence','clipSequence','offsetMs','sourceSequence','originalCaptureMs','originalPublishMs','arrivalMs','uncertaintyMs','origin','data']) && e.trackId === track.trackId && uint(e.trackSequence) && e.trackSequence > 0 && uint(e.clipSequence) && e.clipSequence > 0 && finite(e.offsetMs) && e.offsetMs >= 0 && (e.sourceSequence === null || uint(e.sourceSequence)) && [e.originalCaptureMs,e.originalPublishMs,e.arrivalMs,e.uncertaintyMs].every(v => v === null || finite(v) && v >= 0) && (e.originalCaptureMs === null || e.originalPublishMs === null || e.originalPublishMs >= e.originalCaptureMs) && ['source','boundary','derived','replay','cleanup'].includes(e.origin) && (e.data?.type === 'state' ? track.stateRecords === 1 && !!recordedInputCopy(e.data, RECORDED_INPUT_LIMITS.checkpointBytes) && recordedInputStateRecord(e.data) : e.data?.type === 'gap' ? obj(e.data) && keys(e.data, ['type','throughSequence','reason']) && uint(e.data.throughSequence) && e.data.throughSequence >= e.trackSequence && id(e.data.reason) : codec.validate(e.data)));
     return e;
   }
 }
 export function recordedInputTrack(value: unknown): RecordedInputTrack {
   const t = recordedInputCopy(value, 8192) as RecordedInputTrack;
-  recordedInputAssert(obj(t) && keys(t, ['trackId','kind','schema','mode','units','stage','source','clock']) && [t.trackId,t.kind,t.schema,t.mode,t.units,t.stage].every(id) && obj(t.source) && keys(t.source, ['owner','id','epoch']) && Object.values(t.source).every(id) && obj(t.clock) && keys(t.clock, ['domain','mappingOffsetMs','uncertaintyMs']) && id(t.clock.domain) && (t.clock.mappingOffsetMs === null || finite(t.clock.mappingOffsetMs)) && (t.clock.uncertaintyMs === null || finite(t.clock.uncertaintyMs) && t.clock.uncertaintyMs >= 0)); return t;
+  recordedInputAssert(obj(t) && keys(t, ['trackId','kind','schema','mode','units','stage','source','clock', ...(Object.hasOwn(t, 'stateRecords') ? ['stateRecords'] : [])]) && (t.stateRecords === undefined || t.stateRecords === 1) && [t.trackId,t.kind,t.schema,t.mode,t.units,t.stage].every(id) && obj(t.source) && keys(t.source, ['owner','id','epoch']) && Object.values(t.source).every(id) && obj(t.clock) && keys(t.clock, ['domain','mappingOffsetMs','uncertaintyMs']) && id(t.clock.domain) && (t.clock.mappingOffsetMs === null || finite(t.clock.mappingOffsetMs)) && (t.clock.uncertaintyMs === null || finite(t.clock.uncertaintyMs) && t.clock.uncertaintyMs >= 0)); return t;
 }

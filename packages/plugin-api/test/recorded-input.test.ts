@@ -18,6 +18,14 @@ test('three typed replay schemas, no file reader or hand-shaped generic alias', 
   assert.throws(() => codecs.event(events[2], fixture.tracks[0]));
   assert.throws(() => codecs.event({ ...events[1], data: events[2].data }, fixture.tracks[1]));
 });
+test('ordered state-only records require negotiation and strict bounded data', () => {
+  const track = recordedInputTrack({ ...fixture.tracks[2], stateRecords: 1 });
+  for (const data of [{ type: 'state', action: 'checkpoint', state: { known: false } }, { type: 'state', action: 'focus', focused: false }, { type: 'state', action: 'cancel', reason: 'source-boundary' }, { type: 'state', action: 'clock-segment', mapping: { segment: 1, sourceOriginMs: 1, offsetOriginMs: 0, scale: 1, uncertaintyMs: null } }]) {
+    const event = { ...events[2], origin: 'boundary', data }; assert.deepEqual(codecs.event(event, track), event);
+    assert.throws(() => codecs.event(event, fixture.tracks[2]));
+  }
+  for (const data of [{ type: 'state', action: 'checkpoint', state: { known: false, held: [] } }, { type: 'state', action: 'focus', focused: 1 }, { type: 'state', action: 'cancel', reason: 'x'.repeat(161) }, { type: 'state', action: 'clock-segment', mapping: { segment: 0, sourceOriginMs: 0, offsetOriginMs: 0, scale: 2, uncertaintyMs: 0 } }]) assert.throws(() => codecs.event({ ...events[2], data }, track));
+});
 test('track identity, clocks and unknown fields are checked', () => {
   const t = fixture.tracks[0];
   for (const change of [{ trackId: '' }, { source: { owner: 'fixture', id: 'm', epoch: '' } }, { clock: { domain: 'clock', mappingOffsetMs: Infinity, uncertaintyMs: 0 } }, { clock: { domain: 'clock', mappingOffsetMs: 0, uncertaintyMs: -1 } }, { path: '/not-a-replay-input' }]) assert.throws(() => recordedInputTrack({ ...t, ...change }));

@@ -25,7 +25,7 @@ function setup(t: any, options: { first?: number | null; duration?: number; supp
     requests.push(r); if (barrier?.role === r.role) await barrier.gate.promise;
     if (signal.aborted) throw new Error('retired');
     if (r.role !== 'consume') { epoch = r.timelineEpoch; if (r.action !== 'resume' && r.action !== 'reconstructionComplete') { digital.neutralize(r.action ?? 'adopt'); cancellations.push(r.action ?? 'adopt'); } }
-    if (r.role === 'consume') { assert.equal(r.timelineEpoch, epoch); if (r.event!.data.type !== 'hands') digital.apply(r.event!.data, r.silent); delivered.push(`${r.event!.trackId}:${r.event!.clipSequence}`); }
+    if (r.role === 'consume') { assert.equal(r.timelineEpoch, epoch); if (r.event!.data.type !== 'hands' && r.event!.data.type !== 'state') digital.apply(r.event!.data, r.silent); delivered.push(`${r.event!.trackId}:${r.event!.clipSequence}`); }
     if (r.checkpoints) for (const c of r.checkpoints) digital.restore(c.state as any);
     const a: RecordedInputConsumerAck = { targetId: r.targetId, targetEpoch: r.targetEpoch, consumerEpoch: r.consumerEpoch, leaseId: r.leaseId, timelineEpoch: r.timelineEpoch, role: r.role, sequence: r.sequence, tracks: [...r.tracks],
       ...(r.event ? { trackId: r.event.trackId, clipSequence: r.event.clipSequence, trackSequence: r.event.trackSequence, trackState: r.event.data.type === 'hands' || digital.snapshot().known ? 'ready' as const : 'awaiting-resync' as const } : {}), ...(r.action === 'release' ? { resynced } : {}), trackStates: r.tracks.map(trackId => ({ trackId, status: trackId === 'hands' || digital.snapshot().known ? 'ready' : 'awaiting-resync' })) };
@@ -75,6 +75,18 @@ test('verified incomplete prefix preserves integrity and rejects invalid metadat
   await assert.rejects(g.send({ ...events[0], offsetMs: 1000 }), /event-frontier/);
   assert.equal(g.delivered.length, 0);
   const h = setup(t); assert.deepEqual((await h.adopt()).integrity, { complete: true, endMs: 1000, reason: null });
+});
+test('state records negotiate before adoption and retain one ordered ACK frontier without fabricated poses', async t => {
+  const f = setup(t, { supported: ['hands'] });
+  const track = { ...fixture.tracks.find(t => t.kind === 'hands')!, stateRecords: 1 as const };
+  await assert.rejects(f.adopt({ tracks: [track] }), /state-records-unavailable/); assert.equal(f.requests.length, 0);
+  f.registration.update({ ...f.descriptor, stateRecords: 1 }); await f.adopt({ tracks: [track] }); await f.control('reconstructionComplete');
+  const metadata = { ...events[2], clipSequence: 1, trackSequence: 1, origin: 'boundary' as const, data: { type: 'state' as const, action: 'checkpoint' as const, state: { known: false } } };
+  await f.send(metadata, 0); await f.send({ ...events[2], clipSequence: 2, trackSequence: 2 }, null);
+  assert.deepEqual(f.delivered, ['hands:1','hands:2']); assert.equal(f.state.consumedSequence, 2);
+  assert.equal(f.requests.filter(r => r.role === 'consume')[0].event!.data.type, 'state');
+  const g = setup(t, { supported: ['hands'] }); g.registration.update({ ...g.descriptor, stateRecords: 1 }); await g.adopt({ tracks: [track] }); await g.control('reconstructionComplete');
+  await assert.rejects(g.send({ ...metadata, origin: 'cleanup' }), /origin-refused/);
 });
 test('common shared oracle runs through actual serialized consumer request/ACK seam', async t => {
   const f = setup(t); await f.adopt(); await f.control('reconstructionComplete'); let index = 0;

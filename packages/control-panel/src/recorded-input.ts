@@ -87,7 +87,7 @@ export class RecordedInputBroker {
       check(this.targetsById.get(d.targetId) === target, 'target-retired'); const checked = this.descriptor(next);
       check(checked.targetId === d.targetId && checked.targetEpoch === d.targetEpoch && checked.consumerEpoch === d.consumerEpoch && checked.surfaceId === d.surfaceId, 'target-retired');
       target.descriptor = checked; target.pauseRevision++; const l = this.owners.get(target);
-      if (l && (!checked.running || l.admitted.some(t => !checked.supported.some(s => s.kind === t.kind && s.schema === t.schema && s.mode === t.mode && s.enabled && s.available)))) void this.release(l, 'target-retired');
+      if (l && (!checked.running || l.admitted.some(t => t.stateRecords && checked.stateRecords !== 1 || !checked.supported.some(s => s.kind === t.kind && s.schema === t.schema && s.mode === t.mode && s.enabled && s.available)))) void this.release(l, 'target-retired');
       if (l) void this.reconcileTargetPause(l).catch(() => this.release(l, 'control-failed'));
       this.changed();
     }, retire: () => {
@@ -99,7 +99,7 @@ export class RecordedInputBroker {
   }
   private descriptor(value: RecordedInputTarget) {
     const d = recordedInputCopy(value, 32768);
-    check(d && Object.keys(d).every(k => ['targetId','targetEpoch','consumerEpoch','surfaceId','label','kind','running','paused','supported'].includes(k)) && [d.targetId,d.targetEpoch,d.consumerEpoch,d.surfaceId,d.label,d.kind].every(text) && typeof d.running === 'boolean' && typeof d.paused === 'boolean' && Array.isArray(d.supported) && d.supported.length > 0 && d.supported.length <= 32, 'invalid-target');
+    check(d && Object.keys(d).every(k => ['targetId','targetEpoch','consumerEpoch','surfaceId','label','kind','running','paused','supported','stateRecords'].includes(k)) && (d.stateRecords === undefined || d.stateRecords === 1) && [d.targetId,d.targetEpoch,d.consumerEpoch,d.surfaceId,d.label,d.kind].every(text) && typeof d.running === 'boolean' && typeof d.paused === 'boolean' && Array.isArray(d.supported) && d.supported.length > 0 && d.supported.length <= 32, 'invalid-target');
     const seen = new Set<string>();
     for (const s of d.supported) { const key = `${s.kind}/${s.schema}/${s.mode}`; check(!seen.has(key) && Object.keys(s).length === 6 && [s.kind,s.schema,s.mode].every(text) && typeof s.enabled === 'boolean' && typeof s.available === 'boolean' && typeof s.reason === 'string' && s.reason.length <= 160 && (!s.available || this.codecs.get(s.kind, s.schema)), 'invalid-target'); seen.add(key); }
     return d;
@@ -148,7 +148,7 @@ export class RecordedInputBroker {
       check(!seen.has(t.trackId), 'track-conflict'); seen.add(t.trackId);
       const support = target.descriptor.supported.find(s => s.kind === t.kind && s.schema === t.schema && s.mode === t.mode);
       if (!support) { unsupported.push(t.trackId); continue; }
-      check(support.enabled && support.available, support.enabled ? 'kind-unavailable' : 'kind-disabled'); check(this.codecs.get(t.kind, t.schema), 'unsupported-schema'); admitted.push(t);
+      check(!t.stateRecords || target.descriptor.stateRecords === t.stateRecords, 'state-records-unavailable'); check(support.enabled && support.available, support.enabled ? 'kind-unavailable' : 'kind-disabled'); check(this.codecs.get(t.kind, t.schema), 'unsupported-schema'); admitted.push(t);
     }
     check(admitted.length > 0, 'no-supported-tracks'); check(!this.owners.has(target), 'source-busy');
     // Validate the declared frontier before acquiring any activity or calling the consumer.
@@ -168,7 +168,7 @@ export class RecordedInputBroker {
     try {
       check(['reconstructing','playing','paused','buffering'].includes(l.phase) && !l.controlBusy, 'source-unavailable');
       const request = recordedInputCopy(value, RECORDED_INPUT_LIMITS.eventBytes); check(Object.keys(request).length === 7 && Object.keys(request).every(k => ['leaseId','consumerEpoch','timelineEpoch','deliverySequence','event','nextOffsetMs','phase'].includes(k)), 'invalid-input'); const t = l.admitted.find(t => t.trackId === request.event.trackId); check(t, 'track-unavailable');
-      const e = this.codecs.event(request.event, t); check(e.origin === 'source', 'origin-refused');
+      const e = this.codecs.event(request.event, t); check(e.origin === 'source' || e.data.type === 'state' && (e.origin === 'boundary' || e.origin === 'cleanup' && e.data.action === 'cancel'), 'origin-refused');
       const fingerprint = hash(request);
       if (request.deliverySequence === l.consumed && l.lastReceipt) { check(fingerprint === l.lastReceipt.fingerprint, 'conflicting-duplicate'); return Promise.resolve(l.lastReceipt.state); }
       check(!l.pending, 'credit-exhausted'); check(uint(request.deliverySequence) && request.deliverySequence === l.consumed + 1, 'delivery-order');

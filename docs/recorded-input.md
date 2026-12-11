@@ -126,6 +126,30 @@ insert historical text. Mouse-only modifier snapshots reconstruct held state as 
 recorded neutral then fresh evidence; a pointer snapshot cannot clear a keyboard-owned held-modifier barrier.
 Transaction-route conflicts, unknown state and unbounded held/transaction history fail safely.
 
+## Hand processing and ordered state seams
+
+`RecordedHandSource` is available through the browser-safe replay entry and
+`@app/runtime/recorded-hand-source`. It operates on an existing `HandFrameIngress`; it does not register a
+target, open a reader/device or replace the current profile/correction. `reset(position,timeline)` binds only
+that ingress's input clock. `consume(event,track,silent)` preserves raw clocks while mapping capture time;
+`reconstructionComplete()` and `sample(position)` use its local input base. `release()` restores the prior
+live clock and clears input. Correction CPU and mesh transport/dispatch budgets keep their separate wall clocks.
+
+Silent reconstruction admits only the accepted causal one-second hand prefix, bounded to 2,000 observations
+and five wall seconds. It suppresses historical application callbacks while retaining SDK identity retirement;
+preview never supplies contact re-arm evidence. `visibleCapture` identifies later visible publications, not
+renders. An interactor explicitly reset with `resetRecordedInput()` consumes that evidence through the optional
+capture argument to `update`; missing/repeated/hidden evidence cannot re-arm volume, pinch/grab or poke.
+Ordinary interaction without that discontinuity flag retains its original behavior.
+
+A track requiring metadata declares `stateRecords: 1`; the actual core target must negotiate the same flag
+before adoption. Bounded `type: state` checkpoint/focus/cancel/clock-segment records use the same global
+sequence/credit/ACK frontier as observations. Checkpoints do not fabricate poses/gaps; cancellation and clock
+boundaries reset owned state without generating physical actions. Boundary origin is allowed only for state;
+cleanup origin is allowed only for state cancellation. Ordinary derived/replay/cleanup observations remain
+refused. File normalization, production Hands registration and UI transport are separate integration outcomes;
+these seams alone still register no production target.
+
 ## Shared capture/playback reservation
 
 The capture owner uses `context.capabilities.inputActivityV1.reserveCapture()` on explicit Record and retains
