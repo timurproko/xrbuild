@@ -71,7 +71,7 @@ function hint(m) {
 /** The section's markup, drawn from the schemas already read (a short loading line before the first read). */
 export function controllerSettingsHtml(p, { running = false, divider = false } = {}) {
   const m = p.manifest;
-  const head = (hand) => `<div class="xrb-stack component-settings-group controller-settings-group${divider || hand === 'right' ? ' xrb-section-divider' : ''}" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}"><h2>${hand === 'left' ? 'Left' : 'Right'}</h2><span class="xrb-field-label">Controller mapping</span>`;
+  const head = (hand) => `<div class="xrb-stack component-settings-group controller-settings-group${divider || hand === 'right' ? ' xrb-section-divider' : ''}" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}"><h2>${hand === 'left' ? 'Left' : 'Right'}</h2><div class="xrb-section-divider">Controller mapping</div>`;
   if (!store) return ['left', 'right'].map(hand => `${head(hand)}${hand === 'left' ? `<p class="xrb-help" data-controller-loading>${problem ? `Could not read controller schemas: ${esc(problem)}` : 'Reading controller schemas…'}</p>` : ''}</div>`).join('');
   const { id, schema } = chosen(m), readOnly = running || !store.revision;
   const note = hint(m);
