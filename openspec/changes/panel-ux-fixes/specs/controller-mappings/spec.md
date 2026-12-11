@@ -68,9 +68,31 @@ The panel SHALL load and cache controller schemas and their rendering dependenci
 
 ### Requirement: Controller callouts group related inputs
 
-Each controller's callouts SHALL group thumbstick up/down, left/right and press first, then its upper and lower face buttons, then Menu or System, Trigger and Grip. Existing input colours, bindings and drawing anchors SHALL remain associated with the same inputs after reordering.
+Each controller's callouts SHALL group thumbstick up/down, left/right and press first, then its upper and lower face buttons, then Menu or System, Trigger and Grip. Input colours, bindings and drawing controls SHALL stay associated by control identity after reordering, without connector lines.
 
 #### Scenario: Colour-grouped left and right controllers
 - **WHEN** the person views either controller
 - **THEN** its three purple thumbstick rows precede the two cyan face-button rows, followed by Menu or System, Trigger and Grip
-- **AND** every leader line still attaches its row to the corresponding input on the drawing
+- **AND** each row still selects its corresponding drawing control without a connector line
+
+### Requirement: Assignable mapping menus start with None
+
+Every assignable controller mapping menu SHALL put None first. Reserved System controls SHALL remain disabled, and user presets and per-app Custom mappings SHALL preserve saved bindings through lazy migration.
+
+#### Scenario: Remove a mapping
+- **WHEN** the person opens any assignable mapping menu and selects its first item
+- **THEN** the selected binding is None and the saved preset or Custom mapping retains that choice
+- **AND** the reserved System control cannot be assigned
+
+### Requirement: Illustration details and interaction stay focused on controls
+
+Both controller illustrations SHALL omit decorative edge ovals, strap tabs and side diamonds while retaining continuous outlines. A drawing control SHALL toggle its own mapping menu; hover, focus and open state SHALL use a subtle fill of that control's colour, with transparent idle state.
+
+#### Scenario: Toggle the same control
+- **WHEN** the person clicks a drawing control twice
+- **THEN** its mapping menu opens and then closes without opening another control
+- **AND** the active shape uses approximately 15 percent own-colour fill and returns to transparent when idle
+
+#### Scenario: Inspect either hand
+- **WHEN** the person views either controller illustration
+- **THEN** the specified decorations are absent and its handle outline remains continuous

@@ -1,41 +1,33 @@
 # Design
 
-## Context
+## Context and scope
 
-See `proposal.md` for motivation. `controllerSettingsHtml` currently renders a Schema dropdown, inline presets slot, built-in hint and Duplicate button. `mountControllerSettings` owns the shared preset menu inside that content. `app.js` renders the Settings card header separately and saves schema selection through a hidden `controllerMapping` input's change event. The existing browser test explicitly targets the controls being removed.
-
-The shared `preset-menu.js` already provides selection, protected built-ins, context-menu Duplicate and user-schema rename/delete/reordering. No additional menu component or server contract is needed.
-
-## Goals / Non-Goals
-
-**Goals:** One shared preset entry point, stable app-choice saving, reliable menu lifecycle across Settings redraws, and regression coverage for header placement and context-only duplication.
-
-**Non-Goals:** Changing schemas, bindings, persistence APIs, runtime behavior, app packaging, Hands or recorder features. Do not remove missing-schema or store-error diagnostics along with the unwanted built-in hint.
+The cumulative approved master checklist has 26 items. Later decisions replace equal-width grid tabs with main's layout, independent surface orders with shared position slots, and one-row fields with fixed half-row dropdowns followed by switches. PR outcomes and task groups follow the same grouped order; implementation follows the master's explicit priority overrides.
 
 ## Decisions
 
-1. Render the preset slot in the Settings owner header immediately before the existing collapse button, only when controller settings exist. Pass or resolve that owning slot when mounting controller settings, rather than searching only inside the content. Reuse shared icon/button and floating-menu styling. Keeping an inline duplicate selector was rejected because it retains the clutter the person identified.
-2. Retain the hidden form input and existing app-choice save path without a visible Schema field. Built-in bindings stay disabled and editable copies continue to save immediately. Retaining the save path avoids changing manifest semantics or bundled personal settings.
-3. Reuse the shared preset context menu for Duplicate, Rename, Delete and ordering. Remove the separate content Duplicate path and the built-in instructional hint. Preserve usage/fallback/error messages where applicable. A new menu implementation or Hands-specific imports are unnecessary.
-4. Tie header menu disposal and remounting to the current Settings card/controller editor lifecycle. Lock the header trigger during a running session and keep preset clicks independent of card collapse. Redraws caused by remote schema changes must update both the map and header menu without leaving stale listeners.
-5. Update the existing real-browser controller test to drive schema selection and duplication through the header menu, assert that the removed controls/text are absent, exercise collapse isolation and retain persistence, app actions, read-only and concurrent-save coverage. Add focused document/state checks only as needed and update the owner documentation.
+1. Keep the existing shared preset, field, switch, floating-menu and tab primitives. Controller settings use one context-appropriate header preset action and ordinary LEFT/RIGHT sections, not duplicate content selectors.
+2. Platform declarations own a small slot mapping table. One saved platformSlots array orders positions on all surfaces; desktop and headset pair with themselves and the alternative slot maps Browser on Run to Station on Build. Unmapped choices follow mapped choices in declaration order. Migrate from platformOrders.run, then legacy platformOrder, then default, without writes on read; explicit saves replace obsolete order arrays.
+3. Native dragging retains main's image, dimming and insertion classes. Shared horizontal geometry accepts pointer x anywhere. Drop moves DOM/state synchronously, clears drag state, preserves selection/focus/field identity and queues a layout-only revisioned save. A failed latest save restores the one confirmed slot order everywhere, never an unconfirmed earlier drag. Late catalogue reads must not replace newer slot state.
+4. Main's segmented CSS and direct labels remain unchanged. For a slot with differing Run/Build labels, await fonts, measure their natural button font/padding off-screen, round the larger width up and apply only inline min-width. Cache metrics and invalidate on font/zoom changes. Desktop and Headset retain natural dimensions; no content measurement spans or grid layout.
+5. Project tools uses the existing more-vertical glyph, same trigger semantics and end-aligned shared floating placement as presets. Its first item opens the relevant folder except on Publish; manifest-less projects retain folder access. Only project/package actions use silent feedback, retaining error reporting and plugin-folder status behavior.
+6. Add the approved public run declaration to the plugin API with typed scalar/multiple-choice/boolean controls, ordered options, defaults, visibility, summary, preset/development flags and supported-tool capabilities. Built-in Browser/Desktop use the same shape; the headset plugin owns its declaration. Legacy plugins retain the established fallback, with no new runtime capabilities.
+7. A single effective-value projection drives Run fields, modal, tags, preset save/apply/defaults/comparison and execution/package inputs. Preserve inactive preferences, normalize unavailable provider/monitor choices consistently, and keep Dev server outside preset data and Custom comparison. Avoid separate platform chip lists or a second modal schema.
+8. The shared renderer puts dropdowns in fixed standard half-row columns and all switches on a subsequent left-packed line, in Run and the modal. Conditional fields leave no placeholder. Pending-save indicators stop when the save settles, not because unrelated catalogue work is idle; diagnose the observed Input spinner with a held-response regression before changing it.
+9. Boolean summaries emit the declared label only when visible and true; false/hidden values emit no tag. Enumeration tags use the actual selected label. A derived inverse boolean such as 3D is not a separate selected value.
+10. Headset Play remains unsupported, disabled with an explanation and refused before preparation/jobs. Headset Build exposes RUN and conditional mapping tabs while retaining Embedded and one clean header action. Debug capability reflects existing native host/channel support only; Publish has no lower settings card.
+11. Headset Start in uses headset.startMode, immersive or framed, absent immersive. Save it in presets[].headset.startMode, app.json headset.startMode and request run.headset.startMode. Extend the run-settings type, leaving HeadsetInputs input-only. This stream owns declaration/UI/preset/tag preservation, not APK/runtime behavior.
+12. Controller presets and per-app Custom mappings retain lazy, lossless migration. Every assignable mapping menu starts with None; System stays reserved. Group related controls, link rows/shapes by control identity without connector lines, and use same-control toggling plus subtle own-colour hover/focus/open fill.
 
-6. Seed the shared menu's existing refresh API synchronously from the loaded controller store immediately after mounting. The normal background read may still check for external edits, but the first click already has rows. This needs no shared preset component change or additional request on the critical click path.
+## Risks and verification
 
-7. Render one existing controller-map instance per hand inside two sibling Settings groups. Let the existing Settings tabs discover their headings, maintain order and hide/show each section. Keep one header preset menu and one hidden app-choice field; redraw both existing section elements together so their tab ids, bindings and leader lines stay valid. The shared map defaults remain unchanged for the design gallery.
+- Restricted drawing assets remain local and uncommitted pending a separate publication-policy decision; truthful provenance and integrity gates are not weakened.
+- Effective-state disagreement is checked per platform: tab fields equal modal fields and preset keys minus development-only parameters, and tags equal visible selections after edits and platform switches.
+- Shared-slot concurrency is checked with held writes, quick cross-surface drags, stale reads, failed saves, reloads, no-op drops and Escape cleanup.
+- Segment acceptance requires equal paired widths/control totals, main's 36px height and 6px/12px padding, natural unaffected widths and centred direct labels. Stop rather than publish a visual regression.
+- Targeted browser fixtures do not replace fresh inspection on the isolated panel at port 5193. Never interact with the other developer panel or start physical/runtime/signing/recording work.
+- Older broad timing failures remain reported until their actual failing context passes; an isolated rerun is not a green combined certification.
 
-8. Await the cached schema read alongside the initial project request, and preload the controller-map and preset-menu modules in the same read. Settings can then render the maps and mount its seeded preset icon synchronously; choosing another project reuses the cache. Cold startup stays in the shared page-loading lifecycle, and a failed read renders a controller-specific error without blocking the project list.
+## Progress and migration
 
-9. Order shared-map callouts by the existing input colour groups, with drawing height as a tie-breaker within each group. Slot identifiers and drawing anchors are unchanged, so the existing measured leader-line renderer follows the reordered rows without rewiring inputs.
-
-## Risks / Trade-offs
-
-- Header slot outlives a content redraw or a project switch → dispose the old menu explicitly and mount against the current card; cover repeated selection and navigation.
-- Removing the dropdown breaks app-choice saving → preserve its hidden input/change contract and assert saved manifests and reload behavior.
-- Header clicks accidentally collapse the card → use the existing independent icon-button pattern and assert the collapse state is unchanged.
-- Removing help text hides actionable failures → remove only the built-in instructional hint, preserving missing-schema and store-error diagnostics.
-- Browser baseline timing is variable → record exact failures and focused reruns; never weaken assertions to make a run green.
-
-## Migration Plan
-
-No stored-data migration is required. Refresh the browser to load UI changes; use Restart for any server changes. Rolling back restores the previous controls while reading the same saved schemas. The dev panel stays on port 5193 and no device is started for this change.
+Each PR checkbox remains unchecked until its exact latest requirement is committed, pushed and visible on the isolated panel. Coded-but-unverified work is explicitly labelled. The final declaration engine, field layout and start-mode UI are still pending; the plan is not a completion claim. Public API inventory and documentation updates land with implementation, and legacy records are never rewritten solely by being read.
