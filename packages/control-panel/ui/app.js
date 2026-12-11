@@ -2037,19 +2037,12 @@ function platformField(m, surface) {
   const unavailable = warning && !choices.includes(selected) ? selected : null;
   const options = orderedPlatforms(unavailable ? [...choices, selected] : choices);
   const tabLabel = (value) => String(labels[value] ?? value).replace(/ \(unavailable\)$/, '');
-  const measureLabels = new Set(options.map(tabLabel));
-  for (const context of ['display', 'build']) {
-    const choices = platformChoices(m, pluginsView(), context);
-    for (const value of choices.options) measureLabels.add(choices.labels[value] ?? value);
-  }
-  // Intrinsic CSS grid measurement shares the widest label across contexts, without extra accessible text.
-  const measure = `<span class="xrb-segment-measure" aria-hidden="true">${[...measureLabels].map(label => `<span data-label="${esc(label)}"></span>`).join('')}</span>`;
   // Titled like the fields beside it (Display, Package title): the tabs are the surface's Platform choice.
   return `<div class="platform-switch xrb-field-label">
     <span class="platform-title">Platform</span>
     <input type="hidden" name="platform-choice" value="${esc(selected)}">
-    <div class="platform-options xrb-segmented xrb-segmented-fixed" role="group" aria-label="Platform">${options.map((value) => `<button type="button" data-choice="${esc(value)}" draggable="true"
-      aria-pressed="${value === selected}" ${warning && value === selected ? `disabled data-tooltip="${esc(warning)}"` : ''}><span>${esc(tabLabel(value))}</span>${measure}</button>`).join('')}</div>
+    <div class="platform-options xrb-segmented" role="group" aria-label="Platform">${options.map((value) => `<button type="button" data-choice="${esc(value)}" draggable="true"
+      aria-pressed="${value === selected}" ${warning && value === selected ? `disabled data-tooltip="${esc(warning)}"` : ''}>${esc(tabLabel(value))}</button>`).join('')}</div>
   </div>`;
 }
 

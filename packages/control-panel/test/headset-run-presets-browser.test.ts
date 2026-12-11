@@ -86,11 +86,12 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     const platformGeometry = () => evaluate(`(()=>{const e=document.querySelector('#settings .platform-options'),r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,segments:[...e.children].map(c=>c.getBoundingClientRect().width)};})()`);
     const runGeometry = await platformGeometry();
     assert.equal(runGeometry.segments.length, 3);
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#settings .platform-options button')).paddingInlineStart`), '6px', 'shared segments halve horizontal padding without truncating labels');
-    assert.ok(runGeometry.segments.every((width: number) => Math.abs(width-runGeometry.segments[0])<1), 'platform segments have equal widths');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#settings .platform-options button')).paddingInlineStart`), '12px', 'platform controls retain the ordinary segmented padding');
+    assert.equal(runGeometry.height, 36);
+    assert.equal(await evaluate(`!!document.querySelector('.xrb-segmented-fixed,.xrb-segment-measure')`), false, 'no custom sizing or hidden measurement markup');
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
     await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true'`);
-    assert.deepEqual(await platformGeometry(), runGeometry, 'Run and Build platform controls have identical position, total size and segment widths');
+    assert.equal((await platformGeometry()).height, 36, 'Build retains the ordinary segmented height too');
     await until(`document.querySelector('.settings-section-tabs [role="tab"]')?.dataset.tab==='run'`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(e=>e.dataset.tab)`), ['run', 'left', 'right', 'ui kit']);
     assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), true);

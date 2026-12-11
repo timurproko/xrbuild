@@ -273,11 +273,6 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-segmented > button:focus-visible { outline-offset: -2px; }
 .xrb-segmented.xrb-segmented-fill { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; overflow: visible; }
 .xrb-segmented.xrb-segmented-fill > button { min-width: 0; }
-.xrb-segmented.xrb-segmented-fixed > button { display: grid; padding-inline: 6px; white-space: nowrap; }
-.xrb-segmented-fixed > button > span { grid-area: 1 / 1; }
-.xrb-segment-measure { display: grid; visibility: hidden; pointer-events: none; }
-.xrb-segment-measure > span { grid-area: 1 / 1; }
-.xrb-segment-measure > span::after { content: attr(data-label); }
 .xrb-switch { display: inline-flex; align-items: center; gap: 10px; font-size: .85rem; color: var(--fg); cursor: pointer; white-space: nowrap; }
 .xrb-field-label > .xrb-switch { justify-self: start; }
 .xrb-switch input[type="checkbox"] { position: relative; width: 40px; height: 24px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); transition: background-color .12s; }
