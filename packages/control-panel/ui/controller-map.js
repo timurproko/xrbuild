@@ -48,12 +48,12 @@ function byHeight(hand, slots) {
  * The markup of the map: `slots` from the API, `bindings` of the schema, the app's own `actions`; `readOnly` shows the
  * values with disabled menus (a built-in schema).
  */
-export function controllerMapHtml({ slots = CONTROLLER_SLOTS, bindings, actions = [], readOnly = false }) {
+export function controllerMapHtml({ slots = CONTROLLER_SLOTS, bindings, actions = [], readOnly = false, hand = null, showHeading = true }) {
   const half = (hand) => `<section class="xrb-controller-half" data-hand="${hand}" aria-label="${hand === 'left' ? 'Left' : 'Right'} controller">
-    <h3 class="xrb-section-label">${hand === 'left' ? 'Left' : 'Right'} controller</h3>
+    ${showHeading ? `<h3 class="xrb-section-label">${hand === 'left' ? 'Left' : 'Right'} controller</h3>` : ''}
     <div class="xrb-controller-callouts">${byHeight(hand, slots).map((s) => callout(s, bindings, actions, readOnly)).join('')}</div>
     <div class="xrb-controller-figure">${controllerArtSvg(hand)}</div></section>`;
-  return `<div class="xrb-controller-map${readOnly ? ' is-read-only' : ''}"><svg class="xrb-controller-lines" aria-hidden="true" focusable="false"></svg>${HANDS.map(half).join('')}</div>`;
+  return `<div class="xrb-controller-map${readOnly ? ' is-read-only' : ''}"><svg class="xrb-controller-lines" aria-hidden="true" focusable="false"></svg>${(hand ? [hand] : HANDS).map(half).join('')}</div>`;
 }
 
 /** Widths below which the halves stack, and below which the leader lines give way to the colour dots alone. */

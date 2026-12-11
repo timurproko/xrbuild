@@ -74,10 +74,13 @@ import { digest, plainPath } from './package-content.ts';
 // Re-pinned (panel-ux-fixes, controller presets header): style.css replaces the inline schema-row/grid layout with
 // header preset alignment and compact-tab spacing. Only controller/header selectors change; no visible text or new
 // marker identities are added (same 65 markers, shifted). Native producer and other resource bytes are unchanged.
+// Then the two controller halves become ordinary Settings sections: style.css scopes the single-hand grid and
+// heading-free/lineless layout to .controller-settings-group, using three more existing .xrb-controller-* markers
+// (65 -> 68). No visible text, new marker identity, native source or other setup resource changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['52d3466464419626cf4dec933f2ad2d77649893852e3b21fd90029b40783d44c', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
   'design-system.css': ['8ba677d9250f69e35d82476aa0d6efda5624e2837fc011e8ce6c07e644b68397', 1035, '366b8e272c3b52d15003a9b064f4632caab19848198597759e1e34c760e219a5'],
-  'style.css': ['f74c54d8197838eddfccfe016c1f03c085e1ca76ca448292675e2a8099ea73d8', 65, '4e70710c63af850ae36214eefc1429ecf4c48d6881f5a4e0bb777aba92a5c60c'],
+  'style.css': ['5c1e45441de1ee8f20a469fea33059a7277912aff8779458c705a632c1d27e80', 68, '27774abe2763c504cfb37fb718ee25a28baadb9c286db441f64f07960433b76b'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

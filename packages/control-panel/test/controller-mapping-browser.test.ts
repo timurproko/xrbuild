@@ -31,8 +31,12 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
   const storeFile = path.join(workspace, 'config/controllers/mappings.json');
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
-      const until = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(`${expression}\n${await evaluate(`JSON.stringify({presets:document.querySelector('[data-controller-presets]')?.innerHTML,alerts:[...document.querySelectorAll('[role="alert"]')].map(e=>e.textContent)})`)}`); };
-      const section = `document.querySelector('[data-controller-settings]')`;
+      const until = async (expression: string) => {
+        for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(100); }
+        const details = await evaluate(`(async()=>({presets:document.querySelector('[data-controller-presets]')?.innerHTML,alerts:[...document.querySelectorAll('[role="alert"]')].map(e=>e.textContent),store:await fetch('/api/controllers/mappings').then(r=>r.json())}))()`);
+        assert.fail(`${expression}\n${JSON.stringify(details)}`);
+      };
+      const section = `document.querySelector('#component-settings')`;
       const card = `document.querySelector('.component-settings-card')`;
       const presets = `${card}.querySelector('[data-controller-presets]')`;
       const openPresets = async () => {
@@ -45,7 +49,7 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
         await evaluate(`document.querySelector('button.proj[data-id="${id}"]').click()`);
         await until(`document.querySelector('button.proj[data-id="${id}"]').getAttribute('aria-current')==='true' && !!document.querySelector('.component-settings-card')`);
       };
-      const showControllers = `(()=>{const tab=[...document.querySelectorAll('.settings-section-tabs [role=tab]')].find(t=>t.dataset.tab==='controllers');if(tab&&!document.querySelector('.settings-section-tabs').hidden)tab.click();return !!${section}?.querySelector('.xrb-controller-map');})()`;
+      const showControllers = `(()=>{const tab=[...document.querySelectorAll('.settings-section-tabs [role=tab]')].find(t=>t.dataset.tab==='left controller');if(tab&&!document.querySelector('.settings-section-tabs').hidden)tab.click();return !!${section}?.querySelector('.xrb-controller-map');})()`;
       const choose = async (slot: string, label: string) => {
         await evaluate(`${section}.querySelector('[data-slot="${slot}"] .dropdown-btn').click()`);
         await until(`!!document.querySelector('.dropdown-list')`);
@@ -54,12 +58,15 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       await navigate(server.url, `!!document.querySelector('button.proj')`);
       await open('desktop-proof');
       await sleep(500);
-      assert.equal(await evaluate(`!!${section}`), false, 'a host app has no Controllers section');
+      assert.equal(await evaluate(`!!document.querySelector('[data-controller-settings]')`), false, 'a host app has no controller sections');
       assert.equal(await evaluate(`!!document.querySelector('[data-controller-presets]')`), false, 'a host app has no controller presets icon');
 
       await open('headset-proof');
       await until(showControllers);
       await until(`!!${presets}?.querySelector('[data-presets-button]')`);
+      assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-controller-settings] > h2')].map(e=>e.textContent)`), ['Left controller', 'Right controller']);
+      assert.equal(await evaluate(`${section}.querySelector('.xrb-controller-half .xrb-section-label')`), null, 'no dark controller header bands inside the settings sections');
+      assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('.settings-section-tabs [role=tab]')].map(e=>e.textContent)`), ['Left controller', 'Right controller']);
       assert.equal(await evaluate(`!!${presets}.closest('.settings-owner-heading') && ${presets}.nextElementSibling.hasAttribute('data-collapse')`), true, 'presets sit immediately before the Settings chevron');
       assert.equal(await evaluate(`${section}.querySelector('.controller-schema-select, [data-controller-presets], [data-controller-duplicate]')`), null, 'no schema selector or preset management controls in the content');
       assert.equal(await evaluate(`${section}.textContent.includes('Built-in schemas are read-only')`), false, 'no built-in instructional text');
@@ -80,6 +87,9 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       assert.equal(await evaluate(`${card}.hasAttribute('data-collapsed')`), true);
       assert.equal(await evaluate(`${presets}.querySelector('[data-preset-id="default"]').getAttribute('aria-checked')`), 'true');
       await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await evaluate(`${card}.querySelector('[data-tab="right controller"]').click()`);
+      assert.equal(await evaluate(`${card}.querySelector('[data-controller-hand="left"]').hidden && !${card}.querySelector('[data-controller-hand="right"]').hidden`), true, 'compact Settings select one controller section at a time');
+      assert.equal(await evaluate(`${card}.querySelector('[data-controller-hand="right"] .xrb-controller-half').dataset.hand`), 'right');
       await evaluate(`${card}.querySelector('[data-collapse]').click()`);
       await until(`!${card}.hasAttribute('data-collapsed')`);
       assert.equal(await evaluate(`[...${section}.querySelectorAll('.xrb-controller-menu .dropdown-btn')].every(b=>b.disabled)`), true, 'a built-in is read-only');
@@ -91,6 +101,9 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       await evaluate(`${presets}.querySelector('[data-preset-id="default"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))`);
       assert.deepEqual(await evaluate(`[...${presets}.querySelectorAll('.xrb-preset-context button:not([hidden])')].map(b=>b.textContent.trim())`), ['Duplicate']);
       await evaluate(`${presets}.querySelector('[data-preset-action="duplicate"]').click()`);
+      await until(`fetch('/api/controllers/mappings').then(r=>r.json()).then(s=>s.schemas.some(p=>p.name==='Default copy'))`);
+      // Independent startup metadata may redraw the Settings card; the saved copy must still be selectable.
+      if (await evaluate(`${presets}.querySelector('.xrb-preset-menu').hidden`)) await openPresets();
       await until(`!!${presets}.querySelector('[data-preset-name="Default copy"]')`);
       const id = await evaluate(`${presets}.querySelector('[data-preset-name="Default copy"]').dataset.presetId`);
       await evaluate(`${presets}.querySelector('[data-preset-name="Default copy"]').click()`);

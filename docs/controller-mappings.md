@@ -88,8 +88,10 @@ Headset apps (a WebXR target with a platform) show **Controllers** in their Sett
 - Right-click a preset in that menu for **Duplicate**. Select the resulting copy from the same menu to edit it.
   Built-ins stay read-only and cannot be renamed or deleted. User presets also offer Rename, Delete and
   drag-to-reorder; Delete names how many apps fall back to Default.
-- Both controllers are drawn with a callout per input. Each callout's menu lists only the choices that fit the input
-  (button or axis) and this app's own actions; an edit saves to the schema at once.
+- **Left controller** and **Right controller** are separate Settings sections, stacked when expanded and separate
+  header tabs in compact Settings, alongside the app's other sections. There are no extra dark controller heading
+  bands. Each has a drawing with a callout per input, listing only the choices that fit that input (button or axis)
+  and this app's own actions; an edit saves to the schema at once.
 - The presets icon and binding edits are locked while the app runs. No extra Duplicate button or built-in
   instructional text is shown in the content; missing-schema and store-error diagnostics are retained.
 

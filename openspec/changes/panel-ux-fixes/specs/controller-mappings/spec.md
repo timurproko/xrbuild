@@ -38,3 +38,17 @@ The controller presets menu SHALL use the schemas already loaded for its setting
 - **WHEN** the section has loaded its schemas and a background refresh remains pending as the person opens the presets icon
 - **THEN** the menu immediately shows the cached presets with their selected state
 - **AND** no Loading presets row is shown
+
+### Requirement: Each controller is a Settings section
+
+The panel SHALL render Left controller and Right controller as sibling Settings sections with the same title styling as the app's other sections. Expanded Settings SHALL stack them; compact Settings SHALL present them as separate header tabs alongside the app's other section tabs. The extra dark controller heading bands and the combined Controllers section title SHALL be absent. Both sections SHALL share the controller preset selection.
+
+#### Scenario: Expanded controller sections
+- **WHEN** Settings is expanded for a headset app
+- **THEN** Left controller and Right controller are stacked sections with one drawing and its callouts each
+- **AND** neither drawing repeats its title in a dark band
+
+#### Scenario: Compact controller tabs
+- **WHEN** the person collapses Settings and selects Right controller
+- **THEN** its tab shows the right drawing and callouts while the left section is hidden
+- **AND** the header preset icon remains available for both controller sections

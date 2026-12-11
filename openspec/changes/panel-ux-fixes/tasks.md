@@ -12,3 +12,9 @@
 
 - [x] 2.1 Seed the shared menu synchronously from the loaded schema cache and cover a first click while the refresh request is held; verify cached rows appear without loading text.
 - [x] 2.2 Document the cached-menu behaviour and inspect it on port 5193; run the controller regression and the stream's required boundary/pin/build checks, recording any baseline failure.
+
+## 3. Left and right controllers are ordinary Settings sections
+
+- [x] 3.1 Render one shared map per hand under sibling Left controller and Right controller headings; verify the existing Settings tabs discover both and no dark title band remains.
+- [x] 3.2 Keep redraws, bindings, leader lines and the shared preset icon working across both sections and compact tab switches; cover this in the controller browser regression and document the shared map's single-hand options.
+- [ ] 3.3 Review and pin the changed shared stylesheet bytes, run targeted controller/settings and required boundary/build checks, and inspect stacked and compact modes on port 5193.

@@ -22,6 +22,8 @@ The shared `preset-menu.js` already provides selection, protected built-ins, con
 
 6. Seed the shared menu's existing refresh API synchronously from the loaded controller store immediately after mounting. The normal background read may still check for external edits, but the first click already has rows. This needs no shared preset component change or additional request on the critical click path.
 
+7. Render one existing controller-map instance per hand inside two sibling Settings groups. Let the existing Settings tabs discover their headings, maintain order and hide/show each section. Keep one header preset menu and one hidden app-choice field; redraw both existing section elements together so their tab ids, bindings and leader lines stay valid. The shared map defaults remain unchanged for the design gallery.
+
 ## Risks / Trade-offs
 
 - Header slot outlives a content redraw or a project switch → dispose the old menu explicitly and mount against the current card; cover repeated selection and navigation.

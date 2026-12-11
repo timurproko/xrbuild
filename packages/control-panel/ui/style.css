@@ -492,4 +492,7 @@ dialog.ask .log { max-height: 200px; }
 .settings-owner-heading > .controller-presets { display: flex; flex: none; margin-left: auto; font-size: .82rem; letter-spacing: normal; text-transform: none; }
 .component-settings-card .controller-presets + .card-collapse { margin-left: 0; }
 .settings-owner-heading:has(> .controller-presets) > .settings-section-tabs { margin-right: 0; }
-.controller-settings-group > .xrb-controller-map { margin-top: var(--xrb-space-stack); }
+.controller-settings-group > .xrb-controller-map { grid-template-columns: minmax(0, 1fr); }
+.controller-settings-group .xrb-controller-half { grid-template-areas: "callouts figure"; }
+.controller-settings-group .xrb-controller-half[data-hand="right"] { grid-template-areas: "figure callouts"; }
+.controller-settings-group .xrb-controller-map.is-lineless .xrb-controller-half { grid-template-columns: minmax(0, 1fr); grid-template-areas: "figure" "callouts"; }
