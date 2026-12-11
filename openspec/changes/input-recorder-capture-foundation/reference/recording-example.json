@@ -1,0 +1,175 @@
+{
+  "kind": "xrbuild-input-session",
+  "version": 3,
+  "id": "11111111-1111-4111-8111-111111111111",
+  "createdUtc": "2026-12-11T12:00:00.000Z",
+  "target": { "kind": "app", "epoch": "synthetic-run-1" },
+  "durationMs": 1000,
+  "complete": true,
+  "stopReason": "user",
+  "timeline": {
+    "unit": "ms",
+    "clock": "active-monotonic",
+    "pausedTime": "excluded",
+    "ordering": "atMs,order",
+    "segments": [ { "id": 0, "atMs": 0, "throughMs": 1000 } ],
+    "boundaries": []
+  },
+  "tracks": [
+    {
+      "id": "hands-0",
+      "kind": "hands",
+      "codec": { "kind": "xrbuild-hand-session", "version": 2 },
+      "source": { "owner": "bundled:tracker", "id": "native", "providerVersion": "1.0.0", "sourceEpoch": "synthetic-source-1", "observationEpoch": "synthetic-observer-1" },
+      "clock": {
+        "domain": "windows-qpc-ms",
+        "scope": "provider-publications",
+        "maps": [ { "segment": 0, "sourceOriginMs": 1000, "clipOriginMs": 0, "scale": 1, "uncertaintyMs": 0.1 } ]
+      },
+      "data": {
+        "kind": "xrbuild-hand-session",
+        "version": 2,
+        "id": "11111111-1111-4111-8111-111111111111",
+        "createdUtc": "2026-12-11T12:00:00.000Z",
+        "source": { "owner": "bundled:tracker", "id": "native", "version": "1.0.0" },
+        "producerKind": "managed-app",
+        "sessionId": "synthetic-session-1",
+        "epoch": "synthetic-source-1",
+        "frameSpace": "panel-metres",
+        "axes": "x-right,y-up,z-viewer",
+        "processing": "provider-published",
+        "globalAdjustmentsApplied": false,
+        "clockDomain": "windows-qpc-ms",
+        "complete": true,
+        "stopReason": "user",
+        "samples": [
+          {
+            "sequence": 1,
+            "captureTimeMs": 1000,
+            "publishTimeMs": 1002,
+            "frame": {
+              "type": 2,
+              "version": 2,
+              "seq": 1,
+              "hostTimeMs": 1002,
+              "captureTimeMs": 1000,
+              "trackingHz": 60,
+              "capabilities": { "pinch": false, "grab": false, "palm": false },
+              "hands": []
+            }
+          }
+        ]
+      },
+      "timing": [ { "sampleSequence": 1, "atMs": 0, "order": 1, "segment": 0 } ]
+    },
+    {
+      "id": "mouse-0",
+      "kind": "mouse",
+      "codec": { "kind": "xrbuild-mouse-track", "version": 1 },
+      "source": { "owner": "core:app-input", "id": "mouse", "sourceEpoch": "synthetic-document-1" },
+      "clock": {
+        "domain": "windows-qpc-ms",
+        "scope": "accepted-window-messages",
+        "maps": [ { "segment": 0, "sourceOriginMs": 1000, "clipOriginMs": 0, "scale": 1, "uncertaintyMs": 0.1 } ]
+      },
+      "data": {
+        "kind": "xrbuild-mouse-track",
+        "version": 1,
+        "samples": [
+          {
+            "sequence": 1,
+            "sourceTimeMs": 1010,
+            "observedTimeMs": 1010,
+            "origin": "native-physical",
+            "nativeIngressSequence": 1,
+            "event": {
+              "type": "move",
+              "pointerId": 1,
+              "button": -1,
+              "buttons": 0,
+              "modifiers": { "shift": false, "control": false, "alt": false, "meta": false },
+              "client": { "x": 400, "y": 300, "width": 800, "height": 600, "unit": "window-client-px" },
+              "surface": { "x": 400, "y": 300, "width": 800, "height": 600, "unit": "css-px", "u": 0.5, "v": 0.5, "deviceScale": 1, "geometryGeneration": 1 }
+            }
+          }
+        ]
+      },
+      "timing": [ { "sampleSequence": 1, "atMs": 10, "order": 2, "segment": 0 } ]
+    },
+    {
+      "id": "keyboard-0",
+      "kind": "keyboard",
+      "codec": { "kind": "xrbuild-keyboard-track", "version": 1 },
+      "source": { "owner": "core:app-input", "id": "keyboard", "sourceEpoch": "synthetic-document-1" },
+      "clock": {
+        "domain": "windows-qpc-ms",
+        "scope": "accepted-window-and-correlated-document-input",
+        "maps": [ { "segment": 0, "sourceOriginMs": 1000, "clipOriginMs": 0, "scale": 1, "uncertaintyMs": 0.1 } ],
+        "documentMaps": [ { "segment": 0, "documentEpoch": "synthetic-document-1", "documentOriginMs": 300, "sourceOriginMs": 1000, "scale": 1, "uncertaintyMs": 0.1 } ]
+      },
+      "data": {
+        "kind": "xrbuild-keyboard-track",
+        "version": 1,
+        "samples": [
+          {
+            "sequence": 1,
+            "sourceTimeMs": 1020,
+            "observedTimeMs": 1020,
+            "origin": "native-physical",
+            "nativeIngressSequence": 2,
+            "event": {
+              "type": "key-down",
+              "code": "KeyA",
+              "key": "a",
+              "location": 0,
+              "repeat": false,
+              "native": { "message": 256, "keyCode": 65, "scanCode": 30, "extended": false },
+              "modifiers": { "shift": false, "control": false, "alt": false, "meta": false },
+              "transactionId": "synthetic-edit-1",
+              "role": "physical-transition"
+            }
+          },
+          {
+            "sequence": 2,
+            "sourceTimeMs": 1021,
+            "observedTimeMs": 1021,
+            "originalDocumentTimeMs": 321,
+            "origin": "correlated-document",
+            "event": {
+              "type": "text-edit",
+              "transactionId": "synthetic-edit-1",
+              "role": "committed-edit",
+              "inputType": "insertText",
+              "data": "a",
+              "isComposing": false,
+              "selection": { "start": 0, "end": 0, "unit": "utf16-offset" }
+            }
+          },
+          {
+            "sequence": 3,
+            "sourceTimeMs": 1030,
+            "observedTimeMs": 1030,
+            "origin": "native-physical",
+            "nativeIngressSequence": 3,
+            "event": {
+              "type": "key-up",
+              "code": "KeyA",
+              "key": "a",
+              "location": 0,
+              "repeat": false,
+              "native": { "message": 257, "keyCode": 65, "scanCode": 30, "extended": false },
+              "modifiers": { "shift": false, "control": false, "alt": false, "meta": false },
+              "transactionId": "synthetic-edit-1",
+              "role": "physical-transition"
+            }
+          }
+        ]
+      },
+      "timing": [
+        { "sampleSequence": 1, "atMs": 20, "order": 3, "segment": 0 },
+        { "sampleSequence": 2, "atMs": 21, "order": 4, "segment": 0 },
+        { "sampleSequence": 3, "atMs": 30, "order": 5, "segment": 0 }
+      ]
+    }
+  ]
+}
