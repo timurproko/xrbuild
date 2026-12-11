@@ -1,6 +1,6 @@
 # Tasks
 
-Plan for the former PR 179 groups 3/4, based on merged PRs 179/181. Four groups map one-to-one and in order to the PR outcomes. All tasks remain unchecked: this publication is a complete plan, not implementation evidence. The coordinator authorizes implementation after publication and confirms 181 merged; stop for a new product decision rather than changing revision-4 C1–C9/H1–H5 silently.
+Plan for the former PR 179 groups 3/4, based on merged PRs 179/181. Four groups map one-to-one and in order to the PR outcomes. Checked tasks record pushed implementation evidence; unchecked tasks remain pending. The coordinator authorizes implementation after publication and confirms 181 merged; stop for a new product decision rather than changing revision-4 C1–C9/H1–H5 silently.
 
 ## 1. Published current-processing hand adapter and state seams
 
@@ -12,11 +12,11 @@ Plan for the former PR 179 groups 3/4, based on merged PRs 179/181. Four groups 
 
 ## 2. Authenticated Hands consumer with retained acquisition
 
-- [ ] 2.1 Register only the exact running standalone Hands session/page after support acknowledgement and expose only hands-kind eligibility; new hands-recorded-input tests cover idle, wrong/retired owner, unsupported document and managed-owned refusal without starting a device.
-- [ ] 2.2 Bind serialized adoption/consumption/control/reset/release through existing authenticated session authority independently of rendering; tests cover paused renderer, five-second wall deadlines, wrong/late ACKs, duplicate target Pause and missing/stale consumer/timeline epochs.
-- [ ] 2.3 Separate producer/control health from viewport progress; retain the same worker/lease/socket/clock/heartbeat and bounded muted drain/ACK with no ingress/interaction/mesh observations; focused session fixtures pass beyond ten seconds and through genuine source/owner retirement without replay-triggered acquisition restart.
-- [ ] 2.4 Implement release/post-Resume sequence and mapped capture-time watermarks, pending discard and current 250-ms freshness/uncertainty/future checks; tests keep missing input Waiting/Stalled, reject even recently muted packets and preserve Pause until new post-Resume capture/resync evidence.
-- [ ] 2.5 Preserve current preset/correction/filter/mesh/view and geometry-versus-appearance reset rules across controls; Hands lifecycle tests and updated Hands/provider/correction docs distinguish drawer Stop from actual Hands Stop and optional mesh failure from input consumption.
+- [x] 2.1 Register only the exact running standalone Hands session/page after support acknowledgement and expose only hands-kind eligibility; new hands-recorded-input tests cover idle, wrong/retired owner, unsupported document and managed-owned refusal without starting a device.
+- [x] 2.2 Bind serialized adoption/consumption/control/reset/release through existing authenticated session authority independently of rendering; tests cover paused renderer, five-second wall deadlines, wrong/late ACKs, duplicate target Pause and missing/stale consumer/timeline epochs.
+- [x] 2.3 Separate producer/control health from viewport progress; retain the same worker/lease/socket/clock/heartbeat and bounded muted drain/ACK with no ingress/interaction/mesh observations; focused session fixtures pass beyond ten seconds and through genuine source/owner retirement without replay-triggered acquisition restart.
+- [x] 2.4 Implement release/post-Resume sequence and mapped capture-time watermarks, pending discard and current 250-ms freshness/uncertainty/future checks; tests keep missing input Waiting/Stalled, reject even recently muted packets and preserve Pause until new post-Resume capture/resync evidence.
+- [x] 2.5 Preserve current preset/correction/filter/mesh/view and geometry-versus-appearance reset rules across controls; Hands lifecycle tests and updated Hands/provider/correction docs distinguish drawer Stop from actual Hands Stop and optional mesh failure from input consumption.
 
 ## 3. Sole-reader normalization and bounded backend scheduler
 

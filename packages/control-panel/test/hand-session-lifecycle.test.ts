@@ -4,6 +4,7 @@ import http from 'node:http';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import { HandSessions } from '../src/hand-session.ts';
+import { RecordedInputBroker } from '../src/recorded-input.ts';
 import { RawHandPublicationBroker, type RawProducer } from '../src/raw-hand-publications.ts';
 import { createHandsSession } from '../ui/hands-session.js';
 import { handProfile } from '@app/runtime/core';
@@ -11,14 +12,14 @@ const delay = (ms = 5) => new Promise<void>(r => setTimeout(r, ms));
 const selection = { provider: { owner: 'core', id: 'simulated' }, revision: 'a'.repeat(64), registryRevision: 'registry' };
 async function until(check: () => boolean) { for (let i = 0; i < 200; i++) { if (check()) return; await delay(); } assert.fail('Lifecycle transition did not settle'); }
 /** OS/ABI coverage lives in native tests; these fakes make every service await/deadline controllable. */
-async function fixture(t: any, heartbeatMs = 1000000, rawPublications?: RawHandPublicationBroker) {
+async function fixture(t: any, heartbeatMs = 1000000, rawPublications?: RawHandPublicationBroker, recordedInputs?: RecordedInputBroker) {
   let now = 0, origin = '', acquired = 0, released = 0, reserved = 0, reservationClosed = 0, bootstraps = 0;
   let mode = 'running', finishPrepare: any, finishReserve: any;
   t.mock.method(performance, 'now', () => now);
   const children: any[] = [], sockets: any[] = [], statuses: any[] = [], activity: string[] = [];
   const prepared = { workerExe: 'fixture/xrb-provider-session.exe', helperExe: 'fixture/xrb-acquisition.exe', runtimeName: 'simulated', config: {}, source: { owner: 'core', id: 'simulated', label: 'Synthetic', version: '1' }, profile: handProfile(), revision: selection.revision };
   const reservation = () => ({ ticket: 'b'.repeat(64), async handoff() {}, async close() { reservationClosed++; } });
-  const service = new HandSessions({ origin: () => origin, platform: 'win32', heartbeatMs, rawPublications, activity: (level, text) => { activity.push(`${level}: ${text}`); },
+  const service = new HandSessions({ origin: () => origin, platform: 'win32', heartbeatMs, rawPublications, recordedInputs, activity: (level, text) => { activity.push(`${level}: ${text}`); },
     acquire: () => { acquired++; return () => { released++; }; },
     prepare: async () => mode === 'preparing' ? new Promise(r => { finishPrepare = () => r(prepared); }) : prepared,
     reserve: (async () => { reserved++; return mode === 'reserving' ? new Promise(r => { finishReserve = () => r(reservation()); }) : reservation(); }) as any,
@@ -277,6 +278,27 @@ test('reload continuity retires the old owning page and drains before a new expl
     assert.equal((await f.call('/status', {}, first.capability)).status, 403, 'retired document cannot control a replacement');
     assert.equal((await f.call('', selection, reloaded.capability)).status, 200);
   } finally { await f.close(); }
+});
+
+test('recorded target requires acknowledged support and the exact live page/session/epoch; retirement never starts acquisition', async t => {
+  const broker = new RecordedInputBroker(), f = await fixture(t, 1000000, undefined, broker);
+  try {
+    const owner = (await f.call('/bootstrap', {})).body.capability, other = (await f.call('/bootstrap', {})).body.capability;
+    const support = { version: 1, hands: 1, stateRecords: 1, paused: false };
+    assert.equal((await f.call('/recorded/register', support, owner)).status, 403); assert.equal(broker.targets().targets.length, 0);
+    const running = (await f.call('', selection, owner)).body, body = { ...support, sessionId: running.sessionId, epoch: running.epoch };
+    assert.equal((await f.call('/recorded/register', body, other)).status, 403);
+    assert.equal((await f.call('/recorded/register', { ...body, epoch: 'old' }, owner)).status, 403);
+    assert.equal((await f.call('/recorded/register', { ...body, stateRecords: 0 }, owner)).status, 409);
+    assert.equal(broker.targets().targets.length, 0);
+    const target = await f.call('/recorded/register', body, owner); assert.equal(target.status, 200);
+    assert.equal(target.body.kind, 'hands'); assert.deepEqual(target.body.supported.map((s: any) => s.kind), ['hands']);
+    assert.equal((await f.call('/recorded/register', body, owner)).body.consumerEpoch, target.body.consumerEpoch, 'repeated support ACK does not replace a live consumer');
+    assert.equal((await f.call('/recorded/next', body, other)).status, 403);
+    assert.equal(f.acquired, 1); assert.equal(f.reserved, 1);
+    await f.call('/stop', { sessionId: running.sessionId }, owner); assert.equal(broker.targets().targets.length, 0);
+    assert.equal((await f.call('/recorded/next', body, owner)).status, 403); assert.equal(f.acquired, 1); assert.equal(f.released, 1);
+  } finally { await f.close(); await broker.close(); }
 });
 
 for (const phase of ['preparing', 'reserving', 'starting', 'running']) test(`panel exit during ${phase} drains the old service and a new panel can acquire`, async t => {

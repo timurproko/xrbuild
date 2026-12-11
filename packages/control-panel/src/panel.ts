@@ -522,7 +522,7 @@ export class Panel {
     this.activity = new ActivityLog(entry => hub.send('activity', entry));
     // Core and plugin code raise toasts on every open page through this one path.
     setPanelNotifier(toast => this.hub.send('toast', toast));
-    this.handSessions = new HandSessions({ origin: () => new URL(this.panelUrl!).origin, meshRetirement: this.meshRetirement, rawPublications: this.rawHandPublications,
+    this.handSessions = new HandSessions({ origin: () => new URL(this.panelUrl!).origin, meshRetirement: this.meshRetirement, rawPublications: this.rawHandPublications, recordedInputs: this.recordedInputs,
       activity: (level, text) => { this.activity.append({ source: 'hands', level, text }); },
       prepare: async request => {
         const prepared = await prepareHandSession(this.repo, this.workspace, request, this.nativeProviders);

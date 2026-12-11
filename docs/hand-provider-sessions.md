@@ -97,6 +97,23 @@ an independent mesh failure; verified cleanup permits the latest requested gener
 Stopping a new gateway revokes its credentials immediately even while an older tree is joining. Panel exit starts
 both retirements and stops input owners before waiting for optional verification.
 
+## Recorded-input consumer authority
+
+The owning running standalone document may explicitly acknowledge version-1 hands/state support at
+`/api/hands/session/recorded/register`. Every operation requires the existing exact Host/Origin/fetch metadata,
+non-simple header, memory page capability and matching session ID/epoch; credentials never enter a URL or
+profile. `next`, `ack`, `pause`, `resync` and `retire` remain on that authority, not extension routes. The core
+registers a single actual hands-kind target only after this acknowledgement. At most one observation and one
+independent cancellation/control request are retained; wrong/late identity/role/sequence ACKs cannot grant credit.
+The five-wall-second operation deadline remains effective without rendering. A stalled consumer channel marks
+the target unavailable and attempts cleanup; it does not pretend the unacknowledged local consumer retired.
+
+Replay retains the same native ownership. Its muted socket drain runs without RAF, validates source health and
+returns credit without applying historical frames to ingress or raw-capture subscribers. Release and Resume
+discard pending frames and establish sequence plus mapped capture-time watermarks; Pause cannot be satisfied
+by a muted pre-Resume packet. Only fresh post-boundary input can ACK live resync. Real provider/owner loss
+uses the ordinary verified teardown, never replay-triggered reacquisition. See [current-processing replay](hands.md#current-processing-recorded-input).
+
 ## Raw recording hooks, without recorder UI
 
 `handsPage.session` exposes `recordingSource()`, `subscribeRawFrames(listener)` and `subscribeLifecycle(listener)`. Each raw listener receives its own unchanged HANDS v2 packet and decoded convenience frame before profile ingress; geometry/filter/render output is never recorded. `hands-provider-format.js` supplies bounded version-1 validation and replay; `createProviderRecording` supplies the raw capture helper. The simplified page does not mount a recorder UI.

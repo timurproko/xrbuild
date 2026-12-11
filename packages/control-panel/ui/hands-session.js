@@ -1,4 +1,5 @@
 import { createSessionClock, sessionPacket, SESSION_BOUNDS } from './hands-session-wire.js';
+import { createHandsRecordedInput } from './hands-recorded-input.js';
 /** One owning page. Socket credit is returned only at the actual consumer frame boundary. */
 export function createHandsSession({ view, replaying = () => false, onStatus = () => {}, fetcher = fetch, Socket = WebSocket, now = () => performance.now(), decode, frame = requestAnimationFrame, cancel = cancelAnimationFrame, requestTimeoutMs = 16000, storage, reloading = globalThis.performance?.getEntriesByType?.('navigation')?.[0]?.type === 'reload' }) {
   let capability = '', bootstrapPromise = null, current = null, disposed = false, generation = 0, raf = 0;
@@ -50,7 +51,7 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
   }
   function retire(s, reason = '') {
     if (!s || current !== s || s.retired) return;
-    s.retired = true; s.pending = null; view.setFrozen?.(false); clearInterval(s.heartbeat); clearInterval(s.pingTimer); clearTimeout(s.syncTimer); clearTimeout(s.freshness); s.socket?.close(); view.clearSession();
+    s.retired = true; s.pending = null; view.setFrozen?.(false); s.replay?.close(); clearInterval(s.health); clearInterval(s.heartbeat); clearInterval(s.pingTimer); clearTimeout(s.syncTimer); clearTimeout(s.freshness); s.socket?.close(); view.clearSession();
     for (const listener of lifecycle) listener({ phase: 'retired', reason, epoch: s.epoch, sessionId: s.sessionId });
     onStatus({ phase: reason ? 'failed' : 'stopping', reason, epoch: s.epoch, sessionId: s.sessionId });
   }
@@ -147,47 +148,60 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
       if (s.retired || disposed) return;
       if (!view.beginSession({ epoch: s.epoch, source: s.source })) throw new Error('Hand viewport did not accept its session');
       if (Object.hasOwn(result, 'handMeshRuntime')) view.setMeshRuntime?.(result.handMeshRuntime);
-      const socket = new Socket(result.url); s.socket = socket; s.consumerStarted = now(); socket.binaryType = 'arraybuffer';
+      const socket = new Socket(result.url); s.socket = socket; s.consumerStarted = s.lastHealthy = now(); socket.binaryType = 'arraybuffer';
       const ping = () => { if (!s.retired && socket.readyState === 1) { const p0 = now(); s.pings.add(p0); if (s.pings.size > 8) s.pings.delete(s.pings.values().next().value); const data = new ArrayBuffer(9), v = new DataView(data); v.setUint8(0, 111); v.setFloat64(1, p0, true); socket.send(data); } };
       socket.onopen = () => { if (s.retired) { socket.close(); return; } socket.send(new TextEncoder().encode(result.observer)); result.observer = ''; ping(); s.pingTimer = setInterval(ping, 2000); };
       s.syncTimer = setTimeout(() => { if (!s.clock.mapping) void stop('Cannot synchronize provider clock'); }, 2000);
       socket.onmessage = event => {
         if (s.retired || current !== s) return;
-        try { const message = sessionPacket(event.data, s.epoch, decode); if (message.type === 'clock') { if (!s.pings.delete(message.clocks[0])) throw new Error('Unsolicited clock reply'); s.clock.sample(message.clocks); } else { if (s.pending) throw new Error('Provider violated frame credit'); s.pending = message; } }
+        try { const message = sessionPacket(event.data, s.epoch, decode); if (message.type === 'clock') { if (!s.pings.delete(message.clocks[0])) throw new Error('Unsolicited clock reply'); s.clock.sample(message.clocks); } else { if (s.pending) throw new Error('Provider violated frame credit'); s.pending = message; s.maxSeen = Math.max(s.maxSeen ?? 0, message.sequence); } drainMuted(s); }
         catch (error) { s.rejected++; void stop(error.message); }
       };
       socket.onerror = () => { if (!s.retired && current === s) void stop('Provider transport failed'); };
       socket.onclose = () => { if (!s.retired) void stop('Provider transport disconnected'); };
+      s.health = setInterval(() => { if (!s.retired && (s.muted || s.paused)) { drainMuted(s); if (now() - s.lastHealthy > 10000) void stop('Provider stopped publishing healthy input'); } }, 50);
+      if (view.recordedSupport) {
+        s.replay = createHandsRecordedInput({ view, now, paused: () => !!s.paused,
+          request: (action, body) => request(action, { ...body, sessionId: s.sessionId, epoch: s.epoch }),
+          onMode(muted) { discardPending(s); s.muted = muted; clearTimeout(s.freshness); if (!muted) liveBarrier(s); } });
+        try { await s.replay.start(); } catch { s.replay.close(); s.replay = null; }
+      }
       notify({ phase: 'waiting', source: s.source, epoch: s.epoch, sessionId: s.sessionId });
     } catch (error) { if (!s.retired) await stop(error.message); throw error; }
+  }
+  function discardPending(s) { const event = s.pending; if (!event || !s.socket || s.socket.readyState !== 1) return; s.pending = null; const ack = new ArrayBuffer(5), v = new DataView(ack); v.setUint8(0, 110); v.setUint32(1, event.transportSequence, true); s.socket.send(ack); }
+  function liveBarrier(s) { discardPending(s); s.liveFloor = now(); s.sequenceFloor = s.maxSeen ?? 0; s.returning = true; s.lastFresh = null; s.stale = false; clearTimeout(s.freshness); }
+  function drainMuted(s) {
+    if (s.retired || current !== s || !(s.muted || s.paused) || !s.pending || !s.clock.mapping) return;
+    try { if (s.clock.admit(s.pending) !== null) s.lastHealthy = now(); discardPending(s); } catch (error) { void stop(error.message); }
   }
   function tick() {
     const s = current;
     if (s && !s.retired && s.socket) {
-      if (s.pending && s.clock.mapping && s.paused) {
-        // Paused: keep the provider's credit and freshness, draw nothing new; the view keeps the last hands.
-        const event = s.pending; s.pending = null; s.lastFresh = now();
-        const ack = new ArrayBuffer(5), v = new DataView(ack); v.setUint8(0, 110); v.setUint32(1, event.transportSequence, true); s.socket.send(ack);
-      } else if (s.pending && s.clock.mapping) {
+      if (s.muted || s.paused) drainMuted(s);
+      else if (s.pending && s.clock.mapping) {
         const event = s.pending; s.pending = null;
         try {
           const mapped = s.clock.admit(event);
-          if (mapped !== null) {
+          if (mapped !== null) s.lastHealthy = now();
+          if (mapped !== null && (!s.returning || !event.filtered && event.sequence > s.sequenceFloor && mapped - s.clock.mapping.uncertainty > s.liveFloor)) {
             // Each subscriber gets its own packet/frame, before shared profile ingress mutates nothing.
             const sample = { epoch: s.epoch, sequence: event.sequence, captureTimeMs: event.frame.captureTimeMs, publishTimeMs: event.frame.hostTimeMs, packet: event.packet, frame: event.frame };
             if (!event.filtered) for (const listener of raw) listener({ ...sample, packet: sample.packet.slice(), frame: structuredClone(sample.frame) });
             if (view.pushFrame({ epoch: s.epoch, sequence: event.sequence, frame: event.frame, capturePageMs: mapped, mappingUncertaintyMs: s.clock.mapping?.uncertainty ?? null })) {
+              if (s.returning) { s.returning = false; void s.replay?.liveResync().catch(() => { if (!s.retired) void stop('Live input resynchronization failed'); }); }
               s.dropped += Math.max(0, event.sequence - (s.lastSequence ?? event.sequence) - 1); s.lastSequence = event.sequence; if (!event.filtered) s.accepted++; s.lastFresh = now(); s.capture = mapped; s.hands = event.frame.hands.length; s.reportedHz = event.frame.trackingHz; if (!event.filtered || s.hands > 0) s.times.push(now()); s.filtered = event.filtered; s.stale = false;
               clearTimeout(s.freshness); s.freshness = setTimeout(() => { if (!s.retired && current === s) { s.stale = true; view.clearHands(); notify({ phase: 'stalled', epoch: s.epoch, sessionId: s.sessionId, trackingFps: null, frameAgeMs: null }); } }, SESSION_BOUNDS.age);
             } else s.rejected++;
-          } else { s.rejected++; view.clearHands(); s.stale = true; }
+          } else { s.rejected++; if (!s.returning) { view.clearHands(); s.stale = true; } }
           const ack = new ArrayBuffer(5), v = new DataView(ack); v.setUint8(0, 110); v.setUint32(1, event.transportSequence, true); s.socket.send(ack);
         } catch (error) { void stop(error.message); }
       }
-      if (!s.retired && s.paused) notify({ phase: 'paused', source: s.source, epoch: s.epoch, sessionId: s.sessionId, diagnostic: s.diagnostic || '', trackingFps: null, frameAgeMs: null });
+      if (!s.retired && s.muted) notify({ phase: s.paused ? 'paused' : 'replay', source: s.source, epoch: s.epoch, sessionId: s.sessionId, trackingFps: null, frameAgeMs: null });
+      else if (!s.retired && s.paused) notify({ phase: 'paused', source: s.source, epoch: s.epoch, sessionId: s.sessionId, diagnostic: s.diagnostic || '', trackingFps: null, frameAgeMs: null });
       else if (!s.retired) {
         const at = now();
-        if (s.socket && at - (s.lastFresh ?? s.consumerStarted) > 10000) { void stop('Tracking stalled: no fresh usable provider frames for 10 seconds (callback, transport or capture age)'); }
+        if (s.socket && at - s.lastHealthy > 10000) { void stop('Tracking stalled: no fresh usable provider frames for 10 seconds (callback, transport or capture age)'); }
         s.times = s.times.filter(t => at - t <= 1000);
         if (s.lastFresh !== null && at - s.lastFresh > SESSION_BOUNDS.age && !s.stale) { s.stale = true; view.clearHands(); }
         notify({ phase: s.lastFresh === null ? 'waiting' : s.stale ? 'stalled' : s.hands ? 'running' : 'no-hands', source: s.source, epoch: s.epoch, sessionId: s.sessionId,
@@ -205,7 +219,7 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
     get active() { return !!current && !current.retired; },
     get paused() { return !!current?.paused && !current.retired; },
     /** Freezes the preview on its last hands while the session keeps acquiring; Resume draws live frames again. */
-    setPaused(value) { const s = current; if (!s || s.retired) return; s.paused = !!value; clearTimeout(s.freshness); view.setFrozen?.(s.paused); if (!s.paused) s.lastFresh = now(); },
+    setPaused(value) { const s = current; if (!s || s.retired) return; s.paused = !!value; clearTimeout(s.freshness); view.setFrozen?.(s.paused); if (!s.paused) liveBarrier(s); void s.replay?.setPaused(s.paused).catch(() => { if (!s.retired) void stop('Hands Pause delivery failed'); }); },
     get stopping() { return !!current?.retired && !current.unresolved; },
     get blocked() { return !!current?.unresolved; },
     recordingSource() { const s = current; return s && !s.retired && s.accepted && view.profile ? { kind: 'xrbuild-hand-session', version: 1, source: { owner: s.source.owner, id: s.source.id, ...(s.source.version ? { version: s.source.version } : {}) }, sessionId: s.sessionId, epoch: s.epoch, profile: view.profile, frameSpace: 'panel-metres', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms', axes: 'x-right,y-up,z-viewer' } : null; },

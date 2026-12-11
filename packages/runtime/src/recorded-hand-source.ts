@@ -24,7 +24,7 @@ export class RecordedHandSource {
     if (!this.liveClock) this.liveClock = this.ingress.inputClock;
     this.origin = this.position = positionMs; this.base = this.at = Math.max(1000, this.wallNow());
     this.epoch = timeline; this.count = this.sequence = this.clip = 0; this.offset = -1; this.capture = null;
-    this.warming = true; this.deadline = this.wallNow() + 5000; this.sampled = []; this.sampledAt = NaN;
+    this.frozen = false; this.warming = true; this.deadline = this.wallNow() + 5000; this.sampled = []; this.sampledAt = NaN;
     this.ingress.setInputClock(() => this.at); this.ingress.reset(this.at); this.resetInteraction();
   }
   setPaused(value: boolean) { this.frozen = value; }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { HandInput } from '/sdk/hands.js';
 import { HandFrameIngress } from '/sdk/hand-source.js';
+import { RecordedHandSource } from '/sdk/recorded-hand-source.js';
 import { HandCorrectionLoader } from '/sdk/hand-correction-loader.js';
 import { HandVisual } from '/sdk/hand-visual.js';
 import { HandMeshClient, meshRuntime } from '/sdk/hand-mesh-client.js';
@@ -82,6 +83,15 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   function clearHands() { rawComparison = null; rawVisual.visible = false; rawVisual.update([], panel); currentHands = []; sceneHands = []; interaction.update([], 1); visual.update([], panel); meshClient?.observed([]); meshClient?.invalidate(); visual.updateMeshes([], panel); tests.reset(); }
   ingress.onReset = clearHands;
   const stream = createHandStream({ ingress, clear: clearHands });
+  const recordedSource = new RecordedHandSource(ingress, { resetInteraction: () => interaction.resetRecordedInput() });
+  let inputReplay = false, reconstructing = false, replayPosition = 0, replayClock = () => replayPosition, liveCapture = null;
+  function updateRecorded(position) {
+    replayPosition = position; currentHands = recordedSource.sample(position);
+    panel.update({ mode: 'world', center: panelCentre, scale: 1 }, camera);
+    sceneHands = currentHands.map(hand => toSceneHand(hand, panel)); tests.setActive(true);
+    interaction.update(sceneHands, 1, { sequence: recordedSource.visibleCapture, visible: recordedSource.visibleCapture !== null });
+    if (meshClient) visual.updateMeshes(meshClient.update(currentHands, recordedSource.inputTime, ingress.generation, visual.parent !== null && visual.visible), panel);
+  }
   function clearLegacy() { for (const object of [...legacy.children]) { object.geometry.dispose(); object.material.dispose(); legacy.remove(object); } }
   async function setProfile(value, { isCurrent = () => true, mode = 'live', correction } = {}) {
     const allowed = () => mode === 'replay' ? !stream.active || recordedSession : !recordedSession;
@@ -99,7 +109,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     pendingProfile?.resolve(false);
     return new Promise(resolve => { pendingProfile = { resolve, apply() {
       if (closed || request !== profileRequest || !isCurrent() || !allowed()) { resolve(false); return; }
-      if (profile && !api.sameHandGeometry(profile, next)) { ingress.reset(performance.now(), 'geometry'); clearHands(); }
+      if (profile && !api.sameHandGeometry(profile, next)) { ingress.reset(ingress.inputClock(), 'geometry'); interaction.resetRecordedInput(); clearHands(); }
       if (correction !== undefined && JSON.stringify(correction) !== correctionConfiguration) {
         ingress.configureCorrection(correctionLoader.module, correction?.settings, undefined, correction?.settingsVersion);
         ingress.providerIdentity = correction?.provider ?? null; correctionConfiguration = JSON.stringify(correction);
@@ -144,20 +154,21 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     if (pendingProfile) { const pending = pendingProfile; pendingProfile = null; pending.apply(); }
     controls.update();
     grid.material.uniforms.focus.value.copy(controls.target); grid.material.uniforms.fade.value = Math.max(1, camera.position.distanceTo(controls.target) * 2.5);
-    if (!frozen) stream.tick();
+    if (!frozen && !inputReplay) stream.tick();
     panel.update({ mode: 'world', center: panelCentre, scale: 1 }, camera);
-    if (!frozen) { currentHands = stream.active ? ingress.sample(now) : []; sceneHands = currentHands.map(hand => toSceneHand(hand, panel)); }
+    if (inputReplay && !reconstructing && !frozen) updateRecorded(replayClock());
+    else if (!frozen) { currentHands = stream.active ? ingress.sample(now) : []; sceneHands = currentHands.map(hand => toSceneHand(hand, panel)); }
     tests.setActive(stream.active && !recordedSession);
-    if (!frozen) interaction.update(sceneHands, 1);
+    if (!frozen && !inputReplay) interaction.update(sceneHands, 1, { sequence: liveCapture, visible: liveCapture !== null });
     if (appearance && tinted !== correcting()) paintSkeletons();
     visual.update(currentHands, panel);
-    rawComparison = showRaw && !recordedSession ? ingress.comparison(now) : null;
+    rawComparison = showRaw && !recordedSession ? ingress.comparison(inputReplay ? recordedSource.inputTime : now) : null;
     rawVisual.visible = !!rawComparison;
     rawVisual.update(rawComparison ? currentHands.filter(h => h.lastSeen === rawComparison.capturePageMs).map(h => {
       const pair = rawComparison.hands.find(p => p.id === h.id);
       return pair ? { ...h, keypoints: pair.rawAdjustedKeypoints, pinching: false, grabbing: false } : h;
     }) : [], panel);
-    if (meshClient && !frozen) visual.updateMeshes(meshClient.update(currentHands, now, ingress.generation, visual.parent !== null && visual.visible), panel);
+    if (meshClient && !frozen && !inputReplay) visual.updateMeshes(meshClient.update(currentHands, now, ingress.generation, visual.parent !== null && visual.visible), panel);
     if (!sized) fit();
     if (sized) { renderer.render(scene, camera); axes.render(renderer, camera); } ticks++;
     if (now - start >= 1000) { onMetrics({ renderFps: ticks * 1000 / (now - start), ...stream.metrics(), ...(recordedSession ? { trackingFps: null } : {}) }); ticks = 0; start = now; }
@@ -166,6 +177,14 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   schedule();
   return {
     setProfile,
+    get recordedSupport() { return !closed && window.top === window && typeof recordedSource.consume === 'function'; },
+    setRecordedClock(clock) { replayClock = clock; },
+    beginRecorded(position, timeline) { if (!stream.active || recordedSession) throw new Error('Running standalone Hands required'); if (!inputReplay) stream.clearHands(); inputReplay = true; reconstructing = true; replayPosition = position; liveCapture = null; recordedSource.reset(position, timeline); },
+    consumeRecorded(event, track, silent) { if (!inputReplay) throw new Error('Hands replay retired'); recordedSource.consume(event, track, silent); if (!silent) { meshClient?.observed(event.data.type === 'hands' ? event.data.frame.hands.map(h => h.id) : []); updateRecorded(event.offsetMs); } },
+    completeRecorded() { recordedSource.reconstructionComplete(); reconstructing = false; updateRecorded(replayPosition); recordedSource.setPaused(frozen); },
+    recordedPosition(position) { if (inputReplay) replayPosition = position; },
+    recordedPause(value) { if (inputReplay && !reconstructing && !frozen) updateRecorded(replayPosition); frozen = !!value; if (!reconstructing) recordedSource.setPaused(frozen); },
+    releaseRecorded() { if (!inputReplay) return; inputReplay = false; liveCapture = null; recordedSource.release(); },
     beginSession(options) { if (stream.active && recordedSession !== (options.mode === 'replay')) return false; const accepted = stream.beginSession(options); if (accepted) { clearLegacy(); recordedSession = options.mode === 'replay'; onStatus({ phase: recordedSession ? 'replay' : 'running', hands: 0 }); } return accepted; },
     setMeshRuntime(value) {
       if (closed || !stream.active || recordedSession) return false;
@@ -184,12 +203,12 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     get meshState() { return meshClient?.state ?? null; },
     get meshStatus() { return meshClient?.status ?? 'None'; },
     get meshConnectError() { return meshClient?.connectError ?? null; },
-    pushFrame(value) { const accepted = stream.pushFrame(value); if (accepted) meshClient?.observed(value.frame.hands.map(h => h.id)); if (accepted) onStatus({ phase: recordedSession ? 'replay' : 'running', hands: value.frame.hands.length }); return accepted; },
+    pushFrame(value) { if (inputReplay) return false; const accepted = stream.pushFrame(value); if (accepted) liveCapture = value.sequence; if (accepted) meshClient?.observed(value.frame.hands.map(h => h.id)); if (accepted) onStatus({ phase: recordedSession ? 'replay' : 'running', hands: value.frame.hands.length }); return accepted; },
     clearHands() { stream.clearHands(); },
     /** Holds the drawn hands while the session is paused. */
     setFrozen(value) { frozen = !!value && stream.active; },
-    clearSession() { correctionRequest++; correctionLoader.close(); correctionConfiguration = ''; ingress.configureCorrection(null); frozen = false; pendingProfile?.resolve(false); pendingProfile = null; profileRequest++; closeMesh(); stream.clearSession(); recordedSession = false; onStatus({ phase: 'idle', hands: null }); },
-    get replaying() { return recordedSession; },
+    clearSession() { if (inputReplay) { inputReplay = false; recordedSource.release(); } liveCapture = null; correctionRequest++; correctionLoader.close(); correctionConfiguration = ''; ingress.configureCorrection(null); frozen = false; pendingProfile?.resolve(false); pendingProfile = null; profileRequest++; closeMesh(); stream.clearSession(); recordedSession = false; onStatus({ phase: 'idle', hands: null }); },
+    get replaying() { return recordedSession || inputReplay; },
     get active() { return stream.active; },
     get profile() { return profile ? structuredClone(profile) : null; },
     get currentHands() { return currentHands; },

@@ -163,6 +163,27 @@ The optional `hands-recordings` export is a contained checked component, not a s
 Its exact asset allowlist serves only legacy reader helpers through `/hands/tools/`; bounded same-origin
 storage operations use `/api/hands/tools/`. No device/model/inference/fusion module is started by loading it.
 
+## Current-processing recorded input
+
+A running standalone Hands page can acknowledge the core recorded-input protocol. Only that live page/session/
+epoch becomes a hands-kind target; idle pages, other owners, legacy replay and managed app documents do not.
+Adoption retains the existing worker, acquisition lease, socket, clock exchange, profile/correction, mesh runtime
+and view. It switches only viewport ingress to the published `RecordedHandSource`. The current pipeline and
+geometry are applied once; no captured settings or legacy `mode: replay` are loaded. Optional mesh failure is
+still skeleton fallback, not input-consumption failure.
+
+Controls and ordered ACKs use the authenticated session channel independently of RAF. Muted native packets
+are validated/drained/ACKed in a bounded slot for source health, never viewport/capture/interaction/mesh evidence.
+The replay input clock is bounded by the core ACK frontier; CPU/transport/control deadlines stay wall based.
+Discontinuities reset hand/target contact barriers. A visible later neutral/exit/front-side capture must re-arm;
+preview, repeated drawing and hidden warm-up cannot activate a test target.
+
+Drawer Stop releases replay, not acquisition. Return to live discards pending input and requires both a later
+source sequence and mapped capture strictly after release (after Resume when target Pause is retained), with
+the existing 250-ms freshness/uncertainty/future checks. Missing input stays Waiting/Stalled. Actual Hands Stop,
+owner loss, heartbeat expiry and worker death retire both the target and acquisition through existing teardown.
+Synthetic adapter/session tests are not physical driver/gesture/mesh acceptance.
+
 ## Data
 
 Default's source, adjustments, correction and mesh selection/settings stay in workspace `config/hands/profile.json`, unchanged

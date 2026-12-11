@@ -231,6 +231,12 @@ export class RecordedInputBroker {
     const l = this.leases.get(leaseId); check(l && this.owners.get(l.target) === l && l.target.descriptor.targetId === targetId && l.target.descriptor.consumerEpoch === consumerEpoch && l.timeline === timelineEpoch && ['awaiting-live-resync','failed'].includes(l.phase), 'consumer-ack-invalid');
     l.phase = l.reason ? 'failed' : 'realtime'; l.freeActivity(); this.owners.delete(l.target); this.changed(l);
   }
+  /** Core consumer clock snapshot, never an extension capability or a new timeline. */
+  consumerClock(targetId: string, consumerEpoch: string) {
+    const target = this.targetsById.get(targetId), l = target && this.owners.get(target);
+    if (!l || target!.descriptor.consumerEpoch !== consumerEpoch) return null;
+    return { ...this.state(l), frontierMs: Math.min(l.outMs, l.clock.due) };
+  }
   private async reconcileTargetPause(l: Lease) {
     // Descriptor updates coalesce into the latest desired flag while adoption/reset/control owns the ACK slot.
     // The operation holding that slot reconciles again on completion; repeated updates are not control failures.
