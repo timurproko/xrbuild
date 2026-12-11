@@ -64,10 +64,11 @@ export async function ensureIdentity(paths,id,toolchain,{log=()=>{},signal,run=p
   const key={keystore:path.join(generation,'android.keystore'),alias:'mobile',password:randomBytes(32).toString('base64url')};
   const input=Buffer.from(key.password+'\n'+key.password+'\n\n');
   try{await run(path.join(toolchain.jdkPath,'bin',process.platform==='win32'?'keytool.exe':'keytool'),['-genkeypair','-storetype','JKS','-keystore',key.keystore,'-alias',key.alias,'-keyalg','RSA','-keysize','3072','-validity','10000','-dname','CN=Local development app'],{input,signal});}finally{input.fill(0);}
-  // New files inherit the protected Windows directory DACL; POSIX tool defaults are tightened before publication.
-  if(process.platform!=='win32')await fs.chmod(key.keystore,0o600);
-  const secret=await fs.open(path.join(generation,'secret.json'),'wx',0o600);
-  try{await secret.writeFile(JSON.stringify({alias:key.alias,password:key.password})+'\n');await secret.sync();}finally{await secret.close();}
+  // DACL inheritance does not set owner: an elevated token can default new files to the administrators group.
+  // Normalize only this generation's new files; never adopt or change an existing identity.
+  await restrict(key.keystore,{create:true});
+  const secretFile=path.join(generation,'secret.json'),secret=await fs.open(secretFile,'wx',0o600);
+  try{await restrict(secretFile,{create:true});await secret.writeFile(JSON.stringify({alias:key.alias,password:key.password})+'\n');await secret.sync();}finally{await secret.close();}
   const keyHandle=await fs.open(key.keystore,'r+');try{await keyHandle.sync();}finally{await keyHandle.close();}
   // Validate through the same bounded reader, privately, using a generation-local config root.
   const tempPaths={...paths,config:path.dirname(root)};

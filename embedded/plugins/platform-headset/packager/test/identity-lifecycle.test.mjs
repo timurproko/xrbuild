@@ -20,6 +20,17 @@ async function fixture(t){
  };
  t.after(()=>fs.rm(root,{recursive:true,force:true}));return {root,paths,id,dir,toolchain,run,calls};
 }
+test('new files get explicit user ownership before verification, including elevated-token default owners',async t=>{
+ const f=await fixture(t),owned=new Set(),created=[];
+ const restrict=async(file,{create=false}={})=>{
+  const st=await fs.lstat(file);if(st.isDirectory())return;
+  if(create){if(path.basename(file)==='secret.json')assert.equal(st.size,0,'restrict the secret file before writing its password');owned.add(file);created.push(path.basename(file));}
+  else assert.ok(owned.has(file),'fresh files may default to the elevated token group owner, not the current user');
+ };
+ assert.equal(await ensureIdentity(f.paths,f.id,f.toolchain,{run:f.run,restrict}),true);
+ assert.deepEqual(created.sort(),['android.keystore','secret.json']);
+});
+
 test('first identity is atomic, private, random, logged only twice and then reused unchanged',async t=>{
  const f=await fixture(t),logs=[];assert.equal(await identityState(f.paths,f.id),'absent');assert.deepEqual(await fs.readdir(f.paths.config),[]);
  assert.equal(await ensureIdentity(f.paths,f.id,f.toolchain,{run:f.run,log:s=>logs.push(s)}),true);
@@ -44,9 +55,15 @@ for(const state of ['empty','missing key','missing secret','malformed','password
 });
 test('failure, cancellation and permission refusal leave no partial final directory',async t=>{
  for(const state of ['tool failure','permissions','cancel']){
-  const f=await fixture(t),controller=new AbortController();
-  const run=async(...args)=>{await f.run(...args);if(args[1].includes('-genkeypair')){if(state==='cancel')controller.abort();else throw Error('private tool output');}};
-  await assert.rejects(ensureIdentity(f.paths,f.id,f.toolchain,{run:state==='permissions'?f.run:run,restrict:state==='permissions'?async()=>{throw Error('permissions');}:privateStorage,signal:controller.signal}));
+  const f=await fixture(t),controller=new AbortController();let generated=0;
+  const run=async(...args)=>{await f.run(...args);if(args[1].includes('-genkeypair')){generated++;if(state==='cancel')controller.abort();else throw Error('private tool output');}};
+  await assert.rejects(ensureIdentity(f.paths,f.id,f.toolchain,{run:state==='permissions'?f.run:run,restrict:state==='permissions'?async()=>{throw Error('permissions');}:privateStorage,signal:controller.signal}),error=>{
+   if(state==='permissions')assert.match(error.message,/^permissions$/);
+   else if(state==='tool failure')assert.match(error.message,/^private tool output$/);
+   else assert.equal(controller.signal.aborted,true);
+   return true;
+  });
+  assert.equal(generated,state==='permissions'?0:1,'the intended failure phase must actually be reached');
   await assert.rejects(fs.access(f.dir));if(state!=='permissions')assert.deepEqual((await fs.readdir(path.dirname(f.dir))).sort(),['.control']);
  }
 });
