@@ -26,20 +26,15 @@ Plan for the former PR 179 groups 3/4, based on merged PRs 179/181. Four groups 
 - [x] 3.4 Serialize iterator cancellation/return before checkpoint lookup, replacement seek/range iteration or reader close; real-reader integration tests cover drag supersession, reconstruction failure/timeouts, mutation/read errors, Out/Stop/selection/owner loss and no leaked pinned handles.
 - [x] 3.5 Wire common activity reservation and RecordingLibrary active/revision guards through scheduler cleanup; tests cover capture/playback conflict, extension disable/restart, active edit/delete refusal and failed cleanup remaining busy; document memory/normalizer/support boundaries without claiming native digital delivery.
 
-## 4. Existing transport integration and documentation repair
+## 4. Existing transport integration
 
 - [x] 4.1 Bind existing Play/Stop/position/In/Out and singular selection to backend ACKed state; embedded/browser tests cover selection release without auto-Play, Stop retaining position, Play at Out restarting In, preserved target Pause and stale response/revision fencing.
 - [x] 4.2 Keep the same flat rows/strip and settled Input recorder naming/technical hand-recorder identity, no chooser/player/speed/loop or Play/Stop tooltip; isolated actual-plugin/Hands browser fixtures cover light/dark/narrow layouts, held range drafts, closed drawer/backend continuity and exclusion of orbit/panel/settings input.
-- [ ] 4.3 Fix openspec/changes/archive/2026-12-11-hand-recorder-playback-hands/design.md:7 to ../../../../docs/recorded-input-contract.md without changing historical acceptance metadata; add path-resolution coverage and reconcile delivered-state documentation across recorded-input/Hands/session/correction/recorder references.
-- [x] 4.4 Run changed focused tests and local CI public-build/embedded-boundaries steps with explicit isolated roots, plus published-entry/module-boundary checks; report exact head, optional skips/TODOs, bounded reader/queue evidence and actual target versus synthetic coverage without waiting on CI.
-
-Task 4.3 is delivery-blocked: the shared final body check counts the archived PR 179 design edit as a second
-OpenSpec change (`draft-delivery-change-count`). Its one-line repair and path-resolution regression passed
-locally but are preserved in the task worktree's ignored `.artifacts/archive-link-repair.patch`, not shipped or
-claimed complete. No guard exemption, readiness change or unauthorized scope split is used; the final outcome
-stays unchecked pending a workflow-compatible disposition of that approved documentation repair.
+- [x] 4.3 Run changed focused tests and local CI public-build/embedded-boundaries steps with explicit isolated roots, plus published-entry/module-boundary checks; report exact head, optional skips/TODOs, bounded reader/queue evidence and actual target versus synthetic coverage without waiting on CI.
 
 ## Workflow follow-up
+
+- The coordinator withdrew the archived foundation link repair from PR 185. It belongs to the separate crew backlog task `recorded-input-archive-link`, not this change or its completion criteria.
 
 - Physical hand acceptance uses only the person's sole working tracker and the first real clip created by capture; until capture lifecycle produces it, tests are synthetic and no driver/camera/gesture/mesh quality claim is made. Optional processor choice remains a non-blocking acceptance detail.
 - Native managed mouse/keyboard/text delivery, capture lifecycle/Record UI/active-Max timer and browser/unmanaged/package/controller adapters remain their separate owners' work. A supported kind lacking a lossless normalizer is refused, never silently dropped or mapped by guesswork.

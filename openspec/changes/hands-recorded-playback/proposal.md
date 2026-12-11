@@ -10,7 +10,9 @@ The merged replay foundation (PR 179) coordinates typed input but registers no p
 - Register only an authenticated, explicitly running standalone Hands consumer with hand-kind support. Retain the same worker/acquisition lease and bounded muted live drain; release returns only through fresh sequence/capture watermarks. Managed-owned Hands is not a second app target.
 - Add recorder-side scheduler/normalization consuming PR 181's `input-recording-reader` export, never a second file reader/index/parser. Preserve v2 normalization, verified incomplete prefixes, all-supported track projection and one global credit/order; handle storage metadata as ordered non-activating state, never fake hands or silent sequence loss.
 - Bind the approved existing drawer strip and singular selection to acknowledged playback/range/position state. Keep hand-recorder technical identity, no chooser/player/speed/loop, and no Play/Stop tooltips. Capture source/Record UI remains its separate owner's work.
-- Repair the merged foundation archive's design link to `../../../../docs/recorded-input-contract.md` and document delivered versus still-unsupported targets. Preserve the revision-4 C1–C9/H1–H5 contract and the accepted one-second hand warm-up.
+- Document delivered versus still-unsupported targets. Preserve the revision-4 C1–C9/H1–H5 contract and the accepted one-second hand warm-up.
+
+The coordinator withdrew the archived foundation link repair from this PR; it remains the separate crew backlog task `recorded-input-archive-link`. Functional/product scope is unchanged, and no archived document or workflow guard is changed here.
 
 ## Capabilities
 

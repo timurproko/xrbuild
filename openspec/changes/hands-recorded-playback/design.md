@@ -79,7 +79,7 @@ Use existing owner-scoped extension request/state routes. Play/Stop/seek/range/s
 
 Keep technical hand-recorder ID/config/library. Use settled Input recorder user-facing naming as part of this integration without duplicating capture-owned UI changes. Do not add a Record command/source/active-duration timer; capture lifecycle remains separate. Update Hands/provider/correction/recorded-input and embedded recorder docs to distinguish legacy frozen replay, new current-target input and actual supported targets.
 
-Repair only the archived foundation design's broken shared-contract href from three to four parent segments (`../../../../docs/recorded-input-contract.md`), keeping archived historical meaning and manifest metadata unchanged. Add a path-resolution regression/check so archive depth is exercised. This documentation repair belongs to outcome 4; planning does not silently mark that outcome implemented.
+The coordinator withdrew the archived foundation link repair from this PR. Its repair and path-resolution regression belong to the separate crew backlog task `recorded-input-archive-link`; no historical archive or acceptance metadata changes here. This disposition changes no functional/product outcome and requires no workflow or guard change.
 
 ## Implemented protocol details
 
@@ -100,7 +100,7 @@ after the library pin/input lease clear. No captured settings, extra reader or d
 1. Runtime hand/state API: published browser graph/surface/module-boundary checks; current-profile/correction/clock/mesh input equivalence, 255 hands/empty/ties, causal warm-up bounds and exact shared contact oracle. Commands: runtime-filtered tsx tests for recorded-hand-source, hand-correction-ingress, hand-mesh-page and contact fixtures; API surface/recorded-input tests.
 2. Hands target: node tests for hands-recorded-input and existing hand-session/clock/transport seams; independent paused-render control, muted drain longer than ten seconds, same worker/lease, duplicate Pause and missing/stale epoch regressions, fresh release/Resume and actual retirement. Inert test sources never become product targets.
 3. Reader/scheduler: embedded playback tests use the actual merged reader/writer fixtures for v2/v3, metadata/equal-time sequence, incomplete frontier, file mutation, interrupted iterators, state-only events, supported-but-unrepresentable refusal, global backpressure, seek/Out and capture conflict. Assert reader stats/bounded look-ahead, no second parser/import boundary.
-4. Single transport: actual plugin/Hands test seams in real isolated browser, light/dark/narrow layouts, held range drag/latest selection, Stop versus Hands Stop, backend work with drawer closed, no extra chooser/tooltip/viewport; link resolution check; relevant docs match delivered facts.
+4. Single transport: actual plugin/Hands test seams in real isolated browser, light/dark/narrow layouts, held range drag/latest selection, Stop versus Hands Stop, backend work with drawer closed, no extra chooser/tooltip/viewport; relevant docs match delivered facts.
 
 During implementation run focused changed tests and the CI public-build/embedded-boundaries test steps locally; include the Node module-boundaries gate and published-entry browser fixture so the previous CI mistake cannot recur. Use installed browser/toolchains, isolated output roots and existing public test harnesses; no full unrelated suite, no CI polling. Report optional skips/TODOs honestly.
 
@@ -117,4 +117,4 @@ Physical acceptance remains the person's sole working tracker only, using the fi
 
 ## Migration / rollback
 
-No file/settings/provider ABI migration or raw rewrite. Keep legacy formats/readers/replay semantics. Publish additive API seams and pins before consumers. Rollback retires target/lease and scheduler, closes its reader, preserves clips/presets and leaves ordinary live Hands usable. The archived link fix does not rewrite acceptance metadata or a merged PR body. Stop and raise a coordinator decision if implementation needs to change product scope, C1–C9/H1–H5 meaning, storage grammar or supported typing semantics.
+No file/settings/provider ABI migration or raw rewrite. Keep legacy formats/readers/replay semantics. Publish additive API seams and pins before consumers. Rollback retires target/lease and scheduler, closes its reader, preserves clips/presets and leaves ordinary live Hands usable. Stop and raise a coordinator decision if implementation needs to change product scope, C1–C9/H1–H5 meaning, storage grammar or supported typing semantics.
