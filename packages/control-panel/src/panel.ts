@@ -2094,7 +2094,7 @@ ${target.identity.slug}`;
     const packager = packagerFor(this.packagers, packaging.platform)!.packager;
     if (!packager.setupStatus) return { state: 'ready' };
     let status: unknown;
-    try { status = await packager.setupStatus(); }
+    try { status = await packager.setupStatus({ identity: Object.freeze(packageIdentityOf(this.manifestOf(p), packaging.platform, packager.identityFields)) }); }
     catch { return { state: 'unavailable', reason: 'Could not check packaging prerequisites. Try again later.' }; }
     if (!validSetupStatus(status)) return { state: 'unavailable', reason: 'Packager returned an invalid prerequisite status.' };
     // Only the documented fields reach the browser.

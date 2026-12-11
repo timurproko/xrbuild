@@ -139,6 +139,35 @@ test('setup requires a read-only status hook; old packagers stay discoverable', 
   assert.ok(result.found.some(({ packager }) => packager.name === 'headset' && !packager.setup));
 });
 
+test('selected package identity reaches setup status and blocks Build before pipeline staging', async t => {
+  const { repo, core, panel, projects } = await fixture(true);
+  t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const found = panel.packagers.found.find(item => item.packager.name === 'fake')!;
+  const identities: Array<Readonly<Record<string, string>>> = [];
+  found.packager = { ...found.packager,
+    identityFields: [{ key: 'id', label: 'ID', kind: 'text', required: true, hidden: true, deriveStyle: 'filename', followsTitle: true }, { key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
+    validate: () => [], setup: async () => {},
+    async setupStatus(options) {
+      assert.ok(options); assert.ok(Object.isFrozen(options.identity));
+      identities.push(options.identity);
+      return { state: 'setup-required', reason: `Signing is not set up for ${options.identity.id}. Provision the existing identity manually.`,
+        steps: [{ id: 'signing', label: 'App signing identity', state: 'missing', installable: false }] };
+    },
+    async build() { assert.fail('an incomplete identity must not reach the pipeline target'); },
+  };
+  const project = projects.demo;
+  project.manifest = { ...project.manifest!, plugins: { fake: { id: 'stale-id', title: 'Package Title', version: '1.0.0' } } };
+  const status = await panel.packageSetupStatus(project);
+  assert.equal(status.state, 'setup-required');
+  assert.equal(status.steps![0].id, 'signing');
+  assert.deepEqual(identities[0], { id: 'Package Title', title: 'Package Title', version: '1.0.0' });
+  await assert.rejects(panel.packageBuild(project, {}), /Signing is not set up for Package Title/);
+  await assert.rejects(panel.packageSetup(project, false, 'signing'), /this setup step cannot be installed/);
+  assert.equal(panel.jobs.list().length, 0, 'no resolve, stage, verify, target or key-install job is admitted');
+  assert.deepEqual(identities.at(-1), identities[0], 'status and Build use the same derived identity');
+  await assert.rejects(fs.access(path.join(repo, 'builds')));
+});
+
 async function finished(panel: Panel, id: string) {
   for (let i = 0; i < 200; i++) {
     const j = panel.jobs.list().find((x) => x.id === id);

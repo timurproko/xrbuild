@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {test} from 'node:test';
 import {createPackager,launcherRoute,serveIcon} from '../src/packager.mjs';
 import {contextPaths,read} from '../src/ownership.mjs';
+import {signingStep} from '../src/signing.mjs';
 import {identityErrors,versionCode} from '../src/identity.mjs';
 import {buildApk,twaManifestData,embedAssets} from '../src/mobile-build.mjs';
 import {toolchainDescriptor} from '../src/toolchain.mjs';
@@ -43,6 +44,61 @@ test('embedded default needs no publisher; published mode omits built assets and
  await build(p,{...f.options,project:{...f.options.project,embed:false,identity:{...f.options.project.identity,version:'0.1.1'}}});
  assert.deepEqual(modes,[true,false]);
  await assert.rejects(build(p,{...f.options,project:{...f.options.project,embed:false,launchUrl:undefined}}),/Publish/);
+});
+
+// A reviewed synthetic inventory makes all tool rows ready without loading or running native tools.
+async function configuredTools(f){
+ const module=Buffer.from('export default {};'),notice=Buffer.from('Synthetic test notice');
+ await f.write(path.join(f.config,'toolchain/index.mjs'),module);await f.write(path.join(f.config,'toolchain/LICENSE'),notice);
+ const gradle=await f.write(path.join(f.root,'gradle'),'synthetic-tool-not-executable');
+ await f.write(path.join(f.config,'toolchain.json'),JSON.stringify({version:1,reviewed:true,embeddedWebViewVersion:1,source:{url:'https://example.test/source.tgz',version:'1.0.0',sha256:'a'.repeat(64),license:'Test-only',notice:'LICENSE'},module:'index.mjs',files:[{path:'index.mjs',sha256:hash(module)},{path:'LICENSE',sha256:hash(notice)}],jdkPath:f.root,sdkPath:f.root,gradleCommand:gradle,manifestOptions:{}}));
+ f.context.config.values.toolchainConfigured=true;
+}
+for(const missing of ['signing folder','package folder','android.keystore','secret.json'])test(`app signing preflight reports missing ${missing} without staging or replacing identity`,async t=>{
+ const f=await fixture(t);await configuredTools(f);
+ const p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:async()=>assert.fail('preflight must not build')});
+ const identity=f.options.project.identity;
+ assert.equal((await p.setupStatus({identity})).state,'ready');
+ if(missing==='signing folder')await fs.rm(path.dirname(f.keyDir),{recursive:true});
+ else if(missing==='package folder')await fs.rm(f.keyDir,{recursive:true});
+ else await fs.unlink(path.join(f.keyDir,missing));
+ const status=await p.setupStatus({identity}),step=status.steps.find(s=>s.id==='signing');
+ assert.equal(status.state,'setup-required');assert.equal(step.state,'missing');assert.equal(step.installable,false);
+ assert.ok(status.steps.filter(s=>s.id!=='signing').every(s=>s.state==='ready'));
+ assert.match(status.reason,/signing is not set up/);assert.ok(status.reason.includes('config/plugins/platform-headset/signing/'+identity.id+'/'));
+ assert.match(status.reason,/android\.keystore and secret\.json/);assert.match(status.reason,/manually/);
+ assert.ok(step.detail.includes('config/plugins/platform-headset/signing/'+identity.id+'/'));assert.match(step.detail,/Manually provision/);
+ assert.ok(status.reason.length<=500);assert.ok(step.detail.length<=300);
+ assert.doesNotMatch(JSON.stringify(status),/ENOENT|lstat|private-test-password|synthetic-key-not-real/);
+ await assert.rejects(build(p,f.options),error=>{assert.match(error.message,/signing is not set up/);assert.doesNotMatch(error.message,/ENOENT|lstat/);return true;});
+ await assert.rejects(fs.access(f.options.out));
+ if(missing==='signing folder'||missing==='package folder')await assert.rejects(fs.access(f.keyDir));
+ else{await assert.rejects(fs.access(path.join(f.keyDir,missing)));const remaining=missing==='secret.json'?'android.keystore':'secret.json';assert.deepEqual(await fs.readFile(path.join(f.keyDir,remaining)),remaining==='secret.json'?f.secret:f.key);}
+});
+test('missing signing row retains the full directory for the longest accepted package ID',async t=>{
+ const f=await fixture(t),id='a.'+'b'.repeat(198),step=await signingStep({config:f.config},id);
+ assert.equal(step.state,'missing');assert.ok(step.detail.includes('config/plugins/platform-headset/signing/'+id+'/'));
+ assert.ok(step.detail.length<=300,'the row must pass the core setup-status validator without truncation');
+});
+test('complete synthetic signing status is app-specific and leaves identity bytes unchanged',async t=>{
+ const f=await fixture(t);await configuredTools(f);const p=await createPackager(f.context);
+ const identity=f.options.project.identity,status=await p.setupStatus({identity});
+ assert.equal(status.state,'ready');assert.equal(status.steps.length,5);assert.ok(status.steps.every(s=>s.state==='ready'));
+ assert.equal((await p.setupStatus({identity:{...identity,id:'com.example.other'}})).state,'setup-required');
+ assert.equal((await p.setupStatus({identity:{...identity,id:'../escape'}})).state,'unavailable');
+ assert.equal((await p.setupStatus({identity})).state,'ready');
+ assert.deepEqual(await fs.readFile(path.join(f.keyDir,'android.keystore')),f.key);assert.deepEqual(await fs.readFile(path.join(f.keyDir,'secret.json')),f.secret);
+ assert.deepEqual((await fs.readdir(f.keyDir)).sort(),['android.keystore','secret.json']);
+});
+test('signing status refuses unsafe or malformed identities without exposing their contents',async t=>{
+ const f=await fixture(t);await configuredTools(f);const p=await createPackager(f.context),identity=f.options.project.identity;
+ const secret=path.join(f.keyDir,'secret.json');await fs.writeFile(secret,'{"password":"private-test-password"');
+ assert.equal((await p.setupStatus({identity})).state,'setup-required');assert.doesNotMatch(JSON.stringify(await p.setupStatus({identity})),/private-test-password/);
+ await fs.writeFile(secret,f.secret);await fs.rename(secret,secret+'.original');await fs.link(secret+'.original',secret);
+ assert.equal((await p.setupStatus({identity})).state,'setup-required');
+ const key=path.join(f.keyDir,'android.keystore');await fs.rename(key,key+'.original');await fs.link(key+'.original',key);
+ const prepared=await createPackager(f.context,{loadToolchain:async()=>({})});await assert.rejects(build(prepared,f.options),/ownership|plain and unlinked/);
+ assert.equal((await p.setupStatus({identity})).state,'setup-required');
 });
 
 test('canonical routes require clean HTTPS and do not adopt another site',()=>{
