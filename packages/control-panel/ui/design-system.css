@@ -968,10 +968,9 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-controller-mark { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .xrb-controller-glyph { fill: currentColor; stroke: none; font: 600 13px var(--font-sans); }
 .xrb-controller-input.is-active .xrb-controller-shape, .xrb-controller-input.is-active .xrb-controller-mark { stroke-width: 3; }
-.xrb-controller-callout { display: grid; grid-template-columns: 10px minmax(0, 1fr); grid-template-areas: "dot label" ". control"; column-gap: 8px; row-gap: var(--xrb-space-field); align-items: center; color: var(--xrb-input); }
-.xrb-controller-dot { grid-area: dot; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
-.xrb-controller-label { grid-area: label; color: var(--muted); font-size: .8rem; }
-.xrb-controller-callout > .dropdown, .xrb-controller-reserved { grid-area: control; color: var(--fg); }
+.xrb-controller-callout { min-width: 0; }
+.xrb-controller-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--xrb-input); }
+.xrb-controller-label { display: flex; align-items: center; gap: 8px; }
 .xrb-controller-reserved { color: var(--muted); font-size: .9rem; padding: 7px 0; }
 .xrb-controller-callout.is-active .xrb-controller-label { color: var(--fg); }
 .xrb-controller-map.is-stacked { grid-template-columns: minmax(0, 1fr); }

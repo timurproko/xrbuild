@@ -2,7 +2,7 @@
 // choices that fit that slot. The slots and the slot logic are the runtime's CONTROLLER_SLOTS, slotValue and setSlotValue,
 // served from the runtime (/sdk/controller-schemas.js), so nothing here repeats the list of inputs or actions.
 import { controllerAnchors, controllerArtSvg, SLOT_GROUP } from '/controller-art.js';
-import { openDropdown, refreshDropdown } from '/design-system.js';
+import { openDropdown, refreshDropdown, renderField } from '/design-system.js';
 import { CONTROLLER_SLOTS, setSlotValue, slotValue } from '/sdk/controller-schemas.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -34,7 +34,7 @@ function callout(slot, bindings, actions, readOnly) {
     ? '<span class="xrb-controller-reserved">Reserved by the system</span>'
     : calloutMenu(slot, slotValue(bindings, slot), actions, readOnly);
   return `<div class="xrb-controller-callout" data-slot="${slot.hand}.${slot.id}" data-group="${group}"${slot.kind === 'reserved' ? ' data-reserved' : ''}>
-    <span class="xrb-controller-dot" aria-hidden="true"></span><span class="xrb-controller-label">${esc(slot.label)}</span>${body}</div>`;
+    ${renderField(`<span class="xrb-controller-label">${esc(slot.label)}<span class="xrb-controller-dot" aria-hidden="true"></span></span>`, body, { tag: 'div' })}</div>`;
 }
 
 /** Keep each input colour together, then follow drawing height within the group. */
