@@ -9,15 +9,15 @@ An explicit headset Build SHALL create a unique local-development signing identi
 #### Scenario: First local build
 - **WHEN** tools are ready and the selected app's signing directory does not exist
 - **THEN** Build creates its private identity in the selected workspace and continues using that identity
-- **AND** one clear log line names the package ID, states that a new local identity was created and gives its workspace location
+- **AND** the existing build dialog log contains one creation line naming the package ID and one location/backup line, without a new dialog, button, toast or user step
 
 #### Scenario: Read-only readiness before first build
 - **WHEN** prerequisites are checked for an app with no identity directory
-- **THEN** no signing files or locks are created and the signing row explains creation on first Build without requiring Setup solely for signing
+- **THEN** no signing files or locks are created and the signing row simply shows ready without requiring Setup solely for signing
 
 #### Scenario: Identity becomes ready
 - **WHEN** the checklist is checked after automatic creation
-- **THEN** the signing row is ready and identifies the local identity's package ID and location with the same creation note
+- **THEN** the signing row simply shows ready; creation/location notes remain only in the build log
 
 #### Scenario: Tools are not ready
 - **WHEN** the app lacks a signing identity and its required toolchain is missing
