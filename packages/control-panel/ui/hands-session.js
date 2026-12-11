@@ -117,14 +117,31 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
   }
   // Only authenticated snapshots of this live consumer may change its freeze state. The local
   // fence rejects reads begun before a newer control, including a delayed heartbeat/status reply.
-  function syncPause(s, status, fence) {
-    if (!s || disposed || current !== s || s.retired || fence !== s.pauseFence || !view.active || !status.owns || status.sessionId !== s.sessionId || status.phase !== 'running' || typeof status.paused !== 'boolean') return false;
-    if (s.paused !== status.paused) {
-      s.paused = status.paused; view.setFrozen?.(s.paused); clearTimeout(s.freshness);
-      if (!s.paused) s.lastFresh = now();
-      notify({ phase: s.paused ? 'paused' : 'waiting', source: s.source, epoch: s.epoch, sessionId: s.sessionId, diagnostic: s.diagnostic || '' });
-    }
-    return true;
+  async function syncPause(s, status, fence) {
+    const alive = () => s && !disposed && current === s && !s.retired && fence === s.pauseFence;
+    if (!alive() || !view.active || !status.owns || status.sessionId !== s.sessionId || status.phase !== 'running' || typeof status.paused !== 'boolean' || typeof status.pauseKnown !== 'boolean' || !Number.isSafeInteger(status.pauseRevision) || status.pauseRevision < s.appliedPauseRevision) return false;
+    const revision = status.pauseRevision;
+    if (s.pauseApplication?.revision === revision) return s.pauseApplication.work;
+    const work = (async () => {
+      try {
+        s.appliedPauseRevision = revision;
+        if (!status.pauseKnown && typeof view.setFrozen !== 'function') throw new Error('Hands viewport cannot acknowledge Pause');
+        if (!status.pauseKnown || s.paused !== status.paused) {
+          const changed = s.paused !== status.paused;
+          s.paused = status.paused; view.setFrozen?.(s.paused); clearTimeout(s.freshness);
+          if (changed && !s.paused) s.lastFresh = now();
+          if (changed) notify({ phase: s.paused ? 'paused' : 'waiting', source: s.source, epoch: s.epoch, sessionId: s.sessionId, diagnostic: s.diagnostic || '' });
+        }
+        if (!status.pauseKnown) {
+          const applied = await request('/pause-applied', { sessionId: s.sessionId, commandId: status.pauseCommandId, revision, paused: s.paused }, false);
+          if (!alive()) return false;
+          if (!applied.owns || applied.sessionId !== s.sessionId || !applied.pauseKnown || applied.pauseRevision !== revision || applied.pauseCommandId !== status.pauseCommandId || applied.paused !== s.paused || s.appliedPauseRevision !== revision) throw new Error('Hands Pause application was not confirmed');
+        }
+        return alive() && s.appliedPauseRevision === revision;
+      } catch (error) { if (!alive()) return false; await stop(error.message); throw error; }
+    })();
+    s.pauseApplication = { revision, work };
+    try { return await work; } finally { if (s.pauseApplication?.work === work) s.pauseApplication = null; }
   }
   function setPaused(value) {
     const s = current, ownGeneration = generation;
@@ -134,19 +151,25 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
     // or retire this exact consumer if neither its outcome nor ownership can be established.
     const work = s.pauseWork.catch(() => {}).then(async () => {
       if (!alive()) return;
-      const fence = ++s.pauseFence; const paused = !!value;
+      const fence = ++s.pauseFence; const paused = !!value, commandId = crypto.randomUUID();
       try {
         let result;
-        try { result = await request('/pause', { sessionId: s.sessionId, paused }); }
+        try { result = await request('/pause', { sessionId: s.sessionId, paused, commandId, baseRevision: s.appliedPauseRevision }); }
         catch (error) {
           if (!alive()) return;
           try { result = await request('/status', {}, false); } catch { /* No verified state: retire below. */ }
           if (!alive()) return;
-          if (!result || result.paused !== paused || !syncPause(s, result, fence)) { await stop(error.message); throw error; }
+          if (!result || result.pauseCommandId !== commandId || result.paused !== paused) { await stop(error.message); throw error; }
+          const confirmed = await syncPause(s, result, fence);
+          if (!alive()) return;
+          if (!confirmed) { await stop(error.message); throw error; }
           return;
         }
         if (!alive()) return;
-        if (result.paused !== paused || !syncPause(s, result, fence)) throw new Error('Hands Pause state could not be verified');
+        if (result.pauseCommandId !== commandId || result.paused !== paused) throw new Error('Hands Pause state could not be verified');
+        const confirmed = await syncPause(s, result, fence);
+        if (!alive()) return;
+        if (!confirmed) throw new Error('Hands Pause state could not be verified');
       } catch (error) {
         if (alive()) await stop(error.message);
         throw error;
@@ -161,7 +184,7 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
     await bootstrap(); if (disposed || ownGeneration !== generation) return;
     // Renew an idle page before allocating a Start context; renewal never starts capture by itself.
     await request('/status', {}); if (disposed || ownGeneration !== generation) return;
-    const s = { sessionId: null, epoch: null, retired: false, paused: false, pauseFence: 0, pauseWork: Promise.resolve(), profileSequence: -1, clock: createSessionClock({ now }), pending: null, lastFresh: null, accepted: 0, dropped: 0, rejected: 0, times: [], pings: new Set() };
+    const s = { sessionId: null, epoch: null, retired: false, paused: false, pauseFence: 0, appliedPauseRevision: 0, pauseApplication: null, pauseWork: Promise.resolve(), profileSequence: -1, clock: createSessionClock({ now }), pending: null, lastFresh: null, accepted: 0, dropped: 0, rejected: 0, times: [], pings: new Set() };
     current = s; notify({ phase: 'starting' });
     // Status polling also binds heartbeat during slow native create/start; the id is not known until this read.
     let polling = false;
@@ -176,7 +199,7 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
         s.diagnostic = status.diagnostic || s.diagnostic;
         if (status.owns && status.sessionId === s.sessionId && view.active && Object.hasOwn(status, 'handMeshRuntime')) view.setMeshRuntime?.(status.handMeshRuntime);
         if (s.sessionId && (!status.owns || status.sessionId !== s.sessionId || ['failed', 'stopped'].includes(status.phase))) { void stop(status.reason || 'Provider session ended'); return; }
-        syncPause(s, status, pauseFence);
+        await syncPause(s, status, pauseFence);
         if (status.profile && s.sessionId) { try { await applyProfile(s, status.profile); } catch { /* Persistence and actual SDK delivery remain separate; keep the last valid snapshot. */ } }
       } catch (error) { if (!s.retired && current === s) void stop(error.message); } finally { polling = false; }
     }, 1000);
@@ -242,7 +265,7 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
     start, stop,
     async recover(sessionId) { await bootstrap(); const s = current, ownGeneration = generation; const result = await request('/recover', { sessionId }); if (s?.retired && current === s && ownGeneration === generation && !result.busy) complete(s, result); return result; },
     async refreshProfile() { const s = current; if (!s || s.retired) return; const status = await request('/status', {}); if (!s.retired && current === s && status.owns && status.sessionId === s.sessionId && status.profile) await applyProfile(s, status.profile); },
-    async status() { await bootstrap(); const s = current, ownGeneration = generation, pauseFence = s?.pauseFence; const status = await request('/status', {}); if (s?.retired && current === s && ownGeneration === generation && (!status.busy || status.sessionId !== s.sessionId)) complete(s, status); syncPause(s, status, pauseFence); return status; },
+    async status() { await bootstrap(); const s = current, ownGeneration = generation, pauseFence = s?.pauseFence; const status = await request('/status', {}); if (s?.retired && current === s && ownGeneration === generation && (!status.busy || status.sessionId !== s.sessionId)) complete(s, status); await syncPause(s, status, pauseFence); return status; },
     get active() { return !!current && !current.retired; },
     get paused() { return !!current?.paused && !current.retired; },
     /** Freezes the preview on its last hands while the session keeps acquiring; Resume draws live frames again. */

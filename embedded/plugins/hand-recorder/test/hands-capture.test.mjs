@@ -34,7 +34,7 @@ async function fixture(t,options={}){
   };
   const start=(commandId='start')=>capture.start({commandId,headerId:'header',targetEpoch:target.targetEpoch});
   const read=async()=>{const r=await openRecording(path.join(home,'recordings',capture.status().latestSavedId+'.json'));const events=[];for await(const e of r.events())events.push(e);const header=r.header,tracks=r.tracks;await r.close();return{header,tracks,events};};
-  return {home,capture,abort,source,start,read,emit,advance,broadcast,gap(sequence,captureTimeMs){source.lastSequence=sequence;for(const h of handles)h.deliver({kind:'gap',sequence,throughSequence:sequence,captureTimeMs,publishTimeMs:null,reason:'invalid-joint'});},get target(){return target;},set target(v){target=v;broadcast();},set max(v){max=v;},get held(){return held;},get reservations(){return reservations;},get releases(){return releases;},get finishes(){return finishes;},set externalBusy(v){held=v;},get handleCount(){return handles.size;}};
+  return {home,capture,abort,source,start,read,emit,advance,broadcast,get wall(){return now;},gap(sequence,captureTimeMs){source.lastSequence=sequence;for(const h of handles)h.deliver({kind:'gap',sequence,throughSequence:sequence,captureTimeMs,publishTimeMs:null,reason:'invalid-joint'});},get target(){return target;},set target(v){target=v;broadcast();},set max(v){max=v;},get held(){return held;},get reservations(){return reservations;},get releases(){return releases;},get finishes(){return finishes;},set externalBusy(v){held=v;},get handleCount(){return handles.size;}};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -82,6 +82,26 @@ test('backend Max pins the start setting and saves once without frames or a visi
 });
 test('an uncertain target Pause trims to its command frontier instead of claiming active time afterwards',async t=>{
   const f=await fixture(t);await f.start();f.advance(5);f.emit(2,105);await flush();f.advance(995);f.target={...f.target,pauseKnown:false,changedAtMs:1010};await f.capture.finish();const r=await f.read();assert.equal(r.header.durationMs,10);assert.equal(r.header.integrity.reason,'pause-unverified');assert.equal(r.events.filter(e=>e.data.type==='publication').length,1);
+});
+for(const paused of [true,false])test(`unverified ${paused?'Pause':'Resume'} holds Max and excludes publications until consumer confirmation`,async t=>{
+  const f=await fixture(t);await f.start();f.advance(10);f.emit(2,110);await flush();f.advance(10);
+  if(!paused)f.target={...f.target,paused:true,changedAtMs:f.wall};
+  f.target={...f.target,paused,pauseKnown:false,changedAtMs:f.wall};const before=f.capture.status().take.elapsedMs;
+  f.advance(1000);f.emit(3,f.wall-900);await flush();
+  assert.equal(f.capture.status().phase,'recording');assert.equal(f.capture.status().take.pauseKnown,false);assert.equal(f.capture.status().take.elapsedMs,before,'unverified control cannot consume Max');
+  f.target={...f.target,paused,pauseKnown:true,changedAtMs:f.wall};assert.equal(f.capture.status().take.elapsedMs,before,'confirmation cannot backfill uncertain time');
+  f.target={...f.target,paused:false,pauseKnown:true,changedAtMs:f.wall};f.advance(10);f.emit(4,f.wall-900);await flush();f.advance(10);await f.capture.finish();
+  const r=await f.read();assert.equal(r.header.durationMs,40);assert.deepEqual(r.events.filter(e=>e.data.type==='publication').map(e=>e.sourceSequence),[2,4],'uncertain input never becomes valid active-time data');
+});
+test('an unconfirmed control has a wall deadline and saves only its verified prefix',async t=>{
+  const f=await fixture(t);await f.start();f.advance(20);f.target={...f.target,paused:false,pauseKnown:false,changedAtMs:f.wall};f.advance(5000);await f.capture.finish();
+  const r=await f.read();assert.equal(r.header.durationMs,20);assert.equal(r.header.integrity.reason,'pause-unverified');assert.equal(f.releases,1);
+});
+test('unverified control at the arm frontier cannot invent a positive usable prefix',async t=>{
+  const f=await fixture(t);await f.start();f.target={...f.target,pauseKnown:false,changedAtMs:f.wall};f.advance(5000);await f.capture.finish();assert.equal(f.capture.status().take.elapsedMs,0);assert.equal(f.capture.status().phase,'error');assert.equal(f.releases,1);assert.deepEqual(await new RecordingLibrary(f.home).list(),[]);
+});
+test('already-admitted future input is excluded by a verified uncertain-frontier prefix',async t=>{
+  const f=await fixture(t);await f.start();f.emit(2,110);await flush();f.advance(5);f.target={...f.target,pauseKnown:false,changedAtMs:f.wall};await f.capture.finish();const r=await f.read();assert.equal(r.header.durationMs,5);assert.equal(r.header.integrity.reason,'pause-unverified');assert.deepEqual(r.events,[]);
 });
 test('simultaneous target Stop/manual Save is exactly once and stale target epochs cannot start',async t=>{
   const f=await fixture(t);await f.start();f.advance(100);f.target={...f.target,running:false,changedAtMs:1100};await Promise.all([f.capture.finish(),f.capture.finish()]);assert.equal(f.finishes,1);assert.equal(f.releases,1);

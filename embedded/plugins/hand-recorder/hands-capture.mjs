@@ -33,7 +33,7 @@ export function createHandsCapture({workspace,capabilities={},settings=()=>({}),
     if(!t?.running)return 'Start this target before recording.';
     if(!Array.isArray(t.enabledKinds)||!t.enabledKinds.length)return 'Enabled input policy is unavailable.';
     if(t.enabledKinds.some(k=>k!=='hands'))return 'This app enables input kinds whose recording adapters are not available yet.';
-    if(t.pauseKnown===false)return 'The native target Pause acknowledgement is unknown.';
+    if(t.pauseKnown===false)return 'The target Pause application is unverified.';
     if(t.paused)return 'Resume this target before recording.';
     if(!t.sources.length||t.sources.length>Math.min(INPUT_LIMITS.tracks,raw.limits?.handles??8))return 'No supported bounded hand source set is available.';
     if(!t.sources.some(s=>s.eligible&&s.clockMapping))return 'Wait for fresh raw hand publications with a synchronized clock.';
@@ -44,9 +44,10 @@ export function createHandsCapture({workspace,capabilities={},settings=()=>({}),
     refresh();const active=busy(),t=take;
     return {phase:t?.phase??'idle',busy:active,error,latestSavedId,latestSavedPartialReason,saveSerial,
       targets:snapshot.targets.map(target=>({targetId:target.targetId,targetEpoch:target.targetEpoch,headerId:target.headerId,eligible:!active&&!unavailable(target),reason:active?'Another take is recording or saving.':unavailable(target)})),
-      take:t?{id:t.id,headerId:t.target.headerId,targetEpoch:t.target.targetEpoch,elapsedMs:t.startWall===null?0:elapsed(t,t.endWall??now()),maxMs:t.maxMs,paused:t.paused}:null};
+      take:t?{id:t.id,headerId:t.target.headerId,targetEpoch:t.target.targetEpoch,elapsedMs:t.startWall===null?0:elapsed(t,t.endWall??now()),maxMs:t.maxMs,paused:t.paused,pauseKnown:!t.pauseUncertain}:null};
   }
   function clearDeadline(t){if(t.deadline!==null){cancelTimeout(t.deadline);t.deadline=null;}}
+  function clearUncertainty(t){if(t.uncertainTimer!==null){cancelTimeout(t.uncertainTimer);t.uncertainTimer=null;}}
   function armDeadline(t) {
     clearDeadline(t);if(t.phase!=='recording'||t.paused)return;
     t.deadline=timeout(()=>{t.deadline=null;tick();if(t.phase==='recording'&&!t.paused)armDeadline(t);},Math.max(0,t.maxMs-elapsed(t)));
@@ -60,13 +61,23 @@ export function createHandsCapture({workspace,capabilities={},settings=()=>({}),
       void finish(current?.running?'input-policy-changed':'target-stopped',current?.changedAtMs??now(),!current||!!current.running);return;
     }
     if(t.phase==='arming')return;
-    if(current.pauseKnown===false){void finish('pause-unverified',current.changedAtMs,true);return;}
-    if(t.paused!==current.paused){
+    if(current.pauseKnown===false){
+      if(!t.pauseUncertain){
+        const wall=Math.min(now(),Math.max(t.intervals.at(-1).start,current.changedAtMs));
+        if(!t.paused)t.intervals.at(-1).end=wall;
+        t.paused=true;t.pauseUncertain=true;clearDeadline(t);
+        t.uncertainTimer=timeout(()=>{t.uncertainTimer=null;if(t.phase==='recording'&&t.pauseUncertain)void finish('pause-unverified',now(),true);},5000);t.uncertainTimer?.unref?.();
+        // Already-admitted future observations cannot be reclassified into a held interval.
+        if(t.readers.some(r=>r.lastOffset>elapsed(t,wall)))void finish('pause-unverified',wall,true);
+      }
+      return;
+    }
+    if(t.pauseUncertain||t.paused!==current.paused){
       const wall=Math.min(now(),Math.max(t.intervals.at(-1).start,current.changedAtMs));
       if(!current.paused&&t.intervals.length>=128){void finish('pause-boundary-limit',wall,true);return;}
-      if(current.paused)t.intervals.at(-1).end=wall;
+      if(current.paused){if(!t.paused)t.intervals.at(-1).end=wall;}
       else t.intervals.push({start:wall,end:null,activeStart:elapsed(t,wall),index:t.intervals.length});
-      t.paused=current.paused;
+      t.paused=current.paused;t.pauseUncertain=false;clearUncertainty(t);
       if(!t.paused)for(const r of t.readers)r.resumeAfter=current.sources.find(s=>sourceKey(s)===sourceKey(r.source))?.lastSequence??r.lastRead;
       armDeadline(t);
     }
@@ -79,6 +90,7 @@ export function createHandsCapture({workspace,capabilities={},settings=()=>({}),
   }
   function event(t,r,ms,data,clocks=nullClocks(),sourceSequence=null,uncertaintyMs=null,origin='boundary') {
     const ok=t.writer.enqueue({trackId:r.track.trackId,trackSequence:++r.sequence,offsetMs:ms,sourceSequence,clocks,uncertaintyMs,origin,data},++t.ordinal);
+    if(ok)r.lastOffset=ms;
     if(!ok)void finish(t.writer.status.terminal?.reason??'capture-overflow',now(),true);
     return ok;
   }
@@ -137,8 +149,8 @@ export function createHandsCapture({workspace,capabilities={},settings=()=>({}),
     refresh();const target=snapshot.targets.find(t=>t.headerId===headerId&&t.targetEpoch===targetEpoch),reason=unavailable(target);
     if(reason)throw new Error(reason);
     const maxMs=clipLimit(settings().maxDurationSeconds??120)*1000;
-    const lease=activity.reserveCapture(),t={id:randomUUID(),target:structuredClone(target),phase:'arming',paused:false,startWall:null,endWall:null,maxMs,lease,
-      intervals:[],readers:[],ordinal:0,latenessMs:500,deadline:null,checkpoint:null,lastCheckpoint:0,partialReason:null,cleanupBlocked:false,cancelStart:false};
+    const lease=activity.reserveCapture(),t={id:randomUUID(),target:structuredClone(target),phase:'arming',paused:false,pauseUncertain:false,startWall:null,endWall:null,maxMs,lease,
+      intervals:[],readers:[],ordinal:0,latenessMs:500,deadline:null,uncertainTimer:null,checkpoint:null,lastCheckpoint:0,partialReason:null,cleanupBlocked:false,cancelStart:false};
     take=t;error='';
     const work=(async()=>{
       try{
@@ -163,7 +175,8 @@ export function createHandsCapture({workspace,capabilities={},settings=()=>({}),
     if(t.phase==='arming'){t.cancelStart=true;return t.startWork.catch(()=>{}).then(()=>finish(reason,wall,partial));}
     if(t.finishWork)return t.finishWork;
     if(t.phase!=='recording')return Promise.resolve(status());
-    t.phase='saving';t.endWall=Math.max(t.startWall,Math.min(now(),wall));t.duration=Math.max(.001,elapsed(t,t.endWall));t.partialReason??=partial?reason:`${reason}-prefix`;clearDeadline(t);
+    t.phase='saving';t.endWall=Math.max(t.startWall,Math.min(now(),wall));t.duration=Math.max(.001,elapsed(t,t.endWall));t.partialReason??=t.pauseUncertain?'pause-unverified':partial?reason:`${reason}-prefix`;clearDeadline(t);clearUncertainty(t);
+    if(t.pauseUncertain)t.lossAt=Math.min(t.lossAt??Infinity,elapsed(t,t.endWall));
     refresh();const current=snapshot.targets.find(x=>sameTarget(x,t.target));
     for(const r of t.readers){r.through=current?.sources.find(s=>sourceKey(s)===sourceKey(r.source))?.lastSequence??r.lastRead;if(r.lastRead>=r.through){r.controlClose=true;r.handle?.close();}}
     t.finishWork=(async()=>{
