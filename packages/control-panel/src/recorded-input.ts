@@ -48,6 +48,7 @@ interface Lease {
   lastReceipt?: { fingerprint: string; state: RecordedInputState }; lastControl?: { fingerprint: string; state: RecordedInputState };
   pending?: Pending; operations: Set<{ abort: AbortController; deadline: number }>; controlBusy: boolean; dueSince: number | null; reconstructDeadline: number | null;
   freeActivity(): void; removeOwner(): void; releaseWork?: Promise<RecordedInputState>;
+  cleanupCompletion?: { promise: Promise<boolean>; resolve(verified: boolean): void };
 }
 const text = (s: unknown) => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f\x7f]/.test(s);
 const uint = (n: unknown) => Number.isSafeInteger(n) && Number(n) >= 0;
@@ -63,7 +64,15 @@ export class RecordedInputBroker {
     this.now = options.now ?? (() => performance.now()); this.activities = options.activities ?? new InputActivityRegistry(); this.codecs = options.codecs ?? new RecordedInputCodecs();
     this.timer = setInterval(() => this.tick(), 10); this.timer.unref();
   }
-  private changed(l?: Lease) { if (l) l.revision++; this.revision++; for (const listener of this.listeners) { try { listener(this.targets()); } catch { /* plugin listeners cannot break input safety */ } } }
+  private changed(l?: Lease) {
+    if (l) {
+      l.revision++;
+      if (l.cleanupCompletion && (this.owners.get(l.target) !== l || l.phase === 'failed')) {
+        l.cleanupCompletion.resolve(this.owners.get(l.target) !== l); l.cleanupCompletion = undefined;
+      }
+    }
+    this.revision++; for (const listener of this.listeners) { try { listener(this.targets()); } catch { /* plugin listeners cannot break input safety */ } }
+  }
   targets() { return { revision: this.revision, targets: [...this.targetsById.values()].map(t => structuredClone(t.descriptor)) }; }
   /** Registration is not part of the extension facade. Retire only when that exact core consumer retires. */
   registerTarget(value: RecordedInputTarget, consumer: RecordedInputConsumer) {
@@ -84,6 +93,18 @@ export class RecordedInputBroker {
       // Only the old consumer's release ACK may free its activity reservation.
       const cleanup = l ? this.release(l, 'target-retired') : undefined;
       this.changed(); return cleanup;
+    }, whenCleanupComplete: (): Promise<boolean> => {
+      check(target.retired, 'target-not-retired');
+      const l = this.owners.get(target);
+      if (!l) return Promise.resolve(true);
+      if (this.closed || l.phase === 'failed') return Promise.resolve(false);
+      // A release ACK can still be awaiting live resync. Resolve only on verified ownership
+      // removal or genuine failure, not on that intermediate ACK. One waiter per retired lease.
+      if (!l.cleanupCompletion) {
+        let resolve!: (verified: boolean) => void;
+        const promise = new Promise<boolean>(done => { resolve = done; }); l.cleanupCompletion = { promise, resolve };
+      }
+      return l.cleanupCompletion.promise;
     } });
   }
   private descriptor(value: RecordedInputTarget) {
@@ -218,7 +239,9 @@ export class RecordedInputBroker {
   /** Called by the exact registered consumer only after its kind-specific live-state barrier passes. */
   acknowledgeLiveResync(targetId: string, consumerEpoch: string, leaseId: string, timelineEpoch: number) {
     const l = this.leases.get(leaseId); check(l && this.owners.get(l.target) === l && l.target.descriptor.targetId === targetId && l.target.descriptor.consumerEpoch === consumerEpoch && l.timeline === timelineEpoch && ['awaiting-live-resync','failed'].includes(l.phase), 'consumer-ack-invalid');
-    l.phase = l.reason ? 'failed' : 'realtime'; l.freeActivity(); this.owners.delete(l.target); this.changed(l);
+    try { l.freeActivity(); }
+    catch (error) { l.phase = 'failed'; l.reason = 'cleanup-unverified'; this.changed(l); throw error; }
+    l.phase = l.reason ? 'failed' : 'realtime'; this.owners.delete(l.target); this.changed(l);
   }
   private async reconcileTargetPause(l: Lease) {
     // Descriptor updates coalesce into the latest desired flag while adoption/reset/control owns the ACK slot.
@@ -263,5 +286,11 @@ export class RecordedInputBroker {
       this.changed(l); const state = this.state(l); l.lastControl = { fingerprint, state }; if (!fromTarget) await this.reconcileTargetPause(l); this.tick(); return this.state(l);
     } catch (e) { l.controlBusy = false; await this.release(l, failure(e)); throw e; }
   }
-  async close() { if (this.closed) return; this.closed = true; clearInterval(this.timer); await Promise.all([...this.owners.values()].map(l => this.release(l, 'owner-retired'))); this.listeners.clear(); }
+  async close() {
+    if (this.closed) return; this.closed = true; clearInterval(this.timer);
+    await Promise.all([...this.owners.values()].map(l => this.release(l, 'owner-retired')));
+    // Shutdown cannot certify still-owned input. Finish pending waiters without freeing activity.
+    for (const l of this.owners.values()) { l.cleanupCompletion?.resolve(false); l.cleanupCompletion = undefined; }
+    this.listeners.clear();
+  }
 }

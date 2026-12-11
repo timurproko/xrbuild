@@ -123,6 +123,9 @@ exact target/consumer/lease/**timeline**. Failed cleanup remains failed/busy, no
 retirement immediately removes the target and revokes work, but still requires the old consumer's applied
 release receipt before freeing activity. Only that release role can ACK after registration retirement; late
 adoption/consumption receipts cannot. An unreachable sink retains failed/busy cleanup rather than claiming live.
+After retirement, the core-only registration handle's `whenCleanupComplete()` waits through the intermediate
+`awaiting-live-resync` receipt. It resolves true only after verified activity/ownership cleanup, or false on genuine
+cleanup failure or broker shutdown with ownership still held. Pending resync is not permanent failure.
 
 `RecordedInputClock` and `RecordedDigitalState` are also available from the browser-safe replay entry (core
 entry `@app/runtime/recorded-input-source`). The digital helper returns typed effects/cancellation intent;
@@ -147,7 +150,9 @@ object-identity capability, not a serializable descriptor. `registerConsumer` re
 and adapter declarations from the authenticated consumer. Enabled flags are overwritten from core launch policy.
 A child/navigation/reconnect gets a fresh consumer epoch, never the old lease. Unknown routes remove eligibility;
 foreign browser/subframe callbacks cannot revoke the owner. Cleanup failure quarantines this authority and keeps
-activity reserved; it cannot be bypassed by registering a new document.
+activity reserved; it cannot be bypassed by registering a new document. Normal pending live resync instead keeps
+replacement registration waiting until the old consumer and broker acknowledge cleanup. Only the then-current
+permit may register afterward; the retired lease never transfers.
 
 `native/host/src/recorded_input_authority.h` checks actual browser/main-frame/current-URL/run/generation tuples
 and a private per-context nonce. Its constructor requires the native lane's fresh cryptographic nonce factory;

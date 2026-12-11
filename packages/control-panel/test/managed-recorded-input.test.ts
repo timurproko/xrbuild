@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { ManagedRecordedInputConsumer, type ManagedInputKindAdapter, type ManagedInputBoundary } from '@app/runtime/core';
 import { recordedInputConformanceV1, createRecordedInputConformanceHarness } from '@app/runtime/testing';
@@ -43,7 +43,7 @@ async function setup(t: any, options: { kinds?: string[]; enabled?: string[]; re
   const cap = broker.capability(scope);
   const request: RecordedInputAdopt = { requestId: 'fixture-request', targetId: permit.targetId, targetEpoch: permit.targetEpoch, consumerEpoch: permit.consumerEpoch, clipId: 'synthetic-clip', tracks: fixture.tracks,
     durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: options.first === undefined ? 0 : options.first };
-  t.after(async () => { hooks.clear(); unready.clear(); await authority.retire(); await broker.close(); rmSync(scope.workspace, { recursive: true, force: true }); });
+  t.after(async () => { hooks.clear(); unready.clear(); const retirement = authority.retire(); await broker.close(); await retirement; rmSync(scope.workspace, { recursive: true, force: true }); });
   let state: RecordedInputState;
   return { broker, authority, permit, consumer, cap, request, trace, delivered, gates, hooks, unavailable, unready, bind, scope,
     async adopt(overrides: Partial<RecordedInputAdopt> = {}) { return state = await cap.adopt({ ...request, ...overrides }); },
@@ -58,6 +58,7 @@ test('no default adapter, codec or authority construction advertises a productio
   assert.deepEqual(f.consumer.supported(), []); assert.deepEqual(f.cap.targets().targets, []);
   await assert.rejects(f.authority.registerConsumer(f.permit, [], f.consumer), /no-supported-tracks/);
   assert.equal((f.cap as any).registerConsumer, undefined); assert.equal((f.cap as any).observeDocument, undefined);
+  assert.equal((f.cap as any).whenCleanupComplete, undefined);
 });
 test('real main-frame/run identity and exact root route are required; URL claims confer no authority', async t => {
   const f = await setup(t);
@@ -201,6 +202,69 @@ test('new document registration waits for the old consumer applied cleanup recei
   assert.throws(() => f.broker.activities.capability(f.scope).reserveCapture(), /activity-busy/);
   gate.resolve(); await registration; assert.equal(f.state.phase, 'failed'); assert.equal(f.cap.targets().targets.length, 1);
 });
+for (const registerBeforeResync of [true, false]) {
+  test(`retired document cleanup permits replacement after delayed live resync (registration ${registerBeforeResync ? 'before' : 'after'} resync)`, async t => {
+    const f = await setup(t, { kinds: ['hands'], first: null }); await f.adopt(); f.unready.add('hands');
+    const next = f.authority.observeDocument({ ...observation, documentGeneration: 2 })!;
+    const consumer = f.bind(next); let result = 'pending';
+    const register = () => f.authority.registerConsumer(next, consumer.supported(), consumer).then(() => { result = 'registered'; }, e => { result = e.message; });
+    const registration = registerBeforeResync ? register() : undefined;
+    await flush(); const beforeResync = result, released = f.state;
+    assert.equal(released.phase, 'awaiting-live-resync'); assert.equal(f.cap.targets().targets.length, 0);
+    f.advance(60000); await flush(); assert.equal(f.state.phase, 'awaiting-live-resync');
+    assert.throws(() => f.broker.activities.capability(f.scope).reserveCapture(), /activity-busy/);
+    f.unready.delete('hands'); f.gates.delete('hands'); // Actual fixture sink's neutral barrier.
+    assert.equal(f.consumer.acknowledgeLiveResync(released, 'hands'), true);
+    await flush(); const beforeBrokerAck = result;
+    assert.throws(() => f.broker.acknowledgeLiveResync(released.targetId, released.consumerEpoch, released.leaseId, released.timelineEpoch - 1), /consumer-ack-invalid/);
+    assert.throws(() => f.broker.acknowledgeLiveResync(released.targetId, next.consumerEpoch, released.leaseId, released.timelineEpoch), /consumer-ack-invalid/);
+    assert.throws(() => f.broker.activities.capability(f.scope).reserveCapture(), /activity-busy/);
+    f.broker.acknowledgeLiveResync(released.targetId, released.consumerEpoch, released.leaseId, released.timelineEpoch);
+    assert.equal(f.state.phase, 'failed'); assert.equal(f.state.reason, 'target-retired');
+    const capture = f.broker.activities.capability(f.scope).reserveCapture(); capture.release();
+    await (registration ?? register());
+    assert.equal(beforeResync, 'pending'); assert.equal(beforeBrokerAck, 'pending'); assert.equal(result, 'registered');
+    assert.equal(f.cap.targets().targets[0].consumerEpoch, next.consumerEpoch);
+    await f.adopt({ targetId: next.targetId, targetEpoch: next.targetEpoch, consumerEpoch: next.consumerEpoch });
+  });
+}
+
+test('only the current replacement can register after the retired consumer finally resyncs', async t => {
+  const f = await setup(t, { kinds: ['hands'], first: null }); await f.adopt(); f.unready.add('hands');
+  const stale = f.authority.observeDocument({ ...observation, documentGeneration: 2 })!, staleConsumer = f.bind(stale);
+  const staleRegistration = f.authority.registerConsumer(stale, staleConsumer.supported(), staleConsumer);
+  const staleRejected = assert.rejects(staleRegistration, /consumer-retired/);
+  const current = f.authority.observeDocument({ ...observation, documentGeneration: 3 })!, consumer = f.bind(current);
+  let registered = false;
+  const registration = f.authority.registerConsumer(current, consumer.supported(), consumer).then(() => { registered = true; });
+  await flush(); assert.equal(registered, false); assert.equal(f.cap.targets().targets.length, 0);
+  const released = f.state; f.unready.delete('hands'); f.gates.delete('hands');
+  assert.equal(f.consumer.acknowledgeLiveResync(released, 'hands'), true);
+  f.broker.acknowledgeLiveResync(released.targetId, released.consumerEpoch, released.leaseId, released.timelineEpoch);
+  await registration; await staleRejected;
+  assert.equal(f.cap.targets().targets[0].consumerEpoch, current.consumerEpoch);
+});
+test('broker shutdown finishes pending cleanup waiters without claiming activity was freed', async t => {
+  const f = await setup(t, { kinds: ['hands'], first: null }); await f.adopt(); f.unready.add('hands');
+  const next = f.authority.observeDocument({ ...observation, documentGeneration: 2 })!, consumer = f.bind(next);
+  const rejected = assert.rejects(f.authority.registerConsumer(next, consumer.supported(), consumer), /cleanup-unverified/);
+  await flush(); assert.equal(f.state.phase, 'awaiting-live-resync');
+  const retirement = f.authority.retire(); await f.broker.close();
+  assert.equal(await retirement, false); await rejected;
+  assert.ok(f.gates.has('hands')); assert.throws(() => f.broker.activities.capability(f.scope).reserveCapture(), /activity-busy/);
+});
+test('failed activity cleanup cannot turn a late resync into replacement authority', async t => {
+  const f = await setup(t, { kinds: ['hands'], first: null }); await f.adopt(); f.unready.add('hands');
+  const next = f.authority.observeDocument({ ...observation, documentGeneration: 2 })!, consumer = f.bind(next);
+  const rejected = assert.rejects(f.authority.registerConsumer(next, consumer.supported(), consumer), /cleanup-unverified/);
+  await flush(); const released = f.state;
+  f.unready.delete('hands'); f.gates.delete('hands'); assert.equal(f.consumer.acknowledgeLiveResync(released, 'hands'), true);
+  writeFileSync(join(f.scope.workspace, '.xrb/input-activity.lock'), 'replaced-fixture-lock');
+  assert.throws(() => f.broker.acknowledgeLiveResync(released.targetId, released.consumerEpoch, released.leaseId, released.timelineEpoch), /activity-cleanup-unverified/);
+  await rejected; assert.equal(f.state.phase, 'failed'); assert.equal(f.state.reason, 'cleanup-unverified');
+  assert.equal(f.cap.targets().targets.length, 0); assert.throws(() => f.broker.activities.capability(f.scope).reserveCapture(), /activity-busy/);
+});
+
 test('Pause/control works with no rendering and preserves an already-paused target', async t => {
   const f = await setup(t, { paused: true, first: null }); assert.equal((await f.adopt()).paused, true);
   await f.control('reconstructionComplete'); f.advance(60000); assert.equal(f.state.positionMs, 0); assert.equal(f.state.phase, 'paused');

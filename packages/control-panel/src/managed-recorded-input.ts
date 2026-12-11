@@ -76,7 +76,10 @@ export class ManagedRecordedInputAuthority {
   private retireCurrent() {
     const current = this.current; this.current = undefined;
     if (!current?.registration) return;
-    const work = current.registration.retire();
-    this.cleanup = Promise.all([this.cleanup, work]).then(([prior, state]) => prior && (!state || state.phase === 'realtime' || state.phase === 'failed' && state.reason !== 'cleanup-unverified'), () => false);
+    current.registration.retire();
+    // An applied release may still await live resync. Keep the barrier pending until the
+    // broker verifies ownership removal; only a genuine cleanup failure quarantines the run.
+    const completion = current.registration.whenCleanupComplete();
+    this.cleanup = Promise.all([this.cleanup, completion]).then(([prior, verified]) => prior && verified, () => false);
   }
 }
