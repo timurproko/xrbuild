@@ -13,6 +13,7 @@ import type { RawHandPublicationBroker, RawProducer } from './raw-hand-publicati
 import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
 import { HandsRecordedInput } from './hands-recorded-input.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
+import { RecordedInputError } from '@app/runtime/recorded-input';
 const secret = () => randomBytes(32).toString('hex');
 const pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 /** The helper checks creation identity and waits on an exact handle; it never kills the queried PID. */
@@ -139,6 +140,7 @@ export class HandSessions {
     }
     if (!s || s.owner !== owner || body.sessionId !== s.id) throw new HttpError(403, 'This page does not own that Hands session');
     if (action.startsWith('/recorded/')) {
+      try {
       if (s.cancelled || s.ended || s.phase !== 'running' || body.epoch !== s.epoch) throw new HttpError(403, 'Hands consumer session retired');
       if (action === '/recorded/register') {
         if (!this.deps.recordedInputs || body.version !== 1 || body.hands !== 1 || body.stateRecords !== 1 || typeof body.paused !== 'boolean') throw new HttpError(409, 'Hands replay support unavailable');
@@ -153,6 +155,7 @@ export class HandSessions {
       else if (action === '/recorded/retire') s.recorded.retire();
       else throw new HttpError(404, 'Unknown Hands consumer operation');
       return sendJson(res, 200, { ok: true });
+      } catch (error) { if (error instanceof RecordedInputError) throw new HttpError(409, error.code, { code: error.code }); throw error; }
     }
     if (action === '/stop') { await this.stop(s, typeof body.reason === 'string' ? body.reason.slice(0, 512) : ''); return sendJson(res, 200, this.status(owner)); }
     if (action === '/heartbeat') { if (this.busy && !s.cancelled) s.heartbeat = performance.now(); return sendJson(res, 200, this.status(owner)); }

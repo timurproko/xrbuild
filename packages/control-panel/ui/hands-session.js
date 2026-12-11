@@ -32,7 +32,7 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
           if (action === '/status') return request(action, body, false);
         }
       }
-      throw new Error(value.error || 'Hands session request failed');
+      const error = new Error(value.error || 'Hands session request failed'); error.code = value.details?.code ?? value.code; error.status = response.status; throw error;
     }
     return value;
   }

@@ -105,7 +105,10 @@ non-simple header, memory page capability and matching session ID/epoch; credent
 profile. `next`, `ack`, `pause`, `resync` and `retire` remain on that authority, not extension routes. The core
 registers a single actual hands-kind target only after this acknowledgement. At most one observation and one
 independent cancellation/control request are retained; wrong/late identity/role/sequence ACKs cannot grant credit.
-The five-wall-second operation deadline remains effective without rendering. A stalled consumer channel marks
+The five-wall-second operation deadline remains effective without rendering. Exact canceled ACKs are recognized
+through a bounded identity-only history: they grant no credit and cannot kill the current healthy consumer.
+Wrong identities still fail closed. SDK sampling/aging follows confirmed common-clock positions outside RAF,
+not a second extrapolating clock that can pass a remote Pause. Repeated frozen samples do not infer new input. A stalled consumer channel marks
 the target unavailable and attempts cleanup; it does not pretend the unacknowledged local consumer retired.
 
 Replay retains the same native ownership. Its muted socket drain runs without RAF, validates source health and
@@ -120,7 +123,7 @@ uses the ordinary verified teardown, never replay-triggered reacquisition. See [
 
 The format is `kind: xrbuild-hand-session`, version 1, `frameSpace: panel-metres`, `processing: provider-published`, `globalAdjustmentsApplied: false`, clock `windows-qpc-ms`, axes `x-right,y-up,z-viewer`. It contains whitelisted source identity/version (`core`, `workspace:<id>` or the catalog's `bundled:<id>`), original session/epoch, a frozen validated portable recording-start profile, and capture-relative samples with original sequence/capture/publication timestamps plus base64 of the complete original packet. Credentials, paths, images and unknown metadata are rejected. Caps are 16 MiB, 10,000 samples and 120 seconds. These are delivered frames with explicit sequence gaps, not lossless capture.
 
-Replay validates the whole file and every raw packet, owns a copy, takes a fresh replay epoch, applies only the recorded profile and maps original capture deltas to page time before SDK ingress. It refuses active live input and is labelled replay; the current live profile is never additionally applied. Existing CSV/image/depth/paired readers remain unchanged. Software tests compare app-default ingress, scene mapping, gestures and standard visual instances and verify raw-byte round-trip under nonidentity geometry. Hardware equivalence is still unverified.
+Legacy helper replay validates the whole file and every raw packet, owns a copy, takes a fresh replay epoch, applies only the recorded profile and maps original capture deltas to page time before SDK ingress. It refuses active live input and is labelled replay; the current live profile is never additionally applied. Existing CSV/image/depth/paired readers remain unchanged. Software tests compare app-default ingress, scene mapping, gestures and standard visual instances and verify raw-byte round-trip under nonidentity geometry. Hardware equivalence is still unverified.
 
 ### Provider data lookup: compatibility decision
 

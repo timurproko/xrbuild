@@ -20,7 +20,7 @@ function recording(id = randomUUID(), complete = false, mouse = false) {
   if (mouse) tracks.push({ ...track('mouse'), events: [] });
   return { kind: 'xrbuild-input-session', version: 3, id, createdUtc: '2026-12-11T12:00:00Z', durationMs: 100, complete, stopReason: 'synthetic', integrity: { endMs: 100, reason: complete ? null : 'verified-prefix' }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 }, tracks };
 }
-async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; supportMouse?: boolean; resynced?: boolean; legacy?: boolean; uncertain?: boolean } = {}) {
+async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; supportMouse?: boolean; resynced?: boolean; legacy?: boolean; uncertain?: boolean; pauseDelay?: number } = {}) {
   const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/playback-tests'); await fs.mkdir(root, { recursive: true });
   const home = await fs.mkdtemp(path.join(root, 'home-')); await fs.mkdir(path.join(home, 'recordings'));
   const doc = recording(undefined, false, options.mouse), raw = path.join(home, 'recordings', doc.id + '.json');
@@ -36,7 +36,7 @@ async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; sup
     else if (r.role === 'consume') { source.consume(r.event!, track, r.silent); if (!r.silent) source.sample(r.event!.offsetMs); applied.push({ event: r.event, silent: r.silent }); }
     else if (r.action === 'seek' || r.action === 'range') { resets.push(r); source.reset(r.positionMs, `${r.leaseId}/${r.timelineEpoch}`); }
     else if (r.action === 'reconstructionComplete') { source.reconstructionComplete(); source.sample(r.positionMs); source.setPaused(descriptor.paused); }
-    else if (r.action === 'pause') { source.sample(r.positionMs); source.setPaused(true); }
+    else if (r.action === 'pause') { if (options.pauseDelay) await wait(options.pauseDelay); source.sample(r.positionMs); source.setPaused(true); }
     else if (r.action === 'resume') source.setPaused(false);
     else if (r.action === 'release') source.release();
     return { targetId: r.targetId, targetEpoch: r.targetEpoch, consumerEpoch: r.consumerEpoch, leaseId: r.leaseId, timelineEpoch: r.timelineEpoch, role: r.role, sequence: r.sequence, tracks: r.tracks,
@@ -110,6 +110,16 @@ test('unverified live cleanup stays busy and edit/capture guards remain until ex
   await assert.rejects(f.call('delete', f.entry), /Finish this recording operation/);
   const s = f.broker.consumerClock('fixture', 'page')!; f.broker.acknowledgeLiveResync(s.targetId, s.consumerEpoch, s.leaseId, s.timelineEpoch);
   await until(async () => !(await f.state()).busy); assert.equal((await f.state()).paused, true); const capture = activity.reserveCapture(); capture.release();
+});
+test('target Pause ACK serializes with a simultaneous seek without an invented Resume or control-order failure', async t => {
+  const f = await fixture(t, { pauseDelay: 100 }); await f.select(); await f.command('play');
+  f.pause(true); const seek = await f.command('seek', { positionMs: 60 }); assert.equal(seek.positionMs, 60); assert.equal(seek.paused, true); assert.equal(f.source.visibleCapture, null); await f.call('stop', {});
+});
+test('UI command admission is bounded and cancellation retains its independent slot during seek floods', async t => {
+  const f = await fixture(t, { paused: true }); await f.select(); await f.command('play');
+  const seeks = Array.from({ length: 40 }, (_, n) => f.command('seek', { positionMs: n % 2 ? 20 : 60 }));
+  const stopped = f.call('stop', {}); await Promise.allSettled(seeks); await stopped;
+  assert.equal((await f.state()).busy, false); assert.equal(f.source.active, false); assert.ok((await f.state()).metrics.commandQueue <= 17); assert.ok(f.resets.length < 40, 'only admitted unsent latest intents execute');
 });
 test('pinned raw mutation fails closed and clears the reader rather than adopting changed data', async t => {
   const f = await fixture(t, { paused: true }); await f.select(); await f.command('play');

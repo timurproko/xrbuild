@@ -13,6 +13,7 @@ import type { HandCorrectionModule, CorrectionCaptureInput, CorrectionCaptureOut
 import type { RecordedInputEvent, RecordedInputTrack } from '../src/recorded-input.ts';
 const track: RecordedInputTrack = { ...recordedInputConformanceV1.tracks.find(t => t.kind === 'hands')!, stateRecords: 1 };
 const event = (sequence: number, offsetMs = sequence * 16, ids = [1]): RecordedInputEvent => ({ trackId: track.trackId, trackSequence: sequence, clipSequence: sequence, offsetMs, sourceSequence: sequence, originalCaptureMs: offsetMs, originalPublishMs: offsetMs, arrivalMs: null, uncertaintyMs: 0, origin: 'source', data: { type: 'hands', frame: decodeMessage(handsMessage(ids.map(id => ({ id })), offsetMs, sequence)) as HandsMessage } });
+const observations = () => ({ confidence: Array(21).fill(1), supported: Array(21).fill(true), ageMs: Array(21).fill(0) });
 function setup() { const input = new HandInput(), ingress = new HandFrameIngress(input, 'native', () => 6000); let wall = 5000; const source = new RecordedHandSource(ingress, { wallNow: () => wall }); return { input, ingress, source, advance(n: number) { wall += n; } }; }
 test('current geometry/filtering are identical to live, with raw clocks separate and no global clock patch', () => {
   const f = setup(), live = new HandFrameIngress(new HandInput(), 'native');
@@ -73,12 +74,25 @@ test('closed pinch after reset and a reused identity need visible neutral before
   target.on(e => { if (e.type === 'start') starts++; }); ix.resetRecordedInput();
   const update = (sequence: number, pinching: boolean, visible = true) => {
     const point = new THREE.Vector3(); const points = Array.from({ length: 21 }, () => point.clone());
-    const hand: Hand = { id: 1, handedness: 'right', keypoints: [], rawKeypoints: [], pinching, pinchStrength: 1, grabbing: false, tip: [0,0,0], pinchPoint: [0,0,0], coasting: false, lastSeen: 0 };
+    const hand: Hand = { id: 1, handedness: 'right', keypoints: [], rawKeypoints: [], observations: observations(), pinching, pinchStrength: 1, grabbing: false, tip: [0,0,0], pinchPoint: [0,0,0], coasting: false, lastSeen: 0 };
     ix.update([{ hand, points, tip: point, pinchPoint: point, palm: { position: point, quaternion: new THREE.Quaternion() } }], 1, { sequence, visible });
   };
   update(1, true); update(2, false, false); update(3, true); assert.equal(starts, 0);
   update(4, false); update(5, true); assert.equal(starts, 1);
   ix.update([], 1); update(6, true); assert.equal(starts, 1); update(7, false); update(8, true); assert.equal(starts, 2);
+});
+for (const kind of ['volume','poke'] as const) test(`${kind} re-arm/entry rejects missing, unsupported and stale measurement evidence`, () => {
+  const ix = new Interactor(), object = new THREE.Object3D(); let starts = 0;
+  const target = ix.add(kind === 'volume' ? new VolumeTarget(object, { radius: .05 }) : new PokeTarget(object, { inside: () => true, top: 0, travel: .01 }));
+  target.on(e => { if (e.type === 'start') starts++; }); ix.resetRecordedInput();
+  const update = (sequence: number, outside: boolean, support: 'valid' | 'missing' | 'unsupported' | 'stale' = 'valid') => {
+    const point = outside ? new THREE.Vector3(0,0,.2) : new THREE.Vector3(0,0,-.02), points = Array.from({ length: 21 }, () => point.clone());
+    const o = support === 'missing' ? undefined : observations(); if (o && support === 'unsupported') o.supported.fill(false); if (o && support === 'stale') o.ageMs.fill(251);
+    const hand: Hand = { id: 1, handedness: 'right', keypoints: [], rawKeypoints: [], observations: o, pinching: false, grabbing: false, pinchStrength: 0, tip: [0,0,point.z], pinchPoint: [0,0,point.z], coasting: false, lastSeen: 0 };
+    ix.update([{ hand, points, tip: point, pinchPoint: point, palm: { position: point, quaternion: new THREE.Quaternion() } }], 1, { sequence, visible: true });
+  };
+  update(1,false); update(2,true,'missing'); update(3,false); update(4,true,'unsupported'); update(5,false); update(6,true,'stale'); update(7,false); assert.equal(starts,0);
+  update(8,true); update(9,false,'unsupported'); assert.equal(starts,0,'unsupported re-entry cannot activate even after a valid exit'); update(10,false); assert.equal(starts,1);
 });
 for (const trace of recordedInputConformanceV1.cases.filter(c => c.subset === 'hands')) for (const action of ['adopt','seek','range','return-live']) {
   test(`shared runtime contact oracle: ${trace.id}/${action}`, async () => {
@@ -90,7 +104,7 @@ for (const trace of recordedInputConformanceV1.cases.filter(c => c.subset === 'h
         target.on(e => { if (e.type === 'start') activations++; }); ix.resetRecordedInput();
       } else {
         const point = new THREE.Vector3(...payload.point as [number,number,number]); const points = Array.from({ length: 21 }, () => point.clone());
-        const hand: Hand = { id: 1, handedness: 'right', keypoints: points.map(p => [p.x,p.y,p.z]), rawKeypoints: [], pinching: payload.pinching, pinchStrength: 0, grabbing: payload.grabbing, tip: payload.point, pinchPoint: payload.point, coasting: false, lastSeen: 0 };
+        const hand: Hand = { id: 1, handedness: 'right', keypoints: points.map(p => [p.x,p.y,p.z]), rawKeypoints: [], observations: observations(), pinching: payload.pinching, pinchStrength: 0, grabbing: payload.grabbing, tip: payload.point, pinchPoint: payload.point, coasting: false, lastSeen: 0 };
         ix.update([{ hand, points, tip: point, pinchPoint: point, palm: { position: point, quaternion: new THREE.Quaternion() } }], 1, { sequence: payload.capture, visible: payload.visible });
       }
     }, drive() {}, snapshot() { return { activations }; } }).run(trace);

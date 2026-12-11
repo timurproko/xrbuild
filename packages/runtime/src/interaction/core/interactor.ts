@@ -9,6 +9,7 @@ import type { SceneHand } from '../../scene-hands.ts';
 import { GrabTarget, PinchTarget, PokeTarget, VolumeTarget, type AnyTarget, type EventSource, type RaySource, type Target, type TargetEvent, type TargetKind } from './targets.ts';
 import { DEFAULT_TUNING, type InteractionTuning } from './tuning.ts';
 
+const HAND_JOINTS = Array.from({ length: 21 }, (_, i) => i);
 export const MOUSE_ID = -1;
 /** Ids of controller and hand ray pointers start here and count down (-2, -3, ...): never a hand id (>= 0) or the mouse. */
 export const FIRST_CONTROLLER_ID = -2;
@@ -229,8 +230,8 @@ export class Interactor {
         if (!state) { state = { sequence: null, pinch: false, grab: false, armed: new Set() }; this.rearm.set(h.hand.id, state); }
         if (!h.hand.coasting && capture?.visible && Number.isSafeInteger(capture.sequence) && capture.sequence >= 0 && (state.sequence === null || capture.sequence > state.sequence)) {
           state.sequence = capture.sequence; this.visibleCapture.add(h.hand.id);
-          if (!h.hand.pinching) state.pinch = true;
-          if (!h.hand.grabbing && !h.hand.pinching) state.grab = true;
+          if (!h.hand.pinching && this.observed(h, [KP.THUMB_TIP, KP.INDEX_TIP])) state.pinch = true;
+          if (!h.hand.grabbing && !h.hand.pinching && this.observed(h, HAND_JOINTS)) state.grab = true;
         }
       }
     }
@@ -573,11 +574,17 @@ export class Interactor {
     return null;
   }
 
+  private observed(h: SceneHand, joints: readonly number[]) {
+    const o = h.hand.observations;
+    return !!o && joints.every(i => o.supported[i] === true && o.ageMs[i] !== null && Number.isFinite(o.ageMs[i]) && o.ageMs[i]! >= 0 && o.ageMs[i]! <= 250);
+  }
+
   private candidate(t: AnyTarget, h: SceneHand, mem: HandMemory, pinchEdge: boolean, grabEdge: boolean): Candidate | null {
     const f = this.frames.get(t)!;
     const tune = this.tuningOf(t);
     const barrier = this.recordedBarrier ? this.rearm.get(h.hand.id) : undefined;
-    const fresh = this.visibleCapture.has(h.hand.id);
+    const joints = t.kind === 'poke' ? [KP.INDEX_TIP] : t.kind === 'pinch' ? [KP.THUMB_TIP, KP.INDEX_TIP] : HAND_JOINTS;
+    const fresh = this.visibleCapture.has(h.hand.id) && this.observed(h, joints) && (t.kind !== 'volume' || h.points.length === 21);
     if (barrier && fresh && !barrier.armed.has(t)) {
       if (t.kind === 'volume' && h.points.every(w => this.toLocal(f, w).distanceTo(t.position) >= t.radius * 1.2)) barrier.armed.add(t);
       if (t.kind === 'poke') { const tip = this.toLocal(f, h.tip); if (tip.z - t.top >= Math.max(0, tune.holdLift)) barrier.armed.add(t); }

@@ -26,6 +26,10 @@ Hand capture/sample/support/interaction time SHALL follow shared replay time; wa
 - **WHEN** a reset to position P needs causal hand history
 - **THEN** only available events from max(0,P-1000ms) to P initialize processing, including before In when needed, with no future pose or unsupported stale hold
 
+#### Scenario: Confirmed clock with stopped rendering
+- **WHEN** drawing stops but replay is active or a remote Pause is being acknowledged
+- **THEN** SDK aging/sampling follows confirmed common-clock positions outside RAF, never a speculative second clock past Pause, and repeated frozen positions do not infer new input
+
 #### Scenario: Warm-up limit exceeded
 - **WHEN** count or wall allowance is exceeded
 - **THEN** seek fails visibly rather than truncating history or claiming full-history equivalence
@@ -49,6 +53,10 @@ Hand adoption, seek/range reset and live return SHALL initialize per-hand/per-ta
 #### Scenario: Hidden history and reused identity
 - **WHEN** warm-up was neutral, tracking briefly vanishes, one capture repeats or a numeric hand ID is reused
 - **THEN** no old armed state transfers and a later valid visible observation must establish each hand/target's evidence
+
+#### Scenario: Missing or held measurement evidence
+- **WHEN** an apparent exit, neutral gesture or re-entry has missing, unsupported or stale relevant joint observations
+- **THEN** it cannot re-arm or activate, including after an earlier valid exit; later measured visible evidence remains eligible without changing unrelated ordinary-live policy
 
 #### Scenario: Later ordinary interaction
 - **WHEN** valid visible re-arm evidence precedes an eligible later capture

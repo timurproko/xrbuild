@@ -81,6 +81,20 @@ Keep technical hand-recorder ID/config/library. Use settled Input recorder user-
 
 Repair only the archived foundation design's broken shared-contract href from three to four parent segments (`../../../../docs/recorded-input-contract.md`), keeping archived historical meaning and manifest metadata unchanged. Add a path-resolution regression/check so archive depth is exercised. This documentation repair belongs to outcome 4; planning does not silently mark that outcome implemented.
 
+## Implemented protocol details
+
+The page samples/ages input from confirmed common-clock positions on its authenticated control poll, even if
+RAF stops. It does not extrapolate a second clock past an unacknowledged remote Pause. Repeated frozen
+position/generation/capture queries reuse the current result. Relevant measured joint support/age is required
+for re-arm and activation; unknown/unsupported/held/stale geometry cannot supply an exit or re-entry.
+
+A bounded identity-only history distinguishes exact canceled ACKs from forged/wrong ACKs: retired ACKs grant
+no credit but do not kill a healthy current consumer. A new lease waits for the preceding live-resync receipt,
+and target Pause reconciliation serializes before a new source control. Source command admission is bounded,
+with independent Stop capacity. Reader IO closes before final-tail dispatch or explicit release; same-hash reopen
+supports a later seek. Active range changes apply to the ACKed session immediately and publish metadata only
+after the library pin/input lease clear. No captured settings, extra reader or digital transaction guesses are added.
+
 ## Verification mapped to outcomes
 
 1. Runtime hand/state API: published browser graph/surface/module-boundary checks; current-profile/correction/clock/mesh input equivalence, 255 hands/empty/ties, causal warm-up bounds and exact shared contact oracle. Commands: runtime-filtered tsx tests for recorded-hand-source, hand-correction-ingress, hand-mesh-page and contact fixtures; API surface/recorded-input tests.

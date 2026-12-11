@@ -106,8 +106,10 @@ cancels and a blank keeps the previous name. The toolbar Delete action asks **De
 selected name and offers **Cancel / Delete**. Revisions protect edits against other clients.
 
 For a nonempty library, one fixed transport below the toolbar holds position and non-destructive In/Out. Play/Stop
-have visible labels and no tooltip. **Play and Stop are unavailable**
-until later current-target recorded-input support; there is no separate player or recorded-profile application.
+have visible labels and no tooltip. **Play and Stop use acknowledged backend state** for a selected recording and the supported current standalone
+Hands target; Play remains unavailable without that target. Selection releases old replay without auto-Play,
+Stop retains position/acquisition, and Play at Out restarts In while retaining target Pause. There is no separate
+player or recorded-profile application. A held position/range draft survives polling and cannot retarget another clip.
 The round Record control is immediately after Pause but remains disabled grey. Core now exposes a passive,
 bounded before-drop publication capability for managed native Hand runs and Hands sessions through the
 [versioned plugin contract](embedded-extensions.md#raw-hand-publications-optional-server-capability-version-1),
@@ -117,7 +119,7 @@ capture commands or simulated progress.
 Opening this UI never starts hardware. Ready remains visible in the fixed shared status slot; adding Record never
 moves Play/Pause or recenters the pill when captions change. Record has the one-word tooltip **Record**, even disabled. Closed/restarting panel sessions pause polling quietly;
 unreachable reads back off without toasts, persistent errors never repeat per poll, and shared recovery reloads the page
-automatically. A failed reachable user action may still report once. **Settings → Hand recorder → Max clip duration (seconds)** uses normal
+automatically. A failed reachable user action may still report once. **Settings → Input recorder → Max clip duration (seconds)** uses normal
 revision-safe plugin config, default **120**, integer range **5–600**, step **1**; it is not part of a hand preset.
 
 The library belongs to the server-resolved integration home's `recordings` directory, not the projects or model-runtime

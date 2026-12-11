@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { recordedInputCopy, RecordedInputError, type RecordedInputTarget } from '@app/runtime/recorded-input';
 import { type RecordedInputBroker, type RecordedInputConsumerAck, type RecordedInputConsumerRequest } from './recorded-input.ts';
 const key = (v: RecordedInputConsumerRequest | RecordedInputConsumerAck) => [v.leaseId, v.timelineEpoch, v.role, v.sequence].join('/');
+const proof = (r: RecordedInputConsumerRequest): RecordedInputConsumerAck => ({ targetId: r.targetId, targetEpoch: r.targetEpoch, consumerEpoch: r.consumerEpoch, leaseId: r.leaseId, timelineEpoch: r.timelineEpoch, role: r.role, sequence: r.sequence, tracks: r.tracks,
+  ...(r.event ? { trackId: r.event.trackId, clipSequence: r.event.clipSequence, trackSequence: r.event.trackSequence } : {}) });
+const matches = (expected: RecordedInputConsumerAck, actual: RecordedInputConsumerAck) => Object.entries(expected).every(([k,v]) => k === 'tracks' ? JSON.stringify(v) === JSON.stringify(actual.tracks) : (actual as any)[k] === v);
 // JSON numbers include signed zero. Native JSON.stringify would lose observation evidence on this channel.
 const losslessJSON = (v: any): string => typeof v === 'number' && Object.is(v, -0) ? '-0' : v && typeof v === 'object'
   ? Array.isArray(v) ? '[' + v.map(losslessJSON).join(',') + ']' : '{' + Object.keys(v).filter(k => v[k] !== undefined).map(k => JSON.stringify(k) + ':' + losslessJSON(v[k])).join(',') + '}'
@@ -12,6 +15,7 @@ export class HandsRecordedInput {
   private registration: ReturnType<RecordedInputBroker['registerTarget']>;
   private pending = new Map<string, { request: RecordedInputConsumerRequest; resolve(v: RecordedInputConsumerAck): void; reject(e: Error): void; cleanup(): void }>();
   private release: RecordedInputConsumerRequest | null = null;
+  private retired = new Map<string, RecordedInputConsumerAck>();
   private closed = false; private seen = performance.now(); private timer: ReturnType<typeof setInterval>;
   private broker: RecordedInputBroker;
   constructor(broker: RecordedInputBroker, sessionId: string, epoch: string, paused: boolean) {
@@ -29,7 +33,7 @@ export class HandsRecordedInput {
     if (this.pending.size >= 2) return Promise.reject(new RecordedInputError('consumer-credit'));
     if (request.role === 'control' && request.action === 'release') this.release = request;
     return new Promise((resolve, reject) => {
-      const id = key(request), cleanup = () => { this.pending.delete(id); signal.removeEventListener('abort', abort); }, abort = () => { cleanup(); reject(new RecordedInputError('operation-retired')); };
+      const id = key(request), cleanup = () => { this.pending.delete(id); signal.removeEventListener('abort', abort); }, abort = () => { cleanup(); this.retired.set(id, proof(request)); while (this.retired.size > 8) this.retired.delete(this.retired.keys().next().value!); reject(new RecordedInputError('operation-retired')); };
       this.pending.set(id, { request, resolve, reject, cleanup }); signal.addEventListener('abort', abort, { once: true }); if (signal.aborted) abort();
     });
   }
@@ -38,10 +42,8 @@ export class HandsRecordedInput {
   nextJSON() { return losslessJSON(this.next()); }
   acknowledge(value: unknown) {
     const ack = recordedInputCopy(value, 8192) as RecordedInputConsumerAck, pending = this.pending.get(key(ack));
-    if (!pending || this.closed) throw new RecordedInputError('consumer-ack-invalid');
-    const tx = pending.request;
-    for (const field of ['targetId','targetEpoch','consumerEpoch','leaseId','timelineEpoch','role','sequence'] as const) if (ack[field] !== tx[field]) throw new RecordedInputError('consumer-ack-invalid');
-    if (JSON.stringify(ack.tracks) !== JSON.stringify(tx.tracks) || tx.event && (ack.trackId !== tx.event.trackId || ack.clipSequence !== tx.event.clipSequence || ack.trackSequence !== tx.event.trackSequence)) throw new RecordedInputError('consumer-ack-invalid');
+    if (!pending || this.closed) { const retired = this.retired.get(key(ack)); throw new RecordedInputError(!this.closed && retired && matches(retired, ack) ? 'operation-retired' : 'consumer-ack-invalid'); }
+    if (!matches(proof(pending.request), ack)) throw new RecordedInputError('consumer-ack-invalid');
     pending.cleanup(); pending.resolve(ack);
   }
   resync(value: unknown) {
@@ -49,5 +51,5 @@ export class HandsRecordedInput {
     if (this.closed || !tx || this.descriptor.paused || ['targetId','targetEpoch','consumerEpoch','leaseId','timelineEpoch','role','sequence'].some(k => (ack as any)[k] !== (tx as any)[k])) throw new RecordedInputError('consumer-ack-invalid');
     this.broker.acknowledgeLiveResync(tx.targetId, tx.consumerEpoch, tx.leaseId, tx.timelineEpoch); this.release = null;
   }
-  retire() { if (this.closed) return; this.closed = true; clearInterval(this.timer); for (const p of [...this.pending.values()]) { p.cleanup(); p.reject(new RecordedInputError('consumer-retired')); } this.release = null; this.registration.retire(); }
+  retire() { if (this.closed) return; this.closed = true; clearInterval(this.timer); for (const p of [...this.pending.values()]) { p.cleanup(); p.reject(new RecordedInputError('consumer-retired')); } this.release = null; this.retired.clear(); this.registration.retire(); }
 }

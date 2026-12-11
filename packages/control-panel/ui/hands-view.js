@@ -84,13 +84,16 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   ingress.onReset = clearHands;
   const stream = createHandStream({ ingress, clear: clearHands });
   const recordedSource = new RecordedHandSource(ingress, { resetInteraction: () => interaction.resetRecordedInput() });
-  let inputReplay = false, reconstructing = false, replayPosition = 0, replayClock = () => replayPosition, liveCapture = null;
+  let inputReplay = false, reconstructing = false, replayPosition = 0, replayClock = () => replayPosition, liveCapture = null, recordedSample = '';
   function updateRecorded(position) {
+    const key = `${position}/${ingress.generation}/${recordedSource.visibleCapture}`;
+    if (key === recordedSample) return;
     replayPosition = position; currentHands = recordedSource.sample(position);
     panel.update({ mode: 'world', center: panelCentre, scale: 1 }, camera);
     sceneHands = currentHands.map(hand => toSceneHand(hand, panel)); tests.setActive(true);
     interaction.update(sceneHands, 1, { sequence: recordedSource.visibleCapture, visible: recordedSource.visibleCapture !== null });
     if (meshClient) visual.updateMeshes(meshClient.update(currentHands, recordedSource.inputTime, ingress.generation, visual.parent !== null && visual.visible), panel);
+    recordedSample = `${position}/${ingress.generation}/${recordedSource.visibleCapture}`;
   }
   function clearLegacy() { for (const object of [...legacy.children]) { object.geometry.dispose(); object.material.dispose(); legacy.remove(object); } }
   async function setProfile(value, { isCurrent = () => true, mode = 'live', correction } = {}) {
@@ -179,10 +182,10 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     setProfile,
     get recordedSupport() { return !closed && window.top === window && typeof recordedSource.consume === 'function'; },
     setRecordedClock(clock) { replayClock = clock; },
-    beginRecorded(position, timeline) { if (!stream.active || recordedSession) throw new Error('Running standalone Hands required'); if (!inputReplay) stream.clearHands(); inputReplay = true; reconstructing = true; replayPosition = position; liveCapture = null; recordedSource.reset(position, timeline); },
-    consumeRecorded(event, track, silent) { if (!inputReplay) throw new Error('Hands replay retired'); recordedSource.consume(event, track, silent); if (!silent) { meshClient?.observed(event.data.type === 'hands' ? event.data.frame.hands.map(h => h.id) : []); updateRecorded(event.offsetMs); } },
+    beginRecorded(position, timeline) { if (!stream.active || recordedSession) throw new Error('Running standalone Hands required'); if (!inputReplay) stream.clearHands(); inputReplay = true; reconstructing = true; recordedSample = ''; replayPosition = position; liveCapture = null; recordedSource.reset(position, timeline); },
+    consumeRecorded(event, track, silent) { if (!inputReplay) throw new Error('Hands replay retired'); recordedSource.consume(event, track, silent); if (!silent) { if (event.data.type === 'hands') meshClient?.observed(event.data.frame.hands.map(h => h.id)); updateRecorded(event.offsetMs); } },
     completeRecorded() { recordedSource.reconstructionComplete(); reconstructing = false; updateRecorded(replayPosition); recordedSource.setPaused(frozen); },
-    recordedPosition(position) { if (inputReplay) replayPosition = position; },
+    recordedPosition(position) { if (inputReplay) { replayPosition = position; if (!reconstructing) updateRecorded(position); } },
     recordedPause(value) { if (inputReplay && !reconstructing && !frozen) updateRecorded(replayPosition); frozen = !!value; if (!reconstructing) recordedSource.setPaused(frozen); },
     releaseRecorded() { if (!inputReplay) return; inputReplay = false; liveCapture = null; recordedSource.release(); },
     beginSession(options) { if (stream.active && recordedSession !== (options.mode === 'replay')) return false; const accepted = stream.beginSession(options); if (accepted) { clearLegacy(); recordedSession = options.mode === 'replay'; onStatus({ phase: recordedSession ? 'replay' : 'running', hands: 0 }); } return accepted; },

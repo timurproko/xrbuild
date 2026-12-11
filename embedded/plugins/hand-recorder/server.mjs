@@ -5,7 +5,7 @@ import { RecordingPlayback } from './playback.mjs';
 
 export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
-  if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Hand recorder needs panel extension version 1');
+  if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Input recorder needs panel extension version 1');
   let playback = null, readerModule = null, closed = false;
   const library = new RecordingLibrary(context.workspace, { active: () => playback?.activeId ?? null });
   const capability = context.capabilities?.recordedInputV1;
@@ -32,7 +32,7 @@ export async function createPanelExtension(context) {
     version: 1,
     browser: { entry: 'browser.mjs', files: ['browser.mjs', 'recorder.css'], styles: ['recorder.css'] },
     async request(action, method, body) {
-      if (closed) throw new api.PanelExtensionError('Hand recorder is closed', 409);
+      if (closed) throw new api.PanelExtensionError('Input recorder is closed', 409);
       try {
         if (action === 'state' && method === 'GET') {
           const state = playback?.state() ?? null, entries = await library.list();
@@ -43,7 +43,7 @@ export async function createPanelExtension(context) {
           if (!playback) throw new api.PanelExtensionError('Recorded input playback is unavailable', 409);
           return await playback.dispatch(action, body);
         }
-        if (action === 'range' && method === 'POST' && playback?.selected?.id === body?.id) return await playback.dispatch(action, body);
+        if (action === 'range' && method === 'POST' && playback?.selected?.id === body?.id) { const result = await playback.dispatch(action, body); return { ...result.selected, playback: result }; }
         if (['rename', 'range', 'delete'].includes(action) && method === 'POST') { const result = await library.edit(action, body); playback?.metadataChanged(result); return result; }
         throw new api.PanelExtensionError('Recording operation is unavailable', 404);
       } catch (error) {

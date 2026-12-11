@@ -12,25 +12,67 @@ export function mount(host) {
   const transportNodes = [...transport.content.childNodes];
   const position = transport.content.querySelector('.recorder-position'), rangeIn = transport.content.querySelector('.recorder-in'), rangeOut = transport.content.querySelector('.recorder-out'), readout = transport.content.querySelector('.recorder-time');
   const inLabel = transport.content.querySelector('.recorder-in-label'), outLabel = transport.content.querySelector('.recorder-out-label'), fill = transport.content.querySelector('.recorder-fill');
+  const play = transport.content.querySelector('.recorder-play'), stop = transport.content.querySelector('.recorder-stop');
   const list = doc.createElement('div'); list.className = 'list'; tab.body.append(list);
   let state = null, selected = null, at = 0, signature = '', editing = false, disposed = false, polling = false, mutation = false, readGeneration = 0, pendingRead = null;
-  let rangeDraft = null;
+  let rangeDraft = null, positionDraft = null, playback = null, backendRevision = -1;
+  let pendingSelection = null, selecting = false, selectionPromise = null, selectionSerial = 0, commandSerial = 0, operating = 0;
+  function acceptPlayback(next) {
+    next = next?.playback ?? next;
+    if (!next || !Number.isSafeInteger(next.revision) || next.revision < backendRevision) return;
+    playback = next; backendRevision = next.revision;
+    if (!rangeDraft && !positionDraft && selected === next.selected?.id) at = next.positionMs / 1000;
+  }
+  function selectBackend() {
+    if (selecting || !pendingSelection || disposed || host.session?.closed) return selectionPromise;
+    const wanted = pendingSelection; selecting = true;
+    selectionPromise = (async () => {
+      try {
+        const next = await host.request('select', { method: 'POST', body: { id: wanted.id, revision: wanted.revision } });
+        if (!disposed && pendingSelection === wanted) { pendingSelection = null; acceptPlayback(next); }
+      } catch (error) {
+        if (!disposed && pendingSelection === wanted && !/Waiting for live input resynchronization/.test(error.message)) { pendingSelection = null; report(error); }
+      } finally {
+        selecting = false; if (!disposed) { renderControls(); if (pendingSelection && pendingSelection !== wanted) void selectBackend(); }
+      }
+    })();
+    return selectionPromise;
+  }
+  async function operate(action, fields = {}, captured = null) {
+    const entry = captured ?? chosen(); if (action !== 'stop' && (!entry || entry.id !== selected || pendingSelection)) return;
+    if (action === 'seek') acceptPlayback(playback);
+    const serial = ++commandSerial, selection = selected; operating++; readGeneration++; renderControls();
+    try {
+      const next = await host.request(action, { method: 'POST', body: action === 'stop' ? {} : { id: entry.id, revision: entry.revision, ...fields } });
+      if (!disposed && serial === commandSerial && selection === selected) acceptPlayback(next);
+      if (pendingRead) await pendingRead.catch(() => {}); await refresh(true);
+    } catch (error) { if (!disposed && serial === commandSerial && selection === selected) report(error); }
+    finally { operating--; if (!disposed) renderControls(); }
+  }
   const report = error => {
     if (disposed || host.signal.aborted || host.session?.closed || host.session?.isUnavailable?.(error)) return;
-    host.ui.notify({ id: 'hand-recorder-error', title: 'Hand recorder', message: error.message, tone: 'err' });
+    host.ui.notify({ id: 'hand-recorder-error', title: 'Input recorder', message: error.message, tone: 'err' });
   };
   const chosen = () => state?.entries.find(e => e.id === selected) ?? null;
   async function change(action, body) {
     if (mutation || disposed || host.session?.closed) return;
     mutation = true; readGeneration++; renderControls();
-    try { await host.request(action, { method: 'POST', body }); signature = ''; if (pendingRead) await pendingRead.catch(() => {}); await refresh(true); }
+    try {
+      while (selecting && selectionPromise) await selectionPromise;
+      const result = await host.request(action, { method: 'POST', body }); acceptPlayback(result);
+      if (pendingSelection?.id === result.id && result.revision) pendingSelection = { id: result.id, revision: result.revision, serial: ++selectionSerial };
+      signature = ''; if (pendingRead) await pendingRead.catch(() => {}); await refresh(true);
+    }
     catch (error) { if (!disposed) report(error); }
     finally { mutation = false; if (!disposed) renderControls(); }
   }
   function select(id) {
     if (editing) return;
-    if (selected !== id) rangeDraft = null;
-    selected = id; at = chosen()?.in ?? 0;
+    if (selected !== id) { if (rangeDraft) rangeDraft.cancelled = true; if (positionDraft) positionDraft.cancelled = true; }
+    const changed = selected !== id; selected = id; if (changed) at = chosen()?.in ?? 0; else acceptPlayback(playback); readGeneration++;
+    if (state?.playback && (playback?.selected?.id !== id || playback?.selected?.revision !== chosen()?.revision)) {
+      const entry = chosen(); if (entry) { pendingSelection = { id, revision: entry.revision, serial: ++selectionSerial }; void selectBackend(); }
+    }
     for (const row of list.children) { const active = row.dataset.id === id; row.dataset.selected = String(active); row.querySelector('.recorder-name')?.setAttribute('aria-pressed', String(active)); }
     renderControls();
   }
@@ -79,9 +121,13 @@ export function mount(host) {
     tab.strip.classList.toggle('hand-recorder-transport', hasItems);
     if (hasItems && !tab.strip.firstChild) tab.strip.append(...transportNodes);
     if (!hasItems && tab.strip.firstChild) tab.strip.replaceChildren();
-    const entry = rangeDraft?.id === selected ? rangeDraft : chosen();
-    remove.disabled = !entry || mutation || !!rangeDraft;
-    for (const input of [position, rangeIn, rangeOut]) { input.max = String(entry?.duration ?? 1); input.disabled = !entry || mutation; }
+    const entry = rangeDraft?.id === selected && !rangeDraft.cancelled ? rangeDraft : chosen();
+    const synchronizing = !!pendingSelection || !!playback && playback.selected?.id !== selected;
+    const cleanup = playback?.busy && ['releasing','awaiting-live-resync','failed'].includes(playback.phase);
+    remove.disabled = !entry || mutation || !!rangeDraft || !!positionDraft || synchronizing || playback?.busy && playback.selected?.id === selected;
+    for (const input of [position, rangeIn, rangeOut]) { input.max = String(entry?.duration ?? 1); input.disabled = !entry || mutation || synchronizing || cleanup; }
+    play.disabled = !entry || !state?.playbackAvailable || synchronizing || mutation || !!operating || !!playback?.busy;
+    stop.disabled = !(playback?.busy || operating);
     inLabel.hidden = outLabel.hidden = !entry; fill.hidden = !entry;
     at = entry ? Math.min(entry.out, Math.max(entry.in, at)) : 0; position.value = String(at); rangeIn.value = String(entry?.in ?? 0); rangeOut.value = String(entry?.out ?? 0);
     const duration = entry?.duration || 1; fill.style.left = `${100 * (entry?.in ?? 0) / duration}%`; fill.style.width = `${100 * ((entry?.out ?? 0) - (entry?.in ?? 0)) / duration}%`;
@@ -95,16 +141,31 @@ export function mount(host) {
       await change('delete', { id: entry.id, revision: entry.revision });
     }
   };
-  position.oninput = () => { at = Number(position.value); renderControls(); };
+  play.onclick = () => void operate('play'); stop.onclick = () => void operate('stop');
+  const beginPosition = pointerId => {
+    const entry = chosen(); if (!entry || mutation || pendingSelection || positionDraft?.cancelled) return null;
+    return positionDraft ??= { ...entry, pointerId, originalPosition: at, value: at };
+  };
+  const commitPosition = draft => {
+    if (!draft) return; positionDraft = null;
+    if (draft.cancelled || draft.id !== selected) { acceptPlayback(playback); renderControls(); return; }
+    const value = Math.max(draft.in, Math.min(draft.out, draft.value));
+    if (value !== draft.originalPosition && state?.playback) void operate('seek', { positionMs: value * 1000 }, draft);
+    else renderControls();
+  };
+  position.addEventListener('pointerdown', event => { if (event.button === 0) beginPosition(event.pointerId); }, { capture: true });
+  position.oninput = () => { const draft = beginPosition(null); if (!draft) return; draft.value = at = Number(position.value); renderControls(); };
+  position.onchange = () => { if (positionDraft?.cancelled) { commitPosition(positionDraft); return; } const draft = beginPosition(null); if (draft) { draft.value = Number(position.value); commitPosition(draft); } };
   const commitRange = draft => {
-    if (!draft || disposed || draft.id !== selected) return;
+    if (!draft || disposed) return;
     rangeDraft = null;
+    if (draft.cancelled || draft.id !== selected) { acceptPlayback(playback); renderControls(); return; }
     if (draft.in === draft.originalIn && draft.out === draft.originalOut) { renderControls(); return; }
     void change('range', { id: draft.id, revision: draft.revision, in: draft.in, out: draft.out });
   };
   for (const [input, side] of [[rangeIn, 'in'], [rangeOut, 'out']]) {
     const begin = pointerId => {
-      const entry = chosen(); if (!entry || mutation) return null;
+      const entry = chosen(); if (!entry || mutation || pendingSelection || rangeDraft?.cancelled) return null;
       return rangeDraft ??= { ...entry, originalIn: entry.in, originalOut: entry.out, pointerId, side };
     };
     input.addEventListener('pointerdown', event => {
@@ -117,12 +178,18 @@ export function mount(host) {
       draft[side] = Number(input.value); renderControls();
     };
     input.onchange = () => {
+      if (rangeDraft?.cancelled) { commitRange(rangeDraft); return; }
       const draft = begin(null); if (!draft || draft.side !== side) return;
       draft[side] = Number(input.value); commitRange(draft);
     };
   }
   // The shared pointer adapter emits change during pointerup. Reconcile only after it has finished.
   for (const type of ['pointerup', 'pointercancel']) doc.addEventListener(type, event => {
+    const positionEdit = positionDraft;
+    if (positionEdit?.pointerId === event.pointerId) queueMicrotask(() => {
+      if (disposed || positionDraft !== positionEdit) return;
+      if (type === 'pointercancel') { positionDraft = null; acceptPlayback(playback); renderControls(); } else commitPosition(positionEdit);
+    });
     const draft = rangeDraft;
     if (!draft || draft.pointerId !== event.pointerId) return;
     queueMicrotask(() => {
@@ -144,8 +211,11 @@ export function mount(host) {
     pendingRead = (async () => { try {
       const next = await host.request('state');
       if (disposed || generation !== readGeneration) return;
-      state = next;
-      if (selected && !chosen()) { selected = null; rangeDraft = null; }
+      if (next.playback && next.playback.revision < backendRevision) return;
+      state = next; acceptPlayback(next.playback);
+      if (selected && !chosen()) { selected = null; rangeDraft = positionDraft = null; pendingSelection = null; selectionSerial++; }
+      if (!selected && playback?.selected && next.entries.some(e => e.id === playback.selected.id)) { selected = playback.selected.id; acceptPlayback(playback); }
+      if (pendingSelection && !selecting && !playback?.busy) void selectBackend();
       renderList(); renderControls();
     } catch (error) { if (!disposed && generation === readGeneration) throw error; }
     finally { polling = false; pendingRead = null; }

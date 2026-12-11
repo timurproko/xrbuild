@@ -20,7 +20,7 @@ export class RecordingPlayback {
     return { revision: this.revision, selected: this.selected, phase: s?.phase ?? 'realtime', busy: !!this.activeId,
       positionMs: this.positionMs, inMs: s?.inMs ?? (this.selected?.in ?? 0) * 1000, outMs: s?.outMs ?? Math.min(this.lastIntegrity?.endMs ?? Infinity, (this.selected?.out ?? 0) * 1000),
       durationMs: s?.durationMs ?? this.lastIntegrity?.endMs ?? (this.selected?.duration ?? 0) * 1000, paused: s?.paused ?? this.currentTarget()?.paused ?? false,
-      integrity: s?.integrity ?? this.lastIntegrity, admitted: s?.admitted ?? this.lastAdmitted, unsupported: s?.unsupported ?? this.lastUnsupported, reason: this.reason || s?.reason || '', metrics: { ...this.metrics, readerOpen: !!this.reader, iteratorOpen: !!this.iterator, readPending: !!this.readWork } };
+      integrity: s?.integrity ?? this.lastIntegrity, admitted: s?.admitted ?? this.lastAdmitted, unsupported: s?.unsupported ?? this.lastUnsupported, reason: this.reason || s?.reason || '', metrics: { ...this.metrics, readerOpen: !!this.reader, iteratorOpen: !!this.iterator, readPending: !!this.readWork, commandQueue: this.queued ?? 0 } };
   }
   metadataChanged(value) {
     if (this.activeId || !this.selected) return;
@@ -30,8 +30,13 @@ export class RecordingPlayback {
   dispatch(action, body = {}) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return Promise.reject(Error('Playback operation requires an object'));
     if (this.closed || this.signal?.aborted) return Promise.reject(Error('Playback owner retired'));
+    for (const k of ['id','revision']) if (body[k] !== undefined && (typeof body[k] !== 'string' || body[k].length > 160)) return Promise.reject(Error('Invalid playback identity'));
+    for (const k of ['positionMs','in','out']) if (body[k] !== undefined && !Number.isFinite(body[k])) return Promise.reject(Error('Invalid playback position'));
+    body = Object.fromEntries(['id','revision','positionMs','in','out'].filter(k => Object.hasOwn(body, k)).map(k => [k, body[k]]));
+    if (action === 'stop' && this.stoppingWork) { ++this.generation; return this.stoppingWork; }
+    if ((this.queued ?? 0) >= 16 && action !== 'stop') return Promise.reject(Error('Playback command bound'));
     if (action === 'play' && this.activeId || action === 'select' && this.selected?.id === body.id && this.selected?.revision === body.revision) return Promise.resolve(this.state());
-    const generation = ++this.generation;
+    const generation = ++this.generation; this.queued = (this.queued ?? 0) + 1;
     const work = this.commands.then(async () => {
       if (action !== 'stop' && generation !== this.generation) return this.state();
       this.executing++;
@@ -62,7 +67,9 @@ export class RecordingPlayback {
       } finally { this.executing--; this.revision++; }
       return this.state();
     });
-    this.commands = work.catch(() => {}); return work;
+    const result = work.finally(() => { this.queued--; if (action === 'stop') this.stoppingWork = null; });
+    if (action === 'stop') this.stoppingWork = result;
+    this.commands = result.catch(() => {}); return result;
   }
   async settleIterator() {
     // Never queue return/another next/checkpoint/close behind an unsettled reader next.
@@ -90,14 +97,15 @@ export class RecordingPlayback {
         const entry = await this.library.entry(this.selected.id); this.check(generation);
         if (entry.revision !== this.selected.revision) throw Error('Recording changed; reload before playback');
         this.selected = entry;
-        this.reader = await this.openRecording(this.library.paths(entry.id).raw); this.readerClose = null; this.pinnedHash = this.reader.hash; this.check(generation);
       });
+      this.reader = await this.openRecording(this.library.paths(this.selected.id).raw); this.readerClose = null; this.pinnedHash = this.reader.hash; this.check(generation);
       const h = this.reader.header;
       if (h.id !== this.selected.id || !/^[a-f0-9]{64}$/.test(this.reader.hash) || Math.abs(h.durationMs - this.selected.duration * 1000) > .000001 || this.selected.out * 1000 > h.durationMs + .000001) throw Error('Recording metadata does not match the verified file');
       this.normalizer = playbackNormalizer(this.api, this.reader, target); this.metrics.reader = this.reader.stats;
       // Exhaust a single bounded iterator to verify every admitted normalized envelope before gating input.
       this.iterator = this.reader.events({ trackIds: this.normalizer.admitted })[Symbol.asyncIterator]();
       while (await this.next(generation)) {} await this.settleIterator(); this.check(generation);
+      const current = await this.library.entry(this.selected.id); this.check(generation); if (current.revision !== this.selected.revision) throw Error('Recording changed; reload before playback');
       const inMs = this.selected.in * 1000, outMs = Math.min(h.durationMs, this.selected.out * 1000);
       const positionMs = this.positionMs >= outMs ? inMs : Math.max(inMs, this.positionMs), firstOffsetMs = await this.peek(generation, positionMs, outMs);
       this.check(generation); this.lease = await this.capability.adopt({ requestId: randomUUID(), targetId: target.targetId, targetEpoch: target.targetEpoch, consumerEpoch: target.consumerEpoch,
@@ -106,10 +114,20 @@ export class RecordingPlayback {
       this.core(); this.check(generation); await this.reconstruct(generation, positionMs, outMs);
     } finally { this.opening = false; }
   }
-  async control(action, fields = {}) {
-    const s = this.core(); if (!s) return null;
-    const next = await this.capability.control({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, commandId: s.commandId + 1, action, ...fields });
-    this.lease = next; this.positionMs = next.positionMs; this.revision++; return next;
+  async control(action, fields = {}, generation) {
+    const deadline = this.now() + 5000;
+    for (;;) {
+      if (generation !== undefined) this.check(generation);
+      const s = this.core(); if (!s) return null;
+      try {
+        const next = await this.capability.control({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, commandId: s.commandId + 1, action, ...fields });
+        this.lease = next; this.positionMs = next.positionMs; this.revision++; return next;
+      } catch (error) {
+        // Explicit pre-application refusal while the target's Pause ACK owns the control slot, not an uncertain ACK.
+        if (error.code !== 'control-order' || action === 'release' || this.now() >= deadline || !['reconstructing','playing','paused','buffering'].includes(this.core().phase)) throw error;
+        await delay(10);
+      }
+    }
   }
   async reset(generation, action, positionMs, inMs, outMs) {
     await this.settleIterator(); this.check(generation);
@@ -118,7 +136,7 @@ export class RecordingPlayback {
     const checkpoints = [];
     for (const trackId of this.normalizer.admitted) { const checkpoint = await this.reader.checkpoint(trackId, positionMs); this.check(generation); checkpoints.push({ trackId, state: checkpoint.state }); }
     const firstOffsetMs = await this.peek(generation, positionMs, outMs);
-    this.check(generation); await this.control(action, { positionMs, inMs, outMs, firstOffsetMs, checkpoints });
+    this.check(generation); await this.control(action, { positionMs, inMs, outMs, firstOffsetMs, checkpoints }, generation);
     if (this.pump) await this.pump.catch(() => {}); this.check(generation);
     await this.reconstruct(generation, positionMs, outMs);
   }
@@ -136,7 +154,7 @@ export class RecordingPlayback {
     } finally { await this.settleIterator(); }
     this.iterator = this.reader.events({ trackIds: this.normalizer.admitted, fromMs: positionMs, toMs: outMs })[Symbol.asyncIterator]();
     const first = await this.next(generation); if (!first) await this.finishFile(generation);
-    this.check(generation); await this.control('reconstructionComplete'); this.check(generation);
+    this.check(generation); await this.control('reconstructionComplete', {}, generation); this.check(generation);
     this.pump = this.deliver(generation, first); void this.pump.catch(() => {});
   }
   async receipt(request, generation) {

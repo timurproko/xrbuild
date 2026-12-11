@@ -223,7 +223,7 @@ export class RecordedInputBroker {
         if (ack.resynced === true) { l.phase = reason ? 'failed' : 'realtime'; l.freeActivity(); this.owners.delete(l.target); }
         else { l.phase = 'awaiting-live-resync'; }
         l.controlBusy = false; this.changed(l); return this.state(l);
-      } catch { l.phase = 'failed'; l.reason = 'cleanup-unverified'; l.controlBusy = false; this.changed(l); return this.state(l); }
+      } catch { l.phase = 'failed'; l.reason = this.targetsById.get(l.target.descriptor.targetId) === l.target ? 'cleanup-unverified' : 'target-retired'; l.controlBusy = false; this.changed(l); return this.state(l); }
     })().finally(() => { if (l.reason === 'cleanup-unverified') l.releaseWork = undefined; });
   }
   /** Called by the exact registered consumer only after its kind-specific live-state barrier passes. */

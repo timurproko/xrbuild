@@ -57,7 +57,8 @@ test('wall deadline cancels queued adoption and late ACK; release waits for actu
   const rejected = assert.rejects(adopting, /adopt-timeout/);
   await until(() => f.endpoint.next().requests.length === 1); const old = f.endpoint.next().requests[0];
   f.advance(5001); await until(() => f.endpoint.next().requests.some(tx => tx.action === 'release'));
-  assert.throws(() => f.endpoint.acknowledge(old), /consumer-ack-invalid/); await f.client.start(); await rejected;
+  assert.throws(() => f.endpoint.acknowledge({ ...old, consumerEpoch: 'wrong' }), /consumer-ack-invalid/);
+  assert.throws(() => f.endpoint.acknowledge(old), /operation-retired/); assert.equal(f.endpoint.next().requests.length, 1); await f.client.start(); await rejected;
   assert.equal(f.client.waiting, true); assert.equal(f.broker.consumerClock(d.targetId, d.consumerEpoch)!.phase, 'awaiting-live-resync');
   await f.client.liveResync(); assert.equal(f.broker.consumerClock(d.targetId, d.consumerEpoch), null);
 });

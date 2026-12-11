@@ -4,7 +4,7 @@ PR 179 delivers only the published foundation and common coordinator; no product
 adapter or recorder scheduler/transport integration is included in that foundation PR. The Hands follow-up
 now registers the exact running standalone page after authenticated support acknowledgement; see
 [Hands replay](hands.md#current-processing-recorded-input). The recorder's backend scheduler now consumes the selected component's sole bounded reader and orders
-normalized hands/state records through this broker; browser strip binding is a separate outcome. The permanent [revision-4 shared contract](recorded-input-contract.md)
+normalized hands/state records through this broker; the existing recorder strip now follows its acknowledged state without owning playback pacing. The permanent [revision-4 shared contract](recorded-input-contract.md)
 preserves C1–C9 and future-adapter H1–H5 for capture and managed-app consumers. Former Hands/transport task
 groups move to a new change/PR to be planned after PR 181 merges; no adapter work starts with this delivery.
 
@@ -154,7 +154,7 @@ refused. Normalized track provenance can retain a distinct track epoch, session/
 fidelity, initial state and bounded original clock mappings. Segmented/unknown mappings retain a null single
 offset instead of invented timing. The sole-reader backend bridge preserves these fields; a descriptor/event
 outside normalized bounds refuses before adoption, including a supported kind without a lossless normalizer.
-Recorder UI transport remains a separate integration outcome; the runtime seam
+The existing recorder strip uses that backend rather than a renderer-owned clock; the runtime seam
 alone registers no production target. Only the authenticated, currently running standalone Hands consumer does.
 
 ## Shared capture/playback reservation

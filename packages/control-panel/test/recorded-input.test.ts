@@ -262,6 +262,13 @@ test('exclusive home reservation also refuses another process and removes only i
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 10000, encoding: 'utf8' });
   assert.equal(child.status, 0, child.stderr); handle.release(); handle.release(); assert.equal(existsSync(file), false);
 });
+test('late release failure cannot overwrite verified target retirement or retain phantom busy state', async t => {
+  const f = setup(t); await f.adopt(); await f.control('reconstructionComplete'); const unblock = f.setBarrier('control');
+  const releasing = f.control('release'); await flush(); f.registration.retire();
+  const state = await releasing; assert.equal(state.phase, 'failed'); assert.equal(state.reason, 'target-retired');
+  const capture = f.broker.activities.capability({ ...f.scope, owner: 'new-capture' }).reserveCapture(); capture.release(); unblock(); await flush();
+  assert.equal(f.state.reason, 'target-retired');
+});
 test('discovery is passive, synchronous subscriptions isolated, no target without core registration', async t => {
   const b = new RecordedInputBroker(); t.after(() => b.close()); const scope = { owner: 'fixture', workspace: 'C:/fixture-home', signal: new AbortController().signal };
   const cap = b.capability(scope); let seen = 0; const stop = cap.subscribe(s => { seen++; assert.deepEqual(s.targets, []); });

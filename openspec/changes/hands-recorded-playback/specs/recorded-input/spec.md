@@ -46,6 +46,10 @@ The scheduler SHALL retain one global unconsumed event and bounded read-ahead, o
 - **WHEN** a new position/range replaces pending work
 - **THEN** the previous generation cannot deliver, reconstruction uses the reader's causal history/checkpoints and the latest acknowledged state owns position
 
+#### Scenario: ACK after an acknowledged cancellation generation
+- **WHEN** Stop or reset revokes a request while its exact consumer ACK is in flight
+- **THEN** the known retired ACK grants no credit and does not retire the healthy current consumer; a wrong identity still fails closed, and verified target retirement cannot be overwritten by late cleanup failure
+
 #### Scenario: Out inside empty tail
 - **WHEN** the declared admitted merge ends before Out
 - **THEN** known gap time reaches Out and core releases without looping or waiting for a final browser command

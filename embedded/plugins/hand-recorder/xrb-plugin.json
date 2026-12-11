@@ -1,5 +1,5 @@
 {
-  "title": "Hand recorder",
+  "title": "Input recorder",
   "type": "plugin",
   "version": "0.1.0",
   "description": "A local recording library in the panel console; capture is delivered separately.",

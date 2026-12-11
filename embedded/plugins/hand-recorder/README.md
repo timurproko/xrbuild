@@ -1,4 +1,4 @@
-# Hand recorder
+# Input recorder
 
 A core-owned embedded panel plugin. All core integration uses the published version-one plugin API and the browser host facade. Opening a page, Settings or Recordings starts no provider and creates no library/config file.
 
@@ -8,9 +8,9 @@ Open **Recordings** beside Jobs, Logs and Debug, or use its status-bar opener. W
 
 When recordings exist, one fixed strip holds position and non-destructive In/Out handles. Play/Stop have visible labels and no tooltip in either enabled state; no extra visible explanation replaces the tooltip. Polling preserves a held pointer's draft; release commits against the item/revision captured when the edit began, so another client's changes cannot silently retarget or overwrite it. Select a row before editing its range or using the toolbar Delete action. Deletion asks **Delete recording?**, identifies that recording by name and offers **Cancel / Delete**. Revision checks refuse stale changes; active-file guards protect a file in use. No row buttons, details, status chips or extra playback view are added.
 
-**Settings → Hand recorder → Max clip duration (seconds)** uses ordinary plugin configuration: default **120**, range **5–600**, step **1**. The recorder validates an integer effective limit rather than clamping it. Explicit saves use standard config revisions and busy rules. A take will pin its limit at start; later settings apply to the next take.
+**Settings → Input recorder → Max clip duration (seconds)** uses ordinary plugin configuration: default **120**, range **5–600**, step **1**. The recorder validates an integer effective limit rather than clamping it. Explicit saves use standard config revisions and busy rules. A take will pin its limit at start; later settings apply to the next take.
 
-**Current stage:** neutral contribution slots, library/settings and passive typed storage foundation are delivered; production source/lifecycle/UI wiring is still separate. Record is disabled grey, with tooltip and accessible label exactly **Record**, and has no capture command or simulated progress. No availability explanation is rendered in its place. Header status captions have no repeating tooltip; app/provider detail or an actually clipped caption can still have a useful one. Raw native publication tap, capture wiring/saving/current-max feedback, Hands playback and managed-app playback are separate changes. Play and Stop remain unavailable; no separate player or recorded profile substitutes for them.
+**Current stage:** the library/settings, typed storage, sole-reader backend scheduler and current standalone Hands playback transport are delivered; capture source/lifecycle/UI wiring remains separate. Record is disabled grey, with tooltip and accessible label exactly **Record**, and has no capture command or simulated progress. No availability explanation is rendered in its place. Header status captions have no repeating tooltip; app/provider detail or an actually clipped caption can still have a useful one. Raw native publication tap, capture wiring/saving/current-max feedback, managed-app playback remains separate. Play requires the acknowledged current standalone Hands target and selected clip; Stop releases replay, not acquisition. No separate player or recorded profile substitutes for this transport.
 
 Panel-session closure is not a recorder error. The shared host pauses polling during closed/restarting sessions, backs off unreachable reads, and resumes through recovery/reload. Persistent background errors are reported once per episode, never once per poll; a failed reachable rename/delete/range action may still report once. The shared button-less **Session closed** modal displays only the panel origin URL, native Escape dismisses it, and the status-bar item can reopen it. When the panel answers again the page automatically reloads, without needing a Reload button.
 
@@ -65,7 +65,7 @@ excludes capture until actual input cleanup/resync. Unverified cleanup remains b
 lease cleanup to that core authority while still closing owned iterator/reader work. Range changes alter the
 ACKed session range immediately, but revision-checked metadata publication waits until the active pin clears;
 other rename/delete/edit operations cannot invalidate an in-use raw file. Stop retains position and acquisition;
-explicit Play at Out restarts In and retains target Pause. Browser strip binding is the next integration outcome.
+explicit Play at Out restarts In and retains target Pause. The existing strip follows these ACKed states independently of its visibility. Opening/selecting never auto-Plays; held edits survive polls and cannot retarget a newer selection.
 
 ## Writer API and durability
 

@@ -28,10 +28,16 @@ Plan for the former PR 179 groups 3/4, based on merged PRs 179/181. Four groups 
 
 ## 4. Existing transport integration and documentation repair
 
-- [ ] 4.1 Bind existing Play/Stop/position/In/Out and singular selection to backend ACKed state; embedded/browser tests cover selection release without auto-Play, Stop retaining position, Play at Out restarting In, preserved target Pause and stale response/revision fencing.
-- [ ] 4.2 Keep the same flat rows/strip and settled Input recorder naming/technical hand-recorder identity, no chooser/player/speed/loop or Play/Stop tooltip; isolated actual-plugin/Hands browser fixtures cover light/dark/narrow layouts, held range drafts, closed drawer/backend continuity and exclusion of orbit/panel/settings input.
+- [x] 4.1 Bind existing Play/Stop/position/In/Out and singular selection to backend ACKed state; embedded/browser tests cover selection release without auto-Play, Stop retaining position, Play at Out restarting In, preserved target Pause and stale response/revision fencing.
+- [x] 4.2 Keep the same flat rows/strip and settled Input recorder naming/technical hand-recorder identity, no chooser/player/speed/loop or Play/Stop tooltip; isolated actual-plugin/Hands browser fixtures cover light/dark/narrow layouts, held range drafts, closed drawer/backend continuity and exclusion of orbit/panel/settings input.
 - [ ] 4.3 Fix openspec/changes/archive/2026-12-11-hand-recorder-playback-hands/design.md:7 to ../../../../docs/recorded-input-contract.md without changing historical acceptance metadata; add path-resolution coverage and reconcile delivered-state documentation across recorded-input/Hands/session/correction/recorder references.
-- [ ] 4.4 Run changed focused tests and local CI public-build/embedded-boundaries steps with explicit isolated roots, plus published-entry/module-boundary checks; report exact head, optional skips/TODOs, bounded reader/queue evidence and actual target versus synthetic coverage without waiting on CI.
+- [x] 4.4 Run changed focused tests and local CI public-build/embedded-boundaries steps with explicit isolated roots, plus published-entry/module-boundary checks; report exact head, optional skips/TODOs, bounded reader/queue evidence and actual target versus synthetic coverage without waiting on CI.
+
+Task 4.3 is delivery-blocked: the shared final body check counts the archived PR 179 design edit as a second
+OpenSpec change (`draft-delivery-change-count`). Its one-line repair and path-resolution regression passed
+locally but are preserved in the task worktree's ignored `.artifacts/archive-link-repair.patch`, not shipped or
+claimed complete. No guard exemption, readiness change or unauthorized scope split is used; the final outcome
+stays unchecked pending a workflow-compatible disposition of that approved documentation repair.
 
 ## Workflow follow-up
 
