@@ -46,7 +46,7 @@ export function runPresetValues(value: unknown): RunPresetValues {
   if (value.headset !== undefined) {
     const h = value.headset;
     if (!object(h) || Object.entries(h).some(([key, field]) => key === 'startMode' ? !HEADSET_START_MODES.includes(field as HeadsetStartMode)
-      : key === 'controllerModels' ? !['realistic', 'simple', 'off'].includes(String(field))
+      : key === 'controllerModels' ? typeof field !== 'string' || !['realistic', 'simple', 'off'].includes(field)
       : !['hands', 'controllers', 'handRay'].includes(key) || typeof field !== 'boolean')) throw new HttpError(400, 'Run preset headset settings are invalid');
     const settings = { headset: h as Manifest['headset'] };
     headset = { ...headsetInputsOf(settings), startMode: headsetStartModeOf(settings) };

@@ -17,6 +17,7 @@ test('one shell composes all four content and mode declarations without a WebVie
  for(const embed of [true,false])for(const mode of ['immersive','framed']) {
   const dir=path.join(root,String(embed)+'-'+mode);await createHeadsetProject(dir,{packageId:'com.example.fixture',title:'Fixture',version:'1.0.0',versionCode:10000,startMode:mode,content:contentSource(embed,'https://example.test/apps/fixture/'),assets:{built:{files:{'app/index.html':'fixture'}}}},Buffer.from('test-only-template-placeholder'));
   const manifest=await fs.readFile(path.join(dir,'app/src/main/AndroidManifest.xml'),'utf8');assert.ok(manifest.includes('com.oculus.intent.category.'+(mode==='immersive'?'VR':'2D')));assert.equal(manifest.includes('.LocalService'),embed);
+  assert.match(await fs.readFile(path.join(dir,'app/src/main/java/com/example/fixture/LauncherActivity.java'),'utf8'),/addFlags\(Intent.FLAG_ACTIVITY_NEW_TASK\)/);
   const java=await fs.readFile(path.join(dir,'app/src/main/java/com/example/fixture/BrowserActivity.java'),'utf8');assert.match(java,/getFallbackStrategy/);assert.doesNotMatch(java,/CUSTOM_TAB_FALLBACK_STRATEGY|WebViewFallback/);
   assert.equal((await fs.readFile(path.join(dir,'app/src/main/java/com/example/fixture/AppLaunch.java'),'utf8')).includes('LocalService.ready'),embed);
  }
@@ -39,6 +40,7 @@ test('actual signed matrix APKs contain the correct binary manifests and compile
   const classes=path.join(projectDir,'app/build/intermediates/javac/release/compileReleaseJavaWithJavac/classes');
   const {stdout:bytecode}=await exec(path.join(bin,'javap'+suffix),['-c','-classpath',classes,'com.example.matrix.LauncherActivity']);
   assert.ok(bytecode.includes(mode==='immersive'?'com.oculus.browser.WebXRCustomTabActivity':'com.google.android.apps.chrome.IntentDispatcher'));
+  assert.ok(bytecode.includes('268435456')&&bytecode.includes('addFlags'),'compiled adapter satisfies the helper NEW_TASK lifecycle contract');
  }
  t.diagnostic('Four real offline Gradle builds, test-only signing and AAPT2 binary-manifest/resource readback passed. No device action or rendering certification.');
 });

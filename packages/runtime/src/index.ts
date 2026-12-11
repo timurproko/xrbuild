@@ -48,7 +48,7 @@ import { HandFrameIngress, handSourcePolicy, headsetInputs, type HeadsetInputs }
 import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
-import { detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
+import { detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, xrStartupPolicy, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
 import { bakedControllerSchema, type BakedControllerSchema } from './controller-schemas.ts';
@@ -223,6 +223,7 @@ export class Runtime {
   /** the immersive session this browser offers (known shortly after start), null without one or under a host */
   xrMode: XrMode | null = null;
   private readonly xrOptions: XrOptions;
+  private xrStartupCleanup: (() => void) | null = null;
   private readonly xrPanel: VirtualPanel;
   private readonly xrHands = new XrHands();
   private readonly xrControllers = new XrControllers();
@@ -563,17 +564,33 @@ export class Runtime {
   }
 
   private async detectXr(): Promise<void> {
+    const location = globalThis.location;
+    const search = location?.search ?? '';
+    const policy = xrStartupPolicy(search, this.xrOptions.autoEnter);
+    // Neutral declaration survives bundling and lets publication staging identify a current startup implementation.
+    Object.assign(globalThis, { __APP_XR_START_POLICY__: 1 });
+    const lease = location?.protocol === 'http:' && (location.hostname === '127.0.0.1' || /^app-[a-f0-9]{32}\.localhost$/.test(location.hostname)) && new URLSearchParams(search).get('app-local') === '1'
+      ? setInterval(() => { void fetch(location.pathname, { method: 'HEAD', cache: 'no-store' }).catch(() => {}); }, 30_000) : null;
+    let offGrant = () => {};
+    this.xrStartupCleanup = () => { if (lease !== null) clearInterval(lease); offGrant(); };
     const xr = navigatorXr();
     this.xrMode = await detectXrMode(xr, this.xrOptions.mode);
     if (this.disposed) return;
-    if (!this.xrMode) { this.showHandProblem('Hand unavailable: WebXR is not supported in this browser.'); return; }
+    if (!this.xrMode) {
+      if (policy.initial) console.warn('[runtime] immersive startup unavailable: WebXR is not supported in this browser.');
+      this.showHandProblem('Hand unavailable: WebXR is not supported in this browser.'); return;
+    }
     if (this.xrOptions.button !== false && typeof document !== 'undefined') this.addXrButton();
     // An installed immersive app starts without a page to tap: its launch is the gesture. A browser that
     // navigated here from a session grants the next one too ('sessiongranted').
-    const enter = () => void this.enterXR().catch((e) => console.warn('[runtime] could not start the headset session:', e));
-    xr?.addEventListener?.('sessiongranted', enter);
-    const search = (globalThis as { location?: { search?: string } }).location?.search ?? '';
-    if (this.xrOptions.autoEnter ?? wantsAutoEnter(search)) enter();
+    let pending = false;
+    const enter = () => {
+      if (this.disposed || pending) return;
+      pending = true;
+      void this.enterXR().catch((e) => console.warn('[runtime] could not start the headset session:', e)).finally(() => { pending = false; });
+    };
+    if (policy.sessionGranted) { xr?.addEventListener?.('sessiongranted', enter); offGrant = () => xr?.removeEventListener?.('sessiongranted', enter); }
+    if (policy.initial) enter();
   }
 
   private showHandProblem(message: string, profileError = false): void {
@@ -1114,6 +1131,7 @@ export class Runtime {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.xrStartupCleanup?.(); this.xrStartupCleanup = null;
     this.offIconControls?.(); this.offIconServing?.();
     if (this.iconStage) disposeObject(this.iconStage.scene);
     this.iconStage = null;

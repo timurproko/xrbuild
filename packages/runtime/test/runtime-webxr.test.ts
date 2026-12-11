@@ -858,3 +858,30 @@ test('off: no model and no beam, the hit cursor shows and the trigger still clic
   assert.ok(simple.runtime.controllersObject.children[0].visible, 'simple keeps the beam');
   await simple.runtime.exitXR();
 });
+
+test('Framed suppresses source auto-entry and sessiongranted but retains explicit Enter', async () => {
+  const previous = g.location;
+  g.location = { search: '?app-xr=framed' };
+  const requests = setXr(['immersive-vr']);
+  const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false, autoEnter: true } });
+  try {
+    await tick();
+    currentXr!.dispatchEvent(new Event('sessiongranted')); await tick();
+    assert.equal(requests.length, 0);
+    await runtime.enterXR(); assert.equal(requests.length, 1); assert.equal(runtime.presenting, true);
+  } finally { runtime.dispose(); g.location = previous; }
+});
+
+test('Immersive overrides source opt-out and coalesces granted signals while requesting', async () => {
+  const previous = g.location;
+  g.location = { search: '?app-xr=enter' };
+  const requests = setXr(['immersive-vr']);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  currentXr!.requestSession = async (mode, init) => { requests.push({ mode, init }); await pending; return new FakeSession(); };
+  const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false, autoEnter: false } });
+  try {
+    await tick(); currentXr!.dispatchEvent(new Event('sessiongranted')); currentXr!.dispatchEvent(new Event('sessiongranted'));
+    assert.equal(requests.length, 1); release(); await tick(); assert.equal(runtime.presenting, true);
+  } finally { release(); runtime.dispose(); g.location = previous; }
+});

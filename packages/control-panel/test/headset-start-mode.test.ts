@@ -22,6 +22,7 @@ test('Headset presets retain mode and old input-only records default to Immersiv
   assert.equal(runPresetValues(JSON.parse(JSON.stringify(preset))).headset?.startMode, 'framed');
   assert.equal(withRunPresetValues({ ...app, headset: { startMode: 'immersive', handRay: true } }, preset).headset?.startMode, 'framed');
   assert.throws(() => runPresetValues({ ...values, headset: { startMode: 'other' } }), /headset settings/);
+  assert.throws(() => runPresetValues({ ...values, headset: { controllerModels: ['realistic'] } }), /headset settings/);
   assert.throws(() => withRunPresetValues({ ...app, target: 'host' }, preset), /Headset build/);
   assert.equal(withRunPresetValues(app, runPresetValues(values)), app, 'desktop presets cannot change headset settings');
   assert.equal(Object.hasOwn(runPresetValues(values), 'headset'), false);

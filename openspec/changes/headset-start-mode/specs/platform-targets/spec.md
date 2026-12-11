@@ -96,6 +96,12 @@ A bundled browser-backed package SHALL expose only its inventoried app assets th
 - **WHEN** a request traverses paths, uses an invalid launch namespace, names an unlisted file, requests source-export assets or uses a disallowed method
 - **THEN** the local source refuses it without reading another file or changing app state
 
+#### Scenario: Fresh local launch origin
+
+- **WHEN** a bundled app starts a new content-service instance
+- **THEN** its browser origin has an unpredictable fresh localhost hostname rather than relying on a recycled port as an app identity
+- **AND** the app does not promise persistent browser storage or permissions across fresh launches
+
 #### Scenario: Browser takes foreground
 
 - **WHEN** the browser becomes foreground and loads further app assets or resumes the app

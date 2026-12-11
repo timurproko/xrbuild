@@ -18,8 +18,8 @@ export async function createHeadsetProject(dir,o,helperBytes) {
   'gradle.properties':'android.useAndroidX=true\norg.gradle.jvmargs=-Xmx2048m\n',
   'app/build.gradle':`plugins { id 'com.android.application' }\nandroid { namespace '${pkg}'; compileSdk 36; buildToolsVersion '36.1.0'\n defaultConfig { applicationId '${pkg}'; minSdk 24; targetSdk 34; versionCode ${o.versionCode}; versionName '${o.version}' }\n compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }\n}\ndependencies { implementation files('libs/browser-helper.aar'); implementation 'androidx.browser:browser:1.4.0'; implementation 'androidx.core:core:1.9.0'; implementation 'androidx.annotation:annotation:1.1.0' }\n`,
   'app/libs/browser-helper.aar':helperBytes,
-  [base+'res/values/strings.xml']:`<resources><string name="app_name" formatted="false">${string(o.title)}</string><string name="start_mode">${appMode}</string><string name="content_source">${content.kind}</string><string name="launch_url" formatted="false">${string(local?'http://127.0.0.1/':remote)}</string></resources>\n`,
-  [base+'res/xml/network_security_config.xml']:'<network-security-config><base-config cleartextTrafficPermitted="false"/><domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">127.0.0.1</domain></domain-config></network-security-config>\n',
+  [base+'res/values/strings.xml']:`<resources><string name="app_name" formatted="false">${string(o.title)}</string><string name="start_mode">${appMode}</string><string name="content_source">${content.kind}</string><string name="launch_url" formatted="false">${string(local?'http://localhost/':remote)}</string></resources>\n`,
+  [base+'res/xml/network_security_config.xml']:'<network-security-config><base-config cleartextTrafficPermitted="false"/><domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="true">localhost</domain></domain-config></network-security-config>\n',
   [base+'AndroidManifest.xml']:`<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${pkg}">
  <uses-permission android:name="android.permission.INTERNET"/>
  ${local?'<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>':''}
@@ -50,7 +50,8 @@ public final class LauncherActivity extends Activity {
   Intent route=new Intent(Intent.ACTION_VIEW).setClassName("com.oculus.browser",${JSON.stringify(mode==='immersive'?'com.oculus.browser.WebXRCustomTabActivity':'com.google.android.apps.chrome.IntentDispatcher')});
   if(getPackageManager().resolveActivity(route,0)==null)throw new IllegalStateException("A compatible headset browser is required for this start mode.");
   Uri url=AppLaunch.url(this);
-  startActivity(new Intent(this,BrowserActivity.class).setData(url));
+  // The public helper requires NEW_TASK; avoid its restart path dropping a child-activity launch.
+  startActivity(new Intent(this,BrowserActivity.class).setData(url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
  } catch(Exception e) {TextView error=new TextView(this);error.setText("Could not start app: "+e.getMessage());setContentView(error);} }
 }
 `,

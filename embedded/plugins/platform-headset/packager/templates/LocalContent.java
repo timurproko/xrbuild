@@ -14,7 +14,10 @@ public final class LocalContent implements AutoCloseable {
  private final Set<String> files;
  private final ServerSocket listener;
  private final String namespace = UUID.randomUUID().toString();
+ // The port alone is not an origin identity: a fresh hostname also isolates browser storage/permissions.
+ private final String hostname = "app-"+namespace.replace("-","")+".localhost";
  private final ExecutorService workers;
+ private final Set<Socket> clients=ConcurrentHashMap.newKeySet();
  private volatile boolean closed;
  private volatile long lastRequest = System.nanoTime();
  public LocalContent(Assets assets, Set<String> files) throws IOException {
@@ -24,15 +27,15 @@ public final class LocalContent implements AutoCloseable {
   workers = new ThreadPoolExecutor(2, 4, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<Runnable>(16), r -> { Thread t = new Thread(r,"app-content-request"); t.setDaemon(true); return t; }, new ThreadPoolExecutor.AbortPolicy());
   Thread accept = new Thread(() -> {
    while (!closed) try {
-    Socket socket = listener.accept();
-    try { workers.execute(() -> serve(socket)); } catch (RejectedExecutionException e) { socket.close(); }
+    Socket socket = listener.accept();if(closed){socket.close();break;}clients.add(socket);if(closed){clients.remove(socket);socket.close();break;}
+    try { workers.execute(() -> serve(socket)); } catch (RejectedExecutionException e) { clients.remove(socket);socket.close(); }
    } catch (IOException e) { if (!closed) close(); }
   },"app-content-listener");
   accept.setDaemon(true); accept.start();
  }
- public String url() { return "http://127.0.0.1:"+listener.getLocalPort()+"/"+namespace+"/app/index.html"; }
+ public String url() { return "http://"+hostname+":"+listener.getLocalPort()+"/"+namespace+"/app/index.html"; }
  public boolean idle(long milliseconds) { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-lastRequest)>milliseconds; }
- @Override public void close() { closed=true; try { listener.close(); } catch(IOException ignored) {} workers.shutdownNow(); }
+ @Override public void close() { closed=true; try { listener.close(); } catch(IOException ignored) {} for(Socket client:clients)try {client.close();}catch(IOException ignored){} clients.clear();workers.shutdownNow(); }
  private static String line(InputStream in, int[] remaining) throws IOException {
   ByteArrayOutputStream bytes=new ByteArrayOutputStream();
   while (--remaining[0]>=0) {
@@ -63,7 +66,7 @@ public final class LocalContent implements AutoCloseable {
    for(String l;!(l=line(in,remaining)).isEmpty();) { int colon=l.indexOf(':'); if(colon<1)throw new IOException("Invalid header"); String key=l.substring(0,colon).toLowerCase(Locale.ROOT); if(headers.put(key,l.substring(colon+1).trim())!=null)throw new IOException("Duplicate header"); }
    boolean head=request[0].equals("HEAD");
    if(!head&&!request[0].equals("GET")) { reply(out,405,new byte[0],false,null,null);return; }
-   if(!("127.0.0.1:"+listener.getLocalPort()).equals(headers.get("host"))||headers.containsKey("transfer-encoding")||headers.containsKey("content-length")&&!"0".equals(headers.get("content-length"))) { reply(out,400,new byte[0],head,null,null);return; }
+   if(!(hostname+":"+listener.getLocalPort()).equals(headers.get("host"))||headers.containsKey("transfer-encoding")||headers.containsKey("content-length")&&!"0".equals(headers.get("content-length"))) { reply(out,400,new byte[0],head,null,null);return; }
    if("cross-site".equals(headers.get("sec-fetch-site"))) { reply(out,403,new byte[0],head,null,null);return; }
    String raw=request[1].split("\\?",2)[0], prefix="/"+namespace+"/app/", decoded;
    try { decoded=decode(raw); } catch(Exception e) { reply(out,400,new byte[0],head,null,null);return; }
@@ -85,6 +88,7 @@ public final class LocalContent implements AutoCloseable {
    }
    reply(out,200,data,head,mime(name),null);
   } catch(IOException ignored) { /* Bounded malformed/disconnected requests have no authority or state mutation. */ }
+  finally {clients.remove(socket);}
  }
  private static void reply(OutputStream out,int code,byte[] data,boolean head,String mime,String range) throws IOException {
   String reason=code==200?"OK":code==206?"Partial Content":code==404?"Not Found":code==403?"Forbidden":code==405?"Method Not Allowed":code==416?"Range Not Satisfiable":"Bad Request";

@@ -4,7 +4,7 @@ import java.net.http.*;
 import java.lang.reflect.*;
 public final class LocalServiceCheck {
  static void check(boolean value){if(!value)throw new AssertionError();}
- static boolean available(String url)throws Exception{return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(url)).build(),HttpResponse.BodyHandlers.ofString()).body().equals("bundle");}
+ static boolean available(String url)throws Exception {URI uri=URI.create(url);try(java.net.Socket client=new java.net.Socket("127.0.0.1",uri.getPort())) {client.setSoTimeout(2000);client.getOutputStream().write(("GET "+uri.getRawPath()+" HTTP/1.1\r\nHost: "+uri.getHost()+":"+uri.getPort()+"\r\n\r\n").getBytes());return new String(client.getInputStream().readAllBytes()).endsWith("bundle");}}
  public static void main(String[] args)throws Exception {
   android.app.Activity activity=new android.app.Activity();LocalService service=new LocalService();String url=LocalService.ready(activity);
   check(available(url));service.onStartCommand(null,0,1);check(service.foreground&&!service.stopped);

@@ -54,6 +54,7 @@ export interface XrFrameLike {
 }
 export interface XrSystemLike {
   addEventListener?(type: 'sessiongranted', fn: () => void): void;
+  removeEventListener?(type: 'sessiongranted', fn: () => void): void;
   isSessionSupported(mode: XrMode): Promise<boolean>;
   requestSession(mode: XrMode, init?: { optionalFeatures?: string[]; requiredFeatures?: string[] }): Promise<XrSessionLike>;
 }
@@ -80,6 +81,7 @@ export interface XrOptions {
    * immersive headset app, whose launch counts as the user's gesture. Default: the page URL has `app-xr=enter`
    * (what a headset packager puts in the app's start address).
    */
+  // Generated app-xr=enter/framed policies override this source default; unmarked visits retain it.
   autoEnter?: boolean;
   panel?: XrPanelOptions;
 }
@@ -115,6 +117,13 @@ export async function detectXrMode(xr: XrSystemLike | null | undefined, preferre
     }
   }
   return null;
+}
+
+/** A generated package's mode overrides source auto-entry; unmarked/legacy visits keep prior behavior. */
+export function xrStartupPolicy(search: string, autoEnter?: boolean): { initial: boolean; sessionGranted: boolean } {
+  const modes = new URLSearchParams(search).getAll('app-xr');
+  if (modes.length > 1 || modes[0] === 'framed') return { initial: false, sessionGranted: false };
+  return { initial: modes[0] === 'enter' || (autoEnter ?? wantsAutoEnter(search)), sessionGranted: true };
 }
 
 /** Whether a page address asks to enter the headset session at once (`?app-xr=enter`). */

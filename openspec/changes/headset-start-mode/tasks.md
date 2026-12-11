@@ -30,8 +30,8 @@ Device acceptance is still open: the diagnostic APK and panel are delivered for 
 
 ## 4. Runtime startup follows the frozen Headset run mode
 
-- [ ] 4.1 Convey Immersive/Framed through the generated neutral launch query, preserving the canonical online route separately; cover both modes, content sources and conflicting source auto-entry options in runtime launch-contract tests.
-- [ ] 4.2 Gate both initial entry and session-grant callbacks with Framed, retain explicit Enter and coalesce automatic requests; exercise supported, refused and duplicate session paths in focused runtime WebXR tests.
-- [ ] 4.3 Stamp a neutral startup-policy capability marker on current publications and check it before online packaging; test older/missing markers with republish guidance and two presets using the same updated publication without another publish.
-- [ ] 4.4 Prove unmarked Browser and native-host Desktop behavior stays unchanged, and document why a marked browser page intentionally shares the entry path; update runtime docs and the root README without adding App Settings or Build controls.
-- [ ] 4.5 Run only touched-area tests and CI-critical type/name checks, pinned strict OpenSpec validation and delivery final-body checks; record commands, known capability gaps and exact published revision before implementation handoff, without a full local suite or device access.
+- [x] 4.1 Convey Immersive/Framed through the generated neutral launch query, preserving the canonical online route separately; cover both modes, content sources and conflicting source auto-entry options in runtime launch-contract tests.
+- [x] 4.2 Gate both initial entry and session-grant callbacks with Framed, retain explicit Enter and coalesce automatic requests; exercise supported, refused and duplicate session paths in focused runtime WebXR tests.
+- [x] 4.3 Stamp a neutral startup-policy capability marker on current publications and check it before online packaging; test older/missing markers with republish guidance and two presets using the same updated publication without another publish.
+- [x] 4.4 Prove unmarked Browser and native-host Desktop behavior stays unchanged, and document why a marked browser page intentionally shares the entry path; update runtime docs and the root README without adding App Settings or Build controls.
+- [x] 4.5 Run only touched-area tests and CI-critical type/name checks, pinned strict OpenSpec validation and delivery final-body checks; record commands, known capability gaps and exact published revision before implementation handoff, without a full local suite or device access.

@@ -17,6 +17,7 @@ import { publishedMeshAdmission } from './published-mesh-admission.ts';
 import { resolveTargetMachinePaths, recheckTargetMachinePaths, reportTargetMachinePaths } from './target-machine-paths.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { controllerMappingDocument } from './controller-mapping-document.ts';
+import { xrStartPolicyDocument } from './xr-start-policy.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, contentSize, copyContent, verifyContent, digest, plainPath, RUNTIME_MANIFEST } from './package-content.ts';
 import { progressReport, timedCheck, type ProgressSink } from './progress-report.ts';
@@ -217,6 +218,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   }).replace(/<meta\b[^>]*>/gi, tag => tag.replace(/(\bname=["'])xrb-app-card(["'])/gi, '$1app-card$2').replace(/\bdata-xrb-description\b/gi, 'data-app-description'));
   if (options.handPolicy) document = handPolicyDocument(document, options.handPolicy, snapshot, true, true, options.headsetInputs);
   if (options.controllerMapping) document = controllerMappingDocument(document, options.controllerMapping);
+  document = await xrStartPolicyDocument(document, path.join(folder, 'app'), stagedApp.files.map(file => file.relative));
   await fs.writeFile(index, document);
   assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
   // Realistic controller models ship only in headset builds that draw them: the vendored files, licence, notice and manifest.

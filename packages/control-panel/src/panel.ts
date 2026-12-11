@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { CURSOR_SCALE, isCursorScale, isCursorStyle, resolveCursorStyle } from '@app/runtime';
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
+import { checkPublishedXrStartPolicy } from './xr-start-policy.ts';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
@@ -2358,6 +2359,10 @@ ${target.identity.slug}`;
     try { publication = await packagePublication(m, packaging.platform, this.publishers); }
     catch (error) { throw new HttpError(409, (error as Error).message); }
     const { embed, launchUrl } = publication;
+    if (!embed && launchUrl && isHeadsetBuild(m)) {
+      try { await checkPublishedXrStartPolicy(launchUrl); }
+      catch (error) { throw new HttpError(409, (error as Error).message); }
+    }
     const selectedMesh = meshChoice(mesh?.choice);
     if (!embed && launchUrl && mesh && selectedMesh.selected && selectedMesh.enabled !== false) {
       try { await checkPublishedAddress(launchUrl); }

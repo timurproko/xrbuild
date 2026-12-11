@@ -13,7 +13,7 @@ build Custom `headset.startMode` directly; no Run dropdown is required for this 
 
 Use a new test package ID and a deliberate task-only signing identity, not a production app's key. On the first
 launch, with device networking disabled, select the installed app icon once. Expected: direct stereoscopic,
-head-tracked immersion without a flat application panel or in-page Enter click; local loopback origin, secure=true,
+head-tracked immersion without a flat application panel or in-page Enter click; fresh `http://app-<nonce>.localhost:<port>` loopback origin, secure=true,
 VR support=true, presenting=true, advancing XR frames and the bundled marker. Open the system menu, resume and
 load more assets, then use the local-content notification's Stop action. Report origin/trust/activation/session or
 service failures exactly; never substitute online content or a different start mode. Only the owner performs this

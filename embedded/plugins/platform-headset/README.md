@@ -9,7 +9,10 @@ The default is **unconfigured**. Discovery reads no global mobile-tool configura
 ## Independent content adapter
 
 The new common-shell path uses a content descriptor independently of start mode. Bundled content is served only
-on device loopback from the exact `assets/app/` inventory, behind an unpredictable launch namespace. The source
+on device loopback from the exact `assets/app/` inventory, behind an unpredictable launch namespace. The listener
+binds only `127.0.0.1`; browser URLs use a fresh `app-<nonce>.localhost` hostname as well as a fresh path, avoiding
+accidental origin reuse when ports are recycled. This is not a native authentication boundary. Browser storage and
+permissions are not guaranteed to persist across launches; that remains outside this capability validation. The source
 archive is never served; unknown paths, traversal, foreign Host values and non-GET/HEAD methods are refused.
 There is no network fallback or HTTP control endpoint. The app-owned foreground service starts before navigation,
 keeps content available across browser handoff/resume, offers a notification **Stop**, and stops after 15 minutes
@@ -24,6 +27,11 @@ Provision optional tools yourself after reviewing their source/versions/licenses
 The bounded descriptor has `version: 1`, `reviewed: true`, `source` (`url`: clean public HTTPS URL, immutable `version`, source archive `sha256`, `license`, and relative `notice`), `module` (relative compatible library entry), and `files` (complete `{path,sha256}` inventory). All runtime paths are relative to the user config's `toolchain/` directory. Retain the upstream notice in that inventory. All files are checked; missing, changed, additional, linked/shared or incomplete state is refused, never installed/repaired. The descriptor's provenance is an explicit owner attestation, not independent license clearance or a sandbox. Executing a changed already-loaded library requires a panel restart.
 
 Also declare absolute `jdkPath`, `sdkPath`, `gradleCommand` paths and explicit scalar `manifestOptions` for the reviewed target runtime. Core route, identity, icon and signing fields cannot be overridden by runtime options. The library provides the standard `JdkHelper`, `AndroidSdkTools`, `TwaManifest`, `TwaGenerator` and `KeyTool` build interfaces. No ambient package/global config fallback exists. Required mobile build tools must already be installed; the build system runs `assembleRelease --offline --no-daemon --stacktrace` with a child-only environment/cache. A supplied toolchain is trusted executable code, not sandboxed by file checks.
+
+The legacy descriptor's `manifestOptions` remains readable but cannot choose presentation or content source;
+the common template owns those declarations. Online delivery also checks that the published page declares the
+current startup-policy capability. Update its local app runtime, rebuild and republish once if the marker is absent;
+a wrapper cannot fix an older page's unconditional XR auto-entry. Different start-mode presets then share that publication.
 
 ## Existing signing identity
 

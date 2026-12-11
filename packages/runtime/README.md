@@ -338,6 +338,25 @@ Unsupported, nonfinite and neighbour-inconsistent observations are gated before 
 
 See [API and detection policy](../../docs/hand-joint-gate.md), [benchmark commands](../../docs/hand-stability-bench.md#gate-only-correction) and [measured targets](../../docs/hand-joint-gate-results.md). Clean gate + SDK output is identical to SDK on both recordings, including sequence 4802, but complete fault and cost targets fail. The module declares pre-filter intent; offline composition is not live ingress registration. `jointGateCaptureFrame`/`jointGateCaptureOutput` preserve checked identities and genuine held references without activating input. Focused checks: `node --test packages/runtime/test/hand-joint-gate.test.ts packages/sdk/test/hand-joint-gate-variants.test.ts`.
 
+## Headset initial presentation
+
+A generated headset launch conveys its resolved run-preset mode as `app-xr=enter` (Immersive) or
+`app-xr=framed` (Framed), independently of bundled or published content. These explicit package policies override
+source `xr.autoEnter`. Framed suppresses both initial automatic requests and `sessiongranted` entry, while the
+existing explicit Enter action still works on capable browsers. Automatic requests in flight are coalesced.
+AR versus VR session type remains separate. Ordinary unmarked visits retain their previous auto-entry behavior;
+legacy launch queries remain readable. Native-host Desktop skips this WebXR detection/entry path entirely.
+
+New runtime bundles declare startup-policy version 1. Publication staging stamps a neutral compatibility meta tag
+only when the app explicitly declares support or its emitted runtime contains that marker. Online headset builds
+check the published page and request a runtime update/rebuild/republish if it is missing; old JavaScript cannot be
+fixed by wrapper metadata. Two different run presets can then use that same publication without republishing.
+The marker is compatibility information, not a security capability or evidence of hardware support.
+
+A marked loopback local-content launch renews its content lease by HEAD-requesting its own page every 30 seconds;
+disposing the runtime stops the timer and session-grant listener. An unavailable or denied immersive session is
+reported, never treated as successful immersive entry. Browser visits to marked URLs intentionally share this policy.
+
 ## Retained app compatibility
 
 Launch helpers emit the canonical app query namespace and the historical namespace for already-built apps. Readers accept either; input-off restrictions win if aliases disagree. Historical return targets use only their own namespace so an older destination can update projection or remove launch state without leaving stale canonical fields. Both preview projection channels remain supported. Headset launches use `app-xr=enter`, while previously installed start URLs are still accepted.
