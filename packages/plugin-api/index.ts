@@ -2,6 +2,8 @@
 import { fileURLToPath } from 'node:url';
 export const runtimeEntry = (): string => fileURLToPath(import.meta.resolve('@app/runtime'));
 export const PLUGIN_API_VERSION = 1;
+// Replay foundation: keep independent of capture-format exports for additive merges.
+export * from './recorded-input.ts';
 export { PANEL_EXTENSION_VERSION, PanelExtensionError } from '@xr-build/control-panel/extensions';
 export type { PanelExtensionContext, PanelExtensionInstance, PanelExtensionCapabilityScope, PanelExtensionCapabilities } from '@xr-build/control-panel/extensions';
 export { RAW_HAND_PUBLICATIONS_VERSION, RAW_HAND_PUBLICATION_LIMITS, RAW_HAND_PUBLICATION_FORMAT, validRawHandPublication } from '@xr-build/control-panel/raw-hand-publications';

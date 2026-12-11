@@ -1,14 +1,14 @@
 # Tasks
 
-Plan only. No implementation authorized. Groups map one-to-one, in order, to the revised PR outcomes. Contract: `design.md`, recordedInputV1 revision 3 C1–C9 with hands adapter H1–H5. Capture and PR 178 must adopt that contract; coordinator chooses efficient adapter order. Generic fixture success is not working native mouse/keyboard/text delivery. The person accepts one-second causal hand seek warm-up; exact comparisons play the In/Out range through.
+Revision 3 approved for implementation. This pass implements groups 1 and 2 only; groups 3 and 4 wait for the capture foundation. Groups map one-to-one, in order, to the revised PR outcomes. Contract: `design.md`, recordedInputV1 revision 3 C1–C9 with hands adapter H1–H5. Capture and PR 178 must adopt that contract; coordinator chooses efficient adapter order. Generic fixture success is not working native mouse/keyboard/text delivery. The person accepts one-second causal hand seek warm-up; exact comparisons play the In/Out range through.
 
 ## 1. Published generic capability, typed schemas and conformance
 
-- [ ] 1.1 Consume merged API/extension-host/library identities and keep `rawHandPublicationsV1` unchanged as a hand adapter; published-boundary tests reject private core imports and hand-only payload aliases under generic names.
-- [ ] 1.2 Publish `recordedInputV1` typed track/event/target/state operations and codec registration through plugin API/browser-safe context and runtime entries; `packages/plugin-api/test/recorded-input.test.ts` and `surface.test.ts` pin additive exports, immutable copies and no Node-root browser dependency.
-- [ ] 1.3 Define v3 separable-track schema, original clock/mapping/uncertainty provenance, global/per-track sequences, checkpoints, origin tags and budgets; API codec fixtures distinguish hands/mouse/keyboard including typing transactions and reject unknown versions, oversized data or malformed state rather than treating everything as HANDS.
-- [ ] 1.4 Publish `recordedInputConformanceV1` and `createRecordedInputConformanceHarness` from one runtime test module through published testing entries only; surface tests check common/hands/mouse/keyboard subsets and absence from production APIs.
-- [ ] 1.5 Document generic contract operations, automatic supported-track set, per-kind scope/units/bounds and the capture-writer handoff; check examples preserve the technical plugin/config identity and never claim that schema availability implements native kind delivery.
+- [x] 1.1 Consume merged API/extension-host/library identities and keep `rawHandPublicationsV1` unchanged as a hand adapter; published-boundary tests reject private core imports and hand-only payload aliases under generic names.
+- [x] 1.2 Publish `recordedInputV1` typed track/event/target/state operations and codec registration through plugin API/browser-safe context and runtime entries; `packages/plugin-api/test/recorded-input.test.ts` and `surface.test.ts` pin additive exports, immutable copies and no Node-root browser dependency.
+- [x] 1.3 Publish normalized replay track/event/checkpoint types, provenance, order, origin tags and codec budgets independent of the file reader; API fixtures distinguish hands/mouse/keyboard and malformed typing/state. PR 181 alone owns the v3 file schema, writer and bounded reader and maps its records to this replay boundary.
+- [x] 1.4 Publish `recordedInputConformanceV1` and `createRecordedInputConformanceHarness` from one runtime test module through published testing entries only; surface tests check common/hands/mouse/keyboard subsets and absence from production APIs.
+- [x] 1.5 Document generic contract operations, automatic supported-track set, per-kind scope/units/bounds and the capture-writer handoff; check examples preserve the technical plugin/config identity and never claim that schema availability implements native kind delivery.
 
 ## 2. Shared multi-track coordinator and kind-owned state
 
@@ -30,17 +30,17 @@ Plan only. No implementation authorized. Groups map one-to-one, in order, to the
 - [ ] 3.7 Implement hand-specific release/post-Resume capture-sequence/time watermarks and 250-ms freshness; Hands fixtures reject pending/stale live packets, wait honestly without publications, retain Pause and retire delayed ACK/frame/mesh work safely.
 - [ ] 3.8 Update Hands/session/correction/mesh documentation for hands-only application scope, mixed-clip supported projection, current-pipeline authority, H3/H4 and synthetic-only acceptance until the capture piece creates the first real sole-tracker clip; existing legacy intent remains unchanged.
 
-## 4. Generic plugin reader and single transport
+## 4. Capture-reader consumption and single transport
 
-- [ ] 4.1 Add bounded streaming v3 reader, per-track sparse checkpoint indexes and global merge cursor; `test/playback.test.mjs` in the prepared explicit embedded test workspace covers separable tracks, clock/tie ordering, gaps/empty tracks, long-held digital checkpoints, malformed tails, bounds/read/partial/revision faults and no full-clip retention.
-- [ ] 4.2 Keep explicitly typed v2 single-hand normalization and legacy readers without file relabelling/migration; reader fixtures prove current-target hand processing and no captured-profile application or settings reset.
+- [ ] 4.1 Consume PR 181's single published bounded reader, indexes and global merge cursor without creating another reader; plugin integration fixtures cover the reader's typed replay boundary and preserve its clock/order/gap/checkpoint/read/revision error behavior.
+- [ ] 4.2 Use the capture foundation's compatibility path for explicitly typed v2 normalization and retain legacy behavior without a second file reader, relabelling/migration or settings reset; integration fixtures prove current-target hand processing.
 - [ ] 4.3 Implement generic plugin pacing/reconstruction/range commands against actual shared state/credit and automatic supported-track projection; fixtures cover all supported tracks, reported unsupported tracks, no selected-track dropping, concurrent capture/playback exclusion and preserved shared range.
 - [ ] 4.4 Wire the existing drawer strip and singular selection to ACK states without per-kind toggles, extra row details, Play/Stop tooltips or a new player; `packages/control-panel/test/hands-recorded-input-browser.test.ts` exercises typed fixture projection onto an explicit inert running Hands session in light/dark/narrow layouts, with no camera/panel input captured or moved.
 - [ ] 4.5 Document Input recorder naming with unchanged `hand-recorder` ID/config, enabled-input/all-typing policy and known native support gaps; plugin fixtures ensure synthetic text only in sources and no real input in logs/telemetry/packages/source exports.
 
 ## Acceptance limits and handoffs
 
-- Capture writer owns new v3 production writing/source taps: all enabled app kinds, no chooser/exclusions, per-track state/gaps, total mapped order with bounded lateness, origin exclusion and pause-aware timeline, plus existing durable bounded capture/deadline. This PR defines/reads the contract, not its capture implementation.
+- PR 181/feature/recorder-capture owns the v3 file format, writer and single bounded reader. This PR consumes that reader later, never implements a duplicate. Capture also owns production source taps: all enabled app kinds, no chooser/exclusions, per-track state/gaps, total mapped order with bounded lateness, origin exclusion and pause-aware timeline, plus existing durable bounded capture/deadline. This PR owns only the normalized replay contract/coordinator and later target/transport integration, not the file-format/writer/reader implementation.
 - PR 178 must re-pin revision 3 and use the exact common/hands/digital conformance subsets while adding actual run/document/child-bound kind gates, text/default-action and pointer/cancellation evidence. Inert keyboard/mouse fixtures here do not certify its native lanes.
 - Product order is the coordinator's choice. Common foundation must precede adapter consumers; an earlier independent managed slice needs an explicitly approved foundation extraction, not a duplicate private interface.
 - Physical hand acceptance uses only the person's sole working tracker and the first real clip created by capture; until then fixtures are synthetic. Only optional processor choice remains open; one-second hand seek warm-up is accepted, with exact comparisons made by playing the In/Out range through. No other tracker or pre-existing real recording is assumed.

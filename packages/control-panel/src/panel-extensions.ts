@@ -8,8 +8,9 @@ import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
 import { HttpError, readJson, sendJson } from './http.ts';
 import type { RawHandPublicationsV1 } from './raw-hand-publications.ts';
+import type { RecordedInputV1 } from '@app/runtime/recorded-input';
 export interface PanelExtensionCapabilityScope { readonly owner: string; readonly workspace: string; readonly signal: AbortSignal }
-export type PanelExtensionCapabilities = Readonly<Record<string, unknown> & { rawHandPublicationsV1?: RawHandPublicationsV1 }>;
+export type PanelExtensionCapabilities = Readonly<Record<string, unknown> & { rawHandPublicationsV1?: RawHandPublicationsV1; recordedInputV1?: RecordedInputV1 }>;
 
 export const PANEL_EXTENSION_VERSION = 1;
 export class PanelExtensionError extends Error {

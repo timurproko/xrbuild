@@ -1,4 +1,5 @@
 // Shared deterministic fixtures, not part of the application API.
+export { recordedInputConformanceV1, createRecordedInputConformanceHarness } from './recorded-input-conformance.ts';
 export * from './fixtures.ts';
 export * from './stability.ts';
 export { pointerProvenance } from '../src/pointer.ts';
