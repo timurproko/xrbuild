@@ -2,6 +2,8 @@
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
 import { applyTabOrder } from './tab-reorder.js';
+import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
+import { PLATFORM_ORDER_SURFACES, platformOrderFor, platformOrderSurface } from './platform-order.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
@@ -492,7 +494,9 @@ async function loadProjectsOnce() {
   state.projects = r.projects.map(retainPublicationEdit);
   state.archived = (r.archived ?? []).map(retainPublicationEdit);
   state.projectProblems = r.problems ?? [];
+  const pendingOrders = pendingPlatformOrderOverrides();
   state.layout = r.layout ?? { sections: [] };
+  if (Object.keys(pendingOrders).length) state.layout.platformOrders = { ...(state.layout.platformOrders ?? {}), ...pendingOrders };
   state.unregistered = r.unregistered;
   if (emptyUserProjectWorkspace()) {
     state.view = 'projects';
@@ -800,7 +804,7 @@ async function saveLayout(layout) {
   finally { await loadProjects(); }
 }
 
-const cloneLayout = () => ({ revision: state.layout.revision, sections: state.layout.sections.map((s) => ({ name: s.name, items: [...s.items] })), colors: { ...(state.layout.colors ?? {}) }, platformOrder: [...(state.layout.platformOrder ?? [])] });
+const cloneLayout = () => ({ revision: state.layout.revision, sections: state.layout.sections.map((s) => ({ name: s.name, items: [...s.items] })), colors: { ...(state.layout.colors ?? {}) }, platformOrder: [...(state.layout.platformOrder ?? [])], platformOrders: structuredClone(state.layout.platformOrders ?? {}) });
 const visibleSectionIndices = () => [...$('#projects').querySelectorAll('.sec')].map((sec) => Number(sec.dataset.sec)).filter((index) => index >= 0);
 /** Project id as stored in the layout: archived projects keep their live id there. */
 const layoutId = (id) => id.replace(/^archive\//, '');
@@ -1986,48 +1990,130 @@ function inputField(p, m) {
     busyLabel: state.pluginsLoaded ? null : 'Refreshing' });
 }
 
-/** Drag a platform tab before or after another to reorder the tabs; the order is saved for the workspace. */
-function wirePlatformDrag(group) {
-  let dragged = null;
-  const clear = () => group.querySelectorAll('.drop-before, .drop-after').forEach((b) => b.classList.remove('drop-before', 'drop-after'));
-  const side = (button, e) => {
-    const r = button.getBoundingClientRect();
-    return e.clientX < r.left + r.width / 2 ? 'before' : 'after';
-  };
-  group.querySelectorAll('button[data-choice]').forEach((button) => {
-    button.addEventListener('dragstart', (e) => {
-      dragged = button.dataset.choice;
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', dragged);
-      requestAnimationFrame(() => button.classList.add('dragging'));
-    });
-    button.addEventListener('dragend', () => { dragged = null; button.classList.remove('dragging'); clear(); });
-    button.addEventListener('dragover', (e) => {
-      if (!dragged || dragged === button.dataset.choice) return;
-      e.preventDefault();
-      clear();
-      button.classList.add(`drop-${side(button, e)}`);
-    });
-    button.addEventListener('drop', action(async (e) => {
-      e.preventDefault();
-      const from = dragged;
-      const where = side(button, e);
-      clear();
-      if (!from || from === button.dataset.choice) return;
-      const order = [...group.querySelectorAll('button[data-choice]')].map((b) => b.dataset.choice).filter((v) => v !== from);
-      order.splice(order.indexOf(button.dataset.choice) + (where === 'after' ? 1 : 0), 0, from);
-      const l = cloneLayout();
-      // Choices not shown for this project keep their saved place after the shown ones.
-      l.platformOrder = [...order, ...l.platformOrder.filter((v) => !order.includes(v))];
-      await saveLayout(l);
-      renderDetail(true);
-    }));
+let platformOrderQueue = Promise.resolve(), platformOrderPending = 0, deferredPlatformOrder = null;
+const platformOrderPendingBySurface = { run: 0, build: 0, publish: 0 }, platformOrderSequences = { run: 0, build: 0, publish: 0 };
+const confirmedPlatformOrders = { run: [], build: [], publish: [] }, confirmedPlatformOrderPresence = { run: false, build: false, publish: false }, platformOrderReceipts = new Set();
+function pendingPlatformOrderOverrides() {
+  return Object.fromEntries(PLATFORM_ORDER_SURFACES.filter(surface => platformOrderPendingBySurface[surface] > 0)
+    .map(surface => [surface, [...platformOrderFor(state.layout, surface)]]));
+}
+/** Change presentation order in place, keeping the same buttons, selection, handlers and focus. */
+function syncPlatformOrderDOM(surface = null) {
+  const group = document.querySelector('#settings .platform-options'), p = selected();
+  if (!group || !p?.manifest || surface && surface !== platformOrderSurface(projectSurface(p))) return;
+  const buttons = [...group.querySelectorAll('button[data-choice]')], focused = document.activeElement;
+  const byChoice = new Map(buttons.map(button => [button.dataset.choice, button]));
+  const defaults = [...new Set([...choicesForSurface(p, projectSurface(p)), ...byChoice.keys()])];
+  const wanted = orderedPlatforms(defaults, projectSurface(p)).filter(choice => byChoice.has(choice));
+  if (buttons.every((button, index) => button.dataset.choice === wanted[index])) return;
+  for (const choice of wanted) group.append(byChoice.get(choice));
+  if (group.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
+}
+function acceptPlatformOrder(saved) {
+  const pending = pendingPlatformOrderOverrides();
+  state.layout.revision = saved.revision;
+  state.layout.platformOrder = [...(saved.platformOrder ?? [])];
+  state.layout.platformOrders = { ...(saved.platformOrders ?? {}), ...pending };
+  for (const surface of PLATFORM_ORDER_SURFACES) {
+    confirmedPlatformOrders[surface] = [...platformOrderFor(saved, surface)];
+    confirmedPlatformOrderPresence[surface] = Object.hasOwn(saved.platformOrders ?? {}, surface);
+  }
+  for (const p of allProjects()) if (p.organizationRevision) p.organizationRevision = saved.revision;
+}
+/** Serialize revisioned saves, without project rediscovery or replacing the Run fields. */
+function persistPlatformOrder(surface, order) {
+  if (!platformOrderPending) for (const scope of PLATFORM_ORDER_SURFACES) {
+    confirmedPlatformOrders[scope] = [...platformOrderFor(state.layout, scope)];
+    confirmedPlatformOrderPresence[scope] = Object.hasOwn(state.layout.platformOrders ?? {}, scope);
+  }
+  const sequence = ++platformOrderSequences[surface];
+  state.layout.platformOrders = { ...(state.layout.platformOrders ?? {}), [surface]: order };
+  platformOrderPending++; platformOrderPendingBySurface[surface]++;
+  platformOrderQueue = platformOrderQueue.catch(() => {}).then(async () => {
+    try {
+      const saved = await api('PATCH', '/api/layout/platform-orders', { revision: state.layout.revision, surface, platformOrder: order });
+      platformOrderReceipts.add(saved.revision);
+      if (platformOrderReceipts.size > 64) platformOrderReceipts.delete(platformOrderReceipts.values().next().value);
+      acceptPlatformOrder(saved);
+      if (sequence === platformOrderSequences[surface]) state.layout.platformOrders[surface] = [...confirmedPlatformOrders[surface]];
+    } catch (error) {
+      // A stale/failed write must recover the actual saved order, not another unconfirmed drag.
+      try { acceptPlatformOrder(await api('GET', '/api/layout/platform-orders')); } catch { /* offline: keep last confirmed orders */ }
+      if (sequence === platformOrderSequences[surface]) {
+        if (confirmedPlatformOrderPresence[surface]) state.layout.platformOrders[surface] = [...confirmedPlatformOrders[surface]];
+        else delete state.layout.platformOrders[surface];
+        syncPlatformOrderDOM(surface);
+      }
+      toast({ id: 'platform-order-save', title: 'Not saved', message: error.message, tone: 'err' });
+    } finally {
+      platformOrderPending--; platformOrderPendingBySurface[surface]--;
+      if (!platformOrderPending && deferredPlatformOrder) {
+        const saved = deferredPlatformOrder; deferredPlatformOrder = null;
+        if (!platformOrderReceipts.has(saved.revision)) { acceptPlatformOrder(saved); syncPlatformOrderDOM(saved.surface); }
+      }
+    }
   });
+}
+/** Native platform drag visuals, shared horizontal geometry, and an immediate anywhere drop. */
+function wirePlatformDrag(group) {
+  let dragged = null, dragSurface = null;
+  const buttons = () => [...group.querySelectorAll('button[data-choice]')];
+  const clear = () => group.querySelectorAll('.drop-before,.drop-after').forEach(button => button.classList.remove('drop-before', 'drop-after'));
+  const resolveGroup = () => {
+    if (group.isConnected) return true;
+    const p = selected();
+    if (!p?.manifest || platformOrderSurface(projectSurface(p)) !== dragSurface) return false;
+    const next = document.querySelector('#settings .platform-options');
+    const replacement = [...(next?.querySelectorAll('button[data-choice]') ?? [])].find(button => button.dataset.choice === dragged?.dataset.choice);
+    if (!replacement) return false;
+    dragged.classList.remove('dragging'); clear(); group = next; dragged = replacement; dragged.classList.add('dragging');
+    return true;
+  };
+  const end = () => {
+    dragged?.classList.remove('dragging'); dragged = null; dragSurface = null; clear();
+    document.removeEventListener('dragenter', enter, true); document.removeEventListener('dragover', over, true);
+    document.removeEventListener('drop', drop, true); document.removeEventListener('dragend', end, true);
+    document.removeEventListener('keydown', cancel, true); window.removeEventListener('blur', end);
+  };
+  const enter = event => { if (dragged) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'; } };
+  const over = event => {
+    if (!dragged) return;
+    if (!resolveGroup()) { end(); return; }
+    enter(event); clear();
+    const slot = horizontalDropSlot(buttons(), event.clientX);
+    if (slot && !unchangedHorizontalDrop(buttons(), dragged, slot)) slot.tab.classList.add(`drop-${slot.where}`);
+  };
+  const drop = event => {
+    if (!dragged) return;
+    event.preventDefault(); event.stopPropagation();
+    if (!resolveGroup()) { end(); return; }
+    const from = dragged, surface = dragSurface, items = buttons(), slot = horizontalDropSlot(items, event.clientX);
+    const changed = group.isConnected && slot && !unchangedHorizontalDrop(items, from, slot);
+    const focused = document.activeElement;
+    if (changed) group.insertBefore(from, slot.where === 'before' ? slot.tab : slot.tab.nextSibling);
+    end(); // Clear immediately, even before the native dragend and before a pending save can resolve.
+    if (!changed) return;
+    if (group.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
+    const order = buttons().map(button => button.dataset.choice);
+    persistPlatformOrder(surface, [...order, ...platformOrderFor(state.layout, surface).filter(choice => !order.includes(choice))]);
+  };
+  const cancel = event => { if (event.key === 'Escape') end(); };
+  for (const button of buttons()) {
+    button.addEventListener('dragstart', event => {
+      dragged = button; dragSurface = platformOrderSurface(projectSurface(selected()));
+      event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', button.dataset.choice);
+      requestAnimationFrame(() => { if (dragged === button) button.classList.add('dragging'); });
+      document.addEventListener('dragenter', enter, true); document.addEventListener('dragover', over, true);
+      document.addEventListener('drop', drop, true); document.addEventListener('dragend', end, true);
+      document.addEventListener('keydown', cancel, true); window.addEventListener('blur', end);
+    });
+    button.addEventListener('dragend', end);
+  }
 }
 
 /** Platform choices in the workspace's saved tab order (xrb-panel.json); new ones keep their place after them. */
-function orderedPlatforms(options) {
-  const rank = new Map((state.layout.platformOrder ?? []).map((value, i) => [value, i]));
+function orderedPlatforms(options, surface) {
+  const rank = new Map(platformOrderFor(state.layout, surface).map((value, i) => [value, i]));
   return options.map((value, i) => ({ value, i })).sort((a, b) => (rank.get(a.value) ?? 1e6 + a.i) - (rank.get(b.value) ?? 1e6 + b.i)).map((o) => o.value);
 }
 
@@ -2035,7 +2121,7 @@ function platformField(m, surface) {
   const { options: choices, labels, selected, warning } = platformChoices(m, pluginsView(), surface);
   // An unavailable chosen platform stays in place as a disabled tab (its reason is the tooltip), never a separate message.
   const unavailable = warning && !choices.includes(selected) ? selected : null;
-  const options = orderedPlatforms(unavailable ? [...choices, selected] : choices);
+  const options = orderedPlatforms(unavailable ? [...choices, selected] : choices, surface);
   const tabLabel = (value) => String(labels[value] ?? value).replace(/ \(unavailable\)$/, '');
   // Titled like the fields beside it (Display, Package title): the tabs are the surface's Platform choice.
   return `<div class="platform-switch xrb-field-label">
@@ -5641,6 +5727,11 @@ function connect() {
   es.addEventListener('job', () => { renderJobsSoon(); if (runSurfacePins.size && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
   es.addEventListener('job-line', () => renderJobsSoon());
   on('packages-changed', () => loadPackages().catch(report));
+  on('platform-orders-changed', saved => {
+    if (platformOrderPending) { deferredPlatformOrder = saved; return; }
+    if (platformOrderReceipts.has(saved.revision)) return;
+    acceptPlatformOrder(saved); syncPlatformOrderDOM(saved.surface);
+  });
   on('projects-changed', () => {
     loadProjects().catch(report);
     loadPackages().catch(report);

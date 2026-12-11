@@ -107,8 +107,11 @@ import { digest, plainPath } from './package-content.ts';
 // Owner withdrew equal segment sizing: remove all five measurement/fixed rules, restoring the segmented block
 // exactly to origin/main (normalized line endings). Only the generic inline field-grid rules remain:
 // 1039 -> 1033 markers, removals only. Other resource bytes, native inputs and integrity rules are unchanged.
+// Extracting the unchanged horizontal slot geometry into a shared module changes setup minifier identifiers only.
+// HEAD reproduces the old pin; old/new bundles without identifier minification are byte-identical; the same
+// 61 marker identities/offsets remain. Exact output re-reviewed; no setup behavior, stylesheet or native input changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['99ddb99fa9c2a205ee9c1432fa3c07d8596b67cc66e3c506b1de0d8cc99509f9', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
+  'setup.mjs': ['becb9307ee0e021b4b535e4632836e93e7a5f6e58fd46efbffb9eaa9c07aa0ae', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
   'design-system.css': ['2c1c99b92d7abba77a0fe706bd6e7bb8fb9183662726cc60f342f493eb65185b', 1033, '76729085d77c6c9ed6b21349be4a0671f131f8ac1412bd636d2119cfe153f43b'],
   'style.css': ['1289714210d64098fea8f4b0c848e137a44aba2a0bef05597a013faa2cd78afc', 68, '820c3c217011f9c915e8390cbce6888ad8c221b9f42379f2492b4eef0dbad63f'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],

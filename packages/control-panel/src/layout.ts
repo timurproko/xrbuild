@@ -34,6 +34,8 @@ export interface Layout {
   archivedFrom?: Record<string, string>;
   /** the order of the platform tabs (choice values like "host:" or "webxr:<name>"), arranged by dragging */
   platformOrder?: string[];
+  /** Independent surface orders; absent entries inherit platformOrder, which scoped saves do not change. */
+  platformOrders?: Partial<Record<'run' | 'build' | 'publish', string[]>>;
   /** Source-scoped logical placement; installed folders never move. */
   embedded?: Record<string, { section: string; archived: boolean }>;
   revision?: string;
@@ -61,6 +63,9 @@ export function validateLayout(l: unknown): string | null {
   }
   const order = (l as Layout).platformOrder;
   if (order !== undefined && (!Array.isArray(order) || order.some((v) => typeof v !== 'string' || v.length > 80))) return 'platformOrder must be a list of platform choices';
+  const orders = (l as Layout).platformOrders;
+  if (orders !== undefined && (!orders || typeof orders !== 'object' || Array.isArray(orders)
+    || Object.entries(orders).some(([surface, order]) => !['run', 'build', 'publish'].includes(surface) || !validPlatformOrder(order)))) return 'platformOrders must contain valid surface orders';
   const colors = (l as Layout).colors;
   if (colors !== undefined) {
     if (!colors || typeof colors !== 'object' || Array.isArray(colors)) return 'colors must be an object';
@@ -68,6 +73,9 @@ export function validateLayout(l: unknown): string | null {
   }
   return null;
 }
+
+const validPlatformOrder = (order: unknown): order is string[] => Array.isArray(order) && order.length <= 128 && new Set(order).size === order.length
+  && order.every(value => typeof value === 'string' && value.length <= 80 && /^(?:host|webxr):[a-z0-9-]*$/.test(value));
 
 export async function readSavedLayout(ws: string): Promise<Layout> {
   try {
@@ -113,7 +121,7 @@ async function withLayoutWrite<T>(ws: string, expected: string | undefined, work
 }
 
 async function save(ws: string, l: Layout): Promise<void> {
-  const clean: Layout = { sections: l.sections.map((s) => ({ name: s.name.trim(), items: s.items })), colors: l.colors ?? {}, archivedFrom: l.archivedFrom ?? {}, ...(l.platformOrder?.length ? { platformOrder: l.platformOrder } : {}), ...(l.embedded ? { embedded: l.embedded } : {}) };
+  const clean: Layout = { sections: l.sections.map((s) => ({ name: s.name.trim(), items: s.items })), colors: l.colors ?? {}, archivedFrom: l.archivedFrom ?? {}, ...(l.platformOrder?.length ? { platformOrder: l.platformOrder } : {}), ...(l.platformOrders && Object.keys(l.platformOrders).length ? { platformOrders: l.platformOrders } : {}), ...(l.embedded ? { embedded: l.embedded } : {}) };
   const file = path.join(ws, LAYOUT_FILE), temp = `${file}.${randomUUID()}.tmp`;
   const handle = await fs.open(temp, 'wx', 0o600);
   try {
@@ -151,7 +159,25 @@ export async function readLayout(ws: string, live: Project[]): Promise<Layout> {
     const savedItems = saved.sections.find((s) => s.name.toLowerCase() === name.toLowerCase())?.items ?? [];
     return { name, items: ordered(items, savedItems) };
   });
-  return { sections, colors: saved.colors, archivedFrom: saved.archivedFrom, platformOrder: saved.platformOrder, embedded: saved.embedded, revision: revisionOf(saved) };
+  return { sections, colors: saved.colors, archivedFrom: saved.archivedFrom, platformOrder: saved.platformOrder, platformOrders: saved.platformOrders, embedded: saved.embedded, revision: revisionOf(saved) };
+}
+
+/** Small authoritative snapshot: no project discovery or project-description work. */
+export async function readPlatformOrders(ws: string) {
+  const saved = await readSaved(ws);
+  return { platformOrder: [...(saved.platformOrder ?? [])], platformOrders: structuredClone(saved.platformOrders ?? {}), revision: revisionOf(saved) };
+}
+/** Save one surface only; null restores its legacy fallback. Never move projects or change the legacy order. */
+export async function savePlatformOrder(ws: string, revision: unknown, surface: unknown, platformOrder: unknown) {
+  if (typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision)) throw new HttpError(400, 'The current project layout revision is required');
+  if (surface !== 'run' && surface !== 'build' && surface !== 'publish') throw new HttpError(400, 'Choose a platform-order surface');
+  if (platformOrder !== null && !validPlatformOrder(platformOrder)) throw new HttpError(400, 'platformOrder must be unique platform choices');
+  return withLayoutWrite(ws, revision, async () => {
+    const saved = await readSaved(ws), platformOrders = { ...(saved.platformOrders ?? {}) };
+    if (platformOrder === null) delete platformOrders[surface]; else platformOrders[surface] = [...platformOrder];
+    await save(ws, { ...saved, platformOrders });
+    return { ...await readPlatformOrders(ws), surface };
+  });
 }
 
 /**
@@ -217,7 +243,7 @@ async function applyLayoutUnlocked(ws: string, l: Layout, live: Project[], recyc
     if (existsSync(dir)) await recycle(dir);
   }
   await removeIfEmpty(path.join(ws, PROJECTS, UNSORTED));
-  await save(ws, { sections: l.sections, colors: l.colors ?? saved.colors, archivedFrom: saved.archivedFrom, platformOrder: l.platformOrder ?? saved.platformOrder, embedded });
+  await save(ws, { sections: l.sections, colors: l.colors ?? saved.colors, archivedFrom: saved.archivedFrom, platformOrder: l.platformOrder ?? saved.platformOrder, platformOrders: l.platformOrders ?? saved.platformOrders, embedded });
 }
 
 /** Archives a live project into projects/archive/, remembering its section for unarchive. */
