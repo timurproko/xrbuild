@@ -4,7 +4,7 @@
 
 ### Requirement: Raw provider recording provenance
 
-The session SHALL expose validated raw provider observations before global geometry, filtering or scene mapping, retaining provenance and native signals without credentials or baked-in adjustments. Retained v1 replay SHALL use its frozen profile once. Admitted v2 input SHALL use the already-running target's current processing through the shared recorded input capability; existing formats SHALL remain unchanged.
+The session SHALL expose validated raw provider observations before global geometry, filtering or scene mapping, retaining provenance and native signals without credentials or baked-in adjustments. Retained v1 replay SHALL use its frozen profile once. Admitted recorded hand tracks SHALL use the running target's current processing through the generic recorded-input capability; existing formats SHALL remain unchanged.
 
 #### Scenario: Record and replay with adjustments
 - **WHEN** a live provider stream is recorded while nonidentity global adjustments are active and later explicitly replayed
@@ -16,14 +16,14 @@ The session SHALL expose validated raw provider observations before global geome
 - **THEN** recording stops visibly with its real source provenance and no new camera session, silent drops or unbounded buffering
 
 #### Scenario: New current-target playback
-- **WHEN** an admitted v2 recording supplies input to an already-running Hands consumer
+- **WHEN** a v3 hand track or supported v2 recording supplies admitted input to an already-running Hands consumer
 - **THEN** its current preset/correction/filter/mesh policy stays authoritative and no recorded portable profile is applied
 
 ## ADDED Requirements
 
 ### Requirement: Acquisition continues behind recorded input
 
-A running Hands worker SHALL retain its acquisition lease, bounded authenticated live draining, clock synchronization and health monitoring while recorded input owns the consumer gate. Muted packets SHALL NOT enter processing or mesh. Release SHALL wait for a new post-release capture passing live freshness admission; no replay action SHALL start hardware.
+A running Hands worker SHALL retain its acquisition lease, bounded authenticated live draining, clock synchronization and health monitoring while a recorded hand track owns the consumer gate. Muted packets SHALL NOT enter processing or mesh. Release SHALL wait for a new post-release capture passing live freshness admission; no replay action SHALL start hardware.
 
 #### Scenario: Transport Stop with live packets pending
 - **WHEN** playback stops while the worker has pending muted observations

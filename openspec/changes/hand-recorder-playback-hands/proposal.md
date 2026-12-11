@@ -2,32 +2,33 @@
 
 ## Why
 
-The recorder library needs to feed recorded raw hand input into the Hands session that is already running, without replacing its preset or opening a player. Source adoption, ordered replay delivery and a coordinated input clock do not yet exist; a shared contract is needed before the separate managed-app adapter can be planned safely.
+The recorder must repeat input accepted by the running app/module, not only hands, while keeping its current processing and viewport. Before implementing playback or the capture writer, one typed-track contract must coordinate all kinds on a shared timeline rather than disguise a hand-only payload as generic input.
 
 ## What Changes
 
-- Publish one target-neutral `recordedHandInputV1` capability through `@xr-build/plugin-api`, with consumer adoption acknowledgement, exclusive source ownership, ordered credits, replay clock and safe source retirement.
-- Implement its first adapter only for an explicitly running standalone Hands session. Keep acquisition alive but mute its delivery while recorded input owns the gate before existing correction/geometry/filtering.
-- Extend the core-owned embedded recorder plugin with bounded v2 JSON iteration and the existing drawer's Play/Stop/position/In/Out transport. The current Hands preset, correction, filters, interaction and mesh remain authoritative.
-- Make Pause freeze input time; make seek/range changes acknowledged resets with causal warm-up and no historical interaction. Discontinuities require pinch/grab neutrality and poke/volume exit/retraction before eligible later activation; both adapters share one test-only trace/oracle and clock/consumer harness. Stop, Out and failure clear recorded state and await fresh realtime without starting hardware or stopping the target.
-- Narrow legacy frozen-profile/correction-off replay rules to retained formats. Preserve those formats and readers unchanged; do not use their replay path for the new capability.
-- Keep managed apps unavailable in this slice with honest reasons; the separate adapter consumes this contract without redefining it.
+- Replace the unpublished hand-only playback draft with `recordedInputV1`, revision 3: typed kind/schema tracks, one clip lease/clock, atomic supported-track adoption, global ordered consumption ACK/credit, Pause/seek/range/end and per-kind cancellation/live resynchronization.
+- Define readable `xrbuild-input-session` v3 with separately stored track events, original clocks/mapping, total cross-track order, per-track gaps/checkpoints and bounded streaming. Retain the explicitly hand-only v2 reader without relabelling or rewriting existing files.
+- First iteration automatically plays all recorded tracks supported by the actual target; unsupported tracks remain stored/reported and no user track toggle is added. Every admitted track must adopt and consume together without silent drops.
+- Define keyboard/mouse state, modifiers, text transactions and pointer capture cancellation on Stop/seek/Pause; reconstruct held state without historical actions, duplicated text or app-state rewind. Focus/no-input gaps do not pause until explicit resume.
+- Preserve the person's capture policy: all enabled app input kinds including typing, no new keyboard consent/field exclusions, no OS-wide recording, panel/drawer input or Hands orbit/zoom. User-facing name is Input recorder; technical `hand-recorder` identity/config stays stable.
+- Deliver this PR's production adapter only for hands in the existing running Hands module. Move correction, filters, mesh, hand clocks/freshness, the accepted one-second seek warm-up (exact comparisons play the In/Out range through) and the revision-2 hand contact re-arm oracle into its hands-kind section; current target settings and retained acquisition remain authoritative.
+- Publish one generic test-only conformance harness with hand, mouse and keyboard subsets; retain shared hand-contact fixtures and add cross-track/digital/text/gap cases. Actual native mouse/keyboard/text delivery stays with PR 178, not an inert fixture claim here.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `recorded-hand-input`: target-neutral admitted replacement of a running consumer's realtime hand input, with bounded ordered transport, replay-time control and safe return.
+- `recorded-input`: generic typed-track playback coordination, supported-set admission, global ordering/timeline, digital state cancellation and reusable per-kind conformance.
 
 ### Modified Capabilities
 
-- `plugin-api`: publish the neutral versioned capability and its checked data/types without exposing core internals.
-- `hands-module`: admit the capability into the existing running Hands view, preserving current processing and optional mesh.
-- `hand-provider-session`: distinguish new current-target raw input from retained frozen-profile replay, keeping the acquisition lease and genuine fresh return.
-- `hand-postprocessing`: allow current correction for admitted v2 input while retaining legacy and distribution exclusions.
+- `plugin-api`: publish generic recorded input types/registry/capability and test-only conformance entries, not a hand-shaped generic alias.
+- `hands-module`: advertise only its hands-kind application input, preserving the existing view/configuration and shared hand reset/contact rules.
+- `hand-provider-session`: keep hand raw provenance, acquisition mute and fresh-return semantics as one adapter of the generic coordinator; retain legacy frozen-profile behavior.
+- `hand-postprocessing`: use current correction for admitted hand tracks while retaining legacy and distribution exclusions.
 
 ## Impact
 
-Planned core work touches the plugin API surface/testing entry, neutral source gate/clock in the runtime's published hand-input seam, Hands service/client/view/stream lifecycle and dual-clock mesh association. Plugin work stays in `embedded/plugins/hand-recorder`; file formats and drawer scheduling do not move into core. Documentation changes cover Hands, session ownership and correction/mesh clock semantics. Provider C ABI, native HANDS layout and persisted preset/provider selection do not change.
+Planned core work covers published API/codec registration, generic source gates/clock/credit/state/conformance and the Hands service/client/view/stream hand binding. Plugin work stays in `embedded/plugins/hand-recorder`, adding a bounded v3/v2 reader, global merge scheduler and existing drawer transport. Provider ABI/HANDS layout, technical plugin/config identity and saved presets do not change. App/panel timers, OS cursor/focus and application state are not rewound or globally virtualized.
 
-Dependencies and order: merged plugin API PR 175 → piece 1 hosting/library (PR 177) and piece 2 native raw tap → piece 3 capture wiring → this piece 4 → piece 5 managed-app adapter. Pieces 1 and 2 can land independently after 175; this plan does not implement their work. Planning is parallel; implementation requires plan approval and adoption of the actual merged prerequisite APIs. The stable shared contract is the marked section in `design.md`, revision 2.
+Coordination: consume merged API/hosting/library (175/177), keep raw hand tap 180 intentionally hand-specific, agree the multi-track writer contract before capture implementation, and have PR 178 pin this revision and implement its actual kind adapters. The coordinator chooses efficient delivery order; no fixed hands-first product requirement remains. The common foundation must be published before either target depends on it; an earlier independent managed slice needs a coordinator-approved extraction, not a duplicate contract. Hardware hand acceptance waits for the capture piece to produce the first real clip; until then fixtures are synthetic.
