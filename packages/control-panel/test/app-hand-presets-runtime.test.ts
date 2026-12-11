@@ -69,6 +69,22 @@ test('native runs freeze the app preset and Launcher children inherit it instead
   assert.equal(await fs.readFile(file, 'utf8'), bytes);
 });
 
+test('native launch preserves capture input policy alongside ordered replay authority', async t => {
+  const f = await fixture(t), p = await f.project('generic', 'default');
+  p.manifest!.inputs = ['mouse', 'keyboard'];
+  await f.write(path.join(p.dir, 'xrb-project.json'), p.manifest);
+  let request: Parameters<typeof f.app.panel.runner.start>[0] | undefined;
+  f.app.panel.runner.start = async value => { request = value; };
+  await f.app.panel.run(p, 'built');
+  assert.ok(request);
+  assert.deepEqual(request.captureInputKinds, ['mouse', 'keyboard'], 'capture retains the complete effective enabled-kind inventory');
+  assert.deepEqual(request.recordedInput?.enabledKinds, ['mouse', 'keyboard'], 'replay policy remains independently core-owned');
+  const root = { url: request.builtUrl!, appId: p.id, surfaceId: 'native-main', label: p.manifest!.name, enabledKinds: request.recordedInput!.enabledKinds };
+  assert.deepEqual(await request.recordedInput!.approveDocument(root.url, root), root);
+  assert.equal(f.app.panel.runner.recordedInputs, f.app.panel.recordedInputs, 'native replay uses the existing common broker');
+  assert.ok(f.app.panel.captureTargets, 'capture discovery is retained alongside replay wiring');
+});
+
 test('publication and staged packages embed one resolved snapshot and never carry panel mesh processing', async t => {
   const f = await fixture(t), id = await f.preset('Web', 'webxr', 1.2), p = await f.project('web', id, 'webxr');
   const childId = await f.preset('Web child', 'webxr', .7), child = await f.project('web-child', childId, 'webxr');

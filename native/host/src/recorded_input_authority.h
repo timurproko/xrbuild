@@ -36,6 +36,17 @@ class DocumentAuthority {
       urls.push_back(r.url);
     }
   }
+  // Trusted core may approve one exact next document after retiring the previous authority.
+  // Keep the immutable root plus at most one current child/return URL, not an unbounded URL cache.
+  bool approveNextDocument(Route route) {
+    if (closed_ || current_) return false;
+    if (route.url == routes_.front().url) {
+      const auto& root = routes_.front();
+      return route.appId == root.appId && route.surfaceId == root.surfaceId && route.enabledKinds == root.enabledKinds;
+    }
+    try { DocumentAuthority checked(run_, {routes_.front(), route}, nonceFactory_); } catch (...) { return false; }
+    routes_.resize(1); routes_.push_back(std::move(route)); return true;
+  }
   // Called only with real CEF callback identities, never message payload browser/frame claims.
   void bind(int browser) { if (browser_ == 0 && browser > 0) browser_ = browser; }
   void loaded(int browser, const std::string& frame, bool main, const std::string& url) {

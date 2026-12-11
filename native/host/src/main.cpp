@@ -100,6 +100,7 @@ static std::string fileUrl(const std::wstring& path) {
 
 int main() {
   const auto rawBootstrap = rawhands::environment(); // Clear before any browser/provider child can inherit it.
+  const auto recordedBootstrap = recordedinput::environment();
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 
@@ -409,6 +410,16 @@ int main() {
     HICON pageIconBig = nullptr, pageIconSmall = nullptr;
     CefRefPtr<HostClient> client(new HostClient(pageW, pageH));
     client->fullscreen = fullscreen;
+    if (!iconRender && recordedBootstrap.is_object() && recordedBootstrap.at("root").contains("url")
+        && recordedBootstrap.at("root").at("url").is_string() && recordedBootstrap.at("root").at("url").get<std::string>() == url) {
+      // Backend mode registry stays empty until kind implementations land; transport is not fidelity.
+      client->recordedInputLane = recordedinput::BrowserBridge::create(recordedBootstrap);
+      if (client->recordedInputLane) {
+        client->recordedInput = client->recordedInputLane->authority();
+        const auto receipt = nlohmann::json{{"version", 1}, {"url", client->recordedInputLane->url()}}.dump();
+        printf("@recorded-input %s\n", receipt.c_str()); fflush(stdout);
+      }
+    }
     client->onShellClose = [&] { quit = true; };
     client->onCursorStyle = [&](const std::string& style) {
       sceneCursor = style != "system";
@@ -566,6 +577,7 @@ int main() {
     publishPlatform("{}");
     CefRefPtr<CefDictionaryValue> info = CefDictionaryValue::Create();
     info->SetInt("version", 1);
+    info->SetBool("recordedInputEnabled", client->recordedInputLane != nullptr);
     {
     std::lock_guard<std::mutex> g(handProfileMutex);
     if (!handProfileState.current.is_null()) {

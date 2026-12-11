@@ -29,6 +29,8 @@ set(HOST_SOURCES
   src/main.cpp
   src/packaged_mesh.cpp
   src/mesh_page_bridge.cpp
+  src/recorded_input_session.cpp
+  src/recorded_input_bridge.cpp
   src/prerequisite_contract.cpp
   src/prerequisite_runner.cpp
   src/prerequisite_store.cpp
@@ -98,7 +100,7 @@ add_custom_command(TARGET app-host POST_BUILD
 
 # Unit tests for the host's pure functions (path mapping, coordinate frames).
 add_executable(host-tests tests/host_tests.cpp src/app_scheme.cpp src/app_icon.cpp src/log.cpp src/args.cpp src/host_channel.cpp src/debug_topics.cpp src/machine_topics.cpp src/status_report.cpp src/plugins.cpp
-  src/providers.cpp src/builtin_providers.cpp src/builtin_inputs.cpp src/host_config.cpp src/hand_recording.cpp
+  src/providers.cpp src/builtin_providers.cpp src/builtin_inputs.cpp src/host_config.cpp src/hand_recording.cpp src/recorded_input_session.cpp
   "${XRB_PLUGIN_SDK}/tests/abi_check.c")
 # The ABI check is plain C11: it proves xrb_plugin.h compiles as C.
 set_source_files_properties("${XRB_PLUGIN_SDK}/tests/abi_check.c" PROPERTIES COMPILE_OPTIONS "/std:c11")
@@ -120,7 +122,7 @@ target_compile_features(mesh-admission-tests PRIVATE cxx_std_20)
 target_compile_definitions(mesh-admission-tests PRIVATE JSON_DIAGNOSTICS=1)
 target_include_directories(mesh-admission-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
 
-add_executable(mesh-page-tests ../mesh-admission-tests/cef_main.cpp src/mesh_page_bridge.cpp src/host_info.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp src/packaged_mesh.cpp
+add_executable(mesh-page-tests ../mesh-admission-tests/cef_main.cpp src/mesh_page_bridge.cpp src/host_info.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp src/packaged_mesh.cpp src/recorded_input_session.cpp src/recorded_input_bridge.cpp
   src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)
 SET_EXECUTABLE_TARGET_PROPERTIES(mesh-page-tests)
 target_compile_features(mesh-page-tests PRIVATE cxx_std_20)
@@ -129,6 +131,20 @@ target_include_directories(mesh-page-tests PRIVATE src "${THIRD_PARTY}/nlohmann"
 target_link_libraries(mesh-page-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt ole32 comdlg32 userenv advapi32)
 add_dependencies(mesh-page-tests app-host)
 set_target_properties(mesh-page-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
+# Focused recorded-input CEF fixture: no app-host/provider dependency and no production test flags.
+add_executable(recorded-input-cef-tests tests/recorded_input_cef_main.cpp src/recorded_input_bridge.cpp src/recorded_input_session.cpp
+  src/mesh_page_bridge.cpp src/host_info.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp
+  src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)
+SET_EXECUTABLE_TARGET_PROPERTIES(recorded-input-cef-tests)
+target_compile_features(recorded-input-cef-tests PRIVATE cxx_std_20)
+target_compile_options(recorded-input-cef-tests PRIVATE /EHsc)
+target_compile_definitions(recorded-input-cef-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 JSON_DIAGNOSTICS=1)
+target_include_directories(recorded-input-cef-tests PRIVATE src "${THIRD_PARTY}/nlohmann" "${XRB_PLUGIN_SDK}/include")
+target_link_libraries(recorded-input-cef-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt ole32 comdlg32 userenv advapi32)
+set_target_properties(recorded-input-cef-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
+COPY_FILES(recorded-input-cef-tests "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "$<TARGET_FILE_DIR:recorded-input-cef-tests>")
+COPY_FILES(recorded-input-cef-tests "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "$<TARGET_FILE_DIR:recorded-input-cef-tests>")
+
 add_executable(mesh-prerequisite-tests ../mesh-admission-tests/gate_main.cpp
   src/prerequisite_contract.cpp src/prerequisite_lifecycle.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp)
 target_compile_features(mesh-prerequisite-tests PRIVATE cxx_std_20)
