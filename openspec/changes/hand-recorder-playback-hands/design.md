@@ -13,6 +13,10 @@ Observed foundations and gaps:
 - Hands owns only hands as application input. Its orbit/zoom and panel/drawer/settings interactions are not recordable application tracks. Optional XR/controller event/pose capture has different clocks/reference spaces and remains a later explicitly advertised kind adapter.
 - `interaction/core/interactor.ts:556–583` can arm poke behind a modal sheet; `596–607` engages volume from overlap count without pinch/grab edges. Revision 2's hand contact barrier is retained in H4, not generalized into keyboard logic.
 
+## Current delivery progress
+
+The published normalized types/codecs, test-only conformance and common broker/clock/digital-state helpers are implemented (groups 1 and 2). The panel supplies passive replay/activity facades with no production targets registered. Group 3 Hands and group 4 transport/reader consumption remain deferred until capture foundation 181 is merged; neither generic fixtures nor raw-tap merge is target replay evidence. The public API reference is `docs/recorded-input.md`. Capture alone owns the v3 file schema/writer/bounded reader.
+
 ## Goals / Non-Goals
 
 **Goals:** a genuinely typed, input-agnostic coordinator before implementation; one reusable API and conformance handoff; bounded lossless ordered delivery across tracks; per-kind cancellation/resynchronization; preserve current target configuration and the settled single transport. This PR's only production replay adapter is hands in an already-running standalone Hands session. Generic mouse/keyboard schemas and inert conformance consumers do not advertise working native mouse/keyboard replay.
@@ -194,7 +198,7 @@ The person has no hands-first/mouse-first delivery preference; coordinator choos
 | Real page plus plugin | Existing single strip, honest ACK states, no track toggles or Play/Stop tooltips, no orbit/panel recording, light/dark/narrow, typed fixture projected onto hands-only session | `node --test packages/control-panel/test/hands-recorded-input-browser.test.ts` (new) |
 | Managed keyboard/mouse/text | Actual CEF document consumes ordered physical/text transactions, held state/modifiers/capture cancellation and non-duplicated typed/secure-field fixture edits without OS hooks, window activation or app rewind | PR 178's real native/consumer fixtures; not certified by this PR's inert consumers |
 
-Add the named tests during implementation; none is claimed to exist or pass yet. Run only changed focused tests, never a full local suite. This plan delivery runs strict OpenSpec/body validation, name and whitespace checks only. Fixture inputs/text are synthetic and local; no person's typing is committed.
+Foundation tests named above now exist for groups 1 and 2; target/browser/reader acceptance remains prospective under groups 3 and 4. Run only changed focused tests plus the coordinator-requested public-build and embedded-boundaries job steps, never a full local suite. Report exact commands, results, skipped coverage and current-head CI without treating generic fixtures as target replay. Fixture inputs/text are synthetic and local; no person's typing is committed.
 
 ### Physical-device acceptance still required
 

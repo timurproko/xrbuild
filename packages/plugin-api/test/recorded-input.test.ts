@@ -26,7 +26,11 @@ test('malformed clocks, layout, data, event fields and independent codec bounds'
   const e = events[1], t = fixture.tracks[1];
   for (const change of [{ trackSequence: 0 }, { clipSequence: 1.5 }, { offsetMs: -1 }, { originalCaptureMs: 10, originalPublishMs: 9 }, { uncertaintyMs: -1 }, { secret: 'no unknown payload' }, { data: { ...e.data, location: 9 } }, { data: { ...e.data, modifiers: {} } }, { data: { ...e.data, code: 'x'.repeat(70000) } }]) assert.throws(() => codecs.event({ ...e, ...change }, t));
   assert.throws(() => codecs.event({ ...events[0], data: { ...events[0].data, mode: 'relative' } }, fixture.tracks[0]));
-  assert.throws(() => codecs.event({ ...events[0], data: { ...events[0].data, x: 2 } }, fixture.tracks[0]));
+  assert.throws(() => codecs.event({ ...events[0], data: { ...events[0].data, x: 1000001 } }, fixture.tracks[0]));
+});
+test('absolute captured pointer motion outside the surface is retained, never clamped', () => {
+  const e = codecs.event({ ...events[0], data: { ...events[0].data, x: -1, y: 2 } }, fixture.tracks[0]);
+  assert.equal((e.data as any).x, -1); assert.equal((e.data as any).y, 2);
 });
 test('hand codec retains 255 hands, native fields and signed zero without granting a consumer', () => {
   const e = structuredClone(events[2]), t = fixture.tracks[2];

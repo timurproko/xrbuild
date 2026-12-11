@@ -210,6 +210,9 @@
     "ICON_SHAPES": {
       "kind": "object"
     },
+    "InputActivityRegistry": {
+      "kind": "class"
+    },
     "inspectInstalledFolder": {
       "kind": "function",
       "length": 3
@@ -498,6 +501,12 @@
     },
     "RECORDED_INPUT_VERSION": {
       "kind": "number"
+    },
+    "RecordedDigitalState": {
+      "kind": "class"
+    },
+    "RecordedInputClock": {
+      "kind": "class"
     },
     "RecordedInputCodecs": {
       "kind": "class"

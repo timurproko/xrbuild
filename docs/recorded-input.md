@@ -32,7 +32,7 @@ original timing provenance, origin and distinct typed data. Same-time events ret
 Do not confuse internal milliseconds with the existing metadata sidecar's seconds.
 
 `RecordedInputCodecs` validates owned deeply frozen copies. Default limits are independently bounded:
-hand observations 2 MiB / at most 255 hands, mouse envelopes 8 KiB, keyboard envelopes 64 KiB with text
+hand observations 2 MiB / at most 255 hands, mouse envelopes 8 KiB (unclamped normalized coordinates bounded to absolute 1,000,000, so captured motion can leave the surface), keyboard envelopes 64 KiB with text
 limited to 16,384 UTF-16 units. Unknown fields, accessors/prototypes/cycles, invalid numbers/layout/state,
 wrong schema and oversized records fail rather than truncating. Future kind codecs register independently.
 These are transport budgets, not the capture writer's aggregate clip limits or proof of native fidelity.
@@ -65,6 +65,54 @@ Actual sink cancellation may be observed by app code; this is not universal side
 Hand-only correction/filter/mesh, contact re-arming and the accepted one-second causal seek warm-up belong
 to the hand adapter, not digital reconstruction. Exact comparisons play the selected In/Out range through.
 Control/transport/CPU deadlines always use wall time, never a globally patched application clock.
+
+## Core broker and consumer seam
+
+Core imports `RecordedInputBroker` from `@xr-build/control-panel/recorded-input` and registers a current
+`RecordedInputTarget` with a `RecordedInputConsumer`. Registration is deliberately absent from the extension
+facade. The panel exposes a passive `recordedInputV1` capability even with zero registered targets. No Hands
+or native app adapter is registered by the foundation alone; Play remains unavailable until those land.
+
+The consumer receives bounded immutable `RecordedInputConsumerRequest` values with role `adopt`, `consume`
+or `control`, exact target/consumer/lease/timeline, sequence, admitted track IDs and an AbortSignal. It must
+atomically gate/reset its actual sink before adoption ACK and apply each input before consumption ACK.
+Consumption ACK echoes track ID plus clip/track sequence. Controls run outside the pose slot, and a delayed
+request must honor cancellation/current generation before touching the sink. Role/epoch/sequence mismatch
+fails the lease. A held key or text commit already applied cannot be undone by later cancellation.
+
+On Pause, the broker serializes with already applying consumption before asking for digital cancellation;
+Stop/seek/retirement revoke old work. Reset starts a fresh timeline and bounded reconstruction allowance.
+`state()` exposes applied `commandId`, consumed sequence and per-track status for lost-response reconciliation;
+never blindly resend a command from a retired timeline. Exact duplicate last-consumed sends return their
+receipt once. Unknown gaps carry a normalized `type: gap`, through-sequence and bounded reason. Adapters
+return `trackState`/`trackStates` when state is unknown/disarmed rather than claiming ready.
+
+Release ACK must say `resynced: true` only after real kind-specific live-state barriers pass; otherwise it stays
+`awaiting-live-resync`, retaining ownership. The core consumer later calls `acknowledgeLiveResync` with the
+exact target/consumer/lease/**timeline**. Failed cleanup remains failed/busy, not false realtime. Registration
+retirement is a core assertion that that actual consumer ended, not a way to make an unreachable live sink safe.
+
+`RecordedInputClock` and `RecordedDigitalState` are also available from the browser-safe replay entry (core
+entry `@app/runtime/recorded-input-source`). The digital helper returns typed effects/cancellation intent;
+the real consumer must apply/ACK these, not mistake helper state for CEF or DOM success. Checkpoint restoration
+and silent history never emit input actions; pointers have a logical capture table, not physical OS capture.
+Transaction-route conflicts, unknown state and unbounded held/transaction history fail safely.
+
+## Shared capture/playback reservation
+
+The capture owner uses `context.capabilities.inputActivityV1.reserveCapture()` on explicit Record and retains
+its returned release handle until writer finalization/cleanup is verified. The broker uses that same
+`InputActivityRegistry` for playback. This is separate from the capture owner's durable file/writer lease
+and does not implement a file format or reader. Core passes a resolved integration home; on explicit activity
+it must already exist (the writer may prepare it on Record, never on discovery).
+
+An exclusive `.xrb/input-activity.lock` reserves the canonical home across processes, with no input payload
+inside it. Abort prevents new commands but does not free the reservation before cleanup. Release checks the
+owned file identity/nonce and rejects linked/replaced locks. Crash residues or unverifiable cleanup fail
+closed; there is no PID/age takeover. An operator must verify the old owner ended before removing a stale
+reservation, rather than assuming a heartbeat or a reused PID proves safety. No reservation file is created
+by import or passive discovery. Capture and playback must use this shared capability, not independent
+in-memory activity flags.
 
 ## Shared conformance
 

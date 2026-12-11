@@ -49,6 +49,24 @@ const cases: RecordedInputConformanceCase[] = [
     { operation: 'mouse', payload: mouse('up'), expect: { buttons: 0, clicks: 0 } },
   ] },
 ];
+cases.push(
+  { id: 'atomic-supported-track-refusal', subset: 'common', steps: [
+    { operation: 'make-unavailable', payload: 'keyboard' },
+    { operation: 'try-adopt', expect: { error: 'kind-unavailable', delivered: [] } },
+  ] },
+  { id: 'keyup-under-backpressure', subset: 'common', steps: [
+    { operation: 'block-consume' }, { operation: 'stage-event', payload: event('mouse', 1, 0, mouse('down')) },
+    { operation: 'try-event', payload: event('keyboard', 2, 0, key('up')), expect: { error: 'credit-exhausted', delivered: [] } },
+    { operation: 'unblock-consume', expect: { delivered: ['mouse:1'] } },
+    { operation: 'event', payload: event('keyboard', 2, 0, key('up')), expect: { delivered: ['mouse:1','keyboard:2'] } },
+  ] },
+  { id: 'derived-origin-refusal', subset: 'common', steps: [
+    { operation: 'try-event', payload: { ...event('mouse', 1, 0, mouse('down')), origin: 'derived' }, expect: { error: 'origin-refused', delivered: [] } },
+  ] },
+  { id: 'consumer-retirement', subset: 'common', steps: [
+    { operation: 'retire-consumer', expect: { phase: 'failed', credit: 0, delivered: [] } },
+  ] },
+);
 for (const shape of ['volume','poke','modal-poke']) cases.push({ id: `contact-rearm-after-discontinuity/${shape}`, subset: 'hands', steps: [
   { operation: 'contact-reset', payload: { shape, actions: ['adopt','seek','range','return-live'], target: { centre: [0,0,0], radius: .05, top: 0, travel: .01 } }, expect: { activations: 0 } },
   { operation: 'contact', payload: { visible: true, capture: 1, point: [0,0,-.02], pinching: false, grabbing: false }, expect: { activations: 0 } },

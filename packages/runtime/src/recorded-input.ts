@@ -20,6 +20,7 @@ export type RecordedMouse = {
   mode: 'absolute'; wheelX: number; wheelY: number; wheelZ: number; wheelUnit: 'pixel' | 'line' | 'page'; captureGeneration: number;
 };
 export type RecordedHands = { type: 'hands'; frame: HandsMessage };
+export interface RecordedInputGap { type: 'gap'; throughSequence: number; reason: string }
 export interface RecordedInputTrack {
   trackId: string; kind: string; schema: string; mode: string; units: string; stage: string;
   source: { owner: string; id: string; epoch: string };
@@ -28,7 +29,7 @@ export interface RecordedInputTrack {
 export interface RecordedInputEvent {
   trackId: string; trackSequence: number; clipSequence: number; offsetMs: number;
   sourceSequence: number | null; originalCaptureMs: number | null; originalPublishMs: number | null; arrivalMs: number | null;
-  uncertaintyMs: number | null; origin: 'source' | 'derived' | 'replay' | 'cleanup'; data: RecordedHands | RecordedMouse | RecordedKeyboard;
+  uncertaintyMs: number | null; origin: 'source' | 'derived' | 'replay' | 'cleanup'; data: RecordedHands | RecordedMouse | RecordedKeyboard | RecordedInputGap;
 }
 export interface RecordedInputTarget {
   targetId: string; targetEpoch: string; consumerEpoch: string; surfaceId: string; label: string; kind: string; running: boolean; paused: boolean;
@@ -51,8 +52,8 @@ export interface RecordedInputControl {
 export interface RecordedInputState extends RecordedInputIdentity {
   version: 1; revision: number; phase: 'adopting' | 'reconstructing' | 'playing' | 'paused' | 'buffering' | 'releasing' | 'awaiting-live-resync' | 'realtime' | 'failed';
   reason: string; paused: boolean; positionMs: number; inMs: number; outMs: number; durationMs: number;
-  admitted: string[]; unsupported: string[]; consumedSequence: number; credit: number;
-  tracks: { trackId: string; sequence: number; clipSequence: number }[];
+  admitted: string[]; unsupported: string[]; consumedSequence: number; commandId: number; credit: number;
+  tracks: { trackId: string; sequence: number; clipSequence: number; status: 'reconstructing' | 'ready' | 'gap' | 'awaiting-resync' }[];
 }
 export interface RecordedInputV1 {
   readonly version: 1;
@@ -101,7 +102,7 @@ function keyboard(d: any) {
   return d.type === 'text' && keys(d, ['type','phase','transactionId','text','inputType','compositionId','route']) && ['start','update','commit','cancel'].includes(d.phase) && uint(d.transactionId) && d.transactionId > 0 && typeof d.text === 'string' && d.text.length <= 16384 && id(d.inputType) && (d.compositionId === null || id(d.compositionId)) && ['key','text'].includes(d.route);
 }
 function mouse(d: any) {
-  return obj(d) && keys(d, ['type','action','pointerId','button','buttons','modifiers','x','y','width','height','scale','mapping','mode','wheelX','wheelY','wheelZ','wheelUnit','captureGeneration']) && d.type === 'pointer' && ['move','down','up','wheel','cancel','lost-capture','focus','blur'].includes(d.action) && uint(d.pointerId) && Number.isInteger(d.button) && d.button >= -1 && d.button <= 4 && uint(d.buttons) && d.buttons <= 31 && modifiers(d.modifiers) && [d.x,d.y].every(v => finite(v) && v >= 0 && v <= 1) && [d.width,d.height,d.scale].every(v => finite(v) && v > 0 && v <= 100000) && id(d.mapping) && d.mode === 'absolute' && [d.wheelX,d.wheelY,d.wheelZ].every(finite) && ['pixel','line','page'].includes(d.wheelUnit) && uint(d.captureGeneration);
+  return obj(d) && keys(d, ['type','action','pointerId','button','buttons','modifiers','x','y','width','height','scale','mapping','mode','wheelX','wheelY','wheelZ','wheelUnit','captureGeneration']) && d.type === 'pointer' && ['move','down','up','wheel','cancel','lost-capture','focus','blur'].includes(d.action) && uint(d.pointerId) && Number.isInteger(d.button) && d.button >= -1 && d.button <= 4 && (!['down','up'].includes(d.action) || d.button >= 0) && uint(d.buttons) && d.buttons <= 31 && modifiers(d.modifiers) && [d.x,d.y].every(v => finite(v) && Math.abs(v) <= 1000000) && [d.width,d.height,d.scale].every(v => finite(v) && v > 0 && v <= 100000) && id(d.mapping) && d.mode === 'absolute' && [d.wheelX,d.wheelY,d.wheelZ].every(finite) && ['pixel','line','page'].includes(d.wheelUnit) && uint(d.captureGeneration);
 }
 function hands(d: any) {
   if (!obj(d) || !keys(d, ['type','frame']) || d.type !== 'hands') return false;
@@ -118,7 +119,7 @@ export class RecordedInputCodecs {
   event(value: unknown, track: RecordedInputTrack): RecordedInputEvent {
     const codec = this.get(track.kind, track.schema); recordedInputAssert(codec, 'unsupported-schema');
     const e = recordedInputCopy(value, codec.maxBytes) as RecordedInputEvent;
-    recordedInputAssert(obj(e) && keys(e, ['trackId','trackSequence','clipSequence','offsetMs','sourceSequence','originalCaptureMs','originalPublishMs','arrivalMs','uncertaintyMs','origin','data']) && e.trackId === track.trackId && uint(e.trackSequence) && e.trackSequence > 0 && uint(e.clipSequence) && e.clipSequence > 0 && finite(e.offsetMs) && e.offsetMs >= 0 && (e.sourceSequence === null || uint(e.sourceSequence)) && [e.originalCaptureMs,e.originalPublishMs,e.arrivalMs,e.uncertaintyMs].every(v => v === null || finite(v) && v >= 0) && (e.originalCaptureMs === null || e.originalPublishMs === null || e.originalPublishMs >= e.originalCaptureMs) && ['source','derived','replay','cleanup'].includes(e.origin) && codec.validate(e.data));
+    recordedInputAssert(obj(e) && keys(e, ['trackId','trackSequence','clipSequence','offsetMs','sourceSequence','originalCaptureMs','originalPublishMs','arrivalMs','uncertaintyMs','origin','data']) && e.trackId === track.trackId && uint(e.trackSequence) && e.trackSequence > 0 && uint(e.clipSequence) && e.clipSequence > 0 && finite(e.offsetMs) && e.offsetMs >= 0 && (e.sourceSequence === null || uint(e.sourceSequence)) && [e.originalCaptureMs,e.originalPublishMs,e.arrivalMs,e.uncertaintyMs].every(v => v === null || finite(v) && v >= 0) && (e.originalCaptureMs === null || e.originalPublishMs === null || e.originalPublishMs >= e.originalCaptureMs) && ['source','derived','replay','cleanup'].includes(e.origin) && (e.data?.type === 'gap' ? obj(e.data) && keys(e.data, ['type','throughSequence','reason']) && uint(e.data.throughSequence) && e.data.throughSequence >= e.trackSequence && id(e.data.reason) : codec.validate(e.data)));
     return e;
   }
 }
