@@ -161,7 +161,7 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   for (const file of payload.copies) {
     signal?.throwIfAborted();
     const target = path.join(folder, file.relative);
-    await fs.mkdir(path.dirname(target), { recursive: true }); await fs.copyFile(file.source, target, fs.constants.COPYFILE_EXCL);
+    await fs.mkdir(path.dirname(target), { recursive: true }); await inputsReader.copy(file.source, target, signal);
     if (await digest(target) !== file.hash) throw new Error(`${file.relative}: source changed during staging`);
     declared[file.relative] = file.hash;
   }

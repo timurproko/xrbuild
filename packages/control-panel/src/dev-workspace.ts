@@ -1,7 +1,7 @@
 // Opt-in development snapshots. Never executes workspace code or installers while preparing.
 import fs from 'node:fs/promises';
 import { pluginEnvironment } from './plugin-api-location.ts';
-import { constants } from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
@@ -11,9 +11,38 @@ import { embeddedProjectRoot } from './embedded-project-state.ts';
 import { buildJson, inputHash, metadataText } from './embedded-inputs.ts';
 import { projectManifest } from './projects.ts';
 import { projectStateKey } from './project-run-settings.ts';
+import { privateSigningPath } from './private-signing-path.ts';
+import { signingFileIndex, combineSigningIndexes, copyCheckedInput, type SigningFileIndex } from './private-signing-files.ts';
 import { MESH_RUNTIME_RECEIPT, meshUserRoot } from './hand-mesh-runtime.ts';
 export { defaultDevSnapshotRoot } from '@xr-build/dev-panel';
 
+const snapshotIndexes = new AsyncLocalStorage<Map<string, Promise<SigningFileIndex>>>();
+/** The metadata index of one owner tree only; never use it alone to audit or copy. */
+function ownIndex(root: string): Promise<SigningFileIndex> {
+  const key = path.resolve(root), indexes = snapshotIndexes.getStore();
+  let index = indexes?.get(key);
+  if (!index) { index = signingFileIndex([key]); indexes?.set(key, index); }
+  return index;
+}
+/** Every audit and copy checks one combined protected-identity set: source, runtime, snapshot and any other owner indexed in this pass. */
+async function inputIndex(root: string): Promise<SigningFileIndex> {
+  await ownIndex(root);
+  const indexes = snapshotIndexes.getStore();
+  return indexes ? combineSigningIndexes(await Promise.all([...new Set(indexes.values())])) : ownIndex(root);
+}
+async function readSnapshotMetadata(file: string, boundary: string): Promise<string> {
+  const before = await fs.lstat(file, { bigint: true });
+  await (await inputIndex(boundary)).assertFile(file, before);
+  const handle = await fs.open(file, 'r');
+  try {
+    const opened = await handle.stat({ bigint: true });
+    if (opened.dev !== before.dev || opened.ino !== before.ino || opened.nlink !== before.nlink) throw new Error('Snapshot metadata changed while opening');
+    await (await inputIndex(boundary)).assertFile(file, opened);
+    const text = await handle.readFile('utf8'), after = await handle.stat({ bigint: true }), named = await fs.lstat(file, { bigint: true });
+    if (after.dev !== opened.dev || after.ino !== opened.ino || after.nlink !== 1n || after.size !== opened.size || after.mtimeNs !== opened.mtimeNs || named.isSymbolicLink() || named.dev !== opened.dev || named.ino !== opened.ino || named.nlink !== 1n) throw new Error('Snapshot metadata changed while reading');
+    return text;
+  } finally { await handle.close(); }
+}
 const RECEIPT = 'snapshot.json';
 const skipped = new Set(['.git', 'build', 'builds', '.xrb', '__pycache__', '.cache', '.vite']);
 const packageContent = new Set(['build', 'builds']);
@@ -71,6 +100,7 @@ export async function devPluginStamp(source: string, part: 'all' | 'code' | 'set
 
 /** Materialize internal package-manager links as independent files; no writable links survive copying. */
 async function copyTree(source: string, destination: string, boundary: string, excludeCaches = true, ancestors = new Set<string>(), log: (line: string) => void = () => {}, copied: () => void = () => {}, omit: (directory: string, name: string) => boolean = () => false): Promise<void> {
+  if (privateSigningPath(source)) return; // Before realpath/stat/readdir: never open signing storage.
   const real = await fs.realpath(source).catch(async (error: NodeJS.ErrnoException) => {
     // pnpm can retain dangling aliases for packages no longer installed. Do not repair the live workspace.
     if (error.code === 'ENOENT' && path.relative(boundary, source).split(path.sep).includes('node_modules') && (await fs.lstat(source)).isSymbolicLink()) {
@@ -81,7 +111,7 @@ async function copyTree(source: string, destination: string, boundary: string, e
     }
     throw error;
   });
-  if (!real) return;
+  if (!real || privateSigningPath(real)) return; // Internal aliases cannot reintroduce the private tree.
   if (!inside(boundary, real)) throw new Error(`Snapshot refuses a link outside its source: ${source}`);
   const stat = await fs.stat(real);
   if (stat.isDirectory()) {
@@ -93,16 +123,17 @@ async function copyTree(source: string, destination: string, boundary: string, e
     for (const name of await fs.readdir(real)) {
       // A prepared runtime is copied exactly (excludeCaches off): its own files can be named like locks, for example the
       // empty `.lock` markers a Python install ships, and its receipt lists them.
-      if (name === '.git' || excludeCaches && transientSnapshotEntry(name) || omit(real, name) || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
+      if (privateSigningPath(path.join(real, name)) || name === '.git' || excludeCaches && transientSnapshotEntry(name) || omit(real, name) || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
       await copyTree(path.join(real, name), path.join(destination, name), boundary, excludeCaches, next, log, copied, omit);
     }
     // After the package itself exists, so mutually dependent packages find each other already copied.
     if (real !== source) await copyStoreSiblings(real, destination, boundary, excludeCaches, next, log, copied, omit);
   } else {
     if (!stat.isFile()) throw new Error(`Snapshot refuses a special file: ${source}`);
-    await fs.copyFile(real, destination, constants.COPYFILE_EXCL);
+    const index = await inputIndex(boundary);
+    await copyCheckedInput(real, destination, opened => index.assertFile(real, opened, true));
     const after = await fs.stat(real);
-    if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ino !== stat.ino) throw new Error(`Source changed during copy: ${source}`);
+    if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ino !== stat.ino || after.dev !== stat.dev || after.nlink !== stat.nlink) throw new Error(`Source changed during copy: ${source}`);
     await fs.utimes(destination, stat.atime, stat.mtime);
     copied();
   }
@@ -136,12 +167,15 @@ async function rebaseSavedPaths(workspace: string, mappings: Array<[string, stri
     return value;
   };
   const visit = async (file: string): Promise<void> => {
+    if (privateSigningPath(file)) return;
+    const canonical = await fs.realpath(file).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+    if (!canonical || privateSigningPath(canonical)) return;
     const stat = await fs.stat(file).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
     if (!stat) return;
     if (stat.isDirectory()) {
       for (const name of await fs.readdir(file)) if (!['node_modules', 'dist', 'runtime'].includes(name)) await visit(path.join(file, name));
     } else if (file.endsWith('.json')) {
-      const raw = await fs.readFile(file, 'utf8');
+      const raw = await readSnapshotMetadata(file, workspace);
       let value: unknown;
       try { value = JSON.parse(raw); } catch { return; } // Leave malformed user data for its normal reader to diagnose.
       const rebased = rebase(value);
@@ -154,9 +188,19 @@ async function rebaseSavedPaths(workspace: string, mappings: Array<[string, stri
 // pnpm records absolute virtual-store paths even when all package links are relative.
 // Leaving those in a copy can make a later install target the original workspace.
 async function rebasePackageMetadata(physical: string, final: string, source: string, home: string): Promise<void> {
-  for (const relative of await fs.readdir(physical, { recursive: true })) {
+  const files: string[] = [];
+  const collect = async (directory: string, prefix = ''): Promise<void> => {
+    for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+      const file = path.join(directory, entry.name), relative = path.join(prefix, entry.name);
+      if (privateSigningPath(file) || entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) await collect(file, relative); else files.push(relative);
+    }
+  };
+  await collect(physical);
+  for (const relative of files) {
     if (path.basename(relative) !== '.modules.yaml' || !relative.split(path.sep).includes('node_modules')) continue;
-    const file = path.join(physical, relative), raw = await fs.readFile(file, 'utf8');
+    const file = path.join(physical, relative);
+    const raw = await readSnapshotMetadata(file, physical);
     const content = raw.replace(/^(virtualStoreDir|storeDir):\s*(.+)$/gm, (_line, key: string, scalar: string) => {
       let value = scalar.trim();
       if (value.startsWith('"')) value = JSON.parse(value);
@@ -174,8 +218,8 @@ async function rebasePackageMetadata(physical: string, final: string, source: st
 const RUNTIME_NOT_PREPARED = new Set(['cache', '.cache', 'downloads', '.downloads', 'build', 'builds', 'setup-inputs']);
 const absent = (e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; };
 /** A generation's receipt as the snapshot needs it: bound to the copied plugin source instead of the original one. */
-async function reboundReceipt(generation: string, source: string, workspace: string): Promise<string | null> {
-  const raw = await fs.readFile(path.join(generation, MESH_RUNTIME_RECEIPT), 'utf8').catch(absent);
+async function reboundReceipt(generation: string, source: string, workspace: string, boundary: string): Promise<string | null> {
+  const raw = await readSnapshotMetadata(path.join(generation, MESH_RUNTIME_RECEIPT), boundary).catch(absent);
   if (raw === null) return null;
   let receipt: { source?: unknown };
   try { receipt = JSON.parse(raw); } catch { return raw; }  // its normal reader reports a malformed receipt
@@ -199,9 +243,9 @@ async function mirrorPreparedRuntimes(o: { from: string; to: string; source: str
       const name = generation.name;
       if (!generation.isDirectory() || RUNTIME_NOT_PREPARED.has(name.toLowerCase()) || name.endsWith('.lock') || /\.(?:preparing|importing)-/.test(name)) continue;
       const from = path.join(plugins, runtime.name, name), to = path.join(o.to, 'plugins', runtime.name, name);
-      const wanted = await reboundReceipt(from, o.source, o.workspace);
+      const wanted = await reboundReceipt(from, o.source, o.workspace, o.from);
       const present = await fs.lstat(to).catch(absent);
-      if (present && (wanted === null || wanted === await fs.readFile(path.join(to, MESH_RUNTIME_RECEIPT), 'utf8').catch(absent))) continue;
+      if (present && (wanted === null || wanted === await readSnapshotMetadata(path.join(to, MESH_RUNTIME_RECEIPT), o.to).catch(absent))) continue;
       o.log(`[dev-panel] Copying prepared runtime ${runtime.name}/${name}…`);
       const temp = `${to}.importing-${randomUUID()}`;
       try {
@@ -277,7 +321,7 @@ async function adoptSourcePluginBuilds(o: { source: string; core: string; staged
       const copied = await nativeArtifacts(o.core, o.staged, copiedSource, 'workspace');
       await writeNativeReceipt(o.core, o.staged, copiedSource, copied.nativeStateRoot, 'complete');
       // Paths and state keys must bind to the final published location, not the staging tree.
-      const receipt = JSON.parse(await fs.readFile(path.join(copied.nativeStateRoot, '.xrb-native-build.json'), 'utf8'));
+      const receipt = JSON.parse(await readSnapshotMetadata(path.join(copied.nativeStateRoot, '.xrb-native-build.json'), o.staged));
       receipt.source = path.join(o.final, relative);
       const finalState = path.join(o.staged, path.relative(o.final, target.nativeStateRoot));
       await fs.mkdir(finalState, { recursive: true });
@@ -334,6 +378,8 @@ export interface DevSnapshot {
 }
 interface SnapshotReceipt {
   version: 1; source: string; sourceUserRoot: string; plugins: string; created: string; packageMetadata?: 1; embeddedProjects?: 1;
+  /** Older independent copies have lost hardlink provenance and must be refreshed, never silently certified. */
+  signingFileIsolation?: 1;
   /** Stamps of the source plugin code and preferences this snapshot holds; absent in snapshots made before the split. */
   pluginCode?: string; pluginSettings?: string;
 }
@@ -356,19 +402,32 @@ export async function devSnapshotPaths(options: DevSnapshotOptions) {
 }
 
 export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<DevSnapshot> {
+  return snapshotIndexes.run(new Map(), () => prepareDevSnapshotPass(options));
+}
+async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevSnapshot> {
   const { source, root, sourceUserRoot, core } = await devSnapshotPaths(options);
+  // Index both explicit source owners before any copying; metadata only, never signing contents.
+  const sources = signingFileIndex([source, sourceUserRoot]);
+  snapshotIndexes.getStore()!.set(path.resolve(source), sources);
+  snapshotIndexes.getStore()!.set(path.resolve(sourceUserRoot), sources);
+  await sources;
   const log = options.log ?? (() => {});
   let files = 0;
   const copied = () => { options.progress?.(++files); };
   const plugins = await devPluginStamp(source);
   const receiptFile = path.join(root, RECEIPT);
   const existing = await fs.lstat(root).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+  // An existing snapshot is an owner too: index it before any audit or copy, so its identities join the combined set.
+  if (existing) await ownIndex(root);
   if (existing) {
+    // Reuse audits the snapshot's own names against the combined set, so an alias of the source's identity is refused.
+    if (!options.refresh) await (await ownIndex(root)).assertTree(await inputIndex(root));
     const receiptStat = await fs.lstat(receiptFile);
     if (!receiptStat.isFile() || receiptStat.isSymbolicLink() || receiptStat.nlink !== 1) throw new Error('Unsafe development snapshot receipt');
-    const receipt = JSON.parse(await fs.readFile(receiptFile, 'utf8')) as SnapshotReceipt;
+    const receipt = JSON.parse(await readSnapshotMetadata(receiptFile, root)) as SnapshotReceipt;
     if (receipt.version !== 1 || receipt.source !== source || receipt.sourceUserRoot !== sourceUserRoot) throw new Error('Snapshot belongs to another source; use a different --workspace destination');
     if (!options.refresh) {
+      if (receipt.signingFileIsolation !== 1) throw new Error('Snapshot predates signing-file identity isolation. Preserve its identities and use --refresh or a new --workspace destination.');
       // Reusing copies nothing: the first step only checks the snapshot.
       options.phase?.(1, 'Checking workspace.');
       await plainParents(path.join(root, 'workspace'));
@@ -414,7 +473,7 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
     await rebaseSavedPaths(staged.workspace, [[source, final.workspace], [sourceUserRoot, path.join(final.home, '.xrbuild')]]);
     await rebasePackageMetadata(staged.workspace, final.workspace, source, final.home);
     if (plugins !== await devPluginStamp(source)) throw new Error('Source plugins changed during snapshot preparation; retry when source work is idle');
-    const receipt: SnapshotReceipt = { version: 1, source, sourceUserRoot, plugins, created: new Date().toISOString(), packageMetadata: 1, embeddedProjects: 1,
+    const receipt: SnapshotReceipt = { version: 1, source, sourceUserRoot, plugins, created: new Date().toISOString(), packageMetadata: 1, embeddedProjects: 1, signingFileIsolation: 1,
       pluginCode: await devPluginStamp(source, 'code'), pluginSettings: await devPluginStamp(source, 'settings') };
     await fs.writeFile(path.join(stage, RECEIPT), JSON.stringify(receipt, null, 2));
     if (existing) { backup = `${root}.backup-${Date.now()}-${randomUUID().slice(0, 8)}`; await fs.rename(root, backup); }

@@ -141,7 +141,7 @@ export async function buildDelivery(target: DeliveryTarget, input: PackagerBuild
   })() : undefined;
   if (quarantine) { staged.out = quarantine; staged.workDir = path.join(quarantine, 'work'); }
   try {
-  const input: TargetBuildOptions = Object.freeze({ built: staged.stagedTree!, ...(source ? { source } : {}), out: staged.out, log: staged.log,
+  const input: TargetBuildOptions = Object.freeze({ built: staged.stagedTree!, ...(source ? { source } : {}), out: staged.out, log: staged.log, ...(options.signal ? { signal: options.signal } : {}),
     project: immutable(structuredClone({ projectName: staged.projectName, identity: staged.identity,
       selection: staged.selection, config: staged.config, embed: staged.embed !== false, launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
   const expected = target.artifact ? artifactInventory(input, await artifactPlan(target, input, trees)) : undefined;
