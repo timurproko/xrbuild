@@ -89,6 +89,34 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     await openEditor();
     await evaluate('document.querySelector("[data-name-input]").value="Renamed synthetic example";document.querySelector("[data-name-input]").blur()');
     await wait('Array.from(document.querySelectorAll(".recorder-name")).some(e=>e.textContent==="Renamed synthetic example")');
+    // Fence the preceding rename, then observe actual range-write acknowledgements. Repeatedly
+    // opening metadata while its atomic replacement is pending can make Windows rename fail EPERM.
+    await wait('!document.querySelector(".recorder-in").disabled');
+    await evaluate(`window.__rangeWrites=[];window.__beforeRangeFetch=window.fetch;
+      window.fetch=async(input,init)=>{
+        const route=new URL(input,location.href).pathname;
+        if(!route.endsWith('/panel-extensions/bundled%3Ahand-recorder/range')||init?.method!=='POST')return window.__beforeRangeFetch(input,init);
+        const write={body:JSON.parse(init.body),status:null,result:null};window.__rangeWrites.push(write);
+        const response=await window.__beforeRangeFetch(input,init);write.result=await response.clone().json();write.status=response.status;return response;
+      };`);
+    const rangeCommitted = async (count, expected) => {
+      for (let i = 0; i < 100; i++) {
+        const saved = await evaluate('({writes:window.__rangeWrites,ready:!document.querySelector(".recorder-in").disabled})');
+        if (saved.writes.length >= count && saved.writes[count - 1].status !== null && saved.ready) {
+          assert.equal(saved.writes.length, count, 'one commit per completed range edit');
+          const write = saved.writes[count - 1];
+          assert.equal(write.status, 200, JSON.stringify(write.result));
+          assert.equal(write.body.id, ids[0]);
+          for (const [side, value] of Object.entries(expected)) {
+            assert.equal(write.body[side], value, 'the released draft reaches the real save request');
+            assert.equal(write.result[side], value, 'the server acknowledges the committed value');
+          }
+          return;
+        }
+        await pause(40);
+      }
+      assert.fail('Range commit did not acknowledge and refresh');
+    };
     // A real held pointer spans multiple polls; immediate synthetic change misses this regression.
     const track = await evaluate('(()=>{const r=document.querySelector(".recorder-in").getBoundingClientRect();return {x:r.x,y:r.y,w:r.width}})()');
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: track.x + 3, y: track.y + 10 });
@@ -100,16 +128,17 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     assert.equal(await evaluate('Number(document.querySelector(".recorder-in").value)'), draftIn, 'polling preserves the held draft');
     assert.equal((await library.entry(ids[0])).in, 0, 'a held drag is not saved before release');
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: track.x + track.w / 4, y: track.y + 10, button: 'left', clickCount: 1 });
-    for (let i = 0; i < 100 && (await library.entry(ids[0])).in !== draftIn; i++) await pause(40);
+    await rangeCommitted(1, { in: draftIn });
     assert.equal((await library.entry(ids[0])).in, draftIn, 'release commits the held value');
     await wait('!document.querySelector(".recorder-in").disabled');
     await evaluate('(()=>{const input=document.querySelector(".recorder-in");input.value="2";input.dispatchEvent(new Event("change"))})()');
-    for (let i = 0; i < 100 && (await library.entry(ids[0])).in !== 2; i++) await pause(40);
+    await rangeCommitted(2, { in: 2 });
     assert.equal((await library.entry(ids[0])).in, 2);
     await wait('!document.querySelector(".recorder-in").disabled');
     await evaluate('(()=>{const input=document.querySelector(".recorder-out");input.value="19";input.dispatchEvent(new Event("change"))})()');
-    for (let i = 0; i < 100 && (await library.entry(ids[0])).out !== 19; i++) await pause(40);
+    await rangeCommitted(3, { out: 19 });
     assert.equal((await library.entry(ids[0])).out, 19);
+    await evaluate('window.fetch=window.__beforeRangeFetch');
     assert.deepEqual(await fs.readFile(library.paths(ids[0]).raw), raw);
     await wait('!document.querySelector(".xrb-console button[aria-label^=Delete]").disabled');
     await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").click()');

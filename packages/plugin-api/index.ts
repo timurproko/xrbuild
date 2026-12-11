@@ -3,7 +3,9 @@ import { fileURLToPath } from 'node:url';
 export const runtimeEntry = (): string => fileURLToPath(import.meta.resolve('@app/runtime'));
 export const PLUGIN_API_VERSION = 1;
 export { PANEL_EXTENSION_VERSION, PanelExtensionError } from '@xr-build/control-panel/extensions';
-export type { PanelExtensionContext, PanelExtensionInstance } from '@xr-build/control-panel/extensions';
+export type { PanelExtensionContext, PanelExtensionInstance, PanelExtensionCapabilityScope, PanelExtensionCapabilities } from '@xr-build/control-panel/extensions';
+export { RAW_HAND_PUBLICATIONS_VERSION, RAW_HAND_PUBLICATION_LIMITS, RAW_HAND_PUBLICATION_FORMAT, validRawHandPublication } from '@xr-build/control-panel/raw-hand-publications';
+export type { RawHandPublicationsV1, RawIdentity, RawSourceDescriptor, RawPublication, RawGap, RawTerminal, RawPublicationEvent, RawObservationHandle } from '@xr-build/control-panel/raw-hand-publications';
 export { nativeDependencyRoot as coreNativeDependencyRoot, pluginSdkRoot, pluginCmakeVariables, panelBrowserFile, coreVersion, hostRuntimeDirectory,
   HOST_IMAGE, MAX_INSTALLED_FILES, MAX_INSTALLED_BYTES, assertRuntimePayloadFile, runtimePortableFile, createVendorReviewContext,
   meshUserRoot, MESH_RUNTIME_RECEIPT, MeshRuntimeStale, meshSourceFingerprint, meshRuntimeReceipt, meshDeclarationFingerprint, resolveMeshRuntime,

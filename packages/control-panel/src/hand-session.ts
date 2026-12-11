@@ -9,6 +9,8 @@ import { reserveHandAcquisition } from './hand-acquisition.ts';
 import { LiveHands } from './hands-live.ts';
 import type { HandMeshRun } from './hand-mesh-run.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
+import type { RawHandPublicationBroker, RawProducer } from './raw-hand-publications.ts';
+import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
 const secret = () => randomBytes(32).toString('hex');
 const pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 /** The helper checks creation identity and waits on an exact handle; it never kills the queried PID. */
@@ -24,6 +26,7 @@ export interface SessionDependencies {
   mesh?(prepared: Awaited<ReturnType<typeof prepareHandSession>>): HandMeshRun;
   meshRetirement?: HandMeshRetirement;
   origin(): string;
+  rawPublications?: RawHandPublicationBroker;
   reserve?: typeof reserveHandAcquisition;
   spawn?: typeof spawn;
   platform?: string;
@@ -35,6 +38,7 @@ export interface SessionDependencies {
 }
 type Phase = 'not-started' | 'starting' | 'running' | 'stopping' | 'stopped' | 'failed';
 interface Running {
+  raw?: RawProducer;
   id: string; epoch: string; owner: string; token: string; phase: Phase; reason: string; heartbeat: number; diagnostic?: string;
   source?: Awaited<ReturnType<typeof prepareHandSession>>['source']; url?: string; child?: ChildProcessWithoutNullStreams;
   pid?: number; birth?: string; joined?: boolean; supervisor?: string; launcherClosed?: boolean; verification?: Promise<boolean>; retryAfter?: number; cleanupReason?: string; ended: boolean; cancelled: boolean; preparing: boolean; drainTimedOut?: boolean; live?: LiveHands; release?: () => void; stop?: Promise<void>;
@@ -156,6 +160,7 @@ export class HandSessions {
       const prepared = await this.deps.prepare(request);
       if (s.cancelled || this.closed) throw new Error('Hands Start cancelled');
       s.source = prepared.source; s.live = new LiveHands(prepared.profile, prepared.revision, s.id, 'Hands session');
+      try { s.raw = this.deps.rawPublications?.createProducer({ targetId: s.id, sessionId: s.id, kind: 'hands', origin: this.deps.origin(), sources: [{ ...prepared.source, runtimeName: prepared.runtimeName }] }); } catch { /* Optional observation cannot prevent ordinary acquisition. */ }
       if (this.deps.correction) s.live.envelope.correction = await this.deps.correction(prepared, s.id);
       if (s.cancelled || this.closed) throw new Error('Hands Start cancelled');
       // Allocate only a gateway here. Its processor-start hook enforces the shared reuse fence.
@@ -169,12 +174,12 @@ export class HandSessions {
       reservation = await (this.deps.reserve ?? reserveHandAcquisition)(prepared.helperExe, 'Hands provider session', { checkLegacyHost: true, ...(this.deps.testScope ? { testScope: this.deps.testScope } : {}) });
       if (s.cancelled || this.closed) throw new Error('Hands Start cancelled');
       const supervisor = path.join(path.dirname(prepared.workerExe), 'xrb-provider-supervisor.exe');
-      const child = (this.deps.spawn ?? spawn)(supervisor, [prepared.workerExe, String(process.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
+      const child = (this.deps.spawn ?? spawn)(supervisor, [prepared.workerExe, String(process.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: withoutRawObserverEnvironment(process.env) }) as ChildProcessWithoutNullStreams;
       s.child = child; s.supervisor = supervisor; const observer = s.token, ticket = reservation.ticket; let buffer = '', handoff: Promise<void> | null = null;
       child.stdin.on('error', () => {}); child.stderr.resume();
       child.on('error', () => { s.reason = 'Provider supervisor is unavailable. Rebuild the host.'; });
       child.on('close', () => {
-        s.launcherClosed = true;
+        s.launcherClosed = true; s.raw?.close('source-retired');
         if (!s.cancelled) { s.cancelled = true; s.token = ''; s.phase = 'failed'; s.reason ||= 'Provider worker exited unexpectedly'; this.note('err', `Hands session failed: ${s.reason}`); }
         s.live?.close(); this.deps.retireCorrection?.(s.id);
         if (this.sessionMesh?.session === s) void this.retireMesh();
@@ -189,6 +194,7 @@ export class HandSessions {
           if (!line.startsWith('@provider ')) continue;
           try {
             const event = JSON.parse(line.slice(10));
+            if (event.phase === 'raw-observer' && !s.cancelled) s.raw?.attach(event);
             if (typeof event.diagnostic === 'string' && /^Rejected [a-z-]+; joint (?:n\/a|\d{1,2}); count \d{1,16} frames, \d{1,16} hands$/.test(event.diagnostic)) {
               if (event.diagnostic !== s.diagnostic) this.note('warn', event.diagnostic);
               s.diagnostic = event.diagnostic;
@@ -210,14 +216,14 @@ export class HandSessions {
         }
         if (buffer.length > 4096) void this.stop(s, 'Provider output exceeded its bound');
       });
-      const bootstrap = { version: 1, runtimeName: prepared.runtimeName, pluginPath: prepared.pluginPath, config: prepared.config, parentPid: process.pid, token: s.token, epoch: s.epoch, origin: this.deps.origin(), ticket: reservation.ticket, ...(this.deps.testScope ? { testScope: this.deps.testScope } : {}) };
+      const bootstrap = { version: 1, runtimeName: prepared.runtimeName, pluginPath: prepared.pluginPath, config: prepared.config, parentPid: process.pid, token: s.token, epoch: s.epoch, origin: this.deps.origin(), ticket: reservation.ticket, ...(s.raw ? { rawObserver: s.raw.bootstrap } : {}), ...(this.deps.testScope ? { testScope: this.deps.testScope } : {}) };
       const serialized = JSON.stringify(bootstrap); if (Buffer.byteLength(serialized) > 16384) throw new Error('Provider configuration exceeds the bounded bootstrap');
       child.stdin.write(serialized + '\n');
       const deadline = performance.now() + 30000;
       while (!s.url) { if (s.cancelled || s.ended || s.reason || performance.now() > deadline) throw new Error(s.reason || 'Provider Start cancelled or timed out'); await pause(10); }
       if (handoff) await handoff;
       if (s.cancelled || s.ended) throw new Error(s.reason || 'Hands Start cancelled');
-      s.phase = 'running';
+      s.phase = 'running'; s.raw?.running();
       this.note('info', `${s.source?.label ?? 'Hands provider'} running`);
       this.meshRun?.appStarted(); // Attachment allowance starts after provider startup, not mesh readiness.
       return { ...this.status(owner), epoch: s.epoch, url: s.url, observer: s.token, profile: s.live.envelope };
@@ -256,6 +262,7 @@ export class HandSessions {
     s.reason ||= reason;
     if (s.stop) return s.stop;
     if (!s.cancelled) this.note(s.reason ? 'warn' : 'info', s.reason ? `Hands session stopped: ${s.reason}` : 'Hands session stopped');
+    s.raw?.close('source-retired');
     s.cancelled = true; s.token = ''; s.live?.close(); this.deps.retireCorrection?.(s.id); s.reason ||= reason; s.phase = 'stopping';
     const meshCleanup = this.retireMesh();
     const attempt = (async () => {

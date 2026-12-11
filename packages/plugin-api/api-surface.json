@@ -453,6 +453,15 @@
       "kind": "function",
       "length": 1
     },
+    "RAW_HAND_PUBLICATION_FORMAT": {
+      "kind": "object"
+    },
+    "RAW_HAND_PUBLICATION_LIMITS": {
+      "kind": "object"
+    },
+    "RAW_HAND_PUBLICATIONS_VERSION": {
+      "kind": "number"
+    },
     "readDeliveryDeclaration": {
       "kind": "function",
       "length": 1
@@ -569,6 +578,10 @@
       "length": 1
     },
     "validMeshState": {
+      "kind": "function",
+      "length": 1
+    },
+    "validRawHandPublication": {
       "kind": "function",
       "length": 1
     },

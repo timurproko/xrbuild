@@ -2,6 +2,7 @@
 #include "host_channel.h"
 #include "acquisition.h"
 #include "published_frame.h"
+#include "raw_hand_publications.h"
 #include "providers.h"
 #include "log.h"
 #include <nlohmann/json.hpp>
@@ -89,6 +90,11 @@ int main(int argc, char** argv) {
   std::thread reader;
   if (!deferReader) reader = std::thread(commands);
   plugins::Catalog catalog; providers::Input input; providers::Sink sink; session::Frames frames;
+  rawhands::Observer rawObserver;
+  if (bootstrap.contains("rawObserver") && rawObserver.start(bootstrap["rawObserver"], 1)) {
+    auto receipt = rawObserver.receipt(); receipt["phase"] = "raw-observer"; receipt["sources"] = json::array();
+    receipt["sources"].push_back(name); event(receipt);
+  }
   sink.log = [&](const std::string&, int, const std::string& text) { std::lock_guard<std::mutex> lock(reasonMutex); providerLog = text.substr(0, 1024); };
   double invalidWindowMs = 10000;
 #ifdef XRB_PROVIDER_TEST
@@ -96,17 +102,16 @@ int main(int argc, char** argv) {
 #endif
   session::RejectionWindow invalid(invalidWindowMs);
   std::mutex admissionMutex;
-  sink.hands = [&](const XrbHandFrame& frame) {
+  sink.hands = rawhands::beforeLive(rawObserver, 0, [&](const XrbHandFrame& frame, double now) {
     std::lock_guard<std::mutex> lock(admissionMutex);
     if (quit) return;
     std::string reason;
-    const auto now = channel::hostTimeMs();
     bool healthy = false;
     frames.publish(frame, now, &reason, &healthy);
     const auto snapshot = frames.newest();
     if (invalid.observe(now, healthy)) fail("Persistently malformed provider stream (recent rejection rate); " + snapshot.diagnostic.text());
     if (reason == "capture-clock-backwards") fail("Provider capture clock moved backwards; " + snapshot.diagnostic.text());
-  };
+  });
   sink.inputStatus = [&](int state, float, const std::string& text) { if (state >= XRB_INPUT_NEEDS_SETUP) fail(text.empty() ? "Provider requires setup or failed" : text); };
   // Never enable debug image delivery. The worker transports skeletons only.
   sink.image = [](const XrbImage&) {};
@@ -176,6 +181,7 @@ int main(int argc, char** argv) {
 #endif
   if (input) { input.api->stop(input.self); input.reset(); }
   catalog.unload();
+  rawObserver.finish();
   lease.release(); // stop promised callback quiescence; destroy has completed.
   if (deferReader) reader = std::thread(commands); // Deterministically exercise failure before the first read.
   reader.join();
