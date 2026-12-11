@@ -2,234 +2,174 @@
 
 ## Purpose
 
-Coordinates typed recorded application-input tracks on one acknowledged timeline, preserving current target settings and safe per-kind ownership while supporting independent capture and replay adapters.
+Publishes normalized typed recorded-input data and a passive common coordinator, allowing independent target adapters to share bounded ordering, input time, ownership and acknowledged state without claiming production playback support.
 
 ## ADDED Requirements
 
 ### Requirement: Input-agnostic published contract
 
-Core SHALL publish one versioned recorded-input contract with distinct registered kind/schema payloads. Core SHALL own target authority, kind gates, shared time/order, ACKs and cancellation; the plugin SHALL own files, iteration and pacing. A hand-only frame SHALL NOT be advertised as a generic input payload. Existing raw hand observation SHALL remain a separate hand-specific capability.
+Core SHALL publish a versioned normalized recorded-input contract with distinct registered kind/schema payloads and bounded immutable validation. A hand-only frame SHALL NOT be advertised as generic input. Existing raw hand observation SHALL remain a separate hand-specific capability. File formats/readers and production target adapters SHALL remain independent of this publication.
 
-#### Scenario: Another kind adapter is registered
-- **WHEN** a later controller or existing mouse/keyboard adapter is introduced
-- **THEN** it declares its own schema, modes, units, bounds and consumer evidence while sharing coordinator ownership and timeline semantics
+#### Scenario: Distinct input payloads
+- **WHEN** hands, mouse or keyboard data enters the normalized boundary
+- **THEN** its declared schema, fields, clocks and kind-specific budget are checked and malformed or oversized input is refused without truncation
 
-#### Scenario: No recorder is selected
-- **WHEN** the recorder is absent or disabled
-- **THEN** realtime input remains unchanged and discovery starts no provider or capture
+#### Scenario: Future kind registration
+- **WHEN** another codec is registered
+- **THEN** it declares its own schema/bounds without creating a production target or starting a device
 
-### Requirement: Separable tracks and total clip order
+### Requirement: Normalized track and event provenance
 
-A new generic clip SHALL store independently typed track streams with source/epoch/clock/mapping provenance, initial/checkpoint state, per-track sequence and global clip order. Events SHALL have shared timeline offsets and deterministic same-time tie order. Reader/writer memory SHALL be bounded. Existing hand-only formats SHALL remain explicitly typed, without relabelling or rewriting stored files.
+Normalized tracks/events SHALL retain source identity/epoch, clock mapping/uncertainty, units/stage, original timing, per-track sequence and total clip order. Accepted copies SHALL be owned and immutable. Core SHALL NOT interpret recorder file paths, parse storage documents or create a sibling reader/index.
 
-#### Scenario: Mixed pointer and key observations
-- **WHEN** a clip contains interleaved mouse and keyboard events with equal offsets
-- **THEN** separate track streams retain their recorded global tie order and remain separable for later per-track enable/split without a format change
+#### Scenario: Equal-time mixed events
+- **WHEN** mouse and keyboard events share an offset
+- **THEN** their recorded global clip order is retained across typed tracks rather than reordered into independent kind lanes
 
-#### Scenario: Different producer clocks
-- **WHEN** original observations use distinct mapped clocks or arrive late
-- **THEN** the writer retains uncertainty/provenance and uses bounded lateness ordering or reports failure rather than calling receipt order synchronized capture time
+#### Scenario: Invalid object graph
+- **WHEN** input includes accessors, unexpected fields/prototypes, cycles or nonfinite numbers
+- **THEN** validation refuses it rather than retaining caller-owned mutable data
 
-#### Scenario: Existing v2 hand file
-- **WHEN** a valid v2 hand recording is opened by the new reader
-- **THEN** it is normalized as one hand track in memory and its bytes/header are not rewritten as a generic recording
+### Requirement: Normalized verified-prefix integrity
 
-### Requirement: Single reader and finalized verified prefixes
+Adoption SHALL accept normalized complete or incomplete integrity metadata only with endMs equal to durationMs and an explicit reason for incomplete prefixes. State SHALL retain that integrity through release. Range/events SHALL not exceed the half-open frontier. Core SHALL validate metadata, not claim file verification; the capture reader and future scheduler own actual file/journal admission.
 
-Capture SHALL own the sole bounded v2/v3 reader. Playback SHALL consume its published reader for scheduler/transport integration, not implement another parser/index. Finalized incomplete v3 clips SHALL retain/report integrity and permit supported-prefix playback only when endMs equals durationMs, every event precedes that frontier and a reason is explicit. Unfinalized journals SHALL NOT be admitted.
+#### Scenario: Verified incomplete prefix metadata
+- **WHEN** the caller submits reader-verified complete:false metadata with matching frontier and explicit reason
+- **THEN** supported tracks can adopt within that frontier and state remains explicitly incomplete
 
-#### Scenario: Recovered finalized prefix
-- **WHEN** the sole reader verifies a structurally finalized complete:false file with matching duration/end frontier, all events strictly before it and an explicit integrity reason
-- **THEN** playback can admit its supported tracks within that prefix and state reports incomplete integrity rather than claiming a complete take
+#### Scenario: Malformed integrity or event at frontier
+- **WHEN** integrity has a mismatched frontier or missing reason, or an event is at or beyond Out
+- **THEN** metadata is refused before gate changes or the event is refused without consumption
 
-#### Scenario: Unfinalized or unverified input
-- **WHEN** a journal directory or file without verified final structure/frontier is selected
-- **THEN** it cannot reach adoption or be parsed by a second playback reader
+#### Scenario: Complete normalized fixture
+- **WHEN** integrity is omitted from a normalized fixture or legacy projection
+- **THEN** state defaults to complete with duration as its end, without granting file/path access or bypassing the separate reader's verification obligation
 
-#### Scenario: Scheduler opens a recording
-- **WHEN** PR 179 integrates transport with the selected recorder component
-- **THEN** it consumes input-recording-reader at embedded/plugins/hand-recorder/input-reader.mjs and openRecording(file) returns header, tracks, hash, stats, events, checkpoint and close
+### Requirement: Passive scoped discovery and core-only registration
 
-### Requirement: Application-only enabled-input scope
+Only core SHALL register current target/consumer descriptors. Extensions SHALL receive owner-scoped discovery and replay operations, not a private ingress or registration grant. The panel SHALL expose the passive capability with no production targets registered by this foundation. Discovery SHALL start no capture, hardware or adapter.
 
-Capture SHALL include the running app's enabled input kinds, or hands alone in Hands, with no first-iteration kind chooser or extra exclusions. It SHALL include app typing without a new keyboard consent or editable/secure-field suppression. OS/system-wide input, panel/drawer/settings controls and Hands orbit/zoom SHALL NOT be recorded. An enabled kind lacking capture support SHALL be reported, not silently omitted.
-
-#### Scenario: App typing and a quiet mouse
-- **WHEN** an enabled keyboard delivers text to an app field while the enabled mouse delivers nothing
-- **THEN** the keyboard text is included and the mouse track has a gap without requiring keyboard opt-in, recent mouse activity or a tracker
-
-#### Scenario: Person operates the recorder drawer
-- **WHEN** the person renames a clip or orbits the Hands view
-- **THEN** those panel/camera actions do not enter application-input tracks
+#### Scenario: No production adapter
+- **WHEN** an extension queries targets before an independently delivered adapter registers
+- **THEN** it receives an empty eligible target list and cannot claim working Hands, native mouse/keyboard/text or browser playback
 
 ### Requirement: Automatic supported-track set
 
-Playback SHALL automatically admit all recorded tracks supported by the actual target and retain/report unsupported tracks without claiming their delivery. There SHALL be no per-track chooser in iteration one. At least one supported track SHALL be required. Supported-but-disabled, unavailable or invalid tracks SHALL cause refusal rather than being silently omitted; all admitted tracks SHALL adopt atomically.
+The coordinator SHALL automatically compute all recorded tracks supported by the registered target and report unsupported track IDs without claiming delivery. At least one supported track SHALL be required. Supported disabled/unavailable tracks SHALL refuse the whole set rather than being silently omitted. Adoption SHALL be atomic for that set.
 
-#### Scenario: Hands opens a mixed clip
-- **WHEN** a running Hands session supports only the clip's hand track
-- **THEN** its hand track is admitted on the full clip timeline, unsupported mouse/keyboard tracks remain intact and their delivery is not claimed
+#### Scenario: Synthetic hands-only consumer
+- **WHEN** a registered fixture consumer supports only hands in a mixed clip
+- **THEN** hands is admitted on the full timeline and mouse/keyboard remain reported as unsupported, without implying a production Hands adapter exists
 
-#### Scenario: One supported track cannot adopt
-- **WHEN** a target supports the computed mouse/keyboard set but its keyboard sink is unavailable
-- **THEN** no track in that set adopts and any tentative source change is safely rolled back
+#### Scenario: Supported sink unavailable
+- **WHEN** one supported kind is disabled or unavailable
+- **THEN** no track in the computed set adopts
 
-### Requirement: Actual consumer adoption acknowledgement
+### Requirement: Exact consumer acknowledgement
 
-Adoption SHALL bind the actual running target, consumer, clip lease, track set and timeline, after source exclusion, adapter reset and clock installation. Only the exact current consumer ACK SHALL grant credit. Native send, profile ACK, HTTP success, cached capabilities or run flags SHALL NOT imply Playing. Lost/retired consumers SHALL not inherit leases on reconnect.
+Adoption, consumption and controls SHALL require matching role, target, consumer, lease, timeline and operation acknowledgements. Consumption SHALL additionally bind track/clip/track sequence. Credit SHALL not imply Playing before reconstruction acknowledgement. Native enqueue, profile/socket/HTTP success or cached availability SHALL NOT substitute for consumer evidence.
 
-#### Scenario: Delayed old-document acknowledgement
-- **WHEN** a consumer ACK arrives after navigation, cancellation or consumer replacement
-- **THEN** it grants no credit and cannot change current source state
+#### Scenario: Delayed old acknowledgement
+- **WHEN** a role/identity/sequence mismatch or retired acknowledgement arrives
+- **THEN** it grants no credit and cannot update a replacement timeline
 
-#### Scenario: Partial admission times out
-- **WHEN** a five-second adoption allowance expires after tentative gates changed
-- **THEN** all admitted-kind work is revoked and cleanup/live-resync evidence is requested without claiming that realtime already resumed
+#### Scenario: Adoption expires
+- **WHEN** the five-second wall allowance expires
+- **THEN** old work is cancelled and cleanup requested without claiming that realtime has already resumed
 
-### Requirement: Exclusive scoped source ownership
+### Requirement: Exclusive scoped activity reservation
 
-One capture-or-playback activity SHALL own a resolved integration home at a time. One lease SHALL own the admitted kinds of an authorized target surface. Unrelated live kinds and emergency/security/shell controls SHALL remain separate. Commands SHALL be owner-scoped and authenticated; source or document identity changes SHALL retire rather than transfer the lease.
+The foundation SHALL provide a shared capture/playback reservation for one canonical integration home across processes and one replay owner per target. Abort SHALL retire new commands without releasing unverified cleanup. Linked/replaced or stale unverified reservations SHALL fail closed without PID/age takeover. Discovery SHALL create no reservation.
 
-#### Scenario: Concurrent clients
-- **WHEN** another client attempts capture or playback against the owned home/target kinds
-- **THEN** it receives a conflict without takeover, mixed input or a second activity
+#### Scenario: Another process reserves the home
+- **WHEN** capture or playback already holds the shared reservation
+- **THEN** another activity receives a conflict without takeover
 
-#### Scenario: Only some kinds are admitted
-- **WHEN** a clip owns mouse and keyboard but no controller kind
-- **THEN** unrelated live controllers remain under their existing policy and ownership
+#### Scenario: Cleanup identity changed
+- **WHEN** release cannot verify its owned reservation
+- **THEN** ownership remains unavailable rather than deleting another owner's state or claiming safe cleanup
 
 ### Requirement: Global consumption credit and backpressure
 
-Recorded delivery SHALL be bounded, ordered and non-coalescing across all admitted tracks, initially with one global unconsumed event and declared per-kind budgets. Credit SHALL return only after actual kind consumption once. Exact duplicates SHALL not reapply; conflicting/out-of-order/retired/excess-credit events SHALL be refused. Control/cancellation SHALL bypass data credit.
+Delivery SHALL be bounded, ordered and non-coalescing across admitted tracks, with one global unconsumed-event credit. Exact duplicate receipts SHALL not reapply; conflicting/out-of-order/retired events SHALL be refused. Control/cancellation SHALL bypass data credit. Missing due data SHALL buffer/fail, not drop or burst to catch up.
 
-#### Scenario: Key-up follows stalled movement
-- **WHEN** a due pointer or hand event is delayed ahead of key-up on another admitted track
-- **THEN** key-up cannot overtake it, the shared frontier buffers visibly and wall duration stretches without silent drops or catch-up bursts
+#### Scenario: Key-up behind stalled movement
+- **WHEN** a due pointer or hand event is pending ahead of key-up
+- **THEN** key-up cannot overtake it and Stop remains available outside data credit
 
 #### Scenario: Lost receipt
-- **WHEN** a client is unsure whether an event was consumed
-- **THEN** state reconciliation or its exact bounded duplicate receipt proves consumption without a blind second application
+- **WHEN** consumption is uncertain
+- **THEN** state reconciliation or the exact cached duplicate receipt proves the result without a second application
 
-#### Scenario: Oversized event or capture overflow
-- **WHEN** a kind/aggregate budget or source queue is exceeded
-- **THEN** the operation fails with the real reason rather than truncating text, dropping release events or blocking out-of-band Stop
+### Requirement: Shared isolated replay clock
 
-### Requirement: Shared input clock and per-track gaps
+All admitted tracks SHALL share a replay position/range and mapped input clock with original clocks separate. Known gaps/empty tails SHALL advance to Out; unknown missing due events SHALL buffer/fail. Control/transport/reconstruction watchdogs SHALL retain independent wall time. App/global clocks SHALL not be patched and digital idleness SHALL have no hand freshness timeout.
 
-All admitted tracks SHALL share one replay position/range and mapped input clock, with original clocks separate. Known gaps SHALL advance time and permit other tracks to continue; an unknown missing due event SHALL buffer/fail. Per-kind idle/loss rules SHALL apply without a universal hand freshness threshold. Control/transport/CPU watchdogs SHALL retain monotonic wall time; app timers SHALL not be globally virtualized.
+#### Scenario: Sparse or empty range
+- **WHEN** no admitted event is due before Out
+- **THEN** position advances to Out without fabricated events or indefinite waiting
 
-#### Scenario: Idle keyboard and stale hand support
-- **WHEN** no new keyboard event arrives during a known gap while a hand track loses support
-- **THEN** shared time continues, the hand adapter expires its pose normally and keyboard idleness is not treated as a 250-ms failure
+#### Scenario: Expected event missing
+- **WHEN** a declared due event is absent
+- **THEN** the shared frontier clamps and fails on its wall allowance without silent skips
 
-#### Scenario: Empty range inside declared tracks
-- **WHEN** admitted tracks have no event between In and Out
-- **THEN** position advances to Out without fabricated events, held-pose extension or indefinite waiting
+### Requirement: Acknowledged Pause and timeline reset
 
-#### Scenario: Recorded app pause versus focus gap
-- **WHEN** capture observes acknowledged app Pause or ordinary focus/no-input loss
-- **THEN** app Pause freezes recording time until Resume, while focus/no-input remains a track gap and does not create an explicit-resume pause mode
+Pause SHALL serialize with applying consumption, freeze replay position and request digital cancellation through the consumer seam. Seek/range SHALL retire pending old-generation work and install a new bounded reconstruction timeline before Playing. Target Pause SHALL be preserved. Resume SHALL skip no clip time and SHALL not restore held presses automatically.
 
-### Requirement: Max bounds active capture time
+#### Scenario: Minute-long Pause
+- **WHEN** a fixture consumer pauses with held keys/modifiers/buttons and a staged future event
+- **THEN** cleanup is acknowledged, position stays frozen for a minute and the staged event is not falsely consumed
 
-Max clip duration SHALL bound active recording time. Acknowledged target Pause SHALL freeze that clock; Resume SHALL rebase the backend monotonic remaining-time deadline. No separate wall-duration cap SHALL apply. Input traffic, visibility and rendering SHALL NOT enforce the deadline; independent wall control/transport/CPU safety deadlines SHALL remain.
+#### Scenario: Seek retires work
+- **WHEN** seek replaces a pending timeline
+- **THEN** its old event/ACK cannot apply to the replacement and silent reconstruction must complete before playback
 
-#### Scenario: Pause exceeds the remaining active budget
-- **WHEN** capture pauses longer than its remaining active duration and then acknowledges Resume
-- **THEN** no active Max budget is spent while paused and the backend deadline uses the remaining active time from Resume
+### Requirement: Bounded silent digital-state helpers
 
-### Requirement: Pause neutralizes digital controls
+Digital helpers SHALL reconstruct checkpoints and intervening state without historical input actions, text or physical capture. Held controls SHALL stay disarmed until release/neutral then an eligible new press. Unknown state SHALL remain explicitly disarmed. Keys/buttons/modifiers/composition/transaction and logical capture history SHALL be bounded; helper state SHALL NOT certify native/DOM effects.
 
-Pause SHALL freeze the shared event frontier at an acknowledged boundary and cancel leased key/button/modifier/repeat/composition and pointer-capture state without click or text commit. Resume SHALL skip no clip time and SHALL NOT synthesize held downs from checkpoints. Per-kind continuous paused display behavior SHALL remain adapter-defined. Target Pause flags SHALL be preserved on adoption/release.
+#### Scenario: Seek into a minutes-long hold
+- **WHEN** a checkpoint and silent history describe a key/modifier/button held long before position
+- **THEN** state is reconstructed without a one-second lookback, restored down, click, old text or physical capture
 
-#### Scenario: Long pause with held modifiers and drag
-- **WHEN** replay pauses for a minute while a modifier, key and mouse drag are held
-- **THEN** owned digital state/capture is neutralized, no replay event fires during Pause and Resume requires later release/neutral then eligible new presses rather than restoring the holds
+#### Scenario: Gap or focus boundary
+- **WHEN** an unknown gap, blur, cancellation or lost capture enters the digital helper
+- **THEN** affected state is neutralized/disarmed and ordinary known gap time does not invent an explicit-resume pause mode
 
-#### Scenario: Hand drawing and digital controls coexist
-- **WHEN** mixed input pauses while hands are currently drawn
-- **THEN** the hand adapter can retain its frozen pose/hold while leased digital controls still follow cancellation rules
+### Requirement: Typed transaction and origin safety
 
-### Requirement: Seek reconstructs input rather than application state
+Keyboard data SHALL distinguish key intent from text/composition transactions with one declared route. Digital helpers SHALL refuse conflicting routes and prevent duplicate or cancelled text commits. The coordinator SHALL refuse derived, replay and cleanup origins as recorded source delivery. Synthetic typing SHALL include editable/secure fixture cases without implying native default-action coverage.
 
-Seek/range transactions SHALL retire prior timeline work and reset all admitted adapters before an applied ACK. Reconstruction SHALL use bounded per-track checkpoints and intervening state without historical input actions. It SHALL not rewind app state, retype text or synthesize checkpoint-held presses. Half-open ranges SHALL remain revision-safe; changed selection SHALL release first without automatic Play.
+#### Scenario: Key and text share a transaction
+- **WHEN** the fixture represents both key intent and committed text
+- **THEN** the declared route yields a single logical commit rather than duplicate key-default and text insertion
 
-#### Scenario: Key went down minutes before seek position
-- **WHEN** seek lands within a long-held key/modifier/button interval
-- **THEN** full checkpoint state is reconstructed silently, held controls remain disarmed until release and later eligible press, and a one-second lookback is not used as a keyboard state substitute
+#### Scenario: Non-source origin
+- **WHEN** delivery is tagged derived, replay or cleanup
+- **THEN** the coordinator refuses it as source input
 
-#### Scenario: Seek after an app action or typing
-- **WHEN** the person seeks backwards after a click or text commit changed the app
-- **THEN** only recording/input position rewinds and no old text, action or application state is undone or replayed during reconstruction
+### Requirement: Safe release and live-resync hooks
 
-#### Scenario: Unknown state
-- **WHEN** a needed checkpoint/state cannot be safely reconstructed
-- **THEN** the adapter fails or remains explicitly disarmed awaiting resync, never invents neutral state or presses
-
-### Requirement: Focus and pointer authority stay app-scoped
-
-Recorded blur/cancel/lost-capture SHALL neutralize affected state and then allow gaps on the timeline without explicit-resume pause. Replay SHALL target its authorized app surface and current in-app focus, never panel fields or OS hooks. It SHALL not warp the OS cursor, steal physical capture or activate another window. A required unavailable sink SHALL fail visibly rather than skip due input.
-
-#### Scenario: Focus boundary during a drag
-- **WHEN** a recorded focus/capture-loss boundary occurs
-- **THEN** the owned drag/capture cancels without click, following gap time passes and later valid input follows adapter re-arm rules
-
-#### Scenario: Consumer authority is lost
-- **WHEN** navigation or loss of the required app sink makes a due selected event undeliverable
-- **THEN** the lease retires/fails without redirecting input, silent omission or an invented Pause-until-explicit-Resume state
-
-### Requirement: Typing transactions are not duplicate key actions
-
-The keyboard schema SHALL distinguish physical/logical keys, repeats/modifiers and text/edit/composition transactions. Replay SHALL apply each transaction once through a declared supported consumer route, without combining key defaults and a second text insertion. Captured app typing SHALL not depend on field suppression or consent controls absent from the person's first-iteration policy.
-
-#### Scenario: Key creates committed text
-- **WHEN** recorded raw-key, native-character and resulting text observations describe the same transaction
-- **THEN** replay uses its authoritative route and commits the text once instead of producing duplicate characters
-
-#### Scenario: Composition is interrupted
-- **WHEN** Pause, seek, Stop or document retirement interrupts an incomplete composition
-- **THEN** it is cancelled without deferred commit or historical text insertion on resumption
-
-### Requirement: Per-kind safe release and live resynchronization
-
-Stop, Out, failure and retirement SHALL revoke input, cancel adapter-owned state and await kind-specific live resynchronization without starting/stopping producers or changing target settings. Idle digital kinds SHALL not require a fresh hand publication. Currently held live controls SHALL not become synthetic presses. Cancellation SHALL require consumer evidence, not presumed harmless ordinary DOM key-up dispatch.
-
-#### Scenario: Digital live source is idle after release
-- **WHEN** replay releases keys/buttons while the app-scoped producer is alive but idle
-- **THEN** explicit state/resync evidence governs neutral readiness without a hand timeout or fake event
-
-#### Scenario: Cancellation has app-defined observers
-- **WHEN** an adapter cancels owned state
-- **THEN** it distinguishes cleanup from normal activation/default editing and acknowledges its supported mode without claiming universal rollback of arbitrary application side effects
+Stop, Out, failure and retirement SHALL revoke old work and request consumer cleanup. The coordinator SHALL retain failed/busy or awaiting-live-resync ownership until exact resync evidence arrives or core asserts the consumer retired. It SHALL not start/stop producers or claim actual native/live readiness from helper state alone.
 
 #### Scenario: End inside a gap
-- **WHEN** shared position reaches Out without another event
-- **THEN** core releases input at Out independently of a final plugin command, without looping or stopping the app/module
+- **WHEN** position reaches Out without another event
+- **THEN** core releases independently of a final plugin command without looping or stopping the app/module
 
-### Requirement: Derived and replay input are not recaptured
+#### Scenario: Unverified live state
+- **WHEN** release lacks a resynced acknowledgement
+- **THEN** ownership remains awaiting-live-resync or failed rather than falsely reporting restored live delivery
 
-Capture SHALL distinguish physical/source input from derived, replay and cleanup origins. It SHALL observe one declared pre-mapping boundary per kind and exclude replay-origin and duplicate downstream-derived representations. Existing producer ownership/health SHALL remain separate from replay progress.
+### Requirement: Test-only shared conformance and truthful support
 
-#### Scenario: Hands emulate a DOM mouse event
-- **WHEN** recorded hand input produces an SDK pointer event with mouse pointerType
-- **THEN** it is not also captured or injected as a physical mouse event
+The foundation SHALL publish one versioned test-only trace/oracle harness with common/hands/mouse/keyboard subsets. The hands subset SHALL retain its contact-rearm oracle for future adapters. Production entries SHALL contain no fixtures/test drivers. Inert consumer success SHALL certify foundation mechanics only, not production contact, native typing, pointer capture or transport/UI integration.
 
-### Requirement: Generic shared conformance and truthful support
+#### Scenario: Adapter consumes shared cases
+- **WHEN** a downstream test imports the published testing entry
+- **THEN** it receives the common and supported-kind oracle without copied expectations or fake consumption from clock advancement
 
-Adapters SHALL share one versioned test-only trace/oracle harness with common and per-kind subsets through published testing entries. Common cases SHALL include cross-track order, digital cancellation, typing and gaps; the hand subset SHALL retain its contact oracle. Unsupported modes SHALL not be advertised because inert fixtures pass. Existing single transport/layout and local-data privacy SHALL remain unchanged.
-
-#### Scenario: Both target adapters test hand contact
-- **WHEN** Hands or the managed hand adapter runs the hand-contact subset
-- **THEN** the same oracle rejects first-visible open-finger volume/penetrating/modal-poke activation until visible exit/retraction and eligible later re-entry
-
-#### Scenario: No native text adapter yet
-- **WHEN** generic schema/clock tests pass with inert keyboard consumers
-- **THEN** that does not advertise real CEF, browser typing/default-action or pointer-capture support
-
-#### Scenario: Input recorder is shown
-- **WHEN** the generic recorder is installed or its state is displayed
-- **THEN** it keeps the technical plugin/config identity and one flat-row transport, with no track chooser, extra row details, Play/Stop tooltips, OS macro or viewport change
-
-#### Scenario: Typed fixtures or real local input
-- **WHEN** input is captured or exercised in tests
-- **THEN** synthetic text is used in committed fixtures and real payloads/partials stay local without routine logs, telemetry, package/source-export inclusion or automatic upload
+#### Scenario: Production import or passive discovery
+- **WHEN** normal code imports the API or lists targets
+- **THEN** no test driver activates and no target capability is inferred from schema or fixture availability

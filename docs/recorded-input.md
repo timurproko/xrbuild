@@ -1,5 +1,10 @@
 # Recorded input foundation
 
+PR 179 delivers only the published foundation and common coordinator; no production replay target, Hands
+adapter or recorder scheduler/transport integration is included. The permanent [revision-4 shared contract](recorded-input-contract.md)
+preserves C1–C9 and future-adapter H1–H5 for capture and managed-app consumers. Former Hands/transport task
+groups move to a new change/PR to be planned after PR 181 merges; no adapter work starts with this delivery.
+
 `recordedInputV1` is the published normalized replay boundary, not a file reader or an OS macro API.
 The capture foundation owns the v3 file format, writer and **single bounded reader** (PR 181).
 That reader maps records/checkpoints into this boundary; playback must not read or reinterpret files itself.
@@ -35,7 +40,7 @@ kind/schema/mode. `RecordedInputEvent` declares per-track/global clip sequence, 
 original timing provenance, origin and distinct typed data. Same-time events retain their clip sequence.
 Do not confuse internal milliseconds with the existing metadata sidecar's seconds.
 
-Later scheduler/transport integration (owned by PR 179) imports `input-recording-reader` from the selected
+Later scheduler/transport integration (owned by the separate follow-up, not PR 179) imports `input-recording-reader` from the selected
 recorder component, pointing to `embedded/plugins/hand-recorder/input-reader.mjs`. Its `openRecording(file)`
 returns `{header,tracks,hash,stats,events,checkpoint,close}`; use its sole parser/index and close the reader lease.
 No alternate parser or index belongs in playback.
