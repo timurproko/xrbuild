@@ -3131,6 +3131,7 @@ function openRunAdjust(projectId) {
     const p = project();
     if (!p?.manifest || !dialog.isConnected) return;
     const m = p.manifest, running = projectRunning(p), desktop = (m.display ?? 'desktop') === 'desktop';
+    form.dataset.dropdownScope = `${p.id}:${platformChoiceOf(m)}`;
     subtitle.textContent = appRunPreset(p)?.name ?? 'Custom';
     const full = desktop
       ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Run borderless on the selected display."><input type="checkbox" data-run-option="fullscreen" ${fullscreenMode(p) ? 'checked' : ''}> Fullscreen</label>`
@@ -3360,7 +3361,7 @@ function renderDetail(force = false) {
   const appSettings = leadField || handsField || debugField || controllersField || componentFields;
   const collapsed = settingsCollapsed();
   const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${controllersField ? '<span class="controller-presets" data-controller-presets></span>' : ''}${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${controllersField}${leadField || handsField || debugField || controllersField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
-  const settings = publishSurface ? '' : `<form id="settings">
+  const settings = publishSurface ? '' : `<form id="settings" data-dropdown-scope="${esc(`${p.id}:${platformChoiceOf(m)}`)}">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>

@@ -28,6 +28,27 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
       for (let i = 0; i < 120; i++) { if (await evaluate(expression)) return; await sleep(50); }
       assert.fail(`${expression}\n` + JSON.stringify(await evaluate(`({text:document.querySelector('#detail')?.textContent,errors:[...document.querySelectorAll('.field-error,.errors')].map(e=>e.textContent)})`)));
     };
+    const assertMultiAnchored = async (selector: string) => {
+      const original = await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`);
+      await evaluate(`document.querySelector(${JSON.stringify(selector)}).closest('.dropdown').querySelector('.dropdown-btn').click()`);
+      const count = await evaluate(`document.querySelectorAll('.dropdown-list [role="option"]').length`);
+      const padding = await evaluate(`document.querySelector(${JSON.stringify(selector)}).closest('.settings-grid').style.paddingTop`);
+      for (let index = 0; index < count; index++) for (let repeat = 0; repeat < 2; repeat++) {
+        await evaluate(`document.querySelectorAll('.dropdown-list [role="option"]')[${index}].click()`);
+        const draft = await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`);
+        // Force the background-rerender failure: stale server value in a replacement anchor, then a layout shift.
+        await evaluate(`(()=>{const input=document.querySelector(${JSON.stringify(selector)}),owner=input.closest('.dropdown'),copy=owner.cloneNode(true);copy.querySelector('input').value=${JSON.stringify(original)};owner.replaceWith(copy);copy.closest('.settings-grid').style.paddingTop='${repeat ? 0 : 18}px';})()`);
+        await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+        const result = await evaluate(`(()=>{const input=document.querySelector(${JSON.stringify(selector)}),a=input.closest('.dropdown').getBoundingClientRect(),list=document.querySelector('.dropdown-list'),b=list?.getBoundingClientRect();return {value:input.value,anchored:!!b&&Math.abs(b.left-a.left)<2&&Math.abs(b.top-a.bottom-4)<2,focused:!!list?.contains(document.activeElement)};})()`);
+        assert.equal(result.value, draft, `${selector}: pending multi-selection survives anchor replacement`);
+        assert.equal(result.anchored, true, `${selector}: menu stays under its current field, not page origin`);
+        assert.equal(result.focused, true, `${selector}: keyboard focus stays in the menu`);
+      }
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+      await evaluate(`document.querySelector(${JSON.stringify(selector)}).closest('.settings-grid').style.paddingTop=${JSON.stringify(padding)}`);
+      assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`), original);
+    };
     // The minimal core has no runtime plugin metadata; declare Browser's capability in this browser fixture only.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch=fetch;window.fetch=async(...args)=>{const response=await originalFetch(...args);if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return new Response(JSON.stringify({...data,standaloneTargets:['webxr']}),{headers:{'content-type':'application/json'}});}return response;};` });
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
@@ -52,6 +73,7 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     assert.deepEqual(list.labels, ['Hands','Controllers']); assert.equal(list.details, 0); assert.ok(list.width < 1, 'Input menu matches its field width');
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    await assertMultiAnchored('#settings [name="headsetInputs"]');
     for (const mode of ['off', 'simple']) {
       await evaluate(`(()=>{const input=document.querySelector('[name="headsetControllerModels"]');input.value='${mode}';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.headset.controllerModels==='${mode}')`);
@@ -119,6 +141,7 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
         await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
         assert.equal(await evaluate(`!!document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]')`), false);
         assert.equal(await evaluate(`document.querySelector('.run-adjust-dialog [data-headset-input="handRay"]').getAttribute('role')`), 'switch');
+        await assertMultiAnchored('.run-adjust-dialog [name="headsetDialogInputs"]');
         await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
       }
     }
@@ -126,6 +149,10 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     await until(`document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !document.querySelector('#run-dock button').disabled`);
     assert.equal(await evaluate(`!!document.querySelector('#settings [name="display"]')`), true);
     await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>!p.manifest.target&&!p.manifest.platform)`);
+    await assertMultiAnchored('#settings [name="inputs"]');
+    await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
+    await assertMultiAnchored('.run-adjust-dialog [name="inputs"]');
+    await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
     await evaluate(`document.querySelector('[data-choice="webxr:"]').click()`);
     await until(`document.querySelector('[data-choice="webxr:"][aria-pressed="true"]') && !document.querySelector('#run-dock button').disabled`);
     await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.target==='webxr'&&!p.manifest.platform)`);
