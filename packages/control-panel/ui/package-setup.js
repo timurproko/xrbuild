@@ -14,7 +14,7 @@ export function packageChecklistHtml(status, accepted = new Set()) {
   // A licensed step installs only after its acceptance box is ticked.
   const install = step => step.installable
     ? `<button type="button" class="xrb-setup-install" data-package-install="${esc(step.id)}" ${step.termsUrl && !accepted.has(step.id) ? 'disabled' : ''}><span>Install</span></button>`
-    : `<button type="button" class="xrb-setup-install" disabled data-tooltip="Installing from here arrives in a later step"><span>Install</span></button>`;
+    : `<button type="button" class="xrb-setup-install" disabled data-tooltip="Follow the instructions shown for this prerequisite"><span>Install</span></button>`;
   return `<ol class="xrb-setup-list">${steps.map(step => {
     const terms = step.state === 'missing' && step.installable && step.termsUrl
       // The check-row label style of Desktop setup's tool list (CMake 3.21+), with the acceptance box before it.

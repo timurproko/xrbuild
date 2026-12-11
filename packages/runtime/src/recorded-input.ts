@@ -62,6 +62,22 @@ export interface RecordedInputControl {
   positionMs?: number; inMs?: number; outMs?: number; firstOffsetMs?: number | null;
   checkpoints?: { trackId: string; state: unknown }[];
 }
+/** Shared core consumer boundary. Registration remains core-only, not an extension operation. */
+export interface RecordedInputConsumerRequest extends RecordedInputIdentity {
+  role: 'adopt' | 'consume' | 'control'; sequence: number; tracks: string[];
+  action?: RecordedInputControl['action']; trackDescriptors?: RecordedInputTrack[];
+  event?: RecordedInputSend['event']; mappedTimeMs?: number; silent?: boolean;
+  positionMs: number; inMs: number; outMs: number; checkpoints?: RecordedInputControl['checkpoints'];
+}
+export interface RecordedInputConsumerAck extends RecordedInputIdentity {
+  role: RecordedInputConsumerRequest['role']; sequence: number; tracks: string[];
+  trackId?: string; clipSequence?: number; trackSequence?: number;
+  trackState?: 'ready' | 'gap' | 'awaiting-resync';
+  trackStates?: { trackId: string; status: 'ready' | 'gap' | 'awaiting-resync' }[];
+  /** Only a release/resync ACK can claim the actual live producer state is ready. */
+  resynced?: boolean;
+}
+export interface RecordedInputConsumer { request(request: RecordedInputConsumerRequest, signal: AbortSignal): Promise<RecordedInputConsumerAck> }
 export interface RecordedInputState extends RecordedInputIdentity {
   version: 1; revision: number; phase: 'adopting' | 'reconstructing' | 'playing' | 'paused' | 'buffering' | 'releasing' | 'awaiting-live-resync' | 'realtime' | 'failed';
   reason: string; paused: boolean; positionMs: number; inMs: number; outMs: number; durationMs: number; integrity: RecordedInputIntegrity;

@@ -180,7 +180,9 @@ test('range reset, origin/sequence refusal, target retirement and live-resync ba
   f.broker.acknowledgeLiveResync(old.targetId, old.consumerEpoch, old.leaseId, f.state.timelineEpoch); assert.equal(f.state.phase, 'realtime');
   const g = setup(t, { activities: new InputActivityRegistry() }); await g.adopt(); await g.control('reconstructionComplete');
   await assert.rejects(g.send({ ...events[0], origin: 'derived' }), /origin-refused/);
-  const h = setup(t, { activities: new InputActivityRegistry() }); await h.adopt(); h.registration.retire(); assert.equal(h.state.phase, 'failed');
+  const h = setup(t, { activities: new InputActivityRegistry() }); await h.adopt();
+  const retirement = h.registration.retire(); assert.equal(h.state.phase, 'releasing'); assert.equal(h.state.credit, 0);
+  await retirement; assert.equal(h.state.phase, 'failed');
 });
 test('target Pause updates use the same acknowledged coordinator and wall deadlines fence late consumption', async t => {
   const f = setup(t, { first: null }); await f.adopt(); await f.control('reconstructionComplete');
@@ -262,13 +264,25 @@ test('exclusive home reservation also refuses another process and removes only i
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 10000, encoding: 'utf8' });
   assert.equal(child.status, 0, child.stderr); handle.release(); handle.release(); assert.equal(existsSync(file), false);
 });
-test('late release failure cannot overwrite verified target retirement or retain phantom busy state', async t => {
-  const f = setup(t); await f.adopt(); await f.control('reconstructionComplete'); const unblock = f.setBarrier('control');
-  const releasing = f.control('release'); await flush(); f.registration.retire();
-  const state = await releasing; assert.equal(state.phase, 'failed'); assert.equal(state.reason, 'target-retired');
-  const capture = f.broker.activities.capability({ ...f.scope, owner: 'new-capture' }).reserveCapture(); capture.release(); unblock(); await flush();
-  assert.equal(f.state.reason, 'target-retired');
-});
+for (const verified of [true, false]) {
+  test(`retirement during release frees activity only after verified cleanup (verified: ${verified})`, async t => {
+    const f = setup(t); await f.adopt(); await f.control('reconstructionComplete'); const unblock = f.setBarrier('control');
+    const releasing = f.control('release'); await flush(); f.registration.retire();
+    assert.equal(f.cap.targets().targets.length, 0); assert.equal(f.state.phase, 'releasing'); assert.equal(f.state.credit, 0);
+    const completion = f.registration.whenCleanupComplete();
+    const capture = () => f.broker.activities.capability({ ...f.scope, owner: 'new-capture' }).reserveCapture();
+    assert.throws(capture, /activity-busy/);
+    if (verified) unblock(); else f.advance(5001);
+    const state = await releasing; assert.equal(await completion, verified);
+    if (verified) {
+      assert.equal(state.phase, 'realtime'); const handle = capture(); handle.release();
+    } else {
+      assert.equal(state.phase, 'failed'); assert.equal(state.reason, 'cleanup-unverified'); assert.throws(capture, /activity-busy/);
+      unblock(); await flush();
+      assert.equal(f.state.phase, 'failed'); assert.equal(f.state.reason, 'cleanup-unverified'); assert.throws(capture, /activity-busy/);
+    }
+  });
+}
 test('discovery is passive, synchronous subscriptions isolated, no target without core registration', async t => {
   const b = new RecordedInputBroker(); t.after(() => b.close()); const scope = { owner: 'fixture', workspace: 'C:/fixture-home', signal: new AbortController().signal };
   const cap = b.capability(scope); let seen = 0; const stop = cap.subscribe(s => { seen++; assert.deepEqual(s.targets, []); });

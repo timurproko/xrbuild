@@ -21,7 +21,12 @@ safety deadlines remain wall-time based; capture implements the Max clock, not t
 
 - `@xr-build/plugin-api/recorded-input`: browser-bundle-safe data/types, codecs and validation. No Node imports,
   file access, testing controls, acquisition or target registration. The Node main entry re-exports this block.
-- `@app/runtime/recorded-input`: the same normalized boundary for core adapters.
+- `@app/runtime/recorded-input`: the same normalized boundary for core adapters, including the shared
+  `RecordedInputConsumerRequest`, `RecordedInputConsumerAck` and `RecordedInputConsumer` types. The panel
+  retains compatibility type re-exports; there is no second consumer protocol.
+- `@app/runtime/core`: core-only `ManagedRecordedInputConsumer` and kind-adapter boundary types.
+- `@xr-build/control-panel/managed-recorded-input`: core-only `ManagedRecordedInputAuthority` and managed
+  route/observation/permit types. Neither registration nor lifecycle authority is an extension capability.
 - `@xr-build/plugin-api/testing` / `@app/runtime/testing`: `recordedInputConformanceV1` and
   `createRecordedInputConformanceHarness`; never import these into production apps/plugins.
 - An extension's Node context has optional `capabilities.recordedInputV1`. Its browser contribution uses the
@@ -118,7 +123,12 @@ return `trackState`/`trackStates` when state is unknown/disarmed rather than cla
 Release ACK must say `resynced: true` only after real kind-specific live-state barriers pass; otherwise it stays
 `awaiting-live-resync`, retaining ownership. The core consumer later calls `acknowledgeLiveResync` with the
 exact target/consumer/lease/**timeline**. Failed cleanup remains failed/busy, not false realtime. Registration
-retirement is a core assertion that that actual consumer ended, not a way to make an unreachable live sink safe.
+retirement immediately removes the target and revokes work, but still requires the old consumer's applied
+release receipt before freeing activity. Only that release role can ACK after registration retirement; late
+adoption/consumption receipts cannot. An unreachable sink retains failed/busy cleanup rather than claiming live.
+After retirement, the core-only registration handle's `whenCleanupComplete()` waits through the intermediate
+`awaiting-live-resync` receipt. It resolves true only after verified activity/ownership cleanup, or false on genuine
+cleanup failure or broker shutdown with ownership still held. Pending resync is not permanent failure.
 
 `RecordedInputClock` and `RecordedDigitalState` are also available from the browser-safe replay entry (core
 entry `@app/runtime/recorded-input-source`). The digital helper returns typed effects/cancellation intent;
@@ -156,6 +166,59 @@ offset instead of invented timing. The sole-reader backend bridge preserves thes
 outside normalized bounds refuses before adoption, including a supported kind without a lossless normalizer.
 The existing recorder strip uses that backend rather than a renderer-owned clock; the runtime seam
 alone registers no production target. Only the authenticated, currently running standalone Hands consumer does.
+
+## Managed authority and atomic adoption (slice A)
+
+These are integration seams, **not an active managed playback feature**. No production caller constructs the
+managed authority or registers kind sinks yet. The native ordered lane belongs to slice B; real hand, mouse,
+physical keyboard and text adapters belong to later slices. Synthetic ACKs prove none of their delivery fidelity.
+The contract stays pinned to revision 4, with no reader, scheduler, input policy, consent or UI changes.
+
+Core creates one `ManagedRecordedInputAuthority` per managed run, supplying its opaque run epoch, owning native
+browser and exact root/approved-child routes plus resolved enabled-kind snapshots. `observeDocument` accepts
+trusted native lifecycle observations only, never HTTP/page/plugin payloads. Its returned permit is an in-process
+object-identity capability, not a serializable descriptor. `registerConsumer` requires that exact current permit
+and adapter declarations from the authenticated consumer. Enabled flags are overwritten from core launch policy.
+A child/navigation/reconnect gets a fresh consumer epoch, never the old lease. Unknown routes remove eligibility;
+foreign browser/subframe callbacks cannot revoke the owner. Cleanup failure quarantines this authority and keeps
+activity reserved; it cannot be bypassed by registering a new document. Normal pending live resync instead keeps
+replacement registration waiting until the old consumer and broker acknowledge cleanup. Only the then-current
+permit may register afterward; the retired lease never transfers.
+
+`native/host/src/recorded_input_authority.h` checks actual browser/main-frame/current-URL/run/generation tuples
+and a private per-context nonce. Its constructor requires the native lane's fresh cryptographic nonce factory;
+generation counters alone cannot authorize an old context. Tokens never belong in URLs, descriptors or logs.
+The optional authority receives CEF browser creation, load/navigation, address, renderer-loss and close callbacks
+through `HostClient`. It is not created by ordinary host flags, packaged mesh admission or URL claims. Slice B
+must configure it from the resolved managed launch, carry grants over its scoped lane, and forward renderer
+context-release notifications to the generation-checked `contextLost` hook. That renderer IPC and real CEF lane
+acceptance are not implemented or certified here. The lane must retain a cleanup-only path for the retired
+consumer: closing data authority cannot bypass acknowledged native source cleanup or authorize old data again.
+
+`ManagedRecordedInputConsumer` has no default sinks. Each registered `ManagedInputKindAdapter` declares only
+implemented schema/modes and supplies pure synchronous preflight, synchronous gate acquisition, applied adoption,
+consume, control and release methods. Before changing any source gate, the consumer validates every admitted
+descriptor and preflight. It gates the entire selected set in one serialized turn before awaiting any reset,
+acquiring each kind once even if several tracks use it. A native binding must fence its complete native kind set
+at that boundary, not treat queued IPC as gate acquisition. It ACKs only after all selected resets finish. Failure cancels/releases
+every tentative kind, including the partly failed acquire, and retains ownership when cleanup is unverified.
+Only selected adapters are touched; unrelated live kinds/acquisition/control planes remain unchanged.
+
+Operations serialize without render ticks, with one operation plus one reserved reset/release slot, not a clip
+queue. Sinks must honor `boundary.signal` and call `boundary.assertCurrent()` immediately before side effects,
+including after asynchronous waits. Controls revoke previous boundary generations, including already-completed
+operation callbacks. A cancellation-ignorant hung sink can exhaust the broker's five-second cleanup deadline;
+it cannot manufacture success or release activity. The consumer supplies no clock, scheduler, file or retries.
+
+Applied receipts preserve the broker's role/identity/sequence/ordered-track-set contract. A false release resync
+result leaves the lease awaiting live resync. Only after each actual kind's live-state barrier passes may core call
+the consumer's `acknowledgeLiveResync(identity, kind)`; once all kinds confirm, the native binding forwards the
+matching acknowledgement to the broker. Neither callback is a promise that generic helper state proves native
+key/button/composition/capture cleanup. Kind-specific reconstruction, cancellation and native default-action
+conformance remain adapter obligations; seek does not rewind application state.
+
+Focused software checks: `node --test packages/control-panel/test/managed-recorded-input.test.ts packages/control-panel/test/recorded-input.test.ts`. The pure native policy executable is
+`recorded-input-authority-tests` (also included in `host-tests`); it starts no CEF page or hardware.
 
 ## Shared capture/playback reservation
 
