@@ -170,7 +170,9 @@ test('range reset, origin/sequence refusal, target retirement and live-resync ba
   f.broker.acknowledgeLiveResync(old.targetId, old.consumerEpoch, old.leaseId, f.state.timelineEpoch); assert.equal(f.state.phase, 'realtime');
   const g = setup(t, { activities: new InputActivityRegistry() }); await g.adopt(); await g.control('reconstructionComplete');
   await assert.rejects(g.send({ ...events[0], origin: 'derived' }), /origin-refused/);
-  const h = setup(t, { activities: new InputActivityRegistry() }); await h.adopt(); h.registration.retire(); assert.equal(h.state.phase, 'failed');
+  const h = setup(t, { activities: new InputActivityRegistry() }); await h.adopt();
+  const retirement = h.registration.retire(); assert.equal(h.state.phase, 'releasing'); assert.equal(h.state.credit, 0);
+  await retirement; assert.equal(h.state.phase, 'failed');
 });
 test('target Pause updates use the same acknowledged coordinator and wall deadlines fence late consumption', async t => {
   const f = setup(t, { first: null }); await f.adopt(); await f.control('reconstructionComplete');
