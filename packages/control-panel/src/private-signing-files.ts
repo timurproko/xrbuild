@@ -11,7 +11,27 @@ interface FileNames { private: boolean; names: Set<string> }
 export interface SigningFileIndex {
   assertFile(file: string, stat: BigIntStats, allowNonSigningLinks?: boolean): Promise<void>;
   assertNotSigning(file: string, stat: BigIntStats): void;
-  assertTree(): Promise<void>;
+  /** Audits this index's own non-private names against `protect` (default: this index alone). */
+  assertTree(protect?: SigningFileIndex): Promise<void>;
+}
+
+const assertLinks = (file: string, stat: BigIntStats, allowNonSigningLinks: boolean): void => {
+  // Only metadata that may be rewritten requires exclusive ownership. Snapshot content is materialized
+  // independently through checked handles, so non-signing hardlinks retain the pre-existing copy behavior.
+  if (!allowNonSigningLinks && stat.nlink !== 1n) throw new Error(`Snapshot metadata input must be regular and unlinked: ${file}`);
+};
+
+/**
+ * One protected-identity set across several owners (source, runtime and snapshot trees). A file is refused when
+ * any owner holds it as private signing material, so an alias in one owner of another owner's identity is caught.
+ */
+export function combineSigningIndexes(parts: readonly SigningFileIndex[]): SigningFileIndex {
+  const combined: SigningFileIndex = {
+    assertNotSigning(file, stat) { for (const part of parts) part.assertNotSigning(file, stat); },
+    async assertFile(file, stat, allowNonSigningLinks = false) { combined.assertNotSigning(file, stat); assertLinks(file, stat, allowNonSigningLinks); },
+    async assertTree(protect = combined) { for (const part of parts) await part.assertTree(protect); },
+  };
+  return combined;
 }
 
 /** Never opens, hashes or reads file contents, including secrets and signing generations. Symlinks are not followed. */
@@ -43,19 +63,18 @@ export async function signingFileIndex(roots: string[]): Promise<SigningFileInde
     // Always check identity first, including dependency/runtime trees. pnpm's ordinary external-store links
     // do not weaken that boundary and must not require enumerating unrelated global storage.
     assertNotSigning(file, stat);
-    // Only metadata that may be rewritten requires exclusive ownership. Snapshot content is materialized
-    // independently through checked handles, so non-signing hardlinks retain the pre-existing copy behavior.
-    if (!allowNonSigningLinks && stat.nlink !== 1n) throw new Error(`Snapshot metadata input must be regular and unlinked: ${file}`);
+    assertLinks(file, stat, allowNonSigningLinks);
   };
-  return { assertFile, assertNotSigning, async assertTree() {
+  const own: SigningFileIndex = { assertFile, assertNotSigning, async assertTree(protect = own) {
     for (const entry of files.values()) {
       // Private-only files stay entirely unread. A public alias of that same identity is always refused.
       for (const name of entry.names) if (!privateSigningPath(name)) {
         const stat = await fs.lstat(name, { bigint: true });
-        await assertFile(name, stat, true);
+        await protect.assertFile(name, stat, true);
       }
     }
   } };
+  return own;
 }
 
 /** Copy from a checked open handle, not a path that copyFile could follow after its link checks. */

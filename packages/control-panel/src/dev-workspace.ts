@@ -12,16 +12,23 @@ import { buildJson, inputHash, metadataText } from './embedded-inputs.ts';
 import { projectManifest } from './projects.ts';
 import { projectStateKey } from './project-run-settings.ts';
 import { privateSigningPath } from './private-signing-path.ts';
-import { signingFileIndex, copyCheckedInput, type SigningFileIndex } from './private-signing-files.ts';
+import { signingFileIndex, combineSigningIndexes, copyCheckedInput, type SigningFileIndex } from './private-signing-files.ts';
 import { MESH_RUNTIME_RECEIPT, meshUserRoot } from './hand-mesh-runtime.ts';
 export { defaultDevSnapshotRoot } from '@xr-build/dev-panel';
 
 const snapshotIndexes = new AsyncLocalStorage<Map<string, Promise<SigningFileIndex>>>();
-function inputIndex(root: string): Promise<SigningFileIndex> {
+/** The metadata index of one owner tree only; never use it alone to audit or copy. */
+function ownIndex(root: string): Promise<SigningFileIndex> {
   const key = path.resolve(root), indexes = snapshotIndexes.getStore();
   let index = indexes?.get(key);
   if (!index) { index = signingFileIndex([key]); indexes?.set(key, index); }
   return index;
+}
+/** Every audit and copy checks one combined protected-identity set: source, runtime, snapshot and any other owner indexed in this pass. */
+async function inputIndex(root: string): Promise<SigningFileIndex> {
+  await ownIndex(root);
+  const indexes = snapshotIndexes.getStore();
+  return indexes ? combineSigningIndexes(await Promise.all([...new Set(indexes.values())])) : ownIndex(root);
 }
 async function readSnapshotMetadata(file: string, boundary: string): Promise<string> {
   const before = await fs.lstat(file, { bigint: true });
@@ -410,8 +417,11 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
   const plugins = await devPluginStamp(source);
   const receiptFile = path.join(root, RECEIPT);
   const existing = await fs.lstat(root).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+  // An existing snapshot is an owner too: index it before any audit or copy, so its identities join the combined set.
+  if (existing) await ownIndex(root);
   if (existing) {
-    if (!options.refresh) await (await inputIndex(root)).assertTree();
+    // Reuse audits the snapshot's own names against the combined set, so an alias of the source's identity is refused.
+    if (!options.refresh) await (await ownIndex(root)).assertTree(await inputIndex(root));
     const receiptStat = await fs.lstat(receiptFile);
     if (!receiptStat.isFile() || receiptStat.isSymbolicLink() || receiptStat.nlink !== 1) throw new Error('Unsafe development snapshot receipt');
     const receipt = JSON.parse(await readSnapshotMetadata(receiptFile, root)) as SnapshotReceipt;

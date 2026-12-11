@@ -104,6 +104,16 @@ test('real pnpm default imports from an external store prepare successfully but 
   await assert.rejects(prepareDevSnapshot({ ...f.options, refresh: true }), /Input aliases private signing material/);
   assert.equal((await fs.lstat(copy)).nlink, 1, 'a refused refresh preserves the earlier usable snapshot');
 });
+test('snapshot reuse refuses a snapshot file aliasing the source workspace signing identity (cross-owner)', async t => {
+  const f = await fixture(t), snapshot = await prepareDevSnapshot(f.options);
+  const alias = path.join(snapshot.workspace, 'projects/unsorted/sample/resources/metadata.dat');
+  await fs.link(f.key, alias); await forbidSigningReads(t, f.key);
+  await assert.rejects(prepareDevSnapshot(f.options), /Input aliases private signing material/);
+  assert.equal((await fs.lstat(f.key)).nlink, 2, 'the source identity is never moved or replaced');
+  // Explicit refresh starts from the source again and never carries the refused snapshot alias forward.
+  const refreshed = await prepareDevSnapshot({ ...f.options, refresh: true });
+  assert.equal(await fs.lstat(path.join(refreshed.workspace, 'projects/unsorted/sample/resources/metadata.dat')).catch(() => null), null);
+});
 test('snapshot reuse refuses a signing alias before rebasing JSON or changing old identities', async t => {
   const f = await fixture(t), snapshot = await prepareDevSnapshot(f.options);
   const key = path.join(snapshot.workspace, 'config/plugins/platform-headset/signing/com.example.dev/secret.json');
