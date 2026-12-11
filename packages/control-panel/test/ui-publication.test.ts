@@ -98,12 +98,13 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /`action-button \$\{danger \? 'danger-solid' : 'primary'\}`/, 'dialog confirmation actions share button dimensions');
   assert.match(app, /const buildSettings = !displaySurface && \(packageFields \|\| publication\) \?/);
   assert.match(app, /project-workflow-tabs xrb-tabs" role="tablist"[\s\S]*data-surface="display"[\s\S]*>Run<[\s\S]*data-surface="build"[\s\S]*>Build</);
-  assert.match(app, /const projectActions =[\s\S]*publishSurface \? ''[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/, 'Folder precedes JSON and Publish omits the folder');
+  assert.match(app, /function projectFolderAction[\s\S]*surface === 'publish'\) return null;/, 'Publish omits the folder menu item');
+  assert.match(app, /menu\.innerHTML = \(folder \?[\s\S]*p\.manifest \?[^;]*id="export-source"/, 'the folder menu item precedes Export and JSON');
   assert.match(app, /<span class="spacer"><\/span><div class="hero-actions">/, 'the workflow tab row holds no published address: it lives in the Publish tab\'s Live list');
   assert.doesNotMatch(app, /publicationHeroLink|id="publication-links"/, 'no header address or destination menu');
   assert.doesNotMatch(app, /publication-result good/, 'the large success block is not repeated below');
   assert.match(app, /: `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}`;[\s\S]*<div class=\"project-surface-content\" \$\{lock\}>\$\{surfaceBody\}<\/div><\/section>/, 'the primary action sits left-aligned below all surface content');
-  assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'folder/JSON stay at the identity row\'s right edge');
+  assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'Project tools stays at the identity row\'s right edge');
   assert.match(app, /document\.addEventListener\('contextmenu', \(event\) => event\.preventDefault\(\)\)/, 'the browser context menu is suppressed outside panel-owned actions');
   assert.doesNotMatch(app, /no-package-fields/);
   assert.match(app, /const packageHistory = packageFields \?/);
@@ -137,7 +138,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.doesNotMatch(app, /No packages for this platform yet/);
   assert.match(app, /api\('DELETE', `\/api\/packages\/\$\{encodeURIComponent\(channel\)\}\/\$\{folder \? `\$\{encodeURIComponent\(folder\)\}\/` : ''\}\$\{encodeURIComponent\(file\)\}`\)/, 'a package in a version folder is deleted by its channel, version and name');
   assert.match(app, /const builds = !buildSettings \? '' : publishSurface \? liveSection\(p\) : packageHistory;/, 'Publish shows the Live list where Build shows Builds');
-  assert.match(app, /id="out-path" data-tooltip="Open package folder"/, 'the Build hero exposes the package folder action');
+  assert.match(app, /id: 'out-path', label: 'Open package folder…'/, 'Build exposes its package folder in Project tools');
   assert.doesNotMatch(index, /id="packages"/, 'package history is not a permanent standalone card');
   assert.match(app, /\[\$\('#settings'\), \$\('#component-settings'\), \$\('#build-settings'\)\]\.filter\(Boolean\)/, 'the Build form is optional');
   assert.match(app, /showProgressDialog\('package', null\)[\s\S]*?progressJobId = job\.id/, 'package builds open the progress modal at once and attach the job');

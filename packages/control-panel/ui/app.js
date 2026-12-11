@@ -2584,21 +2584,39 @@ async function startSourceExport(p) {
   showProgressDialog('source', job);
 }
 
+function projectFolderAction(p) {
+  const surface = p.manifest ? projectSurface(p) : 'display';
+  if (surface === 'publish') return null;
+  return surface === 'build' && p.packaging?.available
+    ? { id: 'out-path', label: 'Open package folder…', open: () => api('POST', '/api/packages/open-folder', { channel: p.packaging.channel }) }
+    : { id: 'open-dir', label: 'Open project folder…', open: () => api('POST', `${projectUrl(p.id)}/open-folder`) };
+}
+function mountProjectTools(p, hadFocus = false) {
+  const button = $('#project-tools'), menu = $('#project-tools-menu');
+  button?.addEventListener('click', event => openProjectTools(event.currentTarget, p));
+  if (button && !menu.hidden) { openFloating(menu, { anchor: button, align: 'end', focus: false }); button.setAttribute('aria-expanded', 'true'); }
+  else if (button && hadFocus) button.focus({ preventScroll: true });
+}
 function openProjectTools(button, p) {
   const menu = $('#project-tools-menu');
   if (!menu.hidden) return closeMenu();
   closeMenu();
   const busy = !!state.run && state.run.phase !== 'idle' || [...state.jobs.values()].some(job => ['running', 'queued'].includes(job.state));
   menu.dataset.project = p.id;
-  menu.innerHTML = `<button type="button" role="menuitem" id="export-source" ${busy || p.manifest.kind !== 'app' ? 'disabled' : ''}>Export ZIP…</button>` + (p.origin === 'bundled'
-    ? '<button type="button" role="menuitem" id="open-manifest">Open JSON…</button>'
-    : `<a role="menuitem" id="open-manifest" href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}">Open JSON…</a>`);
-  $('#export-source').addEventListener('click', action(async () => { closeMenu(); await startSourceExport(p); }));
-  $('#open-manifest').addEventListener('click', action(async () => {
+  const folder = projectFolderAction(p);
+  menu.innerHTML = (folder ? `<button type="button" role="menuitem" id="${folder.id}">${folder.label}</button>` : '')
+    + (p.manifest ? `<button type="button" role="menuitem" id="export-source" ${busy || p.manifest.kind !== 'app' ? 'disabled' : ''}>Export ZIP…</button>` + (p.origin === 'bundled'
+      ? '<button type="button" role="menuitem" id="open-manifest">Open JSON…</button>'
+      : `<a role="menuitem" id="open-manifest" href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}">Open JSON…</a>`) : '');
+  if (folder) menu.querySelector(`#${folder.id}`).addEventListener('click', action(async event => {
+    event.preventDefault(); closeMenu(); await openWithStatus(event.currentTarget, folder.open, { silent: true });
+  }));
+  $('#export-source')?.addEventListener('click', action(async () => { closeMenu(); await startSourceExport(p); }));
+  $('#open-manifest')?.addEventListener('click', action(async () => {
     closeMenu();
     if (p.origin === 'bundled') await api('POST', `${projectUrl(p.id)}/open-manifest`);
   }));
-  openFloating(menu, { anchor: button });
+  openFloating(menu, { anchor: button, align: 'end' });
   button.setAttribute('aria-expanded', 'true');
 }
 
@@ -2802,7 +2820,8 @@ function showActionStatus(button, text, ok = true, hideAfterMs = 0) {
 /** How long "Opening" stays after the press: the new window takes focus, so the label outlasts it before fading. */
 const OPENING_HOLD_MS = 3000;
 /** Asks the panel to open a folder or file in the shell, confirming the press with "Opening". */
-async function openWithStatus(button, request) {
+async function openWithStatus(button, request, { silent = false } = {}) {
+  if (silent) return request();
   const pressed = performance.now();
   showActionStatus(button, 'Opening');
   try { await request(); showActionStatus(button, 'Opening', true, Math.max(1, OPENING_HOLD_MS - (performance.now() - pressed))); }
@@ -3333,7 +3352,7 @@ function renderDetail(force = false) {
   const p = selected();
   const toolsMenu = $('#project-tools-menu');
   const toolsHadFocus = document.activeElement === $('#project-tools');
-  if (!toolsMenu.hidden && (!p?.manifest || toolsMenu.dataset.project !== p.id)) closeMenu();
+  if (!toolsMenu.hidden && (!p || toolsMenu.dataset.project !== p.id)) closeMenu();
   if (!p && state.view === 'archive') {
     el.innerHTML = '';
     syncRunDock(null);
@@ -3372,11 +3391,8 @@ function renderDetail(force = false) {
       <button type="button" class="xrb-tab" role="tab" data-surface="build" data-view="build" aria-selected="${surface === 'build'}" ${surface === 'build' ? 'data-active' : ''} ${buildChoices.length || componentsPending(p) ? '' : 'disabled'}>Build</button>
       <span class="spacer"></span><div class="hero-actions">__PROJECT_ACTIONS__</div>
     </div>` : '';
-  const manifestButton = m ? `<button type="button" class="xrb-icon-button" id="project-tools" aria-label="Project tools" aria-haspopup="menu" aria-expanded="false" data-tooltip="Project tools">${iconSvg('settings')}</button>` : '';
-  // The Publish tab's Live list links the published addresses; the header has none.
-  const projectActions = `${publishSurface ? '' : surface === 'build' && p.packaging?.available
-    ? `<button type="button" class="xrb-icon-button" id="out-path" data-tooltip="Open package folder" aria-label="Open package folder">${iconSvg('folder')}</button>`
-    : `<button type="button" class="xrb-icon-button" id="open-dir" data-tooltip="Open project folder" aria-label="Open project folder">${iconSvg('folder')}</button>`}${manifestButton}`;
+  const manifestButton = `<button type="button" class="xrb-icon-button" id="project-tools" aria-label="Project tools" aria-haspopup="menu" aria-expanded="false" data-tooltip="Project tools">${iconSvg('more-vertical')}</button>`;
+  const projectActions = manifestButton;
   if (m) {
     localStorage.setItem(surfaceKey(), surface);
     // A pinned tab shows the Run tab's platform for the run; its own remembered choice stays.
@@ -3392,7 +3408,7 @@ function renderDetail(force = false) {
   const actionRow = heroButton ? `<div class="project-actions">${heroButton}</div>` : '';
   if (!m) {
     el.innerHTML = `<div class="card hero project-hero">${top}</div>` + '<p class="empty">Fix the manifest file, then it reloads here.</p>';
-    $('#open-dir').addEventListener('click', action((e) => openWithStatus(e.currentTarget, () => api('POST', `${projectUrl(p.id)}/open-folder`))));
+    mountProjectTools(p, toolsHadFocus);
     syncRunDock(p);
     return;
   }
@@ -3500,28 +3516,14 @@ function renderDetail(force = false) {
   cursorScaleSlider?.addEventListener('input', () => { cursorScaleNumber.value = cursorScaleSlider.value; showCursorPreviewScale(Number(cursorScaleSlider.value)); });
   cursorScaleSlider?.addEventListener('change', () => cursorScaleNumber.dispatchEvent(new Event('change', { bubbles: true })));
   cursorScaleNumber?.addEventListener('input', () => { const value = Number(cursorScaleNumber.value); if (Number.isFinite(value)) { cursorScaleSlider.value = String(value); showCursorPreviewScale(value); } });
-  const toolsButton = $('#project-tools');
-  toolsButton?.addEventListener('click', event => openProjectTools(event.currentTarget, p));
-  // Live project/monitor refreshes replace this button, not the open menu. Keep its anchor and
-  // accessible state in sync without moving keyboard focus out of the existing menu items.
-  if (toolsButton && !toolsMenu.hidden) {
-    openFloating(toolsMenu, { anchor: toolsButton, focus: false });
-    toolsButton.setAttribute('aria-expanded', 'true');
-  } else if (toolsButton && toolsHadFocus) {
-    toolsButton.focus({ preventScroll: true });
-  }
-  // The icon itself has no menu: its actions live under Favicon in the project row's right-click menu.
-  $('#open-dir')?.addEventListener('click', action(async (e) => { e.preventDefault(); await openWithStatus(e.currentTarget, () => api('POST', `${projectUrl(p.id)}/open-folder`)); }));
+  mountProjectTools(p, toolsHadFocus);
+  // The app icon's actions live under Favicon in the project row's context menu.
   $('#settings [name="display"]')?.closest('.dropdown')?.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     closeMenu();
     $('#display-menu').dataset.project = p.id;
     placeMenu($('#display-menu'), e.clientX, e.clientY);
   });
-  $('#out-path')?.addEventListener('click', action(async (e) => {
-    e.preventDefault();
-    await openWithStatus(e.currentTarget, () => api('POST', '/api/packages/open-folder', { channel: p.packaging.channel }));
-  }));
   wireVersionField($('#act-version'));
   renderPackages();
   $('#act-package')?.addEventListener('click', action(async (event) => {

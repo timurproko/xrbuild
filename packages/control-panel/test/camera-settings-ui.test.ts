@@ -33,7 +33,8 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(html, /id="project-heading"|>Activity<\/h2>/);
   assert.match(app, /const workflowTabs = m \? `<div class="project-workflow-tabs xrb-tabs"[\s\S]*data-surface="display"[\s\S]*>Run<[\s\S]*data-surface="build"[\s\S]*>Build</);
   assert.match(app, /platformField\(buildPin \? settingsManifestFor\(m, buildPin\.choice\) : m, surface\)/);
-  assert.match(app, /const controls = m && displaySurface[\s\S]*const displayOptions = displaySurface \? `\$\{controls\?\.view[\s\S]*controls\?\.dev[\s\S]*const settings =/);
+  assert.match(app, /const displayOptions = displaySurface \? runOptionFields\(p\)/);
+  assert.match(app, /function runOptionFields[\s\S]*controls\.view \+ \(dialog \? '' : controls\.dev\)/);
   assert.match(app, /const buildSettings = !displaySurface[\s\S]*id="build-settings" class="xrb-stack/);
   assert.match(app, /const surfaceKey = \(\) => 'panel\.surface'/);
   assert.match(app, /surfaceChoiceKey[\s\S]*selectProjectSurface[\s\S]*options\.includes\(current\) \? current[\s\S]*savePlatformChoice[\s\S]*animateDetailHeights\(\(\) => renderDetail\(true\)\)/);
@@ -45,13 +46,14 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /setAppRunOption\('flat', p, e\.target\.checked\)/);
   assert.doesNotMatch(app, /removeItem\(legacyRunOptionKey\('flat'/);
   assert.match(app, /displayOptions \? `<div class="settings-tools"><span class="display-options">\$\{displayOptions\}/);
-  assert.match(app, /const manifestButton = m[\s\S]*id="project-tools"[\s\S]*aria-label="Project tools"[\s\S]*iconSvg\('settings'\)/);
+  assert.match(app, /const manifestButton = `[\s\S]*id="project-tools"[\s\S]*aria-label="Project tools"[\s\S]*iconSvg\('more-vertical'\)/);
   assert.match(app, /function openProjectTools[\s\S]*id="open-manifest"[\s\S]*Open JSON/);
-  assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'Folder and Project tools sit at the identity row\'s right edge');
+  assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'Project tools stays at the identity row\'s right edge');
   assert.match(app, /const actionRow = heroButton \? `<div class="project-actions">\$\{heroButton\}<\/div>` : '';/, 'the primary action row sits below the surface content');
   assert.match(app, /data-surface="build"[\s\S]*<span class="spacer"><\/span><div class="hero-actions">__PROJECT_ACTIONS__<\/div>/, 'the tabs row ends with the project actions');
   assert.doesNotMatch(app, /\$\{publicationLink\}/, 'the header shows no published address: the Publish tab\'s Live list does');
-  assert.match(app, /const projectActions =[\s\S]*id="out-path"[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/);
+  assert.match(app, /const projectActions = manifestButton;/);
+  assert.match(app, /function projectFolderAction[\s\S]*id: 'out-path'[\s\S]*id: 'open-dir'/);
   assert.match(app, /const lock = lockedByRun \? 'inert data-locked-by-run title="Stop the running app to publish or build"' : '';/);
   assert.match(app, /const surfaceBody = lockedByRebuild \? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild\.<\/p>'\s*: lock \? `<fieldset class="xrb-locked-group" disabled>\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}<\/fieldset>` : `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}`;/,
     'surface controls remain explicit and become disabled during a run, or replaced by the pending-rebuild notice');
@@ -69,8 +71,10 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /signalPreviewProjection\(p, e\.target\.checked\)/);
   assert.match(app, /sessionStorage\.getItem\(previewTokenKey\(p\)\)[\s\S]*api\('POST', '\/api\/preview\/projection', \{ route, token, projection \}\)/);
   assert.match(app, /function headsetButtons\(p, busy\)[\s\S]*id="act-dev"[\s\S]*id="act-fullscreen"[\s\S]*id="act-flat"/);
-  assert.match(app, /const runtimeSettings = displaySurface[\s\S]*displayField\(m, \{ monitorsOnly: headset \}\)[\s\S]*inputField\(p, m\)[\s\S]*runtimeSettings \? `<div class="settings-grid runtime-settings">/);
-  assert.match(app, /packagedHeadset \? null : headset \? headsetButtons\(p, busy\)/);
+  assert.match(app, /const runtimeSettings = displaySurface\s*\? runFields\(p, m\)/);
+  assert.match(app, /function runFields[\s\S]*displayField\(m, \{ monitorsOnly: isHeadset\(m\) \}\)[\s\S]*inputField\(p, m\)/);
+  assert.match(app, /runtimeSettings \? `<div class="settings-grid xrb-field-grid inline runtime-settings">/);
+  assert.match(app, /function runOptionFields[\s\S]*if \(isPackagedHeadset\(p\.manifest\)\) return '';/);
   assert.doesNotMatch(app, /openPreviewTarget|window\.open/);
   assert.match(app, /function startManagedRun\(p, mode, flat, request\)[\s\S]*phase: 'starting'[\s\S]*await request\(\)[\s\S]*await loadRun\(\)/);
   assert.match(app, /function stopManagedRun\(\)[\s\S]*phase: 'stopping'[\s\S]*api\('POST', '\/api\/run\/stop'\)[\s\S]*await loadRun\(\)/);
