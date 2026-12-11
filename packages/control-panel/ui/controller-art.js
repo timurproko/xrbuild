@@ -25,7 +25,7 @@ export function controllerAnchors(hand) {
     'face-upper': point(UPPER.x, UPPER.y),
     'face-lower': point(LOWER.x, LOWER.y),
     [hand === 'left' ? 'menu' : 'system']: point(SMALL.x, SMALL.y),
-    trigger: point(220, 121),
+    trigger: point(119, 167),
     squeeze: point(136, 197),
   };
 }
@@ -33,12 +33,12 @@ export function controllerAnchors(hand) {
 /** Original SVG markup; paths are shared by both hands rather than maintaining two approximate silhouettes. */
 export function controllerArtSvg(hand) {
   const right = hand === 'right', smallSlot = right ? 'system' : 'menu';
-  const input = (slot, body) => `<g class="xrb-controller-input" data-input="${hand}.${slot}" data-group="${SLOT_GROUP[slot]}">${body}</g>`;
+  const input = (slot, body, aliases = []) => `<g class="xrb-controller-input" data-input="${hand}.${slot}"${aliases.length ? ` data-input-aliases="${aliases.map(alias => `${hand}.${alias}`).join(' ')}"` : ''} data-group="${SLOT_GROUP[slot]}">${body}</g>`;
   const ellipse = (cx, cy, rx, ry, className) => `<ellipse class="${className}" cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" transform="rotate(-35 ${cx} ${cy})"/>`;
   const glyph = ({ x, y }, text) => `<text class="xrb-controller-glyph" x="${x}" y="${y + 4.5}" text-anchor="middle"${right ? ` transform="translate(${2 * x} 0) scale(-1 1)"` : ''}>${text}</text>`;
 
   const handle = 'M 77 119 C 68 151 43 208 29 251 C 16 288 16 314 35 331 C 49 344 71 345 86 331 C 108 311 125 265 137 224 L 168 143 C 140 123 106 116 77 119 Z';
-  const trigger = 'M 211 83 C 224 94 231 111 228 128 C 222 139 211 143 201 138 L 203 124 C 212 111 216 96 211 83 Z';
+  const trigger = 'M 103 145 C 111 141 124 142 131 149 C 135 155 132 165 125 174 C 122 178 118 181 114 179 C 111 178 111 175 114 172 C 121 164 122 159 118 156 L 105 154 Z';
   const grip = 'M 128 175 C 140 171 152 170 158 175 C 164 182 158 199 153 209 C 150 218 138 223 124 220 C 110 218 103 211 105 201 C 107 189 116 180 128 175 Z';
 
   return `<svg class="xrb-controller-art" data-hand="${hand}" viewBox="0 0 ${ART_WIDTH} ${ART_HEIGHT}" width="${ART_WIDTH}" height="${ART_HEIGHT}" aria-hidden="true" focusable="false">
@@ -54,9 +54,7 @@ export function controllerArtSvg(hand) {
       <path class="xrb-controller-detail" d="M 51 86 A 88 53 0 1 0 227 86 A 88 53 0 1 0 51 86 Z" transform="rotate(-35 139 86)"/>
     </g>
     <g class="xrb-controller-stick">
-      ${input('stick-press', `${ellipse(115, 53, 21, 13, 'xrb-controller-shape')}<path class="xrb-controller-shape" d="M 103 43 L 104 53 C 109 58 122 54 125 48 L 121 37 Z"/>${ellipse(STICK.x, STICK.y, 19, 12, 'xrb-controller-cap')}`)}
-      ${input('stick-vertical', '<path class="xrb-controller-mark" d="M 112 19 L 112 13 M 118 68 L 118 74"/>')}
-      ${input('stick-horizontal', '<path class="xrb-controller-mark" d="M 86 44 L 80 47 M 140 29 L 146 26"/>')}
+      ${input('stick-press', `<path class="xrb-controller-shape" d="M 96 47 L 99 57 C 104 64 125 55 130 45 L 127 36 Z"/>${ellipse(STICK.x, STICK.y, 19, 12, 'xrb-controller-cap')}`, ['stick-vertical', 'stick-horizontal'])}
     </g>
     ${input('face-upper', `${ellipse(UPPER.x, UPPER.y, 15, 11, 'xrb-controller-shape')}${glyph(UPPER, right ? 'B' : 'Y')}`)}
     ${input('face-lower', `${ellipse(LOWER.x, LOWER.y, 15, 11, 'xrb-controller-shape')}${glyph(LOWER, right ? 'A' : 'X')}`)}

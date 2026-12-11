@@ -69,7 +69,7 @@ export function mountControllerMap(root, { slots = CONTROLLER_SLOTS, onChange } 
   const highlight = (key) => {
     for (const el of map.querySelectorAll('.is-active')) el.classList.remove('is-active');
     if (!key) return;
-    for (const el of map.querySelectorAll(`[data-slot="${key}"], [data-input="${key}"]`)) el.classList.add('is-active');
+    for (const el of map.querySelectorAll(`[data-slot="${key}"], [data-input="${key}"], [data-input-aliases~="${key}"]`)) el.classList.add('is-active');
   };
   const draw = () => {
     const width = map.getBoundingClientRect().width;
