@@ -4,7 +4,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { horizontalDropSlot, unchangedHorizontalDrop } from '../ui/horizontal-drop.js';
-import { platformOrderFor } from '../ui/platform-order.js';
+import { platformOrderFor, platformSlotsFor, platformSlotsAfterDrop, orderedPlatformChoices } from '../ui/platform-order.js';
+import { PLATFORM_SLOT_MAPPING } from '../ui/platform-declarations.js';
 
 test('shared drop geometry accepts gaps, vertical-independent positions and both ends, with no-op neighbours', () => {
   const items = [0, 1, 2].map(index => ({ getBoundingClientRect: () => ({ left: index * 90, right: index * 90 + 80, width: 80 }) }));
@@ -16,34 +17,43 @@ test('shared drop geometry accepts gaps, vertical-independent positions and both
   assert.equal(unchangedHorizontalDrop(items, items[0], horizontalDropSlot(items, 1000)), false);
 });
 
-test('surface orders inherit legacy without read writes; scoped saves are isolated, revisioned and cannot move projects', async t => {
-  const f = await componentSettingsFixture(t), route = '/api/layout/platform-orders';
+test('paired slots migrate from Run, map across surfaces, and leave unmapped platforms in declaration order', () => {
+  const old = { platformOrder: ['host:station', 'host:', 'webxr:'], platformOrders: { run: ['host:', 'webxr:headset', 'webxr:'], build: ['host:station', 'host:'] } };
+  assert.deepEqual(platformSlotsFor(old), ['desktop', 'headset', 'alt'], 'Run wins over disagreeing Build and legacy arrays');
+  const first = { platformSlots: platformSlotsAfterDrop(old, ['webxr:headset', 'host:', 'webxr:'], 'run') };
+  assert.deepEqual(platformOrderFor(first, 'run'), ['webxr:headset', 'host:', 'webxr:']);
+  assert.deepEqual(platformOrderFor(first, 'build'), ['webxr:headset', 'host:', 'host:station']);
+  const next = { platformSlots: platformSlotsAfterDrop(first, ['host:station', 'webxr:headset', 'host:'], 'build') };
+  assert.deepEqual(platformOrderFor(next, 'run'), ['webxr:', 'webxr:headset', 'host:']);
+  assert.deepEqual(platformOrderFor(next, 'build'), ['host:station', 'webxr:headset', 'host:']);
+  assert.deepEqual(orderedPlatformChoices(['webxr:unknown-a', 'host:', 'webxr:', 'webxr:unknown-b', 'webxr:headset'], first, 'run'),
+    ['webxr:headset', 'host:', 'webxr:', 'webxr:unknown-a', 'webxr:unknown-b']);
+  const mapping = { ...PLATFORM_SLOT_MAPPING, custom: { run: 'webxr:extra', build: 'host:extra' } };
+  assert.deepEqual(platformOrderFor({ platformSlots: ['custom', 'desktop', 'alt', 'headset'] }, 'build', mapping), ['host:extra', 'host:', 'host:station', 'webxr:headset'], 'pairing is data-driven, not a platform-name branch');
+});
+
+test('slot order reads do not migrate bytes; explicit saves replace old arrays without moving projects', async t => {
+  const f = await componentSettingsFixture(t), route = '/api/layout/platform-slots';
   const initial = (await f.request('GET', '/api/projects')).json;
   const legacy = ['webxr:headset', 'host:', 'webxr:'];
-  assert.equal((await f.request('PUT', '/api/layout', { ...initial.layout, platformOrder: legacy })).status, 200);
+  assert.equal((await f.request('PUT', '/api/layout', { ...initial.layout, platformOrder: legacy, platformOrders: { run: ['host:', 'webxr:headset', 'webxr:'], build: ['host:station', 'host:'] } })).status, 200);
   const before = (await f.request('GET', '/api/projects')).json, file = path.join(f.workspace, 'xrb-panel.json');
-  const bytes = await fs.readFile(file, 'utf8');
-  const inherited = (await f.request('GET', route)).json;
-  for (const surface of ['run', 'display', 'build', 'publish']) assert.deepEqual(platformOrderFor(inherited, surface), legacy);
-  assert.equal(await fs.readFile(file, 'utf8'), bytes, 'reads do not migrate the file');
-  const run = ['host:', 'webxr:', 'webxr:headset'], build = ['host:station', 'webxr:headset', 'host:'];
-  const saved = await f.request('PATCH', route, { surface: 'run', revision: before.layout.revision, platformOrder: run });
-  assert.equal(saved.status, 200); assert.deepEqual(saved.json.platformOrders.run, run);
-  assert.deepEqual(saved.json.platformOrder, legacy, 'new saves never rewrite the legacy shared order');
-  assert.deepEqual(platformOrderFor(saved.json, 'build'), legacy);
-  const second = await f.request('PATCH', route, { surface: 'build', revision: saved.json.revision, platformOrder: build });
-  assert.equal(second.status, 200); assert.deepEqual(second.json.platformOrders, { run, build });
+  const bytes = await fs.readFile(file, 'utf8'), inherited = (await f.request('GET', route)).json;
+  assert.deepEqual(inherited.platformSlots, ['desktop', 'headset', 'alt']);
+  assert.equal(await fs.readFile(file, 'utf8'), bytes, 'reads never rewrite older records');
+  const slots = ['alt', 'headset', 'desktop'];
+  const saved = await f.request('PATCH', route, { revision: before.layout.revision, platformSlots: slots });
+  assert.equal(saved.status, 200); assert.deepEqual(saved.json.platformSlots, slots);
+  const stored = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.deepEqual(stored.platformSlots, slots); assert.equal(stored.platformOrder, undefined); assert.equal(stored.platformOrders, undefined, 'only one active order remains');
   const after = (await f.request('GET', '/api/projects')).json;
-  assert.equal(after.layout.revision, second.json.revision); assert.deepEqual(after.layout.sections, before.layout.sections);
+  assert.equal(after.layout.revision, saved.json.revision); assert.deepEqual(after.layout.sections, before.layout.sections);
   const identity = (catalog: any) => catalog.projects.map((p: any) => ({ id: p.id, dir: p.dir, revision: p.manifestRevision, mtime: p.manifestMtimeMs }));
   assert.deepEqual(identity(after), identity(before));
-  assert.equal((await f.request('PATCH', route, { surface: 'run', revision: before.layout.revision, platformOrder: [] })).status, 409);
-  for (const invalid of [['host:', 'host:'], ['../source'], ['webxr:../../source'], [4], undefined]) {
-    assert.equal((await f.request('PATCH', route, { surface: 'run', revision: second.json.revision, platformOrder: invalid })).status, 400);
+  assert.equal((await f.request('PATCH', route, { revision: before.layout.revision, platformSlots: [] })).status, 409);
+  for (const invalid of [['desktop', 'desktop'], ['../source'], ['x/../../source'], [4], null, undefined]) {
+    assert.equal((await f.request('PATCH', route, { revision: saved.json.revision, platformSlots: invalid })).status, 400);
   }
-  assert.equal((await f.request('PATCH', route, { surface: 'other', revision: second.json.revision, platformOrder: [] })).status, 400);
-  assert.equal((await f.request('PUT', '/api/layout', { ...after.layout, platformOrders: { other: [] } })).status, 400);
-  const reset = await f.request('PATCH', route, { surface: 'run', revision: second.json.revision, platformOrder: null });
-  assert.equal(reset.status, 200); assert.deepEqual(reset.json.platformOrders, { build });
-  assert.deepEqual(platformOrderFor(reset.json, 'run'), legacy); assert.deepEqual(platformOrderFor(reset.json, 'build'), build);
+  assert.equal((await f.request('PUT', '/api/layout', { ...after.layout, platformSlots: ['../source'] })).status, 400);
+  assert.deepEqual((await f.request('GET', route)).json.platformSlots, slots);
 });

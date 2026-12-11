@@ -57,7 +57,7 @@ import { handPolicyDocument } from './hand-policy-document.ts';
 import { previewNoticesDocument } from './preview-notices-document.ts';
 import { listMonitors } from './monitors.ts';
 import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
-import { applyLayout, readLayout, readPlatformOrders, savePlatformOrder, validateLayout, type Layout } from './layout.ts';
+import { applyLayout, readLayout, readPlatformSlots, savePlatformSlots, validateLayout, type Layout } from './layout.ts';
 import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, ProjectRefused, writeEditorConfig } from './workspace.ts';
 
 export const APP_NAME = 'xrb-control-panel';
@@ -686,13 +686,13 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         unregistered: await unregisteredApps(projects),
       });
     }
-    if (is('GET', 'layout', 'platform-orders')) return sendJson(res, 200, await readPlatformOrders(projects));
-    if (is('PATCH', 'layout', 'platform-orders')) {
-      const body = await readJson<{ revision?: unknown; surface?: unknown; platformOrder?: unknown }>(req);
+    if (is('GET', 'layout', 'platform-slots')) return sendJson(res, 200, await readPlatformSlots(projects));
+    if (is('PATCH', 'layout', 'platform-slots')) {
+      const body = await readJson<{ revision?: unknown; platformSlots?: unknown }>(req);
       assertWritablePath(core, projects, path.join(projects, 'xrb-panel.json'));
-      const saved = await savePlatformOrder(projects, body.revision, body.surface, body.platformOrder);
+      const saved = await savePlatformSlots(projects, body.revision, body.platformSlots);
       // Presentation-only changes do not trigger project rediscovery/detail replacement in connected panels.
-      hub.send('platform-orders-changed', saved);
+      hub.send('platform-slots-changed', saved);
       return sendJson(res, 200, saved);
     }
     if (is('PUT', 'layout')) {

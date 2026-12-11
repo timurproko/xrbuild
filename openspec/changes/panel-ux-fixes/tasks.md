@@ -11,11 +11,11 @@ Task groups match PR outcome order; master item numbers remain explicit. A PR ti
 - [x] 2.2 Cover held saves, no-op, Escape and field preservation, and verify native drops on the isolated panel.
 
 ## 3. Shared platform position slots (master 23 replacement)
-- [ ] 3.1 Deliver one revisioned slot order, declaration-data mapping, Run-first lazy migration and common pending/confirmed rollback.
+- [x] 3.1 Deliver one revisioned slot order, declaration-data mapping, Run-first lazy migration and common pending/confirmed rollback.
 - [ ] 3.2 Verify paired ordering, quick cross-surface drags, failure rollback, stale reads and fresh-browser persistence.
 
 ## 4. Paired-label minimum width (master 26)
-- [ ] 4.1 Measure differing paired labels off-screen after fonts and apply only rounded inline minimum width, with font/zoom invalidation.
+- [x] 4.1 Measure differing paired labels off-screen after fonts and apply only rounded inline minimum width, with font/zoom invalidation.
 - [ ] 4.2 Verify equal paired/control widths, unchanged natural siblings, padding/height/centring and stacked live screenshots.
 
 ## 5. Upper three-dots glyph (master 18)

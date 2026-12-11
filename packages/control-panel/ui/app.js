@@ -3,7 +3,9 @@
 import { pageLoading } from './page-loading.js';
 import { applyTabOrder } from './tab-reorder.js';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
-import { PLATFORM_ORDER_SURFACES, platformOrderFor, platformOrderSurface } from './platform-order.js';
+import { platformOrderSurface, platformSlotFor, platformSlotsFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
+import { PLATFORM_SLOT_MAPPING } from './platform-declarations.js';
+import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
@@ -450,7 +452,7 @@ async function firstProjectsAnswer() {
   }
 }
 async function loadProjectsOnce() {
-  const sequence = ++projectsLoadSequence;
+  const sequence = ++projectsLoadSequence, slotEpoch = platformOrderEpoch;
   const previousSelection = selected()?.id ?? null;
   // A failed first load must still reveal the dashboard and its recovery messages.
   let r;
@@ -494,9 +496,13 @@ async function loadProjectsOnce() {
   state.projects = r.projects.map(retainPublicationEdit);
   state.archived = (r.archived ?? []).map(retainPublicationEdit);
   state.projectProblems = r.problems ?? [];
-  const pendingOrders = pendingPlatformOrderOverrides();
+  const retainSlots = platformOrderPending || slotEpoch !== platformOrderEpoch;
+  const savedSlots = retainSlots ? { platformSlots: platformSlotsFor(state.layout, platformSlotMapping()), revision: state.layout.revision } : null;
   state.layout = r.layout ?? { sections: [] };
-  if (Object.keys(pendingOrders).length) state.layout.platformOrders = { ...(state.layout.platformOrders ?? {}), ...pendingOrders };
+  if (savedSlots) {
+    Object.assign(state.layout, savedSlots); delete state.layout.platformOrder; delete state.layout.platformOrders;
+    for (const project of allProjects()) if (project.organizationRevision) project.organizationRevision = savedSlots.revision;
+  }
   state.unregistered = r.unregistered;
   if (emptyUserProjectWorkspace()) {
     state.view = 'projects';
@@ -804,7 +810,7 @@ async function saveLayout(layout) {
   finally { await loadProjects(); }
 }
 
-const cloneLayout = () => ({ revision: state.layout.revision, sections: state.layout.sections.map((s) => ({ name: s.name, items: [...s.items] })), colors: { ...(state.layout.colors ?? {}) }, platformOrder: [...(state.layout.platformOrder ?? [])], platformOrders: structuredClone(state.layout.platformOrders ?? {}) });
+const cloneLayout = () => ({ revision: state.layout.revision, sections: state.layout.sections.map((s) => ({ name: s.name, items: [...s.items] })), colors: { ...(state.layout.colors ?? {}) }, platformOrder: [...(state.layout.platformOrder ?? [])], platformOrders: structuredClone(state.layout.platformOrders ?? {}), ...(state.layout.platformSlots ? { platformSlots: [...state.layout.platformSlots] } : {}) });
 const visibleSectionIndices = () => [...$('#projects').querySelectorAll('.sec')].map((sec) => Number(sec.dataset.sec)).filter((index) => index >= 0);
 /** Project id as stored in the layout: archived projects keep their live id there. */
 const layoutId = (id) => id.replace(/^archive\//, '');
@@ -1990,17 +1996,21 @@ function inputField(p, m) {
     busyLabel: state.pluginsLoaded ? null : 'Refreshing' });
 }
 
-let platformOrderQueue = Promise.resolve(), platformOrderPending = 0, deferredPlatformOrder = null;
-const platformOrderPendingBySurface = { run: 0, build: 0, publish: 0 }, platformOrderSequences = { run: 0, build: 0, publish: 0 };
-const confirmedPlatformOrders = { run: [], build: [], publish: [] }, confirmedPlatformOrderPresence = { run: false, build: false, publish: false }, platformOrderReceipts = new Set();
-function pendingPlatformOrderOverrides() {
-  return Object.fromEntries(PLATFORM_ORDER_SURFACES.filter(surface => platformOrderPendingBySurface[surface] > 0)
-    .map(surface => [surface, [...platformOrderFor(state.layout, surface)]]));
+let platformOrderQueue = Promise.resolve(), platformOrderPending = 0, deferredPlatformOrder = null, platformOrderSequence = 0, platformOrderEpoch = 0;
+let confirmedPlatformSlots = [];
+const platformOrderReceipts = new Set();
+const platformSlotMapping = () => pluginsView()?.platformSlotMapping ?? PLATFORM_SLOT_MAPPING;
+let platformWidthWatch = null;
+function syncPlatformSlotWidths() {
+  const p = selected(), group = document.querySelector('#settings .platform-options');
+  if (!p?.manifest || !group) return;
+  const labels = Object.assign({}, ...['display', 'build'].map(surface => platformChoices(p.manifest, pluginsView(), surface).labels));
+  sizePairedPlatformSlots(group, platformSlotMapping(), Object.fromEntries(Object.entries(labels).map(([id, label]) => [id, String(label).replace(/ \(unavailable\)$/, '')])));
 }
 /** Change presentation order in place, keeping the same buttons, selection, handlers and focus. */
-function syncPlatformOrderDOM(surface = null) {
+function syncPlatformOrderDOM() {
   const group = document.querySelector('#settings .platform-options'), p = selected();
-  if (!group || !p?.manifest || surface && surface !== platformOrderSurface(projectSurface(p))) return;
+  if (!group || !p?.manifest) return;
   const buttons = [...group.querySelectorAll('button[data-choice]')], focused = document.activeElement;
   const byChoice = new Map(buttons.map(button => [button.dataset.choice, button]));
   const defaults = [...new Set([...choicesForSurface(p, projectSurface(p)), ...byChoice.keys()])];
@@ -2010,46 +2020,41 @@ function syncPlatformOrderDOM(surface = null) {
   if (group.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
 }
 function acceptPlatformOrder(saved) {
-  const pending = pendingPlatformOrderOverrides();
+  platformOrderEpoch++;
   state.layout.revision = saved.revision;
-  state.layout.platformOrder = [...(saved.platformOrder ?? [])];
-  state.layout.platformOrders = { ...(saved.platformOrders ?? {}), ...pending };
-  for (const surface of PLATFORM_ORDER_SURFACES) {
-    confirmedPlatformOrders[surface] = [...platformOrderFor(saved, surface)];
-    confirmedPlatformOrderPresence[surface] = Object.hasOwn(saved.platformOrders ?? {}, surface);
-  }
+  confirmedPlatformSlots = [...saved.platformSlots];
+  if (!platformOrderPending) state.layout.platformSlots = [...confirmedPlatformSlots];
+  delete state.layout.platformOrder; delete state.layout.platformOrders;
   for (const p of allProjects()) if (p.organizationRevision) p.organizationRevision = saved.revision;
 }
-/** Serialize revisioned saves, without project rediscovery or replacing the Run fields. */
-function persistPlatformOrder(surface, order) {
-  if (!platformOrderPending) for (const scope of PLATFORM_ORDER_SURFACES) {
-    confirmedPlatformOrders[scope] = [...platformOrderFor(state.layout, scope)];
-    confirmedPlatformOrderPresence[scope] = Object.hasOwn(state.layout.platformOrders ?? {}, scope);
-  }
-  const sequence = ++platformOrderSequences[surface];
-  state.layout.platformOrders = { ...(state.layout.platformOrders ?? {}), [surface]: order };
-  platformOrderPending++; platformOrderPendingBySurface[surface]++;
+/** One revisioned slot order, shared across surfaces; never rediscover projects or replace Run fields. */
+function persistPlatformOrder(slots) {
+  const previous = platformSlotsFor(state.layout, platformSlotMapping());
+  if (slots.length === previous.length && slots.every((slot, index) => slot === previous[index])) { syncPlatformOrderDOM(); return; }
+  if (!platformOrderPending) confirmedPlatformSlots = [...previous];
+  const sequence = ++platformOrderSequence; platformOrderEpoch++;
+  state.layout.platformSlots = slots; syncPlatformOrderDOM();
+  platformOrderPending++;
   platformOrderQueue = platformOrderQueue.catch(() => {}).then(async () => {
     try {
-      const saved = await api('PATCH', '/api/layout/platform-orders', { revision: state.layout.revision, surface, platformOrder: order });
+      const saved = await api('PATCH', '/api/layout/platform-slots', { revision: state.layout.revision, platformSlots: slots });
       platformOrderReceipts.add(saved.revision);
       if (platformOrderReceipts.size > 64) platformOrderReceipts.delete(platformOrderReceipts.values().next().value);
       acceptPlatformOrder(saved);
-      if (sequence === platformOrderSequences[surface]) state.layout.platformOrders[surface] = [...confirmedPlatformOrders[surface]];
+      if (sequence === platformOrderSequence) state.layout.platformSlots = [...confirmedPlatformSlots];
     } catch (error) {
       // A stale/failed write must recover the actual saved order, not another unconfirmed drag.
-      try { acceptPlatformOrder(await api('GET', '/api/layout/platform-orders')); } catch { /* offline: keep last confirmed orders */ }
-      if (sequence === platformOrderSequences[surface]) {
-        if (confirmedPlatformOrderPresence[surface]) state.layout.platformOrders[surface] = [...confirmedPlatformOrders[surface]];
-        else delete state.layout.platformOrders[surface];
-        syncPlatformOrderDOM(surface);
+      try { acceptPlatformOrder(await api('GET', '/api/layout/platform-slots')); } catch { /* offline: keep last confirmed order */ }
+      if (sequence === platformOrderSequence) {
+        state.layout.platformSlots = [...confirmedPlatformSlots];
+        syncPlatformOrderDOM();
       }
       toast({ id: 'platform-order-save', title: 'Not saved', message: error.message, tone: 'err' });
     } finally {
-      platformOrderPending--; platformOrderPendingBySurface[surface]--;
+      platformOrderPending--;
       if (!platformOrderPending && deferredPlatformOrder) {
         const saved = deferredPlatformOrder; deferredPlatformOrder = null;
-        if (!platformOrderReceipts.has(saved.revision)) { acceptPlatformOrder(saved); syncPlatformOrderDOM(saved.surface); }
+        if (!platformOrderReceipts.has(saved.revision)) { acceptPlatformOrder(saved); syncPlatformOrderDOM(); }
       }
     }
   });
@@ -2095,12 +2100,14 @@ function wirePlatformDrag(group) {
     if (!changed) return;
     if (group.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
     const order = buttons().map(button => button.dataset.choice);
-    persistPlatformOrder(surface, [...order, ...platformOrderFor(state.layout, surface).filter(choice => !order.includes(choice))]);
+    persistPlatformOrder(platformSlotsAfterDrop(state.layout, order, surface, platformSlotMapping()));
   };
   const cancel = event => { if (event.key === 'Escape') end(); };
   for (const button of buttons()) {
     button.addEventListener('dragstart', event => {
-      dragged = button; dragSurface = platformOrderSurface(projectSurface(selected()));
+      dragSurface = platformOrderSurface(projectSurface(selected()));
+      if (!platformSlotFor(button.dataset.choice, dragSurface, platformSlotMapping())) { event.preventDefault(); dragSurface = null; return; }
+      dragged = button;
       event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', button.dataset.choice);
       requestAnimationFrame(() => { if (dragged === button) button.classList.add('dragging'); });
       document.addEventListener('dragenter', enter, true); document.addEventListener('dragover', over, true);
@@ -2113,8 +2120,7 @@ function wirePlatformDrag(group) {
 
 /** Platform choices in the workspace's saved tab order (xrb-panel.json); new ones keep their place after them. */
 function orderedPlatforms(options, surface) {
-  const rank = new Map(platformOrderFor(state.layout, surface).map((value, i) => [value, i]));
-  return options.map((value, i) => ({ value, i })).sort((a, b) => (rank.get(a.value) ?? 1e6 + a.i) - (rank.get(b.value) ?? 1e6 + b.i)).map((o) => o.value);
+  return orderedPlatformChoices(options, state.layout, surface, platformSlotMapping());
 }
 
 function platformField(m, surface) {
@@ -3690,7 +3696,10 @@ function renderDetail(force = false) {
     await savePlatformChoice(p, button.dataset.choice);
     localStorage.setItem(surfaceChoiceKey(p, surface), button.dataset.choice);
   }));
-  if (platformGroup) wirePlatformDrag(platformGroup);
+  if (platformGroup) {
+    wirePlatformDrag(platformGroup); syncPlatformSlotWidths();
+    if (!platformWidthWatch) { platformWidthWatch = watchPairedPlatformSlotWidths(syncPlatformSlotWidths); addEventListener('pagehide', () => platformWidthWatch?.(), { once: true }); }
+  }
   syncRunDock(p);
   lockSavedSettingsWhileRunning(p);
   // Swatch colours come from data, not inline markup styles.
@@ -5729,10 +5738,10 @@ function connect() {
   es.addEventListener('job', () => { renderJobsSoon(); if (runSurfacePins.size && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
   es.addEventListener('job-line', () => renderJobsSoon());
   on('packages-changed', () => loadPackages().catch(report));
-  on('platform-orders-changed', saved => {
+  on('platform-slots-changed', saved => {
     if (platformOrderPending) { deferredPlatformOrder = saved; return; }
     if (platformOrderReceipts.has(saved.revision)) return;
-    acceptPlatformOrder(saved); syncPlatformOrderDOM(saved.surface);
+    acceptPlatformOrder(saved); syncPlatformOrderDOM();
   });
   on('projects-changed', () => {
     loadProjects().catch(report);
