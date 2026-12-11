@@ -51,7 +51,7 @@ export interface RecordedInputConsumerAck extends RecordedInputIdentity {
   resynced?: boolean;
 }
 export interface RecordedInputConsumer { request(request: RecordedInputConsumerRequest, signal: AbortSignal): Promise<RecordedInputConsumerAck> }
-interface Target { descriptor: RecordedInputTarget; consumer: RecordedInputConsumer }
+interface Target { descriptor: RecordedInputTarget; consumer: RecordedInputConsumer; pauseRevision: number }
 interface Pending { request: RecordedInputSend; fingerprint: string; resolve(state: RecordedInputState): void; reject(error: Error): void; applying: boolean; abort?: AbortController; work?: Promise<void> }
 interface Lease {
   scope: InputActivityScope; target: Target; id: string; timeline: number; revision: number; phase: RecordedInputState['phase']; reason: string; paused: boolean;
@@ -82,13 +82,13 @@ export class RecordedInputBroker {
   registerTarget(value: RecordedInputTarget, consumer: RecordedInputConsumer) {
     check(!this.closed && this.targetsById.size < 32, 'target-bound');
     const d = this.descriptor(value); check(!this.targetsById.has(d.targetId), 'target-conflict'); check(consumer && typeof consumer.request === 'function');
-    const target: Target = { descriptor: d, consumer }; this.targetsById.set(d.targetId, target); this.changed();
+    const target: Target = { descriptor: d, consumer, pauseRevision: 0 }; this.targetsById.set(d.targetId, target); this.changed();
     return Object.freeze({ update: (next: RecordedInputTarget) => {
       check(this.targetsById.get(d.targetId) === target, 'target-retired'); const checked = this.descriptor(next);
       check(checked.targetId === d.targetId && checked.targetEpoch === d.targetEpoch && checked.consumerEpoch === d.consumerEpoch && checked.surfaceId === d.surfaceId, 'target-retired');
-      target.descriptor = checked; const l = this.owners.get(target);
+      target.descriptor = checked; target.pauseRevision++; const l = this.owners.get(target);
       if (l && (!checked.running || l.admitted.some(t => !checked.supported.some(s => s.kind === t.kind && s.schema === t.schema && s.mode === t.mode && s.enabled && s.available)))) void this.release(l, 'target-retired');
-      if (l && !l.releaseWork && checked.paused !== l.paused) void this.control(l, { leaseId: l.id, consumerEpoch: checked.consumerEpoch, timelineEpoch: l.timeline, commandId: l.command + 1, action: checked.paused ? 'pause' : 'resume' }).catch(() => this.release(l, 'control-failed'));
+      if (l) void this.reconcileTargetPause(l).catch(() => this.release(l, 'control-failed'));
       this.changed();
     }, retire: () => {
       if (this.targetsById.get(d.targetId) !== target) return;
@@ -108,14 +108,14 @@ export class RecordedInputBroker {
     const guard = () => check(!this.closed && !scope.signal.aborted, 'owner-retired');
     return Object.freeze({ version: 1 as const, targets: () => { guard(); return this.targets(); },
       subscribe: (listener: Parameters<RecordedInputV1['subscribe']>[0]) => { guard(); check(this.listeners.size < 32, 'listener-bound'); const wrapped = (s: ReturnType<RecordedInputBroker['targets']>) => { if (!scope.signal.aborted) listener(s); }; this.listeners.add(wrapped); const stop = () => { this.listeners.delete(wrapped); scope.signal.removeEventListener('abort', stop); }; scope.signal.addEventListener('abort', stop, { once: true }); try { wrapped(this.targets()); } catch {} return stop; },
-      adopt: async (request: RecordedInputAdopt) => { guard(); return this.adopt(scope, request); }, send: async (request: RecordedInputSend) => { guard(); return this.send(this.owned(scope, request), request); },
-      control: async (request: RecordedInputControl) => { guard(); return this.control(this.owned(scope, request.action === 'release' ? { leaseId: request.leaseId } : request), request); }, state: (id: string) => { guard(); return this.state(this.owned(scope, { leaseId: id })); },
+      adopt: async (request: RecordedInputAdopt) => { guard(); return this.adopt(scope, request); }, send: async (request: RecordedInputSend) => { guard(); return this.send(this.owned(scope, request, true), request); },
+      control: async (request: RecordedInputControl) => { guard(); return this.control(this.owned(scope, request, request.action !== 'release'), request); }, state: (id: string) => { guard(); return this.state(this.owned(scope, { leaseId: id })); },
     });
   }
-  private owned(scope: InputActivityScope, identity: { leaseId: string; consumerEpoch?: string; timelineEpoch?: number }) {
+  private owned(scope: InputActivityScope, identity: { leaseId: string; consumerEpoch?: string; timelineEpoch?: number }, fenced = false) {
     const l = this.leases.get(identity.leaseId);
     check(l && l.scope.owner === scope.owner && l.scope.workspace === scope.workspace && l.scope.signal === scope.signal, 'source-busy');
-    if (identity.consumerEpoch !== undefined) check(identity.consumerEpoch === l.target.descriptor.consumerEpoch && identity.timelineEpoch === l.timeline, 'timeline-retired');
+    if (fenced) check(text(identity.consumerEpoch) && uint(identity.timelineEpoch) && identity.timelineEpoch! > 0 && identity.consumerEpoch === l.target.descriptor.consumerEpoch && identity.timelineEpoch === l.timeline, 'timeline-retired');
     return l;
   }
   private identity(l: Lease): RecordedInputIdentity { const d = l.target.descriptor; return { targetId: d.targetId, targetEpoch: d.targetEpoch, consumerEpoch: d.consumerEpoch, leaseId: l.id, timelineEpoch: l.timeline }; }
@@ -161,7 +161,7 @@ export class RecordedInputBroker {
     try {
       await this.ask(l, { ...this.transaction(l, 'adopt', 0), trackDescriptors: admitted });
       check(!scope.signal.aborted && this.owners.get(target) === l && l.phase === 'adopting', 'owner-retired');
-      l.phase = 'reconstructing'; l.reconstructDeadline = this.now() + RECORDED_INPUT_LIMITS.deadlineMs; l.controlBusy = false; this.changed(l); return this.state(l);
+      l.phase = 'reconstructing'; l.reconstructDeadline = this.now() + RECORDED_INPUT_LIMITS.deadlineMs; l.controlBusy = false; this.changed(l); await this.reconcileTargetPause(l); return this.state(l);
     } catch (e) { await this.release(l, failure(e)); throw e; }
   }
   private send(l: Lease, value: RecordedInputSend): Promise<RecordedInputState> {
@@ -231,9 +231,17 @@ export class RecordedInputBroker {
     const l = this.leases.get(leaseId); check(l && this.owners.get(l.target) === l && l.target.descriptor.targetId === targetId && l.target.descriptor.consumerEpoch === consumerEpoch && l.timeline === timelineEpoch && ['awaiting-live-resync','failed'].includes(l.phase), 'consumer-ack-invalid');
     l.phase = l.reason ? 'failed' : 'realtime'; l.freeActivity(); this.owners.delete(l.target); this.changed(l);
   }
-  private async control(l: Lease, value: RecordedInputControl) {
-    const r = recordedInputCopy(value, 1024 * 1024); check(Object.keys(r).every(k => ['leaseId','consumerEpoch','timelineEpoch','commandId','action','positionMs','inMs','outMs','firstOffsetMs','checkpoints'].includes(k)), 'invalid-control'); const fingerprint = hash(r);
+  private async reconcileTargetPause(l: Lease) {
+    // Descriptor updates coalesce into the latest desired flag while adoption/reset/control owns the ACK slot.
+    // The operation holding that slot reconciles again on completion; repeated updates are not control failures.
+    while (!l.controlBusy && !l.releaseWork && this.owners.get(l.target) === l && ['reconstructing','playing','paused','buffering'].includes(l.phase) && l.paused !== l.target.descriptor.paused) {
+      await this.control(l, { leaseId: l.id, consumerEpoch: l.target.descriptor.consumerEpoch, timelineEpoch: l.timeline, commandId: l.command + 1, action: l.target.descriptor.paused ? 'pause' : 'resume' }, true);
+    }
+  }
+  private async control(l: Lease, value: RecordedInputControl, fromTarget = false) {
+    const r = recordedInputCopy(value, 1024 * 1024); check(Object.keys(r).every(k => ['leaseId','consumerEpoch','timelineEpoch','commandId','action','positionMs','inMs','outMs','firstOffsetMs','checkpoints'].includes(k)), 'invalid-control'); const fingerprint = hash(r), pauseRevision = l.target.pauseRevision;
     if (r.action === 'release') return this.release(l, '');
+    check(text(r.consumerEpoch) && uint(r.timelineEpoch) && r.timelineEpoch > 0 && r.consumerEpoch === l.target.descriptor.consumerEpoch && r.timelineEpoch === l.timeline, 'timeline-retired');
     if (r.commandId === l.command && l.lastControl) { check(fingerprint === l.lastControl.fingerprint, 'conflicting-duplicate'); return l.lastControl.state; }
     check(uint(r.commandId) && r.commandId === l.command + 1 && !l.controlBusy && ['reconstructing','playing','paused','buffering'].includes(l.phase), 'control-order');
     check(['pause','resume','seek','range','reconstructionComplete','end'].includes(r.action), 'invalid-control');
@@ -259,10 +267,11 @@ export class RecordedInputBroker {
       if (ack.trackStates) for (const s of ack.trackStates) l.progress.get(s.trackId)!.status = s.status;
       if (r.action === 'pause') l.paused = true;
       if (r.action === 'resume') l.paused = false;
-      if (r.action === 'pause' || r.action === 'resume') l.target.descriptor = recordedInputCopy({ ...l.target.descriptor, paused: l.paused });
+      // An ACK must not overwrite a newer authoritative descriptor received while it was in flight.
+      if (!fromTarget && pauseRevision === l.target.pauseRevision && (r.action === 'pause' || r.action === 'resume')) l.target.descriptor = recordedInputCopy({ ...l.target.descriptor, paused: l.paused });
       if (r.action === 'reconstructionComplete' || l.phase !== 'reconstructing') l.phase = l.paused ? 'paused' : 'playing';
       l.command = r.commandId; l.controlBusy = false; l.dueSince = null; if (!l.paused && l.phase === 'playing') l.clock.run();
-      this.changed(l); const state = this.state(l); l.lastControl = { fingerprint, state }; this.tick(); return state;
+      this.changed(l); const state = this.state(l); l.lastControl = { fingerprint, state }; if (!fromTarget) await this.reconcileTargetPause(l); this.tick(); return this.state(l);
     } catch (e) { l.controlBusy = false; await this.release(l, failure(e)); throw e; }
   }
   async close() { if (this.closed) return; this.closed = true; clearInterval(this.timer); await Promise.all([...this.owners.values()].map(l => this.release(l, 'owner-retired'))); this.listeners.clear(); }

@@ -104,7 +104,11 @@ fails the lease. A held key or text commit already applied cannot be undone by l
 On Pause, the broker serializes with already applying consumption before asking for digital cancellation;
 Stop/seek/retirement revoke old work. Reset starts a fresh timeline and bounded reconstruction allowance.
 `state()` exposes applied `commandId`, consumed sequence and per-track status for lost-response reconciliation;
-never blindly resend a command from a retired timeline. Exact duplicate last-consumed sends return their
+never blindly resend a command from a retired timeline. Both consumer and timeline epochs are mandatory at
+runtime for every non-release command and data send; lease-state lookup and release remain epoch-independent.
+Repeated target Pause descriptors coalesce to the latest flag while adoption/reset/control awaits its ACK;
+completion reconciles that flag without issuing competing controls or releasing a healthy clip.
+Exact duplicate last-consumed sends return their
 receipt once. Unknown gaps carry a normalized `type: gap`, through-sequence and bounded reason. Adapters
 return `trackState`/`trackStates` when state is unknown/disarmed rather than claiming ready.
 
@@ -117,6 +121,9 @@ retirement is a core assertion that that actual consumer ended, not a way to mak
 entry `@app/runtime/recorded-input-source`). The digital helper returns typed effects/cancellation intent;
 the real consumer must apply/ACK these, not mistake helper state for CEF or DOM success. Checkpoint restoration
 and silent history never emit input actions; pointers have a logical capture table, not physical OS capture.
+Silent composition start/update and key transactions remain disarmed across seek, so a later commit cannot
+insert historical text. Mouse-only modifier snapshots reconstruct held state as blocked and re-arm only after
+recorded neutral then fresh evidence; a pointer snapshot cannot clear a keyboard-owned held-modifier barrier.
 Transaction-route conflicts, unknown state and unbounded held/transaction history fail safely.
 
 ## Shared capture/playback reservation

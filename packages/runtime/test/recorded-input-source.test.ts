@@ -68,6 +68,30 @@ test('composition/default-key routes cannot double commit or commit after cancel
   assert.deepEqual(s.apply(text('commit', 3, 'key')), []);
   assert.throws(() => s.apply(text('commit', 3, 'text')), /transaction-conflict/);
 });
+test('seek between reconstructed composition/key intent and commit disarms the historical transaction', () => {
+  const text = (phase: 'start' | 'update' | 'commit' | 'cancel', transactionId = 1) => ({ type: 'text' as const, phase, transactionId, text: 'synthetic-before-seek', inputType: 'insertCompositionText', compositionId: 'fixture-compose', route: 'text' as const });
+  for (const history of [[text('start'), text('update')], [text('update')], [key('down', 'KeyA', { transactionId: 1 }), key('up', 'KeyA', { transactionId: 1 })]]) {
+    const s = new RecordedDigitalState(); s.restore({ known: true, keys: [], buttons: 0, captures: [], modifiers: mods, focused: true });
+    for (const input of history) assert.deepEqual(s.apply(input, true), []);
+    s.neutralize('seek'); assert.deepEqual(s.apply(text('commit')), []);
+    assert.equal(s.apply(text('start', 2)).length, 1); assert.equal(s.apply(text('commit', 2)).length, 1);
+    assert.deepEqual(s.apply(text('commit', 2)), []);
+  }
+});
+test('mouse-only modifier reconstruction masks held state and rearms after recorded neutral evidence', () => {
+  const held = { ...mods, ctrl: true, shift: true };
+  const s = new RecordedDigitalState(); s.restore({ known: true, keys: [], buttons: 0, captures: [], modifiers: mods, focused: true });
+  assert.deepEqual(s.apply({ ...pointer('move', 0), modifiers: held }, true), []);
+  const masked = s.apply({ ...pointer('down'), modifiers: held })[0] as any;
+  assert.equal(masked.modifiers.ctrl, false); assert.equal(masked.modifiers.shift, false);
+  const r = new RecordedDigitalState(); r.restore({ known: true, keys: [], buttons: 0, captures: [], modifiers: held, focused: true });
+  r.apply(pointer('move', 0));
+  const fresh = r.apply({ ...pointer('down'), modifiers: held })[0] as any;
+  assert.equal(fresh.modifiers.ctrl, true); assert.equal(fresh.modifiers.shift, true);
+  const t = new RecordedDigitalState(); t.restore({ known: true, keys: [], buttons: 0, captures: [], modifiers: held, focused: true });
+  t.apply(pointer('move', 0), true);
+  assert.equal((t.apply({ ...pointer('down'), modifiers: held })[0] as any).modifiers.ctrl, true);
+});
 test('unknown gaps are not neutral state; blur/focus is not Pause; held snapshots cannot fabricate presses', () => {
   const s = new RecordedDigitalState(); s.apply(pointer('move', 1)); assert.equal(s.snapshot().buttons, 0);
   assert.deepEqual(s.apply(pointer('down')), []); s.apply(pointer('up')); assert.equal(s.apply(pointer('down')).length, 1);

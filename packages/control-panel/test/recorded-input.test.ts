@@ -179,6 +179,53 @@ test('target Pause updates use the same acknowledged coordinator and wall deadli
   const send = g.send(events[0], null); const failed = assert.rejects(send, /consume-timeout/); await flush(); g.advance(5001); await failed; unblock(); await flush();
   assert.deepEqual(g.delivered, []); assert.equal(g.state.reason, 'consume-timeout');
 });
+test('repeated target Pause updates coalesce while the consumer ACK is in flight', async t => {
+  const f = setup(t, { first: null }); await f.adopt(); await f.control('reconstructionComplete');
+  const unblock = f.setBarrier('control');
+  f.registration.update({ ...f.descriptor, paused: true }); await flush();
+  f.registration.update({ ...f.descriptor, paused: true }); await flush();
+  assert.equal(f.requests.filter(r => r.action === 'pause').length, 1);
+  assert.equal(f.requests.some(r => r.action === 'release'), false);
+  unblock(); await flush();
+  assert.equal(f.state.phase, 'paused'); assert.equal(f.state.reason, '');
+  assert.equal(f.requests.some(r => r.action === 'release'), false);
+});
+test('latest target Pause wins across in-flight adoption and opposite target updates', async t => {
+  const f = setup(t, { first: null }), ready = f.setBarrier('adopt'), adoption = f.adopt(); await flush();
+  f.registration.update({ ...f.descriptor, paused: true }); f.registration.update({ ...f.descriptor, paused: true });
+  ready(); assert.equal((await adoption).paused, true); await f.control('reconstructionComplete');
+  const unblock = f.setBarrier('control');
+  f.registration.update({ ...f.descriptor, paused: false }); await flush();
+  f.registration.update({ ...f.descriptor, paused: true }); await flush();
+  unblock(); await flush(); await flush();
+  assert.equal(f.state.phase, 'paused'); assert.equal(f.requests.some(r => r.action === 'release'), false);
+});
+for (const action of ['seek','range','reconstructionComplete','pause'] as const) {
+  test(`target Pause reconciliation waits for in-flight ${action}`, async t => {
+    const f = setup(t, { first: null }); await f.adopt(); if (action !== 'reconstructionComplete') await f.control('reconstructionComplete');
+    const unblock = f.setBarrier('control');
+    const fields = action === 'seek' || action === 'range' ? { positionMs: 100, firstOffsetMs: null, ...(action === 'range' ? { inMs: 0, outMs: 500 } : {}) } : {};
+    const work = f.control(action, fields); await flush();
+    const paused = action !== 'pause';
+    f.registration.update({ ...f.descriptor, paused }); f.registration.update({ ...f.descriptor, paused });
+    await flush(); assert.equal(f.requests.some(r => r.action === 'release'), false);
+    unblock(); await work; await flush();
+    assert.equal(f.state.paused, paused); assert.equal(f.state.reason, '');
+    assert.equal(f.requests.some(r => r.action === 'release'), false);
+  });
+}
+test('non-release operations require both runtime epochs; state and release remain lease-scoped', async t => {
+  const f = setup(t, { first: null }); await f.adopt(); await f.control('reconstructionComplete'); const old = f.state;
+  await f.control('seek', { positionMs: 100, firstOffsetMs: null }); await f.control('reconstructionComplete');
+  const s = f.state, calls = f.requests.length;
+  for (const identity of [{}, { consumerEpoch: s.consumerEpoch }, { timelineEpoch: s.timelineEpoch }, { consumerEpoch: null, timelineEpoch: s.timelineEpoch }, { consumerEpoch: s.consumerEpoch, timelineEpoch: 0 }, { consumerEpoch: s.consumerEpoch, timelineEpoch: String(s.timelineEpoch) }, { consumerEpoch: s.consumerEpoch, timelineEpoch: old.timelineEpoch }, { consumerEpoch: 'old-document', timelineEpoch: s.timelineEpoch }]) {
+    await assert.rejects(f.cap.control({ leaseId: s.leaseId, commandId: s.commandId + 1, action: 'pause', ...identity } as any), /timeline-retired|invalid-control/);
+    assert.equal(f.requests.length, calls); assert.deepEqual(f.state, s);
+  }
+  await assert.rejects(f.cap.send({ leaseId: s.leaseId, deliverySequence: 1, event: events[0], nextOffsetMs: null, phase: 'play' } as any), /timeline-retired/);
+  assert.equal((await f.cap.control({ leaseId: s.leaseId, action: 'release' } as any)).phase, 'realtime');
+  assert.equal(f.cap.state(s.leaseId).phase, 'realtime');
+});
 test('backwards clocks retire input safely and explicit per-track gaps retain sequence provenance', async t => {
   const f = setup(t); await f.adopt(); await f.control('reconstructionComplete');
   await f.send({ ...events[1], trackSequence: 4, data: { type: 'gap', throughSequence: 6, reason: 'source-gap' } }, 0);
