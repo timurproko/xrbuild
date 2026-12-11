@@ -1,7 +1,10 @@
 # Recorded input foundation
 
 PR 179 delivers only the published foundation and common coordinator; no production replay target, Hands
-adapter or recorder scheduler/transport integration is included. The permanent [revision-4 shared contract](recorded-input-contract.md)
+adapter or recorder scheduler/transport integration is included in that foundation PR. The Hands follow-up
+now registers the exact running standalone page after authenticated support acknowledgement; see
+[Hands replay](hands.md#current-processing-recorded-input). The recorder's backend scheduler now consumes the selected component's sole bounded reader and orders
+normalized hands/state records through this broker; the existing recorder strip now follows its acknowledged state without owning playback pacing. The permanent [revision-4 shared contract](recorded-input-contract.md)
 preserves C1–C9 and future-adapter H1–H5 for capture and managed-app consumers. Former Hands/transport task
 groups move to a new change/PR to be planned after PR 181 merges; no adapter work starts with this delivery.
 
@@ -136,13 +139,43 @@ insert historical text. Mouse-only modifier snapshots reconstruct held state as 
 recorded neutral then fresh evidence; a pointer snapshot cannot clear a keyboard-owned held-modifier barrier.
 Transaction-route conflicts, unknown state and unbounded held/transaction history fail safely.
 
+## Hand processing and ordered state seams
+
+`RecordedHandSource` is available through the browser-safe replay entry and
+`@app/runtime/recorded-hand-source`. It operates on an existing `HandFrameIngress`; it does not register a
+target, open a reader/device or replace the current profile/correction. `reset(position,timeline)` binds only
+that ingress's input clock. `consume(event,track,silent)` preserves raw clocks while mapping capture time;
+`reconstructionComplete()` and `sample(position)` use its local input base. `release()` restores the prior
+live clock and clears input. Correction CPU and mesh transport/dispatch budgets keep their separate wall clocks.
+
+Silent reconstruction admits only the accepted causal one-second hand prefix, bounded to 2,000 observations
+and five wall seconds. It suppresses historical application callbacks while retaining SDK identity retirement;
+preview never supplies contact re-arm evidence. `visibleCapture` identifies later visible publications, not
+renders. An interactor explicitly reset with `resetRecordedInput()` consumes that evidence through the optional
+capture argument to `update`; missing/repeated/hidden evidence cannot re-arm volume, pinch/grab or poke.
+Ordinary interaction without that discontinuity flag retains its original behavior.
+
+A track requiring metadata declares `stateRecords: 1`; the actual core target must negotiate the same flag
+before adoption. Bounded `type: state` checkpoint/focus/cancel/clock-segment records use the same global
+sequence/credit/ACK frontier as observations. Checkpoints do not fabricate poses/gaps; cancellation and clock
+boundaries reset owned state without generating physical actions. Boundary origin is allowed only for state;
+cleanup origin is allowed only for state cancellation. Explicit boundary gaps additionally require the negotiated state flag. Ordinary derived/replay/cleanup observations remain
+refused. Normalized track provenance can retain a distinct track epoch, session/provider version, capture
+fidelity, initial state and bounded original clock mappings. Segmented/unknown mappings retain a null single
+offset instead of invented timing. The sole-reader backend bridge preserves these fields; a descriptor/event
+outside normalized bounds refuses before adoption, including a supported kind without a lossless normalizer.
+The existing recorder strip uses that backend rather than a renderer-owned clock; the runtime seam
+alone registers no production target. Only the authenticated, currently running standalone Hands consumer does.
+
 ## Managed authority and atomic adoption (slices A/B)
 
 These are integration seams, **not an active managed playback feature**. Core-managed native runs now connect
-actual CEF documents to the common broker/consumer through an ordered lane. Both production kind registries
-remain empty: hand, mouse, physical keyboard and text implementations belong to later slices. Transport/codecs,
-page declarations and synthetic sinks prove none of their input fidelity. Revision 4 remains pinned; there is no
-new reader, scheduler, track chooser, consent gate, editable-field suppression or recorder UI.
+actual CEF documents to the common broker/consumer through an ordered lane. Both managed-native production
+kind registries remain empty: native hand, mouse, physical keyboard and text implementations belong to later
+managed-app slices. Transport/codecs, page declarations and synthetic sinks prove none of their input fidelity.
+Revision 4 remains pinned; slice B adds no reader, scheduler, track chooser, consent gate, editable-field
+suppression or recorder UI. The standalone Hands consumer and reader-backed scheduler described above are
+separate from these managed-native kind implementations.
 
 Core creates one `ManagedRecordedInputAuthority` per managed run, supplying its opaque run epoch, owning native
 browser and exact root/approved-child routes plus resolved enabled-kind snapshots. `observeDocument` accepts

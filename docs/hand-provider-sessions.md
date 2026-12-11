@@ -97,13 +97,33 @@ an independent mesh failure; verified cleanup permits the latest requested gener
 Stopping a new gateway revokes its credentials immediately even while an older tree is joining. Panel exit starts
 both retirements and stops input owners before waiting for optional verification.
 
+## Recorded-input consumer authority
+
+The owning running standalone document may explicitly acknowledge version-1 hands/state support at
+`/api/hands/session/recorded/register`. Every operation requires the existing exact Host/Origin/fetch metadata,
+non-simple header, memory page capability and matching session ID/epoch; credentials never enter a URL or
+profile. `next`, `ack`, `pause`, `resync` and `retire` remain on that authority, not extension routes. The core
+registers a single actual hands-kind target only after this acknowledgement. At most one observation and one
+independent cancellation/control request are retained; wrong/late identity/role/sequence ACKs cannot grant credit.
+The five-wall-second operation deadline remains effective without rendering. Exact canceled ACKs are recognized
+through a bounded identity-only history: they grant no credit and cannot kill the current healthy consumer.
+Wrong identities still fail closed. SDK sampling/aging follows confirmed common-clock positions outside RAF,
+not a second extrapolating clock that can pass a remote Pause. Repeated frozen samples do not infer new input. A stalled consumer channel marks
+the target unavailable and attempts cleanup; it does not pretend the unacknowledged local consumer retired.
+
+Replay retains the same native ownership. Its muted socket drain runs without RAF, validates source health and
+returns credit without applying historical frames to ingress or raw-capture subscribers. Release and Resume
+discard pending frames and establish sequence plus mapped capture-time watermarks; Pause cannot be satisfied
+by a muted pre-Resume packet. Only fresh post-boundary input can ACK live resync. Real provider/owner loss
+uses the ordinary verified teardown, never replay-triggered reacquisition. See [current-processing replay](hands.md#current-processing-recorded-input).
+
 ## Raw recording hooks, without recorder UI
 
 `handsPage.session` exposes `recordingSource()`, `subscribeRawFrames(listener)` and `subscribeLifecycle(listener)`. Each raw listener receives its own unchanged HANDS v2 packet and decoded convenience frame before profile ingress; geometry/filter/render output is never recorded. `hands-provider-format.js` supplies bounded version-1 validation and replay; `createProviderRecording` supplies the raw capture helper. The simplified page does not mount a recorder UI.
 
 The format is `kind: xrbuild-hand-session`, version 1, `frameSpace: panel-metres`, `processing: provider-published`, `globalAdjustmentsApplied: false`, clock `windows-qpc-ms`, axes `x-right,y-up,z-viewer`. It contains whitelisted source identity/version (`core`, `workspace:<id>` or the catalog's `bundled:<id>`), original session/epoch, a frozen validated portable recording-start profile, and capture-relative samples with original sequence/capture/publication timestamps plus base64 of the complete original packet. Credentials, paths, images and unknown metadata are rejected. Caps are 16 MiB, 10,000 samples and 120 seconds. These are delivered frames with explicit sequence gaps, not lossless capture.
 
-Replay validates the whole file and every raw packet, owns a copy, takes a fresh replay epoch, applies only the recorded profile and maps original capture deltas to page time before SDK ingress. It refuses active live input and is labelled replay; the current live profile is never additionally applied. Existing CSV/image/depth/paired readers remain unchanged. Software tests compare app-default ingress, scene mapping, gestures and standard visual instances and verify raw-byte round-trip under nonidentity geometry. Hardware equivalence is still unverified.
+Legacy helper replay validates the whole file and every raw packet, owns a copy, takes a fresh replay epoch, applies only the recorded profile and maps original capture deltas to page time before SDK ingress. It refuses active live input and is labelled replay; the current live profile is never additionally applied. Existing CSV/image/depth/paired readers remain unchanged. Software tests compare app-default ingress, scene mapping, gestures and standard visual instances and verify raw-byte round-trip under nonidentity geometry. Hardware equivalence is still unverified.
 
 ### Provider data lookup: compatibility decision
 
