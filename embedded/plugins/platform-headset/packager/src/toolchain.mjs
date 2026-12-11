@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {contextPaths,inside,plain,read,relative} from './ownership.mjs';
 import {ANDROID_SDK,GRADLE,JDK,LIBRARY,installedAndroidSdk,installedGradle,installedJdk} from './install.mjs';
+import {LAUNCHER_HELPER,launcherArtifact} from './launcher-helper.mjs';
 const digest=b=>createHash('sha256').update(b).digest('hex'),loaded=new Map();
 /**
  * Every library file's identity (size, change time, file id): cheap to read, and any edit, replacement or addition
@@ -43,14 +44,14 @@ export async function loadToolchain(context){
  const d=await toolchainDescriptor(context),previous=loaded.get(d.module);if(previous&&previous!==d.fingerprint)throw Error('Headset toolchain changed after execution; restart the panel');
  const module=await import(pathToFileURL(d.module).href),library=module.default??module;
  if(!['JdkHelper','AndroidSdkTools','TwaManifest','TwaGenerator','KeyTool'].every(k=>typeof library[k]==='function'||typeof library[k]==='object'))throw Error('Configured headset library has an incompatible build API');
- loaded.set(d.module,d.fingerprint);return{...d,library};
+ loaded.set(d.module,d.fingerprint);return{...d,library,launcherAar:await launcherArtifact(context),launcherSha256:LAUNCHER_HELPER.sha256};
 }
 /** Read-only per-tool status for the setup checklist: each configured path is checked on its own, the library through the full descriptor review. */
 export async function toolchainSteps(context){
  let d=null;
  try{if(context.config.values.toolchainConfigured===true){const paths=await contextPaths(context);d=JSON.parse(await read(path.join(paths.config,relative(context.config.values.toolchainFile))));}}catch{}
  const present=async p=>typeof p==='string'&&path.isAbsolute(p)&&await plain(p).then(()=>true,()=>false);
- let library=false;try{const descriptor=await toolchainDescriptor(context,{quick:true});library=descriptor.embeddedWebViewVersion===1;}catch{}
+ let library=false;try{const descriptor=await toolchainDescriptor(context,{quick:true});library=descriptor.browserShellVersion===1;}catch{}
  const ready={jdk:await present(d?.jdkPath)||!!await installedJdk(context),'android-sdk':await present(d?.sdkPath)||!!await installedAndroidSdk(context),gradle:await present(d?.gradleCommand)||!!await installedGradle(context),library};
  // Installable rows carry their upstream license; the checklist asks before downloading.
  const jdk={id:'jdk',label:'Java JDK',installable:process.platform==='win32',termsUrl:JDK.license,detail:`Eclipse Temurin ${JDK.version}, about ${Math.round(JDK.size/1048576)} MB`};
@@ -60,5 +61,7 @@ export async function toolchainSteps(context){
  const gradle={id:'gradle',label:'Gradle',installable:sdkInstallable,...(sdkInstallable?{termsUrl:GRADLE.license}:{}),detail:jdkReady?`Gradle ${GRADLE.version}, about ${Math.round(GRADLE.size/1048576)} MB`:'Install Java JDK first'};
  const toolsReady=ready.jdk&&ready['android-sdk']&&ready.gradle,libraryInstallable=process.platform==='win32'&&toolsReady;
  const libraryStep={id:'library',label:'Packaging library',installable:libraryInstallable,...(libraryInstallable?{termsUrl:LIBRARY.license}:{}),detail:toolsReady?`Bubblewrap core ${LIBRARY.version} and offline caches for published and embedded apps, about ${Math.round(LIBRARY.installedSize/1048576)} MB plus build dependencies`:'Install Java JDK, Android SDK and Gradle first'};
- return[jdk,sdk,gradle,libraryStep].map(step=>({...step,state:ready[step.id]?'ready':'missing'}));
+ const helper=await launcherArtifact(context).then(()=>true,()=>false);
+ const launcher={id:'launcher',label:'Launcher helper',installable:process.platform==='win32',termsUrl:LAUNCHER_HELPER.license,detail:'Mode-aware public browser helper '+LAUNCHER_HELPER.version+'; separate SDK license acceptance required'};
+ return[jdk,sdk,gradle,launcher,libraryStep].map(step=>({...step,state:step.id==='launcher'?(helper?'ready':'missing'):ready[step.id]?'ready':'missing'}));
 }

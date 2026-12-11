@@ -45,10 +45,12 @@ test('headset pipeline embeds the source-export bytes before signing, through it
     TwaManifest: class { data: unknown; constructor(data: unknown) { this.data = data; } toJson() { return this.data; } },
     TwaGenerator: class { async createTwaProject(dir: string) { await fs.mkdir(path.join(dir, 'app/src/main'), { recursive: true }); await fs.writeFile(path.join(dir, 'app/build.gradle'), '// fixture'); } },
   };
+  const helper = path.join(root, 'helper.aar'); await fs.writeFile(helper, 'synthetic-compile-fixture');
   const beforeEnv = JSON.stringify(process.env);
-  const packager = await createPackager(context, { loadToolchain: async () => ({ library, jdkPath: path.join(root, 'jdk'), sdkPath: path.join(root, 'sdk'), manifestOptions: {}, gradleCommand: process.execPath }),
+  const packager = await createPackager(context, { loadToolchain: async () => ({ library, launcherAar: helper, jdkPath: path.join(root, 'jdk'), sdkPath: path.join(root, 'sdk'), manifestOptions: {}, gradleCommand: process.execPath }),
     buildApk: async (o: any, toolchain: any) => buildApk(o, toolchain, async (_command: string, dir: string, env: NodeJS.ProcessEnv) => {
       assert.equal(signed, false, 'embedding must precede signing');
+      assert.equal(o.startMode, 'framed', 'frozen run mode reaches the actual packager');
       for (const [name, expected] of Object.entries(exported.files)) assert.equal(hash(await fs.readFile(path.join(dir, 'app/src/main/assets/source', name))), expected, name);
       assert.equal(await fs.readFile(path.join(dir, 'app/src/main/assets/app/index.html'), 'utf8'), '<html>Headset</html>');
       const unsigned = path.join(dir, 'app/build/outputs/apk/release/app-release-unsigned.apk');
@@ -60,13 +62,13 @@ test('headset pipeline embeds the source-export bytes before signing, through it
       await new Promise<void>((resolve, reject) => execFile(process.execPath, ['-e', `require('node:fs').writeFileSync(${JSON.stringify(unsigned)}, Buffer.from(${JSON.stringify(apk.toString('base64'))}, 'base64'))`], { cwd: dir, env, windowsHide: true }, error => error ? reject(error) : resolve()));
     }) });
   const options = { app, runtimeDir: '', plugins: [], selection: { input: 'none', display: 'desktop', platform: '' }, source, icon,
-    identity: { id: 'com.example.app', title: 'Headset fixture', version: '1.0.0' }, projectName: 'Headset fixture', launchUrl: 'https://example.test/apps/fixture/',
+    headsetStartMode: 'framed' as const, identity: { id: 'com.example.app', title: 'Headset fixture', version: '1.0.0' }, projectName: 'Headset fixture', launchUrl: 'https://example.test/apps/fixture/',
     out: path.join(workspace, 'output'), workDir: path.join(workspace, 'work'), log() {} };
   // Observe the canonical source at the published target boundary in a separate pipeline run.
   // Stop before any target work; no private source-staging API or alternate exporter is used.
   const observed = new Error('source observed');
   await assert.rejects(buildDelivery({ name: 'source-probe', needs: { built: true, source: true },
-    async prepare(input: any) { exported = input.source; throw observed; }, async build() { throw observed; },
+    async prepare(input: any) { assert.ok(Object.isFrozen(input.project)); assert.equal(input.project.headsetStartMode, 'framed'); exported = input.source; throw observed; }, async build() { throw observed; },
   }, options, path.join(root, 'source-probe')), (error: unknown) => error === observed);
   assert.ok(exported!);
   const result = await buildDelivery(packager, options, path.join(root, 'staged'));

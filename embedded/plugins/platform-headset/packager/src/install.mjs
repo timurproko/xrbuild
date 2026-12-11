@@ -10,6 +10,7 @@ import {execFile, spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {contextPaths} from './ownership.mjs';
+import {launcherArtifact as installedLauncherArtifact} from './launcher-helper.mjs';
 
 /** Eclipse Temurin JDK 17 (Windows x64), the OpenJDK line Android build tooling expects. */
 export const JDK = Object.freeze({
@@ -365,7 +366,7 @@ function runGradleOnline(command, dir, env, log, signal) {
     const bat = /\.(bat|cmd)$/i.test(command);
     const child = spawn(bat ? 'cmd.exe' : command, bat ? ['/d', '/s', '/c', `"${command}" ${args.join(' ')}`] : args, {cwd: dir, env, windowsHide: true, ...(bat ? {windowsVerbatimArguments: true} : {})});
     let pending = '';
-    const read = chunk => { pending += chunk.toString(); const parts = pending.split(/\r?\n/); pending = parts.pop(); for (const line of parts) if (/^> |BUILD|Download|FAILURE|error|wrong|Installing/i.test(line)) log(line.trim().slice(0, 200)); };
+    const read = chunk => { pending += chunk.toString(); const parts = pending.split(/\r?\n/); pending = parts.pop(); for (const line of parts) if (line.trim()) log(line.trim().slice(0, 2000)); };
     child.stdout.on('data', read); child.stderr.on('data', read);
     const release = stopOnCancel(child, signal);
     child.on('error', reject);
@@ -386,9 +387,10 @@ export async function installedLibrary(context) {
  * Installs the packaging library, warms an offline Gradle dependency cache, writes toolchain.json and turns on
  * `toolchainConfigured` (not shown in Settings). Needs the JDK, Android SDK and Gradle rows ready.
  */
-export async function installLibrary(context, {log, buildApk, serveIcon, npm = runNode, gradle = runGradleOnline, saveConfig, signal}) {
+export async function installLibrary(context, {log, buildApk, serveIcon, npm = runNode, gradle = runGradleOnline, launcher = installedLauncherArtifact, saveConfig, signal}) {
   const jdk = await installedJdk(context), sdk = await installedAndroidSdk(context), gradleTool = await installedGradle(context);
   if (!jdk || !sdk || !gradleTool) throw Error('Install Java JDK, Android SDK and Gradle first');
+  const launcherAar = await launcher(context);
   const {config} = await contextPaths(context);
   await relocateTools(config, log);
   const tools = toolsFolder(config), root = path.join(config, 'toolchain');
@@ -426,10 +428,10 @@ export async function installLibrary(context, {log, buildApk, serveIcon, npm = r
   const warm = path.join(tools, `.warmup-${randomUUID()}`), userHome = gradlePath.userHome;
   const icon = await serveIcon(WARMUP_ICON);
   try {
-    const toolchain = {library, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, manifestOptions: {...LIBRARY.manifestOptions}};
+    const toolchain = {library, launcherAar, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, manifestOptions: {...LIBRARY.manifestOptions}};
     // A plain marker error: the build wrapper rewrites thrown values into Errors, keeping only their message.
     const WARMED = 'headset warm-up build complete', stop = Error(WARMED);
-    for (const embed of [false, true]) await buildApk({embed, projectDir: path.join(warm, embed ? 'embedded' : 'mobile'), cacheDir: userHome, packageId: 'com.xrbuild.warmup', title: 'Warmup', host: 'example.com', scopePath: '/',
+    for (const embed of [false, true]) await buildApk({embed, startMode:'immersive', projectDir: path.join(warm, embed ? 'embedded' : 'mobile'), cacheDir: userHome, packageId: 'com.xrbuild.warmup', title: 'Warmup', host: 'example.com', scopePath: '/',
       iconUrl: icon.url, version: '0.1.0', versionCode: 1, assets: {built: {root: warm, files: {}}, source: {root: warm, files: {}}},
       keystore: path.join(warm, 'unused.keystore'), alias: 'unused', password: 'unused-warmup', log}, toolchain,
       async (command, dir, env) => { await gradle(command, dir, env, log, signal); throw stop; }).catch(error => { if (error?.message !== WARMED) throw error; });
@@ -450,7 +452,7 @@ export async function installLibrary(context, {log, buildApk, serveIcon, npm = r
   const files = await inventory(root);
   const descriptor = {version: 1, reviewed: true,
     source: {url: LIBRARY.url, version: LIBRARY.version, sha256: LIBRARY.sha256, license: 'Apache-2.0', notice: LIBRARY.notice},
-    module: LIBRARY.module, files, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, gradleReadOnlyCache: readOnly, embeddedWebViewVersion: 1, manifestOptions: {...LIBRARY.manifestOptions}};
+    module: LIBRARY.module, files, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, gradleReadOnlyCache: readOnly, browserShellVersion: 1, manifestOptions: {...LIBRARY.manifestOptions}};
   await fs.writeFile(path.join(config, 'toolchain.json'), JSON.stringify(descriptor, null, 1) + '\n');
   await saveConfig({toolchainConfigured: true, toolchainFile: 'toolchain.json'});
   await record(config, {library: {version: LIBRARY.version, path: root, files: files.length}});

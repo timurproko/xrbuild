@@ -73,8 +73,9 @@ test('real AAPT2 asset filtering is caught by final signed-APK verification',{sk
  assert.equal(unzipFixture(defaultBytes).some(([name])=>name==='assets/source/.hidden/required.js'),false);
  assert.throws(()=>verifyApkAssets(defaultBytes,f.assets),/missing verified asset/);
  let signed=false;
+ const helper=path.join(f.root,'helper.aar');await fs.writeFile(helper,'synthetic-compile-fixture');
  const library={JdkHelper:class{},AndroidSdkTools:{async create(){return{checkBuildTools:async()=>true,zipalign:async(from,to)=>fs.copyFile(from.slice(1,-1),to.slice(1,-1)),apksigner:async(_key,_password,_alias,_again,aligned,out)=>{signed=true;await fs.copyFile(aligned,out);}};}},TwaManifest:class{constructor(data){this.data=data;}toJson(){return this.data;}},TwaGenerator:class{async createTwaProject(dir){await fs.mkdir(path.join(dir,'app'),{recursive:true});await fs.writeFile(path.join(dir,'app/build.gradle'),'// fixture');}}};
- await assert.rejects(buildApk({projectDir:path.join(f.root,'configured'),assets:f.assets,packageId:'com.example.fixture',title:'Fixture',host:'example.test',scopePath:'/',iconUrl:'http://127.0.0.1:1/icon.png',version:'1.0.0',versionCode:10000,keystore:'test-only',alias:'test',password:'test-only',log(){}},{library,jdkPath:f.root,sdkPath:f.root,gradleCommand:aapt2,manifestOptions:{}},async(_command,dir,env)=>{
+ await assert.rejects(buildApk({projectDir:path.join(f.root,'configured'),assets:f.assets,packageId:'com.example.fixture',title:'Fixture',host:'example.test',scopePath:'/',iconUrl:'http://127.0.0.1:1/icon.png',version:'1.0.0',versionCode:10000,keystore:'test-only',alias:'test',password:'test-only',log(){}},{library,launcherAar:helper,jdkPath:f.root,sdkPath:f.root,gradleCommand:aapt2,manifestOptions:{}},async(_command,dir,env)=>{
   assert.equal(env.ANDROID_AAPT_IGNORE,ASSET_IGNORE_PATTERN);assert.match(await fs.readFile(path.join(dir,'app/build.gradle'),'utf8'),/ignoreAssetsPattern = "!\."/);
   const unsigned=path.join(dir,'app/build/outputs/apk/release/app-release-unsigned.apk');await fs.mkdir(path.dirname(unsigned),{recursive:true});await run(dir,unsigned,env);
  }),/missing verified asset/);

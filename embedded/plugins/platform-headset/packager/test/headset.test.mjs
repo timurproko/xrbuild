@@ -3,12 +3,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
-import {createPackager,launcherRoute,serveIcon} from '../src/packager.mjs';
+import {createPackager as actualCreatePackager,launcherRoute,serveIcon} from '../src/packager.mjs';
 import {contextPaths,read} from '../src/ownership.mjs';
 import {signingStep} from '../src/signing.mjs';
 import {identityErrors,versionCode} from '../src/identity.mjs';
 import {buildApk,twaManifestData,embedAssets} from '../src/mobile-build.mjs';
-import {toolchainDescriptor} from '../src/toolchain.mjs';
+import {toolchainDescriptor,toolchainSteps} from '../src/toolchain.mjs';
+// Signing/ownership tests isolate the external licensed artifact; its real consent/pin has a separate suite.
+const createPackager=(context,dependencies={})=>actualCreatePackager(context,{...dependencies,toolchainSteps:async c=>(await toolchainSteps(c)).map(s=>s.id==='launcher'?{...s,state:'ready'}:s)});
 import {verifyApkAssets} from '../src/apk-assets.mjs';
 import {apkFixture} from './zip-fixture.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -36,7 +38,7 @@ test('embedded default needs no publisher; published mode omits built assets and
  const f=await fixture(t);const modes=[];
  const p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:async o=>{
   modes.push(o.embed);
-  if(o.embed){assert.equal(o.host,'appassets.androidplatform.net');assert.ok(o.assets.built.files['app/index.html']);}
+  if(o.embed){assert.equal(o.host,'127.0.0.1');assert.ok(o.assets.built.files['app/index.html']);}
   else{assert.equal(o.host,'example.test');assert.equal(o.scopePath,'/apps/test/');assert.deepEqual(o.assets.built.files,{});}
   return f.fake(o);
  }});
@@ -51,7 +53,7 @@ async function configuredTools(f){
  const module=Buffer.from('export default {};'),notice=Buffer.from('Synthetic test notice');
  await f.write(path.join(f.config,'toolchain/index.mjs'),module);await f.write(path.join(f.config,'toolchain/LICENSE'),notice);
  const gradle=await f.write(path.join(f.root,'gradle'),'synthetic-tool-not-executable');
- await f.write(path.join(f.config,'toolchain.json'),JSON.stringify({version:1,reviewed:true,embeddedWebViewVersion:1,source:{url:'https://example.test/source.tgz',version:'1.0.0',sha256:'a'.repeat(64),license:'Test-only',notice:'LICENSE'},module:'index.mjs',files:[{path:'index.mjs',sha256:hash(module)},{path:'LICENSE',sha256:hash(notice)}],jdkPath:f.root,sdkPath:f.root,gradleCommand:gradle,manifestOptions:{}}));
+ await f.write(path.join(f.config,'toolchain.json'),JSON.stringify({version:1,reviewed:true,browserShellVersion:1,source:{url:'https://example.test/source.tgz',version:'1.0.0',sha256:'a'.repeat(64),license:'Test-only',notice:'LICENSE'},module:'index.mjs',files:[{path:'index.mjs',sha256:hash(module)},{path:'LICENSE',sha256:hash(notice)}],jdkPath:f.root,sdkPath:f.root,gradleCommand:gradle,manifestOptions:{}}));
  f.context.config.values.toolchainConfigured=true;
 }
 for(const missing of ['signing folder','package folder','android.keystore','secret.json'])test(`app signing preflight reports missing ${missing} without staging or replacing identity`,async t=>{
@@ -83,7 +85,7 @@ test('missing signing row retains the full directory for the longest accepted pa
 test('complete synthetic signing status is app-specific and leaves identity bytes unchanged',async t=>{
  const f=await fixture(t);await configuredTools(f);const p=await createPackager(f.context);
  const identity=f.options.project.identity,status=await p.setupStatus({identity});
- assert.equal(status.state,'ready');assert.equal(status.steps.length,5);assert.ok(status.steps.every(s=>s.state==='ready'));
+ assert.equal(status.state,'ready');assert.equal(status.steps.length,6);assert.ok(status.steps.every(s=>s.state==='ready'));
  assert.equal((await p.setupStatus({identity:{...identity,id:'com.example.other'}})).state,'setup-required');
  assert.equal((await p.setupStatus({identity:{...identity,id:'../escape'}})).state,'unavailable');
  assert.equal((await p.setupStatus({identity})).state,'ready');
@@ -166,7 +168,8 @@ test('asset embedding refuses changed source bytes and escaping destinations',as
 
 test('the library build uses offline child configuration, no global PATH changes or implicit installation',async t=>{
  const f=await fixture(t),before=process.env.PATH,calls=[];const library={JdkHelper:class{constructor(proc){assert.notEqual(proc.env,process.env);assert.ok(proc.env.PATH.includes('bin'));}},AndroidSdkTools:{async create(){return{checkBuildTools:async()=>true,zipalign:async()=>{},apksigner:async(a,b,c,d,e,out)=>{await fs.writeFile(out,await apkFixture({built:f.options.built,source:f.options.source}));calls.push('signed');}};}},TwaManifest:class{constructor(data){this.data=data;}toJson(){return this.data;}},TwaGenerator:class{async createTwaProject(dir){await f.write(path.join(dir,'app/build.gradle'),'// generated fixture');await f.write(path.join(dir,'app/build/outputs/apk/release/app-release-unsigned.apk'),'unsigned');}}};
- const work=path.join(f.workspace,'mobile');const result=await buildApk({projectDir:work,packageId:'com.example.app',title:'Test',host:'example.test',scopePath:'/apps/test/',iconUrl:'http://127.0.0.1:1/icon.png',version:'0.1.0',versionCode:100,assets:{built:f.options.built,source:f.options.source},keystore:'existing',alias:'mobile',password:'secret',log(){}},{library,jdkPath:f.root,sdkPath:f.root,paths:{workspace:f.workspace},gradleCommand:'configured',manifestOptions:{}},async(command,dir,env)=>{assert.equal(command,'configured');assert.equal(dir,work);assert.equal(env.GRADLE_USER_HOME,path.join(f.workspace,'gradle'));assert.equal(env.TEMP,path.join(f.workspace,'temp'));assert.equal(env.TMP,env.TEMP);assert.equal(env.ANDROID_AAPT_IGNORE,'!.');assert.match(await fs.readFile(path.join(dir,'app/build.gradle'),'utf8'),/ignoreAssetsPattern = "!\."/);assert.equal(await fs.readFile(path.join(dir,'app/src/main/assets/source/src/main.js'),'utf8'),'export const value=42;');assert.equal(await fs.readFile(path.join(dir,'app/src/main/assets/app/index.html'),'utf8'),'<title>test</title>');calls.push('offline');});
+ const helper=await f.write(path.join(f.workspace,'helper.aar'),'synthetic-compile-fixture');
+ const work=path.join(f.workspace,'mobile');const result=await buildApk({projectDir:work,packageId:'com.example.app',title:'Test',host:'example.test',scopePath:'/apps/test/',iconUrl:'http://127.0.0.1:1/icon.png',version:'0.1.0',versionCode:100,assets:{built:f.options.built,source:f.options.source},keystore:'existing',alias:'mobile',password:'secret',log(){}},{library,launcherAar:helper,jdkPath:f.root,sdkPath:f.root,paths:{workspace:f.workspace},gradleCommand:'configured',manifestOptions:{}},async(command,dir,env)=>{assert.equal(command,'configured');assert.equal(dir,work);assert.equal(env.GRADLE_USER_HOME,path.join(f.workspace,'gradle'));assert.equal(env.TEMP,path.join(f.workspace,'temp'));assert.equal(env.TMP,env.TEMP);assert.equal(env.ANDROID_AAPT_IGNORE,'!.');assert.match(await fs.readFile(path.join(dir,'app/build.gradle'),'utf8'),/ignoreAssetsPattern = "!\."/);assert.equal(await fs.readFile(path.join(dir,'app/src/main/assets/source/src/main.js'),'utf8'),'export const value=42;');assert.equal(await fs.readFile(path.join(dir,'app/src/main/assets/app/index.html'),'utf8'),'<title>test</title>');await f.write(path.join(dir,'app/build/outputs/apk/release/app-release-unsigned.apk'),'unsigned-fixture');calls.push('offline');});
  assert.equal(verifyApkAssets(await fs.readFile(result),{built:f.options.built,source:f.options.source}),true);assert.deepEqual(calls,['offline','signed']);assert.equal(process.env.PATH,before);
  const m=twaManifestData({packageId:'com.example.app',host:'example.test',scopePath:'/apps/test/',title:'Test',version:'0.1.0',versionCode:100,keystore:'existing',alias:'mobile',iconUrl:'http://127.0.0.1:1/icon.png'},{immersive:true});assert.equal(m.fullScopeUrl,'https://example.test/apps/test/');assert.equal(m.immersive,true);assert.equal(m.startUrl,'/apps/test/?app-xr=enter');
 });

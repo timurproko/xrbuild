@@ -18,13 +18,15 @@ Approved capability implementation: do not wait for PR #182. Honor Custom `app.j
 
 ## 3. One mode-aware browser shell packages all four combinations
 
-- [ ] 3.1 Explicitly provision the pinned mode-capable public helper/generator and transitive offline caches through consent-based setup, with license/provenance checks; test missing/changed capability guidance without changing signing or ownership modules.
-- [ ] 3.2 Generate one common launcher using the selected content descriptor, with immersive versus windowed manifest/application mode and the helper's actual browser route; test both modes with both content sources and explicit missing-browser diagnostics without silent fallback.
-- [ ] 3.3 Compose the layers in mobile-build and retain existing asset merging, source inclusion, alignment/signing boundaries, hash verification and output protections; run focused existing asset and core-pipeline regression tests.
-- [ ] 3.4 Compile/link all four generated synthetic projects with explicitly supplied native tools and inspect their APK binary manifests/resources with AAPT2; assert mode/category, referenced strings, content URL/service configuration and payload membership, plus routing tests against the actual pinned helper.
-- [ ] 3.5 Compile the common generated launcher/service in a synthetic offline Gradle build using fixture identity resources, not personal keys; report required tools and actual command results instead of counting mock APKs as native compilation.
-- [ ] 3.6 Deliver the one-build Embedded + Immersive diagnostic and the exact offline cold-launch/resume/Stop instructions from design.md; require the owner's recorded successful check before claiming local immersive device acceptance, otherwise report that acceptance as blocked.
-- [ ] 3.7 Update the headset integration README with the four-combination matrix, reviewed toolchain update and device-evidence limits; confirm no signing/ownership implementation was changed.
+- [x] 3.1 Explicitly provision the pinned mode-capable public helper/generator and transitive offline caches through consent-based setup, with license/provenance checks; test missing/changed capability guidance without changing signing or ownership modules.
+- [x] 3.2 Generate one common launcher using the selected content descriptor, with immersive versus windowed manifest/application mode and the helper's actual browser route; test both modes with both content sources and explicit missing-browser diagnostics without silent fallback.
+- [x] 3.3 Compose the layers in mobile-build and retain existing asset merging, source inclusion, alignment/signing boundaries, hash verification and output protections; run focused existing asset and core-pipeline regression tests.
+- [x] 3.4 Compile/link all four generated synthetic projects with explicitly supplied native tools and inspect their APK binary manifests/resources with AAPT2; assert mode/category, referenced strings, content URL/service configuration and payload membership, plus routing tests against the actual pinned helper.
+- [x] 3.5 Compile the common generated launcher/service in a synthetic offline Gradle build using fixture identity resources, not personal keys; report required tools and actual command results instead of counting mock APKs as native compilation.
+- [x] 3.6 Deliver the one-build Embedded + Immersive diagnostic and the exact offline cold-launch/resume/Stop instructions from design.md; require the owner's recorded successful check before claiming local immersive device acceptance, otherwise report that acceptance as blocked.
+- [x] 3.7 Update the headset integration README with the four-combination matrix, reviewed toolchain update and device-evidence limits; confirm no signing/ownership implementation was changed.
+
+Device acceptance is still open: the diagnostic APK and panel are delivered for the owner's check, not a claim of tested headset rendering, trust or activation.
 
 ## 4. Runtime startup follows the frozen Headset run mode
 

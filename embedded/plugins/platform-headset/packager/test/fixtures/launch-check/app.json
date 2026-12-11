@@ -1,0 +1,11 @@
+{
+  "name": "Headset launch check",
+  "description": "Synthetic offline first-launch diagnostic; no devices are started by building it.",
+  "kind": "app",
+  "entry": "dist",
+  "scripts": { "build": "build", "dev": "dev" },
+  "target": "webxr",
+  "platform": "headset",
+  "headset": { "startMode": "immersive", "hands": false, "controllers": false },
+  "plugins": { "headset": { "id": "com.example.xrlaunchcheck", "title": "Headset launch check", "version": "0.1.0" } }
+}

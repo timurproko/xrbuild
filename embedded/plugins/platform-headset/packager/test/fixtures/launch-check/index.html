@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="app-xr-start-policy" content="1"><title>Headset launch check</title><style>body{margin:0;color:#e4efff;background:#071426;font:18px system-ui}pre{padding:24px;white-space:pre-wrap}button{padding:16px;margin:12px}canvas{width:100%;height:100vh}</style></head><body><pre id="status">Checking bundled content…</pre><button id="enter">Enter explicitly (not a cold-launch pass)</button><canvas id="scene" hidden></canvas><script type="module">
+const status=document.querySelector('#status'),canvas=document.querySelector('#scene'),button=document.querySelector('#enter');
+const policy=new URLSearchParams(location.search).get('app-xr');
+let supported=false,active=false,frames=0,marker='not loaded',problem='',session;
+const lines=()=>['HEADSET LAUNCH CHECK',`origin: ${location.origin}`,`secure context: ${window.isSecureContext}`,`immersive-vr support: ${supported}`,`presenting: ${active&&frames>0}`,`XR frames: ${frames}`,`asset: ${marker}`,`start policy: ${policy??'unmarked'}`,problem].filter(Boolean);
+function report(){status.textContent=lines().join('\n');}
+try{marker=(await fetch('./asset-marker.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('bundled marker missing');return r.json();})).marker;supported=await navigator.xr?.isSessionSupported('immersive-vr')??false;}catch(e){problem=e.name+': '+e.message;}report();
+const gl=canvas.getContext('webgl',{xrCompatible:true,alpha:false});
+function shader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+let render;
+function prepare(){
+ const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,'attribute vec3 p;attribute vec2 uv;uniform mat4 projection;uniform mat4 view;varying vec2 v;void main(){v=uv;gl_Position=projection*view*vec4(p,1.0);}'));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,'precision mediump float;varying vec2 v;uniform sampler2D image;void main(){gl_FragColor=texture2D(image,v);}'));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.useProgram(program);
+ const vertices=new Float32Array([-0.8,0.5,-1.7,0,0,-0.8,-0.5,-1.7,0,1,0.8,-0.5,-1.7,1,1,-0.8,0.5,-1.7,0,0,0.8,-0.5,-1.7,1,1,0.8,0.5,-1.7,1,0]);const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
+ const p=gl.getAttribLocation(program,'p'),uv=gl.getAttribLocation(program,'uv');gl.enableVertexAttribArray(p);gl.vertexAttribPointer(p,3,gl.FLOAT,false,20,0);gl.enableVertexAttribArray(uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,20,12);
+ const text=document.createElement('canvas');text.width=1280;text.height=800;const ctx=text.getContext('2d'),texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ const projection=gl.getUniformLocation(program,'projection'),viewMatrix=gl.getUniformLocation(program,'view');
+ render=(frame,space)=>{const pose=frame.getViewerPose(space);if(!pose)return;frames++;ctx.fillStyle='#071426';ctx.fillRect(0,0,1280,800);ctx.fillStyle='#e4efff';ctx.font='30px monospace';lines().forEach((line,i)=>ctx.fillText(line,30,60+i*68));gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,text);gl.bindFramebuffer(gl.FRAMEBUFFER,session.renderState.baseLayer.framebuffer);gl.clearColor(0.02,0.05,0.12,1);gl.clear(gl.COLOR_BUFFER_BIT);for(const view of pose.views){const area=session.renderState.baseLayer.getViewport(view);gl.viewport(area.x,area.y,area.width,area.height);gl.uniformMatrix4fv(projection,false,view.projectionMatrix);gl.uniformMatrix4fv(viewMatrix,false,view.transform.inverse.matrix);gl.drawArrays(gl.TRIANGLES,0,6);}};
+}
+let entering=false;
+async function enter(){if(entering||active)return;entering=true;try{if(!gl)throw Error('WebGL unavailable');await gl.makeXRCompatible();prepare();session=await navigator.xr.requestSession('immersive-vr');session.updateRenderState({baseLayer:new XRWebGLLayer(session,gl)});const space=await session.requestReferenceSpace('local');active=true;canvas.hidden=false;button.hidden=true;session.addEventListener('end',()=>{active=false;canvas.hidden=true;button.hidden=false;report();});const tick=(time,frame)=>{if(!active)return;render(frame,space);session.requestAnimationFrame(tick);};session.requestAnimationFrame(tick);problem='';}catch(e){problem=e.name+': '+e.message;}finally{entering=false;report();}}
+button.onclick=enter;
+if(policy==='enter'&&supported)void enter();
+navigator.xr?.addEventListener?.('sessiongranted',()=>{if(policy!=='framed')void enter();});
+if(new URLSearchParams(location.search).get('app-local')==='1')setInterval(()=>void fetch(location.pathname,{method:'HEAD',cache:'no-store'}).catch(()=>{}),30000);
+</script></body></html>
