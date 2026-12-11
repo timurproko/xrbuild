@@ -3,7 +3,8 @@
 A workspace packager can offer a guided toolchain installation without adding platform-specific commands to the public core. The packager module already exports `name`, `target`, `identityFields`, `validate` and `build`. Add **both** optional hooks when the platform needs tools that are not already installed:
 
 ```ts
-async setupStatus() {
+async setupStatus(options) {
+  // options?.identity is the selected app's resolved package identity, frozen by the panel.
   // Read-only: do not download tools, accept terms, create keys, or change the project.
   return { state: 'setup-required', reason: 'Install the package toolchain', termsUrl: 'https://example.test/terms' };
   // Or { state: 'ready' }, or { state: 'unavailable', reason: '...' }.
@@ -16,7 +17,7 @@ async setup({ log, acceptTerms }) {
 
 A packager may also return `steps`: an ordered checklist of `{id, label, state: 'ready'|'missing'|'blocked', detail?, installable?, termsUrl?}`. Setup then opens a checklist dialog instead of one job; an installable missing step shows Install, enabled once its license checkbox is ticked, and calls `setup({log, acceptTerms, step, signal})` for that step only. Honour `signal` so Cancel stops the step's processes. The Headset plugin uses this to install a pinned JDK, Android SDK, Gradle and its packaging library into `config/plugins/platform-headset/`.
 
-The panel checks status for the selected project and packager; only `ready` enables **Build package**. `setup-required` replaces it with **Setup**. The separate `/api/projects/<id>/package-setup` action runs setup as a background job. After setup, the server checks status again and marks the job successful only if tools are ready. The dialog then closes; the developer starts **Build package** with a separate click. Failed jobs retain logs and allow retry. A packager without these hooks is unchanged.
+The panel checks status for the selected project and packager, passing `{ identity }` with the same resolved package identity used by Build; only `ready` enables **Build package**. Existing no-argument hooks remain compatible. A tool-only setup-step recheck may omit the app identity. Packagers that require an existing per-app signing identity should include a non-installable checklist row and manual provisioning guidance when it is missing or incomplete; status and setup must never create or adopt keys. `setup-required` replaces it with **Setup**. The separate `/api/projects/<id>/package-setup` action runs setup as a background job. After setup, the server checks status again and marks the job successful only if tools are ready. The dialog then closes; the developer starts **Build package** with a separate click. Failed jobs retain logs and allow retry. A packager without these hooks is unchanged.
 
 Keep status fast, read-only and accurate after restart. Setup should resume safely after interrupted downloads, avoid touching existing signing keys, never print secrets to job logs or errors, and use the user's explicit acknowledgement before agreeing to external terms. A direct package-build request is also gated by the current status. Publishing a site and building its installed launcher remain independent operations. The private workspace packager owns the actual installer, signing and device validation.
 
