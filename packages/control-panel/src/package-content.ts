@@ -13,6 +13,7 @@ import type { ProgressSink } from './progress-report.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isCursorScale, isCursorStyle } from '@app/runtime';
 import { isAppVersion } from '@app/runtime/core';
+import { privateSigningPath } from './private-signing-path.ts';
 
 export const RUNTIME_MANIFEST = 'xrb-runtime.json';
 const HOST_FILES = new Set(['app-host.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'natives_blob.bin', 'libcef.dll', 'chrome_elf.dll', 'libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll']);
@@ -87,6 +88,7 @@ export interface ContentFile { relative: string; hash: string; source?: string; 
 export interface ContentPlan { root: string; files: ContentFile[] }
 export async function digest(file: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
+  if (privateSigningPath(file)) throw new Error('Private signing material is not a package input');
   await plainPath(file);
   const handle = await fs.open(file, 'r');
   try {
@@ -247,6 +249,7 @@ async function copyContentPass(content: ContentPlan, destination: string, signal
  */
 export async function checkedCopy(source: string, target: string, expected: string, signal?: AbortSignal): Promise<number> {
   signal?.throwIfAborted();
+  if (privateSigningPath(source)) throw new Error('Private signing material is not a package input');
   await plainPath(source); await plainPath(target, true); await fs.mkdir(path.dirname(target), { recursive: true });
   const input = await fs.open(source, 'r');
   let size: number, hash: string;

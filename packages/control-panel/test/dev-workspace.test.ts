@@ -75,7 +75,8 @@ test('snapshot skips signing before reads, including aliases, and refresh preser
   await f.write('projects/unsorted/sample/signing/art.js', 'ordinary authored asset');
   await fs.symlink(path.join(f.source, signing), path.join(f.source, 'alias-to-private-signing'), 'junction');
   const originalRead = fs.readFile.bind(fs);
-  for (const method of ['readFile', 'copyFile', 'readdir'] as const) {
+  // Metadata enumeration is allowed for device/file-id isolation; signing contents must stay unopened.
+  for (const method of ['readFile', 'copyFile', 'open'] as const) {
     const original = fs[method].bind(fs) as (...args: any[]) => any;
     t.mock.method(fs, method, (...args: any[]) => {
       assert.ok(!String(args[0]).replaceAll('\\', '/').includes('/config/plugins/platform-neutral/signing'), `must skip private ${method}`);
