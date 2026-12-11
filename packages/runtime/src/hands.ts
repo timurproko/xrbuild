@@ -176,7 +176,10 @@ export function isValidHand(h: WireHand): boolean {
 export class HandInput {
   private readonly opts: Settings;
   private readonly tracks = new Map<number, Track>();
-  private readonly listeners = new Set<(e: HandEvent) => void>();
+  private readonly listeners = new Map<(e: HandEvent) => void, boolean>();
+  private silentDepth = 0;
+  /** Reconstruct causal input state without emitting historical application actions. */
+  silently<T>(work: () => T): T { this.silentDepth++; try { return work(); } finally { this.silentDepth--; } }
   /** capture time of the newest HANDS message */
   private newestCapture = -Infinity;
 
@@ -185,8 +188,8 @@ export class HandInput {
     this.opts = { ...DEFAULT_HAND_INPUT, ...given };
   }
 
-  on(fn: (e: HandEvent) => void): () => void {
-    this.listeners.add(fn);
+  on(fn: (e: HandEvent) => void, duringReconstruction = false): () => void {
+    this.listeners.set(fn, duringReconstruction);
     return () => this.listeners.delete(fn);
   }
 
@@ -375,6 +378,6 @@ export class HandInput {
   }
 
   private emit(e: HandEvent): void {
-    for (const fn of this.listeners) fn(e);
+    for (const [fn, internal] of this.listeners) if (!this.silentDepth || internal) fn(e);
   }
 }

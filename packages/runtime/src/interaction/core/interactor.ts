@@ -9,6 +9,7 @@ import type { SceneHand } from '../../scene-hands.ts';
 import { GrabTarget, PinchTarget, PokeTarget, VolumeTarget, type AnyTarget, type EventSource, type RaySource, type Target, type TargetEvent, type TargetKind } from './targets.ts';
 import { DEFAULT_TUNING, type InteractionTuning } from './tuning.ts';
 
+const HAND_JOINTS = Array.from({ length: 21 }, (_, i) => i);
 export const MOUSE_ID = -1;
 /** Ids of controller and hand ray pointers start here and count down (-2, -3, ...): never a hand id (>= 0) or the mouse. */
 export const FIRST_CONTROLLER_ID = -2;
@@ -118,6 +119,14 @@ export class Interactor {
   private readonly now: () => number;
   /** While set, only targets inside this object take input (an open dialog): nothing behind it reacts. */
   private modal: THREE.Object3D | null = null;
+  private recordedBarrier = false;
+  private rearm = new Map<number, { sequence: number | null; pinch: boolean; grab: boolean; armed: Set<AnyTarget> }>();
+  private visibleCapture = new Set<number>();
+  /** Explicit input discontinuity only. Ordinary live interaction keeps its existing policy. */
+  resetRecordedInput(): void {
+    for (const [id, c] of [...this.captures]) if (!this.rays.has(id)) this.end(id, c, 'lost');
+    this.memory.clear(); this.rearm.clear(); this.visibleCapture.clear(); this.recordedBarrier = true;
+  }
 
   constructor(options: InteractorOptions = {}) {
     this.tuning = { ...DEFAULT_TUNING, ...options.tuning };
@@ -149,6 +158,7 @@ export class Interactor {
     this.targets.delete(target);
     for (const [id, c] of this.captures) if (c.target === target) this.end(id, c, 'removed');
     this.frames.delete(target);
+    for (const state of this.rearm.values()) state.armed.delete(target);
     this.resetState(target);
   }
 
@@ -210,7 +220,21 @@ export class Interactor {
    * One frame. `hands` are the current scene hands (coasting hands included); `unitsPerMetre`
    * is the scene's scale (runtime.metre). Targets whose hand is gone are released.
    */
-  update(hands: SceneHand[], unitsPerMetre: number): void {
+  update(hands: SceneHand[], unitsPerMetre: number, capture?: { sequence: number; visible: boolean }): void {
+    this.visibleCapture.clear();
+    if (this.recordedBarrier) {
+      const present = new Set(hands.map(h => h.hand.id));
+      for (const id of this.rearm.keys()) if (!present.has(id)) this.rearm.delete(id);
+      for (const h of hands) {
+        let state = this.rearm.get(h.hand.id);
+        if (!state) { state = { sequence: null, pinch: false, grab: false, armed: new Set() }; this.rearm.set(h.hand.id, state); }
+        if (!h.hand.coasting && capture?.visible && Number.isSafeInteger(capture.sequence) && capture.sequence >= 0 && (state.sequence === null || capture.sequence > state.sequence)) {
+          state.sequence = capture.sequence; this.visibleCapture.add(h.hand.id);
+          if (!h.hand.pinching && this.observed(h, [KP.THUMB_TIP, KP.INDEX_TIP])) state.pinch = true;
+          if (!h.hand.grabbing && !h.hand.pinching && this.observed(h, HAND_JOINTS)) state.grab = true;
+        }
+      }
+    }
     this.unitsPerMetre = unitsPerMetre;
     for (const t of this.targets) this.frames.set(t, this.frameOf(t));
     const present = new Map<number, SceneHand>();
@@ -550,9 +574,21 @@ export class Interactor {
     return null;
   }
 
+  private observed(h: SceneHand, joints: readonly number[]) {
+    const o = h.hand.observations;
+    return !!o && joints.every(i => o.supported[i] === true && o.ageMs[i] !== null && Number.isFinite(o.ageMs[i]) && o.ageMs[i]! >= 0 && o.ageMs[i]! <= 250);
+  }
+
   private candidate(t: AnyTarget, h: SceneHand, mem: HandMemory, pinchEdge: boolean, grabEdge: boolean): Candidate | null {
     const f = this.frames.get(t)!;
     const tune = this.tuningOf(t);
+    const barrier = this.recordedBarrier ? this.rearm.get(h.hand.id) : undefined;
+    const joints = t.kind === 'poke' ? [KP.INDEX_TIP] : t.kind === 'pinch' ? [KP.THUMB_TIP, KP.INDEX_TIP] : HAND_JOINTS;
+    const fresh = this.visibleCapture.has(h.hand.id) && this.observed(h, joints) && (t.kind !== 'volume' || h.points.length === 21);
+    if (barrier && fresh && !barrier.armed.has(t)) {
+      if (t.kind === 'volume' && h.points.every(w => this.toLocal(f, w).distanceTo(t.position) >= t.radius * 1.2)) barrier.armed.add(t);
+      if (t.kind === 'poke') { const tip = this.toLocal(f, h.tip); if (tip.z - t.top >= Math.max(0, tune.holdLift)) barrier.armed.add(t); }
+    }
     if (t.kind === 'poke') {
       const tip = this.toLocal(f, h.tip);
       const inside = this.insideWithMargin(t, tip.x, tip.y, tune.pokeMargin);
@@ -565,7 +601,7 @@ export class Interactor {
       }
       // Inside an open modal a finger already behind the raised sheet still uses its controls: the surface is taken
       // at the fingertip (following it back out), so the touch ring shows there and a further push presses.
-      if (this.modal && gap < -tune.pokeArmDepth && !mem.armed.has(t)) {
+      if (this.modal && !barrier && gap < -tune.pokeArmDepth && !mem.armed.has(t)) {
         top = Math.max(mem.behind.get(t) ?? tip.z, tip.z);
         mem.behind.set(t, top);
         gap = tip.z - top;
@@ -575,8 +611,8 @@ export class Interactor {
       if (gap > -tune.pokeArmDepth) mem.armed.add(t);
       const hoverLimit = mem.hovered.has(t) ? tune.hoverRelease : tune.hoverDistance;
       const depth = Math.min(t.travel, Math.max(0, -gap));
-      const armed = mem.armed.has(t);
-      const engage = armed && depth >= t.travel * tune.pressAt;
+      const armed = mem.armed.has(t) || !!barrier?.armed.has(t);
+      const engage = armed && depth >= t.travel * tune.pressAt && (!barrier || fresh && barrier.armed.has(t));
       if (gap > hoverLimit || (gap < 0 && !armed)) return null;
       const proximity = gap >= 0 ? 1 - Math.min(1, gap / tune.hoverDistance) : 1;
       const lateral = Math.hypot(tip.x - t.centre.x, tip.y - t.centre.y);
@@ -588,7 +624,7 @@ export class Interactor {
       const d = p.distanceTo(t.position);
       const limit = mem.hovered.has(t) ? radius * 1.2 : radius;
       if (d > limit) return null;
-      const engage = d <= radius && (pinchEdge || (t.kind === 'grab' && grabEdge));
+      const engage = d <= radius && (pinchEdge && (!barrier || fresh && barrier.pinch) || t.kind === 'grab' && grabEdge && (!barrier || fresh && barrier.grab));
       // While the fingers are already closed (no edge), the target is not available to this hand.
       if (!engage && (h.hand.pinching || (t.kind === 'grab' && h.hand.grabbing))) return null;
       return { target: t, distance: d, proximity: 1 - Math.min(1, d / radius), engage, local: p, world: h.pinchPoint.clone(), depth: 0, points: [] };
@@ -603,7 +639,7 @@ export class Interactor {
     const n = insideW.length;
     if (n === 0) return null;
     const mean = sum.divideScalar(n);
-    const engage = n >= tune.volumeEngage;
+    const engage = n >= tune.volumeEngage && (!barrier || fresh && barrier.armed.has(t));
     return { target: t, distance: mean.distanceTo(t.position), proximity: Math.min(1, n / tune.volumeEngage), engage, local: mean, world: this.toWorld(t, f, mean), depth: 0, points: insideW };
   }
 
