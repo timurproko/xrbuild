@@ -64,9 +64,7 @@ function chosen(m) {
 function hint(m) {
   const { schema } = chosen(m);
   if (!schema) return 'This schema was deleted. Builds use Default until you choose another.';
-  if (schema.builtIn) return '';
-  const n = usedBy(schema.id);
-  return `Used by ${apps(n)}. Each gets a change at its next build.`;
+  return '';
 }
 
 /** The section's markup, drawn from the schemas already read (a short loading line before the first read). */
