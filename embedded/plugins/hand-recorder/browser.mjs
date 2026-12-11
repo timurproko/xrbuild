@@ -37,7 +37,7 @@ export function mount(host) {
   }
   function rename(entry, element) {
     if (editing || mutation) return;
-    selected = entry.id; editing = true;
+    select(entry.id); editing = true;
     let editor;
     const finish = (save, name) => {
       editor?.dispose(); editing = false; signature = ''; renderList(); renderControls();
@@ -179,7 +179,7 @@ export function mount(host) {
       if (disposed || generation !== readGeneration) return;
       state = next;
       if(next.capture?.saveSerial>lastSaveSerial&&next.entries.some(e=>e.id===next.capture.latestSavedId)&&!editing){
-        lastSaveSerial=next.capture.saveSerial;selected=next.capture.latestSavedId;rangeDraft=null;at=chosen()?.in??0;
+        lastSaveSerial=next.capture.saveSerial;rangeDraft=null;select(next.capture.latestSavedId);
         if(next.capture.latestSavedPartialReason)host.ui.notify({id:'hand-recorder-prefix',title:'Input recorder',message:next.capture.latestSavedPartialReason.endsWith('-prefix')?'Saved the known input prefix; the native stop boundary is unverified.':'Saved a partial input clip; some input was unavailable.',tone:'warn'});
       }
       if(next.capture?.error&&next.capture.error!==lastCaptureError)report(new Error(next.capture.error));

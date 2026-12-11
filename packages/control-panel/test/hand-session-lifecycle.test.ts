@@ -41,7 +41,7 @@ async function fixture(t: any, heartbeatMs = 1000000, rawPublications?: RawHandP
     return { status: response.status, body: await response.json() };
   };
   const client = (intercept?: (url: string, next: () => Promise<Response>) => Promise<Response>, options: object = {}) => {
-    const view = { active: false, replaying: false, profile: handProfile(), clears: 0, async setProfile(p: any) { this.profile = p; return true; }, beginSession() { this.active = true; return true; }, clearSession() { this.active = false; this.clears++; }, clearHands() {}, pushFrame() { return true; } };
+    const view = { active: false, replaying: false, frozen:false,setFrozen(value:boolean){this.frozen=value;}, profile: handProfile(), clears: 0, async setProfile(p: any) { this.profile = p; return true; }, beginSession() { this.active = true; return true; }, clearSession() { this.active = false; this.clears++; }, clearHands() {}, pushFrame() { return true; } };
     class Socket { readyState = 1; constructor() { sockets.push(this); } close() {} send() {} }
     const session = createHandsSession({ view, Socket, decode: () => null, frame: () => 1, cancel: () => {}, onStatus: (s: any) => statuses.push(s),
       fetcher: (url: string, options: any) => { if (url.endsWith('/bootstrap')) bootstraps++; const next = () => fetch(origin + url, { ...options, headers: { ...options.headers, origin, 'sec-fetch-site': 'same-origin' } }); return intercept ? intercept(url, next) : next(); }, ...options });
@@ -74,6 +74,56 @@ test('Hands page changes its local Pause only after backend acknowledgement',asy
   const f=await fixture(t),client=f.client();
   try{await client.session.start(selection);await client.session.setPaused(true);assert.equal(client.session.paused,true);assert.equal(f.service.captureState()!.paused,true);await client.session.setPaused(false);assert.equal(client.session.paused,false);await client.session.stop();}
   finally{client.session.dispose();await f.close();}
+});
+
+for(const paused of [true,false])test(`lost applied Hands ${paused?'Pause':'Resume'} reply reconciles the same owned viewport`,async t=>{
+  const f=await fixture(t);let lose=false,pauseCalls=0;
+  const {session,view}=f.client(async(url,next)=>{if(url.endsWith('/pause'))pauseCalls++;const response=await next();if(lose&&url.endsWith('/pause'))throw new Error('Synthetic lost control reply');return response;});
+  try{
+    await session.start(selection);if(!paused)await session.setPaused(true);lose=true;pauseCalls=0;
+    await session.setPaused(paused);assert.equal(pauseCalls,1,'an uncertain write is never replayed');assert.equal(session.paused,paused);assert.equal(view.frozen,paused);assert.equal(f.service.captureState()!.paused,paused);
+    await session.status();await delay(1100);assert.equal(session.paused,paused);assert.equal(view.frozen,paused);assert.equal(f.acquired,1);assert.equal(f.released,0);
+  }finally{session.dispose();await f.close();}
+});
+test('authenticated status and heartbeat reconcile Pause without reviving stale reads',async t=>{
+  const f=await fixture(t);let hold=false,release!:()=>void,held=false;
+  const {session,view}=f.client(async(url,next)=>{const response=await next();if(hold&&url.endsWith('/status')){hold=false;held=true;await new Promise<void>(resolve=>release=resolve);}return response;});
+  try{
+    await session.start(selection);hold=true;const stale=session.status();await until(()=>held);
+    await session.setPaused(true);release();await stale;assert.equal(view.frozen,true,'an older status cannot undo a verified Pause');
+    const owner=(f.service as any).current.owner,sessionId=f.service.captureState()!.sessionId;
+    await f.call('/pause',{sessionId,paused:false},owner);await session.status();assert.equal(session.paused,false);assert.equal(view.frozen,false);
+    await f.call('/pause',{sessionId,paused:true},owner);await until(()=>session.paused);assert.equal(view.frozen,true,'ordinary heartbeat reconciles authenticated state too');
+  }finally{session.dispose();await f.close();}
+});
+test('a stale heartbeat cannot undo a newer acknowledged Hands Pause',async t=>{
+  const f=await fixture(t);let hold=true,held=false,release!:()=>void;
+  const {session,view}=f.client(async(url,next)=>{const response=await next();if(hold&&url.endsWith('/heartbeat')){hold=false;held=true;await new Promise<void>(resolve=>release=resolve);}return response;});
+  try{await session.start(selection);await until(()=>held);await session.setPaused(true);release();await delay(20);assert.equal(session.paused,true);assert.equal(view.frozen,true);assert.equal(f.service.captureState()!.paused,true);}
+  finally{release?.();session.dispose();await f.close();}
+});
+test('unverifiable Hands control retires instead of leaving capture and viewport disagreeing',async t=>{
+  const f=await fixture(t);let uncertain=false;
+  const {session}=f.client(async(url,next)=>{if(uncertain&&url.endsWith('/status'))throw new Error('Synthetic lost state reply');const response=await next();if(uncertain&&url.endsWith('/pause'))throw new Error('Synthetic lost control reply');return response;});
+  try{await session.start(selection);uncertain=true;await assert.rejects(session.setPaused(true),/lost control reply/);assert.equal(session.active,false);assert.equal(f.service.captureState()!.running,false);assert.equal(f.released,1);}
+  finally{session.dispose();await f.close();}
+});
+test('a control that never reached Hands cannot be blindly retried or treated as applied',async t=>{
+  const f=await fixture(t);const {session}=f.client(async(url,next)=>{if(url.endsWith('/pause'))throw new Error('Synthetic lost request');return next();});
+  try{await session.start(selection);await assert.rejects(session.setPaused(true),/lost request/);assert.equal(session.active,false);assert.equal(f.service.captureState()!.running,false);assert.equal(f.released,1);}
+  finally{session.dispose();await f.close();}
+});
+test('Hands controls serialize while a Pause response is delayed',async t=>{
+  const f=await fixture(t);let first=true,held=false,release!:()=>void;
+  const {session,view}=f.client(async(url,next)=>{const response=await next();if(first&&url.endsWith('/pause')){first=false;held=true;await new Promise<void>(resolve=>release=resolve);}return response;});
+  try{await session.start(selection);const pause=session.setPaused(true);await until(()=>held);const resume=session.setPaused(false);await delay(20);assert.equal(f.service.captureState()!.paused,true,'Resume waits for the preceding control');release();await Promise.all([pause,resume]);assert.equal(view.frozen,false);assert.equal(session.paused,false);assert.deepEqual(f.captures.slice(-2).map(s=>s.paused),[true,false]);}
+  finally{session.dispose();await f.close();}
+});
+test('late uncertain-control reconciliation cannot freeze a replacement Hands session',async t=>{
+  const f=await fixture(t);let lose=true,hold=false,held=false,release!:()=>void;
+  const {session,view}=f.client(async(url,next)=>{const response=await next();if(lose&&url.endsWith('/pause')){lose=false;hold=true;throw new Error('Synthetic lost control reply');}if(hold&&url.endsWith('/status')){hold=false;held=true;await new Promise<void>(resolve=>release=resolve);}return response;});
+  try{await session.start(selection);const old=session.setPaused(true);await until(()=>held);await session.stop();await session.start(selection);const id=f.service.captureState()!.sessionId;release();await old;assert.equal(session.active,true);assert.equal(session.paused,false);assert.equal(view.frozen,false);assert.equal(f.service.captureState()!.sessionId,id);assert.equal(f.released,1);}
+  finally{session.dispose();await f.close();}
 });
 
 test('Hands binds a private raw bootstrap to its existing acquisition, and observer disposal never releases that lease', async t => {
