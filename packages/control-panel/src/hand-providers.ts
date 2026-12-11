@@ -6,6 +6,7 @@ import { pluginEnabled, pluginOwnsPath, resolvePluginCatalog, type PluginCatalog
 export interface HandProviderKey { owner: string; id: string }
 export interface HandProvider extends HandProviderKey {
   label: string;
+  version?: string;
   transport: 'native' | 'webxr';
   runtimeName?: string;
   purpose: 'tracked' | 'synthetic' | 'replay';
@@ -39,7 +40,7 @@ export function handRegistry(catalog: PluginCatalog, native: ProviderList, prese
       const reason = !enabled ? 'Provider is disabled' : !selected ? 'Provider origin is ambiguous or not selected' : plugin.nativeProblem
         ?? (native.unsafe ? native.error ?? 'Native discovery is unsafe' : matches.length !== 1 ? 'Input binary is missing, rejected or not owned by this provider' : 'Not started; device availability checked at launch');
       providers.push({ owner: plugin.key, id: declaration.id, label: declaration.label ?? plugin.meta.title ?? declaration.id,
-        transport: 'native', runtimeName: declaration.runtimeName, purpose: declaration.purpose, available, reason,
+        transport: 'native', runtimeName: declaration.runtimeName, version: matches[0]?.version, purpose: declaration.purpose, available, reason,
         aliases: [declaration.runtimeName, ...(plugin.meta.panelProviderNames?.[declaration.runtimeName] ? [plugin.meta.panelProviderNames[declaration.runtimeName]] : [])] });
     }
   }

@@ -298,6 +298,12 @@ No method starts/stops a provider, acquires/releases its device lease or admits 
 alone does not enable Record, write files or add capture/playback behavior. Browser contribution lifecycle,
 shared polling/session helpers and the existing disabled Record tooltip remain unchanged.
 
+## Capture-target metadata (version 1)
+
+Selected extensions receive optional `context.capabilities.inputCaptureTargetsV1` through the published plugin API types. `snapshot()` and abort-owned `subscribe(listener)` return bounded actual run/session descriptors with target/epoch/session/header identity, enabled-kind policy, running/acknowledged Pause, monotonic transition time and matching raw-hand source descriptors. This is observation metadata, not acquisition or replay authority. An enabled input kind without an adapter must make recording unavailable, not silently select a subset.
+
+Raw source `clockMapping` is either null or the synchronized original-QPC-to-panel monotonic offset and uncertainty. Pin it with source/observation epochs; original capture/publication clocks remain evidence. Receipt time and freshness age are not clock substitutes. Managed launch metadata retains the resolved native provider's version. Standalone Hands Pause is acknowledged through its existing authenticated owner/session route before its view freezes; another page cannot change that session or capture time. Shared `inputActivityV1` remains the only capture/playback reservation.
+
 ## Debug module and topics
 
 The core owns the `/debug/` page, its route, the menu entry and the reserved `/debug/` and `/charts/` prefixes. The

@@ -4,7 +4,7 @@
   "private": true,
   "description": "Local developer control panel: projects, builds, packages, runs on the display, debug views",
   "type": "module",
-  "exports": { "./packaging": "./src/packaging.ts", "./testing": "./src/testing.ts", "./dev": "./src/dev.ts", "./extensions": "./src/panel-extensions.ts", "./raw-hand-publications": "./src/raw-hand-publications.ts", "./recorded-input": "./src/recorded-input.ts" },
+  "exports": { "./packaging": "./src/packaging.ts", "./testing": "./src/testing.ts", "./dev": "./src/dev.ts", "./extensions": "./src/panel-extensions.ts", "./raw-hand-publications": "./src/raw-hand-publications.ts", "./recorded-input": "./src/recorded-input.ts", "./capture-targets": "./src/capture-targets.ts" },
   "dependencies": {
     "@app/runtime": "workspace:*",
     "@xr-build/app-icon": "workspace:*",

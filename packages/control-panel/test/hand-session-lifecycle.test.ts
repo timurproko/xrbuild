@@ -54,6 +54,27 @@ async function fixture(t: any, heartbeatMs = 1000000, rawPublications?: RawHandP
     async close() { mode = 'running'; children.forEach(c => c.exit()); await service.close(); await new Promise<void>(r => server.close(() => r())); },
   };
 }
+test('acknowledged Hands Pause is owner-bound and visible to capture independently of frames',async t=>{
+  const f=await fixture(t);
+  try{
+    const owner=(await f.call('/bootstrap',{})).body.capability,other=(await f.call('/bootstrap',{})).body.capability;
+    const started=await f.call('',selection,owner),sessionId=started.body.sessionId;f.advance(100);
+    assert.equal((await f.call('/pause',{sessionId,paused:true},other)).status,403);
+    assert.equal((await f.call('/pause',{sessionId:'old',paused:true},owner)).status,403);
+    assert.equal(f.service.captureState()!.paused,false);
+    assert.equal((await f.call('/pause',{sessionId,paused:true},owner)).body.paused,true);assert.equal(f.service.captureState()!.changedAtMs,100);
+    f.advance(60000);assert.equal(f.service.captureState()!.paused,true);
+    assert.equal((await f.call('/pause',{sessionId,paused:false},owner)).body.paused,false);assert.equal(f.service.captureState()!.changedAtMs,60100);
+    assert.equal(f.acquired,1);assert.equal(f.released,0);
+    await f.call('/stop',{sessionId},owner);assert.equal(f.service.captureState()!.running,false);
+  }finally{await f.close();}
+});
+test('Hands page changes its local Pause only after backend acknowledgement',async t=>{
+  const f=await fixture(t),client=f.client();
+  try{await client.session.start(selection);await client.session.setPaused(true);assert.equal(client.session.paused,true);assert.equal(f.service.captureState()!.paused,true);await client.session.setPaused(false);assert.equal(client.session.paused,false);await client.session.stop();}
+  finally{client.session.dispose();await f.close();}
+});
+
 test('Hands binds a private raw bootstrap to its existing acquisition, and observer disposal never releases that lease', async t => {
   const broker = new RawHandPublicationBroker(() => performance.now(), () => ({ close() {} }));
   let producer: RawProducer | undefined;

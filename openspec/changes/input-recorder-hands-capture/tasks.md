@@ -1,8 +1,8 @@
 ## 1. Published capture target and clock metadata
 
-- [ ] 1.1 Publish scoped passive capture-target/clock interfaces with exact epochs and enabled-kind policy; verify synthetic target/raw broker tests and no acquisition calls.
-- [ ] 1.2 Bind actual managed-run and Hands lifecycle/acknowledged Pause, including transition timestamps; verify owner authorization, pause/resume and retirement fixtures.
-- [ ] 1.3 Preserve managed launch provider version and document/pin the public boundary; verify provider, plugin API surface/browser tests and strict types.
+- [x] 1.1 Publish scoped passive capture-target/clock interfaces with exact epochs and enabled-kind policy; verify synthetic target/raw broker tests and no acquisition calls.
+- [x] 1.2 Bind actual managed-run and Hands lifecycle/acknowledged Pause, including transition timestamps; verify owner authorization, pause/resume and retirement fixtures.
+- [x] 1.3 Preserve managed launch provider version and document/pin the public boundary; verify provider, plugin API surface/browser tests and strict types.
 
 ## 2. Owned bounded hands capture lifecycle
 

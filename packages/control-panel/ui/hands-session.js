@@ -205,7 +205,13 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
     get active() { return !!current && !current.retired; },
     get paused() { return !!current?.paused && !current.retired; },
     /** Freezes the preview on its last hands while the session keeps acquiring; Resume draws live frames again. */
-    setPaused(value) { const s = current; if (!s || s.retired) return; s.paused = !!value; clearTimeout(s.freshness); view.setFrozen?.(s.paused); if (!s.paused) s.lastFresh = now(); },
+    async setPaused(value) {
+      const s=current;if(!s||s.retired)return;
+      const result=await request('/pause',{sessionId:s.sessionId,paused:!!value});
+      if(current!==s||s.retired)return;
+      s.paused=!!result.paused;clearTimeout(s.freshness);view.setFrozen?.(s.paused);if(!s.paused)s.lastFresh=now();
+      notify({phase:s.paused?'paused':'waiting',source:s.source,epoch:s.epoch,sessionId:s.sessionId,diagnostic:s.diagnostic||''});
+    },
     get stopping() { return !!current?.retired && !current.unresolved; },
     get blocked() { return !!current?.unresolved; },
     recordingSource() { const s = current; return s && !s.retired && s.accepted && view.profile ? { kind: 'xrbuild-hand-session', version: 1, source: { owner: s.source.owner, id: s.source.id, ...(s.source.version ? { version: s.source.version } : {}) }, sessionId: s.sessionId, epoch: s.epoch, profile: view.profile, frameSpace: 'panel-metres', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms', axes: 'x-right,y-up,z-viewer' } : null; },

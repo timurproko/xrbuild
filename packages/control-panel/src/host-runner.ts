@@ -6,6 +6,8 @@
 // its device in a bad state.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { compatibleLaunchUrl } from '@app/runtime/core';
+import { randomUUID } from 'node:crypto';
+import type { InputCaptureTargetState } from './capture-targets.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -46,6 +48,7 @@ export interface ForeignHost {
 }
 
 export interface RunState {
+  capture?: { epoch: string; enabledKinds: string[]; changedAtMs: number };
   projectId: string | null;
   /** Display name captured at launch, used to group the app's debug topics. */
   projectName?: string;
@@ -76,6 +79,7 @@ export interface RunState {
 }
 
 export interface PreviewRequest {
+  captureInputKinds?: string[];
   projectId: string;
   /** Panel notices shown first in this run's log (for example Hand input skipped on this platform). */
   notices?: string[];
@@ -90,6 +94,7 @@ export interface PreviewRequest {
 }
 
 export interface RunRequest {
+  captureInputKinds?: string[];
   projectId: string;
   projectName?: string;
   debugPreset?: string;
@@ -364,6 +369,10 @@ export class HostRunner extends EventEmitter {
   state(): RunState {
     return { ...this.s };
   }
+  captureState(): InputCaptureTargetState | null {
+    const s=this.s,c=s.capture;if(!c||!s.projectId||s.projectId===DEBUG_SESSION_ID)return null;
+    return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',running:s.phase==='running',paused:!!s.paused,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
+  }
 
   logLines(): string[] {
     return [...this.log];
@@ -377,6 +386,8 @@ export class HostRunner extends EventEmitter {
   private set(patch: Partial<RunState>): void {
     // A new or ended run is never paused.
     if (patch.phase === 'idle' || patch.phase === 'starting') patch = { ...patch, paused: false };
+    const capture=patch.capture??this.s.capture;
+    if(capture&&((patch.phase!==undefined&&patch.phase!==this.s.phase)||(patch.paused!==undefined&&patch.paused!==this.s.paused)))patch={...patch,capture:{...capture,changedAtMs:performance.now()}};
     this.s = { ...this.s, ...patch };
     this.emit('state', this.state());
   }
@@ -422,7 +433,7 @@ export class HostRunner extends EventEmitter {
     this.startEpoch++;
     this.log = [];
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
-    this.set({ projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       const devUrl = mode === 'dev' ? await this.startDev(req) : null;
       const browser = await launch(devUrl);
@@ -474,7 +485,7 @@ export class HostRunner extends EventEmitter {
     let host: ChildProcess | null = null;
     let closed: Promise<void> | null = null;
     this.log = [];
-    this.set({ projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: req.debugPreset, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: req.debugPreset, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       if (req.acquisitionHelper && req.handPolicy === 'native') {
         await this.checkAcquisitionHost(req.hostExe); current();
@@ -505,7 +516,7 @@ export class HostRunner extends EventEmitter {
       this.addLog(`[panel] ${path.basename(req.hostExe)} ${args.join(' ')}`);
       const { APP_HAND_LEASE_TICKET: _ambientTicket, ...hostEnvironment } = withoutRawObserverEnvironment(process.env);
       if (this.rawPublications && rawObservationLaunch(req)) {
-        try { this.rawObserver = this.rawPublications.createProducer({ targetId: req.projectId, sessionId: req.handProfileRunId ?? String(epoch), kind: 'app', origin: new URL(req.panelUrl!).origin, sources: req.rawSources! }); }
+        try { this.rawObserver = this.rawPublications.createProducer({ targetId: req.projectId, sessionId: this.s.capture!.epoch, kind: 'app', origin: new URL(req.panelUrl!).origin, sources: req.rawSources! }); }
         catch { /* Optional observation cannot prevent ordinary acquisition. */ }
       }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.

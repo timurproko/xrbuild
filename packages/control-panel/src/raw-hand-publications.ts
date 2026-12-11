@@ -7,7 +7,7 @@ export const RAW_HAND_PUBLICATION_LIMITS = Object.freeze({ records: 64, bytes: 8
 export const RAW_HAND_PUBLICATION_FORMAT = Object.freeze({ frameSpace: 'panel-metres', axes: 'x-right,y-up,z-viewer', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms' } as const);
 export interface RawSource { owner: string; id: string; runtimeName: string; label?: string; version?: string }
 export interface RawIdentity { sourceId: string; sourceEpoch: string; observationEpoch: string; targetId: string; sessionId: string; owner: string; provider: string }
-export interface RawSourceDescriptor extends RawIdentity { version: 1; label: string; providerVersion: string; kind: 'app' | 'hands'; eligible: boolean; reason: string; lastSequence: number; captureAgeMs: number | null; uncertaintyMs: number | null }
+export interface RawSourceDescriptor extends RawIdentity { version: 1; label: string; providerVersion: string; kind: 'app' | 'hands'; eligible: boolean; reason: string; lastSequence: number; captureAgeMs: number | null; uncertaintyMs: number | null; clockMapping: { offsetMs: number; uncertaintyMs: number } | null }
 export interface RawPublication extends RawIdentity { version: 1; kind: 'publication'; sequence: number; captureTimeMs: number; publishTimeMs: number; frameSize: number; nativeHands: Uint8Array; frame: HandsMessage }
 export interface RawGap extends RawIdentity { version: 1; kind: 'gap'; sequence: number; throughSequence: number; captureTimeMs: number | null; publishTimeMs: number | null; reason: string; joint: number }
 export interface RawTerminal extends RawIdentity { version: 1; kind: 'terminal'; reason: string; lastAcceptedSequence: number; firstMissingSequence: number | null; drainComplete: boolean }
@@ -106,6 +106,7 @@ export class RawHandPublicationBroker {
   private describe(s: SourceState) {
     const d = structuredClone(s.descriptor), age = s.offset === null || !s.intact ? null : this.now() - (s.capture + s.offset);
     d.captureAgeMs = age; d.uncertaintyMs = s.uncertainty; d.lastSequence = s.sequence;
+    d.clockMapping = s.offset === null || s.uncertainty === null ? null : { offsetMs: s.offset, uncertaintyMs: s.uncertainty };
     d.reason = s.retired ? d.reason : !s.running ? 'no-running-source' : !s.supported ? 'runtime-unsupported' : !s.intact ? 'waiting-for-data' : s.offset === null || s.uncertainty === null || s.uncertainty > 50 ? 'clock-unavailable' : age! > 250 || age! < -(s.uncertainty + 50) ? 'stale-data' : '';
     d.eligible = !d.reason; return d;
   }
@@ -164,7 +165,7 @@ export class RawProducer {
     const group: SourceState['group'] = { records: [], bytes: 0 };
     this.sources = info.sources.map(source => {
       for (const v of [source.owner, source.id, source.runtimeName]) assert(text(v));
-      const s: SourceState = { descriptor: { version: 1, sourceId: randomUUID(), sourceEpoch: epoch, observationEpoch: epoch, targetId: info.targetId, sessionId: info.sessionId, owner: source.owner, provider: source.id, label: source.label ?? source.id, providerVersion: source.version ?? '', kind: info.kind, eligible: false, reason: 'runtime-unsupported', lastSequence: 0, captureAgeMs: null, uncertaintyMs: null }, sequence: 0, capture: -1, published: -1, intact: false, running: false, supported: false, retired: false, offset: null, uncertainty: null, records: [], next: 0, terminal: null, group, handles: new Set() };
+      const s: SourceState = { descriptor: { version: 1, sourceId: randomUUID(), sourceEpoch: epoch, observationEpoch: epoch, targetId: info.targetId, sessionId: info.sessionId, owner: source.owner, provider: source.id, label: source.label ?? source.id, providerVersion: source.version ?? '', kind: info.kind, eligible: false, reason: 'runtime-unsupported', lastSequence: 0, captureAgeMs: null, uncertaintyMs: null, clockMapping: null }, sequence: 0, capture: -1, published: -1, intact: false, running: false, supported: false, retired: false, offset: null, uncertainty: null, records: [], next: 0, terminal: null, group, handles: new Set() };
       broker.register(s); return s;
     });
   }
