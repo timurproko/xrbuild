@@ -20,7 +20,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-11-input-recorder-hands-capture/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-11-input-recorder-hands-capture/acceptance.md",
   "finalizedDate": "2026-12-11",
-  "specBaseSha": "d2726228f4cf9c2e47bba4c9e51d00f759403e7f",
+  "specBaseSha": "85742164d67caa116c670686a840e0e82c96f668",
   "acceptanceScenarios": [
     "Running Hands and hands-only managed apps capture fresh raw hands without acquiring another provider.",
     "Acknowledged target Pause excludes time and input, while backend Max saves once without frames or visible UI.",
@@ -30,10 +30,10 @@ The maintainer integration decision accepts these scenarios:
     "Unsupported enabled kinds remain unavailable, and Hands capture excludes panel and camera interactions.",
     "Input recorder naming preserves the technical plugin identity, duration configuration and existing sidecars."
   ],
-  "archiveDigest": "37fa3c0d6692ba171ac2b24c19843752ea4ee2ecb63e952932dabcfe86b5e3a7",
+  "archiveDigest": "e36d31dcab3bbd2ed40793e1caf94a0cb06518a9ebd495adb416095302ee985b",
   "specDigest": "ded9ae9e67defcb47d078009240adbe29c90d07209c48f7a2a5926d2e7235ccd",
   "tasksDigest": "0b3d17f2ec848aaf3f059fc30356f59d0ae4c3eb1fc2a072a0eab6d6fe312e55",
-  "evidenceDigest": "9002d8081fe7754514bcb22c1c6a35793bdb10e562fc1e80afa12fc3edce25ea",
+  "evidenceDigest": "9139ece590a5a6294f1f90d890a71b9e54aa207b7462a7366b50bbe03ced51c8",
   "knownGaps": []
 }
 ```
