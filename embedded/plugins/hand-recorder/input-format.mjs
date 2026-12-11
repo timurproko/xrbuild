@@ -23,7 +23,7 @@ export function state(s, bound = 256) {
 export function validateTrack(t) {
   fields(t, ['trackId','kind','schema','source','capture','units','clock','initialState','bounds']);
   demand(label(t.trackId) && Object.hasOwn(SCHEMAS, t.kind)); fields(t.schema, ['id','version']); demand(t.schema.id === SCHEMAS[t.kind] && t.schema.version === 1);
-  fields(t.source, ['owner','id','sourceEpoch','trackEpoch'], ['sessionId','providerVersion']); demand(Object.values(t.source).every(v => v === null || label(v)));
+  fields(t.source, ['owner','id','sourceEpoch','trackEpoch'], ['sessionId','providerVersion']); demand(['owner','id','sourceEpoch','trackEpoch'].every(k => label(t.source[k])) && Object.entries(t.source).every(([k,v]) => k === 'providerVersion' && v === null || label(v)));
   fields(t.capture, ['stage','fidelity']); demand(label(t.capture.stage) && label(t.capture.fidelity));
   demand(t.units === ({ hands: 'panel-metres:x-right,y-up,z-viewer', mouse: 'normalized-surface', keyboard: 'utf16' })[t.kind]);
   fields(t.clock, ['domain','mappings']); demand(label(t.clock.domain) && Array.isArray(t.clock.mappings) && t.clock.mappings.length > 0 && t.clock.mappings.length <= 128);
@@ -50,9 +50,14 @@ export function validateEvent(track, e, p = progress(), duration = Infinity) {
   else if (d.type === 'gap') { fields(d, ['type','throughSequence','reason']); demand(integer(d.throughSequence) && d.throughSequence >= sequence && label(d.reason)); sequence = d.throughSequence; }
   else if (d.type === 'focus') { fields(d, ['type','focused']); demand(typeof d.focused === 'boolean'); }
   else if (d.type === 'cancel') { fields(d, ['type','reason']); demand(label(d.reason)); }
-  else if (d.type === 'clock-segment') { fields(d, ['type','mapping']); mapping(d.mapping); }
+  else if (d.type === 'clock-segment') { fields(d, ['type','mapping']); mapping(d.mapping); const previous = p.mapping ?? track.clock.mappings.at(-1); demand(d.mapping.segment > previous.segment && d.mapping.sourceOriginMs >= previous.sourceOriginMs && d.mapping.offsetOriginMs >= p.offset, 'Invalid clock segment transition'); }
   else if (track.kind === 'hands') {
-    fields(d, ['type','sample']); demand(d.type === 'publication'); validateSample(d.sample, p.sample); demand(e.sourceSequence === d.sample.sequence && e.clocks.captureMs === d.sample.captureTimeMs && e.clocks.publishMs === d.sample.publishTimeMs); p.sample = { sequence: d.sample.sequence, captureTimeMs: d.sample.captureTimeMs, publishTimeMs: d.sample.publishTimeMs };
+    fields(d, ['type','sample']); demand(d.type === 'publication');
+    fields(d.sample, ['sequence','captureTimeMs','publishTimeMs','frame']);
+    fields(d.sample.frame, ['type','version','seq','hostTimeMs','captureTimeMs','trackingHz','capabilities','hands']);
+    fields(d.sample.frame.capabilities, ['pinch','grab','palm']);
+    demand(Array.isArray(d.sample.frame.hands)); for (const hand of d.sample.frame.hands) fields(hand, ['id','handedness','grabbing','pinch','keypoints','scores','pinchPositions','grabPosition','palm']);
+    validateSample(d.sample, p.sample); demand(e.sourceSequence === d.sample.sequence && e.clocks.captureMs === d.sample.captureTimeMs && e.clocks.publishMs === d.sample.publishTimeMs); p.sample = { sequence: d.sample.sequence, captureTimeMs: d.sample.captureTimeMs, publishTimeMs: d.sample.publishTimeMs };
   } else if (track.kind === 'mouse') {
     fields(d, ['type','pointerId','button','buttons','modifiers','mode','x','y','viewport'], ['wheel']);
     demand(['move','down','up','wheel','lost-capture'].includes(d.type) && integer(d.pointerId) && Number.isInteger(d.button) && d.button >= -1 && d.button <= 4 && integer(d.buttons) && d.buttons <= 31 && integer(d.modifiers) && d.modifiers <= 31 && d.mode === 'absolute' && finite(d.x) && finite(d.y));
@@ -69,7 +74,7 @@ export function validateEvent(track, e, p = progress(), duration = Infinity) {
   const sourceTime = track.kind === 'hands' ? e.clocks.captureMs : e.clocks.publishMs ?? e.clocks.arrivalMs;
   if (d.type === 'clock-segment') p.mapping = d.mapping;
   const map = p.mapping ?? track.clock.mappings.filter(m => sourceTime !== null && m.sourceOriginMs <= sourceTime).at(-1);
-  if (sourceTime !== null && map) demand(Math.abs(sourceTime - map.sourceOriginMs + map.offsetOriginMs - e.offsetMs) <= (map.uncertaintyMs ?? 0) + (e.uncertaintyMs ?? 0) + 0.001, 'Invalid source clock mapping');
+  if (sourceTime !== null) { demand(map, 'Missing source clock mapping'); demand(Math.abs(sourceTime - map.sourceOriginMs + map.offsetOriginMs - e.offsetMs) <= (map.uncertaintyMs ?? 0) + (e.uncertaintyMs ?? 0) + 0.001, 'Invalid source clock mapping'); }
   demand(Buffer.byteLength(rawJSON(e)) <= track.bounds.eventBytes, 'Input event exceeds codec bound');
   p.sequence = sequence; p.offset = e.offsetMs; p.clip = e.clipSequence; return e;
 }

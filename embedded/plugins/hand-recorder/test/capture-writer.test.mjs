@@ -36,6 +36,16 @@ test('short writes are retried; zero writes fail; foreign UUID bytes never overw
   let result='';await writeAll({async write(b,at,n){const size=Math.min(n,2);result+=b.subarray(at,at+size).toString();return{bytesWritten:size};}},Buffer.from('abcdef'));assert.equal(result,'abcdef');await assert.rejects(writeAll({async write(){return{bytesWritten:0};}},Buffer.from('a')));
   const home=await scratch(t),h=track(),w=await createCaptureWriter(home,{tracks:[h]});w.enqueue(candidate(event(h)),1);const raw=path.join(home,'recordings',w.id+'.json');await fs.writeFile(raw,'foreign');await assert.rejects(w.finish(1000));assert.equal(await fs.readFile(raw,'utf8'),'foreign');assert.deepEqual(await new RecordingLibrary(home).list(),[]);
 });
+test('maximum active duration, idle takes, descriptor isolation and disk errors are explicit',async t=>{
+  const h=track(),home=await scratch(t),w=await createCaptureWriter(home,{tracks:[h],maxDurationSeconds:600});h.trackId='changed-after-arm';assert.ok(w.enqueue(candidate(event(track())),1));const entry=await w.finish(600000);assert.equal(entry.duration,600);
+  const idle=await createCaptureWriter(await scratch(t),{tracks:[track('keyboard')]});assert.equal((await idle.finish(5000)).duration,5);
+  await assert.rejects(writeAll({async write(){throw Object.assign(new Error('storage capacity exhausted'),{code:'ENOSPC'});}},Buffer.from('x')),{code:'ENOSPC'});
+});
+
+test('finish joins an in-flight checkpoint before sealing and bounds pending controls',async t=>{
+  const w=await createCaptureWriter(await scratch(t),{tracks:[track()]});w.enqueue(candidate(event(track())),1);const cp=w.checkpoint(100);assert.throws(()=>w.checkpoint(101));const save=w.finish(1000);await cp;assert.equal((await save).duration,1);const m=JSON.parse(await fs.readFile(path.join(w.dir,'manifest.json'),'utf8'));assert.equal(m.checkpoint.durationMs,1000);assert.equal(m.released,true);
+});
+
 test('storage errors retain journals and passive discovery does not recover',async t=>{
   const home=await scratch(t),h=track(),w=await createCaptureWriter(home,{tracks:[h]});w.enqueue(candidate(event(h)),1);await w.checkpoint(100);await fs.writeFile(path.join(home,'recordings','.library.lock'),'foreign-owner');await assert.rejects(w.finish(1000));assert.deepEqual(await new RecordingLibrary(home).list(),[]);assert.ok((await fs.stat(path.join(w.dir,'track-0.journal'))).size>0);assert.equal(await fs.readFile(path.join(home,'recordings','.library.lock'),'utf8'),'foreign-owner');
 });

@@ -5,7 +5,7 @@ import { rawJSON } from './format.mjs';
 import { demand, validateInputHeader, validateTrack } from './input-format.mjs';
 import { openRecording } from './input-reader.mjs';
 import { regular, same, writeAll } from './input-json.mjs';
-import { atomicJSON, journalPath, journalRecord, syncDirectory } from './capture-journal.mjs';
+import { atomicJSON, journalPath, journalRecord, syncDirectory, JOURNAL_MAX } from './capture-journal.mjs';
 export const persistManifest = (dir,m) => atomicJSON(path.join(dir,'manifest.json'),m);
 export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity}={}) {
   const final=m.final; demand(final,'Take is not sealed'); validateInputHeader(final.header); m.tracks.forEach(validateTrack);
@@ -20,7 +20,7 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity}={
       await writeAll(output,Buffer.from(rawJSON(final.header).slice(0,-1)+',\n  "tracks": [\n'));
       for(let index=0;index<m.tracks.length;index++){
         const track=m.tracks[index]; await writeAll(output,Buffer.from((index?',\n':'')+rawJSON(track).slice(0,-1)+',\n  "events": [\n'));
-        const journal=journalPath(dir,index); await regular(journal); const h=await fs.open(journal,'r'); let at=0, count=0;
+        const journal=journalPath(dir,index); await regular(journal, JOURNAL_MAX); const h=await fs.open(journal,'r'); let at=0, count=0;
         try { while(at<m.checkpoint.sizes[index]) { const record=await journalRecord(h,at,m.checkpoint.sizes[index]); at=record.end;
           if(record.event.clipSequence>maxClipSequence||record.event.offsetMs>=final.header.durationMs) continue;
           await writeAll(output,Buffer.from((count++?',\n':'')+rawJSON(record.event)));
@@ -31,7 +31,7 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity}={
     } finally { await output.close(); }
     const reader=await openRecording(staging); final.hash=reader.hash; await reader.close(); final.stage='assembled'; await persistManifest(dir,m);
   }
-  const verify=async file=>{ const r=await openRecording(file); try { demand(r.header.id===m.id&&r.hash===final.hash,'Published recording hash conflict'); } finally { await r.close(); } };
+  const verify=async file=>{ const r=await openRecording(file); try { demand(r.header.id===m.id&&r.hash===final.hash&&rawJSON(r.header)===rawJSON(final.header),'Published recording hash conflict'); } finally { await r.close(); } };
   if(!rawStat) await verify(staging); else { demand(final.hash,'Unowned raw file conflict'); await verify(files.raw); }
   const verifiedRaw = rawStat ? await regular(files.raw) : null;
   const verifiedStaging = !rawStat ? await regular(staging) : null;

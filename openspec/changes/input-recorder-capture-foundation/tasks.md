@@ -18,7 +18,7 @@ Pinned recordedInputV1 revision 3 at 2ab4cfb870c3d5914a8a1df93983b56709ba284f. C
 
 ## 3. Explicit partial recovery reconciles library publication without passive changes
 
-- [ ] 3.1 Implement explicit UUID/generation-scoped maintenance recovery and owner checks; verify live/unknown/PID-reused owners, foreign locks and linked paths refuse.
-- [ ] 3.2 Implement durable verified-prefix recovery and publication-phase reconciliation; verify crash/torn/checksum faults and repeated raw-before-meta/meta-before-cleanup recovery preserve one UUID and incomplete evidence.
-- [ ] 3.3 Document the recovery CLI and retained-journal/unknown-lock handling; verify recovery/library tests, sidecar seconds and passive inventory behavior.
-- [ ] 3.4 Run public-build and embedded-boundary job test steps in isolated scratch roots, record exact commands/results and exact-head CI snapshot; confirm no production controls/acquisition changed and all disposable processes stopped.
+- [x] 3.1 Implement explicit UUID/generation-scoped maintenance recovery and owner checks; verify live/unknown/PID-reused owners, foreign locks and linked paths refuse.
+- [x] 3.2 Implement durable verified-prefix recovery and publication-phase reconciliation; verify crash/torn/checksum faults and repeated raw-before-meta/meta-before-cleanup recovery preserve one UUID and incomplete evidence.
+- [x] 3.3 Document the recovery CLI and retained-journal/unknown-lock handling; verify recovery/library tests, sidecar seconds and passive inventory behavior.
+- [x] 3.4 Run public-build and embedded-boundary job test steps in isolated scratch roots, record exact commands/results and exact-head CI snapshot; confirm no production controls/acquisition changed and all disposable processes stopped.

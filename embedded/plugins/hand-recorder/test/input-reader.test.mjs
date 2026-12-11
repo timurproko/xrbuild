@@ -21,7 +21,7 @@ test('partial finalized prefixes and idle tracks are valid', async t => {
   const h=track(), k=track('keyboard'); const raw=await file(t,{...header(1000,false),tracks:[{...h,events:[event(h)]},{...k,events:[]}]}); const r=await openRecording(raw); t.after(()=>r.close()); assert.equal(r.header.complete,false); assert.equal((await collect(r.events())).length,1);
 });
 test('large chunk-split UTF8, empty tracks and checkpoint lookup',async t=>{
-  const k=track('keyboard'), m=track('mouse'); const e=event(k); e.data.text='文字'.repeat(10000);
+  const k=track('keyboard'), m=track('mouse'); const e=event(k); e.data.text='文字'.repeat(10900);
   const cp=event(k,1,2,2,{type:'checkpoint',state:{known:true,held:['KeyA'],modifiers:0,focus:true,capture:null,composition:null}});
   const raw=await file(t,{...header(),tracks:[{...k,events:[e,cp]},{...m,events:[]}]}); const r=await openRecording(raw); t.after(()=>r.close()); assert.equal((await collect(r.events())).length,2); assert.deepEqual((await r.checkpoint(k.trackId,50)).state.held,['KeyA']);
 });

@@ -8,7 +8,8 @@ import { ordinaryDirectory } from './input-json.mjs';
 import { atomicJSON, appendRecord, journalPath } from './capture-journal.mjs';
 import { assembleAndPublish, persistManifest } from './capture-publish.mjs';
 export async function createCaptureWriter(home,options) {
-  const {tracks, id=randomUUID(),createdUtc=new Date().toISOString(),maxDurationSeconds=120,latenessMs=100,limits={}}=options;
+  const {tracks: suppliedTracks, id=randomUUID(),createdUtc=new Date().toISOString(),maxDurationSeconds=120,latenessMs=100,limits={}}=options;
+  demand(Array.isArray(suppliedTracks)); const tracks=suppliedTracks.map(owned);
   demand(UUID.test(id)&&Array.isArray(tracks)&&tracks.length>0&&tracks.length<=INPUT_LIMITS.tracks); clipLimit(maxDurationSeconds);
   demand(Number.isFinite(latenessMs)&&latenessMs>=0&&latenessMs<=1000);
   tracks.forEach(validateTrack); demand(new Set(tracks.map(t=>t.trackId)).size===tracks.length);
@@ -21,7 +22,7 @@ export async function createCaptureWriter(home,options) {
   try { await atomicJSON(path.join(dir,'owner.json'),{generation,...manifest.owner},false); await atomicJSON(path.join(dir,'manifest.json'),manifest,false); for(let i=0;i<tracks.length;i++)handles.push(await fs.open(journalPath(dir,i),'wx')); }
   catch(e){await Promise.all(handles.map(h=>h.close()));throw e;}
   const states=tracks.map(()=>progress()),pending=[],sizes=tracks.map(()=>0);
-  let chain=Promise.resolve(),watermark=-1,sequence=0,ordinal=0,count=0,queuedBytes=0,peakBytes=0,peakRecords=0,bytes=initialBytes,terminal=null,admitting=true,finishPromise=null,closed=false;
+  let chain=Promise.resolve(),watermark=-1,sequence=0,ordinal=0,count=0,queuedBytes=0,peakBytes=0,peakRecords=0,bytes=initialBytes,terminal=null,admitting=true,finishPromise=null,checkpointPromise=null,closed=false;
   const fail=(reason,offset=null)=>{terminal??={reason,offset}; if(offset!==null)terminal.offset=terminal.offset===null?offset:Math.min(terminal.offset,offset);admitting=false;};
   const drain=()=>{ chain=chain.then(async()=>{
     pending.sort((a,b)=>a.event.offsetMs-b.event.offsetMs||a.ordinal-b.ordinal);
@@ -43,10 +44,15 @@ export async function createCaptureWriter(home,options) {
       } catch(e){fail('invalid-input',Number.isFinite(candidate?.offsetMs)?candidate.offsetMs:null);return false;}
     },
     advanceWatermark(value){demand(!closed&&Number.isFinite(value)&&value>=watermark&&value<=maxDurationSeconds*1000,'Invalid watermark');watermark=value;return drain();},
-    async checkpoint(activeMs){demand(!finishPromise&&!closed&&Number.isFinite(activeMs)&&activeMs>=manifest.checkpoint.durationMs&&activeMs<=maxDurationSeconds*1000);await api.advanceWatermark(activeMs);await Promise.all(handles.map(h=>h.sync()));manifest.checkpoint={durationMs:activeMs,clipSequence:sequence,sizes:[...sizes]};await persistManifest(dir,manifest);},
+    checkpoint(activeMs){
+      demand(!checkpointPromise&&!finishPromise&&!closed&&Number.isFinite(activeMs)&&activeMs>=manifest.checkpoint.durationMs&&activeMs<=maxDurationSeconds*1000);
+      const task=(async()=>{await api.advanceWatermark(activeMs);await Promise.all(handles.map(h=>h.sync()));manifest.checkpoint={durationMs:activeMs,clipSequence:sequence,sizes:[...sizes]};await persistManifest(dir,manifest);})();
+      checkpointPromise=task;task.then(()=>{checkpointPromise=null;},()=>{checkpointPromise=null;});return task;
+    },
     finish(durationMs,stopReason='user',name='Untitled take'){
-      if(finishPromise)return finishPromise;admitting=false;
+      if(finishPromise)return finishPromise;admitting=false;const pendingCheckpoint=checkpointPromise;
       finishPromise=(async()=>{
+        if(pendingCheckpoint)await pendingCheckpoint;
         demand(!closed&&Number.isFinite(durationMs)&&durationMs>0&&durationMs<=maxDurationSeconds*1000,'Invalid final duration');demand(typeof name==='string'&&name.trim()&&name.length<=100&&!/[\x00-\x1f]/.test(name),'Invalid recording name');
         const end=terminal?.offset===null?Math.min(durationMs,manifest.checkpoint.durationMs):Math.min(durationMs,terminal?.offset??durationMs);demand(end>0,'No usable recording prefix');
         // Future/out-of-fence events are deliberately excluded, never appended to the take.
@@ -58,7 +64,7 @@ export async function createCaptureWriter(home,options) {
         const entry=await assembleAndPublish(home,dir,manifest);await release();return entry;
       })().catch(async e=>{fail('finalization-failed');await release().catch(()=>{});throw e;});return finishPromise;
     },
-    async abandon(){demand(!finishPromise,'Finalization already owns the take');admitting=false;await chain.catch(()=>{});await release();},
+    async abandon(){demand(!finishPromise,'Finalization already owns the take');admitting=false;if(checkpointPromise)await checkpointPromise.catch(()=>{});await chain.catch(()=>{});await release();},
   };
   return api;
 }

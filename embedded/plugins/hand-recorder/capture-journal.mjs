@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { rawJSON } from './format.mjs';
 import { INPUT_LIMITS, demand, fields } from './input-format.mjs';
 import { ordinaryDirectory, regular, writeAll, parseJSON } from './input-json.mjs';
+export const JOURNAL_MAX = INPUT_LIMITS.bytes + INPUT_LIMITS.events * 80;
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export async function syncDirectory(dir) {
   // Windows may refuse directory handles/fsync. File sync is still mandatory.
@@ -36,10 +37,10 @@ export async function journalRecord(handle, at, end) {
 }
 export function journalPath(dir, index) { demand(Number.isInteger(index)&&index>=0&&index<INPUT_LIMITS.tracks); return path.join(dir,'track-'+index+'.journal'); }
 export function validateManifest(m, id) {
-  fields(m,['version','id','generation','owner','released','createdUtc','maxDurationSeconds','latenessMs','tracks','checkpoint','final']);
+  fields(m,['version','id','generation','owner','released','createdUtc','maxDurationSeconds','latenessMs','tracks','checkpoint','final'], ['recovery']);
   demand(typeof m.released==='boolean'&&m.version===1&&m.id===id&&typeof m.generation==='string'&&/^[a-f0-9-]{36}$/.test(m.generation));
   fields(m.owner,['pid','startedAt','host']); demand(Number.isSafeInteger(m.owner.pid)&&m.owner.pid>0&&typeof m.owner.startedAt==='string'&&typeof m.owner.host==='string');
-  fields(m.checkpoint,['durationMs','clipSequence','sizes']); demand(Number.isFinite(m.checkpoint.durationMs)&&m.checkpoint.durationMs>=0&&Number.isSafeInteger(m.checkpoint.clipSequence)&&m.checkpoint.clipSequence>=0&&Array.isArray(m.checkpoint.sizes)&&Array.isArray(m.tracks)&&m.tracks.length>0&&m.tracks.length<=INPUT_LIMITS.tracks&&m.checkpoint.sizes.length===m.tracks.length&&m.checkpoint.sizes.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=INPUT_LIMITS.bytes));
+  fields(m.checkpoint,['durationMs','clipSequence','sizes']); demand(Number.isFinite(m.checkpoint.durationMs)&&m.checkpoint.durationMs>=0&&Number.isSafeInteger(m.checkpoint.clipSequence)&&m.checkpoint.clipSequence>=0&&Array.isArray(m.checkpoint.sizes)&&Array.isArray(m.tracks)&&m.tracks.length>0&&m.tracks.length<=INPUT_LIMITS.tracks&&m.checkpoint.sizes.length===m.tracks.length&&m.checkpoint.sizes.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=JOURNAL_MAX));
   demand(Number.isInteger(m.maxDurationSeconds)&&m.maxDurationSeconds>=5&&m.maxDurationSeconds<=600&&m.checkpoint.durationMs<=m.maxDurationSeconds*1000&&Number.isFinite(m.latenessMs)&&m.latenessMs>=0&&m.latenessMs<=1000);
   if(m.final!==null){ fields(m.final,['header','name','hash','stage']); demand(typeof m.final.name==='string'&&m.final.name.trim()&&m.final.name.length<=100&&!/[\x00-\x1f]/.test(m.final.name)&&[null,'string'].includes(m.final.hash===null?null:typeof m.final.hash)&&['sealed','assembled','raw-published','metadata-published'].includes(m.final.stage)); }
   return m;
