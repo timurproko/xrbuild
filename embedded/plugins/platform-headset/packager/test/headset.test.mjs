@@ -53,7 +53,7 @@ async function configuredTools(f){
  await f.write(path.join(f.config,'toolchain.json'),JSON.stringify({version:1,reviewed:true,embeddedWebViewVersion:1,source:{url:'https://example.test/source.tgz',version:'1.0.0',sha256:'a'.repeat(64),license:'Test-only',notice:'LICENSE'},module:'index.mjs',files:[{path:'index.mjs',sha256:hash(module)},{path:'LICENSE',sha256:hash(notice)}],jdkPath:f.root,sdkPath:f.root,gradleCommand:gradle,manifestOptions:{}}));
  f.context.config.values.toolchainConfigured=true;
 }
-for(const missing of ['signing folder','package folder','android.keystore','secret.json'])test(`app signing preflight reports missing ${missing} without staging or replacing identity`,async t=>{
+for(const missing of ['signing folder','package folder','android.keystore','secret.json'])test(`app signing preflight classifies missing ${missing} without mutation or replacing identity`,async t=>{
  const f=await fixture(t);await configuredTools(f);
  const p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:async()=>assert.fail('preflight must not build')});
  const identity=f.options.project.identity;
@@ -62,11 +62,12 @@ for(const missing of ['signing folder','package folder','android.keystore','secr
  else if(missing==='package folder')await fs.rm(f.keyDir,{recursive:true});
  else await fs.unlink(path.join(f.keyDir,missing));
  const status=await p.setupStatus({identity}),step=status.steps.find(s=>s.id==='signing');
- assert.equal(status.state,'setup-required');assert.equal(step.state,'missing');assert.equal(step.installable,false);
+ const absent=missing==='signing folder'||missing==='package folder';
+ assert.equal(status.state,absent?'ready':'setup-required');assert.equal(step.state,absent?'ready':'blocked');assert.equal(step.installable,false);
  assert.ok(status.steps.filter(s=>s.id!=='signing').every(s=>s.state==='ready'));
- assert.match(status.reason,/signing is not set up/);assert.ok(status.reason.includes('config/plugins/platform-headset/signing/'+identity.id+'/'));
- assert.match(status.reason,/android\.keystore and secret\.json/);assert.match(status.reason,/manually/);
- assert.ok(status.reason.length<=500);assert.ok(step.detail.length<=300);
+ if(!absent){assert.match(status.reason,/signing is not set up/);assert.ok(status.reason.includes('config/plugins/platform-headset/signing/'+identity.id+'/'));
+ assert.match(status.reason,/android\.keystore and secret\.json/);assert.ok(status.reason.length<=500);assert.ok(step.detail.length<=300);}
+ else{assert.equal(step.detail,undefined);assert.equal(status.reason,undefined);}
  assert.doesNotMatch(JSON.stringify(status),/ENOENT|lstat|private-test-password|synthetic-key-not-real/);
  await assert.rejects(build(p,f.options),error=>{assert.match(error.message,/signing is not set up/);assert.doesNotMatch(error.message,/ENOENT|lstat/);return true;});
  await assert.rejects(fs.access(f.options.out));
@@ -77,7 +78,7 @@ test('complete synthetic signing status is app-specific and leaves identity byte
  const f=await fixture(t);await configuredTools(f);const p=await createPackager(f.context);
  const identity=f.options.project.identity,status=await p.setupStatus({identity});
  assert.equal(status.state,'ready');assert.equal(status.steps.length,5);assert.ok(status.steps.every(s=>s.state==='ready'));
- assert.equal((await p.setupStatus({identity:{...identity,id:'com.example.other'}})).state,'setup-required');
+ assert.equal((await p.setupStatus({identity:{...identity,id:'com.example.other'}})).state,'ready');
  assert.equal((await p.setupStatus({identity:{...identity,id:'../escape'}})).state,'unavailable');
  assert.equal((await p.setupStatus({identity})).state,'ready');
  assert.deepEqual(await fs.readFile(path.join(f.keyDir,'android.keystore')),f.key);assert.deepEqual(await fs.readFile(path.join(f.keyDir,'secret.json')),f.secret);
@@ -92,6 +93,23 @@ test('signing status refuses unsafe or malformed identities without exposing the
  const key=path.join(f.keyDir,'android.keystore');await fs.rename(key,key+'.original');await fs.link(key+'.original',key);
  const prepared=await createPackager(f.context,{loadToolchain:async()=>({})});await assert.rejects(build(prepared,f.options),/ownership|plain and unlinked/);
  assert.equal((await p.setupStatus({identity})).state,'setup-required');
+});
+
+test('Build hook provisions only during an explicit job, then the existing target keeps the identity',async t=>{
+ const f=await fixture(t);await configuredTools(f);await fs.rm(f.keyDir,{recursive:true});let invoked=0;const logs=[];
+ const p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:f.fake,ensureIdentity:async(paths,id,_toolchain,{log,signal})=>{
+  assert.equal(id,f.options.project.identity.id);assert.equal(paths.config,f.config);assert.ok(signal);invoked++;
+  if(await fs.access(f.keyDir).then(()=>true,()=>false))return;
+  await f.write(path.join(f.keyDir,'android.keystore'),f.key);await f.write(path.join(f.keyDir,'secret.json'),f.secret);
+  log(`Local signing identity created for ${id}.`);log(`Signing identity: ${f.keyDir}. Keep a private backup.`);
+ }});
+ const status=await p.setupStatus({identity:f.options.project.identity});assert.equal(status.state,'ready');assert.equal(status.steps.at(-1).state,'ready');assert.equal(status.steps.at(-1).detail,undefined);
+ await assert.rejects(fs.access(f.keyDir));assert.equal(invoked,0);
+ const signal=new AbortController().signal;
+ await p.prepareBuild({identity:Object.freeze(f.options.project.identity),log:s=>logs.push(s),signal});
+ const result=await build(p,f.options);assert.ok(result.sizeBytes);assert.equal(logs.length,2);
+ await p.prepareBuild({identity:f.options.project.identity,log:s=>logs.push(s),signal});assert.equal(logs.length,2);assert.equal(invoked,2);
+ assert.deepEqual(await fs.readFile(path.join(f.keyDir,'android.keystore')),f.key);assert.deepEqual(await fs.readFile(path.join(f.keyDir,'secret.json')),f.secret);
 });
 
 test('canonical routes require clean HTTPS and do not adopt another site',()=>{

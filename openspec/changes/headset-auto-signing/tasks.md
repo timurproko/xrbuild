@@ -9,10 +9,10 @@
 
 ## 2. Automatic Build admission and honest Setup status
 
-- [ ] 2.1 Add the optional generic pre-build preparation hook with frozen identity, log and cancellation input, called in the admitted job before resolve/stage; panel fixtures cover ordering, cancellation and packagers without the hook.
-- [ ] 2.2 Wire the headset hook to create only absent identities and reuse complete pairs; focused pipeline fixtures prove partial/invalid identities stop before staging and failures after creation retain the same key.
-- [ ] 2.3 Keep status and tool Setup read-only for signing; the existing row simply shows ready for absence, and only the existing build log gets creation and location/backup lines; focused fixtures cover ready/blocked status, app switching and missing tools without new UI.
-- [ ] 2.4 Update the generic setup/target contract documentation and headset Build guidance; selected-identity tests show no passwords or private configuration are exposed in browser responses.
+- [x] 2.1 Add the optional generic pre-build preparation hook with frozen identity, log and cancellation input, called in the admitted job before resolve/stage; panel fixtures cover ordering, cancellation and packagers without the hook.
+- [x] 2.2 Wire the headset hook to create only absent identities and reuse complete pairs; focused pipeline fixtures prove partial/invalid identities stop before staging and failures after creation retain the same key.
+- [x] 2.3 Keep status and tool Setup read-only for signing; the existing row simply shows ready for absence, and only the existing build log gets creation and location/backup lines; focused fixtures cover ready/blocked status, app switching and missing tools without new UI.
+- [x] 2.4 Update the generic setup/target contract documentation and headset Build guidance; selected-identity tests show no passwords or private configuration are exposed in browser responses.
 
 ## 3. Password-safe actual package signing
 

@@ -9,6 +9,7 @@ import {signingDir,signingKey,signingStep,signingGuidance,redacting} from './sig
 import {loadToolchain,toolchainDescriptor,toolchainSteps} from './toolchain.mjs';
 import {installAndroidSdk,installGradle,installJdk,installLibrary} from './install.mjs';
 import {buildApk} from './mobile-build.mjs';
+import {ensureIdentity} from './identity-lifecycle.mjs';
 import {verifyApkAssets} from './apk-assets.mjs';
 export function launcherRoute(value){
  if(typeof value!=='string'||!value)throw Error('Publish the WebXR app or select a publisher before building its headset package');
@@ -39,6 +40,11 @@ export async function createPackager(context,dependencies={}){
    return{state:'setup-required',steps,reason:'Headset builds need a reviewed Android toolchain: run Headset setup from the Build tab, or add your own toolchain.json to config/plugins/platform-headset and set toolchainConfigured to true in its config.json.'};
   },
   async setup(o){if(o.step==='library'){if(!o.acceptTerms)throw Error('Accept the packaging library license before installing');await installLibrary(context,{log:o.log,signal:o.signal,buildApk,serveIcon,saveConfig:async values=>{const file=context.config.file;let current={};try{current=JSON.parse(await fs.readFile(file,'utf8'));}catch{}await fs.writeFile(file,JSON.stringify({...current,...values},null,2)+'\n');Object.assign(context.config.values,values);}});return;}if(o.step==='gradle'){if(!o.acceptTerms)throw Error('Accept the Gradle license before installing');await installGradle(context,{log:o.log,signal:o.signal});return;}if(o.step==='android-sdk'){if(!o.acceptTerms)throw Error('Accept the Android SDK license before installing');await installAndroidSdk(context,{log:o.log,signal:o.signal});return;}if(o.step==='jdk'){if(!o.acceptTerms)throw Error('Accept the JDK license before installing');await installJdk(context,{log:o.log,signal:o.signal});return;}if(!o.acceptTerms)throw Error('Review the external toolchain licenses before setup');await toolchainDescriptor(context);o.log('Configured headset toolchain verified; no tools or keys installed');},
+  async prepareBuild({identity,log,signal}){
+   const errors=identityErrors(identity);if(errors.length)throw Error(errors.map(e=>e.message).join('; '));
+   const toolchain=await load(context);
+   await (dependencies.ensureIdentity??ensureIdentity)(paths,identity.id,toolchain,{log,signal});
+  },
   async prepare(o){
    if(!o.built||!o.source)throw Error('Headset requires pipeline-verified built and source trees');
    const {identity,launchUrl,iconColor}=o.project;
