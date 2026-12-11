@@ -1,32 +1,37 @@
-# Proposal
+# Proposal: Desktop delivered-input seam
 
 ## Why
 
-Desktop runs currently cannot record enabled mouse or keyboard input, even though typed v3 storage already exists. The requested capture must reflect input delivered to the running app, including typing, rather than host messages merely submitted to the embedded browser.
+Desktop currently submits a limited set of mouse/key messages to the embedded browser without observing what reaches the actual app document or verifying its applied Pause state. A later recorder slice needs an authenticated delivered-input producer, not host enqueue intent or an OS macro hook.
 
 ## What Changes
 
-- Plan mouse and keyboard capture as separate tracks in the same take as enabled hands, using the existing recorder lifecycle and sole reader under recordedInputV1 revision 4 (C1–C9, H1–H5, R1–R3).
-- Require an authenticated, document-scoped delivered-input observation source with original sequencing, clock mapping, focus and applied Pause evidence before admitting either new kind. An idle registered source is valid; recent events are not required.
-- Preserve bounded journaling/checkpoints, half-open verified prefixes, active-time Max, exactly-once publication and explicit crash recovery; do not fork the writer/reader or hands implementation.
-- Surface per-track presence only through a coordinator-approved existing recorder component; retain one Record button, one selection and one transport, without track toggles or a new UI pattern.
-- Document that clips and partials under the resolved integration home's `recordings/` directory may contain everything typed into the app, including secure fields. No consent gate or field suppression is added; payloads remain out of logs, packages and exports.
+- Re-scope this existing change and PR to **Desktop delivered-input seam only**: publish a bounded read-only producer for enabled mouse/keyboard/text input delivered to the current managed Desktop document. It records no clips and does not enable the recorder's digital tracks.
+- Complete app-scoped native forwarding for absolute movement, wheel, supported buttons and keyboard/character/composition input; observe resulting trusted document events, focus/capture boundaries and correlated text/edit transactions rather than counting send calls as delivery.
+- Bind grants and publications to the actual run, browser/main frame, document/source generation, app surface and enabled policy. Navigation, renderer loss, replacement and ownership loss retire the producer; no page/extension can mint producer authority.
+- Add run/document/command-bound **consumer-applied** Pause/Resume frontiers, uncertainty from intent, authenticated reconciliation and a five-second wall deadline; keep control available while rendering is paused.
+- Publish immutable bounded source/event/control descriptors, original clocks/mappings, sequences, idle availability and explicit overflow/loss/unsupported reasons through an additive owner-scoped capture subscription capability.
+- Mark keyboard/text target sensitivity as secure, ordinary or unknown, including password fields and transaction-wide conservative propagation. Keep local typed-text privacy documentation, including the warning that future clips/partials may contain what the user typed. Refusal versus redaction is a coordinator question below, not a silently changed capture policy.
 
-**Planning stop / prerequisite absent:** the current Desktop path ends at browser send calls, not an observable delivered-input stream. There is no production document-bound mouse/key/text observation publisher, full mouse forwarding, text/edit/composition correlation, or consumer-applied Desktop Pause evidence. This plan does not authorize creating an OS hook, treating enqueue as delivery, or implementing the separate managed replay lane. Implementation must wait for the missing seam or an explicitly approved prerequisite plan revision.
+No new visible surface or contract exception: presence belongs in state and accessibility descriptions only. This seam supplies state; recorder accessibility wiring, mouse/keyboard clip capture, writer/recovery/Max integration, playback and browser-platform capture are later work.
 
 ## Capabilities
 
 ### New Capabilities
 
-None; reuse existing capture and recorder capabilities.
+None; extend neutral capture hosting and the existing privacy documentation requirement.
 
 ### Modified Capabilities
 
-- `input-capture-targets`: delivered Desktop input source admission with exact document identity, bounded evidence, focus/policy and verified Pause frontiers.
-- `hand-recorder`: enabled-kind Desktop multi-track capture, shared lifecycle/durability, track-presence integration and explicit typed-text privacy.
+- `input-capture-targets`: authenticated delivered-input producer, applied Desktop control frontiers, provenance, bounded subscriptions, mode/focus boundaries and secure-target classification.
+- `hand-recorder`: privacy documentation for the future typed-input source, without implementing track capture or changing current availability/files/UI.
 
 ## Impact
 
-Conditional implementation touches the published capture-target/plugin capability surface and panel hosting; the recorder's `hands-capture.mjs`, server, browser, existing storage integration/tests and owner documentation. Storage stays `xrbuild-input-session` v3 with existing mouse/keyboard schemas and version-one seconds-based sidecars. No dependency, settings identity or legacy file migration is planned.
+Native host changes are required in presenter input forwarding, browser/renderer context and message handling, document authority wiring, host control transport and tests. Runtime Pause application, panel run lifecycle/capture hosting and published plugin API types/surface inventory also change. No native provider ABI, storage schema, existing raw-hand API, settings/library identity, file reader or replay grant changes.
 
-Prerequisite delivery may need native presenter/browser/runtime changes, but those are not silently included in this capture slice. Playback, browser-platform capture, cross-source acceptance and device tests remain separate. No runtime support is claimed by this planning PR.
+Native protocol/state and document delivery can be tested without a device or physical display using pure state tests, an isolated hidden-window translator fixture and the real software-rendered windowless browser harness. Physical keyboard layout/IME behavior, OS clipboard shortcuts and real focus/capture feel remain explicitly unverified by those tests; see design.md for the synthetic coverage boundary. A skipped native fixture is not acceptance.
+
+## Question for coordinator: future secure-input capture
+
+**Should the later capture slice refuse on secure/unknown input rather than redact it? Recommendation: refuse new capture while the current sink is secure/unknown, and stop an active take before the first secure/unknown event with an explicit incomplete safe prefix.** Redaction would silently change typing, key defaults, shortcuts and later replay behavior, and masking text alone still leaks physical key data. This changes the earlier all-typing capture policy only if explicitly approved; neither option is implemented by this seam. The seam marks sensitivity and retains bounded transient evidence, never writes it to a clip or routine log.
