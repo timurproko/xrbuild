@@ -24,6 +24,8 @@ The shared `preset-menu.js` already provides selection, protected built-ins, con
 
 7. Render one existing controller-map instance per hand inside two sibling Settings groups. Let the existing Settings tabs discover their headings, maintain order and hide/show each section. Keep one header preset menu and one hidden app-choice field; redraw both existing section elements together so their tab ids, bindings and leader lines stay valid. The shared map defaults remain unchanged for the design gallery.
 
+8. Await the cached schema read alongside the initial project request, and preload the controller-map and preset-menu modules in the same read. Settings can then render the maps and mount its seeded preset icon synchronously; choosing another project reuses the cache. Cold startup stays in the shared page-loading lifecycle, and a failed read renders a controller-specific error without blocking the project list.
+
 ## Risks / Trade-offs
 
 - Header slot outlives a content redraw or a project switch → dispose the old menu explicitly and mount against the current card; cover repeated selection and navigation.

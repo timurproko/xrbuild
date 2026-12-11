@@ -12,6 +12,7 @@ Controller settings duplicate preset selection and management inside the content
 - Preserve mapping persistence, built-in protection, user-schema management, fallback diagnostics and running-session locks.
 - Populate the shared controller presets menu from the section's cache before the first click, refreshing silently without a loading-menu state.
 - Make Left controller and Right controller ordinary top-level Settings sections: stacked when expanded, separate header tabs when compact, with no extra dark heading bands.
+- Read/cache controller schemas, renderer and preset component alongside project data before the first Settings render, eliminating the normal interim controller-loading section.
 - Keep the approved fixes in this cumulative panel stream; later requested fixes extend this same change through explicit scope updates.
 
 ## Capabilities

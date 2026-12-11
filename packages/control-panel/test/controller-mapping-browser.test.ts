@@ -30,7 +30,13 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
   const manifest = () => fs.readFile(path.join(headset, 'app.json'), 'utf8').then(JSON.parse);
   const storeFile = path.join(workspace, 'config/controllers/mappings.json');
   try {
-    await withBrowser(async ({ navigate, evaluate }) => {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        window.__schemaReads=0;window.__controllerLoadingSeen=false;
+        new MutationObserver(()=>{if(document.querySelector('[data-controller-loading]'))window.__controllerLoadingSeen=true;}).observe(document,{subtree:true,childList:true});
+        const realFetch=window.fetch;
+        window.fetch=async(...args)=>{if(String(args[0]).endsWith('/api/controllers/mappings')&&++window.__schemaReads===1)await new Promise(r=>setTimeout(r,350));return realFetch(...args);};
+      ` });
       const until = async (expression: string) => {
         for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(100); }
         const details = await evaluate(`(async()=>({presets:document.querySelector('[data-controller-presets]')?.innerHTML,alerts:[...document.querySelectorAll('[role="alert"]')].map(e=>e.textContent),store:await fetch('/api/controllers/mappings').then(r=>r.json())}))()`);
@@ -60,9 +66,11 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       await sleep(500);
       assert.equal(await evaluate(`!!document.querySelector('[data-controller-settings]')`), false, 'a host app has no controller sections');
       assert.equal(await evaluate(`!!document.querySelector('[data-controller-presets]')`), false, 'a host app has no controller presets icon');
+      assert.equal(await evaluate(`window.__schemaReads`), 1, 'schemas are loaded with the initial project data, not deferred until opening Controllers');
 
       await open('headset-proof');
       await until(showControllers);
+      assert.equal(await evaluate(`window.__controllerLoadingSeen`), false, 'even a delayed cold read never renders an interim controller loading section');
       await until(`!!${presets}?.querySelector('[data-presets-button]')`);
       assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-controller-settings] > h2')].map(e=>e.textContent)`), ['Left controller', 'Right controller']);
       assert.equal(await evaluate(`${section}.querySelector('.xrb-controller-half .xrb-section-label')`), null, 'no dark controller header bands inside the settings sections');

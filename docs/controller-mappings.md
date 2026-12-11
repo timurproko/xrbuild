@@ -84,7 +84,9 @@ Headset apps (a WebXR target with a platform) show **Controllers** in their Sett
 
 - The **presets icon in the Settings header**, immediately before its chevron, chooses the app's schema. It stays
   available in compact Settings too; there is no separate Schema dropdown in the content. The menu opens immediately
-  from the section's cached schemas while any background refresh runs silently.
+  from the section's cached schemas while any background refresh runs silently. Schemas and rendering dependencies
+  load alongside project data before Settings first renders; cold startup uses the normal page loader, not a
+  separate controller-loading section. A failed schema read shows a local error without hiding the project list.
 - Right-click a preset in that menu for **Duplicate**. Select the resulting copy from the same menu to edit it.
   Built-ins stay read-only and cannot be renamed or deleted. User presets also offer Rename, Delete and
   drag-to-reorder; Delete names how many apps fall back to Default.

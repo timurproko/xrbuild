@@ -52,3 +52,16 @@ The panel SHALL render Left controller and Right controller as sibling Settings 
 - **WHEN** the person collapses Settings and selects Right controller
 - **THEN** its tab shows the right drawing and callouts while the left section is hidden
 - **AND** the header preset icon remains available for both controller sections
+
+### Requirement: Controller data is ready before Settings first renders
+
+The panel SHALL load and cache controller schemas and their rendering dependencies alongside project data before the first Settings render. Normal navigation SHALL show the controller drawings and preset icon without an interim controller-loading section. Cold initialization SHALL use the normal page-loading lifecycle, and failed schema reads SHALL show a local actionable error without preventing project access.
+
+#### Scenario: Cold schema read is delayed
+- **WHEN** the person opens Apps and the initial schema read is delayed
+- **THEN** the panel waits for that read within its normal page-loading lifecycle
+- **AND** the first controller Settings render has its drawings and preset icon without a Reading controller schemas state
+
+#### Scenario: Reopen cached controller settings
+- **WHEN** the person switches to an app with controller settings after project data has loaded
+- **THEN** its controller content and seeded preset icon render from the cache without another blocking read

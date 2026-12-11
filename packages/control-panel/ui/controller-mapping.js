@@ -5,7 +5,7 @@
 import { refreshDropdown } from '/design-system.js';
 
 // The map (and the runtime's slot rules it reads under /sdk/) loads with the schemas, so the page never waits on it.
-let map = null;
+let map = null, presets = null;
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ROUTE = '/api/controllers/mappings';
@@ -17,7 +17,7 @@ const listeners = new Set();
 export function loadControllerMappings(api, force = false) {
   if (loading && !force) return loading;
   if (store && !force) return Promise.resolve(store);
-  const request = loading = Promise.all([api('GET', ROUTE), map ?? import('/controller-map.js')]).then(([next, module]) => { map = module; store = next; problem = null; return next; })
+  const request = loading = Promise.all([api('GET', ROUTE), map ?? import('/controller-map.js'), presets ?? import('/preset-menu.js')]).then(([next, module, menu]) => { map = module; presets = menu; store = next; problem = null; return next; })
     .catch((error) => { problem = error.message; throw error; })
     .finally(() => { if (loading === request) loading = null; });
   return request;
@@ -152,8 +152,8 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
       draw(); showError(e.message);
     }
   }
-  async function mountMenu(slot, active) {
-    const { mountPresetMenu } = await import('/preset-menu.js');
+  function mountMenu(slot, active) {
+    const { mountPresetMenu } = presets;
     if (!slot.isConnected || !active()) return;
     const builtIns = new Set((store.builtIns ?? []).map((b) => b.id));
     const listed = () => ({ presets: schemasOf(store).map(({ id, name }) => ({ id, name })), selected: chosen(current.manifest).id });

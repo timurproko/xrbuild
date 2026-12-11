@@ -6,7 +6,7 @@ import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
-import { controllerMappingsChanged, controllerSettingsHtml, mountControllerSettings, onControllerMappingsLoaded, setControllerMappingUsage } from './controller-mapping.js';
+import { controllerMappingsChanged, controllerSettingsHtml, loadControllerMappings, mountControllerSettings, onControllerMappingsLoaded, setControllerMappingUsage } from './controller-mapping.js';
 import { mountNameEditor } from './name-editor.js';
 import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
@@ -452,7 +452,9 @@ async function loadProjectsOnce() {
   const previousSelection = selected()?.id ?? null;
   // A failed first load must still reveal the dashboard and its recovery messages.
   let r;
-  try { r = await firstProjectsAnswer(); }
+  // Read schemas and their renderer alongside projects, before the first settings render. Later loads use the cache.
+  // A schema failure stays local to the controller section, never preventing the project list from opening.
+  try { [r] = await Promise.all([firstProjectsAnswer(), loadControllerMappings(api).catch(() => {})]); }
   catch (error) {
     // A failed first load reveals the dashboard with a Retry state in the sidebar, never an empty project list.
     if (!state.projectsLoaded && sequence === projectsLoadSequence) { state.projectsLoadError = String(error?.message ?? error); renderProjects(); }

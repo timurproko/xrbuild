@@ -18,3 +18,8 @@
 - [x] 3.1 Render one shared map per hand under sibling Left controller and Right controller headings; verify the existing Settings tabs discover both and no dark title band remains.
 - [x] 3.2 Keep redraws, bindings, leader lines and the shared preset icon working across both sections and compact tab switches; cover this in the controller browser regression and document the shared map's single-hand options.
 - [ ] 3.3 Review and pin the changed shared stylesheet bytes, run targeted controller/settings and required boundary/build checks, and inspect stacked and compact modes on port 5193.
+
+## 4. Controller settings have data at their first render
+
+- [x] 4.1 Load/cache schemas and rendering dependencies alongside projects, before Settings renders; cover delayed initial schema reads and the absence of an interim controller-loading section in the browser regression.
+- [ ] 4.2 Document cold-start and failure behaviour, inspect first-render content and the preset icon on port 5193, and run targeted and required stream checks with exact results.
