@@ -35,7 +35,7 @@ export class RecordingPlayback {
     body = Object.fromEntries(['id','revision','positionMs','in','out'].filter(k => Object.hasOwn(body, k)).map(k => [k, body[k]]));
     if (action === 'stop' && this.stoppingWork) { ++this.generation; return this.stoppingWork; }
     if ((this.queued ?? 0) >= 16 && action !== 'stop') return Promise.reject(Error('Playback command bound'));
-    if (action === 'play' && this.activeId || action === 'select' && this.selected?.id === body.id && this.selected?.revision === body.revision) return Promise.resolve(this.state());
+    if (action === 'play' && this.lease && !this.opening || action === 'select' && this.selected?.id === body.id && this.selected?.revision === body.revision) return Promise.resolve(this.state());
     const generation = ++this.generation; this.queued = (this.queued ?? 0) + 1;
     const work = this.commands.then(async () => {
       if (action !== 'stop' && generation !== this.generation) return this.state();
@@ -90,6 +90,9 @@ export class RecordingPlayback {
   }
   async start(generation) {
     const target = this.currentTarget(); if (!target) throw Error('Start a supported standalone Hands session first');
+    // Commands are serialized: this preflight owns all installed IO/lease resources until
+    // reconstruction commits them to the pump. Even supersession must await that cleanup.
+    let committed = false;
     this.opening = true; this.reason = '';
     try {
       // The library lock makes revision verification and active pin publication atomic with edits.
@@ -112,7 +115,11 @@ export class RecordingPlayback {
         clipId: h.id, tracks: this.normalizer.tracks, durationMs: h.durationMs, inMs, outMs, positionMs, firstOffsetMs,
         integrity: { complete: h.complete, endMs: h.integrity.endMs, reason: h.integrity.reason } });
       this.core(); this.check(generation); await this.reconstruct(generation, positionMs, outMs);
-    } finally { this.opening = false; }
+      committed = true;
+    } finally {
+      try { if (!committed) await this.stopOwned(); }
+      finally { this.opening = false; }
+    }
   }
   async control(action, fields = {}, generation) {
     const deadline = this.now() + 5000;

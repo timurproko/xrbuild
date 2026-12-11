@@ -17,8 +17,12 @@ for (const pausedAtRelease of [false, true]) test(`muted acquisition drains with
   const view = { profile: handProfile(), active: false, replaying: false, recordedSupport: true, async setProfile() { return true; }, beginSession() { this.active = true; return true; }, pushFrame() { pushes++; return true; }, clearHands() {}, clearSession() { this.active = false; }, setFrozen() {}, beginRecorded() { begins++; }, completeRecorded() {}, recordedPause() {}, recordedPosition() {}, releaseRecorded() { closes++; } };
   class Socket { readyState = 1; onmessage: any; constructor() { socket = this; } close() {} send(data: ArrayBuffer | Uint8Array) { const bytes = new Uint8Array(data); sent.push(bytes); if (bytes[0] === 111) { const p0 = new DataView(bytes.buffer).getFloat64(1, true), reply = new ArrayBuffer(40), v = new DataView(reply); v.setUint8(0, 22); v.setUint8(1, 2); v.setFloat64(8, now + 1000, true); v.setFloat64(16, p0, true); v.setFloat64(24, now + 1000, true); v.setFloat64(32, now + 1000, true); this.onmessage({ data: reply }); } } }
   const profile = { version: 1, runId: sessionId, sequence: 0, revision: 'r', profile: handProfile() };
+  let paused = false, pauseKnown = true, pauseRevision = 0, pauseCommandId = '';
   const fetcher = async (url: string, options: any) => {
-    const action = url.split('/session')[1], body = options.body && JSON.parse(options.body); let value: any = { owns: true, sessionId, phase: 'running' };
+    const action = url.split('/session')[1], body = options.body && JSON.parse(options.body);
+    if (action === '/pause') { paused = body.paused; pauseCommandId = body.commandId; pauseRevision++; pauseKnown = false; }
+    if (action === '/pause-applied') { assert.equal(body.revision, pauseRevision); assert.equal(body.commandId, pauseCommandId); pauseKnown = true; }
+    let value: any = { owns: true, sessionId, phase: 'running', paused, pauseKnown, pauseRevision, pauseCommandId };
     if (action === '/bootstrap') value = { capability: 'c'.repeat(64) };
     else if (!action) value = { ...value, epoch, source: { owner: 'core', id: 'simulated' }, url: 'ws://unused', observer: 'd'.repeat(64), profile };
     else if (action === '/recorded/register') value = target;
@@ -38,10 +42,10 @@ for (const pausedAtRelease of [false, true]) test(`muted acquisition drains with
     pending.push(tx); await settle(() => acks.length === 1); assert.equal(begins, 1);
     for (let seq = 2; seq <= 3; seq++) { now += 6000; t.mock.timers.tick(6000); await Promise.resolve(); socket.onmessage({ data: envelope(seq, 0, now + 999) }); }
     assert.equal(client.active, true); assert.equal(pushes, 1); assert.equal(raw, 1, 'muted health/credit cannot enter capture or viewport ingress'); assert.equal(sent.filter(p => p[0] === 110).length, 3);
-    if (pausedAtRelease) { client.setPaused(true); await Promise.resolve(); }
+    if (pausedAtRelease) { await client.setPaused(true); assert.equal(client.paused, true); }
     pending.push({ ...tx, timelineEpoch: 2, role: 'control', sequence: 2, action: 'release' }); await settle(() => acks.length === 2);
     assert.equal(resyncs, 0); socket.onmessage({ data: envelope(4, 0, now + 999) }); callback(); assert.equal(pushes, 1, 'a recently muted capture cannot satisfy release');
-    if (pausedAtRelease) { client.setPaused(false); await new Promise(r => setTimeout(r, 5)); }
+    if (pausedAtRelease) { await client.setPaused(false); assert.equal(client.paused, false); }
     now += 20; socket.onmessage({ data: envelope(5, 0, now + 999) }); callback(); await settle(() => resyncs === 1);
     assert.equal(pushes, 2); assert.equal(raw, 2); assert.equal(client.active, true); assert.ok(closes > 0);
   } finally { client.dispose(); }

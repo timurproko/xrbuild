@@ -206,7 +206,8 @@ export class RecordedInputBroker {
         if (l.controlBusy || ['adopting','releasing','awaiting-live-resync','failed'].includes(l.phase)) continue;
         if (l.phase === 'reconstructing' && l.reconstructDeadline !== null && this.now() >= l.reconstructDeadline) { void this.release(l, 'reconstruction-timeout'); continue; }
         const at = l.clock.position();
-        if (l.phase !== 'reconstructing' && !l.paused && at >= l.outMs) { void this.release(l, ''); continue; }
+        // A reset clamped to Out ends even when target Pause is retained (C6).
+        if (l.phase !== 'reconstructing' && at >= l.outMs) { void this.release(l, ''); continue; }
         if (l.pending && !l.pending.applying && (l.phase === 'reconstructing' || !l.paused && at >= l.pending.request.event.offsetMs)) this.consume(l, l.pending);
         else if (!l.pending && !l.paused && l.phase !== 'reconstructing' && at >= l.clock.due && at < l.outMs) {
           l.phase = 'buffering'; l.dueSince ??= this.now(); if (this.now() - l.dueSince >= RECORDED_INPUT_LIMITS.deadlineMs) void this.release(l, 'delivery-timeout');

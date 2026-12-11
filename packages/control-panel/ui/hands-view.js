@@ -56,7 +56,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   grid.frustumCulled = false; grid.renderOrder = -1; scene.add(grid);
   // Axes appear as an orientation widget in the bottom-left corner (View › Axes), not at the origin.
   const axes = createAxisGizmo(); axes.visible = false;
-  const panel = new PanelFrame(), input = new HandInput(), ingress = new HandFrameIngress(input, 'native'), visual = new HandVisual(), interaction = new Interactor();
+  const panel = new PanelFrame(), input = new HandInput(), ingress = new HandFrameIngress(input, 'native'), visual = new HandVisual(), interaction = new Interactor({ now: () => ingress.inputClock() });
   scene.add(visual);
   // With a corrective layer on, the provider's own skeleton is drawn exactly as the preset styles it (no fading);
   // the corrected skeleton keeps every preset setting too and only takes the corrective colour.

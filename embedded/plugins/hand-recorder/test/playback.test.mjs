@@ -5,11 +5,61 @@ import { pathToFileURL } from 'node:url';
 import { createCaptureWriter } from '../capture-writer.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { playbackNormalizer } from '../playback-normalize.mjs';
+import { RecordingPlayback } from '../playback.mjs';
+import { RecordingLibrary } from '../library.mjs';
 import { track, event, scratch } from './storage-fixtures.mjs';
 const apiFile = process.env.XRB_PLUGIN_API;
 const target = { kind: 'hands', stateRecords: 1, supported: [{ kind: 'hands', schema: 'provider-hands-v1', mode: 'raw', enabled: true, available: true }] };
 const rawTrack = () => ({ ...track(), capture: { stage: 'provider-publication', fidelity: 'provider-published' } });
 const candidate = e => { const { clipSequence, ...record } = e; return record; };
+const defer = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
+for (const boundary of ['open', 'scan', 'adopt']) for (const action of ['seek', 'range']) {
+  test(`superseded Play owns cleanup before ${action} during ${boundary} and a later Play can start`, { skip: !apiFile }, async t => {
+    const api = await import(pathToFileURL(apiFile).href), home = await scratch(t), h = rawTrack();
+    const writer = await createCaptureWriter(home, { tracks: [h] }); writer.enqueue(candidate(event(h)), 1); await writer.finish(100);
+    const entered = defer(), resume = defer(), closing = defer(), closed = defer();
+    let player, opens = 0, closes = 0, releases = 0, adopts = 0, state, blocked = false;
+    const hold = async at => { if (!blocked && at === boundary) { blocked = true; entered.resolve(); await resume.promise; } };
+    const library = new RecordingLibrary(home, { active: () => player?.activeId ?? null }), entry = (await library.list())[0];
+    const capability = {
+      async adopt(request) {
+        state = { ...request, leaseId: `lease-${++adopts}`, timelineEpoch: 1, revision: 1, phase: 'reconstructing', paused: true, consumedSequence: 0, commandId: 0 };
+        await hold('adopt'); return state;
+      },
+      state() { return state; },
+      async send(request) { state = { ...state, revision: state.revision + 1, consumedSequence: request.deliverySequence }; return state; },
+      async control(request) {
+        if (request.action === 'release') releases++;
+        state = { ...state, revision: state.revision + 1, commandId: request.commandId, phase: request.action === 'release' ? 'realtime' : 'paused' }; return state;
+      },
+    };
+    player = new RecordingPlayback({ api, library, capability, currentTarget: () => ({ ...target, paused: true }),
+      async openRecording(file) {
+        const reader = await openRecording(file); opens++; await hold('open');
+        return { ...reader,
+          events(options) {
+            const iterator = reader.events(options)[Symbol.asyncIterator]();
+            return { [Symbol.asyncIterator]() { return this; }, async next() { await hold('scan'); return iterator.next(); }, return() { return iterator.return(); } };
+          },
+          async close() { closes++; if (closes === 1) { closing.resolve(); await closed.promise; } await reader.close(); },
+        };
+      },
+    });
+    t.after(async () => { resume.resolve(); closed.resolve(); await player.close(); });
+    await player.dispatch('select', entry);
+    const playing = player.dispatch('play', entry); await entered.promise;
+    let edited = false;
+    const edit = player.dispatch(action, { ...entry, ...(action === 'seek' ? { positionMs: 20 } : { in: .02, out: .08 }) }).then(value => { edited = true; return value; });
+    resume.resolve(); await closing.promise; assert.equal(edited, false, 'next command must await the canceled preflight close');
+    closed.resolve(); await Promise.all([playing, edit]);
+    assert.equal(closes, 1); assert.equal(releases, boundary === 'adopt' ? 1 : 0);
+    assert.equal(player.state().busy, false); assert.equal(player.state().metrics.readerOpen, false); assert.equal(player.activeId, null);
+    assert.equal(player.state().positionMs, 20);
+    const selected = player.state().selected;
+    await player.dispatch('play', selected); assert.equal(opens, 2); assert.equal(adopts, boundary === 'adopt' ? 2 : 1);
+    await player.dispatch('stop'); assert.equal(player.state().busy, false); assert.equal(closes, 2);
+  });
+}
 test('actual capture writer and sole reader bridge full 255-hand signed-zero publication and ordered state without rewriting', { skip: !apiFile }, async t => {
   const api = await import(pathToFileURL(apiFile).href), home = await scratch(t), h = rawTrack(), writer = await createCaptureWriter(home, { tracks: [h] });
   const first = event(h), vector = [-0,.125,-.25];

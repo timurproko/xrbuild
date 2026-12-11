@@ -121,6 +121,29 @@ test('UI command admission is bounded and cancellation retains its independent s
   const stopped = f.call('stop', {}); await Promise.allSettled(seeks); await stopped;
   assert.equal((await f.state()).busy, false); assert.equal(f.source.active, false); assert.ok((await f.state()).metrics.commandQueue <= 17); assert.ok(f.resets.length < 40, 'only admitted unsent latest intents execute');
 });
+for (const action of ['seek', 'range']) for (const resynced of [true, false]) {
+  test(`paused ${action} clamped to Out ends with retained Pause and verified cleanup (${resynced})`, async t => {
+    const f = await fixture(t, { paused: true, resynced }); await f.select(); await f.command('play');
+    if (action === 'range') await f.command('seek', { positionMs: 60 });
+    await f.command(action, action === 'seek' ? { positionMs: 100 } : { in: .02, out: .04 });
+    await until(async () => { const s = await f.state(); return resynced ? !s.busy : s.phase === 'awaiting-live-resync'; });
+    let s = await f.state(); assert.equal(s.positionMs, action === 'seek' ? 100 : 40); assert.equal(s.positionMs, s.outMs);
+    assert.equal(s.paused, true); assert.equal(s.metrics.readerOpen, false); assert.equal(s.metrics.iteratorOpen, false); assert.equal(f.source.active, false);
+    const activity = f.broker.activities.capability({ owner: 'after-Out', workspace: f.home, signal: new AbortController().signal });
+    if (!resynced) {
+      assert.equal(s.busy, true); assert.throws(() => activity.reserveCapture(), /activity-busy/);
+      await assert.rejects(f.call('delete', f.entry), /Finish this recording operation/);
+      const lease = f.broker.consumerClock('fixture', 'page')!;
+      f.broker.acknowledgeLiveResync(lease.targetId, lease.consumerEpoch, lease.leaseId, lease.timelineEpoch);
+      await until(async () => !(await f.state()).busy); s = await f.state();
+    }
+    assert.equal(s.phase, 'realtime'); assert.equal(s.paused, true); const capture = activity.reserveCapture(); capture.release();
+    if (action === 'range') {
+      const meta = JSON.parse(await fs.readFile(f.raw.replace(/\.json$/, '.meta.json'), 'utf8'));
+      assert.equal(meta.in, .02); assert.equal(meta.out, .04);
+    }
+  });
+}
 test('pinned raw mutation fails closed and clears the reader rather than adopting changed data', async t => {
   const f = await fixture(t, { paused: true }); await f.select(); await f.command('play');
   await fs.appendFile(f.raw, ' '); f.pause(false);
