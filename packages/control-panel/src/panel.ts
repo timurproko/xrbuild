@@ -66,6 +66,7 @@ import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
 import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, MeshSetupUnavailable, receiveMeshSetupInput } from './hand-mesh-setup.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
+import { RecordedInputBroker } from './recorded-input.ts';
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
@@ -427,6 +428,7 @@ export class Panel {
   private readonly settingsWrites = new Set<string>();
   readonly runner = new HostRunner();
   readonly rawHandPublications = new RawHandPublicationBroker();
+  readonly recordedInputs = new RecordedInputBroker();
   desktopSetup: DesktopSetup;
   /** Test seams for Update (a stubbed Git runner or rebuild); production uses Git and rebuildHost. */
   updateDeps: Partial<UpdateDeps> = {};
@@ -511,7 +513,7 @@ export class Panel {
     this.repo = repo;
     this.workspace = workspace;
     this.debugTools = new DebugTools(repo, workspace);
-    this.extensions = new PanelExtensions(repo, workspace, scope => ({ rawHandPublicationsV1: this.rawHandPublications.capability(scope) }));
+    this.extensions = new PanelExtensions(repo, workspace, scope => ({ rawHandPublicationsV1: this.rawHandPublications.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope) }));
     this.runner.rawPublications = this.rawHandPublications;
     this.desktopSetup = new DesktopSetup(repo, workspace);
     this.projects = projects;
@@ -3811,13 +3813,13 @@ ${target.identity.slug}`;
     for (const job of maintenance) this.jobs.cancel(job.id);
     await Promise.all(maintenance.map(job => this.jobs.wait(job)));
     // Start both retirements before awaiting optional verification. Input owners stop independently.
-    const extensions = this.extensions.close();
+    const extensions = this.extensions.close(), recorded = this.recordedInputs.close();
     this.rawHandPublications.close();
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
     this.stopPackageWatch();
     if (this.runner.busy) await this.runner.stop();
     await this.remoteUpdates.close();
-    await Promise.all([hands, mesh, extensions]);
+    await Promise.all([hands, mesh, extensions, recorded]);
   }
 }

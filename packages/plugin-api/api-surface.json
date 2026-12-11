@@ -210,6 +210,9 @@
     "ICON_SHAPES": {
       "kind": "object"
     },
+    "InputActivityRegistry": {
+      "kind": "class"
+    },
     "inspectInstalledFolder": {
       "kind": "function",
       "length": 3
@@ -490,6 +493,35 @@
       "kind": "function",
       "length": 4
     },
+    "RECORDED_INPUT_CODECS": {
+      "kind": "object"
+    },
+    "RECORDED_INPUT_LIMITS": {
+      "kind": "object"
+    },
+    "RECORDED_INPUT_VERSION": {
+      "kind": "number"
+    },
+    "RecordedDigitalState": {
+      "kind": "class"
+    },
+    "RecordedInputClock": {
+      "kind": "class"
+    },
+    "RecordedInputCodecs": {
+      "kind": "class"
+    },
+    "recordedInputCopy": {
+      "kind": "function",
+      "length": 1
+    },
+    "RecordedInputError": {
+      "kind": "class"
+    },
+    "recordedInputTrack": {
+      "kind": "function",
+      "length": 1
+    },
     "recordPluginBuildSuccess": {
       "kind": "function",
       "length": 1
@@ -626,6 +658,10 @@
       "kind": "function",
       "length": 1
     },
+    "createRecordedInputConformanceHarness": {
+      "kind": "function",
+      "length": 1
+    },
     "effectiveSettings": {
       "kind": "function",
       "length": 1
@@ -672,6 +708,9 @@
     "readHandsRecording": {
       "kind": "function",
       "length": 1
+    },
+    "recordedInputConformanceV1": {
+      "kind": "object"
     },
     "recordingDataRoot": {
       "kind": "object"

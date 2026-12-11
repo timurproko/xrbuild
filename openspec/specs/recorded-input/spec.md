@@ -1,0 +1,175 @@
+# recorded-input Specification
+
+## Purpose
+
+Publishes normalized typed recorded-input data and a passive common coordinator, allowing independent target adapters to share bounded ordering, input time, ownership and acknowledged state without claiming production playback support.
+
+## Requirements
+
+### Requirement: Input-agnostic published contract
+
+Core SHALL publish a versioned normalized recorded-input contract with distinct registered kind/schema payloads and bounded immutable validation. A hand-only frame SHALL NOT be advertised as generic input. Existing raw hand observation SHALL remain a separate hand-specific capability. File formats/readers and production target adapters SHALL remain independent of this publication.
+
+#### Scenario: Distinct input payloads
+- **WHEN** hands, mouse or keyboard data enters the normalized boundary
+- **THEN** its declared schema, fields, clocks and kind-specific budget are checked and malformed or oversized input is refused without truncation
+
+#### Scenario: Future kind registration
+- **WHEN** another codec is registered
+- **THEN** it declares its own schema/bounds without creating a production target or starting a device
+
+### Requirement: Normalized track and event provenance
+
+Normalized tracks/events SHALL retain source identity/epoch, clock mapping/uncertainty, units/stage, original timing, per-track sequence and total clip order. Accepted copies SHALL be owned and immutable. Core SHALL NOT interpret recorder file paths, parse storage documents or create a sibling reader/index.
+
+#### Scenario: Equal-time mixed events
+- **WHEN** mouse and keyboard events share an offset
+- **THEN** their recorded global clip order is retained across typed tracks rather than reordered into independent kind lanes
+
+#### Scenario: Invalid object graph
+- **WHEN** input includes accessors, unexpected fields/prototypes, cycles or nonfinite numbers
+- **THEN** validation refuses it rather than retaining caller-owned mutable data
+
+### Requirement: Normalized verified-prefix integrity
+
+Adoption SHALL accept normalized complete or incomplete integrity metadata only with endMs equal to durationMs and an explicit reason for incomplete prefixes. State SHALL retain that integrity through release. Range/events SHALL not exceed the half-open frontier. Core SHALL validate metadata, not claim file verification; the capture reader and future scheduler own actual file/journal admission.
+
+#### Scenario: Verified incomplete prefix metadata
+- **WHEN** the caller submits reader-verified complete:false metadata with matching frontier and explicit reason
+- **THEN** supported tracks can adopt within that frontier and state remains explicitly incomplete
+
+#### Scenario: Malformed integrity or event at frontier
+- **WHEN** integrity has a mismatched frontier or missing reason, or an event is at or beyond Out
+- **THEN** metadata is refused before gate changes or the event is refused without consumption
+
+#### Scenario: Complete normalized fixture
+- **WHEN** integrity is omitted from a normalized fixture or legacy projection
+- **THEN** state defaults to complete with duration as its end, without granting file/path access or bypassing the separate reader's verification obligation
+
+### Requirement: Passive scoped discovery and core-only registration
+
+Only core SHALL register current target/consumer descriptors. Extensions SHALL receive owner-scoped discovery and replay operations, not a private ingress or registration grant. The panel SHALL expose the passive capability with no production targets registered by this foundation. Discovery SHALL start no capture, hardware or adapter.
+
+#### Scenario: No production adapter
+- **WHEN** an extension queries targets before an independently delivered adapter registers
+- **THEN** it receives an empty eligible target list and cannot claim working Hands, native mouse/keyboard/text or browser playback
+
+### Requirement: Automatic supported-track set
+
+The coordinator SHALL automatically compute all recorded tracks supported by the registered target and report unsupported track IDs without claiming delivery. At least one supported track SHALL be required. Supported disabled/unavailable tracks SHALL refuse the whole set rather than being silently omitted. Adoption SHALL be atomic for that set.
+
+#### Scenario: Synthetic hands-only consumer
+- **WHEN** a registered fixture consumer supports only hands in a mixed clip
+- **THEN** hands is admitted on the full timeline and mouse/keyboard remain reported as unsupported, without implying a production Hands adapter exists
+
+#### Scenario: Supported sink unavailable
+- **WHEN** one supported kind is disabled or unavailable
+- **THEN** no track in the computed set adopts
+
+### Requirement: Exact consumer acknowledgement
+
+Adoption, consumption and controls SHALL require matching role, target, consumer, lease, timeline and operation acknowledgements. Consumption SHALL additionally bind track/clip/track sequence. Credit SHALL not imply Playing before reconstruction acknowledgement. Native enqueue, profile/socket/HTTP success or cached availability SHALL NOT substitute for consumer evidence.
+
+#### Scenario: Delayed old acknowledgement
+- **WHEN** a role/identity/sequence mismatch or retired acknowledgement arrives
+- **THEN** it grants no credit and cannot update a replacement timeline
+
+#### Scenario: Adoption expires
+- **WHEN** the five-second wall allowance expires
+- **THEN** old work is cancelled and cleanup requested without claiming that realtime has already resumed
+
+### Requirement: Exclusive scoped activity reservation
+
+The foundation SHALL provide a shared capture/playback reservation for one canonical integration home across processes and one replay owner per target. Abort SHALL retire new commands without releasing unverified cleanup. Linked/replaced or stale unverified reservations SHALL fail closed without PID/age takeover. Discovery SHALL create no reservation.
+
+#### Scenario: Another process reserves the home
+- **WHEN** capture or playback already holds the shared reservation
+- **THEN** another activity receives a conflict without takeover
+
+#### Scenario: Cleanup identity changed
+- **WHEN** release cannot verify its owned reservation
+- **THEN** ownership remains unavailable rather than deleting another owner's state or claiming safe cleanup
+
+### Requirement: Global consumption credit and backpressure
+
+Delivery SHALL be bounded, ordered and non-coalescing across admitted tracks, with one global unconsumed-event credit. Exact duplicate receipts SHALL not reapply; conflicting/out-of-order/retired events SHALL be refused. Control/cancellation SHALL bypass data credit. Missing due data SHALL buffer/fail, not drop or burst to catch up.
+
+#### Scenario: Key-up behind stalled movement
+- **WHEN** a due pointer or hand event is pending ahead of key-up
+- **THEN** key-up cannot overtake it and Stop remains available outside data credit
+
+#### Scenario: Lost receipt
+- **WHEN** consumption is uncertain
+- **THEN** state reconciliation or the exact cached duplicate receipt proves the result without a second application
+
+### Requirement: Shared isolated replay clock
+
+All admitted tracks SHALL share a replay position/range and mapped input clock with original clocks separate. Known gaps/empty tails SHALL advance to Out; unknown missing due events SHALL buffer/fail. Control/transport/reconstruction watchdogs SHALL retain independent wall time. App/global clocks SHALL not be patched and digital idleness SHALL have no hand freshness timeout.
+
+#### Scenario: Sparse or empty range
+- **WHEN** no admitted event is due before Out
+- **THEN** position advances to Out without fabricated events or indefinite waiting
+
+#### Scenario: Expected event missing
+- **WHEN** a declared due event is absent
+- **THEN** the shared frontier clamps and fails on its wall allowance without silent skips
+
+### Requirement: Acknowledged Pause and timeline reset
+
+Pause SHALL serialize with applying consumption, freeze replay position and request digital cancellation through the consumer seam. Seek/range SHALL retire pending old-generation work and install a new bounded reconstruction timeline before Playing. Target Pause SHALL be preserved. Resume SHALL skip no clip time and SHALL not restore held presses automatically.
+
+#### Scenario: Minute-long Pause
+- **WHEN** a fixture consumer pauses with held keys/modifiers/buttons and a staged future event
+- **THEN** cleanup is acknowledged, position stays frozen for a minute and the staged event is not falsely consumed
+
+#### Scenario: Seek retires work
+- **WHEN** seek replaces a pending timeline
+- **THEN** its old event/ACK cannot apply to the replacement and silent reconstruction must complete before playback
+
+### Requirement: Bounded silent digital-state helpers
+
+Digital helpers SHALL reconstruct checkpoints and intervening state without historical input actions, text or physical capture. Held controls SHALL stay disarmed until release/neutral then an eligible new press. Unknown state SHALL remain explicitly disarmed. Keys/buttons/modifiers/composition/transaction and logical capture history SHALL be bounded; helper state SHALL NOT certify native/DOM effects.
+
+#### Scenario: Seek into a minutes-long hold
+- **WHEN** a checkpoint and silent history describe a key/modifier/button held long before position
+- **THEN** state is reconstructed without a one-second lookback, restored down, click, old text or physical capture
+
+#### Scenario: Gap or focus boundary
+- **WHEN** an unknown gap, blur, cancellation or lost capture enters the digital helper
+- **THEN** affected state is neutralized/disarmed and ordinary known gap time does not invent an explicit-resume pause mode
+
+### Requirement: Typed transaction and origin safety
+
+Keyboard data SHALL distinguish key intent from text/composition transactions with one declared route. Digital helpers SHALL refuse conflicting routes and prevent duplicate or cancelled text commits. The coordinator SHALL refuse derived, replay and cleanup origins as recorded source delivery. Synthetic typing SHALL include editable/secure fixture cases without implying native default-action coverage.
+
+#### Scenario: Key and text share a transaction
+- **WHEN** the fixture represents both key intent and committed text
+- **THEN** the declared route yields a single logical commit rather than duplicate key-default and text insertion
+
+#### Scenario: Non-source origin
+- **WHEN** delivery is tagged derived, replay or cleanup
+- **THEN** the coordinator refuses it as source input
+
+### Requirement: Safe release and live-resync hooks
+
+Stop, Out, failure and retirement SHALL revoke old work and request consumer cleanup. The coordinator SHALL retain failed/busy or awaiting-live-resync ownership until exact resync evidence arrives or core asserts the consumer retired. It SHALL not start/stop producers or claim actual native/live readiness from helper state alone.
+
+#### Scenario: End inside a gap
+- **WHEN** position reaches Out without another event
+- **THEN** core releases independently of a final plugin command without looping or stopping the app/module
+
+#### Scenario: Unverified live state
+- **WHEN** release lacks a resynced acknowledgement
+- **THEN** ownership remains awaiting-live-resync or failed rather than falsely reporting restored live delivery
+
+### Requirement: Test-only shared conformance and truthful support
+
+The foundation SHALL publish one versioned test-only trace/oracle harness with common/hands/mouse/keyboard subsets. The hands subset SHALL retain its contact-rearm oracle for future adapters. Production entries SHALL contain no fixtures/test drivers. Inert consumer success SHALL certify foundation mechanics only, not production contact, native typing, pointer capture or transport/UI integration.
+
+#### Scenario: Adapter consumes shared cases
+- **WHEN** a downstream test imports the published testing entry
+- **THEN** it receives the common and supported-kind oracle without copied expectations or fake consumption from clock advancement
+
+#### Scenario: Production import or passive discovery
+- **WHEN** normal code imports the API or lists targets
+- **THEN** no test driver activates and no target capability is inferred from schema or fixture availability
