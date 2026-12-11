@@ -4,7 +4,9 @@ import { resolve, join } from 'node:path';
 import { realpathSync, lstatSync, mkdirSync, openSync, writeFileSync, fsyncSync, closeSync, fstatSync, readFileSync, unlinkSync } from 'node:fs';
 import { RecordedInputClock } from '@app/runtime/recorded-input-source';
 import { RecordedInputCodecs, RecordedInputError, RECORDED_INPUT_LIMITS, recordedInputAssert as check, recordedInputCopy, recordedInputTrack,
-  type RecordedInputIdentity, type RecordedInputTarget, type RecordedInputAdopt, type RecordedInputSend, type RecordedInputControl, type RecordedInputState, type RecordedInputV1, type RecordedInputTrack } from '@app/runtime/recorded-input';
+  type RecordedInputIdentity, type RecordedInputTarget, type RecordedInputAdopt, type RecordedInputSend, type RecordedInputControl, type RecordedInputState, type RecordedInputV1, type RecordedInputTrack,
+  type RecordedInputConsumer, type RecordedInputConsumerRequest, type RecordedInputConsumerAck } from '@app/runtime/recorded-input';
+export type { RecordedInputConsumer, RecordedInputConsumerRequest, RecordedInputConsumerAck } from '@app/runtime/recorded-input';
 
 export interface InputActivityScope { owner: string; workspace: string; signal: AbortSignal }
 export interface InputActivityV1 { readonly version: 1; reserveCapture(): { release(): void } }
@@ -36,22 +38,7 @@ export class InputActivityRegistry {
   }
   capability(scope: InputActivityScope): InputActivityV1 { return Object.freeze({ version: 1 as const, reserveCapture: () => { const release = this.acquire(scope); return Object.freeze({ release }); } }); }
 }
-export interface RecordedInputConsumerRequest extends RecordedInputIdentity {
-  role: 'adopt' | 'consume' | 'control'; sequence: number; tracks: string[];
-  action?: RecordedInputControl['action']; trackDescriptors?: RecordedInputTrack[];
-  event?: RecordedInputSend['event']; mappedTimeMs?: number; silent?: boolean;
-  positionMs: number; inMs: number; outMs: number; checkpoints?: RecordedInputControl['checkpoints'];
-}
-export interface RecordedInputConsumerAck extends RecordedInputIdentity {
-  role: RecordedInputConsumerRequest['role']; sequence: number; tracks: string[];
-  trackId?: string; clipSequence?: number; trackSequence?: number;
-  trackState?: 'ready' | 'gap' | 'awaiting-resync';
-  trackStates?: { trackId: string; status: 'ready' | 'gap' | 'awaiting-resync' }[];
-  /** Only a release/resync ACK can claim that the actual live producer state is ready. */
-  resynced?: boolean;
-}
-export interface RecordedInputConsumer { request(request: RecordedInputConsumerRequest, signal: AbortSignal): Promise<RecordedInputConsumerAck> }
-interface Target { descriptor: RecordedInputTarget; consumer: RecordedInputConsumer; pauseRevision: number }
+interface Target { descriptor: RecordedInputTarget; consumer: RecordedInputConsumer; pauseRevision: number; retired: boolean }
 interface Pending { request: RecordedInputSend; fingerprint: string; resolve(state: RecordedInputState): void; reject(error: Error): void; applying: boolean; abort?: AbortController; work?: Promise<void> }
 interface Lease {
   scope: InputActivityScope; target: Target; id: string; timeline: number; revision: number; phase: RecordedInputState['phase']; reason: string; paused: boolean;
@@ -82,7 +69,7 @@ export class RecordedInputBroker {
   registerTarget(value: RecordedInputTarget, consumer: RecordedInputConsumer) {
     check(!this.closed && this.targetsById.size < 32, 'target-bound');
     const d = this.descriptor(value); check(!this.targetsById.has(d.targetId), 'target-conflict'); check(consumer && typeof consumer.request === 'function');
-    const target: Target = { descriptor: d, consumer, pauseRevision: 0 }; this.targetsById.set(d.targetId, target); this.changed();
+    const target: Target = { descriptor: d, consumer, pauseRevision: 0, retired: false }; this.targetsById.set(d.targetId, target); this.changed();
     return Object.freeze({ update: (next: RecordedInputTarget) => {
       check(this.targetsById.get(d.targetId) === target, 'target-retired'); const checked = this.descriptor(next);
       check(checked.targetId === d.targetId && checked.targetEpoch === d.targetEpoch && checked.consumerEpoch === d.consumerEpoch && checked.surfaceId === d.surfaceId, 'target-retired');
@@ -91,10 +78,12 @@ export class RecordedInputBroker {
       if (l) void this.reconcileTargetPause(l).catch(() => this.release(l, 'control-failed'));
       this.changed();
     }, retire: () => {
-      if (this.targetsById.get(d.targetId) !== target) return;
-      this.targetsById.delete(d.targetId); const l = this.owners.get(target);
-      if (l) { this.invalidate(l, 'target-retired'); l.phase = 'failed'; l.reason = 'target-retired'; l.freeActivity(); this.owners.delete(target); this.changed(l); }
-      this.changed();
+      if (target.retired) return this.owners.get(target)?.releaseWork;
+      target.retired = true; this.targetsById.delete(d.targetId); const l = this.owners.get(target);
+      // Revocation is immediate, but authority loss is not evidence that native gates were cleaned.
+      // Only the old consumer's release ACK may free its activity reservation.
+      const cleanup = l ? this.release(l, 'target-retired') : undefined;
+      this.changed(); return cleanup;
     } });
   }
   private descriptor(value: RecordedInputTarget) {
@@ -131,7 +120,7 @@ export class RecordedInputBroker {
         timer = setTimeout(() => controller.abort('deadline'), RECORDED_INPUT_LIMITS.deadlineMs);
       })]);
       const a = recordedInputCopy(ack, 8192);
-      check(l.timeline === tx.timelineEpoch && this.targetsById.get(tx.targetId) === l.target && Object.keys(this.identity(l)).every(k => (a as any)[k] === (tx as any)[k]) && a.role === tx.role && a.sequence === tx.sequence && Array.isArray(a.tracks) && canonical(a.tracks) === canonical(tx.tracks), 'consumer-ack-invalid');
+      check(l.timeline === tx.timelineEpoch && (this.targetsById.get(tx.targetId) === l.target || l.target.retired && tx.role === 'control' && tx.action === 'release') && Object.keys(this.identity(l)).every(k => (a as any)[k] === (tx as any)[k]) && a.role === tx.role && a.sequence === tx.sequence && Array.isArray(a.tracks) && canonical(a.tracks) === canonical(tx.tracks), 'consumer-ack-invalid');
       if (tx.role === 'consume') check(a.trackId === tx.event!.trackId && a.clipSequence === tx.event!.clipSequence && a.trackSequence === tx.event!.trackSequence, 'consumer-ack-invalid');
       check((a.resynced === undefined || typeof a.resynced === 'boolean') && (a.trackState === undefined || ['ready','gap','awaiting-resync'].includes(a.trackState)) && (a.trackStates === undefined || Array.isArray(a.trackStates) && a.trackStates.length <= tx.tracks.length && new Set(a.trackStates.map(s => s.trackId)).size === a.trackStates.length && a.trackStates.every(s => tx.tracks.includes(s.trackId) && ['ready','gap','awaiting-resync'].includes(s.status))), 'consumer-ack-invalid'); return a;
     } finally { clearTimeout(timer); controller.signal.removeEventListener('abort', abort); l.operations.delete(op); }
