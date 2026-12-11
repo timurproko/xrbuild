@@ -2,11 +2,34 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { JSONCursor } from '../input-json.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { rawJSON } from '../format.mjs';
 import { track, event, header, scratch, sample, ID } from './storage-fixtures.mjs';
 const collect = async iterator => { const result = []; for await (const e of iterator) result.push(e); return result; };
 async function file(t, doc) { const home = await scratch(t), raw = path.join(home, 'clip.json'); await fs.writeFile(raw, typeof doc === 'string' ? doc : rawJSON(doc)); return raw; }
+
+test('sparse range iteration skips payload history and preserves legacy normalized sequences',async t=>{
+  const h=track(),n=10000;
+  for(const legacy of [false,true]){
+    const doc=legacy?{kind:'xrbuild-hand-session',version:2,id:ID,source:{owner:'core:fixture',id:'native',version:'1.0.0'},sessionId:'session-1',epoch:'source-1',frameSpace:'panel-metres',axes:'x-right,y-up,z-viewer',processing:'provider-published',globalAdjustmentsApplied:false,clockDomain:'windows-qpc-ms',samples:Array.from({length:n},(_,i)=>sample(i+10,i))}:{...header(n+1),tracks:[{...h,events:Array.from({length:n},(_,i)=>event(h,i,i+1))}]};
+    const r=await openRecording(await file(t,doc));let parses=0;const original=JSONCursor.prototype.value;JSONCursor.prototype.value=async function(...args){parses++;return original.apply(this,args);};
+    let events;try{events=await collect(r.events({fromMs:n-1}));}finally{JSONCursor.prototype.value=original;await r.close();}
+    assert.equal(events.length,1);assert.equal(events[0].clipSequence,n);assert.equal(events[0].trackSequence,n);assert.equal(events[0].sourceSequence,legacy?n+9:n);assert.ok(parses<=130,`late seek parsed ${parses} values`);
+  }
+});
+test('range index starts before equal-time groups across tracks',async t=>{
+  const a=track('hands','a'),b=track('hands','b');const left=[event(a,0,1,1)],right=[];
+  for(let i=1;i<=260;i++){left.push(event(a,10,i+1,2*i));right.push(event(b,10,i,2*i+1));}
+  const r=await openRecording(await file(t,{...header(),tracks:[{...a,events:left},{...b,events:right}]}));t.after(()=>r.close());
+  const events=await collect(r.events({fromMs:10}));assert.deepEqual(events.map(e=>e.clipSequence),Array.from({length:520},(_,i)=>i+2));
+});
+test('committed v2 reference retains provider version without rewriting bytes',async t=>{
+  const root=process.env.XRB_CORE??fileURLToPath(new URL('../../../../',import.meta.url));
+  const bytes=await fs.readFile(path.join(root,'openspec/changes/archive/2026-12-10-hand-recorder-capture-library/reference/recording-example.json'));
+  const raw=await file(t,bytes.toString('utf8')),r=await openRecording(raw);assert.equal(r.tracks[0].source.providerVersion,'1.0.0');await r.close();assert.deepEqual(await fs.readFile(raw),bytes);
+});
 
 test('single reader merges per-track streams and projects without changing clip order/duration', async t => {
   const h = track(), m = track('mouse'), k = track('keyboard');

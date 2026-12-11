@@ -38,9 +38,14 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity}={
   const entry=await library.locked(async()=>{
     const existing=await fs.lstat(files.raw).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
     if(existing) demand(verifiedRaw && same(verifiedRaw,existing),'Raw changed during publication');
+    const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+    if(meta){
+      demand(existing&&verifiedRaw&&['raw-published','metadata-published'].includes(final.stage),'Unrelated recording metadata conflict');
+      const entry=await library.entry(m.id);
+      demand(entry.duration===final.header.durationMs/1000&&entry.createdUtc===m.createdUtc,'Published recording metadata conflict');
+    }
     if(!existing){ demand(verifiedStaging && same(verifiedStaging,await regular(staging)),'Staging changed during publication'); await fs.link(staging,files.raw); await fs.unlink(staging); await syncDirectory(library.root); }
     await regular(files.raw); final.stage='raw-published'; await persistManifest(dir,m);
-    const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
     if(!meta) await library.writeMeta(m.id,{version:1,id:m.id,name:final.name,duration:final.header.durationMs/1000,in:0,out:final.header.durationMs/1000,createdUtc:m.createdUtc},false);
     const result=await library.entry(m.id); final.stage='metadata-published'; await persistManifest(dir,m); return result;
   },true);

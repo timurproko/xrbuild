@@ -1,7 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateTrack, validateEvent, validateInputHeader, owned, progress } from '../input-format.mjs';
+import { boundedJSONSize } from '../input-bounds.mjs';
+import { rawJSON } from '../format.mjs';
 import { track, event, header } from './storage-fixtures.mjs';
+
+test('bounded sizing matches raw encoding without copying oversized strings or invoking accessors', () => {
+  for(const value of [null,true,-0,[],{},'a\\n\\t\\"\\\\文字😀\\ud800',{empty:[],nested:[-0,'é',null,{text:'\\u0001'}]},event(track())]){
+    const bytes=Buffer.byteLength(rawJSON(value)); assert.equal(boundedJSONSize(value,bytes),bytes); assert.throws(()=>boundedJSONSize(value,bytes-1));
+  }
+  const huge='x'.repeat(16*1024*1024); assert.throws(()=>owned({text:huge}));
+  let accessed=false;assert.throws(()=>owned({get text(){accessed=true;return huge;}}));assert.equal(accessed,false);
+  const array=[1];array.map=()=>{accessed=true;return huge;};assert.throws(()=>owned(array));assert.equal(accessed,false);
+  const t=track('mouse'),e=event(t);e.data.type='wheel';Object.defineProperty(e.data,'wheel',{get(){accessed=true;return huge;}});assert.throws(()=>validateEvent(t,e));assert.equal(accessed,false);
+});
 
 test('typed schemas preserve owned signed zero, empty hands and typing', () => {
   validateInputHeader(header());

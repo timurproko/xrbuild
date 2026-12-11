@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { createCaptureWriter } from '../capture-writer.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { RecordingLibrary } from '../library.mjs';
@@ -10,6 +12,26 @@ import { rawJSON } from '../format.mjs';
 import { track,event,scratch } from './storage-fixtures.mjs';
 const candidate=e=>{const{clipSequence,...c}=e;return c;};
 const all=async r=>{const out=[];for await(const e of r.events())out.push(e);return out;};
+
+test('oversized rejection has bounded allocation; full admission and excessive tracks are checked before copying',async t=>{
+  const child=spawn(process.execPath,['--expose-gc',fileURLToPath(new URL('./admission-bounds.fixture.mjs',import.meta.url)),await scratch(t)],{stdio:['ignore','pipe','pipe']});let output='',errors='';child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>errors+=b);assert.equal(await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve);}),0,errors);console.log(output.trim());
+  for(const limits of [{queueRecords:1},{events:1},{queueBytes:16}]){
+    const w=await createCaptureWriter(await scratch(t),{tracks:[track()],limits});if(!limits.queueBytes)assert.equal(w.enqueue(candidate(event(track())),1),true);
+    const next=candidate(event(track(),1,2));let accessed=false;Object.defineProperty(next,'data',{enumerable:true,get(){accessed=true;throw new Error('must not inspect exhausted input');}});
+    assert.equal(w.enqueue(next,2),false);assert.equal(accessed,false);assert.equal(w.status.terminal.reason,'capture-overflow');await w.abandon();
+  }
+  const tracks=Array(17).fill(null);let accessed=false;Object.defineProperty(tracks,0,{get(){accessed=true;throw new Error('must not copy excessive tracks');}});
+  await assert.rejects(createCaptureWriter(await scratch(t),{tracks}));assert.equal(accessed,false);
+  await assert.rejects(createCaptureWriter(await scratch(t),{tracks:[track()],createdUtc:'x'.repeat(16*1024*1024)}));
+});
+
+test('orphan sidecars refuse before raw publication, even with plausible matching duration',async t=>{
+  for(const duration of [600,1]){
+    const home=await scratch(t),w=await createCaptureWriter(home,{tracks:[track()]});w.enqueue(candidate(event(track())),1);const files=new RecordingLibrary(home).paths(w.id);
+    const foreign=JSON.stringify({version:1,id:w.id,name:'FOREIGN',duration,in:0,out:duration,createdUtc:'2026-12-11T12:00:00.000Z'});await fs.writeFile(files.meta,foreign);
+    await assert.rejects(w.finish(1000),/metadata conflict/);await assert.rejects(fs.access(files.raw),{code:'ENOENT'});assert.equal(await fs.readFile(files.meta,'utf8'),foreign);
+  }
+});
 
 test('watermark merges delayed sources, stable ties and finish publishes once',async t=>{
   const home=await scratch(t),h=track(),m=track('mouse'); const w=await createCaptureWriter(home,{tracks:[h,m]});

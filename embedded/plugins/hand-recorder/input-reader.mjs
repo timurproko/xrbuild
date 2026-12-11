@@ -43,7 +43,7 @@ export async function openRecording(file) {
         validateEvent(stream.track, event, p, legacy ? Infinity : header.durationMs);
         if (indexing) {
           demand(++total <= INPUT_LIMITS.events, 'Aggregate event count exceeds bound');
-          if (number % 128 === 0 || event.data.type === 'checkpoint') { demand(++indexCount <= INPUT_LIMITS.indexEntries, 'Sparse index exceeds bound'); stream.index.push({ at, offsetMs: event.offsetMs, clipSequence: event.clipSequence }); }
+          if (number % 128 === 0 || event.data.type === 'checkpoint') { demand(++indexCount <= INPUT_LIMITS.indexEntries, 'Sparse index exceeds bound'); stream.index.push({ at, offsetMs: event.offsetMs, clipSequence: event.clipSequence, ordinal: number }); }
           if (event.data.type === 'checkpoint') stream.checkpoints.push({ at, offsetMs: event.offsetMs });
         }
         number++; yield { at, end: item.end, event };
@@ -64,16 +64,23 @@ export async function openRecording(file) {
       try {
         await assertPinned();
         // Frontiers retain only timing and disk spans, never a payload per track.
-        const cursors = streams.filter(s => trackIds.includes(s.track.trackId)).map(s => ({ stream: s, cursor: new JSONCursor(handle, s.start, s.end), first: true, end: false, head: null }));
+        const cursors = streams.filter(s => trackIds.includes(s.track.trackId)).map(s => {
+          // Start strictly before the requested offset so an index inside an equal-time
+          // group cannot discard its earlier events. Preflight already checked history.
+          let low=0, high=s.index.length;
+          while(low<high){const mid=(low+high)>>>1;if(s.index[mid].offsetMs<fromMs)low=mid+1;else high=mid;}
+          const entry=s.index[Math.max(0,low-1)];
+          return { stream: s, cursor: new JSONCursor(handle, entry?.at??s.start, s.end), indexed: !!entry, number: entry?.ordinal??0, first: true, end: false, head: null };
+        });
         const advance = async s => {
-          if (s.first) { await s.cursor.take('['); s.first = false; } else { await s.cursor.space(); if (await s.cursor.peek() !== 93) await s.cursor.take(','); }
+          if (s.first) { if(!s.indexed)await s.cursor.take('['); s.first = false; } else { await s.cursor.space(); if (await s.cursor.peek() !== 93) await s.cursor.take(','); }
           await s.cursor.space(); if (await s.cursor.peek() === 93) { s.end = true; s.head = null; return; }
           const item = await s.cursor.value(s.stream.track.bounds.eventBytes); const e = item.value;
           const offsetMs = legacy ? e.captureTimeMs - firstCapture : e.offsetMs;
           const clipSequence = legacy ? ++s.number : e.clipSequence;
           s.head = { start: item.start, end: item.end, offsetMs, clipSequence };
         };
-        for (const s of cursors) { s.number = 0; await advance(s); }
+        for (const s of cursors) await advance(s);
         let lastOffset = -1, lastClip = 0;
         for (;;) {
           cursors.sort((a,b) => !a.head ? 1 : !b.head ? -1 : a.head.offsetMs - b.head.offsetMs || a.head.clipSequence - b.head.clipSequence);

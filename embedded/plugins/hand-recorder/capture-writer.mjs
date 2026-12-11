@@ -3,14 +3,16 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { UUID, rawJSON, clipLimit } from './format.mjs';
-import { INPUT_LIMITS, demand, owned, progress, validateTrack, validateEvent, validateInputHeader, integer } from './input-format.mjs';
+import { INPUT_LIMITS, demand, owned, progress, validateTrack, validateEvent, validateInputHeader, integer, label } from './input-format.mjs';
+import { boundedJSONSize } from './input-bounds.mjs';
 import { ordinaryDirectory } from './input-json.mjs';
 import { atomicJSON, appendRecord, journalPath } from './capture-journal.mjs';
 import { assembleAndPublish, persistManifest } from './capture-publish.mjs';
 export async function createCaptureWriter(home,options) {
   const {tracks: suppliedTracks, id=randomUUID(),createdUtc=new Date().toISOString(),maxDurationSeconds=120,latenessMs=100,limits={}}=options;
-  demand(Array.isArray(suppliedTracks)); const tracks=suppliedTracks.map(owned);
-  demand(UUID.test(id)&&Array.isArray(tracks)&&tracks.length>0&&tracks.length<=INPUT_LIMITS.tracks); clipLimit(maxDurationSeconds);
+  demand(Array.isArray(suppliedTracks)&&suppliedTracks.length>0&&suppliedTracks.length<=INPUT_LIMITS.tracks);
+  const tracks=[];for(let i=0;i<suppliedTracks.length;i++){const d=Object.getOwnPropertyDescriptor(suppliedTracks,i);demand(d&&Object.hasOwn(d,'value'));validateTrack(d.value);tracks.push(owned(d.value));}
+  demand(typeof id==='string'&&UUID.test(id)&&label(createdUtc)); clipLimit(maxDurationSeconds);
   demand(Number.isFinite(latenessMs)&&latenessMs>=0&&latenessMs<=1000);
   tracks.forEach(validateTrack); demand(new Set(tracks.map(t=>t.trackId)).size===tracks.length);
   const cap={...INPUT_LIMITS}; for(const [key,value]of Object.entries(limits)){ demand(['bytes','events','queueBytes','queueRecords'].includes(key)&&integer(value)&&value>0&&value<=cap[key]); cap[key]=value; }
@@ -33,15 +35,20 @@ export async function createCaptureWriter(home,options) {
     get status(){return owned({admitting,terminal,watermark,committedEvents:sequence,admittedEvents:count,queuedBytes,peakBytes,peakRecords,reservedBytes:bytes,closed});},
     enqueue(candidate,ingressOrdinal){
       if(!admitting||closed)return false;
+      let offset=null;
       try {
+        const rawOffset=Object.getOwnPropertyDescriptor(candidate,'offsetMs')?.value; offset=Number.isFinite(rawOffset)?rawOffset:null;
+        if(count>=cap.events||pending.length>=cap.queueRecords||bytes+32>=cap.bytes||queuedBytes+32>=cap.queueBytes){fail('capture-overflow',Number.isFinite(offset)?offset:null);return false;}
+        boundedJSONSize(candidate, INPUT_LIMITS.eventBytes);
         demand(!Object.hasOwn(candidate,'clipSequence'),'Writer assigns clip sequence'); demand(integer(ingressOrdinal)&&ingressOrdinal>ordinal,'Invalid ingress ordinal');
         const index=tracks.findIndex(t=>t.trackId===candidate.trackId);demand(index>=0,'Unknown track');
-        const p={...states[index]},e=owned({...candidate,clipSequence:count+1});validateEvent(tracks[index],e,p,maxDurationSeconds*1000);
-        if(e.offsetMs<=watermark){fail('late-event',e.offsetMs);return false;}
-        const size=Buffer.byteLength(rawJSON(e))+32;
-        if(count+1>cap.events||bytes+size>cap.bytes||pending.length+1>cap.queueRecords||queuedBytes+size>cap.queueBytes){fail('capture-overflow',e.offsetMs);return false;}
+        const p={...states[index]},value={...candidate,clipSequence:count+1};validateEvent(tracks[index],value,p,maxDurationSeconds*1000);
+        if(value.offsetMs<=watermark){fail('late-event',value.offsetMs);return false;}
+        const size=boundedJSONSize(value, tracks[index].bounds.eventBytes)+32;
+        if(bytes+size>cap.bytes||queuedBytes+size>cap.queueBytes){fail('capture-overflow',value.offsetMs);return false;}
+        const e=owned(value); if(e.data.type==='clock-segment')p.mapping=e.data.mapping;
         states[index]=p;ordinal=ingressOrdinal;count++;bytes+=size;queuedBytes+=size;peakBytes=Math.max(peakBytes,queuedBytes);pending.push({event:e,index,ordinal:ingressOrdinal,bytes:size});peakRecords=Math.max(peakRecords,pending.length);return true;
-      } catch(e){fail('invalid-input',Number.isFinite(candidate?.offsetMs)?candidate.offsetMs:null);return false;}
+      } catch(e){fail('invalid-input',offset);return false;}
     },
     advanceWatermark(value){demand(!closed&&Number.isFinite(value)&&value>=watermark&&value<=maxDurationSeconds*1000,'Invalid watermark');watermark=value;return drain();},
     checkpoint(activeMs){
@@ -53,7 +60,7 @@ export async function createCaptureWriter(home,options) {
       if(finishPromise)return finishPromise;admitting=false;const pendingCheckpoint=checkpointPromise;
       finishPromise=(async()=>{
         if(pendingCheckpoint)await pendingCheckpoint;
-        demand(!closed&&Number.isFinite(durationMs)&&durationMs>0&&durationMs<=maxDurationSeconds*1000,'Invalid final duration');demand(typeof name==='string'&&name.trim()&&name.length<=100&&!/[\x00-\x1f]/.test(name),'Invalid recording name');
+        demand(!closed&&Number.isFinite(durationMs)&&durationMs>0&&durationMs<=maxDurationSeconds*1000,'Invalid final duration');demand(typeof name==='string'&&name.length<=100&&name.trim()&&!/[\x00-\x1f]/.test(name),'Invalid recording name');
         const end=terminal?.offset===null?Math.min(durationMs,manifest.checkpoint.durationMs):Math.min(durationMs,terminal?.offset??durationMs);demand(end>0,'No usable recording prefix');
         // Future/out-of-fence events are deliberately excluded, never appended to the take.
         for(let i=pending.length-1;i>=0;i--)if(pending[i].event.offsetMs>=end){queuedBytes-=pending[i].bytes;pending.splice(i,1);}

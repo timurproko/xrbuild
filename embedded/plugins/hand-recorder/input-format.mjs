@@ -1,5 +1,6 @@
 // File codecs shared by capture and playback. No injection/acquisition authority.
 import { UUID, MAX_CLIP_BYTES, MAX_SAMPLES, validateHeader, validateSample, rawJSON } from './format.mjs';
+import { boundedJSONSize } from './input-bounds.mjs';
 export const INPUT_LIMITS = Object.freeze({ bytes: MAX_CLIP_BYTES, events: MAX_SAMPLES, tracks: 16, eventBytes: 2 * 1024 * 1024, descriptorBytes: 128 * 1024, depth: 32, indexEntries: 16384, queueBytes: 8 * 1024 * 1024, queueRecords: 256 });
 export const SCHEMAS = Object.freeze({ hands: 'provider-hands-v1', mouse: 'app-mouse-v1', keyboard: 'app-keyboard-v1' });
 export function demand(ok, message = 'Invalid input recording') { if (!ok) throw new Error(message); }
@@ -8,7 +9,8 @@ export const integer = n => Number.isSafeInteger(n) && n >= 0;
 export const label = s => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f\x7f]/.test(s);
 export function fields(value, required, optional = []) {
   demand(value && Object.getPrototypeOf(value) === Object.prototype);
-  demand(required.every(k => Object.hasOwn(value, k)) && Object.keys(value).every(k => [...required, ...optional].includes(k)), 'Unknown or missing recording field');
+  const data = k => { const d=Object.getOwnPropertyDescriptor(value,k); return d?.enumerable && Object.hasOwn(d,'value'); };
+  demand(required.every(data) && optional.every(k => !Object.hasOwn(value,k) || data(k)) && Object.keys(value).every(k => [...required, ...optional].includes(k)), 'Unknown or missing recording field');
 }
 const time = n => finite(n) && n >= 0;
 export function mapping(m) { fields(m, ['segment','sourceOriginMs','offsetOriginMs','scale','uncertaintyMs']); demand(integer(m.segment) && time(m.sourceOriginMs) && time(m.offsetOriginMs) && m.scale === 1 && (m.uncertaintyMs === null || time(m.uncertaintyMs))); }
@@ -21,6 +23,7 @@ export function state(s, bound = 256) {
   }
 }
 export function validateTrack(t) {
+  boundedJSONSize(t, INPUT_LIMITS.descriptorBytes);
   fields(t, ['trackId','kind','schema','source','capture','units','clock','initialState','bounds']);
   demand(label(t.trackId) && Object.hasOwn(SCHEMAS, t.kind)); fields(t.schema, ['id','version']); demand(t.schema.id === SCHEMAS[t.kind] && t.schema.version === 1);
   fields(t.source, ['owner','id','sourceEpoch','trackEpoch'], ['sessionId','providerVersion']); demand(['owner','id','sourceEpoch','trackEpoch'].every(k => label(t.source[k])) && Object.entries(t.source).every(([k,v]) => k === 'providerVersion' && v === null || label(v)));
@@ -30,7 +33,7 @@ export function validateTrack(t) {
   let segment = -1; for (const m of t.clock.mappings) { mapping(m); demand(m.segment > segment); segment = m.segment; }
   fields(t.bounds, ['eventBytes','stateItems','textBytes']); const b = t.bounds;
   demand(integer(b.eventBytes) && b.eventBytes > 0 && b.eventBytes <= ({ hands: INPUT_LIMITS.eventBytes, mouse: 16384, keyboard: 131072 })[t.kind] && integer(b.stateItems) && b.stateItems <= 256 && integer(b.textBytes) && b.textBytes <= (t.kind === 'keyboard' ? 65536 : 0));
-  state(t.initialState, b.stateItems); demand(Buffer.byteLength(rawJSON(t)) <= INPUT_LIMITS.descriptorBytes);
+  state(t.initialState, b.stateItems);
   return t;
 }
 export function validateInputHeader(h) {
@@ -42,6 +45,7 @@ export function validateInputHeader(h) {
 }
 export const progress = () => ({ sequence: 0, offset: -1, clip: 0, sample: null, transaction: null });
 export function validateEvent(track, e, p = progress(), duration = Infinity) {
+  boundedJSONSize(e, track.bounds.eventBytes);
   fields(e, ['trackId','trackSequence','clipSequence','offsetMs','sourceSequence','clocks','uncertaintyMs','origin','data']);
   demand(e.trackId === track.trackId && integer(e.trackSequence) && e.trackSequence === p.sequence + 1 && integer(e.clipSequence) && e.clipSequence > p.clip && time(e.offsetMs) && e.offsetMs >= p.offset && e.offsetMs < duration && (e.sourceSequence === null || integer(e.sourceSequence)));
   fields(e.clocks, ['captureMs','publishMs','arrivalMs']); demand(Object.values(e.clocks).every(n => n === null || time(n)) && (e.uncertaintyMs === null || time(e.uncertaintyMs)) && ['physical','boundary','cleanup'].includes(e.origin));
@@ -56,7 +60,7 @@ export function validateEvent(track, e, p = progress(), duration = Infinity) {
     fields(d.sample, ['sequence','captureTimeMs','publishTimeMs','frame']);
     fields(d.sample.frame, ['type','version','seq','hostTimeMs','captureTimeMs','trackingHz','capabilities','hands']);
     fields(d.sample.frame.capabilities, ['pinch','grab','palm']);
-    demand(Array.isArray(d.sample.frame.hands)); for (const hand of d.sample.frame.hands) fields(hand, ['id','handedness','grabbing','pinch','keypoints','scores','pinchPositions','grabPosition','palm']);
+    demand(Array.isArray(d.sample.frame.hands) && d.sample.frame.hands.length <= 255); for (const hand of d.sample.frame.hands) fields(hand, ['id','handedness','grabbing','pinch','keypoints','scores','pinchPositions','grabPosition','palm']);
     validateSample(d.sample, p.sample); demand(e.sourceSequence === d.sample.sequence && e.clocks.captureMs === d.sample.captureTimeMs && e.clocks.publishMs === d.sample.publishTimeMs); p.sample = { sequence: d.sample.sequence, captureTimeMs: d.sample.captureTimeMs, publishTimeMs: d.sample.publishTimeMs };
   } else if (track.kind === 'mouse') {
     fields(d, ['type','pointerId','button','buttons','modifiers','mode','x','y','viewport'], ['wheel']);
@@ -75,15 +79,15 @@ export function validateEvent(track, e, p = progress(), duration = Infinity) {
   if (d.type === 'clock-segment') p.mapping = d.mapping;
   const map = p.mapping ?? track.clock.mappings.filter(m => sourceTime !== null && m.sourceOriginMs <= sourceTime).at(-1);
   if (sourceTime !== null) { demand(map, 'Missing source clock mapping'); demand(Math.abs(sourceTime - map.sourceOriginMs + map.offsetOriginMs - e.offsetMs) <= (map.uncertaintyMs ?? 0) + (e.uncertaintyMs ?? 0) + 0.001, 'Invalid source clock mapping'); }
-  demand(Buffer.byteLength(rawJSON(e)) <= track.bounds.eventBytes, 'Input event exceeds codec bound');
   p.sequence = sequence; p.offset = e.offsetMs; p.clip = e.clipSequence; return e;
 }
 export function owned(value) {
+  boundedJSONSize(value, INPUT_LIMITS.eventBytes);
   const copy = JSON.parse(rawJSON(value));
   const freeze = v => { if (v && typeof v === 'object') { Object.values(v).forEach(freeze); Object.freeze(v); } return v; };
   return freeze(copy);
 }
 export function v2Track(header) {
   validateHeader(header);
-  return validateTrack({ trackId: 'hands-0', kind: 'hands', schema: { id: SCHEMAS.hands, version: 1 }, source: { owner: header.source.owner, id: header.source.id, sourceEpoch: header.epoch, trackEpoch: header.epoch, sessionId: header.sessionId }, capture: { stage: 'provider-publication', fidelity: 'legacy-v2' }, units: 'panel-metres:x-right,y-up,z-viewer', clock: { domain: header.clockDomain, mappings: [{ segment: 0, sourceOriginMs: 0, offsetOriginMs: 0, scale: 1, uncertaintyMs: null }] }, initialState: { known: false }, bounds: { eventBytes: INPUT_LIMITS.eventBytes, stateItems: 255, textBytes: 0 } });
+  return validateTrack({ trackId: 'hands-0', kind: 'hands', schema: { id: SCHEMAS.hands, version: 1 }, source: { owner: header.source.owner, id: header.source.id, sourceEpoch: header.epoch, trackEpoch: header.epoch, sessionId: header.sessionId, providerVersion: typeof header.source.version === 'string' && header.source.version ? header.source.version : null }, capture: { stage: 'provider-publication', fidelity: 'legacy-v2' }, units: 'panel-metres:x-right,y-up,z-viewer', clock: { domain: header.clockDomain, mappings: [{ segment: 0, sourceOriginMs: 0, offsetOriginMs: 0, scale: 1, uncertaintyMs: null }] }, initialState: { known: false }, bounds: { eventBytes: INPUT_LIMITS.eventBytes, stateItems: 255, textBytes: 0 } });
 }

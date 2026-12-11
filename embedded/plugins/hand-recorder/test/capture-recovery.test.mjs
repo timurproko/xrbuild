@@ -9,12 +9,34 @@ import { createCaptureWriter } from '../capture-writer.mjs';
 import { recoverCapture } from '../capture-recovery.mjs';
 import { RecordingLibrary } from '../library.mjs';
 import { openRecording } from '../input-reader.mjs';
-import { boundedJSON,atomicJSON } from '../capture-journal.mjs';
+import { assembleAndPublish } from '../capture-publish.mjs';
+import { boundedJSON,atomicJSON,appendRecord } from '../capture-journal.mjs';
 import { track,event,scratch } from './storage-fixtures.mjs';
 import { main } from '../recover.mjs';
 const candidate=e=>{const{clipSequence,...c}=e;return c;};
 async function child(home,phase){const p=spawn(process.execPath,[fileURLToPath(new URL('./capture-crash.fixture.mjs',import.meta.url)),home,phase],{stdio:['ignore','pipe','pipe']});let error='';p.stderr.on('data',b=>error+=b);const code=await new Promise((resolve,reject)=>{p.once('error',reject);p.once('exit',resolve);});assert.equal(code,0,error);return(await fs.readFile(path.join(home,'take-id'),'utf8')).trim();}
 async function manifest(dir){return(await boundedJSON(path.join(dir,'manifest.json'))).value;}
+
+test('schema-invalid checksummed tails never cross the verified per-track byte frontier',async t=>{
+  const home=await scratch(t),h=track(),m=track('mouse'),w=await createCaptureWriter(home,{tracks:[m,h]});
+  w.enqueue(candidate(event(h)),1);w.enqueue(candidate(event(m,10,1)),2);await w.checkpoint(100);await w.abandon();
+  const j=await fs.open(path.join(w.dir,'track-1.journal'),'a');const invalid=event(h,0,2,1);const added=await appendRecord(j,invalid);await j.close();
+  const before=await manifest(w.dir);before.checkpoint.sizes[1]+=added;before.checkpoint.clipSequence=3;await atomicJSON(path.join(w.dir,'manifest.json'),before);
+  const saved=await recoverCapture(home,w.id);assert.equal(saved.id,w.id);const r=await openRecording(path.join(home,'recordings',w.id+'.json'));const events=[];for await(const e of r.events())events.push(e);await r.close();
+  assert.deepEqual(events.map(e=>e.clipSequence),[1,2]);assert.equal((await recoverCapture(home,w.id)).id,w.id);
+  assert.equal((await fs.stat(path.join(w.dir,'track-1.journal'))).size,before.checkpoint.sizes[1]);
+});
+
+test('reconciliation checks immutable metadata while retaining legitimate name/range edits',async t=>{
+  for(const corrupt of [false,true]){
+    const home=await scratch(t),id=await child(home,'metadata-published'),library=new RecordingLibrary(home),dir=path.join(home,'recordings','.partial-'+id);
+    let entry=await library.entry(id);entry=await library.edit('rename',{id,revision:entry.revision,name:'Renamed take'});entry=await library.edit('range',{id,revision:entry.revision,in:.1,out:.9});
+    const m=await manifest(dir);
+    if(corrupt){const value=JSON.parse(await fs.readFile(library.paths(id).meta,'utf8'));value.duration=600;await fs.writeFile(library.paths(id).meta,JSON.stringify(value));
+      await assert.rejects(recoverCapture(home,id),/metadata conflict/);await assert.rejects(assembleAndPublish(home,dir,m),/metadata conflict/);
+    }else{const recovered=await recoverCapture(home,id);assert.equal(recovered.name,'Renamed take');assert.equal(recovered.in,.1);assert.equal(recovered.out,.9);const retried=await assembleAndPublish(home,dir,m);assert.equal(retried.revision,recovered.revision);}
+  }
+});
 
 test('real child exit recovers only checkpointed prefix, explicitly, exactly once',async t=>{
   const home=await scratch(t),id=await child(home,'checkpoint');assert.deepEqual(await new RecordingLibrary(home).list(),[]);
@@ -33,7 +55,6 @@ test('torn/checksum-invalid durable tail trims global prefix; unsynced tail is i
 test('raw-before-meta resumes original immutable publication; metadata-before-cleanup is read-only',async t=>{
   for(const phase of ['raw-before-meta','metadata-published']){
     const home=await scratch(t),id=await child(home,phase),raw=path.join(home,'recordings',id+'.json'),before=await fs.readFile(raw);
-    if(phase==='raw-before-meta')await fs.rmdir(path.join(home,'recordings',id+'.meta.json'));
     await recoverCapture(home,id);await recoverCapture(home,id);assert.deepEqual(await fs.readFile(raw),before);assert.equal((await new RecordingLibrary(home).list()).length,1);
   }
 });
@@ -49,5 +70,5 @@ test('hardlinks, hash conflict, arbitrary paths and zero-duration prefixes refus
   await assert.rejects(recoverCapture('unused','../outside'));await assert.rejects(main(['--home','unused','--id','../outside']));
   const home=await scratch(t),w=await createCaptureWriter(home,{tracks:[track()]});await w.abandon();await assert.rejects(recoverCapture(home,w.id),/No usable/);
   const home2=await scratch(t),w2=await createCaptureWriter(home2,{tracks:[track()]});await w2.checkpoint(100);await w2.abandon();await fs.link(path.join(w2.dir,'track-0.journal'),path.join(home2,'linked'));await assert.rejects(recoverCapture(home2,w2.id),/single-link/);
-  const home3=await scratch(t),id=await child(home3,'raw-before-meta');await fs.rmdir(path.join(home3,'recordings',id+'.meta.json'));await fs.appendFile(path.join(home3,'recordings',id+'.json'),' ');await assert.rejects(recoverCapture(home3,id),/hash conflict/);
+  const home3=await scratch(t),id=await child(home3,'raw-before-meta');await fs.appendFile(path.join(home3,'recordings',id+'.json'),' ');await assert.rejects(recoverCapture(home3,id),/hash conflict/);
 });
