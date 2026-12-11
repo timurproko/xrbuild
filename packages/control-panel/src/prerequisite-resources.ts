@@ -82,10 +82,13 @@ import { digest, plainPath } from './package-content.ts';
 // Then design-system.css makes callout lines neutral at rest and their input colour only while active. Its new
 // .xrb-controller-line.is-active rule repeats two existing internal marker identities (1035 -> 1037); no visible text,
 // template, native producer or other stylesheet changed.
+// Superseded by the requested line-free map: remove the six line-only rules (1037 -> 1029 markers, removals only).
+// style.css narrows the illustration column and starts both columns together; its same 68 markers only shift.
+// No visible text, template or native producer changes.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['52d3466464419626cf4dec933f2ad2d77649893852e3b21fd90029b40783d44c', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
-  'design-system.css': ['9d1144c37abe4b7064a33e490d8334127a57a92f549b8e8acbeeb6e6f080302a', 1037, 'e4fe185edd3d84f30e535eea188932105330effacb910a61e535da03d285548b'],
-  'style.css': ['7a80787006bf8276543c3a851dea925516b1dda91fe1db320b313340c0ef3721', 68, 'ae11ffe0d526e5a9b02afde9386e0109e46466a49ceeed5dd923ee8b7d512ebb'],
+  'design-system.css': ['1823c0646ebf4a7e6b317cc07281b0cf109c01f80c077455fe9eca7e0020a845', 1029, '0ef149b1da308cd9d7cfc92ecb1989483f268e299dbb733c7a1aeb0d7938fa15'],
+  'style.css': ['216e23caef368cf61e7cf06f6b6745b72f8983137fde07cdaf02f6387cc48b33', 68, 'b169fac6a3fe0a35c9e098ddecd231c7009c8e80ce9c813ee3ccd21b377fc3a5'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

@@ -53,7 +53,7 @@ export function controllerMapHtml({ slots = CONTROLLER_SLOTS, bindings, actions 
     ${showHeading ? `<h3 class="xrb-section-label">${hand === 'left' ? 'Left' : 'Right'} controller</h3>` : ''}
     <div class="xrb-controller-callouts">${orderedSlots(hand, slots).map((s) => callout(s, bindings, actions, readOnly)).join('')}</div>
     <div class="xrb-controller-figure">${controllerArtSvg(hand)}</div></section>`;
-  return `<div class="xrb-controller-map${readOnly ? ' is-read-only' : ''}"><svg class="xrb-controller-lines" aria-hidden="true" focusable="false"></svg>${(hand ? [hand] : HANDS).map(half).join('')}</div>`;
+  return `<div class="xrb-controller-map${readOnly ? ' is-read-only' : ''}">${(hand ? [hand] : HANDS).map(half).join('')}</div>`;
 }
 
 /** Widths below which the halves stack, and below which the leader lines give way to the colour dots alone. */
@@ -66,7 +66,6 @@ export const STACK_BELOW = 720, LINES_BELOW = 480;
 export function mountControllerMap(root, { slots = CONTROLLER_SLOTS, onChange } = {}) {
   const map = root.matches?.('.xrb-controller-map') ? root : root.querySelector('.xrb-controller-map');
   if (!map) return () => {};
-  const lines = map.querySelector('.xrb-controller-lines');
   const slotOf = (key) => slots?.find((s) => `${s.hand}.${s.id}` === key);
   const highlight = (key) => {
     for (const el of map.querySelectorAll('.is-active')) el.classList.remove('is-active');
@@ -77,28 +76,6 @@ export function mountControllerMap(root, { slots = CONTROLLER_SLOTS, onChange } 
     const width = map.getBoundingClientRect().width;
     map.classList.toggle('is-stacked', width > 0 && width < STACK_BELOW);
     map.classList.toggle('is-lineless', width > 0 && width < LINES_BELOW);
-    if (map.classList.contains('is-lineless') || !width) { lines.replaceChildren(); return; }
-    const box = map.getBoundingClientRect(), parts = [];
-    lines.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
-    lines.setAttribute('width', String(box.width)); lines.setAttribute('height', String(box.height));
-    for (const half of map.querySelectorAll('.xrb-controller-half')) {
-      const hand = half.dataset.hand, art = half.querySelector('.xrb-controller-art'), anchors = controllerAnchors(hand);
-      const matrix = art?.getScreenCTM?.();
-      if (!matrix) continue;
-      const artBox = art.getBoundingClientRect(), artLeft = artBox.left < half.querySelector('.xrb-controller-callouts').getBoundingClientRect().left;
-      for (const row of half.querySelectorAll('.xrb-controller-callout')) {
-        const slot = row.dataset.slot.split('.')[1], anchor = anchors[slot];
-        if (!anchor) continue;
-        const point = new DOMPoint(anchor.x, anchor.y).matrixTransform(matrix);
-        const control = row.querySelector('.dropdown, .xrb-controller-reserved') ?? row;
-        const rect = control.getBoundingClientRect();
-        const startX = (artLeft ? rect.left : rect.right) - box.left, startY = rect.top + rect.height / 2 - box.top;
-        const bendX = startX + (artLeft ? -10 : 10);
-        const end = { x: point.x - box.left, y: point.y - box.top };
-        parts.push(`<g class="xrb-controller-line" data-slot="${row.dataset.slot}" data-group="${row.dataset.group}"><polyline points="${startX.toFixed(1)},${startY.toFixed(1)} ${bendX.toFixed(1)},${startY.toFixed(1)} ${end.x.toFixed(1)},${end.y.toFixed(1)}"/><circle cx="${end.x.toFixed(1)}" cy="${end.y.toFixed(1)}" r="2.6"/></g>`);
-      }
-    }
-    lines.innerHTML = parts.join('');
   };
   const over = (e) => highlight(e.target.closest?.('[data-slot], [data-input]')?.closest('[data-slot]')?.dataset.slot ?? e.target.closest?.('[data-input]')?.dataset.input ?? null);
   const out = (e) => { if (!map.contains(e.relatedTarget)) highlight(null); };
