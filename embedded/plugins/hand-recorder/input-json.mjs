@@ -17,7 +17,9 @@ export async function regular(file, max = INPUT_LIMITS.bytes) {
 }
 export function same(a, b) { return ['dev','ino','size','mtimeMs','ctimeMs','nlink'].every(k => a[k] === b[k]); }
 export function parseJSON(bytes) {
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); const result = JSON.parse(text);
+  let text, result;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); result = JSON.parse(text); }
+  catch { throw new Error('Malformed recording JSON'); }
   // JSON.parse alone accepts duplicate keys. Inspect the already syntax-checked token stream.
   const stack = []; let depth = 0;
   for (const match of text.matchAll(/"(?:[^"\\]|\\[\s\S])*"|[{}\[\]]/g)) {

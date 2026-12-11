@@ -11,10 +11,10 @@ Pinned recordedInputV1 revision 3 at 2ab4cfb870c3d5914a8a1df93983b56709ba284f. C
 
 ## 2. Bounded journal writer publishes immutable raw files and metadata exactly once
 
-- [ ] 2.1 Implement bounded candidate admission, watermark ordering, sequence assignment and explicit lateness/overflow terminal state; verify capture-writer.test.mjs includes mixed/equal-time cases and queue memory counters.
-- [ ] 2.2 Implement checked journals/durable checkpoints and idempotent streaming finalization with raw-before-sidecar visibility; verify short writes, disk faults, concurrent finish and no-replace conflicts.
-- [ ] 2.3 Measure maximum 255-hand encoded records and 1000-Hz synthetic movement; verify aggregate byte/count ceilings and honest refusal without thinning or whole-clip allocation.
-- [ ] 2.4 Document durability/checkpoint cadence and production lifecycle ownership; run the named writer tests with no real input/devices.
+- [x] 2.1 Implement bounded candidate admission, watermark ordering, sequence assignment and explicit lateness/overflow terminal state; verify capture-writer.test.mjs includes mixed/equal-time cases and queue memory counters.
+- [x] 2.2 Implement checked journals/durable checkpoints and idempotent streaming finalization with raw-before-sidecar visibility; verify short writes, disk faults, concurrent finish and no-replace conflicts.
+- [x] 2.3 Measure maximum 255-hand encoded records and 1000-Hz synthetic movement; verify aggregate byte/count ceilings and honest refusal without thinning or whole-clip allocation.
+- [x] 2.4 Document durability/checkpoint cadence and production lifecycle ownership; run the named writer tests with no real input/devices.
 
 ## 3. Explicit partial recovery reconciles library publication without passive changes
 
