@@ -9,6 +9,7 @@ import { reserveHandAcquisition } from './hand-acquisition.ts';
 import { LiveHands } from './hands-live.ts';
 import type { HandMeshRun } from './hand-mesh-run.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
+import type { InputCaptureTargetState } from './capture-targets.ts';
 import type { RawHandPublicationBroker, RawProducer } from './raw-hand-publications.ts';
 import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
 const secret = () => randomBytes(32).toString('hex');
@@ -27,6 +28,7 @@ export interface SessionDependencies {
   meshRetirement?: HandMeshRetirement;
   origin(): string;
   rawPublications?: RawHandPublicationBroker;
+  captureChanged?: () => void;
   reserve?: typeof reserveHandAcquisition;
   spawn?: typeof spawn;
   platform?: string;
@@ -39,6 +41,7 @@ export interface SessionDependencies {
 type Phase = 'not-started' | 'starting' | 'running' | 'stopping' | 'stopped' | 'failed';
 interface Running {
   raw?: RawProducer;
+  paused?: boolean; pauseKnown?: boolean; pauseRevision?: number; pauseCommandId?: string; captureChangedAtMs?: number;
   id: string; epoch: string; owner: string; token: string; phase: Phase; reason: string; heartbeat: number; diagnostic?: string;
   source?: Awaited<ReturnType<typeof prepareHandSession>>['source']; url?: string; child?: ChildProcessWithoutNullStreams;
   pid?: number; birth?: string; joined?: boolean; supervisor?: string; launcherClosed?: boolean; verification?: Promise<boolean>; retryAfter?: number; cleanupReason?: string; ended: boolean; cancelled: boolean; preparing: boolean; drainTimedOut?: boolean; live?: LiveHands; release?: () => void; stop?: Promise<void>;
@@ -68,16 +71,23 @@ export class HandSessions {
   constructor(deps: SessionDependencies) {
     this.deps = deps;
     this.meshRetirement = deps.meshRetirement ?? new HandMeshRetirement();
-    this.timer = setInterval(() => { const s = this.current; if (s && this.busy && performance.now() - s.heartbeat > (deps.heartbeatMs ?? 5000) && performance.now() >= (s.retryAfter ?? 0)) void this.stop(s, 'Owning Hands page heartbeat expired'); }, 100);
+    this.timer = setInterval(() => { const s = this.current; if (!s || !this.busy) return;
+      if (s.pauseKnown === false && performance.now() - s.captureChangedAtMs! >= 5000) void this.stop(s, 'Hands Pause application was not confirmed');
+      else if (performance.now() - s.heartbeat > (deps.heartbeatMs ?? 5000) && performance.now() >= (s.retryAfter ?? 0)) void this.stop(s, 'Owning Hands page heartbeat expired');
+    }, 100);
     this.timer.unref();
   }
   get busy() { return !!this.current && (!this.current.ended || this.current.preparing); }
   get preparing() { return this.current?.preparing ?? false; }
   get live() { return this.current && this.busy ? this.current.live ?? null : null; }
+  captureState(): InputCaptureTargetState | null {
+    const s=this.current;if(!s)return null;
+    return {targetId:s.id,targetEpoch:s.id,sessionId:s.id,headerId:`hands:${s.id}`,kind:'hands',running:s.phase==='running'&&!s.cancelled&&!s.ended,paused:!!s.paused,pauseKnown:s.pauseKnown!==false,changedAtMs:s.captureChangedAtMs??0,enabledKinds:['hands']};
+  }
   status(owner = '') {
     const s = this.current, owns = !!s && s.owner === owner;
     return { supported: (this.deps.platform ?? process.platform) === 'win32', phase: s?.phase ?? 'not-started', reason: [s?.reason, this.busy && s?.cleanupReason].filter(Boolean).join('; '), source: s?.source ?? null, busy: this.busy, owns,
-      sessionId: s?.id ?? null, diagnostic: s?.diagnostic ?? '',
+      sessionId: s?.id ?? null, paused: !!s?.paused, pauseKnown: s?.pauseKnown !== false, pauseRevision: s?.pauseRevision ?? 0, pauseCommandId: s?.pauseCommandId ?? null, diagnostic: s?.diagnostic ?? '',
       meshCleanupPending: this.meshRetirement.blocked, meshStatus: this.meshStatus,
       ...(owns && this.busy && !s?.cancelled ? { handMeshRuntime: this.meshRun?.descriptor ?? null } : {}),
       cleanupPending: this.busy && !!s && (owns || s.cancelled || s.phase === 'failed' || performance.now() - s.heartbeat > (this.deps.heartbeatMs ?? 5000)),
@@ -135,6 +145,24 @@ export class HandSessions {
     }
     if (!s || s.owner !== owner || body.sessionId !== s.id) throw new HttpError(403, 'This page does not own that Hands session');
     if (action === '/stop') { await this.stop(s, typeof body.reason === 'string' ? body.reason.slice(0, 512) : ''); return sendJson(res, 200, this.status(owner)); }
+    if (action === '/pause') {
+      if(s.cancelled||s.phase!=='running'||typeof body.paused!=='boolean'||typeof body.commandId!=='string'||!body.commandId||body.commandId.length>80||/[\x00-\x1f\x7f]/.test(body.commandId)||!Number.isSafeInteger(body.baseRevision)||Number(body.baseRevision)<0)throw new HttpError(409,'Hands Pause requires a running owned session and command identity');
+      if(body.commandId===s.pauseCommandId){if(body.paused!==s.paused||body.baseRevision!==(s.pauseRevision??0)-1)throw new HttpError(409,'Conflicting Hands Pause command');}
+      else {
+        if(s.pauseKnown===false||body.baseRevision!==(s.pauseRevision??0))throw new HttpError(409,'Previous Hands Pause application is unverified or command retired');
+        s.pauseCommandId=body.commandId;s.pauseRevision=(s.pauseRevision??0)+1;s.paused=body.paused;s.pauseKnown=false;
+        s.captureChangedAtMs=performance.now();this.deps.captureChanged?.();
+      }
+      return sendJson(res,200,this.status(owner));
+    }
+    if(action==='/pause-applied'){
+      if(s.cancelled||s.phase!=='running'||!s.pauseCommandId||body.commandId!==s.pauseCommandId||body.revision!==s.pauseRevision||body.paused!==s.paused)throw new HttpError(409,'Hands Pause application acknowledgement retired');
+      if(s.pauseKnown===false){
+        if(performance.now()-s.captureChangedAtMs!>=5000){void this.stop(s,'Hands Pause application was not confirmed');throw new HttpError(409,'Hands Pause application acknowledgement expired');}
+        s.pauseKnown=true;s.captureChangedAtMs=performance.now();this.deps.captureChanged?.();
+      }
+      return sendJson(res,200,this.status(owner));
+    }
     if (action === '/heartbeat') { if (this.busy && !s.cancelled) s.heartbeat = performance.now(); return sendJson(res, 200, this.status(owner)); }
     if (action === '/ack') { if (!s.cancelled && this.busy) s.live?.acknowledge(body.profile); return sendJson(res, 200, this.status(owner)); }
     throw new HttpError(404, 'Unknown Hands operation');
@@ -152,7 +180,7 @@ export class HandSessions {
       if (this.busy) throw new HttpError(409, previous.cleanupReason || previous.reason || 'Owned Hands cleanup is still pending', { code: 'hands-cleanup-pending' });
     }
     const release = this.deps.acquire();
-    const s: Running = { id: randomUUID(), epoch: secret(), owner, token: secret(), phase: 'starting', reason: '', heartbeat: performance.now(), ended: false, cancelled: false, preparing: true, release };
+    const s: Running = { id: randomUUID(), epoch: secret(), owner, token: secret(), phase: 'starting', paused: false, pauseKnown: true, pauseRevision: 0, captureChangedAtMs: performance.now(), reason: '', heartbeat: performance.now(), ended: false, cancelled: false, preparing: true, release };
     this.current = s;
     this.note('info', 'Hands session starting');
     let reservation: Awaited<ReturnType<typeof reserveHandAcquisition>> | null = null;
@@ -179,7 +207,7 @@ export class HandSessions {
       child.stdin.on('error', () => {}); child.stderr.resume();
       child.on('error', () => { s.reason = 'Provider supervisor is unavailable. Rebuild the host.'; });
       child.on('close', () => {
-        s.launcherClosed = true; s.raw?.close('source-retired');
+        s.launcherClosed = true; s.captureChangedAtMs=performance.now(); s.raw?.close('source-retired');
         if (!s.cancelled) { s.cancelled = true; s.token = ''; s.phase = 'failed'; s.reason ||= 'Provider worker exited unexpectedly'; this.note('err', `Hands session failed: ${s.reason}`); }
         s.live?.close(); this.deps.retireCorrection?.(s.id);
         if (this.sessionMesh?.session === s) void this.retireMesh();
@@ -223,7 +251,7 @@ export class HandSessions {
       while (!s.url) { if (s.cancelled || s.ended || s.reason || performance.now() > deadline) throw new Error(s.reason || 'Provider Start cancelled or timed out'); await pause(10); }
       if (handoff) await handoff;
       if (s.cancelled || s.ended) throw new Error(s.reason || 'Hands Start cancelled');
-      s.phase = 'running'; s.raw?.running();
+      s.phase = 'running'; s.captureChangedAtMs=performance.now(); s.raw?.running();this.deps.captureChanged?.();
       this.note('info', `${s.source?.label ?? 'Hands provider'} running`);
       this.meshRun?.appStarted(); // Attachment allowance starts after provider startup, not mesh readiness.
       return { ...this.status(owner), epoch: s.epoch, url: s.url, observer: s.token, profile: s.live.envelope };
@@ -263,7 +291,7 @@ export class HandSessions {
     if (s.stop) return s.stop;
     if (!s.cancelled) this.note(s.reason ? 'warn' : 'info', s.reason ? `Hands session stopped: ${s.reason}` : 'Hands session stopped');
     s.raw?.close('source-retired');
-    s.cancelled = true; s.token = ''; s.live?.close(); this.deps.retireCorrection?.(s.id); s.reason ||= reason; s.phase = 'stopping';
+    s.captureChangedAtMs=performance.now(); s.cancelled = true; s.token = ''; s.live?.close(); this.deps.retireCorrection?.(s.id); s.reason ||= reason; s.phase = 'stopping';this.deps.captureChanged?.();
     const meshCleanup = this.retireMesh();
     const attempt = (async () => {
       const preparingBy = performance.now() + 31000;
