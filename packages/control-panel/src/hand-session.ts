@@ -146,7 +146,7 @@ export class HandSessions {
         return sendJson(res, 200, s.recorded.target);
       }
       if (!s.recorded?.active) throw new HttpError(409, 'Hands consumer is not registered');
-      if (action === '/recorded/next') return sendJson(res, 200, s.recorded.next());
+      if (action === '/recorded/next') { const json = s.recorded.nextJSON(); res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(json); return; }
       if (action === '/recorded/ack') s.recorded.acknowledge(body.ack);
       else if (action === '/recorded/resync') s.recorded.resync(body.ack);
       else if (action === '/recorded/pause' && typeof body.paused === 'boolean') s.recorded.setPaused(body.paused);

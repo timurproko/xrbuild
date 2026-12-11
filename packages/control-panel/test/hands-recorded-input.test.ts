@@ -22,7 +22,7 @@ function fixture(t: any) {
   const view = { beginRecorded(p: number, epoch: string) { position = p; source.reset(p, epoch); }, consumeRecorded(e: any, track: any, silent: boolean) { source.consume(e, track, silent); applied.push(e); if (!silent) source.sample(e.offsetMs); }, completeRecorded() { source.reconstructionComplete(); source.sample(position); }, recordedPosition(p: number) { position = p; }, recordedPause(v: boolean) { source.setPaused(v); }, releaseRecorded() { if (source.active) releaseCount++; source.release(); } };
   const request = async (action: string, body: any): Promise<any> => {
     if (action === '/recorded/register') return endpoint.target;
-    if (action === '/recorded/next') return endpoint.next();
+    if (action === '/recorded/next') return JSON.parse(endpoint.nextJSON());
     if (action === '/recorded/ack') return endpoint.acknowledge(body.ack);
     if (action === '/recorded/resync') return endpoint.resync(body.ack);
     if (action === '/recorded/pause') return endpoint.setPaused(body.paused);
@@ -44,10 +44,10 @@ test('real runtime sink adopts, reconstructs, consumes metadata/pose and release
   await f.setPaused(true); await until(() => f.cap.state(s.leaseId).phase === 'paused');
   const command = f.cap.state(s.leaseId).commandId; f.endpoint.setPaused(true); await tick(); assert.equal(f.cap.state(s.leaseId).commandId, command);
   await f.setPaused(false); await until(() => !f.cap.state(s.leaseId).paused && f.cap.state(s.leaseId).phase === 'buffering');
-  s = await f.cap.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: 1, event, nextOffsetMs: 0, phase: 'play' });
+  s = await f.cap.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: 1, event: { ...event, data: { ...event.data, frame: { ...event.data.frame, captureTimeMs: -0, hostTimeMs: -0 } } }, nextOffsetMs: 0, phase: 'play' });
   const stateRecord = { ...event, trackSequence: event.trackSequence + 1, clipSequence: event.clipSequence + 1, origin: 'boundary' as const, data: { type: 'state' as const, action: 'checkpoint' as const, state: { known: false } } };
   s = await f.cap.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: 2, event: stateRecord, nextOffsetMs: null, phase: 'play' });
-  assert.equal(f.applied.length, 2); assert.equal(f.applied[0].originalCaptureMs, event.originalCaptureMs);
+  assert.equal(f.applied.length, 2); assert.ok(Object.is(f.applied[0].data.frame.captureTimeMs, -0), 'HTTP JSON retains raw numeric evidence'); assert.equal(f.applied[0].originalCaptureMs, event.originalCaptureMs);
   s = await f.control(s, 'release'); assert.equal(s.phase, 'awaiting-live-resync'); assert.equal(f.releases, 1); assert.equal(f.source.active, false);
   await f.client.liveResync(); assert.equal(f.cap.state(s.leaseId).phase, 'realtime'); assert.deepEqual(f.modes.slice(0, 2), [true, false]);
 });

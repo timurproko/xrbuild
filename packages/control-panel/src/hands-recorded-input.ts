@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { recordedInputCopy, RecordedInputError, type RecordedInputTarget } from '@app/runtime/recorded-input';
 import { type RecordedInputBroker, type RecordedInputConsumerAck, type RecordedInputConsumerRequest } from './recorded-input.ts';
 const key = (v: RecordedInputConsumerRequest | RecordedInputConsumerAck) => [v.leaseId, v.timelineEpoch, v.role, v.sequence].join('/');
+// JSON numbers include signed zero. Native JSON.stringify would lose observation evidence on this channel.
+const losslessJSON = (v: any): string => typeof v === 'number' && Object.is(v, -0) ? '-0' : v && typeof v === 'object'
+  ? Array.isArray(v) ? '[' + v.map(losslessJSON).join(',') + ']' : '{' + Object.keys(v).filter(k => v[k] !== undefined).map(k => JSON.stringify(k) + ':' + losslessJSON(v[k])).join(',') + '}'
+  : JSON.stringify(v);
 /** Only HandSessions constructs this, after its existing owner/session/epoch authorization. */
 export class HandsRecordedInput {
   private descriptor: RecordedInputTarget;
@@ -31,6 +35,7 @@ export class HandsRecordedInput {
   }
   /** Retain at most the core's one applying observation and independent cancellation/control slot. */
   next() { if (this.closed) throw new RecordedInputError('consumer-retired'); this.seen = performance.now(); return { target: this.target, clock: this.broker.consumerClock(this.descriptor.targetId, this.descriptor.consumerEpoch), requests: [...this.pending.values()].map(v => v.request) }; }
+  nextJSON() { return losslessJSON(this.next()); }
   acknowledge(value: unknown) {
     const ack = recordedInputCopy(value, 8192) as RecordedInputConsumerAck, pending = this.pending.get(key(ack));
     if (!pending || this.closed) throw new RecordedInputError('consumer-ack-invalid');

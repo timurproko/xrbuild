@@ -168,7 +168,7 @@ export class RecordedInputBroker {
     try {
       check(['reconstructing','playing','paused','buffering'].includes(l.phase) && !l.controlBusy, 'source-unavailable');
       const request = recordedInputCopy(value, RECORDED_INPUT_LIMITS.eventBytes); check(Object.keys(request).length === 7 && Object.keys(request).every(k => ['leaseId','consumerEpoch','timelineEpoch','deliverySequence','event','nextOffsetMs','phase'].includes(k)), 'invalid-input'); const t = l.admitted.find(t => t.trackId === request.event.trackId); check(t, 'track-unavailable');
-      const e = this.codecs.event(request.event, t); check(e.origin === 'source' || e.data.type === 'state' && (e.origin === 'boundary' || e.origin === 'cleanup' && e.data.action === 'cancel'), 'origin-refused');
+      const e = this.codecs.event(request.event, t); check(e.origin === 'source' || t.stateRecords === 1 && e.data.type === 'gap' && e.origin === 'boundary' || e.data.type === 'state' && (e.origin === 'boundary' || e.origin === 'cleanup' && e.data.action === 'cancel'), 'origin-refused');
       const fingerprint = hash(request);
       if (request.deliverySequence === l.consumed && l.lastReceipt) { check(fingerprint === l.lastReceipt.fingerprint, 'conflicting-duplicate'); return Promise.resolve(l.lastReceipt.state); }
       check(!l.pending, 'credit-exhausted'); check(uint(request.deliverySequence) && request.deliverySequence === l.consumed + 1, 'delivery-order');

@@ -36,6 +36,37 @@ Each track declares source/epochs, capture fidelity, units, clock mappings, expl
 
 Bounds: 512 MiB raw, 600000 aggregate events, 16 tracks, 16384 sparse index entries, nesting 32, 128 KiB descriptor per track; hand event <=2 MiB, mouse <=16 KiB, keyboard <=128 KiB/text <=64 KiB, state <=256 items (track bounds can be lower). The reader keeps only byte/timing frontiers per track and at most two decoded payloads globally; it pins file identity/stat/hash and refuses mutation. Unknown fields/versions, malformed tails, lost sequences without gap evidence, invalid clocks and replay/derived origins refuse. Storage imports do not acquire input or enable Record/Play/Stop.
 
+## Backend replay scheduler
+
+`playback.mjs` consumes only the selected component's declared `input-recording-reader` export through the
+published plugin API. Library UUID/revision paths, metadata seconds versus verified header milliseconds,
+reader identity/hash and every admitted normalized envelope are checked before adoption. The scheduler has
+no parser or index. Raw v2 normalization belongs to the reader; original bytes/settings are never rewritten.
+Finalized incomplete integrity remains incomplete after Stop/Out. Only the authenticated currently running
+standalone Hands target is selected; no provider is started and no track/target chooser is added.
+
+The complete hands/state bridge preserves both source and track epochs, original clocks, bounded initial
+state/fidelity/clock mappings and full observations (including signed zero/empty hands). Multiple/unknown
+clock mappings never become one invented offset. Checkpoint/focus/cancel/clock-segment and explicit gaps
+keep clip/track order on the same global credit. Only non-activating negotiated boundary metadata is accepted;
+cleanup cannot impersonate a physical observation. Other tracks are reported unsupported. Any target-supported
+kind/mode/state/budget lacking a lossless bridge refuses the whole set before the gate changes; this is not a
+native mouse/typing normalizer. Larger storage descriptors/events are refused, never truncated to transport.
+
+One pending delivery and one next-event look-ahead pace against the common broker state/clock. Empty tails
+are declared, not guessed; unknown due progress buffers rather than dropping/catching up. An uncertain receipt
+is reconciled by exact committed sequence, never blind resend. A replacement cancels unsent work and settles
+its one reader iterator before checkpoint lookup/new iteration/close. Hand history is causal one second,
+2,000 observations/five wall seconds; no application state or historical action is replayed.
+
+The active library pin covers preflight and cleanup. File IO closes before final-tail dispatch or explicit
+source release; a seek after a known closed tail reopens only the same verified hash. Shared broker activity
+excludes capture until actual input cleanup/resync. Unverified cleanup remains busy. Owner abort delegates
+lease cleanup to that core authority while still closing owned iterator/reader work. Range changes alter the
+ACKed session range immediately, but revision-checked metadata publication waits until the active pin clears;
+other rename/delete/edit operations cannot invalidate an in-use raw file. Stop retains position and acquisition;
+explicit Play at Out restarts In and retains target Pause. Browser strip binding is the next integration outcome.
+
 ## Writer API and durability
 
 `await createCaptureWriter(home,{tracks,maxDurationSeconds,latenessMs})` returns `id`, `generation`, `status`, synchronous `enqueue(candidate,ingressOrdinal)`, asynchronous `advanceWatermark(ms)`, `checkpoint(activeMs)`, `finish(durationMs,reason,name)` and `abandon()`. Candidate is the checked event **without clipSequence**; writer assigns that sequence in `(offsetMs,ingressOrdinal)` merge order. The caller must advance a monotonic watermark at active-now minus the pinned lateness allowance (default 100 ms). Events at/behind it fail the take. Enqueue never waits for disk/network and returns false with a terminal status on invalid input/overflow/lateness. Exhausted capacity and the 16-track limit are checked before copying. A bounded structural/encoded-size pass rejects oversized strings/arrays and accessors without serializing them; only schema-valid events that fit remaining byte/count capacity receive an owned copy. No source/device is opened. Future lifecycle code owns the independent active-time Max timer/Pause handling; no renderer timer is used here.

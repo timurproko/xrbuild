@@ -3,8 +3,8 @@
 PR 179 delivers only the published foundation and common coordinator; no production replay target, Hands
 adapter or recorder scheduler/transport integration is included in that foundation PR. The Hands follow-up
 now registers the exact running standalone page after authenticated support acknowledgement; see
-[Hands replay](hands.md#current-processing-recorded-input). Backend reader/scheduler integration is a separate
-outcome, not implied by target registration. The permanent [revision-4 shared contract](recorded-input-contract.md)
+[Hands replay](hands.md#current-processing-recorded-input). The recorder's backend scheduler now consumes the selected component's sole bounded reader and orders
+normalized hands/state records through this broker; browser strip binding is a separate outcome. The permanent [revision-4 shared contract](recorded-input-contract.md)
 preserves C1–C9 and future-adapter H1–H5 for capture and managed-app consumers. Former Hands/transport task
 groups move to a new change/PR to be planned after PR 181 merges; no adapter work starts with this delivery.
 
@@ -149,8 +149,12 @@ A track requiring metadata declares `stateRecords: 1`; the actual core target mu
 before adoption. Bounded `type: state` checkpoint/focus/cancel/clock-segment records use the same global
 sequence/credit/ACK frontier as observations. Checkpoints do not fabricate poses/gaps; cancellation and clock
 boundaries reset owned state without generating physical actions. Boundary origin is allowed only for state;
-cleanup origin is allowed only for state cancellation. Ordinary derived/replay/cleanup observations remain
-refused. File normalization and recorder UI transport remain separate integration outcomes; the runtime seam
+cleanup origin is allowed only for state cancellation. Explicit boundary gaps additionally require the negotiated state flag. Ordinary derived/replay/cleanup observations remain
+refused. Normalized track provenance can retain a distinct track epoch, session/provider version, capture
+fidelity, initial state and bounded original clock mappings. Segmented/unknown mappings retain a null single
+offset instead of invented timing. The sole-reader backend bridge preserves these fields; a descriptor/event
+outside normalized bounds refuses before adoption, including a supported kind without a lossless normalizer.
+Recorder UI transport remains a separate integration outcome; the runtime seam
 alone registers no production target. Only the authenticated, currently running standalone Hands consumer does.
 
 ## Shared capture/playback reservation

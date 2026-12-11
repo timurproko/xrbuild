@@ -29,8 +29,10 @@ export interface RecordedInputTrack {
   trackId: string; kind: string; schema: string; mode: string; units: string; stage: string;
   /** Required state-record protocol, when present. Old consumers must refuse this admitted track. */
   stateRecords?: 1;
-  source: { owner: string; id: string; epoch: string };
-  clock: { domain: string; mappingOffsetMs: number | null; uncertaintyMs: number | null };
+  source: { owner: string; id: string; epoch: string; trackEpoch?: string; sessionId?: string; providerVersion?: string | null };
+  fidelity?: string;
+  initialState?: Extract<RecordedInputStateRecord, { action: 'checkpoint' }>['state'];
+  clock: { domain: string; mappingOffsetMs: number | null; uncertaintyMs: number | null; mappings?: Extract<RecordedInputStateRecord, { action: 'clock-segment' }>['mapping'][] };
 }
 export interface RecordedInputEvent {
   trackId: string; trackSequence: number; clipSequence: number; offsetMs: number;
@@ -146,5 +148,5 @@ export class RecordedInputCodecs {
 }
 export function recordedInputTrack(value: unknown): RecordedInputTrack {
   const t = recordedInputCopy(value, 8192) as RecordedInputTrack;
-  recordedInputAssert(obj(t) && keys(t, ['trackId','kind','schema','mode','units','stage','source','clock', ...(Object.hasOwn(t, 'stateRecords') ? ['stateRecords'] : [])]) && (t.stateRecords === undefined || t.stateRecords === 1) && [t.trackId,t.kind,t.schema,t.mode,t.units,t.stage].every(id) && obj(t.source) && keys(t.source, ['owner','id','epoch']) && Object.values(t.source).every(id) && obj(t.clock) && keys(t.clock, ['domain','mappingOffsetMs','uncertaintyMs']) && id(t.clock.domain) && (t.clock.mappingOffsetMs === null || finite(t.clock.mappingOffsetMs)) && (t.clock.uncertaintyMs === null || finite(t.clock.uncertaintyMs) && t.clock.uncertaintyMs >= 0)); return t;
+  recordedInputAssert(obj(t) && keys(t, ['trackId','kind','schema','mode','units','stage','source','clock', ...['stateRecords','fidelity','initialState'].filter(k => Object.hasOwn(t, k))]) && (t.stateRecords === undefined || t.stateRecords === 1) && [t.trackId,t.kind,t.schema,t.mode,t.units,t.stage].every(id) && (t.fidelity === undefined || id(t.fidelity)) && (t.initialState === undefined || recordedInputStateRecord({ type: 'state', action: 'checkpoint', state: t.initialState })) && obj(t.source) && keys(t.source, ['owner','id','epoch', ...['trackEpoch','sessionId','providerVersion'].filter(k => Object.hasOwn(t.source, k))]) && Object.entries(t.source).every(([k,v]) => k === 'providerVersion' && v === null || id(v)) && obj(t.clock) && keys(t.clock, ['domain','mappingOffsetMs','uncertaintyMs', ...(Object.hasOwn(t.clock, 'mappings') ? ['mappings'] : [])]) && (t.clock.mappings === undefined || Array.isArray(t.clock.mappings) && t.clock.mappings.length > 0 && t.clock.mappings.length <= 128 && t.clock.mappings.every((mapping, i, maps) => recordedInputStateRecord({ type: 'state', action: 'clock-segment', mapping }) && (!i || mapping.segment > maps[i-1].segment))) && id(t.clock.domain) && (t.clock.mappingOffsetMs === null || finite(t.clock.mappingOffsetMs)) && (t.clock.uncertaintyMs === null || finite(t.clock.uncertaintyMs) && t.clock.uncertaintyMs >= 0)); return t;
 }

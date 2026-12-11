@@ -38,6 +38,14 @@ test('current pre-filter/owns-smoothing policy and wall overrun fallback survive
   for (let n = 1; n <= 3; n++) f.source.consume(event(n), track);
   assert.equal(f.ingress.correctionState.state, 'failed'); assert.ok(f.source.sample(48).length, 'returned wall overruns bypass to current raw input');
 });
+test('external geometry/correction generation changes invalidate cached paused poses and contact evidence', () => {
+  const f = setup(); f.source.reset(0, 'adopt'); f.source.reconstructionComplete(); f.source.consume(event(1), track);
+  assert.ok(f.source.sample(16).length); assert.equal(f.source.visibleCapture, 1); f.source.setPaused(true);
+  f.ingress.profile.appearance.opacity = .4; assert.ok(f.source.sample(16).length); assert.equal(f.source.visibleCapture, 1, 'appearance alone retains the current pose');
+  f.ingress.profile.offsetMm.x = 9; f.ingress.reset(f.source.inputTime, 'geometry');
+  assert.deepEqual(f.source.sample(16), []); assert.equal(f.source.visibleCapture, null, 'old visible evidence cannot survive an external reset');
+  f.source.setPaused(false); f.source.consume(event(2), track); assert.ok(f.source.sample(32).length); assert.equal(f.source.visibleCapture, 2);
+});
 test('causal warm-up has no historical application events, contact evidence or future fitting', () => {
   const f = setup(), events: string[] = []; f.input.on(e => events.push(e.type)); f.source.reset(2000, 'seek');
   f.source.consume(event(1, 1000), track, true); f.source.consume(event(2, 1500), track, true);
