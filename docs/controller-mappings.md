@@ -82,11 +82,14 @@ A schema edit reaches an app at its next build or preview; a running app keeps t
 
 Headset apps (a WebXR target with a platform) show **Controllers** in their Settings card:
 
-- **Schema** chooses the app's schema. Built-ins come first, marked Built-in. Its presets menu offers Duplicate,
-  Rename, Delete and drag-to-reorder for user schemas; Delete names how many apps fall back to Default.
-- Below it, both controllers are drawn with a callout per input. Each callout's menu lists only the choices that fit
-  the input (button or axis) and this app's own actions; an edit saves to the schema at once.
-- A built-in is read-only, with **Duplicate** beside Schema; the copy is selected for the app. Everything is locked
-  while the app runs.
+- The **presets icon in the Settings header**, immediately before its chevron, chooses the app's schema. It stays
+  available in compact Settings too; there is no separate Schema dropdown in the content.
+- Right-click a preset in that menu for **Duplicate**. Select the resulting copy from the same menu to edit it.
+  Built-ins stay read-only and cannot be renamed or deleted. User presets also offer Rename, Delete and
+  drag-to-reorder; Delete names how many apps fall back to Default.
+- Both controllers are drawn with a callout per input. Each callout's menu lists only the choices that fit the input
+  (button or axis) and this app's own actions; an edit saves to the schema at once.
+- The presets icon and binding edits are locked while the app runs. No extra Duplicate button or built-in
+  instructional text is shown in the content; missing-schema and store-error diagnostics are retained.
 
 The drawing and callouts are the shared `controller-map.js` component; see [UI components](ui-components.md#controller-map).

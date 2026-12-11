@@ -488,8 +488,8 @@ dialog.ask .log { max-height: 200px; }
 .cursor-scale-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: var(--xrb-space-stack); min-width: 0; height: var(--xrb-select-h); }
 .cursor-scale-row > .xrb-number-control { min-width: 0; }
 
-/* Settings > Controllers: the schema choice with its presets menu, then the shared controller map. */
-.controller-schema-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.controller-schema-row > .dropdown { flex: 1 1 auto; min-width: 0; max-width: 320px; }
-.controller-schema-grid { align-items: end; }
+/* Controllers use the Settings header's shared presets menu, directly before its chevron. */
+.settings-owner-heading > .controller-presets { display: flex; flex: none; margin-left: auto; font-size: .82rem; letter-spacing: normal; text-transform: none; }
+.component-settings-card .controller-presets + .card-collapse { margin-left: 0; }
+.settings-owner-heading:has(> .controller-presets) > .settings-section-tabs { margin-right: 0; }
 .controller-settings-group > .xrb-controller-map { margin-top: var(--xrb-space-stack); }

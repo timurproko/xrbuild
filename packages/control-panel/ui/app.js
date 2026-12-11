@@ -1565,7 +1565,7 @@ function mountSettingsTabs(card) {
     tab.setAttribute('aria-controls', section.id);
     list.append(tab);
   });
-  heading.insertBefore(list, heading.querySelector('[data-collapse]'));
+  heading.insertBefore(list, heading.querySelector('[data-controller-presets], [data-collapse]'));
   // The tabs take their saved order (tab-reorder.js: one order for every app, in this browser) before anything shows.
   applyTabOrder(list);
   orderSettingsSections(card);
@@ -1640,7 +1640,7 @@ document.addEventListener('keydown', (event) => {
  * app runs, on the running copy, so changes show at once). Edits autosave exactly as on the Hands page.
  */
 /** Switch the app to a saved Hands preset, or with id 'default' (the base settings) to the Custom values: `custom`. */
-/** Chooses a controller mapping schema for a Headset app, through the Schema field, so it saves like a pick there. */
+/** Chooses a Headset app's controller schema through its hidden Settings input, using the normal save path. */
 onControllerMappingsLoaded(() => { if (selected()?.manifest) renderDetail(true); });
 // The apps using a schema: Headset and Browser apps (WebXR) whose effective choice names it; unset means Default.
 setControllerMappingUsage((id) => allProjects().filter((p) => p.manifest?.kind === 'app' && isHeadset(p.manifest) && (p.manifest.controllerMapping ?? 'default') === id).length);
@@ -3325,7 +3325,7 @@ function renderDetail(force = false) {
   const controllersField = m.kind === 'app' && isHeadset(sm) && !!sm.platform ? controllerSettingsHtml(sp, { running: projectRunning(p), divider: !!(leadField || handsField || debugField) }) : '';
   const appSettings = leadField || handsField || debugField || controllersField || componentFields;
   const collapsed = settingsCollapsed();
-  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${controllersField}${leadField || handsField || debugField || controllersField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${controllersField ? '<span class="controller-presets" data-controller-presets></span>' : ''}${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${controllersField}${leadField || handsField || debugField || controllersField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}

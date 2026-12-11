@@ -2,14 +2,13 @@
 // controllers with a menu per input. Schemas are the workspace's (GET /api/controllers/mappings); built-ins are
 // read-only and a Duplicate makes an editable copy. The app's choice saves through the Settings form like every
 // setting (`controllerMapping`); a schema's edits save to the store at once, with its revision.
-import { refreshDropdown, renderField } from '/design-system.js';
+import { refreshDropdown } from '/design-system.js';
 
 // The map (and the runtime's slot rules it reads under /sdk/) loads with the schemas, so the page never waits on it.
 let map = null;
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ROUTE = '/api/controllers/mappings';
-const MISSING = '__missing__';
 
 let store = null, loading = null, problem = null, mounted = null;
 const listeners = new Set();
@@ -62,20 +61,10 @@ function chosen(m) {
   return { id, schema: schemasOf(store).find((s) => s.id === id) ?? null };
 }
 
-function schemaDropdown(m, disabled) {
-  const { id, schema } = chosen(m), all = schemasOf(store);
-  const values = all.map((s) => s.id), labels = Object.fromEntries(all.map((s) => [s.id, s.name]));
-  const details = Object.fromEntries(all.filter((s) => s.builtIn).map((s) => [s.id, 'Built-in']));
-  const marks = {};
-  if (!schema) { values.push(MISSING); labels[MISSING] = 'Missing schema'; details[MISSING] = 'Builds use Default'; marks[MISSING] = 'warn'; }
-  return `<div class="dropdown controller-schema-select" data-options="${esc(values.join('|'))}" data-raw="1" data-labels="${esc(JSON.stringify(labels))}" data-details="${esc(JSON.stringify(details))}"${Object.keys(marks).length ? ` data-marks="${esc(JSON.stringify(marks))}"` : ''}>
-    <input type="hidden" name="controllerMapping" value="${esc(schema ? id : MISSING)}"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Controller mapping schema"${disabled ? ' disabled' : ''}></button></div>`;
-}
-
 function hint(m) {
   const { schema } = chosen(m);
   if (!schema) return 'This schema was deleted. Builds use Default until you choose another.';
-  if (schema.builtIn) return 'Built-in schemas are read-only. Duplicate it to change a button.';
+  if (schema.builtIn) return '';
   const n = usedBy(schema.id);
   return `Used by ${apps(n)}. Each gets a change at its next build.`;
 }
@@ -85,20 +74,18 @@ export function controllerSettingsHtml(p, { running = false, divider = false } =
   const m = p.manifest;
   const head = `<div class="xrb-stack component-settings-group controller-settings-group${divider ? ' xrb-section-divider' : ''}" data-controller-settings="${esc(p.id)}"><h2>Controllers</h2>`;
   if (!store) return `${head}<p class="xrb-help" data-controller-loading>${problem ? `Could not read controller schemas: ${esc(problem)}` : 'Reading controller schemas…'}</p></div>`;
-  const { schema } = chosen(m), readOnly = running || !schema || !!schema.builtIn || !store.revision;
-  const duplicate = schema?.builtIn && store.revision ? `<button type="button" class="small" data-controller-duplicate>Duplicate</button>` : '';
-  const control = `<span class="controller-schema-row">${schemaDropdown(m, running)}<span class="controller-presets" data-controller-presets></span></span>`;
-  const field = renderField('Schema', control, { hint: hint(m), tag: 'div' });
+  const { id, schema } = chosen(m), readOnly = running || !schema || !!schema.builtIn || !store.revision;
+  const note = hint(m);
   const storeProblem = store.problem ? `<p class="xrb-help field-error" role="alert">${esc(store.problem)}</p>` : '';
   const bindings = (schema ?? schemasOf(store).find((s) => s.id === store.defaultId))?.bindings ?? { left: {}, right: {} };
-  return `${head}<div class="settings-grid controller-schema-grid">${field}${duplicate ? `<span class="controller-duplicate">${duplicate}</span>` : ''}</div>${storeProblem}
+  return `${head}<input type="hidden" name="controllerMapping" value="${esc(id)}">${note ? `<p class="xrb-help">${esc(note)}</p>` : ''}${storeProblem}
     ${map.controllerMapHtml({ slots: store.slots, bindings, actions: appActionsOf(m), readOnly })}
     <p class="xrb-help field-error" data-controller-error hidden></p></div>`;
 }
 
 /**
- * Wires a drawn section: the presets menu beside Schema, Duplicate, and the map's menus. `selectSchema(id)` saves the
- * app's choice (the same path as the Schema field); `report` shows an error.
+ * Wires the map's menus and the owning Settings header's presets menu. `selectSchema(id)` saves the app's choice
+ * through its hidden form input; `report` shows an error.
  */
 export async function mountControllerSettings(section, p, { api, selectSchema, report = () => {}, running = false }) {
   changeApi = api;
@@ -114,11 +101,13 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
     return;
   }
   const disposers = [];
-  let current = p;
+  let generation = 0;
+  const dispose = () => { generation++; for (const stop of disposers.splice(0)) stop(); };
+  const current = p;
   const error = () => section.querySelector('[data-controller-error]');
   const showError = (message) => { const note = error(); if (note) { note.textContent = message ? `Not saved. ${message}` : ''; note.hidden = !message; } };
   const draw = () => {
-    for (const dispose of disposers.splice(0)) dispose();
+    dispose();
     const fresh = document.createElement('div');
     fresh.innerHTML = controllerSettingsHtml(current, { running, divider: section.classList.contains('xrb-section-divider') });
     // The section element stays (the Settings tabs point at it); only its content is drawn again.
@@ -132,18 +121,11 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
       slots: store.slots,
       onChange: (slot, value) => { void saveBinding(schema?.id, slot, value); },
     }));
-    section.querySelector('[data-controller-duplicate]')?.addEventListener('click', () => { void duplicate(schema.id); });
-    const slot = section.querySelector('[data-controller-presets]');
-    if (slot) void mountMenu(slot).then((dispose) => disposers.push(dispose));
+    const slot = section.closest('.component-settings-card')?.querySelector('[data-controller-presets]');
+    const version = ++generation;
+    if (slot) void mountMenu(slot, () => version === generation);
   };
   async function apply(next) { store = next; }
-  async function duplicate(from) {
-    try {
-      const saved = await written(api('POST', ROUTE, { from, revision: store.revision }));
-      await apply(saved);
-      await selectSchema(saved.id);
-    } catch (e) { report(e); await loadControllerMappings(api, true).catch(() => {}); draw(); }
-  }
   // Edits save one after another, each on the bindings the last one left.
   let saving = Promise.resolve();
   function saveBinding(id, slot, value) {
@@ -164,9 +146,9 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
       draw(); showError(e.message);
     }
   }
-  async function mountMenu(slot) {
+  async function mountMenu(slot, active) {
     const { mountPresetMenu } = await import('/preset-menu.js');
-    if (!slot.isConnected) return () => {};
+    if (!slot.isConnected || !active()) return;
     const builtIns = new Set((store.builtIns ?? []).map((b) => b.id));
     const listed = () => ({ presets: schemasOf(store).map(({ id, name }) => ({ id, name })), selected: chosen(current.manifest).id });
     const menu = mountPresetMenu(slot, {
@@ -190,11 +172,14 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
       reset: async () => {},
       onSelected: async () => { draw(); },
     });
-    return () => menu.dispose();
+    const button = slot.querySelector('[data-presets-button]');
+    button.disabled = running;
+    if (running) button.dataset.tooltip = 'Locked while the app runs';
+    disposers.push(() => menu.dispose());
   }
   wire();
   mounted = {
     redraw: () => { if (section.isConnected) draw(); },
-    dispose: () => { for (const dispose of disposers.splice(0)) dispose(); },
+    dispose,
   };
 }
