@@ -55,7 +55,7 @@ interface Target { descriptor: RecordedInputTarget; consumer: RecordedInputConsu
 interface Pending { request: RecordedInputSend; fingerprint: string; resolve(state: RecordedInputState): void; reject(error: Error): void; applying: boolean; abort?: AbortController; work?: Promise<void> }
 interface Lease {
   scope: InputActivityScope; target: Target; id: string; timeline: number; revision: number; phase: RecordedInputState['phase']; reason: string; paused: boolean;
-  duration: number; inMs: number; outMs: number; clock: RecordedInputClock; admitted: RecordedInputTrack[]; unsupported: string[];
+  integrity: RecordedInputState['integrity']; duration: number; inMs: number; outMs: number; clock: RecordedInputClock; admitted: RecordedInputTrack[]; unsupported: string[];
   progress: Map<string, { sequence: number; clipSequence: number; status: RecordedInputState['tracks'][number]['status'] }>;
   consumed: number; lastClip: number; lastOffset: number; command: number;
   lastReceipt?: { fingerprint: string; state: RecordedInputState }; lastControl?: { fingerprint: string; state: RecordedInputState };
@@ -119,7 +119,7 @@ export class RecordedInputBroker {
     return l;
   }
   private identity(l: Lease): RecordedInputIdentity { const d = l.target.descriptor; return { targetId: d.targetId, targetEpoch: d.targetEpoch, consumerEpoch: d.consumerEpoch, leaseId: l.id, timelineEpoch: l.timeline }; }
-  private state(l: Lease): RecordedInputState { return recordedInputCopy({ ...this.identity(l), version: 1 as const, revision: l.revision, phase: l.phase, reason: l.reason, paused: l.paused, positionMs: l.clock.position(), inMs: l.inMs, outMs: l.outMs, durationMs: l.duration, admitted: l.admitted.map(t => t.trackId), unsupported: l.unsupported, consumedSequence: l.consumed, commandId: l.command, credit: !l.pending && !l.controlBusy && ['reconstructing','playing','paused','buffering'].includes(l.phase) ? 1 : 0, tracks: [...l.progress].map(([trackId,p]) => ({ trackId, ...p })) }); }
+  private state(l: Lease): RecordedInputState { return recordedInputCopy({ ...this.identity(l), version: 1 as const, revision: l.revision, phase: l.phase, reason: l.reason, paused: l.paused, positionMs: l.clock.position(), inMs: l.inMs, outMs: l.outMs, durationMs: l.duration, integrity: l.integrity, admitted: l.admitted.map(t => t.trackId), unsupported: l.unsupported, consumedSequence: l.consumed, commandId: l.command, credit: !l.pending && !l.controlBusy && ['reconstructing','playing','paused','buffering'].includes(l.phase) ? 1 : 0, tracks: [...l.progress].map(([trackId,p]) => ({ trackId, ...p })) }); }
   private transaction(l: Lease, role: RecordedInputConsumerRequest['role'], sequence: number): RecordedInputConsumerRequest { return { ...this.identity(l), role, sequence, tracks: l.admitted.map(t => t.trackId), positionMs: l.clock.position(), inMs: l.inMs, outMs: l.outMs }; }
   private async ask(l: Lease, tx: RecordedInputConsumerRequest, controller = new AbortController()) {
     const op = { abort: controller, deadline: this.now() + RECORDED_INPUT_LIMITS.deadlineMs }; l.operations.add(op);
@@ -138,8 +138,11 @@ export class RecordedInputBroker {
   }
   private async adopt(scope: InputActivityScope, value: RecordedInputAdopt) {
     const r = recordedInputCopy(value, 131072); const target = this.targetsById.get(r.targetId);
-    check(Object.keys(r).length === 11 && Object.keys(r).every(k => ['requestId','targetId','targetEpoch','consumerEpoch','clipId','tracks','durationMs','inMs','outMs','positionMs','firstOffsetMs'].includes(k)) && text(r.requestId) && text(r.clipId) && target && target.descriptor.running && target.descriptor.targetEpoch === r.targetEpoch && target.descriptor.consumerEpoch === r.consumerEpoch, 'target-unavailable');
+    check(Object.keys(r).length === (r.integrity === undefined ? 11 : 12) && Object.keys(r).every(k => ['requestId','targetId','targetEpoch','consumerEpoch','clipId','tracks','durationMs','inMs','outMs','positionMs','firstOffsetMs','integrity'].includes(k)) && text(r.requestId) && text(r.clipId) && target && target.descriptor.running && target.descriptor.targetEpoch === r.targetEpoch && target.descriptor.consumerEpoch === r.consumerEpoch, 'target-unavailable');
     check(Array.isArray(r.tracks) && r.tracks.length > 0 && r.tracks.length <= RECORDED_INPUT_LIMITS.tracks && Number.isFinite(r.durationMs) && r.durationMs > 0 && Number.isFinite(r.inMs) && Number.isFinite(r.outMs) && r.inMs >= 0 && r.inMs < r.outMs && r.outMs <= r.durationMs && Number.isFinite(r.positionMs) && r.positionMs >= r.inMs && r.positionMs <= r.outMs, 'invalid-range');
+    // No files/paths/journals enter core: the capture reader has already verified the full document.
+    const integrity = r.integrity ?? { complete: true, endMs: r.durationMs, reason: null };
+    check(integrity && Object.keys(integrity).length === 3 && Object.keys(integrity).every(k => ['complete','endMs','reason'].includes(k)) && typeof integrity.complete === 'boolean' && integrity.endMs === r.durationMs && (integrity.complete ? integrity.reason === null : text(integrity.reason)), 'invalid-integrity');
     const tracks = r.tracks.map(recordedInputTrack), seen = new Set<string>(); const admitted: RecordedInputTrack[] = [], unsupported: string[] = [];
     for (const t of tracks) {
       check(!seen.has(t.trackId), 'track-conflict'); seen.add(t.trackId);
@@ -152,7 +155,7 @@ export class RecordedInputBroker {
     const clock = new RecordedInputClock(this.now); clock.reset(r.positionMs, r.outMs, r.firstOffsetMs);
     if (this.leases.size >= 64) { const old = [...this.leases].find(([, v]) => v.phase === 'realtime' || v.phase === 'failed' && !this.owners.has(v.target)); check(old, 'lease-bound'); this.leases.delete(old[0]); }
     const freeActivity = this.activities.acquire(scope);
-    const l: Lease = { scope, target, id: randomUUID(), timeline: 1, revision: 1, phase: 'adopting', reason: '', paused: target.descriptor.paused, duration: r.durationMs, inMs: r.inMs, outMs: r.outMs, clock, admitted, unsupported, progress: new Map(admitted.map(t => [t.trackId, { sequence: 0, clipSequence: 0, status: 'reconstructing' }])), consumed: 0, lastClip: 0, lastOffset: -1, command: 0, operations: new Set(), controlBusy: true, dueSince: null, reconstructDeadline: null, freeActivity, removeOwner: () => {} };
+    const l: Lease = { scope, target, id: randomUUID(), timeline: 1, revision: 1, phase: 'adopting', reason: '', paused: target.descriptor.paused, integrity, duration: r.durationMs, inMs: r.inMs, outMs: r.outMs, clock, admitted, unsupported, progress: new Map(admitted.map(t => [t.trackId, { sequence: 0, clipSequence: 0, status: 'reconstructing' }])), consumed: 0, lastClip: 0, lastOffset: -1, command: 0, operations: new Set(), controlBusy: true, dueSince: null, reconstructDeadline: null, freeActivity, removeOwner: () => {} };
     this.leases.set(l.id, l); this.owners.set(target, l);
     const retired = () => { void this.release(l, 'owner-retired'); }; scope.signal.addEventListener('abort', retired, { once: true }); l.removeOwner = () => scope.signal.removeEventListener('abort', retired);
     try {

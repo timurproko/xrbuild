@@ -60,6 +60,22 @@ test('automatic supported projection and refusal of supported disabled/unavailab
   await assert.rejects(g.adopt(), /kind-disabled/); assert.equal(g.requests.length, 0);
   await assert.rejects(g.adopt({ tracks: [{ ...fixture.tracks[0], schema: 'unsupported' }] }), /no-supported-tracks/);
 });
+test('verified incomplete prefix preserves integrity and rejects invalid metadata before any gate changes', async t => {
+  const f = setup(t, { duration: 1000 });
+  for (const integrity of [{ complete: false, endMs: 900, reason: 'recovered-prefix' }, { complete: false, endMs: 1000, reason: null }, { complete: false, endMs: 1000, reason: '' }, { complete: true, endMs: 1000, reason: 'hidden-partial' }, { complete: false, endMs: 1000, reason: 'recovered-prefix', journal: true }]) {
+    await assert.rejects(f.adopt({ integrity } as any), /invalid-integrity/);
+    assert.equal(f.requests.length, 0);
+  }
+  const integrity = { complete: false, endMs: 1000, reason: 'recovered-prefix' };
+  const s = await f.adopt({ integrity }); assert.deepEqual(s.integrity, integrity); assert.ok(Object.isFrozen(s.integrity));
+  await f.control('reconstructionComplete'); await f.send(events[0], null);
+  assert.deepEqual(f.state.integrity, integrity);
+  f.advance(1000); await flush(); assert.equal(f.state.phase, 'realtime'); assert.deepEqual(f.state.integrity, integrity);
+  const g = setup(t, { first: 999 }); await g.adopt({ integrity }); await g.control('reconstructionComplete');
+  await assert.rejects(g.send({ ...events[0], offsetMs: 1000 }), /event-frontier/);
+  assert.equal(g.delivered.length, 0);
+  const h = setup(t); assert.deepEqual((await h.adopt()).integrity, { complete: true, endMs: 1000, reason: null });
+});
 test('common shared oracle runs through actual serialized consumer request/ACK seam', async t => {
   const f = setup(t); await f.adopt(); await f.control('reconstructionComplete'); let index = 0;
   const harness = createRecordedInputConformanceHarness({ async dispatch(_op, value) { await f.send(value as RecordedInputEvent, ++index < 3 ? 0 : null); }, drive() { f.broker.tick(); }, snapshot() { return { delivered: f.delivered }; } });

@@ -36,11 +36,15 @@ export interface RecordedInputTarget {
   supported: { kind: string; schema: string; mode: string; enabled: boolean; available: boolean; reason: string }[];
 }
 export interface RecordedInputIdentity { targetId: string; targetEpoch: string; consumerEpoch: string; leaseId: string; timelineEpoch: number }
+/** File verification belongs to the sole capture reader; core only validates this normalized frontier. */
+export interface RecordedInputIntegrity { complete: boolean; endMs: number; reason: string | null }
 export interface RecordedInputAdopt {
   requestId: string; targetId: string; targetEpoch: string; consumerEpoch: string; clipId: string;
   tracks: RecordedInputTrack[]; durationMs: number; inMs: number; outMs: number; positionMs: number;
   /** First admitted event at/after position, or null for a declared empty tail. No reader is called by core. */
   firstOffsetMs: number | null;
+  /** Omitted for complete normalized fixtures/legacy clips; never bypass reader verification for files. */
+  integrity?: RecordedInputIntegrity;
 }
 export interface RecordedInputSend { leaseId: string; consumerEpoch: string; timelineEpoch: number; deliverySequence: number; event: RecordedInputEvent; nextOffsetMs: number | null; phase: 'play' | 'reconstruct' }
 export interface RecordedInputControl {
@@ -51,7 +55,7 @@ export interface RecordedInputControl {
 }
 export interface RecordedInputState extends RecordedInputIdentity {
   version: 1; revision: number; phase: 'adopting' | 'reconstructing' | 'playing' | 'paused' | 'buffering' | 'releasing' | 'awaiting-live-resync' | 'realtime' | 'failed';
-  reason: string; paused: boolean; positionMs: number; inMs: number; outMs: number; durationMs: number;
+  reason: string; paused: boolean; positionMs: number; inMs: number; outMs: number; durationMs: number; integrity: RecordedInputIntegrity;
   admitted: string[]; unsupported: string[]; consumedSequence: number; commandId: number; credit: number;
   tracks: { trackId: string; sequence: number; clipSequence: number; status: 'reconstructing' | 'ready' | 'gap' | 'awaiting-resync' }[];
 }

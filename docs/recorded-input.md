@@ -4,6 +4,10 @@
 The capture foundation owns the v3 file format, writer and **single bounded reader** (PR 181).
 That reader maps records/checkpoints into this boundary; playback must not read or reinterpret files itself.
 The existing `rawHandPublicationsV1` remains a read-only hand-specific publication capability.
+Contract revision 4 retains revision 3's coordination and adopts capture amendments R1–R3; capability version stays 1.
+Max clip duration counts **active** capture time. Acknowledged target Pause freezes that clock and Resume rebases
+the backend monotonic remaining-time deadline; no separate wall-duration cap is added. Control/transport/CPU
+safety deadlines remain wall-time based; capture implements the Max clock, not the replay broker.
 
 ## Entries and support
 
@@ -30,6 +34,18 @@ reported, while an unavailable/disabled **supported** track refuses the whole co
 kind/schema/mode. `RecordedInputEvent` declares per-track/global clip sequence, offset in milliseconds,
 original timing provenance, origin and distinct typed data. Same-time events retain their clip sequence.
 Do not confuse internal milliseconds with the existing metadata sidecar's seconds.
+
+Later scheduler/transport integration (owned by PR 179) imports `input-recording-reader` from the selected
+recorder component, pointing to `embedded/plugins/hand-recorder/input-reader.mjs`. Its `openRecording(file)`
+returns `{header,tracks,hash,stats,events,checkpoint,close}`; use its sole parser/index and close the reader lease.
+No alternate parser or index belongs in playback.
+
+A finalized `complete:false` v3 clip can play its verified supported prefix when that reader verifies
+`integrity.endMs == durationMs`, every stored event strictly before the frontier, and an explicit integrity reason.
+Adoption's optional normalized `integrity: {complete,endMs,reason}` is retained in state (including after release);
+Out/events cannot exceed that frontier. Omitting it means a complete normalized fixture/legacy clip, never a
+bypass of file verification. Unfinalized journals/partial directories are not clips and never reach adoption.
+Core validates normalized metadata/frontiers; only the reader can prove file structure/hash/integrity.
 
 `RecordedInputCodecs` validates owned deeply frozen copies. Default limits are independently bounded:
 hand observations 2 MiB / at most 255 hands, mouse envelopes 8 KiB (unclamped normalized coordinates bounded to absolute 1,000,000, so captured motion can leave the surface), keyboard envelopes 64 KiB with text

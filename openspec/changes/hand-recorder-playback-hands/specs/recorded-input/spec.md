@@ -34,6 +34,22 @@ A new generic clip SHALL store independently typed track streams with source/epo
 - **WHEN** a valid v2 hand recording is opened by the new reader
 - **THEN** it is normalized as one hand track in memory and its bytes/header are not rewritten as a generic recording
 
+### Requirement: Single reader and finalized verified prefixes
+
+Capture SHALL own the sole bounded v2/v3 reader. Playback SHALL consume its published reader for scheduler/transport integration, not implement another parser/index. Finalized incomplete v3 clips SHALL retain/report integrity and permit supported-prefix playback only when endMs equals durationMs, every event precedes that frontier and a reason is explicit. Unfinalized journals SHALL NOT be admitted.
+
+#### Scenario: Recovered finalized prefix
+- **WHEN** the sole reader verifies a structurally finalized complete:false file with matching duration/end frontier, all events strictly before it and an explicit integrity reason
+- **THEN** playback can admit its supported tracks within that prefix and state reports incomplete integrity rather than claiming a complete take
+
+#### Scenario: Unfinalized or unverified input
+- **WHEN** a journal directory or file without verified final structure/frontier is selected
+- **THEN** it cannot reach adoption or be parsed by a second playback reader
+
+#### Scenario: Scheduler opens a recording
+- **WHEN** PR 179 integrates transport with the selected recorder component
+- **THEN** it consumes input-recording-reader at embedded/plugins/hand-recorder/input-reader.mjs and openRecording(file) returns header, tracks, hash, stats, events, checkpoint and close
+
 ### Requirement: Application-only enabled-input scope
 
 Capture SHALL include the running app's enabled input kinds, or hands alone in Hands, with no first-iteration kind chooser or extra exclusions. It SHALL include app typing without a new keyboard consent or editable/secure-field suppression. OS/system-wide input, panel/drawer/settings controls and Hands orbit/zoom SHALL NOT be recorded. An enabled kind lacking capture support SHALL be reported, not silently omitted.
@@ -113,6 +129,14 @@ All admitted tracks SHALL share one replay position/range and mapped input clock
 #### Scenario: Recorded app pause versus focus gap
 - **WHEN** capture observes acknowledged app Pause or ordinary focus/no-input loss
 - **THEN** app Pause freezes recording time until Resume, while focus/no-input remains a track gap and does not create an explicit-resume pause mode
+
+### Requirement: Max bounds active capture time
+
+Max clip duration SHALL bound active recording time. Acknowledged target Pause SHALL freeze that clock; Resume SHALL rebase the backend monotonic remaining-time deadline. No separate wall-duration cap SHALL apply. Input traffic, visibility and rendering SHALL NOT enforce the deadline; independent wall control/transport/CPU safety deadlines SHALL remain.
+
+#### Scenario: Pause exceeds the remaining active budget
+- **WHEN** capture pauses longer than its remaining active duration and then acknowledges Resume
+- **THEN** no active Max budget is spent while paused and the backend deadline uses the remaining active time from Resume
 
 ### Requirement: Pause neutralizes digital controls
 

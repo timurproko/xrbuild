@@ -5,5 +5,5 @@ export type { RecordedDigitalCheckpoint, RecordedDigitalEffect } from '@app/runt
 export { RECORDED_INPUT_VERSION, RECORDED_INPUT_LIMITS, RECORDED_INPUT_CODECS, RecordedInputError, RecordedInputCodecs,
   recordedInputCopy, recordedInputTrack } from '@app/runtime/recorded-input';
 export type { RecordedModifiers, RecordedKeyboard, RecordedMouse, RecordedHands, RecordedInputTrack, RecordedInputEvent, RecordedInputGap,
-  RecordedInputCodec, RecordedInputTarget, RecordedInputIdentity, RecordedInputAdopt, RecordedInputSend, RecordedInputControl,
+  RecordedInputCodec, RecordedInputTarget, RecordedInputIdentity, RecordedInputIntegrity, RecordedInputAdopt, RecordedInputSend, RecordedInputControl,
   RecordedInputState, RecordedInputV1 } from '@app/runtime/recorded-input';
