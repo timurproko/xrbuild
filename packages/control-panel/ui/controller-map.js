@@ -33,7 +33,7 @@ function callout(slot, bindings, actions, readOnly) {
   const group = SLOT_GROUP[slot.id];
   const body = calloutMenu(slot, slot.kind === 'reserved' ? 'reserved' : slotValue(bindings, slot), actions, readOnly);
   return `<div class="xrb-controller-callout" data-slot="${slot.hand}.${slot.id}" data-group="${group}"${slot.kind === 'reserved' ? ' data-reserved' : ''}>
-    ${renderField(`<span class="xrb-controller-label">${esc(slot.label)}<span class="xrb-controller-dot" aria-hidden="true"></span></span>`, body, { tag: 'div' })}</div>`;
+    ${renderField(`<span class="xrb-controller-label"><span class="xrb-controller-dot" aria-hidden="true"></span>${esc(slot.label)}</span>`, body, { tag: 'div' })}</div>`;
 }
 
 /** Keep each input colour together, then follow drawing height within the group. */
