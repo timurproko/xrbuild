@@ -4,7 +4,7 @@
 
 ### Requirement: Correction distribution remains explicitly deferred
 
-Raw recordings SHALL retain provider data, not corrected frames or correction snapshots. Retained legacy replay SHALL stay correction-off; admitted v2 input SHALL use its running target's current correction without loading a snapshot. Packaging, native export and publication SHALL keep existing correction omission/reporting. Output SHALL contain no live correction descriptor, author path, credential or false active claim.
+Raw recordings SHALL retain provider data, not corrected frames or correction snapshots. Retained legacy replay SHALL stay correction-off; admitted hand tracks SHALL use their running target's current correction without loading a snapshot. Packaging, native export and publication SHALL keep existing correction omission/reporting. Output SHALL contain no live correction descriptor, author path, credential or false active claim.
 
 #### Scenario: Existing recording or replay
 - **WHEN** raw recording continues or an older recording is replayed
@@ -22,10 +22,10 @@ Raw recordings SHALL retain provider data, not corrected frames or correction sn
 - **WHEN** a Hand package or native export uses correction Off or a disabled correction choice
 - **THEN** ordinary frozen skeleton profile processing remains supported and no correction module or live descriptor is included
 
-#### Scenario: Admitted v2 input
-- **WHEN** recorded raw input is acknowledged by the existing compatible running Hands target
+#### Scenario: Admitted hand track
+- **WHEN** a v3 hand track or supported v2 raw hand recording is acknowledged by the existing compatible running Hands target
 - **THEN** its selected correction, filtering policy, settings and ordinary failure/bypass behavior process that input without a recording-owned pipeline or profile
 
 #### Scenario: Current managed app adopts new raw input
-- **WHEN** an eligible running managed Hand app explicitly adopts the new versioned recorded raw input through its acknowledged source contract
+- **WHEN** an eligible running managed app explicitly adopts a v3 hand track or normalized supported v2 raw hand input through the generic acknowledged track contract
 - **THEN** its current correction, adjustments, filters and mesh remain authoritative without applying recording-start settings or a serialized correction snapshot

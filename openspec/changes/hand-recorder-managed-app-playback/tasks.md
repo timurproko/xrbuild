@@ -1,44 +1,49 @@
 # Tasks
 
-Plan only: every implementation task remains open. PR 179's pinned shared revision 2 C1–C9 has been audited; design.md records R1/R2 resolved and no remaining blocking contract gap. Implementation still requires plan approval and merged dependencies, including C9's exact shared test exports. Do not fork the source contract or fixture oracle. Groups match the unchanged PR Implementation outcomes; acceptance IDs refer to design.md.
+Plan only: every task is open. The six groups match the revised PR Implementation outcomes and proposed A–F extraction boundaries in design.md. Coordinator approves the small-PR split/order before code; this update creates no child PR or implementation. Consume PR 179's pinned recordedInputV1 revision 3 C1–C9 and hand H1–H5, not a local schema/clock/oracle. Acceptance IDs refer to design.md. Each group lands its own tests/docs.
 
-## 1. Managed native consumers have document-bound admission and honest eligibility
+## 1. Managed consumers negotiate typed-track support with document-bound atomic adoption
 
-- [ ] 1.1 Consume C9's exact landed recordedHandInputConformanceV1 and createRecordedHandInputConformanceHarness via the published testing entries; bind managed transport/actual serialized consumer driving and verify shared trace identity, injected-clock behavior and no private oracle or gate bypass.
-- [ ] 1.2 Add neutral managed-input run/document authority and native-private consumer registration independent of mesh; verify actual browser/top-frame/route/run membership, copied-marker/observer refusals and consumer replacement in focused native and runtime tests (B, G).
-- [ ] 1.3 Bind checked root and trusted Launcher descendant routes plus effective Hand policy to the current host; verify compatible, nested, old, Hand-off and return destinations, redirect/reload/history/fragment/context/reconnect retirement in an isolated actual CEF fixture (G).
-- [ ] 1.4 Expose compatible running native built/dev app targets only after runtime gate/profile readiness, keeping unsupported old-host/old-runtime, disabled, Debug, icon, browser-only and unmanaged reasons distinct; verify no provider start or live-input regression (B, I).
-- [ ] 1.5 Document registration/identity/retirement and rebuild guidance alongside the owning host/runtime contracts; add a focused native target or filter so recorded-input checks do not require the full host suite.
+- [ ] 1.1 Bind the owner's actual merged generic registry/codecs and C9 common harness to the native adapter; verify exact exported fixture version and no private imports, schema aliases, fake ACKs or global clock patches.
+- [ ] 1.2 Implement run/host/browser/top-frame/route/document/runtime authority and role-separated registration; verify copied metadata, observer ACKs, two-runtime races, foreign frames/popups and wrong epochs cannot adopt (A).
+- [ ] 1.3 Negotiate actual app-enabled kind/schema/mode/bounds and C3's automatic supported projection; verify digital-only apps need no Hand, unsupported IDs are reported, zero-track and supported-but-disabled/unavailable tracks refuse atomically (C).
+- [ ] 1.4 Bind trusted Launcher/nested child/return input policy and retire on navigation/redirect/reload/history/context/reconnect/consumer replacement; verify no auto-transfer or late event/text/mesh attachment in the actual CEF authority fixture (A).
+- [ ] 1.5 Document per-kind support/authority/rebuild semantics and expose no completed mode before consumer proof; land focused native and runtime adoption/refusal/partial-rollback tests with this outcome (A, C).
 
-## 2. Recorded-source transactions cross the host channel in acknowledged bounded order
+## 2. One ordered host lane delivers admitted tracks with consumer acknowledgements
 
-- [ ] 2.1 Implement C2–C3 adoption/consumption/release through the owner's published entries and bind native run/document/child authority to its identities; verify adoption leads to Warming, not Playing before C6 warm-up-complete ACK, and observer/profile ACK cannot succeed (B).
-- [ ] 2.2 Carry C4's single unconsumed-frame slot and reserved controls through native writer/page exchange/pipe paths outside latest-wins maps/seeds; cycle 200 captures through credits, test exact/different duplicate retries, no-credit refusals and original live queue behavior (C).
-- [ ] 2.3 Apply C3/C4 deadlines and cancellation/lost-receipt reconciliation plus independent wall control liveness outside app renders; verify occupied-slot Stop, two-owner races, late ACK/disconnect and unverified unreachable cleanup without claiming restored realtime (B, C).
-- [ ] 2.4 Order source and current-profile/configuration barriers across host control paths; verify newer geometry/correction applies before subsequent captures, stale replies cannot apply and Stop preempts pending preparation (B, F).
-- [ ] 2.5 Document negotiated bounds, role separation and sent versus consumed/adopted evidence using the actual piece-4 contract names; add controller/runtime transport regression tests for no seed, broadcast or silent drop (B, C).
+- [ ] 2.1 Implement C3 adoption/reconstruction-complete/control/cancel receipt translation outside renderer ticks; verify no success on native send/profile ACK and unreachable cleanup remains unverified (A, B, F).
+- [ ] 2.2 Carry C4's single global event slot through native writer/page exchange/pipe paths outside latest-wins maps/seeds; verify cross-kind/equal-time order, 200 credit-cycled events, exact/different duplicate retries and no per-track overtaking (B).
+- [ ] 2.3 Enforce per-kind/aggregate/state bounds, reserved controls, shared deadlines/frontier and result reconciliation; verify stalled movement cannot lose/overtake key-up, Stop bypasses occupied data and known idle spans reach Out (B, C).
+- [ ] 2.4 Add filtered native transport targets and document actual-consumption versus enqueue evidence; verify no reconnect seed/broadcast/unbounded copy or blocked producer callback with the shared common traces (A, B).
 
-## 3. App hand time and Pause follow the shared replay clock
+## 3. Native mouse replay preserves mapping, buttons, wheel and capture cancellation
 
-- [ ] 3.1 Connect C5 input time and C4 frontier to correction/SDK sampling, filtering/prediction/debounce/support while preserving provenance and excluding extra display-latency lead; verify shared fixture parity at identical full-start or C6-bounded warm-up schedules (A, D).
-- [ ] 3.2 Use mapped time for hand-specific interaction grace and source/geometry resets without virtualizing app, eye, controller, global timer or renderer clocks; verify irregular gaps, backward seek and no source-age extension (A, D).
-- [ ] 3.3 Coordinate header Pause/Resume with C5 before releasing held app rAF; add hand-only paused seek-preview/reset repaint without app simulation/events, and verify CEF preview/clearing, paused Play/Stop, no skip/catch-up and independent wall liveness (D).
-- [ ] 3.4 Preserve mesh network/result-age wall time separately from mapped hand observation time; verify delayed paused results still expire and no stale-fit freshness claim is created (D, F).
-- [ ] 3.5 Document the hand-only clock and C5 paused preview/reset repaint, distinguishing it from ordinary held rendering and global Resume; land fake-clock, CEF repaint and affected SDK interaction tests with this outcome.
+- [ ] 3.1 Bind the accepted native mouse normalizer/gate and capture-owner observation/checkpoint handoff through reviewed registration, completing declared button/wheel/held-state/focus/capture coverage; verify app-only origin-tagged fixture observations, no OS recorder or duplicated hand-derived events (D).
+- [ ] 3.2 Implement current CEF app-surface dispatch and event-scoped consumer receipts after actual dispatch/default handling; verify SDK plus app listeners receive mouse gestures and native enqueue/cursor motion cannot masquerade as ACK (D).
+- [ ] 3.3 Validate normalized/original viewport/scale/stereo/full-panel mapping and exact declared pointer modes; verify incompatible/relative/pointer-lock cases refuse without viewport resize, pointer warp, window focus or physical capture takeover (D).
+- [ ] 3.4 Implement C7 leased mouse-button/modifier/capture/cursor cancellation and live app-scoped resync; verify paused drag/seek/Stop/failure cleanup has declared no-click/drop defaults and preserves unadmitted hand/controller ownership even with reused pointer IDs (D, F, G).
+- [ ] 3.5 Land actual CEF button/drag/wheel/capture/mapping tests, C9 mouse subset and mode/cleanup documentation before advertising the corresponding mouse capability (D).
 
-## 4. Source transitions cancel owned interaction and mesh and return to fresh realtime
+## 4. Native keyboard replay reproduces keys and typing with safe state reconstruction
 
-- [ ] 4.1 Place the agreed shared source gate before the existing private correction/geometry ingress, preserving target profile/native fields and muted live acquisition; verify transform once and complete raw fixture parity with Hands (A, H).
-- [ ] 4.2 Implement atomic generation retirement and owned hand reset for adoption/seek/range/failure/Stop, including correction history, filter/prediction/support, capture debounce, pointer cancellation, direct interaction and standard visuals; verify exactly-once lost/cancel without click and unaffected mouse/controller state (E).
-- [ ] 4.3 Bind C6 warm-up/suppression and C7 shared activation barriers without an app-local algorithm; run C9's contact-rearm-after-discontinuity oracle for adoption, seek/range and live return, including false re-arm evidence and later normal interaction; verify dense-prefix refusal/no whole-history claim (E).
-- [ ] 4.4 Invalidate held/topology/in-flight mesh and async correction associations on source/document boundaries without changing processor settings/protocol; verify reused IDs and delayed results cannot revive old output and mesh failure does not alter input (F).
-- [ ] 4.5 Enforce C7 release/Resume sequence/capture-time/freshness watermarks and clear buffered HANDS seeds while keeping live heartbeats/clock sync/draining; verify paused return, no false live-ingress timeout, stalled/empty/recovered input and zero provider auto-start/stop (D, H).
-- [ ] 4.6 Document owned cancellation versus app-state rollback, current processing and retained legacy replay; preserve piece 4's correction-exclusion narrowing, Hands scenario and temporal-clock requirements when adding managed acceptance, and run changed processing/pointer tests (A, E, F, H).
+- [ ] 4.1 Bind app-scoped physical code/location/logical-layout/repeat/modifier state and producer checkpoint handoff; verify reserved shell/debug controls stay separate and replay never polls physical modifiers to manufacture recorded state (E).
+- [ ] 4.2 Implement C2's actual native character/edit/composition transaction routes and associations, including app-delivered paste edits, without independent clipboard reads or value/DOM snapshots; verify one authoritative text/default route and exact CEF consumer receipt (E).
+- [ ] 4.3 Include editable/secure fixture-field typing without new consent/exclusions; verify physical keys plus native/default text commit exactly once and incomplete required text modes fail rather than advertise key-only success (E).
+- [ ] 4.4 Implement leased key/repeat/modifier/lock/composition neutralization on Pause/reset/release and app-scoped live resync; verify no deferred commit or synthetic down, honest unknown state and documented app-observable cancellation rather than universal side-effect immunity (E, F, G).
+- [ ] 4.5 Reconstruct minute-long digital holds from shared checkpoints plus intervening transitions without outward historical keys/repeats/text; verify re-arm, focus-gap continuation, no explicit-resume mode and no app-state rewind (F, G).
+- [ ] 4.6 Land C9 keyboard/common subset tests and actual CEF typing/default/composition/layout fixtures with privacy/mode documentation; keep full keyboard advertisement unavailable until these pass, splitting physical-state and text work into separately approved PRs if necessary (E).
 
-## 5. The existing recorder transport supports compatible managed apps with clear guidance
+## 5. Managed hand replay reuses shared processing, clock and fresh-live fences
 
-- [ ] 5.1 Register the tested managed adapter through the same published recorded-input capability and update its pinned API surface only where additive exposure requires it; verify plugin tests import no private core paths and missing capabilities stay disabled (I).
-- [ ] 5.2 Reuse the recorder's C1–C9 contract, reader/scheduler, lease and C6 selection/range/position/end semantics without a second player; verify no loop, release-before-selection, truthful warm-up/consumption status, capture exclusion and no viewport/layer/preset controls (I).
-- [ ] 5.3 Exercise the full generated-fixture path through a built and dev managed app and actual CEF Launcher navigation, Pause/seek/range/Stop/end, optional delayed mesh and fresh live return; retain focused A–I receipts and explicitly report unavailable native/device coverage rather than infer it from Node tests.
-- [ ] 5.4 Update owning user/runtime/plugin documentation with eligibility, rebuild/relaunch, Stop/end, preset lock, no hardware start and package/browser exclusions; verify saved presets/recordings are unchanged and supported run-only overrides still work (F, I).
-- [ ] 5.5 Perform the separate explicitly started real-device acceptance from design.md when hardware is available; record exact app/host/runtime/provider revisions and observed lease/clock/mesh behavior, or state the missing evidence and handoff disposition without claiming physical accuracy.
+- [ ] 5.1 Bind the admitted managed hands-kind gate before private correction/geometry ingress using H1/H3/H4 and H2 freshness semantics, not standalone Hands registration; verify current profile/native fields/filters/mesh once and no Hand prerequisite or reset for digital-only sets (H).
+- [ ] 5.2 Use shared hand mapped time and accepted one-second causal warm-up with suppression and paused preview/reset repaint; verify no full-history seek claim, no extra display lead, preserved correction failure policy/preset lock and independent wall mesh deadlines (H).
+- [ ] 5.3 Run C9's exact hands/contact-rearm-after-discontinuity subset through the managed consumer for adopt/seek/range/live return; verify contact neutrality, valid later interaction, reused IDs and delayed mesh/topology/source results without resetting unadmitted digital input (H).
+- [ ] 5.4 Preserve live acquisition/drain/health and enforce fresh post-release/post-Resume hand watermarks; land focused app hand/mesh/profile regression tests and legacy/current-processing docs, with no worker-started tracker or hardware dependency (H).
+
+## 6. Mixed replay coordinates Pause, seek, resync and the existing recorder transport
+
+- [ ] 6.1 Bind all advertised adapters to C5/C6 shared time/frontier, track-scoped Pause/reconstruction/resync and current run configuration barriers; verify real mixed dispatch order, digital neutralization versus hand freeze, focus gaps and cleanup racing navigation with actual CEF consumer receipts (A–I).
+- [ ] 6.2 Register tested kind capabilities through the generic API and reuse the owner's v3/v2 reader/scheduler, activity lease and single drawer transport; verify admitted/unsupported state without chooser/chips/tooltips/player, capture/replay exclusion, selected-file/range behavior and stable plugin identity (I).
+- [ ] 6.3 Integrate accepted app source/checkpoint/provenance handoff with the capture owner, retaining its writer/clock-order/storage ownership; verify synthetic mixed fixtures and, once capture works, recorder-created end-to-end clips without duplicate replay/derived/cleanup observations (B, I).
+- [ ] 6.4 Publish exact supported-mode/privacy/compatibility and input-only-seek documentation plus A–I focused software evidence; give the coordinator a short later person-run sole-tracker/dev-panel checklist once Record works, recording physical evidence as deferred rather than starting the tracker or claiming it proved now.
