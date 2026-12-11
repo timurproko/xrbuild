@@ -25,8 +25,8 @@ export function controllerAnchors(hand) {
     'face-upper': point(UPPER.x, UPPER.y),
     'face-lower': point(LOWER.x, LOWER.y),
     [hand === 'left' ? 'menu' : 'system']: point(SMALL.x, SMALL.y),
-    trigger: point(139, 181),
-    squeeze: point(124, 237),
+    trigger: point(220, 121),
+    squeeze: point(136, 197),
   };
 }
 
@@ -38,8 +38,8 @@ export function controllerArtSvg(hand) {
   const glyph = ({ x, y }, text) => `<text class="xrb-controller-glyph" x="${x}" y="${y + 4.5}" text-anchor="middle"${right ? ` transform="translate(${2 * x} 0) scale(-1 1)"` : ''}>${text}</text>`;
 
   const handle = 'M 77 119 C 68 151 43 208 29 251 C 16 288 16 314 35 331 C 49 344 71 345 86 331 C 108 311 125 265 137 224 L 168 143 C 140 123 106 116 77 119 Z';
-  const trigger = 'M 121 158 C 134 153 151 155 158 163 C 164 170 158 188 149 199 C 143 207 131 212 121 209 C 113 207 110 201 114 195 C 123 194 133 188 137 179 C 139 174 134 172 126 173 L 117 171 C 114 167 116 161 121 158 Z';
-  const grip = 'M 128 215 C 135 212 140 217 138 224 L 128 250 C 125 258 118 262 113 258 C 108 254 111 247 114 240 L 122 222 C 123 218 125 216 128 215 Z';
+  const trigger = 'M 211 83 C 224 94 231 111 228 128 C 222 139 211 143 201 138 L 203 124 C 212 111 216 96 211 83 Z';
+  const grip = 'M 128 175 C 140 171 152 170 158 175 C 164 182 158 199 153 209 C 150 218 138 223 124 220 C 110 218 103 211 105 201 C 107 189 116 180 128 175 Z';
 
   return `<svg class="xrb-controller-art" data-hand="${hand}" viewBox="0 0 ${ART_WIDTH} ${ART_HEIGHT}" width="${ART_WIDTH}" height="${ART_HEIGHT}" aria-hidden="true" focusable="false">
   <g${right ? ` transform="translate(${ART_WIDTH} 0) scale(-1 1)"` : ''}>
