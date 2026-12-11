@@ -15,6 +15,8 @@ export function mount(host) {
   const play = transport.content.querySelector('.recorder-play'), stop = transport.content.querySelector('.recorder-stop');
   const list = doc.createElement('div'); list.className = 'list'; tab.body.append(list);
   let state = null, selected = null, at = 0, signature = '', editing = false, disposed = false, polling = false, mutation = false, readGeneration = 0, pendingRead = null;
+  let lastSaveSerial = 0, lastCaptureError = '';
+  const headers = new Set();
   let rangeDraft = null, positionDraft = null, playback = null, backendRevision = -1;
   let pendingSelection = null, selecting = false, selectionPromise = null, selectionSerial = 0, commandSerial = 0, operating = 0;
   function acceptPlayback(next) {
@@ -56,7 +58,7 @@ export function mount(host) {
   const chosen = () => state?.entries.find(e => e.id === selected) ?? null;
   async function change(action, body) {
     if (mutation || disposed || host.session?.closed) return;
-    mutation = true; readGeneration++; renderControls();
+    mutation = true; readGeneration++; renderControls(); renderHeaders();
     try {
       while (selecting && selectionPromise) await selectionPromise;
       const result = await host.request(action, { method: 'POST', body }); acceptPlayback(result);
@@ -64,7 +66,7 @@ export function mount(host) {
       signature = ''; if (pendingRead) await pendingRead.catch(() => {}); await refresh(true);
     }
     catch (error) { if (!disposed) report(error); }
-    finally { mutation = false; if (!disposed) renderControls(); }
+    finally { mutation = false; if (!disposed) {renderControls();renderHeaders();} }
   }
   function select(id) {
     if (editing) return;
@@ -78,7 +80,7 @@ export function mount(host) {
   }
   function rename(entry, element) {
     if (editing || mutation) return;
-    selected = entry.id; editing = true;
+    select(entry.id); editing = true;
     let editor;
     const finish = (save, name) => {
       editor?.dispose(); editing = false; signature = ''; renderList(); renderControls();
@@ -117,10 +119,21 @@ export function mount(host) {
     }
   }
   function renderControls() {
-    const hasItems = !!state?.entries.length;
+    const live=state?.capture?.busy&&['recording','saving'].includes(state.capture.phase)?state.capture.take:null;
+    const hasItems = !!state?.entries.length||!!live;
+    tab.strip.dataset.recording=String(!!live);
     tab.strip.classList.toggle('hand-recorder-transport', hasItems);
     if (hasItems && !tab.strip.firstChild) tab.strip.append(...transportNodes);
     if (!hasItems && tab.strip.firstChild) tab.strip.replaceChildren();
+    if (live) {
+      play.disabled = stop.disabled = remove.disabled = true;
+      rangeIn.hidden = rangeOut.hidden = inLabel.hidden = outLabel.hidden = true;
+      for (const input of [position, rangeIn, rangeOut]) input.disabled = true;
+      position.max = String(live.maxMs / 1000); position.value = String(live.elapsedMs / 1000);
+      fill.hidden = false; fill.style.left = '0%'; fill.style.width = `${100 * live.elapsedMs / live.maxMs}%`;
+      readout.textContent = `${time(live.elapsedMs / 1000)} / ${time(live.maxMs / 1000)}`; return;
+    }
+    rangeIn.hidden = rangeOut.hidden = false;
     const entry = rangeDraft?.id === selected && !rangeDraft.cancelled ? rangeDraft : chosen();
     const synchronizing = !!pendingSelection || !!playback && playback.selected?.id !== selected;
     const cleanup = playback?.busy && ['releasing','awaiting-live-resync','failed'].includes(playback.phase);
@@ -198,10 +211,32 @@ export function mount(host) {
       else commitRange(draft);
     });
   }, { capture: true, signal: host.signal });
-  const stopRun = host.runControls.register(({ element }) => {
+  function renderHeaders(){
+    for(const h of headers){
+      if(h.signal?.aborted)continue;
+      const capture=state?.capture,own=capture?.busy&&capture.take?.headerId===h.target?.id;
+      const source=capture?.targets.find(t=>t.headerId===h.target?.id);
+      h.button.disabled=mutation||!!operating||!!playback?.busy||!h.target?.active||!(own?capture.phase==='recording':source?.eligible);
+      h.button.setAttribute('aria-pressed',String(!!own&&capture.phase==='recording'));
+      h.setStatus?.(own&&capture.phase==='recording'?{text:'Recording',tone:'recording'}:own&&capture.phase==='saving'?{text:'Saving'}:null);
+    }
+  }
+  const stopRun = host.runControls.register(({ element,target,signal,setStatus }) => {
     const button = doc.createElement('button'); button.type = 'button'; button.className = 'xrb-run-button recorder-record'; button.innerHTML = dot; button.disabled = true;
     button.setAttribute('aria-label', 'Record'); button.setAttribute('aria-pressed', 'false'); button.dataset.tooltip = 'Record'; element.append(button);
-    return () => button.remove();
+    const h={button,target,signal,setStatus};headers.add(h);renderHeaders();
+    const click=async()=>{
+      if(disposed||signal?.aborted||button.disabled||mutation)return;
+      const capture=state?.capture,own=capture?.busy&&capture.take?.headerId===target.id;
+      rangeDraft=positionDraft=null;
+      if(own){state.capture={...capture,phase:'saving'};renderControls();renderHeaders();await change('capture-stop',{takeId:capture.take.id});}
+      else{
+        const source=capture?.targets.find(t=>t.headerId===target.id);if(!source?.eligible)return;
+        await change('capture-start',{commandId:doc.defaultView.crypto.randomUUID(),headerId:target.id,targetEpoch:source.targetEpoch});
+      }
+    };
+    button.addEventListener('click',click);
+    return () => {headers.delete(h);button.removeEventListener('click',click);button.remove();};
   });
   function refresh(force = false) {
     if (disposed || host.session?.closed || mutation && !force) return Promise.resolve();
@@ -216,7 +251,13 @@ export function mount(host) {
       if (selected && !chosen()) { selected = null; rangeDraft = positionDraft = null; pendingSelection = null; selectionSerial++; }
       if (!selected && playback?.selected && next.entries.some(e => e.id === playback.selected.id)) { selected = playback.selected.id; acceptPlayback(playback); }
       if (pendingSelection && !selecting && !playback?.busy) void selectBackend();
-      renderList(); renderControls();
+      if(next.capture?.saveSerial>lastSaveSerial&&next.entries.some(e=>e.id===next.capture.latestSavedId)&&!editing){
+        lastSaveSerial=next.capture.saveSerial;rangeDraft=null;select(next.capture.latestSavedId);
+        if(next.capture.latestSavedPartialReason)host.ui.notify({id:'hand-recorder-prefix',title:'Input recorder',message:next.capture.latestSavedPartialReason.endsWith('-prefix')?'Saved the known input prefix; the native stop boundary is unverified.':'Saved a partial input clip; some input was unavailable.',tone:'warn'});
+      }
+      if(next.capture?.error&&next.capture.error!==lastCaptureError)report(new Error(next.capture.error));
+      lastCaptureError=next.capture?.error??'';
+      renderList(); renderControls();renderHeaders();
     } catch (error) { if (!disposed && generation === readGeneration) throw error; }
     finally { polling = false; pendingRead = null; }
     })();

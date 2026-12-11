@@ -131,8 +131,10 @@ test('five-second wall deadline retires delayed adoption and late completion can
   assert.ok(f.cancellations.includes('release'));
 });
 test('activity exclusion shares the capture owner scope, owner abort does not release before cleanup', async t => {
-  const f = setup(t); const capture = f.broker.activities.capability(f.scope).reserveCapture();
-  await assert.rejects(f.adopt(), /activity-busy/); capture.release(); await f.adopt();
+  const f = setup(t),activity=f.broker.activities.capability(f.scope);assert.equal(activity.available(),true);
+  assert.equal(existsSync(join(f.scope.workspace,'.xrb')),false,'passive availability creates no lock directory');
+  const capture = activity.reserveCapture();assert.equal(activity.available(),false);
+  await assert.rejects(f.adopt(), /activity-busy/); capture.release();assert.equal(activity.available(),true);await f.adopt();assert.equal(activity.available(),false);
   assert.throws(() => f.broker.activities.capability(f.scope).reserveCapture(), /activity-busy/);
   const other = f.broker.capability({ ...f.scope, owner: 'another-owner', signal: new AbortController().signal });
   assert.throws(() => other.state(f.state.leaseId), /source-busy/);

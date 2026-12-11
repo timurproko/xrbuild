@@ -108,9 +108,9 @@ export class RecordingLibrary {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new LibraryError('Recording operation requires an ID and revision');
     const files = this.paths(input.id);
     return this.locked(async () => {
+      if (this.active() === input.id) throw new LibraryError('Finish this recording operation before changing the file', 409);
       const current = await this.entry(input.id);
       if (input.revision !== current.revision) throw new LibraryError('Recording changed; reload before editing', 409);
-      if (this.active() === input.id) throw new LibraryError('Finish this recording operation before changing the file', 409);
       const value = { ...current }; delete value.revision;
       if (action === 'rename') {
         if (typeof input.name !== 'string' || input.name.length > 100 || /[\x00-\x1f]/.test(input.name)) throw new LibraryError('Name must contain at most 100 characters');
