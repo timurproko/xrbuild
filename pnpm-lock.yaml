@@ -67,6 +67,9 @@ importers:
       '@xr-build/panel-bootstrap':
         specifier: workspace:*
         version: link:../../tools/panel-bootstrap
+      '@xr-build/plugin-api':
+        specifier: workspace:*
+        version: link:../plugin-api
       '@xr-build/sdk':
         specifier: workspace:*
         version: link:../sdk

@@ -17,6 +17,7 @@
     "yaml": "2.8.3"
   },
   "devDependencies": {
+    "@xr-build/plugin-api": "workspace:*",
     "@xr-build/sdk": "workspace:*",
     "@xr-build/desktop-package": "workspace:*",
     "@xr-build/embedded-tools": "workspace:*",
