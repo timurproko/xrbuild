@@ -354,9 +354,15 @@
       "kind": "function",
       "length": 0
     },
+    "PANEL_EXTENSION_VERSION": {
+      "kind": "number"
+    },
     "panelBrowserFile": {
       "kind": "function",
       "length": 1
+    },
+    "PanelExtensionError": {
+      "kind": "class"
     },
     "PanelFrame": {
       "kind": "class"
@@ -446,6 +452,15 @@
     "queuedJobText": {
       "kind": "function",
       "length": 1
+    },
+    "RAW_HAND_PUBLICATION_FORMAT": {
+      "kind": "object"
+    },
+    "RAW_HAND_PUBLICATION_LIMITS": {
+      "kind": "object"
+    },
+    "RAW_HAND_PUBLICATIONS_VERSION": {
+      "kind": "number"
     },
     "readDeliveryDeclaration": {
       "kind": "function",
@@ -563,6 +578,10 @@
       "length": 1
     },
     "validMeshState": {
+      "kind": "function",
+      "length": 1
+    },
+    "validRawHandPublication": {
       "kind": "function",
       "length": 1
     },
@@ -688,6 +707,19 @@
     "vendorPE": {
       "kind": "function",
       "length": 0
+    },
+    "withBrowser": {
+      "kind": "function",
+      "length": 1
+    }
+  },
+  "browser": {
+    "definePanelExtension": {
+      "kind": "function",
+      "length": 1
+    },
+    "PANEL_EXTENSION_VERSION": {
+      "kind": "number"
     }
   }
 }

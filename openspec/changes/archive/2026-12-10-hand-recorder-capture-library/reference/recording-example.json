@@ -1,0 +1,234 @@
+{
+  "kind": "xrbuild-hand-session",
+  "version": 2,
+  "id": "c4877978-3a4b-4109-a09b-f900474dd0b1",
+  "createdUtc": "2026-12-08T14:32:00.000Z",
+  "source": {
+    "owner": "workspace:tracker",
+    "id": "native",
+    "version": "1.0.0"
+  },
+  "producerKind": "hands-session",
+  "sessionId": "45a2f6d5-d755-469b-8bd5-08ac29659b2f",
+  "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "frameSpace": "panel-metres",
+  "axes": "x-right,y-up,z-viewer",
+  "processing": "provider-published",
+  "globalAdjustmentsApplied": false,
+  "clockDomain": "windows-qpc-ms",
+  "complete": true,
+  "stopReason": "user",
+  "samples": [
+    {
+      "sequence": 1,
+      "captureTimeMs": 123456.25,
+      "publishTimeMs": 123472.5,
+      "frame": {
+        "type": 2,
+        "version": 2,
+        "seq": 184,
+        "hostTimeMs": 123472.5,
+        "captureTimeMs": 123456.25,
+        "trackingHz": 60,
+        "capabilities": {
+          "pinch": false,
+          "grab": false,
+          "palm": false
+        },
+        "hands": [
+          {
+            "id": 7,
+            "handedness": 1,
+            "grabbing": false,
+            "pinch": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "keypoints": [
+              [
+                0,
+                -0.06,
+                0.15
+              ],
+              [
+                0.045,
+                -0.02,
+                0.16
+              ],
+              [
+                0.055,
+                0,
+                0.16
+              ],
+              [
+                0.065,
+                0.02,
+                0.16
+              ],
+              [
+                0.075,
+                0.04,
+                0.16
+              ],
+              [
+                0.03,
+                0.015,
+                0.15
+              ],
+              [
+                0.03,
+                0.05,
+                0.15
+              ],
+              [
+                0.03,
+                0.075,
+                0.15
+              ],
+              [
+                0.03,
+                0.095,
+                0.15
+              ],
+              [
+                0.01,
+                0.01,
+                0.15
+              ],
+              [
+                0.01,
+                0.045,
+                0.15
+              ],
+              [
+                0.01,
+                0.07,
+                0.15
+              ],
+              [
+                0.01,
+                0.09,
+                0.15
+              ],
+              [
+                -0.01,
+                0.005,
+                0.15
+              ],
+              [
+                -0.01,
+                0.04,
+                0.15
+              ],
+              [
+                -0.01,
+                0.065,
+                0.15
+              ],
+              [
+                -0.01,
+                0.085,
+                0.15
+              ],
+              [
+                -0.03,
+                0,
+                0.15
+              ],
+              [
+                -0.03,
+                0.035,
+                0.15
+              ],
+              [
+                -0.03,
+                0.06,
+                0.15
+              ],
+              [
+                -0.03,
+                0.08,
+                0.15
+              ]
+            ],
+            "scores": [
+              0.93,
+              0.91,
+              0.92,
+              0.89,
+              0.86,
+              0.95,
+              0.94,
+              0.9,
+              0.88,
+              0.95,
+              0.94,
+              0.91,
+              0.89,
+              0.92,
+              0.9,
+              0.86,
+              0.82,
+              0.9,
+              0.88,
+              0.84,
+              0.8
+            ],
+            "pinchPositions": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "grabPosition": [
+              0,
+              0,
+              0
+            ],
+            "palm": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "events": []
+}

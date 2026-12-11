@@ -362,8 +362,9 @@ void Server::serve(std::shared_ptr<Client> c) {
   if (session) {
     timeout = 2000; setsockopt(c->sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
     uint8_t opcode = 0; std::vector<uint8_t> auth;
-    bool accepted = receivePayload(c->sock, 64, true, &opcode, &auth, GetTickCount64() + 2000) && opcode == 2 && auth.size() == sessionToken.size();
-    unsigned char difference = 0; if (accepted) for (size_t i = 0; i < auth.size(); ++i) difference |= auth[i] ^ sessionToken[i];
+    const auto& expectedAuth = sessionAuthentication.empty() ? sessionToken : sessionAuthentication;
+    bool accepted = receivePayload(c->sock, 256, true, &opcode, &auth, GetTickCount64() + 2000) && opcode == 2 && auth.size() == expectedAuth.size();
+    unsigned char difference = 0; if (accepted) for (size_t i = 0; i < auth.size(); ++i) difference |= auth[i] ^ expectedAuth[i];
     int expected = 0;
     accepted = accepted && difference == 0 && clientCount_.compare_exchange_strong(expected, 1);
     if (!accepted) { shutdown(c->sock, SD_BOTH); std::lock_guard<std::mutex> lock(c->m); c->closed = true; return; }
@@ -397,12 +398,22 @@ void Server::serve(std::shared_ptr<Client> c) {
       std::map<std::string, std::vector<uint8_t>> debugOut;
       {
         std::unique_lock<std::mutex> g(c->m);
-        c->cv.wait(g, [&] {
+        const auto ready = [&] {
           if (c->closed || !c->debugPending.empty()) return true;
           for (const auto& entry : c->pending) if (!session || entry.first != sessionFrameType || !c->waitingSequence) return true;
           return false;
-        });
+        };
+        if (orderedNext) c->cv.wait_for(g, std::chrono::milliseconds(5), ready);
+        else c->cv.wait(g, ready);
         if (c->closed) return;
+        if (orderedNext && !c->waitingSequence) {
+          auto message = orderedNext();
+          if (message.size() >= sizeof(Header) && message.size() <= 128 * 1024) {
+            Header h; memcpy(&h, message.data(), sizeof(h));
+            c->waitingSequence = h.seq;
+            out.emplace(sessionFrameType, encodeBinaryFrame(message.data(), message.size()));
+          }
+        }
         for (auto it = c->pending.begin(); it != c->pending.end();) {
           if (session && it->first == sessionFrameType && c->waitingSequence) { ++it; continue; }
           if (session && it->first == sessionFrameType) c->waitingSequence = c->pendingSequence;

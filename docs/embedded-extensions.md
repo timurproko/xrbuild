@@ -191,6 +191,113 @@ and uses `#helper` as its publisher/packager/tool module. The target must be the
 export must be a contained owner module. This declaration is a component API, not source-export approval. Factories
 retain the declaring plugin's configuration/identity. Containment is not a sandbox for arbitrary plugin code.
 
+## Panel extension contributions (version 1)
+
+A selected enabled plugin may declare `exports: { "panel-extension": "./server.mjs" }`. This explicit source-only
+component must be self-contained like Debug; discovery never installs or builds it. `createPanelExtension(context)`
+receives the normal owner/config/home/plugin API context, `version: 1`, an AbortSignal and advertised optional
+capabilities. No factory may start acquisition or recording implicitly. The plugin API publishes the contract and
+`PanelExtensionError` through its main entry; the Node-free `@xr-build/plugin-api/browser` entry publishes
+`definePanelExtension(mount)`. The additive package version is 1.1; `PLUGIN_API_VERSION` remains 1.
+
+The factory returns `{ version: 1, browser: { entry, files, styles? }, request(action, method, body), busy?(), close?() }`.
+Browser files are an exact contained allowlist of at most 32 JS/CSS/JSON files, each at most 2 MiB. Core owns their
+same-origin URLs and the JSON operation routes; it never exposes source paths. An unavailable/disabled/conflicting
+owner cannot fall back to another source. Changed executed code needs an actual panel restart, not cache-busting a
+transitive module graph. Configuration in the initial context is a snapshot: services read the current revision via
+the published configuration API for subsequent operations. Plugin changes, unconfirmed quit/restart and automatic
+idle restart respect extension-owned background busy work even after its initiating request has returned. Activation
+and cleanup each have a five-second bound. Pending factories/module evaluation are cancelled immediately on
+retirement; late factory results are cleaned up, never published. Failed activation requires restart rather than
+accumulating a new uncooperative factory on every poll.
+
+The browser entry exports `version: 1` and `mount(host)` (or the object from `definePanelExtension`). Its host has
+`request(action, { method, body })`, `signal`, `consoleTabs.register({ id, label })` and
+`runControls.register(mount)`. IDs are owner-qualified by core. Console registration returns only owned `toolbar`,
+`strip`, `body`, `show()` and `dispose()` mounts: the strip stays below the toolbar, the body scrolls, and core keeps
+status-bar opening, focus, resize and persisted order. Run mounting receives `element`, immutable
+`target: { id, generation, active }`, a target-generation `signal`, and `setStatus(null or { text, tone })`;
+core inserts it immediately after Pause on Apps/Hands/shared app headers. These identities describe the header's
+lifecycle, not raw-data eligibility or recorded-input admission. Stop/error or identity replacement aborts old mounts,
+clears overrides and fences delayed setters; a replacement with the same Running text still has a new generation.
+Target stop/error retains priority; `tone: "recording"` supplies the shared red status treatment.
+
+`host.session.closed` reflects shared closed/restarting state; `unreachable` records failed transport until a reachable
+response. `isUnavailable(error)` shares core's network/503/preparation classification. `session.poll(read, options)`
+starts an abort-owned, nonoverlapping poll: it pauses while closed/restarting, backs off unavailable reads exponentially
+(up to 10 seconds by default), resumes automatically, and calls `onError` once per persistent genuine error until a
+successful read resets it. `interval` defaults to 750 ms; `maxDelay` is optional. Its returned function stops polling.
+Use `request()` inside `read` and let errors propagate to the helper. User actions can catch genuine reachable errors
+and notify once. Scoped requests refuse closed sessions without fetching; shared `ui.notify` also suppresses notices
+while closed, restarting or known unreachable, including late callbacks. Recovery retains the normal reload path.
+Run status always retains Ready for an empty/idle caption, with one nonshrinking slot fitting the standard captions;
+adding a control does not hide the status or move the centered pill's buttons. Caption-only status tooltips are
+suppressed on Apps, Hands and active-app headers; existing app/provider detail and genuinely truncated captions retain
+their useful tooltips. Extension status overrides follow the same policy and preserve the core detail.
+
+`host.ui` supplies shared `iconSvg`, the actual Apps `mountNameEditor`, `notify({id,title,message,tone})` toasts and
+standard `confirm({title,message,ok,cancel,danger})`. A retired UI cancels its pending confirmations. Live extension
+hosting uses a panel-only stylesheet and is never activated on the local-only Design gallery/previews. The test-only
+`@xr-build/plugin-api/testing` entry exposes `withBrowser` for isolated owner browser tests using published contracts.
+Plugins must not import core UI paths or inject into unrelated DOM. UI disposal aborts its requests and removes owned
+mounts without stopping a valid backend operation. Disable/owner change/shutdown aborts the service and invokes close
+under a five-second cleanup allowance; no late request may publish a result for a retired instance. Raw observation
+and recorded-input capabilities are independent and are not advertised by this initial hosting contract.
+
+## Raw hand publications (optional server capability version 1)
+
+Plugin API package 1.2 adds `RawHandPublicationsV1`, `RAW_HAND_PUBLICATIONS_VERSION`,
+`RAW_HAND_PUBLICATION_LIMITS`, `RAW_HAND_PUBLICATION_FORMAT` and `validRawHandPublication`;
+`PLUGIN_API_VERSION` remains 1. The selected extension receives
+`context.capabilities.rawHandPublicationsV1` bound to its owner, resolved integration home and
+activation signal. A missing capability/version is unavailable, never permission to import a core
+implementation or attach to a browser channel. Discovery starts no hardware and writes nothing.
+
+- `sources()` returns `{revision,sources}`. Descriptors identify the actual target/session/source/observation
+  epochs, provider owner/id, label, provider version when known, last sequence, eligibility/reason, capture age
+  and clock uncertainty. Unknown provider version is empty. Header target generations and run flags are not
+  source eligibility. Old runtimes remain ordinary live runs but report `runtime-unsupported` for observation.
+- `subscribeSources(listener)` asynchronously sends the current snapshot and coalesced revisioned changes;
+  its idempotent return function removes it. Snapshots are owned copies, not raw pose callbacks.
+- `observe({sourceId,sourceEpoch,observationEpoch}, {signal}?)` rechecks a current eligible source and returns
+  a handle with an atomic `startAfterSequence` watermark, `read()` and idempotent `close()`. No earlier history
+  is promised. One read may be pending. Each result owns its bytes/decoded objects independently of other
+  listeners and future native callback reuse. Sources can become temporarily stale without retiring an
+  existing handle; the raw stream preserves actual publications rather than inventing missing frames.
+- `read()` returns a publication, gap or terminal event, then null after terminal delivery. Events repeat all
+  bound identities. Publications include dedicated sequence, original capture/publication clocks, native
+  frame size, authoritative `nativeHands` bytes and a checked convenience `frame`. Native optional fields,
+  reserved bytes, all 21 joints/scores and up to 255 hands are retained. Empty and unchanged callbacks remain
+  real observations. The ABI has no original provider packet counter: `frame.seq` is the separate raw-wire
+  sequence, not a mixed host-channel sequence or the dedicated publication counter.
+- Gaps include `sequence..throughSequence`, reason/joint and nullable original clocks for unsafe headers.
+  A rejected/sanitized callback is not intact raw evidence or a genuine empty detection. Terminal events
+  include reason, `lastAcceptedSequence`, `firstMissingSequence` when known and `drainComplete`. Abrupt
+  transport/process loss has an unknown tail; it never certifies complete native drain. Subscriber overrun
+  reports that handle's verified prefix rather than claiming delivery of unread data.
+
+The frozen format declares provider-published panel metres, x-right/y-up/z-viewer axes, no global adjustments
+and original windows-qpc-ms clocks. Current geometry, filtering, correction, rendering and mesh never enter
+this tap. Checked four-timestamp mapping is eligibility metadata only: original clocks are not rewritten.
+Actual capture age must be at most 250 ms with uncertainty at most 50 ms; a recent receipt of an old capture
+cannot qualify. Fresh valid empty observations qualify. Debug background, Hand-off, browser-only and unmanaged
+sources do not. Temporary staleness and terminal source retirement remain distinct.
+
+Native and panel stages have separate finite bounds: 64 records/8 MiB per producer, at most 32 source slots,
+128-KiB binary transport events and at most eight observation handles per home. The broker history is shared
+across that producer's sources and counts native and convenience numeric payloads; terminal control has an
+independent latch. A slow handle retires with `subscriber-overflow`; native contention/overflow or transport
+loss explicitly retires observation without waiting for consumer capacity or affecting live acquisition.
+No automatic reconnect revives a retired epoch. A source must be discovered and bound anew; missing intervals
+cannot be repaired. The handle/listener limits apply even when a plugin never reads its results.
+
+Disable, failed/timed-out pending activation, late factory return, owner change and shutdown abort owned reads
+and remove listeners through the existing five-second lifecycle. Passive observation does not claim capture
+activity or keep idle restart busy forever; existing extension `busy()` still protects actual owned work.
+No method starts/stops a provider, acquires/releases its device lease or admits recorded input. This capability
+alone does not enable Record, write files or add capture/playback behavior. Browser contribution lifecycle,
+shared polling/session helpers and the existing disabled Record tooltip remain unchanged.
+
 ## Debug module and topics
 
 The core owns the `/debug/` page, its route, the menu entry and the reserved `/debug/` and `/charts/` prefixes. The

@@ -1,0 +1,213 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { RecordingLibrary } from '../library.mjs';
+import { validateRecording, rawJSON } from '../format.mjs';
+import { panelFixture } from './panel-fixture.mjs';
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const ready = !!process.env.XRB_TEST_BROWSER && !!process.env.XRB_PLUGIN_API;
+
+test('real library UI: empty/list, singular selection, actual name editor, persistent range, named confirmation and unavailable Play', { skip: !ready, timeout: 90000 }, async t => {
+  const base = process.env.XRB_TEST_ROOT; if (!base) throw new Error('Tests require XRB_TEST_ROOT');
+  await fs.mkdir(base, { recursive: true }); const home = await fs.mkdtemp(path.join(base, 'recorder-ui-'));
+  const library = new RecordingLibrary(home), server = await panelFixture(home);
+  t.after(async () => { await server.close(); await fs.rm(home, { recursive: true, force: true, maxRetries: 5 }); });
+  const { withBrowser } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing')).href);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async expression => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await pause(40); } assert.fail(`Timed out: ${expression}`); };
+    await navigate(server.base + '/hands/', '!!document.xrbConsole');
+    await wait('!!document.querySelector("[data-console-item=plugin-bundled-hand-recorder-recordings]")');
+    await evaluate('document.querySelector("[data-console-item=plugin-bundled-hand-recorder-recordings]").click()');
+    assert.equal(await evaluate('document.querySelector(".hand-recorder-library .empty-note").textContent'), 'No recordings yet.');
+    assert.equal(await evaluate('document.querySelector(".recorder-record").disabled'), true);
+    assert.equal(await evaluate('document.querySelector(".recorder-record").onclick'), null);
+    assert.deepEqual(await evaluate('(()=>{const b=document.querySelector(".recorder-record");return [b.dataset.tooltip,b.getAttribute("title"),b.getAttribute("aria-label")]})()'), ['Record', null, 'Record'], 'disabled Record has the one-word shared tooltip');
+    assert.equal(await evaluate('document.body.innerText.includes("Raw capture is delivered separately")'), false);
+    assert.equal(await evaluate('document.querySelector(".recorder-play,.recorder-stop,.recorder-track,.recorder-time")'), null, 'empty library renders no transport');
+    assert.deepEqual(await evaluate('(()=>{const b=document.querySelector(".xrb-console button[aria-label^=Delete]");return [b.disabled,b.dataset.tooltip,b.getAttribute("aria-label")]})()'), [true, 'Delete', 'Delete selected recording']);
+    const emptyCenter = await evaluate('(()=>{const r=document.querySelector(".hand-recorder-library .empty-note").getBoundingClientRect();return r.y+r.height/2})()');
+    await evaluate('document.querySelector("[data-console-item=log]").click();document.querySelector("#log-clear").click()');
+    await wait('!document.querySelector("#log-empty").hidden');
+    const logsCenter = await evaluate('(()=>{const r=document.querySelector("#log-empty").getBoundingClientRect();return r.y+r.height/2})()');
+    assert.ok(Math.abs(emptyCenter - logsCenter) < 1, 'empty Recordings aligns with standard empty Logs');
+    await evaluate('document.querySelector("[data-console-item=plugin-bundled-hand-recorder-recordings]").click()');
+    await assert.rejects(fs.stat(library.root), { code: 'ENOENT' });
+    const ids = [randomUUID(), randomUUID()];
+    for (const [index, id] of ids.entries()) {
+      await library.ensure(true);
+      const frame = { type: 2, version: 2, seq: 4, hostTimeMs: 120, captureTimeMs: 110, trackingHz: 60, capabilities: { pinch: false, grab: false, palm: false }, hands: [] };
+      const document = validateRecording({ kind: 'xrbuild-hand-session', version: 2, id, source: { owner: 'workspace:example', id: 'native' }, sessionId: 'synthetic', epoch: 'synthetic', frameSpace: 'panel-metres', axes: 'x-right,y-up,z-viewer', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms', samples: [{ sequence: 1, captureTimeMs: 110, publishTimeMs: 120, frame }] });
+      await fs.writeFile(library.paths(id).raw, rawJSON(document));
+      await library.commit({ version: 1, id, name: `Synthetic example ${index + 1}`, duration: 24, in: 0, out: 24, createdUtc: `2026-01-0${index + 1}T00:00:00Z` });
+    }
+    const raw = await fs.readFile(library.paths(ids[0]).raw);
+    await wait('document.querySelectorAll(".recorder-row").length===2');
+    await evaluate(`window.__beforeWriteFetch=window.fetch;window.__delayRename=true;window.__heldWrites=0;window.__racedReads=0;
+      window.fetch=async(input,init)=>{
+        const route=new URL(input,location.href).pathname;
+        if(route.endsWith('/panel-extensions/bundled%3Ahand-recorder/state')&&window.__heldWrites)window.__racedReads++;
+        const response=await window.__beforeWriteFetch(input,init);
+        if(route.endsWith('/panel-extensions/bundled%3Ahand-recorder/rename')&&init?.method==='POST'&&window.__delayRename){window.__delayRename=false;window.__heldWrites++;await new Promise(r=>setTimeout(r,1100));window.__heldWrites--;}
+        return response;
+      };`);
+    for (const id of ids) await evaluate(`document.querySelector('[data-id="${id}"] .recorder-name').click()`);
+    assert.equal(await evaluate('document.querySelectorAll(".recorder-row[data-selected=true]").length'), 1);
+    await evaluate(`document.querySelector('[data-id="${ids[0]}"] .recorder-name').dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true,shiftKey:true}));document.querySelector('[data-id="${ids[1]}"] .recorder-name').focus()`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    assert.equal(await evaluate('document.querySelectorAll(".recorder-row[data-selected=true]").length'), 1);
+    assert.equal(await evaluate('document.querySelector(".recorder-row[data-selected=true]").dataset.id'), ids[1]);
+    await evaluate('document.querySelector(".xrb-console-resize").dispatchEvent(new KeyboardEvent("keydown",{key:"End",bubbles:true}))');
+    assert.deepEqual(await evaluate('(()=>{const body=document.querySelector(".hand-recorder-library"),strip=document.querySelector(".hand-recorder-transport"),top=strip.getBoundingClientRect().top;body.scrollTop=body.scrollHeight;return [body.scrollHeight>body.clientHeight,strip.getBoundingClientRect().top===top]})()'), [true, true]);
+    await evaluate('document.querySelector(".xrb-console-resize").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
+    await evaluate(`document.querySelector('[data-id="${ids[0]}"] .recorder-name').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:150,clientY:180}))`);
+    await evaluate('document.querySelector(".recorder-menu button").click()');
+    assert.equal(await evaluate('!!document.querySelector(".xrb-name-editor input[data-name-input]")'), true);
+    await evaluate('document.querySelector("[data-name-input]").value="Renamed synthetic example";document.querySelector("[data-name-apply]").click()');
+    await wait('Array.from(document.querySelectorAll(".recorder-name")).some(e=>e.textContent==="Renamed synthetic example")');
+    assert.equal(await evaluate('window.__delayRename'), false);
+    assert.equal(await evaluate('window.__racedReads'), 0, 'background inventory cannot race an owned write awaiting its response');
+    await evaluate('window.fetch=window.__beforeWriteFetch');
+    const openEditor = async () => {
+      await wait('!document.querySelector(".recorder-in").disabled');
+      await evaluate(`document.querySelector('[data-id="${ids[0]}"] .recorder-name').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:150,clientY:180}));document.querySelector('.recorder-menu button').click()`);
+    };
+    await openEditor();
+    assert.deepEqual(await evaluate('(()=>{const i=document.querySelector("[data-name-input]");return [i.selectionStart,i.selectionEnd]})()'), [0, 'Renamed synthetic example'.length]);
+    await evaluate('document.querySelector("[data-name-input]").value="Cancel this";document.querySelector("[data-name-input]").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+    assert.equal((await library.entry(ids[0])).name, 'Renamed synthetic example');
+    await openEditor();
+    await evaluate('document.querySelector("[data-name-input]").value="  ";document.querySelector("[data-name-input]").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))');
+    assert.equal((await library.entry(ids[0])).name, 'Renamed synthetic example');
+    await openEditor();
+    await evaluate('document.querySelector("[data-name-input]").value="Enter example";document.querySelector("[data-name-input]").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))');
+    await wait('Array.from(document.querySelectorAll(".recorder-name")).some(e=>e.textContent==="Enter example")');
+    await openEditor();
+    await evaluate('document.querySelector("[data-name-input]").value="Renamed synthetic example";document.querySelector("[data-name-input]").blur()');
+    await wait('Array.from(document.querySelectorAll(".recorder-name")).some(e=>e.textContent==="Renamed synthetic example")');
+    // Fence the preceding rename, then observe actual range-write acknowledgements. Repeatedly
+    // opening metadata while its atomic replacement is pending can make Windows rename fail EPERM.
+    await wait('!document.querySelector(".recorder-in").disabled');
+    await evaluate(`window.__rangeWrites=[];window.__beforeRangeFetch=window.fetch;
+      window.fetch=async(input,init)=>{
+        const route=new URL(input,location.href).pathname;
+        if(!route.endsWith('/panel-extensions/bundled%3Ahand-recorder/range')||init?.method!=='POST')return window.__beforeRangeFetch(input,init);
+        const write={body:JSON.parse(init.body),status:null,result:null};window.__rangeWrites.push(write);
+        const response=await window.__beforeRangeFetch(input,init);write.result=await response.clone().json();write.status=response.status;return response;
+      };`);
+    const rangeCommitted = async (count, expected) => {
+      for (let i = 0; i < 100; i++) {
+        const saved = await evaluate('({writes:window.__rangeWrites,ready:!document.querySelector(".recorder-in").disabled})');
+        if (saved.writes.length >= count && saved.writes[count - 1].status !== null && saved.ready) {
+          assert.equal(saved.writes.length, count, 'one commit per completed range edit');
+          const write = saved.writes[count - 1];
+          assert.equal(write.status, 200, JSON.stringify(write.result));
+          assert.equal(write.body.id, ids[0]);
+          for (const [side, value] of Object.entries(expected)) {
+            assert.equal(write.body[side], value, 'the released draft reaches the real save request');
+            assert.equal(write.result[side], value, 'the server acknowledges the committed value');
+          }
+          return;
+        }
+        await pause(40);
+      }
+      assert.fail('Range commit did not acknowledge and refresh');
+    };
+    // A real held pointer spans multiple polls; immediate synthetic change misses this regression.
+    const track = await evaluate('(()=>{const r=document.querySelector(".recorder-in").getBoundingClientRect();return {x:r.x,y:r.y,w:r.width}})()');
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: track.x + 3, y: track.y + 10 });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: track.x + 3, y: track.y + 10, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: track.x + track.w / 4, y: track.y + 10, button: 'left', buttons: 1 });
+    const draftIn = await evaluate('Number(document.querySelector(".recorder-in").value)');
+    assert.ok(draftIn > 5 && draftIn < 7, `pointer moved In to ${draftIn}`);
+    await pause(1600);
+    assert.equal(await evaluate('Number(document.querySelector(".recorder-in").value)'), draftIn, 'polling preserves the held draft');
+    assert.equal((await library.entry(ids[0])).in, 0, 'a held drag is not saved before release');
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: track.x + track.w / 4, y: track.y + 10, button: 'left', clickCount: 1 });
+    await rangeCommitted(1, { in: draftIn });
+    assert.equal((await library.entry(ids[0])).in, draftIn, 'release commits the held value');
+    await wait('!document.querySelector(".recorder-in").disabled');
+    await evaluate('(()=>{const input=document.querySelector(".recorder-in");input.value="2";input.dispatchEvent(new Event("change"))})()');
+    await rangeCommitted(2, { in: 2 });
+    assert.equal((await library.entry(ids[0])).in, 2);
+    await wait('!document.querySelector(".recorder-in").disabled');
+    await evaluate('(()=>{const input=document.querySelector(".recorder-out");input.value="19";input.dispatchEvent(new Event("change"))})()');
+    await rangeCommitted(3, { out: 19 });
+    assert.equal((await library.entry(ids[0])).out, 19);
+    await evaluate('window.fetch=window.__beforeRangeFetch');
+    assert.deepEqual(await fs.readFile(library.paths(ids[0]).raw), raw);
+    await wait('!document.querySelector(".xrb-console button[aria-label^=Delete]").disabled');
+    await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").click()');
+    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("dialog.ask h3,dialog.ask p,dialog.ask button")).map(e=>e.textContent)'), ['Delete recording?', 'Renamed synthetic example', 'Cancel', 'Delete']);
+    await evaluate('document.querySelector("dialog.ask button").click()');
+    assert.equal((await library.list()).length, 2);
+    await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").click();document.querySelector("dialog.ask button.danger-solid").click()');
+    await wait('document.querySelectorAll(".recorder-row").length===1');
+    assert.equal((await library.list())[0].id, ids[1]);
+    assert.equal(await evaluate('document.querySelectorAll(".hand-recorder-transport").length'), 1);
+    assert.equal(await evaluate('document.querySelector(".recorder-play").disabled'), true);
+    for (const disabled of [true, false]) {
+      await evaluate(`for(const b of document.querySelectorAll('.recorder-play,.recorder-stop'))b.disabled=${disabled}`);
+      assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".recorder-play,.recorder-stop")).map(b=>[b.getAttribute("title"),b.getAttribute("data-tooltip"),b.hasAttribute("data-no-tooltip")])'), [[null, null, true], [null, null, true]], 'Play/Stop have no tooltips in either enabled state');
+    }
+    await evaluate('for(const b of document.querySelectorAll(".recorder-play,.recorder-stop"))b.disabled=true');
+    await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 800, deviceScaleFactor: 1, mobile: false });
+    for (const theme of ['light', 'dark']) {
+      await evaluate(`document.documentElement.dataset.theme='${theme}';document.querySelector('.recorder-name').dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true,shiftKey:true}))`);
+      assert.equal(await evaluate('document.querySelectorAll(".recorder-row[data-selected=true]").length'), 1);
+      assert.equal(await evaluate('document.querySelector(".hand-recorder-transport").getBoundingClientRect().right<=innerWidth'), true);
+      await fs.writeFile(path.join(base, `recorder-library-${theme}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    }
+    assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")?.textContent??null'), null, 'preceding library operations must not leave a recorder error');
+    await evaluate(`window.__actualFetch=window.fetch;window.__recorderPolls=0;window.__offline=true;window.__storageError=false;window.__actionError=false;window.__actionCalls=0;
+      window.fetch=async(input,init)=>{
+        const route=new URL(input,location.href).pathname;
+        if(route.endsWith('/panel-extensions/bundled%3Ahand-recorder/state')){
+          window.__recorderPolls++;
+          if(window.__offline)throw new TypeError('Failed to fetch');
+          if(window.__storageError)return new Response(JSON.stringify({error:'Example library error'}),{status:409,headers:{'content-type':'application/json'}});
+        }
+        if(route.endsWith('/panel-extensions/bundled%3Ahand-recorder/range')&&window.__actionError){window.__actionCalls++;return new Response(JSON.stringify({error:'Example range conflict'}),{status:409,headers:{'content-type':'application/json'}});}
+        return window.__actualFetch(input,init);
+      };`);
+    await pause(3300);
+    assert.ok(await evaluate('window.__recorderPolls>0&&window.__recorderPolls<=2'), 'unreachable polling backs off instead of fetching every interval');
+    assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")?.textContent??null'), null, 'unavailable transport is not a recorder error');
+    const stoppedAt = await evaluate('window.__recorderPolls');
+    for (const flag of ['xrbPanelRestarting', 'xrbSessionClosed']) {
+      await evaluate(`document.xrbPanelRestarting=false;document.xrbSessionClosed=false;document[${JSON.stringify(flag)}]=true`);
+      await pause(3100);
+      assert.equal(await evaluate('window.__recorderPolls'), stoppedAt, `${flag} pauses a mounted recorder across four normal intervals`);
+      assert.equal(await evaluate('!!document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")'), false, `${flag} produces zero toasts`);
+    }
+    await evaluate('window.__offline=false;document.xrbPanelRestarting=false;document.xrbSessionClosed=false');
+    await wait(`window.__recorderPolls>${stoppedAt}`);
+    await evaluate('window.__storageError=true');
+    await wait('!!document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")');
+    assert.match(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]").textContent'), /Example library error/, 'real library failures are still reported');
+    await evaluate('window.__errorCard=document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")');
+    await pause(2400);
+    assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")===window.__errorCard'), true, 'a persistent poll error is reported once, not once per poll');
+    const recoveredAt = await evaluate('window.__storageError=false;window.__recorderPolls');
+    await wait(`window.__recorderPolls>${recoveredAt}`);
+    await evaluate('window.__errorCard.querySelector(".xrb-toast-close").click();window.__actionError=true;const i=document.querySelector(".recorder-in");i.value="3";i.dispatchEvent(new Event("change"))');
+    await wait('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")?.textContent.includes("Example range conflict")');
+    await evaluate('window.__actionCard=document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")');
+    await pause(2400);
+    assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")===window.__actionCard'), true, 'a failed reachable user action still reports once');
+    assert.equal(await evaluate('window.__actionCalls'), 1);
+    assert.equal((await library.entry(ids[1])).in, 0, 'a failed range save changes no metadata');
+    await evaluate('window.__actionCard.querySelector(".xrb-toast-close").click();window.fetch=window.__actualFetch');
+    await wait('!document.querySelector(".xrb-console button[aria-label^=Delete]").disabled');
+    await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").click();document.querySelector("dialog.ask button.danger-solid").click()');
+    await wait('!!document.querySelector(".hand-recorder-library .empty-note")');
+    assert.equal(await evaluate('document.querySelector(".recorder-play,.recorder-track,.recorder-time")'), null, 'deleting the last clip removes the whole transport');
+    assert.equal(await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").disabled'), true);
+    await navigate(server.base + '/settings/?module=bundled%3Ahand-recorder', '!!document.querySelector("input[name=maxClipDurationSeconds]")');
+    assert.deepEqual(await evaluate('(()=>{const n=document.querySelector("input[name=maxClipDurationSeconds]");return [n.value,n.min,n.max,n.step]})()'), ['120', '5', '600', '1']);
+  });
+});

@@ -96,6 +96,35 @@ The [stable output contract](calibration.md#stable-output-contract-version-1) is
 Existing calibration code and state remain intact. Browser landmark and two-view fusion algorithms are retained,
 unwired from product pages, as source for a future provider. No such provider is implemented here.
 
+## Recordings console (library/settings delivery)
+
+The embedded recorder contributes **Recordings** beside Jobs, Logs and Debug, including a status-bar opener.
+With no recordings, the body shows only centered **No recordings yet.**, without transport controls; trash stays disabled
+with tooltip **Delete**. Saved rows have only their name and range, with one selection.
+Right-click a name to **Rename** using the shared Apps editor; Enter/apply or leaving focus commits, Escape/cancel
+cancels and a blank keeps the previous name. The toolbar Delete action asks **Delete recording?**, identifies the
+selected name and offers **Cancel / Delete**. Revisions protect edits against other clients.
+
+For a nonempty library, one fixed transport below the toolbar holds position and non-destructive In/Out. Play/Stop
+have visible labels and no tooltip. **Play and Stop are unavailable**
+until later current-target recorded-input support; there is no separate player or recorded-profile application.
+The round Record control is immediately after Pause but remains disabled grey. Core now exposes a passive,
+bounded before-drop publication capability for managed native Hand runs and Hands sessions through the
+[versioned plugin contract](embedded-extensions.md#raw-hand-publications-optional-server-capability-version-1),
+with original data/clocks, fresh-source eligibility and explicit loss/retirement. It neither starts hardware nor takes
+another acquisition lease. Capture wiring, saving and current/max feedback remain separate; this UI has no
+capture commands or simulated progress.
+Opening this UI never starts hardware. Ready remains visible in the fixed shared status slot; adding Record never
+moves Play/Pause or recenters the pill when captions change. Record has the one-word tooltip **Record**, even disabled. Closed/restarting panel sessions pause polling quietly;
+unreachable reads back off without toasts, persistent errors never repeat per poll, and shared recovery reloads the page
+automatically. A failed reachable user action may still report once. **Settings → Hand recorder → Max clip duration (seconds)** uses normal
+revision-safe plugin config, default **120**, integer range **5–600**, step **1**; it is not part of a hand preset.
+
+The library belongs to the server-resolved integration home's `recordings` directory, not the projects or model-runtime
+home. Raw UUID JSON stays immutable; name/range metadata is separate. Reads are passive; nothing is automatically
+converted, uploaded or copied into packages/source exports. See the [plugin documentation](../embedded/plugins/hand-recorder/README.md)
+for format, safety bounds and the separate capture/playback delivery boundaries. Existing retained readers/files below are unchanged.
+
 ## Retained recording integration (not reachable from Hands)
 
 Hands no longer mounts Record, legacy recording tools or any recording placeholders. Recorder implementations,

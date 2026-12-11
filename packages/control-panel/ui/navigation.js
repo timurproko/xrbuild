@@ -4,6 +4,7 @@ import {isRetiredHandsTool} from './hands-routes.js';
 import {rebuildHostInPlace,updateInPlace} from './rebuild-dialog.js';
 import {mountAppRunHeader} from './app-run-header.js';
 import {mountStatusBar,updateReason} from './status-bar.js';
+import {isPanelUnavailable} from './panel-availability.js';
 import { waitForRestart } from './restart-wait.js';
 import { renderPreparationTitle, preparationMessage } from './preparation-progress.js';
 export { isReplacementPanel } from './restart-wait.js';
@@ -40,7 +41,7 @@ export function managedToolDestination(route,origin) {
 }
 /** A stale panel already has one actionable state: restart to load its newer code. */
 /** The panel is briefly unreachable (restarting or updating) rather than refusing the request; background reads just try again. */
-export function isPanelUnavailable(error){return error instanceof TypeError&&/fetch|network/i.test(error.message)||error?.status===503||/panel is restarting/i.test(String(error?.message??''));}
+export { isPanelUnavailable } from './panel-availability.js';
 /** A request refused because the panel is mid-restart; the restart flow reloads the page, so it is not an error. */
 export function isRestartingResponse(error){return error?.status===503&&error?.data?.error==='The panel is restarting';}
 export function shouldReportNavigationError(error,panelFreshness) {

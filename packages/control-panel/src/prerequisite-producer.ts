@@ -66,7 +66,13 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // the published dependency entry and delegates the same CMake variables to pluginCmakeVariables; host-artifacts.ts
 // adds the pure hostRuntimeDirectory query. Only these recipe bytes changed; flags, receipts and metadata did not.
 // The audited setup resources remain unchanged and the Rebuild metadata test checks both pins together.
-export const REVIEWED_PREREQUISITE_PRODUCER = '0ef0ab66b89844eb8c3a163827f12b36c30d1474581bbb6913aeb56135fdd680';
+// Reviewed after hand-raw-publication-tap: host/src/{main.cpp,host_channel.cpp,host_channel.h,
+// raw_hand_publications.h} add passive pre-drop observation and a separate authenticated ordered transport;
+// provider-session/{main.cpp,CMakeLists.txt,tests/raw_publication_tests.cpp} attach the same observer and
+// its CEF-free fixtures. These seven files alone reproduce the identity delta from the previous reviewed tree.
+// No prerequisite consumer, setup resource, admission policy or portable recipe changes. The unchanged
+// Rebuild metadata test still requires both the reviewed producer and audited setup resources to agree.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'e076f0de69a63402b7477ba8fcf6195448320cfaf7188d30b1060204dc3650f3';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

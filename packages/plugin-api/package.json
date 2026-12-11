@@ -1,9 +1,9 @@
 {
   "name": "@xr-build/plugin-api",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./index.ts", "./testing": "./testing.ts" },
+  "exports": { ".": "./index.ts", "./testing": "./testing.ts", "./browser": "./browser.js" },
   "scripts": { "test": "node --test test/*.test.ts" },
   "devDependencies": { "@xr-build/react": "workspace:*" },
   "dependencies": {

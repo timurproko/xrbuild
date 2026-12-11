@@ -1,0 +1,10 @@
+/* Panel-only hosting, not part of the packaged prerequisite view's audited cascade. */
+.xrb-extension-strip { flex: none; }
+.xrb-extension-strip[hidden] { display: none; }
+.xrb-run-extension { display: contents; }
+.xrb-run-status.xrb-extension-recording { color: var(--err); }
+/* One reserved slot for every caption, including Recording; no flex shrink or content-sized pill. */
+.xrb-run-control .xrb-run-status { flex: 0 0 calc(10ch + 24px); width: calc(10ch + 24px); min-width: calc(10ch + 24px); max-width: calc(10ch + 24px); }
+.xrb-dialog.ask form { display: flex; flex-direction: column; gap: 12px; }
+.xrb-dialog.ask p { margin: 0; white-space: pre-wrap; }
+.xrb-dialog.ask .ask-buttons { margin-top: 6px; }

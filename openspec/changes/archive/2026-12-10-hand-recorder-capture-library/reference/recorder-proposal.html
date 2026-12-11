@@ -1,0 +1,1244 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>XR Build · Hand recorder proposal</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5' fill='%23ff8f85'/%3E%3C/svg%3E"><style>/* XR Build UI design system
+   Shared visual primitives for the control panel and workspace tools. Product modules own only
+   their content layout; typography, application chrome, controls and surfaces live here. */
+:root, :host {
+  --field-hover-line: var(--muted);
+  --bg: #f4f6f9; --surface: #ffffff; --surface-2: #edf0f5; --fg: #1a2230; --muted: #5b6677; --line: #d7dce5;
+  --accent: #2c58cf; --accent-soft: #e5ebfb; --chart-violet: #8054b7; --test: #3b7a20; --test-soft: #e5f1de;
+  --ok: #23724a; --ok-soft: #dff1e6; --warn: #9a6200; --warn-soft: #fbefd6; --rebuild: #7a45c9; --rebuild-soft: #eee7fa; --update: #0b7285; --update-soft: #daf1f4; --err: #b0261d; --err-soft: #fbe3e0;
+  --scrim: rgba(20, 28, 40, .35); --on-accent: #ffffff; --switch-thumb: #ffffff; --log-bg: #f8f9fb;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --top-h: 56px; --xrb-header-control-h: 34px; /* A dropdown box (.dropdown-btn: .9rem text, 7px padding, 1px border) and a status chip (.state: .74rem text, 3px padding), both at the 1.5 line height. */ --xrb-select-h: calc(.9rem * 1.5 + 16px); --xrb-chip-h: calc(.74rem * 1.5 + 6px); --action-button-w: 96px; --card-head-h: 28px; --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --xrb-sidebar-min: var(--sidebar-compact-w); --xrb-tool-sidebar-w: 340px;
+  --xrb-workspace-inline: 24px; --xrb-workspace-block-start: 20px; --xrb-workspace-block-end: 20px; --xrb-workspace-gap: 20px;
+  --xrb-workspace-max: 1760px; --xrb-workspace-detail-min: 440px; --xrb-card-gap: 16px; --xrb-sidebar-head-h: 36px; --xrb-sidebar-head-gap: 16px;
+  /* An icon button at the end of a header or content row pulls out this far, so every trailing icon (gear, chevron, clear) shares one right edge. */
+  --xrb-edge-icon-pull: -6px;
+  --xrb-workspace-sticky-top: calc(var(--xrb-app-bar-height, var(--top-h)) + var(--xrb-workspace-block-start));
+  --xrb-sticky-mask-gap: 10px;
+  --xrb-tab-underline-h: 1px; --xrb-tab-underline-radius: 999px; --xrb-tab-underline-bottom: -1px;
+  --xrb-tab-icon-size: 16px; --xrb-tab-icon-hit: 28px; --xrb-tab-icon-gap: 8px;
+  --xrb-tab-icon-outset: calc((var(--xrb-tab-icon-size) - var(--xrb-tab-icon-hit)) / 2);
+  --xrb-space-field: 4px; --xrb-space-stack: 12px; --xrb-space-section: 24px;
+  --xrb-scrollbar-size: 10px; --xrb-scrollbar-inset: 2px; --xrb-scrollbar-thumb: 4px; --xrb-scrollbar-min: 24px;
+  --xrb-check-width: 9px; --xrb-check-height: 5px; --xrb-check-stroke: 2px; --xrb-check-shift-y: -1px;
+  --xrb-glyph-filter: brightness(0) saturate(100%) invert(31%) sepia(78%) saturate(1794%) hue-rotate(213deg) brightness(85%) contrast(90%);
+  --xrb-glyph-detail-filter: grayscale(1) brightness(.31) sepia(1) saturate(5.9) hue-rotate(190deg);
+  color-scheme: light;
+}
+@media (max-width: 1200px) {
+  :root { --xrb-workspace-inline: 16px; --xrb-workspace-block-start: 14px; --xrb-workspace-block-end: 14px; --xrb-workspace-gap: 14px; }
+}
+/* Keep the automatic and explicit dark palettes identical. */
+:root[data-theme="dark"], :host([data-theme="dark"]) {
+  --bg: #0f131a; --surface: #161c25; --surface-2: #1d2531; --fg: #e3e8ef; --muted: #97a2b3; --line: #2b3441;
+  --accent: #86a4ff; --accent-soft: #1c2747; --chart-violet: #b99bff; --test: #91c86f; --test-soft: #1b2d15;
+  --ok: #71c995; --ok-soft: #14301f; --warn: #e3aa3f; --warn-soft: #33270d; --rebuild: #b99bff; --rebuild-soft: #2b2140; --update: #5ccfe0; --update-soft: #0f2c32; --err: #ff8f85; --err-soft: #3b1b18;
+  --scrim: rgba(0, 0, 0, .55); --on-accent: #0f131a; --switch-thumb: #ffffff; --log-bg: #0b0f15;
+  --xrb-glyph-filter: brightness(0) saturate(100%) invert(70%) sepia(39%) saturate(1071%) hue-rotate(194deg) brightness(101%) contrast(103%);
+  --xrb-glyph-detail-filter: grayscale(1) brightness(.58) sepia(1) saturate(1.7) hue-rotate(196deg);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]), :host(:not([data-theme="light"])) {
+    --bg: #0f131a; --surface: #161c25; --surface-2: #1d2531; --fg: #e3e8ef; --muted: #97a2b3; --line: #2b3441;
+    --accent: #86a4ff; --accent-soft: #1c2747; --chart-violet: #b99bff; --test: #91c86f; --test-soft: #1b2d15;
+    --ok: #71c995; --ok-soft: #14301f; --warn: #e3aa3f; --warn-soft: #33270d; --rebuild: #b99bff; --rebuild-soft: #2b2140; --update: #5ccfe0; --update-soft: #0f2c32; --err: #ff8f85; --err-soft: #3b1b18;
+    --scrim: rgba(0, 0, 0, .55); --on-accent: #0f131a; --switch-thumb: #ffffff; --log-bg: #0b0f15;
+    --xrb-glyph-filter: brightness(0) saturate(100%) invert(70%) sepia(39%) saturate(1071%) hue-rotate(194deg) brightness(101%) contrast(103%);
+    --xrb-glyph-detail-filter: grayscale(1) brightness(.58) sepia(1) saturate(1.7) hue-rotate(196deg);
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 55%, transparent) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
+*::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 55%, transparent); border: 2px solid transparent; border-radius: 99px; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 80%, transparent); border: 2px solid transparent; background-clip: padding-box; }
+/* Enhanced tracks overlay the viewport/region instead of shrinking it. Native fallback stays above. */
+html.xrb-overlay-scrollbars, html.xrb-overlay-scrollbars * { scrollbar-width: none !important; scrollbar-gutter: auto !important; }
+html.xrb-overlay-scrollbars::-webkit-scrollbar, html.xrb-overlay-scrollbars *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+.xrb-scrollbar-layer { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; overflow: clip; contain: paint; pointer-events: none; z-index: 1001; }
+.xrb-scrollbar { position: fixed; pointer-events: auto; touch-action: none; border: 0; background: transparent; border-radius: 99px; opacity: .65; }
+.xrb-scrollbar-y { width: var(--xrb-scrollbar-size); }
+.xrb-scrollbar-x { height: var(--xrb-scrollbar-size); }
+.xrb-scrollbar-thumb { position: absolute; display: block; border-radius: 99px; background: color-mix(in srgb, var(--muted) 70%, transparent); }
+.xrb-scrollbar-y .xrb-scrollbar-thumb { left: calc((var(--xrb-scrollbar-size) - var(--xrb-scrollbar-thumb)) / 2); width: var(--xrb-scrollbar-thumb); }
+.xrb-scrollbar-x .xrb-scrollbar-thumb { top: calc((var(--xrb-scrollbar-size) - var(--xrb-scrollbar-thumb)) / 2); height: var(--xrb-scrollbar-thumb); }
+.xrb-scrollbar:hover, .xrb-scrollbar:focus-visible, .xrb-scrollbar[data-dragging] { opacity: 1; }
+.xrb-scrollbar:focus, .xrb-scrollbar:focus-visible { outline: none; }
+.xrb-scrollbar:focus-visible .xrb-scrollbar-thumb { background: var(--accent); }
+[hidden] { display: none !important; }
+/* Native fallback; the shared enhancement supplies true overlay tracks on supported documents. */
+html { overflow-y: auto; }
+html:has(dialog:modal) { overflow: hidden; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 var(--font-sans); }
+code, .mono { font-family: var(--font-mono); font-size: .88em; }
+h1, .xrb-brand { margin: 0; font-size: 1.15rem; line-height: 1.5; letter-spacing: -.01em; font-weight: 700; }
+h2, .label, .xrb-section-label { margin: 0; font-size: .74rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+h3 { margin: 0; font-size: 1.3rem; line-height: 1.3; letter-spacing: -.01em; }
+small { font-weight: normal; }
+.muted { color: var(--muted); }
+.center { text-align: center; }
+.spacer { flex: 1; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* Application chrome */
+.xrb-workspace-layout { padding: var(--xrb-workspace-block-start) var(--xrb-workspace-inline) var(--xrb-workspace-block-end); gap: var(--xrb-workspace-gap); }
+.xrb-workspace-grid { display: grid; align-items: start; max-width: var(--xrb-workspace-max); margin: 0 auto; }
+.xrb-workspace-grid > *, .xrb-workspace-flow > * { min-width: 0; }
+.xrb-workspace-flow { display: contents; }
+/* --xrb-sidebar-col is the sidebar's current width: the token by default, a dragged width once resized (set inline). */
+.xrb-workspace-grid--sidebar { --xrb-sidebar-col: var(--sidebar-w); position: relative; }
+.xrb-workspace-grid--sidebar { grid-template-columns: var(--xrb-sidebar-col) minmax(0, 1fr); }
+/* Drag the gap beside the sidebar to resize it, as on Hands; only the cursor shows the split. Double-click resets. */
+.xrb-sidebar-splitter { position: absolute; z-index: 2; top: var(--xrb-workspace-block-start); bottom: var(--xrb-workspace-block-end); left: calc(var(--xrb-workspace-inline) + var(--xrb-sidebar-col)); width: var(--xrb-workspace-gap); cursor: col-resize; touch-action: none; outline: none; }
+.xrb-sidebar-resizing, .xrb-sidebar-resizing * { cursor: col-resize !important; user-select: none; }
+/* Start / Stop: persistent button chrome, with the accessible label announced and shown as a tooltip. */
+button.xrb-run-button { display: inline-grid; place-items: center; width: var(--xrb-header-control-h); height: var(--xrb-header-control-h); min-width: 0 !important; min-height: 0; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); box-shadow: none; color: var(--accent); }
+button.xrb-run-button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--field-hover-line); color: var(--fg); }
+button.xrb-run-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; box-shadow: none; }
+button.xrb-run-button:disabled { color: var(--muted); opacity: .6; }
+button.xrb-run-button svg { width: 24px; height: 24px; }
+/* Run control: Start/Stop and its live status as one fixed-width pill centred in the header, so neither moves as the state changes. */
+.xrb-run-control { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: stretch; height: var(--xrb-header-control-h); border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); overflow: hidden; }
+.xrb-run-control[hidden] { display: none; }
+.xrb-run-control > .hands-session-actions { display: contents; }
+.xrb-run-control button.xrb-run-button { height: 100%; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; }
+.xrb-run-control button.xrb-run-button:hover:not(:disabled) { border-color: var(--line); }
+.xrb-run-control button.xrb-run-button:focus-visible { outline-offset: -2px; }
+/* Pause sits between Start/Stop and the status; while paused it stays pressed in. */
+.xrb-run-control button.xrb-run-pause[aria-pressed="true"], .xrb-run-control button.xrb-run-pause[aria-pressed="true"]:hover:not(:disabled) { color: #fff; background: color-mix(in srgb, #000 55%, var(--surface-2)); box-shadow: inset 0 2px 6px rgb(0 0 0 / .5); }
+/* As wide as the longest caption, "stopping" or "no hands" (about 7ch), so no state resizes the control; captions are centred. */
+.xrb-run-status { display: block; width: calc(7.5ch + 24px); padding: 0 12px; text-align: center; font-size: .78rem; font-weight: 600; line-height: calc(var(--xrb-header-control-h) - 2px); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Before the first state arrives the status keeps its width, so the control never resizes. */
+.xrb-run-status[hidden] { display: block; visibility: hidden; }
+/* The same colours as the running app's dot in the Apps list: starting and stopping yellow, running green. */
+.xrb-run-status[data-tone="live"] { color: var(--ok); }
+.xrb-run-status:is([data-tone="busy"], [data-tone="stopping"], [data-tone="warn"], [data-tone="paused"]) { color: var(--warn); }
+.xrb-run-status[data-tone="err"] { color: var(--err); }
+.xrb-workspace-sidebar { position: sticky; top: var(--xrb-workspace-sticky-top); align-self: start; height: auto; max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve, 0px)); display: flex; flex-direction: column; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
+.xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs { flex: none; height: var(--xrb-sidebar-head-h); margin: 0 0 var(--xrb-sidebar-head-gap); padding-bottom: 10px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-end; }
+/* The scroll box reaches the sidebar's edges so its scrollbar sits in the side padding, not over the list items. */
+.xrb-workspace-sidebar-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; margin-inline: calc(-1 * var(--card-inline)); padding-inline: var(--card-inline); }
+/* The card's bottom padding lives inside the list, which fades out over it: items scrolling past the card's bottom edge
+   fade instead of being cut, and at the list's end the fade covers only empty padding. */
+.xrb-workspace-sidebar:has(> .xrb-workspace-sidebar-content) { padding-bottom: 0; }
+.xrb-workspace-sidebar > .xrb-workspace-sidebar-content { padding-bottom: 16px; }
+/* One edge rule for every scroller: content that scrolls past an edge fades over 16px instead of being cut. The fade
+   grows in only while something is hidden past that edge (scroll-driven), so at the very top or end there is none. */
+@property --xrb-fade-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --xrb-fade-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes xrb-fade-top { from { --xrb-fade-top: 0px; } to { --xrb-fade-top: 16px; } }
+@keyframes xrb-fade-bottom { from { --xrb-fade-bottom: 16px; } to { --xrb-fade-bottom: 0px; } }
+.xrb-card:has(> .xrb-sidebar-content) { padding-bottom: 0; }
+.xrb-card > .xrb-sidebar-content { padding-bottom: 16px; }
+:is(.xrb-card > .xrb-sidebar-content, .xrb-workspace-sidebar > .xrb-workspace-sidebar-content, .xrb-console-body > [role="tabpanel"]) {
+  animation: xrb-fade-top linear both, xrb-fade-bottom linear both; animation-timeline: scroll(self), scroll(self); animation-range: 0px 16px, calc(100% - 16px) 100%;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--xrb-fade-top), #000 calc(100% - var(--xrb-fade-bottom)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--xrb-fade-top), #000 calc(100% - var(--xrb-fade-bottom)), transparent); }
+/* Pinned section headings bring their own fade; their list fades only at the bottom. */
+.xrb-workspace-sidebar > .xrb-workspace-sidebar-content { animation-name: none, xrb-fade-bottom; }
+/* The page: content fades under the sticky header and above the status bar, within the page's own top and bottom padding. */
+:is(.xrb-app-bar, .top)::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--xrb-workspace-block-start); background: linear-gradient(to bottom, var(--bg), transparent); pointer-events: none; }
+.xrb-status-bar::before { content: ""; position: absolute; left: 0; right: 0; bottom: calc(100% + 1px); height: var(--xrb-workspace-block-end); background: linear-gradient(to top, var(--bg), transparent); pointer-events: none; }
+body.xrb-console-open .xrb-status-bar::before { display: none; }
+/* Workspace sidebars are cards like the Hands panel: the heading (tabs or a title) is the card's tab row; the gap below the card equals the gap above it. */
+.xrb-workspace-sidebar { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0 var(--card-inline) 16px; }
+.xrb-workspace-sidebar > .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs, .xrb-workspace-sidebar > .nav-tabs.xrb-tabs-compact { box-sizing: border-box; height: 43px; margin: 0 calc(-1 * var(--card-inline)) var(--xrb-sidebar-head-gap); padding: 0 var(--card-inline); align-items: center; border-bottom: 1px solid var(--line); background: transparent; }
+.xrb-workspace-sidebar > .nav-tabs.xrb-tabs-compact:not(.xrb-search-bar) { align-items: stretch; }
+.xrb-workspace-sidebar > .nav-tabs.xrb-tabs-compact .xrb-tab { padding: 0 2px; }
+.xrb-workspace-sidebar h2 { background: var(--surface); }
+/* A sidebar without a heading row (Plugins: its sections say enough) starts at the card padding. */
+.xrb-workspace-sidebar:not(:has(> .nav-tabs, > .xrb-workspace-sidebar-heading)) { padding-top: 16px; }
+/* Header icons sit the same distance from the card edge as the content card's Folder/JSON icons; the search glyph lines up with the tab text. */
+.xrb-workspace-sidebar > .nav-tabs > .xrb-icon-button { margin-inline-end: var(--xrb-edge-icon-pull); }
+.xrb-workspace-sidebar > .nav-tabs > .xrb-search-icon { margin-inline-start: -6px; }
+.xrb-card-stack { display: flex; flex-direction: column; min-width: 0; gap: var(--xrb-card-gap); }
+.xrb-card-stack > .xrb-card, .xrb-card-stack > .card { margin-bottom: 0; }
+/* A card's gap separates it from the next one; the last card in its container adds no space after it, so a page ends
+   with only its own bottom padding under the last card, on every page. */
+:is(.xrb-card, .card):last-child { margin-bottom: 0; }
+@media (max-width: 1320px) {
+  .xrb-workspace-grid--sidebar { --xrb-sidebar-col: var(--sidebar-compact-w); grid-template-columns: var(--xrb-sidebar-col) minmax(0, 1fr); }
+}
+/* Sidebar beside content is the narrowest layout: below it the page scrolls horizontally instead of stacking. */
+:root { --xrb-workspace-min: calc(var(--sidebar-compact-w) + var(--xrb-workspace-detail-min) + var(--xrb-workspace-gap) + 2 * var(--xrb-workspace-inline)); }
+.xrb-workspace-grid--sidebar { min-width: calc(var(--xrb-sidebar-col) + var(--xrb-workspace-detail-min) + var(--xrb-workspace-gap) + 2 * var(--xrb-workspace-inline)); }
+.xrb-app-bar, .top { min-width: var(--xrb-workspace-min); display: flex; align-items: center; gap: 14px; height: var(--top-h); padding: 0 var(--xrb-workspace-inline); border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 4; }
+.xrb-app-bar h1, .top h1 { flex: none; }
+/* The running app's status and Stop, shown in the header of every page other than Apps (app-run-header.js). */
+body:not(.plugins-page):not(.settings-page) .top [data-app-run-header] { display: none; }
+/* While an app runs, it replaces the page's own idle Start and status; a live Hands session keeps its own Stop. */
+body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-run, .debug-header-run) { display: none !important; }
+.xrb-app-bar--wrap { height: auto; min-height: var(--top-h); flex-wrap: wrap; padding-block: 8px; }
+.xrb-product-menu, .panel-menu-button { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 2px 3px; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 500; }
+.xrb-product-menu::after, .panel-menu-button::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
+.xrb-product-menu:hover:not(:disabled), .xrb-product-menu[aria-expanded="true"], .panel-menu-button:hover:not(:disabled), .panel-menu-button[aria-expanded="true"] { background: var(--surface-2); border-color: transparent; color: var(--fg); }
+.panel-menu { min-width: 210px; }
+.menu.panel-menu a[role="menuitem"] { position: relative; padding-left: 28px; }
+.menu.panel-menu a[role="menuitem"][aria-current="page"]::before { content: "✓"; position: absolute; left: 12px; top: 50%; transform: translateY(-52%); color: var(--accent); font-size: .72rem; font-weight: 700; }
+.panel-menu #host-rebuild, .panel-menu #panel-restart, .panel-menu #panel-update { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.menu-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--warn); }
+.menu-dot.rebuild { background: var(--rebuild); }
+.menu-dot.update { background: var(--update); }
+
+/* Compact inline navigation, without card/button chrome on every choice. */
+.xrb-choice-list { display: grid; gap: 2px; }
+.xrb-choice-list > button { --fill: transparent; --edge: transparent; --ink: var(--muted); padding: 5px 8px; text-align: left; font-size: .8rem; font-weight: 400; }
+.xrb-choice-list > button[aria-pressed="true"] { --fill: var(--accent-soft); --ink: var(--fg); font-weight: 600; }
+
+/* Controls */
+button { --fill: var(--surface-2); --edge: color-mix(in srgb, var(--muted) 45%, var(--line)); --ink: var(--fg); --tint: var(--accent); --tint-edge: var(--accent); font: inherit; font-size: .9rem; font-weight: 500; color: var(--ink); background: var(--fill); border: 1px solid var(--edge); border-radius: 6px; padding: 7px 14px; cursor: pointer; transition: background-color .12s, border-color .12s; }
+button:hover:not(:disabled) { background: color-mix(in srgb, var(--tint) 12%, var(--fill)); border-color: var(--tint-edge); }
+button:active:not(:disabled, .icon-btn) { background: color-mix(in srgb, var(--tint) 22%, var(--fill)); border-color: var(--tint-edge); }
+button:focus-visible, input:focus, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A clicked checkbox or radio shows no ring; keyboard focus still does. */
+input:is([type="checkbox"], [type="radio"]):focus:not(:focus-visible) { outline: none; }
+button:disabled { opacity: .4; cursor: default; }
+.action-button.launching, .action-button.launching:hover:not(:disabled) { background: var(--surface-2); border-color: var(--line); color: var(--muted); }
+button.primary, button.danger, button.danger-solid { --ink: var(--on-accent); --tint: var(--fg); --tint-edge: color-mix(in srgb, var(--fg) 45%, var(--fill)); font-weight: 600; }
+button.primary { --fill: var(--accent); --edge: var(--accent); }
+button.danger, button.danger-solid { --fill: var(--err); --edge: var(--err); }
+button.ghost { --fill: transparent; }
+button.small, :is(.xrb-controls-small, .xrb-controls-compact) button:not(.dropdown-btn) { min-height: 30px; padding: 4px 10px; font-size: .8rem; }
+/* Icon buttons keep their icon centred inside small toolbars. */
+:is(.xrb-controls-small, .xrb-controls-compact) button.xrb-icon-button { padding: 0; }
+button.xrb-icon-button, a.xrb-icon-button, button.app-debug-widget-settings-button { align-self: center; flex: none; margin-left: auto; width: 28px; height: 28px; min-width: 28px; padding: 0; display: grid; place-items: center; box-sizing: border-box; border: 0; border-radius: 6px; background: transparent; color: color-mix(in srgb, var(--muted) 78%, transparent); text-decoration: none; }
+.xrb-inline-icons > .xrb-icon-button { margin-left: 0; }
+button.xrb-icon-button:hover:not(:disabled), a.xrb-icon-button:hover, button.app-debug-widget-settings-button:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; color: var(--fg); }
+.xrb-icon-button:focus-visible, .app-debug-widget-settings-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.xrb-icon-button svg, .app-debug-widget-settings-button svg { display: block; }
+.xrb-tooltip { position: fixed; inset: auto; margin: 0; z-index: 1000; width: max-content; white-space: pre-line; overflow-wrap: anywhere; max-width: min(260px, calc(100vw - 16px)); padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); color: var(--fg); box-shadow: 0 6px 18px rgba(0,0,0,.24); font-size: .72rem; font-weight: 400; line-height: 1.25; pointer-events: none; }
+/* A tooltip of chips (data-tooltip-chips): the page's own chips, wrapping with the chip gap, on the card surface they sit on. */
+.xrb-tooltip.xrb-tooltip-chips { display: flex; flex-wrap: wrap; gap: 6px; max-width: min(320px, calc(100vw - 16px)); padding: 8px; background: var(--surface); white-space: normal; line-height: 1.5; }
+button.action-button { min-width: var(--action-button-w); height: 34px; padding: 6px 12px; }
+input, select { font: inherit; font-size: .9rem; color: var(--fg); background: var(--surface-2); border: 1px solid transparent; border-radius: 6px; padding: 7px 10px; width: 100%; }
+/* Every field shares the dropdown's hover border; a number field highlights while its stepper is hovered too. */
+input:hover, select:hover, .xrb-number-control:hover input:not(:disabled) { border-color: var(--field-hover-line); }
+/* A focused text field shows one selection ring, as an open dropdown does; hovering it adds no second outline. */
+input:not([type="checkbox"], [type="radio"], .xrb-range, .xrb-search-input, .sec-input, .xrb-number-control input, [aria-invalid="true"]):focus { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+/* One disabled look for every field: text inputs, selects and the panel dropdown fade the same way. */
+input:disabled, select:disabled, textarea:disabled, input:read-only[aria-disabled="true"], .dropdown-btn:disabled { color: var(--fg); -webkit-text-fill-color: var(--fg); opacity: .4; cursor: default; border-color: transparent; }
+/* A locked group disables every control inside without changing layout. */
+fieldset.xrb-locked-group { display: contents; }
+select { appearance: none; cursor: pointer; padding-right: 32px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 17px) 52%, calc(100% - 12px) 52%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--err); }
+select:focus-visible { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+select option { background: var(--surface); color: var(--fg); }
+label, .xrb-field-label { display: grid; align-content: start; gap: var(--xrb-space-field); font-size: .78rem; color: var(--muted); font-weight: 500; }
+.xrb-help { display: block; margin: 0; color: color-mix(in srgb, var(--muted) 58%, transparent); font-size: .69rem; font-weight: 400; line-height: 1.4; letter-spacing: 0; text-transform: none; }
+.field-error { color: var(--err); font-size: .78rem; }
+.xrb-help.field-error { color: var(--err); }
+.xrb-help.field-error, .xrb-dialog-caption { font-size: .71rem; font-weight: 400; line-height: 1.45; }
+.field-error:empty { display: none; }
+.toggle { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-size: .78rem; cursor: pointer; }
+.toggle input { width: auto; margin: 0; accent-color: var(--accent); }
+/* A checkbox is a small field: the dropdown's fill with a faint outline (it stays visible on field-coloured rows) and,
+   on hover (its own or its label's), the dropdown's hover border. A pill outlines as a whole, not its box. */
+/* Unchecked boxes take a muted-text outline rather than the faint card line, so an empty box still reads as a box. */
+:root { --xrb-check-idle-line: color-mix(in srgb, var(--muted) 45%, transparent); }
+input[type="checkbox"] { appearance: none; width: 16px; height: 16px; margin: 0; padding: 0; flex: none; border-radius: 4px; border: 1.5px solid var(--xrb-check-idle-line); background: var(--surface-2); display: grid; place-content: center; cursor: inherit; }
+:not(.xrb-switch, .xrb-toggle-pill) > input[type="checkbox"]:hover:not(:disabled):not(:checked), label:not(.xrb-switch, .xrb-toggle-pill):hover > input[type="checkbox"]:not(:disabled):not(:checked) { border-color: var(--field-hover-line); }
+input[type="checkbox"]::before { content: ""; width: var(--xrb-check-width); height: var(--xrb-check-height); border: solid var(--on-accent); border-width: 0 0 var(--xrb-check-stroke) var(--xrb-check-stroke); transform: translateY(var(--xrb-check-shift-y)) rotate(-45deg); opacity: 0; }
+input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+input[type="checkbox"]:checked::before { opacity: 1; }
+input[type="checkbox"]:disabled { opacity: .5; }
+
+/* Shared control and form variations */
+.xrb-control-group { display: grid; gap: var(--xrb-space-stack); }
+.xrb-disclosure > summary { cursor: pointer; color: var(--muted); font-size: .78rem; font-weight: 500; }
+.xrb-disclosure > summary:hover { color: var(--fg); }
+.xrb-disclosure[open] > summary { margin-bottom: var(--xrb-space-stack); }
+.xrb-button-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* Compact remains a compatibility alias only; Small is the single reduced control size. */
+:is(.xrb-controls-small, .xrb-controls-compact) :is(.dropdown-btn, .toggle) { min-height: 30px; padding-block: 4px; font-size: .8rem; }
+:is(.xrb-controls-small, .xrb-controls-compact) .toggle { padding-inline: 10px; }
+.xrb-toggle-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px var(--xrb-space-stack); }
+.xrb-toggle-grid .toggle { font-size: .75rem; }
+.xrb-supporting-text { margin: 0; color: var(--muted); font-size: .76rem; line-height: 1.5; overflow-wrap: anywhere; }
+.xrb-code-block { margin: 0; padding: 10px; max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--log-bg); color: var(--fg); font: .72rem/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.xrb-code-block:empty { display: none; }
+.xrb-segmented { display: flex; width: max-content; max-width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.xrb-segmented > button { flex: none; min-height: 36px; padding: 6px 12px; border-radius: 0; font-size: .82rem; font-weight: 600; background: transparent; }
+.xrb-segmented > button + button { margin-left: -1px; }
+.xrb-segmented > button:first-child { border-radius: 6px 0 0 6px; }
+.xrb-segmented > button:last-child { border-radius: 0 6px 6px 0; }
+.xrb-segmented > button:only-child { border-radius: 6px; }
+.xrb-segmented > button[aria-pressed="true"] { position: relative; z-index: 1; background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+/* The chosen segment answers hover as the selected app in the list does: a lighter fill, its accent edge kept. */
+.xrb-segmented > button[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); border-color: var(--accent); }
+.xrb-segmented > button:hover:not(:disabled), .xrb-segmented > button:focus-visible { position: relative; z-index: 2; }
+.xrb-segmented > button:not([aria-pressed="true"]):hover:not(:disabled) { background: var(--surface-2); border-color: var(--field-hover-line); }
+.xrb-segmented > button:focus-visible { outline-offset: -2px; }
+.xrb-segmented.xrb-segmented-fill { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; overflow: visible; }
+.xrb-segmented.xrb-segmented-fill > button { min-width: 0; }
+.xrb-switch { display: inline-flex; align-items: center; gap: 10px; font-size: .85rem; color: var(--fg); cursor: pointer; white-space: nowrap; }
+.xrb-field-label > .xrb-switch { justify-self: start; }
+.xrb-switch input[type="checkbox"] { position: relative; width: 40px; height: 24px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); transition: background-color .12s; }
+.xrb-switch input[type="checkbox"]::before { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--switch-thumb); box-shadow: 0 1px 2px rgba(0, 0, 0, .35); opacity: 1; transform: none; transition: transform .12s, background-color .12s; }
+.xrb-switch input[type="checkbox"]:focus:not(:focus-visible) { outline: none; }
+.xrb-switch input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+/* A switch takes the same hover border as fields, dropdowns and the colour picker, on or off. */
+.xrb-switch:hover input[type="checkbox"]:not(:disabled), .xrb-switch input[type="checkbox"]:hover:not(:disabled) { border-color: var(--field-hover-line); }
+.xrb-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--switch-thumb); }
+/* Four distinct states. Off: grey track, white thumb left. On: accent track, white thumb right. A disabled switch keeps
+   its white thumb where it is, so on and off still read plainly; the whole control fades uniformly (track and thumb),
+   loses the thumb shadow and its label mutes, with the default cursor every disabled control has (a disabled slider
+   too), so it never looks like a usable one. */
+.xrb-switch:has(input[type="checkbox"]:disabled) { color: var(--muted); cursor: default; }
+.xrb-switch input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
+.xrb-switch input[type="checkbox"]:disabled::before { background: var(--switch-thumb); box-shadow: none; }
+.xrb-toggle-pill { min-height: 26px; margin: 0; padding: 0 10px 0 7px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); color: var(--fg); }
+.xrb-toggle-pill.xrb-toggle-pill-compact { gap: 6px; align-self: center; font-size: .74rem; font-weight: 600; color: var(--muted); }
+/* Inside a pill the box has no outline of its own, at rest or on hover: the pill outlines as a whole. Its darker fill
+   keeps it visible on the pill's field fill. */
+.xrb-toggle-pill input { width: 13px; height: 13px; border-radius: 3px; }
+.xrb-toggle-pill input[type="checkbox"]:not(:checked) { border-color: transparent; background: var(--surface); }
+.xrb-toggle-pill:has(input:checked) { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.xrb-toggle-pill:hover:not(:has(input:disabled)) { border-color: var(--field-hover-line); }
+/* A pill whose choice is saving spins in place of its box and takes no press until it is saved. */
+.xrb-toggle-pill[aria-busy="true"] { position: relative; pointer-events: none; }
+.xrb-toggle-pill[aria-busy="true"] input { visibility: hidden; }
+.xrb-toggle-pill[aria-busy="true"]::before { content: ""; position: absolute; left: 7px; top: 0; bottom: 0; margin: auto 0; box-sizing: border-box; width: 13px; height: 13px; border: 2px solid color-mix(in srgb, var(--muted) 45%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: xrb-spin .7s linear infinite; }
+/* A checked pill answers hover as a chosen platform segment and the selected app do. */
+.xrb-toggle-pill:has(input:checked):hover:not(:has(input:disabled)) { background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); border-color: var(--accent); }
+.xrb-toggle-pill:has(input:disabled) { color: var(--muted); background: var(--surface-2); border-color: var(--line); opacity: .5; cursor: default; }
+input.xrb-range { --range-fill-color: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); min-width: 0; width: 100%; height: 16px; margin: 0; padding: 0; appearance: none; border: 0; background: transparent; }
+input.xrb-range:hover { border-color: transparent; }
+input.xrb-range:focus, input.xrb-range:focus-visible { outline: none; box-shadow: none; }
+/* Slider hover uses the same 1px hover line as every other field. */
+input.xrb-range:hover:not(:disabled)::-webkit-slider-thumb { box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px var(--surface), 0 0 0 4px var(--field-hover-line); }
+input.xrb-range:hover:not(:disabled)::-moz-range-thumb { box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px var(--surface), 0 0 0 4px var(--field-hover-line); }
+input.xrb-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--accent); }
+input.xrb-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--accent); }
+input.xrb-range::-webkit-slider-runnable-track { box-sizing: border-box; width: 100%; height: 4px; border: 1px solid color-mix(in srgb, var(--muted) 58%, var(--line)); border-radius: 2px; background: linear-gradient(to right, var(--range-fill-color) 0 var(--range-progress, 0%), var(--surface) var(--range-progress, 0%) 100%); }
+input.xrb-range::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -7px; appearance: none; border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+input.xrb-range::-moz-range-track { box-sizing: border-box; width: 100%; height: 4px; border: 1px solid color-mix(in srgb, var(--muted) 58%, var(--line)); border-radius: 2px; background: var(--surface); }
+input.xrb-range::-moz-range-progress { box-sizing: border-box; height: 4px; border: 1px solid var(--range-fill-color); border-radius: 2px; background: var(--range-fill-color); }
+input.xrb-range:not([data-xrb-range-fill])::-moz-range-progress { background: transparent; border-color: transparent; }
+input.xrb-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.xrb-inline-edit { width: 100%; box-sizing: border-box; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--accent); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--accent); outline: none; }
+.xrb-spinner { display: inline-block; width: 28px; height: 28px; flex: none; border-radius: 50%; border: 3px solid var(--line); border-top-color: currentColor; animation: xrb-spin .8s linear infinite; }
+.xrb-spinner.xrb-spinner-small { width: 13px; height: 13px; border-width: 2px; border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
+.xrb-spinner.xrb-spinner-accent { color: var(--accent); }
+/* A busy action keeps its label and is disabled; one small spinner follows the last button of its row (busyAfter()), as
+   tall as the button, so nothing in the row moves when work starts or ends. */
+.xrb-busy-after { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 34px; flex: none; align-self: center; color: var(--muted); }
+/* A busy button wrapped with its spinner (for a tooltip on the pair) lays out as part of its row: centred on the
+   buttons, with the row's own gap before the spinner. */
+.xrb-busy-group { display: inline-flex; align-items: center; gap: inherit; }
+button.action-button[aria-busy="true"]:disabled { cursor: progress; }
+.xrb-filter-group { display: inline-flex; gap: 4px; }
+button.xrb-filter-chip { height: 24px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; --fill: transparent; --edge: var(--line); color: var(--fg); font: 600 .74rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
+button.xrb-filter-chip:hover:not(:disabled) { background: transparent; border-color: var(--field-hover-line); }
+/* Filter chips select, not hide: with none selected everything shows; a selected chip (pressed, coloured) narrows the
+   list to its items. Unselected chips stay fully readable; their counts always show. */
+button.xrb-filter-chip:is([aria-pressed="true"], [aria-checked="true"]), button.xrb-filter-chip:is([aria-pressed="true"], [aria-checked="true"]):hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); box-shadow: inset 0 1px 2px rgb(0 0 0 / .12); }
+.xrb-filter-label { font-weight: 600; }
+.xrb-filter-label + .xrb-filter-count { color: var(--muted); }
+/* Counts keep their width (tabular digits; console.js reserves the most digits seen), so a changing count or a pressed
+   chip never moves the row; any slack sits after the number. */
+.xrb-console button.xrb-filter-chip { gap: 4px; }
+.xrb-console .xrb-filter-count { display: inline-block; text-align: left; font-variant-numeric: tabular-nums; }
+.xrb-filter-indicator { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--muted); }
+.xrb-filter-chip[data-tone="warn"] .xrb-filter-indicator { width: 10px; border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); background: var(--warn); }
+.xrb-filter-chip[data-tone="error"] .xrb-filter-indicator { border-radius: 2px; transform: rotate(45deg) scale(.85); background: var(--err); }
+.xrb-filter-chip[data-tone="accent"] .xrb-filter-indicator { background: var(--accent); }
+.xrb-filter-chip[data-tone="success"] .xrb-filter-indicator { background: var(--ok); }
+.xrb-swatch-group { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); margin: 4px 0; }
+.xrb-swatch-group[hidden] { display: none; }
+.xrb-swatch-group:last-child { margin-bottom: 0; border-bottom: 0; }
+.xrb-swatch-group:first-child { margin-top: 0; border-top: 0; }
+button.xrb-swatch { width: 18px; height: 18px; padding: 0; flex: none; border: 2px solid transparent; border-radius: 50%; background: var(--c-grey); }
+button.xrb-swatch[data-swatch="none"] { background: transparent; border: 2px dashed var(--muted); }
+button.xrb-swatch[data-swatch="blue"] { background: var(--c-blue); }
+button.xrb-swatch[data-swatch="green"] { background: var(--c-green); }
+button.xrb-swatch[data-swatch="amber"] { background: var(--c-amber); }
+button.xrb-swatch[data-swatch="red"] { background: var(--c-red); }
+button.xrb-swatch[data-swatch="purple"] { background: var(--c-purple); }
+button.xrb-swatch[data-swatch="teal"] { background: var(--c-teal); }
+button.xrb-swatch[data-swatch="grey"] { background: var(--c-grey); }
+button.xrb-swatch:hover:not(:disabled), button.xrb-swatch:focus-visible { transform: scale(1.15); outline: none; }
+button.xrb-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--fg); }
+button.xrb-tool-button { width: 100%; height: 34px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; --fill: transparent; --edge: var(--line); }
+button.xrb-tool-button [data-app-icon], button.xrb-tool-button [data-xrb-icon] { display: inline-flex; align-items: center; }
+button.xrb-tool-button svg { display: block; flex: none; }
+.xrb-path { font-family: var(--font-mono); font-size: .76rem; font-weight: 600; color: var(--muted); text-transform: none; letter-spacing: 0; }
+a.xrb-path { text-decoration: none; cursor: pointer; }
+a.xrb-path:hover, a.xrb-path:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Status */
+.xrb-error-banner, .warning { flex: none; margin: 0; padding: 8px 10px; border-radius: 6px; font-size: .85rem; font-weight: 400; line-height: 1.5; overflow-wrap: anywhere; }
+.xrb-error-banner { max-height: 96px; overflow: auto; background: var(--err-soft); color: var(--err); }
+.xrb-error-banner:empty { display: none; }
+.state, .chip { font-size: .74rem; font-weight: 600; padding: 3px 10px; border-radius: 99px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.chip[role="button"] { cursor: pointer; }
+.state.none, .chip { color: var(--muted); border: 1px dashed var(--line); }
+.state.neutral { background: var(--surface-2); color: var(--muted); }
+.state.busy, .chip.warn { background: var(--warn-soft); color: var(--warn); border: 0; }
+.state.rebuild, .chip.rebuild { background: var(--rebuild-soft); color: var(--rebuild); border: 0; }
+.chip.update { background: var(--update-soft); color: var(--update); border: 0; }
+.state.ok, .chip.good { background: var(--ok-soft); color: var(--ok); border: 0; }
+.state.err, .chip.bad { background: var(--err-soft); color: var(--err); border: 0; }
+.state.live { background: var(--accent-soft); color: var(--accent); }
+.state.run { background: var(--ok-soft); color: var(--ok); }
+.state.live::before, .state.run::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: xrb-blink 1.4s ease-in-out infinite; }
+@keyframes xrb-blink { 50% { opacity: .3; } }
+@keyframes blink { 50% { opacity: .3; } }
+
+/* Menus */
+.menu { position: fixed; z-index: 50; min-width: 150px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 14px 40px rgba(0, 0, 0, .25); display: flex; flex-direction: column; }
+/* A floating element in the top layer (raiseFloating) keeps its own placement and look, not the browser's popover defaults. */
+.menu[popover], .xrb-floating[popover] { inset: auto; margin: 0; color: inherit; overflow: visible; }
+.dropdown-list[popover] { overflow-y: auto; }
+/* Shared icon-triggered preset menus; storage and reset policy stay with each tool. */
+.xrb-preset-menu { min-width: 220px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; }
+.xrb-preset-menu [data-preset-name] { display: flex; align-items: center; gap: 8px; }
+.xrb-preset-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xrb-preset-check { display: inline-grid; place-items: center; margin-left: auto; width: 16px; height: 16px; flex: none; color: var(--accent); }
+.xrb-preset-menu [aria-checked="true"] { color: var(--accent); }
+.xrb-preset-edit { position: relative; display: flex; align-items: center; min-width: 0; box-sizing: border-box; padding: 4px 6px; }
+.xrb-preset-grip { display: inline-flex; flex: none; color: var(--muted); opacity: .45; }
+.xrb-preset-menu [data-preset-id] { cursor: grab; }
+.xrb-preset-menu [data-dragging] { opacity: .4; }
+.xrb-preset-menu [data-drop=before] { box-shadow: inset 0 2px var(--accent); }
+.xrb-preset-menu [data-drop=after] { box-shadow: inset 0 -2px var(--accent); }
+/* Custom values: no preset in use. The menu heads with a Custom row and the presets button carries a dot. */
+/* Custom (the values in use match no preset) is checked like a selected preset; with nothing to drag, its label starts where Save preset… does. */
+.xrb-preset-menu [data-preset-custom] { cursor: default; }
+[data-presets-button].xrb-presets-custom { position: relative; }
+[data-presets-button].xrb-presets-custom::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+dialog.xrb-preset-save { width: min(420px, calc(100vw - 32px)); }
+dialog.xrb-preset-save [data-preset-save-name-field][hidden] { display: none; }
+.xrb-name-editor { position: relative; display: flex; flex: none; align-items: center; width: 100%; min-width: 0; height: 28px; box-sizing: border-box; }
+.xrb-name-editor input { width: 100%; min-width: 0; min-height: 0; height: 100%; box-sizing: border-box; padding: 2px 54px 2px 6px; font: inherit; font-weight: 400; }
+.xrb-name-editor-actions { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; }
+.xrb-name-editor .xrb-name-editor-actions > button.xrb-icon-button { flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; text-align: center; }
+.xrb-name-editor .xrb-name-editor-actions > button.xrb-icon-button:hover:not(:disabled),
+.xrb-name-editor .xrb-name-editor-actions > button.xrb-icon-button:focus-visible { background: var(--surface-2); color: var(--fg); }
+/* Color popover (openColorPopover): a menu holding a saturation/brightness area, hue slider and hex field. */
+.menu.xrb-color-popover { width: 224px; padding: 10px; gap: 10px; }
+.xrb-color-area { position: relative; height: 140px; border-radius: 6px; cursor: crosshair; touch-action: none; outline: none; }
+.xrb-color-area:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.xrb-color-thumb { position: absolute; width: 14px; height: 14px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); transform: translate(-50%, -50%); pointer-events: none; }
+input.xrb-range.xrb-hue::-webkit-slider-runnable-track { border: 0; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+input.xrb-range.xrb-hue::-webkit-slider-thumb { margin-top: -6px; }
+input.xrb-range.xrb-hue::-moz-range-track { border: 0; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+input.xrb-range.xrb-hue::-moz-range-progress { background: transparent; border: 0; }
+.xrb-color-row { display: flex; align-items: center; gap: 8px; }
+.xrb-color-preview { flex: none; width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--line); }
+input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-transform: lowercase; }
+.menu button:not(.xrb-swatch), .menu a[role="menuitem"] { border: 0; background: transparent; text-align: left; padding: 7px 12px; border-radius: 5px; }
+.menu a[role="menuitem"] { display: block; color: var(--fg); font: inherit; font-weight: 500; text-decoration: none; }
+.menu [role="group"] { display: flex; }
+.menu [role="group"]:not(.xrb-swatch-group) { flex-direction: column; }
+.menu hr { flex: none; width: 100%; height: 1px; border: 0; background: var(--line); margin: 5px 0; }
+/* A group title inside a dropdown list (data-groups): the same small caps as the Display box headings. */
+.dropdown-list .xrb-option-group { padding: 6px 12px 2px; font-size: .66rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); cursor: default; }
+.menu [aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
+.menu button:not(.xrb-swatch):hover:not(:disabled), .menu button:not(.xrb-swatch):focus-visible, .menu a[role="menuitem"]:hover, .menu a[role="menuitem"]:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
+.menu button.danger-item { color: var(--err); }
+.menu button.danger-item:hover:not(:disabled), .menu button.danger-item:focus-visible { background: var(--err-soft); color: var(--err); }
+.menu.panel-menu :is(#panel-restart, #host-rebuild, #panel-update), .menu.panel-menu :is(#panel-restart, #host-rebuild, #panel-update):hover, .menu.panel-menu :is(#panel-restart, #host-rebuild, #panel-update):focus-visible { color: var(--fg); }
+
+/* Dropdown: one shared, styleable listbox replaces OS-rendered option popups. */
+.dropdown { position: relative; display: block; min-width: 0; }
+.dropdown-btn { position: relative; width: 100%; box-sizing: border-box; text-align: left; font-size: .9rem; font-weight: 500; padding: 7px 34px 7px 10px; border-radius: 6px; background-color: var(--surface-2); border: 1px solid transparent; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dropdown-btn::after { content: ""; position: absolute; right: 14px; top: 50%; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: translateY(-70%) rotate(45deg); transform-origin: center; transition: transform .12s, border-color .12s; }
+.dropdown-btn:hover:not(:disabled) { background-color: var(--surface-2); border-color: var(--field-hover-line); }
+.dropdown-btn:hover:not(:disabled)::after { border-color: var(--fg); }
+.dropdown-btn[aria-invalid="true"] { border-color: var(--err); }
+.dropdown-btn[aria-expanded="true"], .dropdown-btn:focus-visible, .dropdown-btn:hover:not(:disabled):is([aria-expanded="true"], :focus-visible) { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.dropdown-btn[aria-expanded="true"]::after, .dropdown-btn[aria-expanded="true"]:hover:not(:disabled)::after { border-color: var(--accent); transform: translateY(-30%) rotate(225deg); }
+.dropdown:has(select[aria-busy="true"]) .dropdown-btn, .dropdown[aria-busy="true"] .dropdown-btn { padding-right: 56px; }
+.dropdown:has(select[aria-busy="true"]) .dropdown-btn::before, .dropdown[aria-busy="true"] .dropdown-btn::before { content: ""; position: absolute; top: 0; bottom: 0; right: 34px; margin: auto 0; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--muted) 45%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: xrb-spin .7s linear infinite; }
+@keyframes xrb-spin { to { transform: rotate(360deg); } }
+/* An icon button whose action is running (Refresh while checking) spins its icon. */
+/* Spinning is its own state, apart from busy (aria-busy, for assistive technology) and disabled: an icon button sets
+   data-spin only when its glyph should turn, as a refresh does while it checks. */
+.xrb-icon-button[data-spin] svg { animation: xrb-spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .xrb-icon-button[data-spin] svg { animation: none; } }
+/* A setup dialog's corner action sits in the top corner like the Hands dialog's close X, not centred on the title block. */
+.xrb-dialog .xrb-progress-status > .xrb-dialog-close-corner { align-self: flex-start; margin-top: -7px; }
+/* Several corner actions (Refresh, then the close X) sit together in that same top corner. */
+.xrb-dialog .xrb-progress-status > .xrb-dialog-corner-actions { display: flex; gap: 4px; margin: -7px -6px 0 auto; align-self: flex-start; }
+.xrb-dialog-corner-actions > button.xrb-dialog-close { margin: 0; }
+.dropdown-list { width: max-content; padding: 4px; max-height: 260px; overflow-y: auto; }
+.dropdown-list [role="option"] { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; max-width: 100%; padding-right: 8px; font-size: .9rem; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
+/* Semantic status dot inside dropdown options and the closed button (data-marks: ok, warn, err). */
+.xrb-status-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.xrb-status-dot.warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.xrb-status-dot.err { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }
+/* Unmarked options in a marked list keep the dot's space so every label lines up. */
+.xrb-status-dot.placeholder { background: transparent; box-shadow: none; }
+.dropdown-btn .xrb-status-dot { margin-right: 10px; vertical-align: middle; transform: translateY(-1px); }
+.dropdown-list [role="option"] .xrb-option-main { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+/* Secondary text after an option label (data-details), e.g. when a release was created. */
+.xrb-option-detail { color: var(--muted); font-size: .76rem; font-weight: 400; white-space: nowrap; }
+.dropdown-btn .xrb-option-detail { margin-left: 8px; }
+.dropdown-list [role="option"][aria-selected="true"] { color: var(--accent); }
+.dropdown-list [role="option"][aria-selected="true"]::after { content: ""; width: 7px; height: 4px; border: solid currentColor; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+.dropdown-list [role="option"]:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
+/* Unavailable options (label ending in "(unavailable)" or listed as disabled) keep their state but cannot change. */
+.dropdown-list [role="option"]:disabled, .dropdown-list [role="option"]:disabled:hover { background: transparent; color: var(--muted); opacity: .55; cursor: default; }
+.dropdown-list.multi [role="option"]:disabled[aria-selected="true"]::before { background: var(--muted); border-color: var(--muted); }
+.dropdown-list.multi [role="option"] { position: relative; justify-content: flex-start; gap: 10px; }
+.dropdown-list.multi [role="option"]::before { content: ""; box-sizing: border-box; flex: none; width: 16px; height: 16px; border: 1px solid color-mix(in srgb, var(--muted) 45%, var(--line)); border-radius: 4px; background: var(--surface); }
+.dropdown-list.multi [role="option"][aria-selected="true"]::before { background: var(--accent); border-color: var(--accent); }
+.dropdown-list.multi [role="option"][aria-selected="true"]::after { position: absolute; top: 50%; left: 20px; width: var(--xrb-check-width); height: var(--xrb-check-height); border-color: var(--on-accent); border-width: 0 0 var(--xrb-check-stroke) var(--xrb-check-stroke); transform: translate(-50%, calc(-50% + var(--xrb-check-shift-y))) rotate(-45deg); }
+.xrb-select-compact > .dropdown-btn { min-width: 0; max-width: 100%; min-height: 28px; padding: 2px 28px 2px 8px; font-size: .8rem; }
+.xrb-select-compact > .dropdown-btn::after { right: 10px; }
+.xrb-select-fit-options { width: max-content; max-width: 100%; }
+.xrb-select-fit-options > .dropdown-btn { display: grid; align-items: center; grid-template-areas: "value"; grid-template-columns: minmax(0, 1fr); }
+.xrb-select-fit-options > .dropdown-btn > :is(.xrb-option-label, .xrb-select-sizer) { grid-area: value; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.xrb-select-fit-options .xrb-select-sizer { height: 0; line-height: 0; visibility: hidden; white-space: pre; pointer-events: none; }
+.xrb-native-select { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
+.xrb-number-control { position: relative; display: block; width: 100%; }
+.xrb-number-control input { width: 100%; padding-right: 34px; appearance: textfield; -moz-appearance: textfield; }
+.xrb-number-control input::-webkit-inner-spin-button, .xrb-number-control input::-webkit-outer-spin-button { margin: 0; appearance: none; -webkit-appearance: none; }
+.xrb-number-control input:focus-visible { outline: none; }
+.xrb-number-control:has(input:focus-visible)::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; border: 2px solid var(--accent); border-radius: 6px; }
+.xrb-number-steps { position: absolute; top: 1px; right: 1px; bottom: 1px; display: grid; width: 30px; overflow: hidden; border-left: 1px solid var(--line); border-radius: 0 5px 5px 0; }
+.xrb-number-steps button { min-width: 0; min-height: 0; height: auto; padding: 0; border: 0 !important; border-radius: 0; background: transparent; color: var(--muted); box-shadow: none; }
+.xrb-number-steps button + button { border-top: 1px solid var(--line) !important; }
+.xrb-number-steps button:hover { background: var(--surface-2); color: var(--fg); }
+.xrb-number-steps button:focus-visible { position: relative; z-index: 1; outline: 2px solid var(--accent); outline-offset: -2px; }
+.xrb-step-arrow { display: block; box-sizing: content-box; width: 5px; height: 5px; margin: auto; border: solid currentColor; border-width: 0 2px 2px 0; }
+.xrb-step-up { transform: translateY(2px) rotate(225deg); }
+.xrb-step-down { transform: translateY(-2px) rotate(45deg); }
+
+/* Detail-preserving emoji tint: do not flatten opaque emoji artwork into a silhouette. */
+.xrb-glyph-detail { --xrb-glyph-filter: var(--xrb-glyph-detail-filter); }
+
+/* Surfaces and navigation tabs */
+.xrb-card, .card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px var(--card-inline); margin-bottom: var(--xrb-card-gap); display: flex; flex-direction: column; gap: var(--xrb-space-stack); min-width: 0; }
+.xrb-card > p, .card > p { margin: 0; }
+.xrb-card > .row:first-child, .card > .row:first-child { min-height: var(--card-head-h); }
+/* A non-tab card heading shares the tab row's top rhythm without implying navigation. */
+.xrb-card-heading { height: 43px; min-height: 43px !important; margin: -16px calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); }
+.xrb-focus-inset:focus-visible { outline-offset: -3px; }
+/* One toolbar owns tab navigation, centered contextual filters, and trailing actions. */
+.xrb-tab-toolbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(28px, 1fr); align-items: center; gap: 8px; min-height: 43px; margin: -16px calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--line); }
+.xrb-tab-toolbar > .activity-tabs { height: auto; align-self: stretch; margin: 0; padding: 0; border: 0; gap: 12px; }
+.xrb-tab-toolbar-center { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.xrb-tab-toolbar-center > .xrb-filter-group { width: max-content; margin-inline: auto; flex-wrap: nowrap; }
+/* Compensate the 28px button / 16px SVG padding and close-path inset; keep the full hit area. */
+.xrb-tab-toolbar-end { justify-self: end; margin-inline-end: var(--xrb-edge-icon-pull); }
+.xrb-tabs, .activity-tabs { position: relative; display: flex; gap: 20px; align-items: stretch; height: 43px; margin: -16px calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--line); }
+:where([role="tablist"]) { position: relative; }
+.xrb-tab, .activity-tab { position: relative; padding: 0 2px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+.xrb-tabs.xrb-tabs-compact { align-items: flex-end; gap: 18px; flex: none; box-sizing: border-box; height: var(--xrb-sidebar-head-h); margin: 0 0 var(--xrb-sidebar-head-gap); padding: 0; }
+.xrb-tabs-compact .xrb-tab { display: inline-flex; align-items: center; gap: 6px; padding: 0 2px 8px; }
+.xrb-tabs-compact .xrb-tab.xrb-drop-target { border-radius: 6px 6px 0 0; background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+.xrb-tabs.xrb-tabs-compact.xrb-search-bar { align-items: center; gap: 10px; color: var(--muted); }
+.xrb-search-icon { flex: none; width: 28px; height: 28px; display: grid; place-items: center; color: color-mix(in srgb, var(--muted) 78%, transparent); }
+.xrb-search-icon svg { display: block; }
+.xrb-search-input { flex: 1; min-width: 0; height: 28px; box-sizing: border-box; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: .9rem; line-height: 28px; }
+.xrb-search-input::placeholder { color: var(--muted); opacity: .8; }
+.xrb-search-input:focus, .xrb-search-input:focus-visible { outline: none; }
+.xrb-search-input::-webkit-search-cancel-button { display: none; }
+button.xrb-search-close { margin-left: auto; }
+.xrb-tab-count { font-size: .66rem; font-weight: 600; padding: 0 6px; border-radius: 99px; background: var(--surface-2); color: var(--muted); letter-spacing: 0; }
+.xrb-tab[aria-selected="true"] .xrb-tab-count { background: var(--accent-soft); color: var(--accent); }
+.xrb-tab:hover:not(:disabled), .activity-tab:hover:not(:disabled) { background: transparent; border-color: transparent; color: var(--fg); }
+.xrb-tab[aria-selected="true"], .xrb-tab[aria-selected="true"]:hover:not(:disabled), .activity-tab[aria-selected="true"], .activity-tab[aria-selected="true"]:hover:not(:disabled) { background: transparent; color: var(--fg); border-bottom-color: transparent; }
+.xrb-tab-indicator, :is(.xrb-tab, .activity-tab, .tab)[aria-selected="true"]::after { position: absolute; left: 0; bottom: var(--xrb-tab-underline-bottom); z-index: 1; height: var(--xrb-tab-underline-h); border-radius: var(--xrb-tab-underline-radius); background: var(--accent); pointer-events: none; }
+.xrb-tab-indicator { max-width: 100%; transform-origin: left center; }
+:is(.xrb-tab, .activity-tab, .tab)[aria-selected="true"]::after { content: ''; width: 100%; }
+[data-xrb-tabs-enhanced] > [role="tab"]::after { display: none; }
+.xrb-tab-icon { display: none; }
+.xrb-tabs[data-icon-tabs] { gap: var(--xrb-tab-icon-gap); }
+.xrb-tabs[data-icon-tabs] > .xrb-tab { display: inline-flex; align-items: center; justify-content: center; width: var(--xrb-tab-icon-hit); min-width: var(--xrb-tab-icon-hit); padding-inline: 0; }
+.xrb-tabs[data-icon-tabs] > .xrb-tab:nth-child(1 of [role="tab"]:not([hidden])) { margin-inline-start: var(--xrb-tab-icon-outset); }
+.xrb-tabs[data-icon-tabs] .xrb-tab-icon { display: flex; }
+/* A tab's notification dot (setTabDot): the presets icon's 6px dot at the top-right of the tab's visible text label or icon. */
+.xrb-tab[data-dot] .xrb-tab-icon, :where(.xrb-tab[data-dot]) .xrb-tab-label { position: relative; }
+.xrb-tab[data-dot] :is(.xrb-tab-icon, .xrb-tab-label)::after { content: ""; position: absolute; top: -2px; right: -6px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); pointer-events: none; }
+.xrb-tab[data-dot="warning"] :is(.xrb-tab-icon, .xrb-tab-label)::after { background: var(--warn); }
+.xrb-tab-icon > svg { width: var(--xrb-tab-icon-size); height: var(--xrb-tab-icon-size); }
+.xrb-tabs[data-icon-tabs] .xrb-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.xrb-tab-action { display: flex; align-items: center; margin-inline-start: auto; margin-inline-end: var(--xrb-tab-icon-outset); }
+.xrb-tab-action[hidden] { display: none; }
+[data-xrb-height-animating] :is(.xrb-sidebar-content, .xrb-workspace-sidebar-content) { overflow: hidden !important; }
+.xrb-tab-indicator.is-ready { transition: transform .18s ease, width .18s ease; }
+@media (prefers-reduced-motion: reduce) { .xrb-tab-indicator.is-ready { transition: none; } }
+.tabbar { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); margin: 0 -18px; padding: 0 18px; }
+.tab { position: relative; background: transparent; border: 0; border-radius: 0; margin-bottom: 0; padding: 10px 4px 9px; margin-right: 14px; font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.tab:hover:not(:disabled) { background: transparent; color: var(--fg); border-color: transparent; }
+.tab[aria-selected="true"], .tab[aria-selected="true"]:hover { color: var(--fg); border-bottom-color: transparent; }
+.xrb-section-label { box-sizing: border-box; height: 36px; display: flex; align-items: flex-end; padding: 0 2px 9px; margin: 0 0 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
+
+/* Header status/rate dock: hidden until a product has live measurements. */
+.stats-dock { display: flex; gap: 6px; }
+.stats-dock[hidden] { display: none; }
+.stats-dock .stat { display: inline-flex; align-items: baseline; gap: 3px; height: var(--xrb-header-control-h); box-sizing: border-box; padding: 0 12px; line-height: var(--xrb-header-control-h); border-radius: 8px; background: var(--surface-2); font-weight: 600; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.stats-dock .stat small { font-size: .72rem; font-weight: 500; color: var(--muted); }
+.stats-dock .stat b { font: inherit; }
+.stats-dock .stat.good { background: var(--ok-soft); color: var(--ok); }
+.stats-dock .stat.warn { background: var(--warn-soft); color: var(--warn); }
+.stats-dock .stat.bad { background: var(--err-soft); color: var(--err); }
+
+/* Reusable sidebar and content primitives */
+.xrb-sidebar-content { min-height: 0; overflow: auto; margin-inline: calc(-1 * var(--card-inline)); padding: 16px var(--card-inline) 0; }
+/* One column as wide as the container, never its widest child: long rows and dropdowns shrink or wrap instead of overflowing. */
+.xrb-stack, .xrb-sidebar-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--xrb-space-stack); }
+.xrb-stack > label, .xrb-stack > .toggle, .xrb-stack > p, .xrb-sidebar-section > h2, .xrb-sidebar-section > label, .xrb-sidebar-section > .toggle, .xrb-sidebar-section > p { margin: 0; }
+.xrb-section-divider { margin-top: 0; padding-top: var(--xrb-space-stack); border-top: 1px solid var(--line); }
+.xrb-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--xrb-space-stack); }
+.xrb-field-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.xrb-field-grid > label { min-width: 0; margin: 0; }
+.xrb-sidebar-content > .xrb-sidebar-section:first-child { margin-top: 0 !important; padding-top: 0 !important; border-top: 0 !important; }
+.xrb-sidebar-content > .xrb-sidebar-section:first-child > :first-child { margin-top: 0 !important; }
+.xrb-sidebar-content > .xrb-sidebar-section:not([hidden]) ~ .xrb-sidebar-section:not([hidden]) { margin-top: var(--xrb-space-section); padding-top: 0; border-top: 0; }
+.xrb-workspace-sidebar-content > .xrb-sidebar-section:not([hidden]) ~ .xrb-sidebar-section:not([hidden]) { margin-top: var(--xrb-space-section); }
+
+/* Reusable content primitives */
+.xrb-section-label { box-sizing: border-box; display: flex; align-items: flex-end; padding: 0 2px 9px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.xrb-media-stage { position: relative; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: var(--log-bg); }
+.xrb-media-stage > video, .xrb-media-stage > canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.xrb-media-empty { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: var(--log-bg); color: var(--muted); font-size: .78rem; text-align: center; }
+.xrb-media-empty[hidden] { display: none; }
+.xrb-overlay-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: .82rem; pointer-events: none; }
+.xrb-overlay-empty[hidden] { display: none; }
+.xrb-overlay-empty > span { padding: 7px 14px; border-radius: 6px; background: color-mix(in srgb, var(--log-bg) 88%, transparent); }
+.xrb-empty-state { min-height: 52px; display: grid; place-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--log-bg); color: var(--muted); font-size: .78rem; line-height: 1.5; text-align: center; }
+.xrb-key-value-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 9px 14px; margin: 0; font-size: .76rem; }
+.xrb-setup-list { display: grid; gap: var(--xrb-space-stack); margin: 0; padding: 0; list-style: none; }
+.xrb-setup-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; padding-block: 10px; border-bottom: 1px solid var(--line); }
+.xrb-setup-main { min-width: 0; }
+.xrb-setup-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+.xrb-setup-label { font-size: .83rem; }
+.xrb-setup-state { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.xrb-setup-step .xrb-help { margin: 0; overflow-wrap: anywhere; }
+.xrb-setup-step a, .xrb-setup-group a, .hands-mesh-setup [data-setup-help] { color: var(--accent); text-underline-offset: 2px; }
+.xrb-setup-group, .xrb-setup-card { padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+.xrb-setup-card { display: block; }
+.xrb-setup-card > .xrb-setup-group-header { margin-bottom: 0; }
+button.xrb-setup-install { display: inline-grid; place-items: center; min-width: 0; height: auto; padding: 2px 9px; font-size: .74rem; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+/* Reserve the Missing tag's text width without adding it to the visible/accessibility label. */
+button.xrb-setup-install::before { content: attr(data-desktop-size-label); visibility: hidden; }
+button.xrb-setup-install::before, button.xrb-setup-install > span { grid-area: 1 / 1; }
+.xrb-setup-group-header { display: grid; gap: 8px; margin-bottom: 8px; }
+.xrb-setup-group-header h4, .xrb-setup-card .xrb-setup-heading > .xrb-setup-label { margin: 0; color: var(--fg); font-size: .9rem; font-weight: 600; }
+.xrb-setup-checks { display: grid; margin: 0; padding: 0; list-style: none; }
+.xrb-setup-checks .xrb-setup-step { padding-block: 7px; align-items: center; }
+.xrb-setup-checks .xrb-setup-step:first-child { padding-top: 0; }
+.xrb-setup-checks .xrb-setup-label { color: var(--muted); font-size: .78rem; font-weight: 400; }
+.xrb-setup-checks .xrb-setup-step:last-child { border-bottom: 0; padding-bottom: 0; }
+.xrb-key-value-list dt { color: var(--muted); }
+.xrb-key-value-list dd { min-width: 0; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.checker { background-color: var(--surface-2); background-image: linear-gradient(45deg, var(--line) 25%, transparent 25%), linear-gradient(-45deg, var(--line) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, var(--line) 75%), linear-gradient(-45deg, transparent 75%, var(--line) 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.settings-grid > label, .settings-grid .dropdown { min-width: 0; }
+.empty { color: var(--muted); padding: 28px; }
+.errors { color: var(--err); margin: 6px 0 0; padding-left: 18px; font-size: .88rem; }
+.warning { color: var(--warn); background: var(--warn-soft); }
+.log { background: var(--log-bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 0; max-height: 280px; overflow: auto; font: .74rem/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); }
+.log:empty { display: none; }
+.xrb-copy-block { position: relative; min-width: 0; }
+.xrb-copy-block > .log, .xrb-copy-block > .xrb-code-block { padding-right: 44px; }
+.xrb-copy-block.xrb-copy-block-area > .log, .xrb-copy-block.xrb-copy-block-area > .xrb-code-block { height: 128px; max-height: 128px; overflow: auto; }
+.xrb-copy-block > button.xrb-copy-action { position: absolute; z-index: 1; top: 4px; right: 6px; background: transparent; }
+/* A log scrolled up from its end: the arrow at its bottom jumps back to the latest output. */
+.xrb-copy-block > button.xrb-log-jump { position: absolute; z-index: 1; left: 50%; bottom: 10px; transform: translateX(-50%); width: 32px; height: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center; color: var(--fg); background: var(--surface-2); border: 1px solid var(--line); box-shadow: 0 4px 12px rgb(0 0 0 / .35); }
+.xrb-copy-block > button.xrb-log-jump:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); border-color: var(--accent); color: var(--fg); }
+.xrb-copy-block > button.xrb-log-jump[hidden] { display: none; }
+.xrb-copy-status { min-height: 1.45em; margin: 4px 2px 0; color: var(--muted); font-size: .71rem; line-height: 1.45; }
+/* Copy confirmation: a small status pill (like Hands' Ready) just before the copy icon, fading in and out. */
+.xrb-copy-block > .xrb-copy-pill { position: absolute; z-index: 1; top: 6px; right: 40px; pointer-events: none; opacity: 0; transform: translateX(4px); transition: opacity .15s, transform .15s; }
+.xrb-copy-block > .xrb-copy-pill.is-shown { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .xrb-copy-block > .xrb-copy-pill { transition: none; } }
+/* The same pill for an icon button whose work happens outside the page (Open folder): it floats just left of the icon,
+   so the row around it never moves. */
+.xrb-action-pill-host { position: relative; }
+.xrb-action-pill { position: absolute; z-index: 2; translate: -100% -50%; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .45s; }
+.xrb-action-pill.is-shown { opacity: 1; transition: none; }
+@media (prefers-reduced-motion: reduce) { .xrb-action-pill { transition: none; } }
+.empty-note { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 11px 14px; border: 1px dashed var(--line); border-radius: 8px; background: color-mix(in srgb, var(--fg) 2%, transparent); color: color-mix(in srgb, var(--muted) 62%, transparent); font-size: .85rem; line-height: 1.4; text-align: center; }
+.empty-note[hidden] { display: none; }
+.xrb-unsaved-label { margin-left: auto; color: var(--warn); font-size: .74rem; font-weight: 500; letter-spacing: normal; text-transform: none; white-space: nowrap; }
+.xrb-unsaved-label[hidden] { display: none; }
+button.xrb-empty-action { width: 100%; min-height: 48px; font-weight: 400; --fill: color-mix(in srgb, var(--fg) 2%, transparent); --edge: var(--line); --ink: color-mix(in srgb, var(--muted) 62%, transparent); --tint: var(--accent); }
+button.xrb-empty-action:hover:not(:disabled), button.xrb-empty-action:focus-visible { color: var(--accent); border-color: var(--accent); }
+button.xrb-add-action { flex: none; width: 100%; margin: 8px 0 16px; background: transparent; border: 1px solid var(--line); color: var(--muted); font-size: .82rem; text-align: center; }
+button.xrb-add-action:hover:not(:disabled), button.xrb-add-action:focus-visible { background: var(--surface-2); color: var(--fg); border-color: var(--muted); border-style: solid; }
+.xrb-stack > button.xrb-add-action { margin: 0; }
+.xrb-workspace-sidebar-content > button.xrb-add-action:last-child { margin-bottom: 0; }
+.empty-note.app-error { color: var(--err); background: var(--err-soft); border-color: var(--err); }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tile { background: var(--surface-2); border-radius: 6px; padding: 8px 10px; }
+.tile .v { font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile .k { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.tile.good { background: var(--ok-soft); } .tile.good .v { color: var(--ok); }
+.tile.warn { background: var(--warn-soft); } .tile.warn .v { color: var(--warn); }
+.tile.bad { background: var(--err-soft); } .tile.bad .v { color: var(--err); }
+.tiles:empty { display: none; }
+.metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.metrics.no-hands { grid-template-columns: 1fr; }
+.metric { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
+.metric .v { font-size: 1.7rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.metric .v small { font-size: .8rem; font-weight: 500; color: var(--muted); margin-left: 4px; }
+.metric .k { font-size: .78rem; color: var(--muted); margin-top: 2px; }
+.metric.good { background: var(--ok-soft); } .metric.good .v { color: var(--ok); }
+.metric.warn { background: var(--warn-soft); } .metric.warn .v { color: var(--warn); }
+.metric.bad { background: var(--err-soft); } .metric.bad .v { color: var(--err); }
+.facts { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.facts > div { flex: 1 1 auto; padding: 7px 8px; display: flex; flex-direction: column; align-items: center; gap: 1px; border-left: 1px solid var(--line); }
+.facts > div:first-child { border-left: 0; }
+.metrics + .facts { margin-top: 8px; }
+.metrics.idle .v, .metrics.idle .v small, .facts.idle b { color: var(--muted); opacity: .6; }
+.facts b { font-size: .86rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.facts span { font-size: .66rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); white-space: nowrap; }
+.facts > div:has(b:only-child) { justify-content: center; }
+.console { border: 1px solid var(--line); border-radius: 6px; max-height: 460px; overflow: auto; font: .74rem/1.45 var(--font-mono); background: var(--surface); }
+.console .entry { display: grid; grid-template-columns: 82px minmax(0, 1fr) 66px; gap: 8px; padding: 4px 10px; border-left: 3px solid transparent; }
+.console .entry:nth-child(even) { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.console .time { color: var(--muted); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.console .src { min-width: 0; }
+.console .badge { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; font-size: .66rem; font-weight: 600; padding: 0 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); }
+.console .msg { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); }
+.console .count { display: inline-block; font-size: .66rem; font-weight: 600; padding: 0 6px; border-radius: 99px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
+.console .entry.warn { border-left-color: var(--warn); } .console .entry.warn .msg { color: var(--warn); }
+.console .entry.err { border-left-color: var(--err); background: var(--err-soft); } .console .entry.err .msg { color: var(--err); }
+.list { display: flex; flex-direction: column; gap: 8px; }
+.item { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; padding: 8px 12px 8px 0; border-radius: 6px; background: var(--surface-2); }
+.item .stripe { align-self: stretch; margin: -8px 0; border-radius: 6px 0 0 6px; background: var(--accent); }
+.item.tone-neutral .stripe { background: var(--muted); }
+.item.tone-ok .stripe { background: var(--ok); } .item.tone-warn .stripe { background: var(--warn); } .item.tone-err .stripe { background: var(--err); } .item.tone-test .stripe { background: var(--test); }
+.item .main { min-width: 0; }
+.item .title { font-weight: 600; font-size: .92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .detail { font-size: .76rem; color: var(--muted); font-family: var(--font-mono); overflow-wrap: anywhere; }
+.item .aside { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.item .value { font-weight: 600; }
+.item .job-error { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; }
+/* A job's status pill and its Cancel X share one line; the X sits right of the pill instead of on a row of its own. */
+.item .value:has(.job-cancel) { display: flex; align-items: center; gap: 4px; }
+.item .value .job-cancel { width: 24px; height: 24px; min-width: 24px; margin-right: -6px; }
+.item .xrb-icon-button:hover:not(:disabled), .item .xrb-icon-button:focus-visible { background: var(--surface); color: var(--fg); outline: none; }
+.item .body { grid-column: 2 / -1; margin-top: 6px; min-width: 0; }
+.item details { position: relative; }
+.item details summary { cursor: pointer; font-size: .8rem; color: var(--muted); padding-right: 32px; }
+.item details .xrb-copy-block { margin-top: 6px; }
+
+dialog { background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 20px; max-width: 920px; max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; box-shadow: 0 14px 40px rgba(0, 0, 0, .25); }
+dialog::backdrop { background: var(--scrim); }
+dialog:focus, dialog:focus-visible, dialog.xrb-dialog:focus, dialog.xrb-dialog:focus-visible { outline: none; }
+dialog.xrb-progress-dialog { width: min(430px, calc(100vw - 32px)); padding: 24px 26px; border: 0; outline: none; }
+/* One template for every progress and setup dialog: header, body and actions in a column, always the same gap apart.
+   Parts carry no margins of their own, so no dialog's spacing can drift from the others. */
+dialog.xrb-progress-dialog[open] { display: flex; flex-direction: column; gap: var(--xrb-dialog-gap, 20px); }
+dialog.xrb-progress-dialog > .xrb-stack { gap: var(--xrb-dialog-gap, 20px); }
+/* No dialog ever scrolls sideways: long paths wrap anywhere. A dialog's subtitle stays a one-line summary cut with an
+   ellipsis (the full text is its tooltip and the job log below); a loading card's may take two lines. */
+dialog.xrb-progress-dialog { overflow-x: hidden; }
+dialog.xrb-progress-dialog :is(.xrb-progress-status > div, .xrb-copy-block, .log, .xrb-setup-list) { min-width: 0; }
+.xrb-progress-status p { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+dialog.xrb-progress-dialog .xrb-progress-status p { -webkit-line-clamp: 1; line-clamp: 1; }
+/* Restart progress and recovery must be readable in full, including a real preparation failure. */
+dialog[data-xrb-restart-dialog] .xrb-progress-status p,
+dialog[data-xrb-rebuild-dialog] [data-xrb-rebuild-message] { display: block; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; }
+/* Update's result lists one short line per repository plus the next step. */
+.xrb-progress-status p[style*="pre-line"], dialog.xrb-progress-dialog .xrb-progress-status p[style*="pre-line"] { -webkit-line-clamp: 4; line-clamp: 4; }
+dialog.xrb-progress-dialog .log { overflow-wrap: anywhere; }
+dialog.xrb-progress-dialog .xrb-dialog-actions { margin-top: 0; }
+dialog.xrb-progress-dialog:focus, dialog.xrb-progress-dialog:focus-visible { outline: none; }
+.xrb-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.xrb-dialog-header h1, .xrb-dialog-header h2, .xrb-dialog-header h3 { margin: 0; }
+.xrb-dialog-header.xrb-dialog-header-compact { align-items: flex-start; gap: 12px; }
+.xrb-dialog-header.xrb-dialog-header-compact h1 { font-size: 1.3rem; }
+.xrb-dialog-title { margin: 0; color: var(--fg); font-size: 1.5rem; line-height: 1.25; font-weight: 700; letter-spacing: normal; text-transform: none; }
+/* The corner close lines up with the title: same inset from the right edge as the title from the left, centred on its line. */
+button.xrb-dialog-close.xrb-dialog-close-corner { margin: -7px -6px -7px auto; align-self: center; }
+/* Dialog close: the shared 16px close icon in the same 28px rounded-square hover as every other icon button. */
+button.xrb-dialog-close { width: 28px; height: 28px; min-width: 28px; margin-left: auto; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--muted); line-height: 1; }
+button.xrb-dialog-close svg { display: block; }
+button.xrb-dialog-close:hover:not(:disabled) { border: 0; background: var(--surface-2); color: var(--fg); }
+button.xrb-dialog-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.xrb-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.xrb-visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
+.xrb-progress-status { display: flex; align-items: center; gap: 16px; }
+/* The text column may shrink, so a long message ellipsizes or wraps inside the dialog instead of widening it. */
+.xrb-progress-status > div { flex: 1 1 auto; min-width: 0; }
+.xrb-progress-status h3, .xrb-progress-status p { margin: 0; }
+.xrb-progress-status p { margin-top: 4px; }
+.xrb-progress-spinner { width: 28px; height: 28px; flex: none; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: xrb-spin .8s linear infinite; }
+.xrb-progress-dialog .ask-buttons { margin-top: 0; }
+/* A page still loading shows the same card as Restarting, centred, without blocking the page behind it. */
+.xrb-loading-card { position: fixed; z-index: 20; left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box; width: min(430px, calc(100vw - 32px)); padding: 24px 26px; border-radius: 10px; background: var(--surface); color: var(--fg); box-shadow: 0 14px 40px rgba(0, 0, 0, .25); }
+.xrb-loading-card[hidden] { display: none; }
+[data-page-pending] { visibility: hidden; }
+[data-page-shell-pending] > .xrb-app-bar > :not(.xrb-brand) { visibility: hidden !important; pointer-events: none; }
+dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, calc(100vw - 32px)); }
+.xrb-rebuild-dialog .xrb-progress-status, .xrb-job-progress-dialog .xrb-progress-status { min-height: 64px; }
+.xrb-rebuild-dialog > .log, .xrb-job-progress-dialog > .log { height: min(33vh, 280px); max-height: none; }
+/* The job log keeps one fixed height while output streams in, so the dialog never grows with it. */
+.xrb-rebuild-dialog > .xrb-copy-block > .log, .xrb-job-progress-dialog > .xrb-copy-block > .log { height: min(33vh, 280px); max-height: none; border: 0; outline: none; }
+.xrb-rebuild-dialog > .xrb-copy-block:has(> .log[hidden]) { min-height: 36px; }
+/* Centred on the title and description, raised slightly so it reads level with the title block. */
+.xrb-progress-status-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; margin-bottom: 8px; }
+.xrb-progress-status-icon > * { grid-area: 1 / 1; }
+.xrb-progress-status-icon > svg { width: 28px; height: 28px; color: var(--accent); }
+/* A state with nothing running (Session closed) shows its symbol in the muted tone instead of the accent. */
+.xrb-progress-status-icon--muted > svg { color: var(--muted); }
+.xrb-progress-check, .xrb-progress-error, .xrb-progress-idle { display: none; width: 28px; height: 28px; }
+/* The idle symbol fills the same 28px slot as the spinner, check and error icons. */
+.xrb-progress-idle { place-items: center; }
+.xrb-progress-idle svg { display: block; width: 28px; height: 28px; }
+/* Before work starts a progress dialog shows its own icon (for example a gear for setup) in the status slot. */
+.xrb-progress-status-icon[data-state="idle"] .xrb-progress-running { display: none; }
+.xrb-progress-status-icon[data-state="idle"] .xrb-progress-idle { display: grid; color: var(--accent); }
+.xrb-progress-check svg, .xrb-progress-error svg { display: block; width: 28px; height: 28px; }
+.xrb-progress-status-icon[data-state="done"] .xrb-progress-running, .xrb-progress-status-icon[data-state="failed"] .xrb-progress-running { display: none; }
+.xrb-progress-status-icon[data-state="done"] .xrb-progress-check { display: block; color: var(--ok); }
+.xrb-progress-status-icon[data-state="failed"] .xrb-progress-error { display: block; color: var(--err); }
+.xrb-progress-dialog .ask-buttons.is-building button { visibility: hidden; pointer-events: none; }
+.xrb-rebuild-dialog .ask-buttons.is-building button[data-xrb-rebuild-cancel], .xrb-progress-dialog .ask-buttons.is-building button#job-progress-cancel { visibility: visible; pointer-events: auto; }
+.xrb-progress-dialog .ask-buttons .toggle { margin: 0; }
+/* Toasts (ui/toast.js): bottom-right notices with a tone dot, a title, a quieter line and optional actions. */
+/* Toasts stand just above the status bar (its reserve is 0 on pages without one). */
+.xrb-toasts { position: fixed; inset: auto 16px calc(var(--xrb-bottom-reserve, 0px) + 12px) auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; z-index: 1001; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.xrb-toast { pointer-events: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 12px; width: min(360px, calc(100vw - 32px)); padding: 12px 10px 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 14px 40px rgba(0, 0, 0, .25); animation: xrb-toast-in .18s ease-out; }
+.xrb-toast[data-leaving] { opacity: 0; transform: translateY(6px); transition: opacity .18s, transform .18s; }
+.xrb-toast-dot { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--accent); }
+.xrb-toast[data-tone="ok"] .xrb-toast-dot { background: var(--ok); }
+.xrb-toast[data-tone="warn"] .xrb-toast-dot { background: var(--warn); }
+.xrb-toast[data-tone="err"] .xrb-toast-dot { background: var(--err); }
+.xrb-toast[data-tone="rebuild"] .xrb-toast-dot { background: var(--rebuild); }
+.xrb-toast-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.xrb-toast-body > strong { font-size: .88rem; color: var(--fg); }
+/* A long message never grows the toast: three lines, then it scrolls (the panel's thin overlay scrollbar); paths wrap. */
+.xrb-toast-body > .xrb-toast-text { font-size: .82rem; line-height: 1.4; color: var(--muted); max-height: calc(3 * 1.4em); overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.xrb-toast-actions { display: flex; gap: 8px; margin-top: 8px; }
+/* Beats the general icon-button centring: the close button sits in the top-right corner, level with the title. */
+.xrb-toast > button.xrb-toast-close { align-self: start; margin: -5px -4px 0 0; }
+@keyframes xrb-toast-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .xrb-toast { animation: none; } .xrb-toast[data-leaving] { transition: none; } }
+
+/* Drag-to-reorder tabs: the dragged tab dims and a 2px accent bar marks where it will land. */
+[role="tab"][draggable="true"] { -webkit-user-drag: element; }
+[role="tab"].xrb-tab-dragging { opacity: .45; }
+/* The chip under the pointer while a tab is dragged: a raised pill with the tab's label or icon. */
+.xrb-tab-drag-ghost { position: fixed; z-index: 2147483647; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--fg); font-size: .74rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 6px 18px rgb(0 0 0 / .35); pointer-events: none; }
+.xrb-tab-drag-ghost::after, .xrb-tab-drag-ghost .xrb-tab-indicator { display: none; }
+/* One drop line, centred in the gap where the dragged tab will land (placed by tab-reorder.js). */
+.xrb-tab-drop-line { position: absolute; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 2; }
+/* A checklist step's license acceptance: an ordinary check row whose label is clickable beside its box. */
+.xrb-setup-terms { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.xrb-setup-terms input { flex: none; margin: 0; }
+/* Detail and acceptance share one line: the detail wraps, the acceptance stays whole on the right. */
+.xrb-setup-heading:has(> .xrb-setup-checks .xrb-setup-terms) { flex-wrap: nowrap; align-items: flex-start; }
+.xrb-setup-heading:has(> .xrb-setup-checks .xrb-setup-terms) > .xrb-help { flex: 1; min-width: 0; }
+.xrb-setup-heading > .xrb-setup-checks:has(.xrb-setup-terms) { flex: none; white-space: nowrap; }
+
+/* Status bar along the bottom of every page: maintenance (Restart, Rebuild, Update) on the left, grey while not needed,
+   in their own colour when needed, always clickable; the console's Jobs, Logs and Debug on the right. Pages reserve its
+   height so nothing sits underneath it. */
+/* The page's outer content edges: its gutter, wider once the workspace reaches its maximum width. The status bar items and
+   the console's tabs, lists and Hide chevron start and end on the outer edges of the page's cards. */
+:root { --xrb-content-inline: calc(max(0px, (100vw - var(--xrb-workspace-max)) / 2) + var(--xrb-workspace-inline)); }
+.xrb-status-bar { position: fixed; inset: auto 0 0 0; z-index: 40; display: flex; align-items: center; justify-content: flex-start; gap: 4px; height: 30px; padding: 0 var(--xrb-content-inline); box-sizing: border-box; background: var(--surface); border-top: 1px solid var(--line); font-size: .78rem; }
+/* --xrb-bottom-reserve: the window height the status bar takes at the bottom. Pages reserve it as bottom padding and
+   subtract it from viewport-tall layouts. The console is an overlay: opening it never changes the page or its scroll. */
+body.xrb-has-status-bar { --xrb-bottom-reserve: 30px; padding-bottom: var(--xrb-bottom-reserve); }
+/* With the console open, a scrolling page gets room to bring its last content up above the drawer. Content that already
+   fits above it adds no scroll. Hands keeps its window-sized viewer under the drawer. */
+body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc(var(--xrb-bottom-reserve) + var(--xrb-console-h, 320px)); }
+.xrb-status-item { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+.xrb-status-item:hover, .xrb-status-item:focus-visible { background: var(--surface-2); color: var(--fg); }
+/* Not clickable now (not needed, or blocked by other work): dimmed further than idle grey, no hover; the reason shows on hover. */
+.xrb-status-item[aria-disabled="true"], .xrb-status-item[aria-disabled="true"]:is(:hover, :focus-visible) { opacity: .45; cursor: default; background: transparent; color: var(--muted); }
+.xrb-status-item[hidden] { display: none; }
+/* More: the permanent menu of advanced actions, first on the left; its items are greyed while blocked. */
+.xrb-status-more { padding: 0 4px; }
+.xrb-status-more svg { display: block; }
+.xrb-status-more-menu [role="menuitem"][aria-disabled="true"] { opacity: .45; cursor: default; }
+.xrb-status-item-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .45; }
+.xrb-status-item[data-needed="true"] .xrb-status-item-dot { opacity: 1; }
+.xrb-status-item[data-needed="true"][data-status-item="restart"] { color: var(--warn); background: var(--warn-soft); }
+.xrb-status-item[data-needed="true"][data-status-item="rebuild"] { color: var(--rebuild); background: var(--rebuild-soft); }
+.xrb-status-item[data-needed="true"][data-status-item="update"] { color: var(--update); background: var(--update-soft); }
+/* Hover and keyboard focus are a soft fill, never a ring: idle and open items use the neutral fill, a coloured item a
+   stronger tint of its own colour. */
+.xrb-status-item:is(:hover, :focus-visible) { outline: none; box-shadow: none; }
+.xrb-status-item[data-needed="true"]:is(:hover, :focus-visible) { background: color-mix(in srgb, currentColor 24%, transparent); }
+.xrb-status-spacer { flex: 1 1 auto; }
+.xrb-console-item[aria-pressed="true"] { background: var(--surface-2); color: var(--fg); }
+.xrb-console-item[aria-pressed="true"]:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--fg) 12%, var(--surface)); }
+/* Jobs: how many are queued or running. Logs: a red dot while an error arrived that the Logs tab has not shown yet. */
+.xrb-console-count { min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 99px; background: var(--accent); color: var(--surface); font-size: .66rem; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.xrb-console-alert { width: 7px; height: 7px; border-radius: 50%; background: var(--err); align-self: center; position: relative; top: 1px; }
+.xrb-console-count[hidden], .xrb-console-alert[hidden] { display: none; }
+
+/* The console drawer: full width above the status bar, its height dragged at the top edge (kept between 160px and 70%
+   of the window). It covers the page rather than pushing it; the page can scroll its last content clear of it. */
+.xrb-console { position: fixed; left: 0; right: 0; bottom: 30px; z-index: 39; display: flex; flex-direction: column; height: var(--xrb-console-h, 320px); box-sizing: border-box; padding: 16px 0 0; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -2px 6px rgb(0 0 0 / .25), 0 -16px 40px rgb(0 0 0 / .45); }
+.xrb-console[hidden] { display: none; }
+.xrb-console-resize { position: absolute; left: 0; right: 0; top: -4px; height: 8px; cursor: ns-resize; touch-action: none; outline: none; z-index: 2; }
+.xrb-console-resize:focus-visible { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+.xrb-console-resizing, .xrb-console-resizing * { cursor: ns-resize !important; user-select: none; }
+/* Tabs and actions take equal flexible sides, so the chips stay centred in the toolbar whatever the tab labels; at
+   narrow widths the chips shrink and scroll sideways rather than overlap either side. */
+.xrb-console > .xrb-tab-toolbar { margin-inline: 0; padding-inline: var(--xrb-content-inline); flex: none; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
+.xrb-console .xrb-tab-toolbar-end { display: inline-flex; align-items: center; gap: 4px; min-width: 0; margin-inline-end: 0; }
+.xrb-console .xrb-tab-toolbar-end > .xrb-console-close { flex: none; margin-left: 0; }
+.xrb-console #activity-debug-actions { min-width: 0; }
+.xrb-console .xrb-tab-toolbar-end > span:not([hidden]) { display: inline-flex; align-items: center; }
+/* Logs: the source chips, then a wider gap, then Messages, Warnings and Errors; 4px within a group. */
+.xrb-console-filters { display: flex; align-items: center; gap: 14px; width: max-content; margin-inline: auto; }
+.xrb-console-filters[hidden] { display: none; }
+.xrb-console-filters > .xrb-filter-group { flex-wrap: nowrap; }
+.xrb-console .log-debug { display: inline-flex; gap: 4px; }
+.xrb-console .log-debug[hidden] { display: none; }
+.xrb-console-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Each tab's panel is the one scroll container: it fills the space between the toolbar and the status bar, its items
+   keep their natural size (no inner scrollbars) and the last one scrolls fully into view. */
+.xrb-console-body > [role="tabpanel"] { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }
+.xrb-console-body > [role="tabpanel"] > * { flex-shrink: 0; }
+/* The tab body spans the drawer's full width (its scrollbar at the far right edge); content keeps the side padding and
+   sits directly on the drawer surface, with no inset box around the log. */
+/* The space above and below the rows belongs to the scrolled content, so it shows at the top and bottom of the list
+   and scrolls away in between; rows run right up to the tab line and the status bar while scrolling. */
+.xrb-console-body > [role="tabpanel"] { padding: 16px var(--xrb-content-inline); }
+.xrb-console #run-log { border: 0; border-radius: 0; background: transparent; }
+.xrb-console-body > [role="tabpanel"][hidden] { display: none; }
+.xrb-console #run-log { max-height: none; overflow: visible; }
+.xrb-console #jobs { max-height: none; overflow: visible; }
+/* An open job output keeps the same space below the log as at its right edge. */
+#jobs .item:has(> .body > details[open]) { padding-bottom: 12px; }
+.xrb-console .xrb-console-debug-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.xrb-console .xrb-console-debug-card[hidden] { display: none; }
+.xrb-console #run-debug:empty { display: none; }
+.xrb-console #activity-debug .empty-note { margin: 0; }
+.xrb-console #run-note.app-error { cursor: pointer; }
+.xrb-console .log-clear[aria-disabled="true"], .xrb-console #jobs-clear:disabled { opacity: .4; cursor: default; }
+/* Toolbar controls share one 28px height: the Debug profile dropdown and the Clear (X) and Hide (chevron) icon buttons. */
+.xrb-console .xrb-tab-toolbar-end button.xrb-console-clear { margin-left: 0; }
+/* Empty states are plain muted text in the middle of the drawer body, with no box around them. */
+.xrb-console .empty-note { border: 0; border-radius: 0; background: transparent; }
+.xrb-console #log-empty, .xrb-console #run-debug-none { flex: 1 1 auto; margin: 0; }
+.xrb-console #jobs:has(> .empty-note:only-child) { display: flex; flex-direction: column; flex: 1 1 auto; }
+.xrb-console #jobs > .empty-note:only-child { flex: 1 1 auto; }
+.xrb-console .xrb-console-debug-card:has(> #run-debug:empty):not(:has(> #run-warning:not([hidden]))):not(:has(> #run-note:not([hidden]))) { flex: 1 1 auto; }
+.xrb-console .xrb-console-debug-card:has(> #run-debug:empty) > #run-debug-empty { flex: 1 1 auto; }
+/* The running app's Debug: its profile and on/off switch sit at the toolbar's end, the widgets fill the tab. */
+.run-debug { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
+#run-debug-profile { display: flex; justify-content: center; min-width: 0; }
+.run-debug-controls { width: max-content; flex-wrap: nowrap; }
+/* A collapse chevron (down while expanded): the Settings card's and the console's Hide share it. */
+.card-chevron::after { content: ""; display: block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
+@media (prefers-reduced-motion: reduce) { .card-chevron::after { transition: none; } }
+/* Progress after a dialog title: (42%) or (4/6). The description never repeats it. */
+.xrb-title-progress { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Fullscreen display menu: one item per display, its size muted under the name, the chosen one ticked on the right like a dropdown option. */
+.menu.xrb-fullscreen-screens { width: max-content; max-width: calc(100vw - 16px); }
+.xrb-fullscreen-screens :is([role="menuitemradio"], [role="menuitemcheckbox"]) { display: flex; align-items: center; gap: 10px; padding-right: 8px; font-size: .9rem; font-weight: 500; white-space: nowrap; }
+.xrb-fullscreen-screens .xrb-screen-text { display: flex; flex-direction: column; gap: 2px; margin-right: 10px; }
+.xrb-fullscreen-screens .xrb-screen-size { font-size: .8rem; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.xrb-fullscreen-screens :is([role="menuitemradio"], [role="menuitemcheckbox"])::after { content: ""; flex: none; width: 7px; height: 4px; margin-left: auto; padding-left: 0; border: solid transparent; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+.xrb-fullscreen-screens :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"] { color: var(--accent); }
+.xrb-fullscreen-screens :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"]::after { border-color: currentColor; }
+
+/* Controller map: both controllers drawn with one colour-coded callout per input slot (controller-map.js). The input
+   colours reference the theme tokens; strokes use currentColor, so both themes work. */
+:root, :host {
+  --xrb-input-trigger: var(--accent); --xrb-input-grip: var(--test); --xrb-input-stick: var(--chart-violet);
+  --xrb-input-face: var(--update); --xrb-input-system: var(--muted);
+}
+.xrb-controller-map { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-section); }
+.xrb-controller-half { display: grid; grid-template-columns: minmax(180px, 240px) minmax(140px, 1fr); grid-template-areas: "label label" "callouts figure"; column-gap: var(--xrb-space-section); row-gap: var(--xrb-space-stack); align-items: start; min-width: 0; }
+.xrb-controller-half[data-hand="right"] { grid-template-columns: minmax(140px, 1fr) minmax(180px, 240px); grid-template-areas: "label label" "figure callouts"; }
+.xrb-controller-half > .xrb-section-label { grid-area: label; margin: 0; }
+.xrb-controller-half[data-hand="right"] > .xrb-section-label { text-align: right; }
+.xrb-controller-callouts { grid-area: callouts; display: grid; gap: 10px; min-width: 0; }
+.xrb-controller-figure { grid-area: figure; display: flex; justify-content: center; min-width: 0; }
+.xrb-controller-art { display: block; width: 100%; max-width: 250px; height: auto; color: var(--fg); overflow: visible; }
+.xrb-controller-body path { fill: var(--surface); stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.xrb-controller-body .xrb-controller-detail { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.xrb-controller-input { --xrb-input: var(--xrb-input-system); color: var(--xrb-input); cursor: pointer; }
+.xrb-controller-map.is-read-only .xrb-controller-input, .xrb-controller-input[data-input$=".system"] { cursor: default; }
+:is(.xrb-controller-input, .xrb-controller-callout, .xrb-controller-line)[data-group="trigger"] { --xrb-input: var(--xrb-input-trigger); }
+:is(.xrb-controller-input, .xrb-controller-callout, .xrb-controller-line)[data-group="grip"] { --xrb-input: var(--xrb-input-grip); }
+:is(.xrb-controller-input, .xrb-controller-callout, .xrb-controller-line)[data-group="stick"] { --xrb-input: var(--xrb-input-stick); }
+:is(.xrb-controller-input, .xrb-controller-callout, .xrb-controller-line)[data-group="face"] { --xrb-input: var(--xrb-input-face); }
+:is(.xrb-controller-input, .xrb-controller-callout, .xrb-controller-line)[data-group="system"] { --xrb-input: var(--xrb-input-system); }
+.xrb-controller-shape { fill: color-mix(in srgb, currentColor 14%, var(--surface)); stroke: currentColor; stroke-width: 1.8; }
+.xrb-controller-cap { fill: var(--surface); stroke: currentColor; stroke-width: 1.6; }
+.xrb-controller-mark { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.xrb-controller-glyph { fill: currentColor; stroke: none; font: 600 13px var(--font-sans); }
+.xrb-controller-input.is-active .xrb-controller-shape, .xrb-controller-input.is-active .xrb-controller-mark { stroke-width: 3; }
+.xrb-controller-callout { display: grid; grid-template-columns: 10px minmax(0, 1fr); grid-template-areas: "dot label" ". control"; column-gap: 8px; row-gap: var(--xrb-space-field); align-items: center; color: var(--xrb-input); }
+.xrb-controller-dot { grid-area: dot; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.xrb-controller-label { grid-area: label; color: var(--muted); font-size: .8rem; }
+.xrb-controller-callout > .dropdown, .xrb-controller-reserved { grid-area: control; color: var(--fg); }
+.xrb-controller-reserved { color: var(--muted); font-size: .9rem; padding: 7px 0; }
+.xrb-controller-callout.is-active .xrb-controller-label { color: var(--fg); }
+.xrb-controller-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.xrb-controller-line { color: var(--xrb-input); }
+.xrb-controller-line polyline { fill: none; stroke: currentColor; stroke-width: 1.2; opacity: .75; }
+.xrb-controller-line circle { fill: currentColor; }
+.xrb-controller-line.is-active polyline { stroke-width: 2; opacity: 1; }
+.xrb-controller-map.is-stacked { grid-template-columns: minmax(0, 1fr); }
+.xrb-controller-map.is-lineless .xrb-controller-half, .xrb-controller-map.is-lineless .xrb-controller-half[data-hand="right"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "figure" "callouts"; }
+.xrb-controller-map.is-lineless .xrb-controller-half[data-hand="right"] > .xrb-section-label { text-align: left; }
+.xrb-controller-map.is-lineless .xrb-controller-art { max-width: 160px; }
+</style><style>/* Artifact layout only; shared design-system.css owns XR Build surfaces and controls. */
+:root { --xrb-workspace-min:0px; }
+* { min-width:0; }
+html,body { max-width:100%; }
+a { color:var(--accent); text-underline-offset:3px; }
+button,input,select,textarea { max-width:100%; }
+code { overflow-wrap:anywhere; }
+.review-header { display:flex; align-items:center; flex-wrap:wrap; gap:16px; padding:16px 24px; border-bottom:1px solid var(--line); background:var(--surface); }
+.review-header > a { margin-left:auto; font-size:.8rem; }
+.proposal { max-width:1450px; padding:0 24px 24px; margin:auto; }
+main.proposal { padding-bottom:96px; }
+.proposal > section { margin:28px 0; }
+.proposal h1 { font-size:1.55rem; font-weight:600; }
+.proposal > section > h2 { margin-bottom:12px; }
+p { line-height:1.6; margin:10px 0 16px; }
+.drawer-state-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px 18px; }
+.drawer-example > h3 { font-size:.85rem; font-weight:500; color:var(--muted); margin:0 0 8px; }
+.fixture-window { position:relative; border:1px solid var(--line); border-radius:8px; overflow:clip; background:var(--bg); --xrb-content-inline:18px; }
+.fixture-header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; height:56px; padding:0 18px; background:var(--surface); border-bottom:1px solid var(--line); }
+.fixture-header .xrb-brand { font-size:1rem; }
+.xrb-run-control.specimen { position:static; transform:none; flex:none; }
+.xrb-run-status { width:128px; }
+.xrb-run-control button.record-button:not(:disabled) { color:var(--err) !important; }
+.xrb-run-control button.record-button:disabled { color:var(--muted); }
+.xrb-run-control button.xrb-run-button.rec-active[aria-pressed="true"] { color:var(--err); background:var(--err-soft); box-shadow:inset 0 2px 6px rgb(0 0 0 / .5); }
+.xrb-run-status.rec-status { color:var(--err); }
+.window-break { height:10px; background:var(--bg); }
+.fixture-window .fixture-drawer { position:relative; inset:auto; z-index:1; height:320px; min-height:320px; padding:16px 0 0; box-shadow:none; }
+.fixture-drawer > .xrb-tab-toolbar { grid-template-columns:minmax(0,1fr) auto; gap:8px; padding-inline:18px; margin:-16px 0 0; }
+.fixture-drawer .activity-tabs { gap:16px; min-height:43px; }
+.drawer-tools { display:flex; align-items:center; gap:6px; font-size:.7rem; }
+.drawer-tools .xrb-icon-button { margin-left:0; }
+.recordings-transport { display:grid; grid-template-columns:auto auto minmax(0,1fr) auto; align-items:center; gap:8px; padding:6px 18px; min-height:54px; flex:none; border-bottom:1px solid var(--line); background:var(--surface); }
+.time-readout { font-size:.72rem; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; min-width:82px; text-align:right; }
+.global-track { position:relative; height:38px; margin:0 8px; }
+.global-track .position { position:absolute; top:12px; left:0; width:100%; z-index:1; }
+.global-track .position::-webkit-slider-thumb { width:12px; height:12px; margin-top:3px; clip-path:polygon(50% 0,100% 100%,0 100%); }
+.global-track .position::-moz-range-thumb { width:12px; height:12px; clip-path:polygon(50% 0,100% 100%,0 100%); }
+.global-track .position.capture-head:disabled { opacity:1; }
+.global-track .position.capture-head::-webkit-slider-thumb { background:var(--err); }
+.global-track .position.capture-head::-moz-range-thumb { background:var(--err); }
+.capture-time { color:var(--err); }
+.range-fill { position:absolute; top:18px; height:4px; background:var(--accent); opacity:.5; pointer-events:none; }
+.global-track input.range-handle { position:absolute; inset:0; appearance:none; width:100%; height:38px; margin:0; padding:0; background:transparent; border:0; box-shadow:none; pointer-events:none; z-index:2; }
+.global-track input.range-handle::-webkit-slider-runnable-track { height:4px; background:transparent; }
+.global-track input.range-handle::-webkit-slider-thumb { appearance:none; width:6px; height:20px; margin-top:-18px; border:0; border-radius:2px; background:var(--accent); pointer-events:auto; cursor:ew-resize; }
+.global-track input.range-handle::-moz-range-track { height:4px; background:transparent; }
+.global-track input.range-handle::-moz-range-thumb { width:6px; height:20px; border:0; border-radius:2px; background:var(--accent); pointer-events:auto; cursor:ew-resize; }
+.global-track input.range-handle:focus-visible { outline:none; }
+.global-track input.range-handle:focus-visible::-webkit-slider-thumb { outline:2px solid var(--accent); outline-offset:3px; }
+.global-track input.range-handle:disabled::-webkit-slider-thumb { pointer-events:none; background:var(--muted); }
+.handle-label { position:absolute; top:-1px; transform:translateX(-50%); pointer-events:none; font-size:9px; line-height:12px; color:var(--muted); background:var(--surface); padding:0 2px; z-index:3; }
+.fixture-drawer .xrb-console-body { min-height:0; }
+.fixture-drawer .recordings-panel { padding:12px 18px; }
+.recordings-panel > .empty-note { margin:0; flex:1; }
+/* Shared console item surface and typography; flat name/range rows, no disclosure. */
+.recording-row { grid-template-columns:4px minmax(0,1fr); cursor:pointer; }
+.recording-row > .main { display:block; }
+.recording-row .title,.recording-row .detail { display:block; }
+.recording-row[data-selected="true"] { background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent); }
+.recording-row[data-selected="true"] .stripe { background:var(--accent); }
+.record-name { min-width:0; }
+.record-name > .name-button { display:block; width:100%; padding:0; border:0; border-radius:0; background:transparent; color:inherit; font:inherit; line-height:inherit; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.record-name > .name-button:hover { color:var(--accent); }
+.record-name > .name-button:focus-visible { outline-offset:-2px; }
+.recording-row:has(.xrb-name-editor) .title { overflow:visible; }
+.recording-row .xrb-name-editor { height:28px; }
+.recording-row input.rename { font-weight:400; }
+.fixture-window .fixture-status { position:relative; inset:auto; z-index:1; padding-inline:12px; }
+.fixture-status::before { display:none; }
+.fixture-scrim { position:absolute; inset:66px 0 30px; background:var(--scrim); z-index:4; }
+.fixture-confirm { position:absolute; top:110px; left:50%; transform:translateX(-50%); width:min(390px,calc(100% - 24px)); max-height:260px; margin:0; z-index:5; }
+.fixture-confirm.ask { padding:20px 22px; }
+.fixture-confirm.ask form { display:flex; flex-direction:column; gap:12px; }
+.fixture-confirm.ask h3 { font-size:1.1rem; }
+.fixture-confirm.ask p { margin:0; font-size:inherit; white-space:pre-wrap; }
+.fixture-confirm.ask .ask-buttons { margin-top:6px; }
+.record-state-strip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.record-state-strip article { border:1px solid var(--line); border-radius:6px; padding:10px; background:var(--surface); }
+.record-state-strip h3 { font-size:.75rem; color:var(--muted); margin:0 0 8px; }
+.record-state-strip .fixture-header { height:auto; min-height:34px; padding:0; border:0; }
+.record-state-strip .xrb-brand { display:none; }
+.record-state-strip .xrb-run-status { width:100px; }
+.flow-figure { border:1px solid var(--line); border-radius:8px; padding:12px; margin:12px 0; background:var(--surface); }
+.flow-figure svg { width:100%; height:auto; display:block; }
+.flow-figure rect { fill:var(--surface-2); stroke:var(--line); }
+.flow-figure .highlight rect { fill:var(--accent-soft); stroke:var(--accent); }
+.flow-figure text { text-anchor:middle; font-family:var(--font-sans); font-size:15px; fill:var(--fg); }
+.flow-figure .sub { font-size:11px; fill:var(--muted); }
+.flow-figure .edges { fill:none; stroke:var(--muted); stroke-width:1.5; }
+.flow-figure .mobile-flow { display:none; }
+.code-host { border:1px solid var(--line); border-radius:8px; overflow:hidden; min-height:40px; }
+.code-host diffs-container { display:block; max-width:100%; }
+.delivery-list { padding-left:22px; line-height:1.7; margin:0; }
+.delivery-list li+li { margin-top:6px; }
+.decision-line { display:flex; align-items:center; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--line); padding:10px 0; }
+.decision-line label { display:flex; align-items:center; gap:12px; flex:1; }
+.decision-line select { width:auto; max-width:70%; }
+.decision-line > input { width:230px; }
+.queue-status { font-size:.72rem; color:var(--muted); }
+.queue-status.queued { color:var(--ok); }
+#decisions > .row { margin-top:14px; }
+textarea { font:inherit; font-size:.8rem; width:100%; color:var(--fg); background:var(--surface-2); border:1px solid var(--line); border-radius:6px; padding:10px; }
+/* Native disclosures are document flow, never a fixed-height flex card or clipped scroll region. */
+details.technical-notes { display:block; height:auto; min-height:0; max-height:none; overflow:visible; }
+.technical-notes { margin-top:20px; }
+.technical-notes summary { cursor:pointer; font-size:.85rem; color:var(--accent); }
+.technical-notes[open] > summary { margin-bottom:12px; }
+.extension-points { padding-left:22px; line-height:1.6; }
+.extension-points li+li { margin-top:8px; }
+.reference-links ul { margin:8px 0 0; padding-left:20px; line-height:1.6; }
+.xrb-dialog { width:min(540px,calc(100vw - 32px)); max-height:calc(100dvh - 40px); overflow:auto; }
+#name-menu { position:fixed; z-index:100; min-width:150px; }
+@media (max-width:1100px) { .drawer-state-grid { grid-template-columns:minmax(0,1fr); } .record-state-strip { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:560px) {
+ .review-header { padding:12px 16px; gap:10px; }
+ .review-header .xrb-brand { font-size:1rem; }
+ .proposal { padding:0 16px 20px; }
+ .proposal h1 { font-size:1.25rem; }
+ .fixture-header { height:88px; padding:10px 12px; }
+ .fixture-header .xrb-brand { flex-basis:100%; }
+ .fixture-window { --xrb-content-inline:12px; }
+ .fixture-drawer > .xrb-tab-toolbar { padding-inline:12px; }
+ .fixture-drawer .activity-tabs { gap:12px; }
+ .activity-tab { font-size:.63rem; }
+ .recordings-transport { grid-template-columns:auto auto minmax(0,1fr); padding:6px 12px; gap:4px 8px; }
+ .recordings-transport .global-track { grid-column:1 / -1; grid-row:2; margin-inline:10px; }
+ .time-readout { grid-column:3; grid-row:1; justify-self:end; }
+ .fixture-drawer .recordings-panel { padding:12px; }
+ .fixture-header .xrb-run-status { width:128px; }
+ .record-state-strip { grid-template-columns:minmax(0,1fr); }
+ .record-state-strip .fixture-header { height:auto; }
+ .record-state-strip .fixture-header .xrb-brand { display:none; }
+ .flow-figure { padding:8px; }
+ .flow-figure .desktop-flow { display:none; }
+ .flow-figure .mobile-flow { display:block; }
+ .decision-line label { flex-basis:100%; flex-wrap:wrap; gap:6px; }
+ .decision-line select { width:100%; max-width:100%; }
+ .decision-line > input { flex:1; width:auto; }
+}
+</style></head><body>
+<header class="review-header"><div class="xrb-brand">XR Build <span class="muted">Hand recorder</span></div><span class="state">Approved UX reference</span><a href="#decisions">Settled decisions ↓</a></header>
+<main class="proposal">
+<section id="interface"><h1>Recordings drawer</h1><p class="xrb-help"><strong>Approved visual reference; synthetic data only.</strong> Where this mock and the specification differ, the specification and the eleven settled decisions in <a href="README.md">README</a> win. This is not a working recorder. The approved plan has three PRs; playback states illustrate later slices.</p><p class="muted">Flat name/range rows and one fixed control bar for the selected recording. These are separate state examples at the real 320 px drawer height—not a new player or viewport.</p><div id="drawer-states" class="drawer-state-grid"></div></section>
+<section id="record-states"><h2>Record button</h2><p class="xrb-help">Available = red dot; recording = the same red dot, pressed button and red “Recording”. No status timers.</p><div id="record-state-strip" class="record-state-strip"></div></section>
+<section id="how"><h2>How it works</h2><p><strong>Core-owned embedded Hand recorder plugin.</strong> It owns capture, files, playback scheduling and this UI—not recorder code inside the panel/runtime packages. Core supplies neutral, published extension points through <code>@xr-build/plugin-api</code>; the four required hooks still need implementation.</p><p>A recording is an alternative <strong>raw input</strong> to realtime hands; the running app/Hands and its existing preset, correction, filters and mesh stay unchanged. Play switches input; Stop or end restores fresh realtime input without stopping that target.</p><p class="xrb-help"><strong>Standard plugin settings:</strong> Settings → Hand recorder → <strong>Max clip duration (seconds)</strong>. Approved: 120 by default, range 5–600, step 1. Each take freezes its maximum; the drawer shows current / maximum on a full-length track, with no In/Out. At the limit: automatically stop → Saving → select the saved take. No confirmation at the duration limit.</p><figure class="flow-figure"><svg class="desktop-flow" viewBox="0 0 1000 240" role="img" aria-labelledby="flow-title"><title id="flow-title">Raw recording becomes an alternative source for the unchanged running target</title><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10Z" fill="var(--muted)" /></marker></defs><g id="provider"><title>Provider raw publication and recorder tap</title><rect x="10" y="15" width="180" height="65" rx="7" /><text x="100" y="42">Provider → core hook</text><text class="sub" x="100" y="64">realtime delivery</text></g><g id="file"><title>Immutable raw JSON</title><rect x="10" y="155" width="180" height="65" rx="7" /><text x="100" y="183">Plugin JSON files</text><text class="sub" x="100" y="205">Home / recordings</text></g><g id="recorded-source"><title>Selected file and range</title><rect x="260" y="155" width="200" height="65" rx="7" /><text x="360" y="183">Plugin recorded input</text><text class="sub" x="360" y="205">selected file + In / Out</text></g><g id="source-gate" class="highlight"><title>Acknowledged source gate in the existing target</title><rect x="260" y="15" width="200" height="65" rx="7" /><text x="360" y="42">Realtime OR recording</text><text class="sub" x="360" y="64">new core source gate</text></g><g id="layers"><title>Existing settings, not a playback configuration</title><rect x="530" y="15" width="200" height="205" rx="7" /><text x="630" y="47">Existing hand module</text><text class="sub" x="630" y="90">Preset · correction</text><text class="sub" x="630" y="128">Transform once · SDK filters</text><text class="sub" x="630" y="174">No recording layer chooser</text></g><g id="output"><title>Hands perform inside the target that is already running</title><rect x="800" y="15" width="190" height="205" rx="7" /><text x="895" y="47">Running app / Hands</text><text class="sub" x="895" y="94">Skeleton + interaction</text><text class="sub" x="895" y="133">Current mesh</text><text class="sub" x="895" y="174">No extra player</text></g><g class="edges" marker-end="url(#arrow)"><path id="live-edge" d="M190 47H260"><title>Mute realtime delivery during recorded input</title></path><path id="capture-edge" d="M100 80V155"><title>Copy raw data before latest-wins drops</title></path><path id="file-edge" d="M190 187H260"><title>Validate original recording</title></path><path id="replay-edge" d="M360 155V80"><title>Replace only the input source</title></path><path id="layers-edge" d="M460 47H530"><title>Same ingress and currently applied settings</title></path><path id="output-edge" d="M730 47H800"><title>Same gestures, interaction and mesh</title></path></g></svg><svg class="mobile-flow" viewBox="0 0 360 550" role="img" aria-labelledby="mobile-flow-title"><title id="mobile-flow-title">Raw file input to the same unchanged running target</title><defs><marker id="mobile-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10Z" fill="var(--muted)" /></marker></defs><g id="mobile-tap"><title>Raw provider data to JSON</title><rect x="15" y="10" width="330" height="70" rx="7" /><text x="180" y="40">Provider → core hook → plugin JSON</text><text class="sub" x="180" y="63">Before XR Build correction / filters</text></g><g id="mobile-gate" class="highlight"><title>Exclusive source switch in the target</title><rect x="15" y="120" width="330" height="90" rx="7" /><text x="180" y="152">Realtime OR recorded input</text><text class="sub" x="180" y="178">Plugin Play → new core source gate</text><text class="sub" x="180" y="198">Stop / end restores fresh realtime</text></g><g id="mobile-layers"><title>Current hand module is unchanged</title><rect x="15" y="250" width="330" height="100" rx="7" /><text x="180" y="281">Existing hand module unchanged</text><text class="sub" x="180" y="308">Current preset · correction · transform once</text><text class="sub" x="180" y="332">Current SDK filters · mesh</text></g><g id="mobile-output"><title>No extra player</title><rect x="15" y="390" width="330" height="100" rx="7" /><text x="180" y="421">Running app / Hands</text><text class="sub" x="180" y="450">Recorded hands perform and interact here</text><text class="sub" x="180" y="475">No recorder viewport</text></g><g class="edges" marker-end="url(#mobile-arrow)"><path id="mobile-edge1" d="M180 80V120"><title>Alternative source</title></path><path id="mobile-edge2" d="M180 210V250"><title>Same processing</title></path><path id="mobile-edge3" d="M180 350V390"><title>Same output</title></path></g></svg></figure><p class="xrb-help">Recommended: keep live acquisition open but mute its delivery during replay; Pause holds replay time, and source switches clear old gestures/mesh. Play requires a running compatible Hands session or managed app with Hand input.</p></section>
+<section id="storage"><h2>Storage & format</h2><p><strong>Settled:</strong> <code>&lt;XR Build home&gt;/recordings</code>; isolated development homes have separate libraries. Resolve the server’s existing home selection—never hard-code a username or use the projects folder.</p><p>Use readable, versioned raw JSON plus a metadata sidecar for the name and In/Out. Playback does not apply recorded preset/pipeline settings; current hand module settings remain authoritative.</p><div id="json-excerpt" class="code-host" aria-label="Short raw JSON excerpt"></div><p class="xrb-help"><a href="recording-example.json">Full JSON example</a> · Original coordinates, scores, native signals and clocks are preserved; no automatic upload.</p></section>
+<section id="delivery"><h2>Approved delivery sequence · three PRs</h2><ol class="delivery-list"><li><strong>Capture and library:</strong> neutral published extension hosting/slots and raw taps, then the embedded plugin's settings, library UI and bounded capture/auto-save. Playback is unavailable in this slice.</li><li><strong>Hands playback:</strong> acknowledged recorded-input admission, clock/reset safety and plugin scheduling into the existing Hands session.</li><li><strong>Managed-app playback:</strong> compatible host/runtime admission and transport into the existing app, with run/document/consumer fences.</li></ol><p class="xrb-help">Implementation remains on hold until the coordinator confirms PR 175 has merged; the approved plan controls implementation order.</p></section>
+<section id="decisions"><h2>Settled decisions</h2><p>The eleven approved decisions are recorded in <a href="README.md">README</a>. Duration is 120 seconds by default, configurable from 5 to 600 seconds. Maximum duration and target stop automatically finish and save without confirmation. JSON is readable. Approval is for the UX and plan, not permission to bypass the implementation hold or merge.</p></section>
+<details class="xrb-card technical-notes"><summary>Investigation, hard parts & verification</summary><p><a href="investigation.md">Technical investigation and source map</a> · <a href="README.md">Settled decisions and reference scope</a></p><p><strong>Already available:</strong> embedded manifests/catalog selection, contained <code>exports</code>/<code>references</code>, owner-qualified service/tool factories, plugin-owned routes/browser assets, standard <code>config</code> fields and revision-checked Settings saves. Debug and Hands tools are specific mounts, not generic top-bar/drawer extensions.</p><p><strong>New shared host contract:</strong> load one selected enabled plugin service + browser entry, pass scoped settings, resolved home and API/UI helpers, and dispose subscriptions, routes and UI on disable/reload. Manifest exports alone do not activate arbitrary services. Publish the browser-safe host facade and lifecycle through <code>@xr-build/plugin-api</code>; do not import its Node-only root into browser code or reach into core source.</p><ul class="extension-points"><li><strong>Run controls — new:</strong> an owner-scoped slot immediately after Pause, on app and Hands headers; shared button/status helpers and run state. The recorder owns its dot, pressed state and Recording/Saving status.</li><li><strong>Console tabs — new:</strong> register Recordings beside Jobs/Logs/Debug, with toolbar, fixed transport/body mount and status-bar opener. Core keeps drawer sizing, focus and tab lifecycle; the plugin renders its contents.</li><li><strong>Raw publications — new:</strong> read-only, session-bound observations before native app/headless latest-wins drops; owned frame copy, provenance/clocks, bounded delivery and retirement. Browser raw subscribers are insufficient.</li><li><strong>Recorded input — new:</strong> capability discovery, acknowledged run/consumer-bound source adoption and ordered bounded frame delivery into apps + Hands. Core gates sources, resets stale interaction/mesh and coordinates the replay clock; the plugin reads files and schedules frames. Profile ACK is not source adoption.</li></ul><p class="xrb-help"><strong>Setting declaration:</strong> manifest <code>config</code> field <code>maxClipDurationSeconds</code>, label “Max clip duration (seconds)”, number/default 120/min 5/max 600/step 1. Reuse normal Settings validation and Save; no custom recorder settings page. The plugin pins the limit and enforces a backend monotonic deadline even if publications stall or the browser is hidden. Storage/overflow failures may finish earlier with an honest reason.</p><p class="xrb-help"><strong>Boundary and limits:</strong> PR 175's inspected API exposes settings and catalog helpers, not these four hooks or a generic panel-extension lifecycle. Publish/version them before implementing the plugin; native providers keep their existing C ABI. No real plugin load, settings save, native raw tap, duration-limit capture or managed-app/Hands source ACK has been executed. The page tests synthetic UI only. The real lifecycle helper still emits some lowercase labels; mocks use the requested capitalization.</p></details><section class="reference-links" aria-label="References"><h2>References</h2><ul><li><a href="README.md">Approved decisions and portable reference notes</a></li><li><a href="investigation.md">Sanitized public-source investigation</a></li><li><a href="recording-example.json">Synthetic recording example</a></li></ul></section>
+</main>
+<div class="menu" id="name-menu" role="menu" aria-label="Recording actions" hidden><button type="button" role="menuitem" id="rename-menu-action">Rename</button></div>
+<script>// Artifact-local adapter; the shared editor below is copied unchanged from XR Build.
+const nameEditorIcons = {
+  check: '<path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  close: '<path d="m4 4 8 8m0-8-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'
+};
+const iconSvg = name => '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">' + nameEditorIcons[name] + '</svg>';
+
+/** Shared inline name field. The original label supplies its type size, never its bold weight. */
+window.mountNameEditor = function mountNameEditor(host, { value = '', label = 'Name', maxLength = 100, reference = host, font, height, alignText = false, onCommit = () => {}, onCancel = () => {} } = {}) {
+  const doc = host.ownerDocument, computed = font ?? doc.defaultView.getComputedStyle(reference);
+  const anchorLeft = reference.getBoundingClientRect().left;
+  const typography = { fontSize: computed.fontSize, fontFamily: computed.fontFamily, lineHeight: computed.lineHeight, letterSpacing: computed.letterSpacing, fontWeight: '400' };
+  const row = doc.createElement('span'); row.className = 'xrb-name-editor';
+  if (height) row.style.height = `${height}px`;
+  const input = doc.createElement('input'); input.type = 'text'; input.value = value; input.maxLength = maxLength; input.dataset.nameInput = ''; input.setAttribute('aria-label', label); Object.assign(input.style, typography);
+  const actions = doc.createElement('span'); actions.className = 'xrb-name-editor-actions';
+  const make = (name, icon) => { const button = doc.createElement('button'); button.type = 'button'; button.className = 'xrb-icon-button'; button.dataset.noTooltip = ''; button.setAttribute('aria-label', `${name} ${label.toLowerCase()}`); button.innerHTML = iconSvg(icon); actions.append(button); return button; };
+  const apply = make('Apply', 'check'), cancel = make('Cancel', 'close'); apply.dataset.nameApply = ''; cancel.dataset.nameCancel = '';
+  row.append(input, actions); host.replaceChildren(row);
+  let done = false;
+  const finish = save => { if (done) return; done = true; save ? onCommit(input.value.trim()) : onCancel(); };
+  row.addEventListener('click', event => event.stopPropagation());
+  row.addEventListener('mousedown', event => event.stopPropagation());
+  row.addEventListener('keyup', event => event.stopPropagation());
+  row.addEventListener('keydown', event => { event.stopPropagation(); if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); finish(event.key === 'Enter'); } });
+  // Keep the input focused until the action click; focusout otherwise commits before Cancel runs.
+  actions.addEventListener('mousedown', event => event.preventDefault());
+  apply.addEventListener('click', () => finish(true)); cancel.addEventListener('click', () => finish(false));
+  row.addEventListener('focusout', event => { if (!row.contains(event.relatedTarget)) finish(true); });
+  // Keep the full field width; align its text inside it rather than indenting the whole field.
+  const inputStyle = doc.defaultView.getComputedStyle(input);
+  const padding = anchorLeft - input.getBoundingClientRect().left - parseFloat(inputStyle.borderLeftWidth || '0');
+  if (alignText && padding >= 0) input.style.paddingLeft = `${padding}px`;
+  else if (alignText) {
+    // Bare labels (Apps) have no surrounding inset: grow the field around their text anchor.
+    const offset = padding - parseFloat(inputStyle.paddingLeft || '0');
+    row.style.left = `${offset}px`; row.style.width = `calc(100% + ${-offset}px)`;
+  }
+  input.focus(); input.select();
+  return { input, apply, cancel, dispose() { done = true; row.remove(); } };
+}
+</script><script>'use strict';
+// Independent, local state fixtures. They never call the real panel or write recordings.
+(() => {
+const $=id=>document.getElementById(id),esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const svg=p=>'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">'+p+'</svg>';
+const icons={play:svg('<path d="m5 3 7 5-7 5Z" fill="currentColor"/>'),pause:svg('<path d="M4 3h2v10H4zm6 0h2v10h-2z" fill="currentColor"/>'),stop:svg('<rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor"/>'),record:svg('<circle cx="8" cy="8" r="4" fill="currentColor"/>'),trash:svg('<path d="M3 4h10M6 4V2.5h4V4M4 4l.7 9h6.6l.7-9M6.5 6v5M9.5 6v5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>')};
+const time=n=>{const tenths=Math.round(Math.max(0,n)*10),s=Math.floor(tenths/10);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')+(tenths%10?'.'+String(tenths%10):'');};
+const base=[{id:'pinch',name:'Pinch · slow close',date:'08 Dec 2026 · 14:32',in:2,out:19,duration:24,frames:1416,hands:'1 / 1',provider:'Example tracker',size:'4.2 MiB'},{id:'occlusion',name:'Occlusion · two hands',date:'08 Dec 2026 · 14:20',in:0,out:42,duration:42,frames:2472,hands:'2 / 2',provider:'Example tracker',size:'14.3 MiB'},{id:'still',name:'Still · baseline',date:'07 Dec 2026 · 17:05',in:0,out:18,duration:18,frames:1064,hands:'1 / 1',provider:'Example tracker',size:'3.1 MiB'}];
+// Illustrates the proposed standard plugin config; no real settings are read or saved.
+const pluginConfigExample={maxClipDurationSeconds:120};
+function clipLimit(config){const limit=config?.maxClipDurationSeconds??120;if(typeof limit!=='number'||!Number.isFinite(limit)||limit<5||limit>600)throw new Error('Max clip duration must be 5–600 seconds.');return limit;}
+const specs=[['empty','01 · Empty'],['none','02 · Items · nothing selected'],['selected','03 · One selected'],['playing','04 · Playing in the running app'],['range','05 · Adjusting In / Out'],['rename','06 · Renaming in place'],['delete','07 · One selected · delete confirmation'],['unavailable','08 · Play unavailable · no running target'],['recording','09 · Recording · auto-save at the limit'],['saved','10 · Saved · new item in the list']];
+const fixtures=[];let menuTarget=null;
+function header(state='running',name='Hands'){
+ const active=state==='recording',disabled=state==='disabled'||state==='saving'||state.startsWith('Playing '),status=({running:'Running',recording:'Recording',saving:'Saving',disabled:'Ready'})[state]||state;
+ return `<div class="fixture-header"><strong class="xrb-brand">XR Build <span class="muted">${name}</span></strong><div class="xrb-run-control specimen"><button class="xrb-run-button" aria-label="${state==='disabled'?'Start':'Stop target'}">${state==='disabled'?icons.play:icons.stop}</button><button class="xrb-run-button" aria-label="Pause" ${state==='disabled'?'disabled':''}>${icons.pause}</button><button class="xrb-run-button record-button ${active?'rec-active':''}" aria-label="${active?'Stop recording':state==='saving'?'Saving recording':'Record raw hands'}" title="${active?'Stop recording':state==='saving'?'Saving recording':'Record raw hands'}" aria-pressed="${active}" ${disabled?'disabled':''} ${state==='saving'?'aria-busy="true"':''}>${icons.record}</button><span class="xrb-run-status ${active?'rec-status':''}" ${state==='saving'?'data-tone="busy"':''} role="status" title="${esc(status)}">${esc(status)}</span></div></div>`;
+}
+function row(f,r){return `<div class="item tone-neutral recording-row" role="listitem" data-id="${r.id}" data-selected="${f.primary===r.id}"><span class="stripe"></span><span class="main"><span class="title record-name" data-name-host="${r.id}"><button type="button" class="name-button" data-select="${r.id}" title="${esc(r.name)}" aria-pressed="${f.primary===r.id}">${esc(r.name)}</button></span><span class="detail range-caption" data-range-for="${r.id}">${time(r.in)} – ${time(r.out)} of ${time(r.duration)}</span></span></div>`;}
+function render(f){
+ const r=f.records.find(r=>r.id===f.primary),busy=['recording','saving'].includes(f.mode),disabled=!r||f.mode==='unavailable'||busy;
+ const title=busy?'Finish recording and saving before replay.':!r?'Select a recording.':f.mode==='unavailable'?'Start Hands or an app with Hand input.':'Play '+r.name;
+ f.el.innerHTML=`${header(f.mode==='recording'?'recording':f.mode==='saving'?'saving':f.mode==='playing'?'Playing '+r?.name:f.mode==='unavailable'?'disabled':'running',f.mode==='playing'?'Apps':'Hands')}<div class="window-break" aria-hidden="true"></div><section class="xrb-console fixture-drawer" aria-label="Recordings ${f.mode}"><div class="xrb-tab-toolbar"><div class="activity-tabs" role="tablist" aria-label="Console"><button class="activity-tab" role="tab" aria-selected="false">Jobs</button><button class="activity-tab" role="tab" aria-selected="false">Logs</button><button class="activity-tab" role="tab" aria-selected="false">Debug</button><button class="activity-tab" role="tab" aria-selected="true">Recordings</button></div><div class="drawer-tools"><button class="xrb-icon-button delete-selection" aria-label="Delete selected recording" title="Delete selected recording" ${r?'':'disabled'}>${icons.trash}</button></div></div><div class="recordings-transport" aria-label="Selected recording controls"><button class="small play-control" title="${esc(title)}" aria-label="${esc(title)}" ${disabled||f.mode==='playing'?'disabled':''}>▶ Play</button><button class="small stop-control" title="Return to realtime input" ${f.mode==='playing'?'':'disabled'}>■ Stop</button><div class="global-track"><div class="range-fill" ${r&&!busy?'':'hidden'}></div><input class="xrb-range position ${busy?'capture-head':''}" type="range" min="0" max="${r?.duration||1}" step="0.01" value="${f.position}" aria-label="Position" ${disabled?'disabled':''}><input class="range-handle in-handle" type="range" min="0" max="${r?.duration||1}" step="0.01" value="${r?.in||0}" aria-label="In point" ${busy?'hidden':''} ${r?'':'disabled'}><input class="range-handle out-handle" type="range" min="0" max="${r?.duration||1}" step="0.01" value="${r?.out||0}" aria-label="Out point" ${busy?'hidden':''} ${r?'':'disabled'}><span class="handle-label in-label" ${r&&!busy?'':'hidden'}>In</span><span class="handle-label out-label" ${r&&!busy?'':'hidden'}>Out</span></div><output class="time-readout">${r?time(f.position)+' / '+time(r.duration):'– / –'}</output></div><div class="xrb-console-body"><div class="recordings-panel" role="tabpanel" aria-label="Recording list">${f.records.length?`<div class="list">${f.records.map(r=>row(f,r)).join('')}</div>`:'<div class="empty-note">No recordings yet.</div>'}</div></div></section><footer class="xrb-status-bar fixture-status" aria-label="Status bar"><button class="xrb-status-item" aria-label="More actions">⋮</button><span class="xrb-status-spacer"></span><button class="xrb-status-item">Jobs</button><button class="xrb-status-item">Logs</button><button class="xrb-status-item">Debug</button><button class="xrb-status-item xrb-console-item" aria-pressed="true">Recordings</button></footer>`;
+ syncTrack(f);
+ const drawer=f.el.querySelector('.fixture-drawer');
+ const record=f.el.querySelector('.record-button');if(f.mode==='recording')record.onclick=()=>finishCapture(f,'manual');else if(!record.disabled)record.onclick=()=>startCapture(f);
+ drawer.querySelector('.play-control').onclick=()=>{if(!disabled){f.mode='playing';render(f);}};
+ drawer.querySelector('.stop-control').onclick=()=>{f.mode='selected';f.position=r?.in||0;render(f);};
+ drawer.querySelector('.delete-selection').onclick=()=>confirmDelete(f);
+ for(const d of drawer.querySelectorAll('.recording-row')){
+  d.onclick=e=>{if(!e.target.closest('button,input'))select(f,d.dataset.id,e);};
+  const b=d.querySelector('[data-select]');
+  b.onclick=e=>{e.preventDefault();e.stopPropagation();select(f,b.dataset.select,e);};
+  b.oncontextmenu=e=>{e.preventDefault();menuTarget={f,id:b.dataset.select};const m=$('name-menu');m.hidden=false;m.style.left=Math.max(8,Math.min(e.clientX,innerWidth-170))+'px';m.style.top=Math.max(8,Math.min(e.clientY,innerHeight-65))+'px';$('rename-menu-action').focus();};
+  b.onkeydown=e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();const p=b.getBoundingClientRect();b.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:p.left,clientY:p.bottom}));}};
+ }
+ for(const side of ['in','out'])drawer.querySelector('.'+side+'-handle').oninput=e=>{if(!r)return;const value=Number(e.target.value);if(side==='in')r.in=Math.max(0,Math.min(value,r.out-.01));else r.out=Math.min(r.duration,Math.max(value,r.in+.01));f.position=Math.max(r.in,Math.min(f.position,r.out));if(f.mode==='playing')f.mode='selected';updateControls(f);};
+ drawer.querySelector('.position').oninput=e=>{if(r){f.position=Math.max(r.in,Math.min(r.out,Number(e.target.value)));syncTrack(f);}};
+ if(f.mode==='delete')confirmDelete(f);
+}
+function select(f,id,e={}){
+ f.primary=id;
+ const r=f.records.find(r=>r.id===f.primary);f.position=r?.in||0;if(f.mode==='playing')f.mode='selected';
+ // Keep row focus stable while selection changes.
+ for(const d of f.el.querySelectorAll('.recording-row')){d.dataset.selected=String(f.primary===d.dataset.id);d.querySelector('[data-select]')?.setAttribute('aria-pressed',String(f.primary===d.dataset.id));}
+ updateControls(f);
+}
+function updateControls(f){const status=f.el.querySelector('.xrb-run-status');if(!['recording','saving'].includes(f.mode)){status.textContent=f.mode==='playing'?'Playing '+(f.records.find(r=>r.id===f.primary)?.name||'recorded input'):f.mode==='unavailable'?'Ready':'Running';status.title=status.textContent;}const rec=f.el.querySelector('.record-button');rec.disabled=['playing','unavailable','saving'].includes(f.mode);rec.title=f.mode==='saving'?'Saving recording':f.mode==='playing'?'Stop playback before recording realtime input':f.mode==='unavailable'?'Start Hands or an app with Hand input':f.mode==='recording'?'Stop recording':'Record raw hands';rec.setAttribute('aria-label',rec.title);const r=f.records.find(r=>r.id===f.primary),disabled=!r||f.mode==='unavailable'||['recording','saving'].includes(f.mode);const play=f.el.querySelector('.play-control');play.disabled=disabled||f.mode==='playing';play.title=!r?'Select a recording.':f.mode==='unavailable'?'Start Hands or an app with Hand input.':f.mode==='recording'?'Finish recording and saving before replay.':'Play '+r.name;play.setAttribute('aria-label',play.title);f.el.querySelector('.position').disabled=disabled;f.el.querySelector('.stop-control').disabled=f.mode!=='playing';for(const side of ['in','out'])f.el.querySelector('.'+side+'-handle').disabled=!r;f.el.querySelector('.delete-selection').disabled=!r;syncTrack(f);}
+function syncTrack(f){if(['recording','saving'].includes(f.mode)){const pos=f.el.querySelector('.position');pos.max=String(f.maxClipSeconds);pos.value=String(f.captureElapsed||0);pos.title='Recording time: '+time(f.captureElapsed||0)+' / '+time(f.maxClipSeconds);f.el.querySelector('.time-readout').textContent=time(f.captureElapsed||0)+' / '+time(f.maxClipSeconds);f.el.querySelector('.time-readout').classList.add('capture-time');f.el.querySelector('.range-fill').hidden=true;for(const e of f.el.querySelectorAll('.range-handle,.handle-label'))e.hidden=true;return;}const r=f.records.find(r=>r.id===f.primary),duration=r?.duration||1;for(const input of f.el.querySelectorAll('.global-track input'))input.max=String(duration);const fill=f.el.querySelector('.range-fill');if(!fill)return;fill.hidden=!r;fill.style.left=(r?100*r.in/duration:0)+'%';fill.style.width=(r?100*(r.out-r.in)/duration:0)+'%';for(const side of ['in','out']){const handle=f.el.querySelector('.'+side+'-handle'),label=f.el.querySelector('.'+side+'-label');handle.value=String(r?.[side]||0);handle.title=(side==='in'?'In: ':'Out: ')+time(r?.[side]||0);label.hidden=!r;label.style.left=(r?100*r[side]/duration:0)+'%';}const pos=f.el.querySelector('.position');pos.value=String(r?f.position:0);pos.title='Position: '+time(f.position);f.el.querySelector('.time-readout').textContent=r?time(f.position)+' / '+time(duration):'– / –';if(r){const line=f.el.querySelector(`[data-range-for="${r.id}"]`);if(line)line.textContent=time(r.in)+' – '+time(r.out)+' of '+time(r.duration);}}
+function confirmDelete(f){const selected=f.records.find(r=>r.id===f.primary);if(f.el.querySelector('.fixture-confirm')||!selected)return;const overlay=document.createElement('div');overlay.className='fixture-scrim';const dialog=document.createElement('dialog');dialog.open=true;dialog.className='xrb-dialog fixture-confirm';dialog.setAttribute('aria-label','Delete recording confirmation');dialog.classList.add('ask');dialog.innerHTML=`<form><div class="xrb-dialog-header"><h3>Delete recording?</h3></div><p class="muted fixture-dialog-description">${esc(selected.name)}</p><div class="row ask-buttons"><span class="spacer"></span><button type="button" class="action-button cancel-delete">Cancel</button><button type="button" class="action-button danger-solid confirm-delete">Delete</button></div></form>`;f.el.append(overlay,dialog);dialog.querySelector('.cancel-delete').onclick=()=>{dialog.remove();overlay.remove();if(f.mode==='delete')f.mode='selected';};dialog.querySelector('.confirm-delete').onclick=()=>{const capturing=['recording','saving'].includes(f.mode);f.records=f.records.filter(r=>r.id!==selected.id);f.primary=null;if(!capturing)f.mode=f.records.length?'none':'empty';f.position=0;render(f);};}
+function rename(f,id,staticExample=false){const r=f.records.find(r=>r.id===id),host=f.el.querySelector(`[data-name-host="${id}"]`);if(!r||!host)return;f.el.querySelectorAll('.fixture-confirm,.fixture-scrim').forEach(e=>e.remove());const finish=(save,name)=>{if(save&&name)r.name=name;if(staticExample)return;render(f);f.el.querySelector(`[data-select="${id}"]`)?.focus({preventScroll:true});};const editor=window.mountNameEditor(host,{value:r.name,label:'Recording name',font:getComputedStyle(host),alignText:true,onCommit:name=>finish(true,name),onCancel:()=>finish(false)});editor.input.classList.add('rename');return editor;}
+for(const [mode,label] of specs){const article=document.createElement('article');article.className='drawer-example';article.innerHTML=`<h3>${label}</h3><div class="fixture-window"></div>`;$('drawer-states').append(article);const records=mode==='empty'?[]:structuredClone(base);if(mode==='saved')records.unshift({id:'take',name:'Untitled take',date:'Today · 14:40',in:0,out:8,duration:8,frames:480,hands:'1 / 1',provider:'Example tracker',size:'1.4 MiB'});const primary=['empty','none','recording'].includes(mode)?null:mode==='saved'?'take':'pinch';const f={mode,initialMode:mode,maxClipSeconds:clipLimit(pluginConfigExample),captureElapsed:mode==='recording'?18:0,captureStarted:performance.now()-(mode==='recording'?18000:0),el:article.querySelector('.fixture-window'),records,primary,position:mode==='playing'?8.2:mode==='range'?6:primary==='take'?0:2};if(mode==='range'){records[0].in=4;records[0].out=13;}fixtures.push(f);render(f);}
+$('record-state-strip').innerHTML=[['disabled','Disabled'],['running','Enabled · red dot'],['recording','Recording · pressed'],['saving','Saving']].map(([mode,label])=>`<article><h3>${label}</h3>${header(mode)}</article>`).join('');
+const renameFixture=fixtures.find(f=>f.mode==='rename');rename(renameFixture,'pinch',true);scrollTo(0,0);
+function startCapture(f){f.maxClipSeconds=clipLimit(pluginConfigExample);f.captureElapsed=0;f.captureStarted=performance.now();f.mode='recording';delete f.el.dataset.stopReason;render(f);}
+function finishCapture(f,reason='manual'){if(f.mode!=='recording')return;f.captureElapsed=Math.min(f.maxClipSeconds,Math.max(0,(performance.now()-f.captureStarted)/1000));f.el.dataset.stopReason=reason;f.mode='saving';render(f);setTimeout(()=>{const duration=Math.max(.01,Math.min(f.maxClipSeconds,Math.round(f.captureElapsed*100)/100)),id='take-'+crypto.randomUUID();f.records.unshift({id,name:'Untitled take',date:'Today · 14:40',in:0,out:duration,duration,frames:Math.round(duration*60),hands:'1 / 1',provider:'Example tracker',size:'1.4 MiB'});f.primary=id;f.position=0;f.mode='saved';render(f);},850);}
+const playingFixture=fixtures.find(f=>f.mode==='playing');const animation=setInterval(()=>{if(playingFixture.mode==='playing'){const r=playingFixture.records.find(r=>r.id===playingFixture.primary);if(r){playingFixture.position+=.1;if(playingFixture.position>=r.out)playingFixture.position=r.in;syncTrack(playingFixture);}}for(const f of fixtures)if(f.mode==='recording'){f.captureElapsed=Math.min(f.maxClipSeconds,Math.max(0,(performance.now()-f.captureStarted)/1000));syncTrack(f);if(f.captureElapsed>=f.maxClipSeconds)finishCapture(f,'max-duration');}},100);
+$('rename-menu-action').onclick=()=>{$('name-menu').hidden=true;if(menuTarget)rename(menuTarget.f,menuTarget.id);};document.addEventListener('pointerdown',e=>{if(!$('name-menu').contains(e.target))$('name-menu').hidden=true;});document.addEventListener('keydown',e=>{if(e.key==='Escape')$('name-menu').hidden=true;});window.addEventListener('pagehide',()=>clearInterval(animation));
+// Approval questions and review transport are intentionally absent from this portable reference.
+})();
+</script><script>
+const excerpt = document.createElement('pre');
+excerpt.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;margin:0;font:12px/1.6 var(--font-mono)';
+excerpt.textContent = '{\n  "kind": "xrbuild-hand-session", "version": 2,\n  "frameSpace": "panel-metres",\n  "processing": "provider-published",\n  "globalAdjustmentsApplied": false,\n  "samples": [{ "sequence": 1, "frame": {\n    "captureTimeMs": 123456.25, "hostTimeMs": 123472.5,\n    "hands": [{ "id": 7, "handedness": 1,\n      "keypoints": [[0, -0.06, 0.15], "…"], "scores": [0.93, "…"]\n    }]\n  }}]\n}\n';
+document.getElementById('json-excerpt').replaceChildren(excerpt);
+</script></body></html>

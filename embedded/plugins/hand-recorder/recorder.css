@@ -1,0 +1,30 @@
+.hand-recorder-transport { display:grid; grid-template-columns:auto auto minmax(0,1fr) auto; align-items:center; gap:8px; padding:6px var(--xrb-content-inline); min-height:54px; border-bottom:1px solid var(--line); background:var(--surface); }
+.hand-recorder-transport[hidden] { display:none; }
+.recorder-time { min-width:82px; text-align:right; font-size:.72rem; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.recorder-track { position:relative; height:38px; margin:0 8px; }
+.recorder-track .recorder-position { position:absolute; top:12px; left:0; width:100%; z-index:1; }
+.recorder-track .recorder-position::-webkit-slider-thumb { width:12px; height:12px; margin-top:3px; clip-path:polygon(50% 0,100% 100%,0 100%); }
+.recorder-track .recorder-position::-moz-range-thumb { width:12px; height:12px; clip-path:polygon(50% 0,100% 100%,0 100%); }
+.recorder-fill { position:absolute; top:18px; height:4px; background:var(--accent); opacity:.5; pointer-events:none; }
+.recorder-track .recorder-handle { position:absolute; inset:0; appearance:none; width:100%; height:38px; margin:0; padding:0; background:transparent; border:0; box-shadow:none; pointer-events:none; z-index:2; }
+.recorder-track input.recorder-handle::-webkit-slider-runnable-track { height:4px; background:transparent; }
+.recorder-track input.recorder-handle::-webkit-slider-thumb { appearance:none; width:6px; height:20px; margin-top:-18px; border:0; border-radius:2px; background:var(--accent); pointer-events:auto; cursor:ew-resize; }
+.recorder-track input.recorder-handle::-moz-range-track { height:4px; background:transparent; }
+.recorder-track input.recorder-handle::-moz-range-thumb { width:6px; height:20px; border:0; border-radius:2px; background:var(--accent); pointer-events:auto; cursor:ew-resize; }
+.recorder-track input.recorder-handle:disabled::-webkit-slider-thumb { pointer-events:none; background:var(--muted); }
+.recorder-handle:focus-visible { outline:none; }
+.recorder-track input.recorder-handle:focus-visible::-webkit-slider-thumb { outline:2px solid var(--accent); outline-offset:3px; }
+.recorder-in-label,.recorder-out-label { position:absolute; top:-1px; transform:translateX(-50%); pointer-events:none; font-size:9px; line-height:12px; color:var(--muted); background:var(--surface); padding:0 2px; z-index:3; }
+.hand-recorder-library > .list:has(> .empty-note) { display:flex; flex:1; }
+.hand-recorder-library .empty-note { margin:0; flex:1; }
+.recorder-row { grid-template-columns:4px minmax(0,1fr); cursor:pointer; }
+.recorder-row > .main,.recorder-row .title,.recorder-row .detail { display:block; }
+.recorder-row[data-selected="true"] { background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent); }
+.recorder-row[data-selected="true"] .stripe { background:var(--accent); }
+.recorder-name { display:block; width:100%; padding:0; border:0; border-radius:0; background:transparent; color:inherit; font:inherit; line-height:inherit; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.recorder-name:hover { color:var(--accent); }
+.recorder-row:has(.xrb-name-editor) .title { overflow:visible; }
+.recorder-row .xrb-name-editor { height:28px; }
+.recorder-menu { position:fixed; z-index:100; min-width:150px; }
+.xrb-run-control .recorder-record:disabled { color:var(--muted); }
+@media (max-width:560px) { .hand-recorder-transport { grid-template-columns:auto auto minmax(0,1fr); gap:4px 8px; } .recorder-track { grid-column:1 / -1; grid-row:2; margin-inline:10px; } .recorder-time { grid-column:3; grid-row:1; justify-self:end; } }
