@@ -8,6 +8,7 @@ import {plain,read} from './ownership.mjs';
 import {signingDir,signingKey,signingGuidance} from './signing.mjs';
 import {privateProcess} from './private-process.mjs';
 import {privateStorage} from './private-storage.mjs';
+import {ignoreSigningStorage} from './signing-ignore.mjs';
 const helper=fileURLToPath(new URL('./SigningIdentity.java',import.meta.url));
 const stat=async file=>fs.lstat(file).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
 const busy=()=>Error('Headset signing operation is active or was interrupted. Preserve signing storage; stop its owner and check the operation lock before retrying.');
@@ -41,6 +42,7 @@ async function privateDir(dir,restrict){
 }
 export async function ensureIdentity(paths,id,toolchain,{log=()=>{},signal,run=privateProcess,restrict=privateStorage,beforePublish}={}){
  const initial=await identityState(paths,id);
+ await ignoreSigningStorage(paths);
  if(initial==='complete'){await verifyIdentity(paths,id,toolchain,{run,restrict,signal});return false;}
  const dir=signingDir(paths,id),root=path.dirname(dir);
  await fs.mkdir(paths.config,{recursive:true});await plain(paths.config);

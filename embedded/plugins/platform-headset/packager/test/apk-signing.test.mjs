@@ -21,7 +21,7 @@ test('actual signer call uses fixed helper and binary stdin, never passwords in 
  });assert.equal(calls.length,2);assert.ok(calls[0].includes('sign'));assert.ok(calls[1].includes('verify'));
 });
 test('real disposable APK is signed and verified through private stdin with provisioned tools',{skip:!process.env.XRB_TEST_JDK||!process.env.XRB_TEST_SDK},async t=>{
- const root=await fixture(t),paths={config:path.join(root,'config')};await fs.mkdir(paths.config);
+ const root=await fixture(t),paths={workspace:root,config:path.join(root,'config')};await fs.mkdir(paths.config);
  const toolchain={jdkPath:process.env.XRB_TEST_JDK,sdkPath:process.env.XRB_TEST_SDK},id='com.example.synthetic';
  await ensureIdentity(paths,id,toolchain);const key=await signingKey(paths,id);
  const manifest=path.join(root,'AndroidManifest.xml'),aligned=path.join(root,'unsigned.apk'),signed=path.join(root,'signed.apk');

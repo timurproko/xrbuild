@@ -1,5 +1,6 @@
 // One source-payload policy and one copy plan, shared by entry auditing and materialization.
 import path from 'node:path';
+import { privateSigningPath } from './private-signing-path.ts';
 
 const INVALID_FILE = /[\\/:*?"<>|\x00-\x1f]/g;
 /**
@@ -16,7 +17,7 @@ export const sourceLaunchers = (name: string) => ({ cmd: `${name}.cmd`, sh: `${n
 
 const OMIT = new Set(['.git', '.gitmodules', '.hg', '.svn', '.xrbuild', '.xrb', 'node_modules', '.ds_store', 'thumbs.db', 'desktop.ini', '.cache', '.vite', '.parcel-cache', '.turbo', '.pytest_cache', '__pycache__', 'coverage', 'recordings', 'logs', '.ssh', '.aws', '.azure', '.kube', '.gnupg', '.npmrc', '.pnpmfile.cjs', 'pnpmfile.cjs']);
 export function sourcePayloadPath(relative: string): boolean {
-  return !relative.split('/').some(segment => OMIT.has(segment.toLowerCase()) || /^\.env(?:\.|$)/i.test(segment)
+  return !privateSigningPath(relative) && !relative.split('/').some(segment => OMIT.has(segment.toLowerCase()) || /^\.env(?:\.|$)/i.test(segment)
     || /^(?:secrets?|credentials?|id_rsa|id_ed25519)(?:\.|$)/i.test(segment)
     || /\.(?:pem|key|pfx|p12|jks|keystore|log)$/i.test(segment))
     // Tests and vendored packages' READMEs are not needed to run or rebuild the app; leaving them out keeps the

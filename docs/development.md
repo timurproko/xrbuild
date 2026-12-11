@@ -97,7 +97,7 @@ browser tests still mount the real panel page. No module bridge, source-path imp
   Approved embedded modules include consolidated Publisher, the authored hand implementation/recording compatibility library with its
   plugin-owned nested package (`plugins/*/samples/*`), and the explicitly configured headset packager.
   Seven public project groups preserve core/archive sections with desktop/no-input defaults and no deployment identity. The duplicate embedded starter is retired; New project still uses the canonical core template with its 3D icon/theme and required notices. Existing user projects and retained embedded working state are never deleted by product retirement.
-  Headset tools/signing are explicitly provisioned user state, never global discovery/downloads or bundled binary payloads.
+  Headset tools remain explicitly provisioned user state, never global discovery/downloads or bundled binaries. Explicit Build creates an absent per-app local signing identity automatically; existing/partial identities are never replaced. Signing storage is never copied into development snapshots.
   Hand source/build descriptors use public reviewed dependencies, user-owned state and synthetic default validation;
   unverified model/device payloads remain external and never start/download implicitly. Publisher local/production
   service IDs remain stable, production defaults disabled/unconfigured, and persistent local history lives outside build
@@ -260,7 +260,7 @@ workspace copying; first provisioning or an explicit source refresh is different
 
 Git metadata and build caches are excluded; CMake caches are not copied because they retain absolute source/output
 paths. Process locks and partial temporary/preparing/importing generations are omitted too; authored dependency
-lockfiles are retained. The source's active leases are never removed or adopted by the snapshot. Internal package-manager links are materialized as independent files; escaping/cyclic links are refused.
+lockfiles are retained. Private plugin signing directories (including control and temporary generations) are skipped before any read/copy, including canonical aliases and saved-JSON rebasing; unaccounted shared ordinary files are refused. Installed package-manager hardlinks remain materialized as independent files. New dev snapshots create their own local identities on first Build and cannot update an app signed with another workspace's key. Reuse preserves existing dev-only keys; Refresh atomically retains the old snapshot as a backup without reading/copying those keys into the new workspace. Keep encrypted identity backups separately. The source's active leases are never removed or adopted by the snapshot. Internal package-manager links are materialized as independent files; escaping/cyclic links are refused.
 Dangling links inside `node_modules` are reported and omitted without repairing the source; required missing
 packages still fail through their normal diagnostics. pnpm's absolute virtual-store metadata is rebased to the
 copy, and package-manager caches live under its isolated home, so later builds do not write through old store paths.

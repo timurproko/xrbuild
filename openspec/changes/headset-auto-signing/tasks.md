@@ -22,8 +22,8 @@
 
 ## 4. Private storage boundaries and local-development guidance
 
-- [ ] 4.1 Exclude the entire signing/control/generation subtree before snapshot reads, copies, refresh backups and JSON rebasing, including internal aliases; dev-workspace fixtures instrument secret reads and cover reused snapshots without deleting existing identities.
-- [ ] 4.2 Establish ignored signing storage before creating files and refuse already tracked signing paths; disposable repository fixtures prove ordinary staging cannot include new credentials and no real repository secret is inspected.
-- [ ] 4.3 Extend source-export and selected public-build leak fixtures with synthetic permanent/temporary signing sentinels; explicit sensitive inputs refuse while private non-input storage is absent from trees, artifacts and portable reports.
-- [ ] 4.4 Update root/headset READMEs and development/privacy guidance with automatic signing, both-file encrypted backup, uninstall/data-loss consequences, local-development-only scope and deferred secure import; compare every documented status/message against the focused fixtures.
+- [x] 4.1 Exclude the entire signing/control/generation subtree before snapshot reads, copies, refresh backups and JSON rebasing, including internal aliases; dev-workspace fixtures instrument secret reads and cover reused snapshots without deleting existing identities.
+- [x] 4.2 Establish ignored signing storage before creating files and refuse already tracked signing paths; disposable repository fixtures prove ordinary staging cannot include new credentials and no real repository secret is inspected.
+- [x] 4.3 Extend source-export and selected public-build leak fixtures with synthetic permanent/temporary signing sentinels; explicit sensitive inputs refuse while private non-input storage is absent from trees, artifacts and portable reports.
+- [x] 4.4 Update root/headset READMEs and development/privacy guidance with automatic signing, both-file encrypted backup, uninstall/data-loss consequences, local-development-only scope and deferred secure import; compare every documented status/message against the focused fixtures.
 - [ ] 4.5 Only after UX approval and working automatic signing, launch this worktree's dev panel on port 5194 with its own outside-checkout isolated snapshot and no source signing material copied; report the reachable URL and dev-snapshot-only identities, leaving only this requested preview running for the person.

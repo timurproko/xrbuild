@@ -27,6 +27,11 @@ test('source payload retains dot folders and dependency outputs, but not Git, in
   for (const file of ['.git/index', 'src/node_modules/helper/index.js', '.cache/index.js', 'src/.vite/out.js', '.env', '.hidden/.env.local', 'secrets/config.json', '.ssh/id_ecdsa', '.aws/credentials', '.azure/accessTokens.json', '.hidden/credentials.json', '.hidden/key.pem', '.xrbuild/private.js', '.npmrc']) assert.equal(sourcePayloadPath(file), false, file);
 });
 
+test('private plugin signing subtrees are excluded wholesale, but authored signing assets stay', () => {
+  for (const file of ['config/plugins/platform-neutral/signing', 'config/plugins/platform-neutral/signing/com.example.app/android.keystore', 'config/plugins/platform-neutral/signing/com.example.app/secret.json', 'config/plugins/platform-neutral/signing/.control/app.lock', 'config/plugins/platform-neutral/signing/.app.preparing-123/neutral.bin', 'CONFIG/PLUGINS/platform-neutral/SIGNING/app/neutral.bin']) assert.equal(sourcePayloadPath(file), false, file);
+  assert.equal(sourcePayloadPath('src/signing/widget.js'), true);
+});
+
 test('one plan defines both copy destinations and audited paths, including nested selected sources', () => {
   const app = path.resolve('fixture/app'), runtime = path.join(app, 'runtime');
   const inventory = (files: string[]) => ({ files, hashes: Object.fromEntries(files.map(file => [file, `hash:${file}`])) });

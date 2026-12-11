@@ -11,6 +11,7 @@ import { embeddedProjectRoot } from './embedded-project-state.ts';
 import { buildJson, inputHash, metadataText } from './embedded-inputs.ts';
 import { projectManifest } from './projects.ts';
 import { projectStateKey } from './project-run-settings.ts';
+import { privateSigningPath } from './private-signing-path.ts';
 import { MESH_RUNTIME_RECEIPT, meshUserRoot } from './hand-mesh-runtime.ts';
 export { defaultDevSnapshotRoot } from '@xr-build/dev-panel';
 
@@ -71,6 +72,7 @@ export async function devPluginStamp(source: string, part: 'all' | 'code' | 'set
 
 /** Materialize internal package-manager links as independent files; no writable links survive copying. */
 async function copyTree(source: string, destination: string, boundary: string, excludeCaches = true, ancestors = new Set<string>(), log: (line: string) => void = () => {}, copied: () => void = () => {}, omit: (directory: string, name: string) => boolean = () => false): Promise<void> {
+  if (privateSigningPath(source)) return; // Before realpath/stat/readdir: never open signing storage.
   const real = await fs.realpath(source).catch(async (error: NodeJS.ErrnoException) => {
     // pnpm can retain dangling aliases for packages no longer installed. Do not repair the live workspace.
     if (error.code === 'ENOENT' && path.relative(boundary, source).split(path.sep).includes('node_modules') && (await fs.lstat(source)).isSymbolicLink()) {
@@ -81,7 +83,7 @@ async function copyTree(source: string, destination: string, boundary: string, e
     }
     throw error;
   });
-  if (!real) return;
+  if (!real || privateSigningPath(real)) return; // Internal aliases cannot reintroduce the private tree.
   if (!inside(boundary, real)) throw new Error(`Snapshot refuses a link outside its source: ${source}`);
   const stat = await fs.stat(real);
   if (stat.isDirectory()) {
@@ -93,13 +95,14 @@ async function copyTree(source: string, destination: string, boundary: string, e
     for (const name of await fs.readdir(real)) {
       // A prepared runtime is copied exactly (excludeCaches off): its own files can be named like locks, for example the
       // empty `.lock` markers a Python install ships, and its receipt lists them.
-      if (name === '.git' || excludeCaches && transientSnapshotEntry(name) || omit(real, name) || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
+      if (privateSigningPath(path.join(real, name)) || name === '.git' || excludeCaches && transientSnapshotEntry(name) || omit(real, name) || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
       await copyTree(path.join(real, name), path.join(destination, name), boundary, excludeCaches, next, log, copied, omit);
     }
     // After the package itself exists, so mutually dependent packages find each other already copied.
     if (real !== source) await copyStoreSiblings(real, destination, boundary, excludeCaches, next, log, copied, omit);
   } else {
     if (!stat.isFile()) throw new Error(`Snapshot refuses a special file: ${source}`);
+    if (stat.nlink !== 1 && !path.relative(boundary, real).split(path.sep).includes('node_modules')) throw new Error(`Snapshot refuses an unaccounted shared file: ${source}`);
     await fs.copyFile(real, destination, constants.COPYFILE_EXCL);
     const after = await fs.stat(real);
     if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ino !== stat.ino) throw new Error(`Source changed during copy: ${source}`);
@@ -136,6 +139,9 @@ async function rebaseSavedPaths(workspace: string, mappings: Array<[string, stri
     return value;
   };
   const visit = async (file: string): Promise<void> => {
+    if (privateSigningPath(file)) return;
+    const canonical = await fs.realpath(file).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+    if (!canonical || privateSigningPath(canonical)) return;
     const stat = await fs.stat(file).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
     if (!stat) return;
     if (stat.isDirectory()) {
@@ -154,7 +160,16 @@ async function rebaseSavedPaths(workspace: string, mappings: Array<[string, stri
 // pnpm records absolute virtual-store paths even when all package links are relative.
 // Leaving those in a copy can make a later install target the original workspace.
 async function rebasePackageMetadata(physical: string, final: string, source: string, home: string): Promise<void> {
-  for (const relative of await fs.readdir(physical, { recursive: true })) {
+  const files: string[] = [];
+  const collect = async (directory: string, prefix = ''): Promise<void> => {
+    for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+      const file = path.join(directory, entry.name), relative = path.join(prefix, entry.name);
+      if (privateSigningPath(file) || entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) await collect(file, relative); else files.push(relative);
+    }
+  };
+  await collect(physical);
+  for (const relative of files) {
     if (path.basename(relative) !== '.modules.yaml' || !relative.split(path.sep).includes('node_modules')) continue;
     const file = path.join(physical, relative), raw = await fs.readFile(file, 'utf8');
     const content = raw.replace(/^(virtualStoreDir|storeDir):\s*(.+)$/gm, (_line, key: string, scalar: string) => {

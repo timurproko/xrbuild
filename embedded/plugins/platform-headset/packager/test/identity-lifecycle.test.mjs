@@ -7,7 +7,7 @@ import {privateStorage} from '../src/private-storage.mjs';
 import {privateProcess} from '../src/private-process.mjs';
 async function fixture(t){
  const scratch=process.env.XRB_TEST_ROOT;assert.ok(scratch,'Set XRB_TEST_ROOT to disposable task storage');await fs.mkdir(scratch,{recursive:true});
- const root=await fs.mkdtemp(path.join(scratch,'identity-')),paths={config:path.join(root,'config')};await fs.mkdir(paths.config);
+ const root=await fs.mkdtemp(path.join(scratch,'identity-')),paths={workspace:root,config:path.join(root,'config')};await fs.mkdir(paths.config);
  const id='com.example.synthetic',dir=path.join(paths.config,'signing',id),toolchain={jdkPath:process.env.XRB_TEST_JDK??path.join(root,'jdk')},calls=[];
  const run=async(command,args,o={})=>{
   calls.push({command,args:[...args],input:Buffer.from(o.input??'')});o.signal?.throwIfAborted();
@@ -74,6 +74,6 @@ test('real provisioned JDK generates and verifies a disposable identity and refu
  await assert.rejects(verifyIdentity(f.paths,f.id,f.toolchain),/invalid or does not match/);
  const from=path.join(f.root,'from'),to=path.join(f.root,'to');await fs.mkdir(from);await fs.mkdir(to);await fs.writeFile(path.join(from,'sentinel'),'keep');
  const helper=new URL('../src/SigningIdentity.java',import.meta.url);const {fileURLToPath}=await import('node:url');
- await assert.rejects(privateProcess(path.join(f.toolchain.jdkPath,'bin/java.exe'),[fileURLToPath(helper),'publish',from,to]));
+ await assert.rejects(privateProcess(path.join(f.toolchain.jdkPath,'bin',process.platform==='win32'?'java.exe':'java'),[fileURLToPath(helper),'publish',from,to]));
  assert.equal(await fs.readFile(path.join(from,'sentinel'),'utf8'),'keep');assert.deepEqual(await fs.readdir(to),[]);
 });

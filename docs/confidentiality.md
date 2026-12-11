@@ -66,6 +66,10 @@ A package is the customer's app, so nothing it ships names the build tool (`xrb`
 - Never put private repository links, source inventories or client details in anything public: code,
   documentation, specifications or commit messages.
 
+## Local signing identities
+
+Per-app headset signing storage under `config/plugins/platform-headset/signing/` is private machine state, including operation controls and temporary generations. Explicit Build creates an absent identity automatically with current-user permissions; existing/partial files are never replaced. Before writing secrets, Build establishes the workspace ignore entry and refuses already tracked signing paths. Never force-add signing material. Development snapshot copying skips the subtree before reading its contents, including aliases; package and source gates refuse signing material. Keep both identity files in a private encrypted backup outside Git and snapshots. These are local-development identities, not release signing; losing the original key prevents updates to installed apps.
+
 ## Public export
 
 - Moving private source into this repository is a separate decision, never a side effect of other work. Approval

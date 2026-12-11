@@ -65,6 +65,41 @@ test('snapshot omits process locks and partial setup state but keeps authored de
   assert.equal(await fs.readFile(path.join(f.source, 'plugins/tracker/setup.lock'), 'utf8'), 'in progress', 'source lock is never removed');
 });
 
+test('snapshot skips signing before reads, including aliases, and refresh preserves only old dev identities', async t => {
+  const f = await fixture(t), signing = 'config/plugins/platform-neutral/signing';
+  await f.write(`${signing}/com.example.app/secret.json`, { password: 'synthetic-only-password', location: f.source });
+  await f.write(`${signing}/com.example.app/android.keystore`, 'synthetic-only-key');
+  await f.write(`${signing}/.com.example.app.preparing-crashed/sentinel.bin`, 'synthetic-only-generation');
+  await f.write('projects/unsorted/sample/signing/art.js', 'ordinary authored asset');
+  await fs.symlink(path.join(f.source, signing), path.join(f.source, 'alias-to-private-signing'), 'junction');
+  const originalRead = fs.readFile.bind(fs);
+  for (const method of ['readFile', 'copyFile', 'readdir'] as const) {
+    const original = fs[method].bind(fs) as (...args: any[]) => any;
+    t.mock.method(fs, method, (...args: any[]) => {
+      assert.ok(!String(args[0]).replaceAll('\\', '/').includes('/config/plugins/platform-neutral/signing'), `must skip private ${method}`);
+      return original(...args);
+    });
+  }
+  const first = await prepareDevSnapshot(f.options);
+  await assert.rejects(fs.access(path.join(first.workspace, signing)));
+  await assert.rejects(fs.access(path.join(first.workspace, 'alias-to-private-signing')));
+  assert.equal(await originalRead(path.join(first.workspace, 'projects/unsorted/sample/signing/art.js'), 'utf8'), 'ordinary authored asset');
+  const devKey = path.join(first.workspace, signing, 'com.example.dev/secret.json');
+  await fs.mkdir(path.dirname(devKey), { recursive: true }); await fs.writeFile(devKey, 'dev-only-identity');
+  await prepareDevSnapshot(f.options);
+  assert.equal(await originalRead(devKey, 'utf8'), 'dev-only-identity');
+  const refreshed = await prepareDevSnapshot({ ...f.options, refresh: true });
+  await assert.rejects(fs.access(path.join(refreshed.workspace, signing)));
+  assert.equal(await originalRead(path.join(refreshed.backup!, 'workspace', signing, 'com.example.dev/secret.json'), 'utf8'), 'dev-only-identity');
+});
+
+test('snapshot refuses unaccounted hardlink aliases without copying their private bytes', async t => {
+  const f = await fixture(t);
+  await f.write('config/plugins/platform-neutral/signing/com.example.app/secret.json', 'synthetic-private');
+  await fs.link(path.join(f.source, 'config/plugins/platform-neutral/signing/com.example.app/secret.json'), path.join(f.source, 'unaccounted.bin'));
+  await assert.rejects(prepareDevSnapshot(f.options), /unaccounted shared file/);
+});
+
 test('relaunch reuses unchanged plugin files and settings without copying', async t => {
   const f = await fixture(t), lines: string[] = [];
   const first = await prepareDevSnapshot(f.options), binary = path.join(first.workspace, 'plugins/tracker/bin/provider.dll');
