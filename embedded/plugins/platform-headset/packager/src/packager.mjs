@@ -10,12 +10,8 @@ import {loadToolchain,toolchainDescriptor,toolchainSteps} from './toolchain.mjs'
 import {installAndroidSdk,installGradle,installJdk,installLibrary} from './install.mjs';
 import {buildApk} from './mobile-build.mjs';
 import {verifyApkAssets} from './apk-assets.mjs';
-export function launcherRoute(value){
- if(typeof value!=='string'||!value)throw Error('Publish the WebXR app or select a publisher before building its headset package');
- if(/[%\\\s]/.test(value))throw Error('The WebXR launch URL must be a clean HTTPS route');
- const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname.includes('%'))throw Error('The WebXR launch URL must be a clean HTTPS route');
- if(!u.pathname.endsWith('/'))u.pathname+='/';return{url:u.href,host:u.host,scopePath:u.pathname};
-}
+import {contentSource, startMode} from './content-source.mjs';
+export {launcherRoute} from './content-source.mjs';
 export async function serveIcon(icon){
  const server=http.createServer((req,res)=>{if(req.method!=='GET'||req.url!=='/icon.png'){res.writeHead(404).end();return;}res.writeHead(200,{'content-type':'image/png','cache-control':'no-store'}).end(icon);});
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
@@ -45,7 +41,8 @@ export async function createPackager(context,dependencies={}){
    const embed=o.project.embed!==false;
    const assets={built:embed?o.built:{...o.built,files:{}},source:o.source};
    const errors=identityErrors(identity);if(errors.length)throw Error(errors.map(e=>e.message).join('; '));
-   const launch=embed?{url:'https://appassets.androidplatform.net/app/',host:'appassets.androidplatform.net',scopePath:'/app/'}:launcherRoute(launchUrl),toolchain=await load(context),id=identity.id,version=identity.version??'0.1.0';
+   const content=contentSource(embed,launchUrl),mode=startMode(o.project.headsetStartMode);
+   const launch=content.kind==='bundled'?{url:'APK-local app content',host:'127.0.0.1',scopePath:'/app/'}:content,toolchain=await load(context),id=identity.id,version=identity.version??'0.1.0';
    const out=await writable(paths,o.out);
    for(const tree of[o.built,o.source])if(inside(tree.root,out)||inside(out,tree.root))throw Error('Headset output aliases a verified input');
    const key=await signingKey(paths,id),keyBefore=await read(key.keystore,8*1024*1024),secretFile=path.join(signingDir(paths,id),'secret.json'),secretBefore=await read(secretFile);
@@ -63,7 +60,7 @@ export async function createPackager(context,dependencies={}){
       const icon=defaultIcon??await read(path.join(o.built.root,'app-icon.png'),8*1024*1024);
       if(icon.length<24||icon.toString('hex',0,8)!=='89504e470d0a1a0a')throw Error('Headset icon must be PNG');
       const local=await serveIcon(icon);let apk;
-      try{apk=await build({projectDir:path.join(work,'mobile'),cacheDir:path.join(out,'.headset-cache','gradle'),packageId:id,title:identity.title,embed,iconBytes:icon,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,version,versionCode:versionCode(version),assets,...key,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
+      try{apk=await build({projectDir:path.join(work,'mobile'),cacheDir:path.join(out,'.headset-cache','gradle'),packageId:id,title:identity.title,embed,content,startMode:mode,iconBytes:icon,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,version,versionCode:versionCode(version),assets,...key,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
       if(!inside(work,path.resolve(apk)))throw Error('Headset toolchain output escaped its generation');
       const bytes=await read(apk,256*1024*1024);if(!bytes.length)throw Error('Headset toolchain produced an empty package');
       verifyApkAssets(bytes,assets);

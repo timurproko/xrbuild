@@ -11,10 +11,10 @@ Approved capability implementation: do not wait for PR #182. Honor Custom `app.j
 
 ## 2. Content adapters independently deliver bundled or published assets
 
-- [ ] 2.1 Extract content-source resolution from project-shell selection, preserving online publication admission and exact app/source inventory membership; exercise both descriptors and publication failures in focused packager tests.
-- [ ] 2.2 Implement generated APK-local serving of the exact app inventory on loopback with bounded GET/HEAD, validated Host/namespace/path, correct MIME and no source-export or arbitrary-file access; run executable generated-server tests for valid bytes and adversarial requests.
-- [ ] 2.3 Implement readiness before navigation, foreground service ownership, explicit Stop, launch replacement and bounded idle cleanup without activity-pause shutdown; test foreground handoff, resume, stopped/replaced sessions and failure cleanup.
-- [ ] 2.4 Document local-content lifetime, offline first-launch semantics and service prerequisites in the integration README; prove online mode starts no server and local misses never fall through to published content.
+- [x] 2.1 Extract content-source resolution from project-shell selection, preserving online publication admission and exact app/source inventory membership; exercise both descriptors and publication failures in focused packager tests.
+- [x] 2.2 Implement generated APK-local serving of the exact app inventory on loopback with bounded GET/HEAD, validated Host/namespace/path, correct MIME and no source-export or arbitrary-file access; run executable generated-server tests for valid bytes and adversarial requests.
+- [x] 2.3 Implement readiness before navigation, foreground service ownership, explicit Stop, launch replacement and bounded idle cleanup without activity-pause shutdown; test foreground handoff, resume, stopped/replaced sessions and failure cleanup.
+- [x] 2.4 Document local-content lifetime, offline first-launch semantics and service prerequisites in the integration README; prove online mode starts no server and local misses never fall through to published content.
 
 ## 3. One mode-aware browser shell packages all four combinations
 

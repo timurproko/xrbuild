@@ -6,6 +6,17 @@ One `headset`/`webxr` packager offers two modes. **Embed** (the default) runs th
 
 The default is **unconfigured**. Discovery reads no global mobile-tool configuration, signing directory or environment override. Product source is read-only; service factories receive explicit core, selected user workspace and effective config. Configure only that workspace's `config/plugins/platform-headset/config.json` after reviewing the external toolchain; unknown config fields are preserved by the core.
 
+## Independent content adapter
+
+The new common-shell path uses a content descriptor independently of start mode. Bundled content is served only
+on device loopback from the exact `assets/app/` inventory, behind an unpredictable launch namespace. The source
+archive is never served; unknown paths, traversal, foreign Host values and non-GET/HEAD methods are refused.
+There is no network fallback or HTTP control endpoint. The app-owned foreground service starts before navigation,
+keeps content available across browser handoff/resume, offers a notification **Stop**, and stops after 15 minutes
+without an asset request. Active local runtime pages renew the lease with a periodic HEAD of their own page.
+Online content starts no local service. The browser's secure-context, trust and immersive activation behavior on
+loopback still requires the owner's cold-launch check; executable JVM transport/lifecycle models are not device proof.
+
 ## Explicit user toolchain
 
 Provision optional tools yourself after reviewing their source/versions/licenses. No tool library, SDK, JDK, build system, device binary or signing material is redistributed or fetched by this package. Headset setup (Build tab → Setup) installs the tools, writes `toolchain.json` and sets `toolchainConfigured` for you; both keys are kept in this plugin's `config.json` and are not shown in Settings. To use your own toolchain instead, create the relative `toolchainFile` (default `toolchain.json`) in this plugin's user config directory, then set `toolchainConfigured` to `true` in `config.json`.
