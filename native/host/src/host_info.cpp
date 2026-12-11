@@ -92,7 +92,7 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<Cef
   if (recordedInputBrowsers_.contains(browser->GetIdentifier())) {
     try {
       if (recordedInputs_.size() >= 2) { recordedInputs_.front()->release("context-limit"); recordedInputs_.erase(recordedInputs_.begin()); }
-      CefRefPtr<recordedinput::RendererBridge> input = new recordedinput::RendererBridge(frame, context, ++recordedGeneration_);
+      CefRefPtr<recordedinput::RendererBridge> input = new recordedinput::RendererBridge(frame, context, ++recordedContextSerial_);
       recordedInputs_.push_back(input);
       host->SetValue("recordedInputListen", CefV8Value::CreateFunction("recordedInputListen", input), kFrozen);
       host->SetValue("recordedInputSend", CefV8Value::CreateFunction("recordedInputSend", input), kFrozen);

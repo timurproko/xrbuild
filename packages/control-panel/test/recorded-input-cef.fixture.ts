@@ -23,7 +23,7 @@ const wait = async (predicate: () => boolean, timeout = 7000) => {
   const end = performance.now() + timeout;
   while (!predicate()) { if (performance.now() > end) throw new Error('CEF consumer boundary did not reach expected state'); await new Promise(r => setTimeout(r, 10)); }
 };
-async function setup(t: any, noModes = false) {
+async function setup(t: any, noModes = false, crossSite = false) {
   assert.ok(runtime, 'Native runtime is required in this explicit lane');
   const scratch = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'recorded-cef-'));
@@ -41,14 +41,15 @@ async function setup(t: any, noModes = false) {
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const origin = `http://127.0.0.1:${(server.address() as any).port}`;
-  const url = `${origin}/root?app-panel=${encodeURIComponent(origin + '/')}&app-project=root&app-hand=off&app-mouse=1`;
+  const rootOrigin = crossSite ? origin.replace('127.0.0.1', 'localhost') : origin;
+  const url = `${rootOrigin}/root?app-panel=${encodeURIComponent(origin + '/')}&app-project=root&app-hand=off&app-mouse=1`;
   const childUrl = appLaunchUrl(`${origin}/preview/child/index.html`, { returnUrl: url });
   let wall = 1000; const approvals: object[] = [];
   const broker = new RecordedInputBroker({ now: () => wall });
   const run = new ManagedNativeInputRun(broker, { origin, root: { url, appId: 'root', surfaceId: 'native-main', label: 'Fixture root', enabledKinds: tracks.map(t => t.kind) },
     async approveDocument(href, root) { const result = nativeInputDocumentPolicy(href, root, origin, [{ prefix: '/preview/child/', generations: false, appId: 'child', label: 'Fixture child', enabledKinds: ['hands'] }]); approvals.push({ url: href, approved: result }); return result; } });
   const lifecycle: object[] = []; const receive = (run as any).receive.bind(run);
-  (run as any).receive = (bytes: Buffer) => { const p = JSON.parse(bytes.toString()); lifecycle.push({ type: p.type, generation: p.documentGeneration, error: p.error, reason: p.reason, supported: p.supported }); receive(bytes); };
+  (run as any).receive = (bytes: Buffer) => { const p = JSON.parse(bytes.toString()); lifecycle.push({ type: p.type, generation: p.documentGeneration, frameId: p.frameId, error: p.error, reason: p.reason, supported: p.supported }); receive(bytes); };
   const modes = path.join(root, 'fixture-modes.json'); await fs.writeFile(modes, JSON.stringify(noModes ? [] : tracks.map(t => ({ kind: t.kind, schema: t.schema, mode: t.mode, available: true, reason: '' }))));
   const child = spawn(path.join(runtime!, 'recorded-input-cef-tests.exe'), [url, path.join(root, 'cache'), modes], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, APP_RECORDED_INPUT: JSON.stringify(run.bootstrap) } });
   let output = '', lines = ''; const exited = new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
@@ -67,15 +68,16 @@ async function setup(t: any, noModes = false) {
     // Join only our fixture process. Never discover/kill a tracker, host singleton or external browser.
     await fs.writeFile(path.join(root, 'state.json'), JSON.stringify({ targets: cap.targets(), closed: (run as any).closed, generation: (run as any).generation,
       approvals, lifecycle, cleanup: await Promise.race([(run as any).authority?.cleanup, Promise.resolve('pending')]), documents: [...(run as any).scopes.values()].map((s: any) => ({ generation: s.document.documentGeneration, url: s.document.url, retired: s.retired, alive: s.alive, registered: s.registered })), snapshots: [...snapshots] }, null, 2));
+    const exitPage = new URL([...(run as any).scopes.values()].at(-1)?.document.url ?? url).pathname;
     run.close(); await broker.close();
-    if (child.exitCode === null) { await command('done', {}, snapshots.has('/preview/child/index.html') ? '/preview/child/index.html' : '/root', false); const timer = setTimeout(() => child.kill(), 3000); await exited.catch(() => {}); clearTimeout(timer); }
+    if (child.exitCode === null) { await command('done', {}, exitPage, false); const timer = setTimeout(() => child.kill(), 3000); await exited.catch(() => {}); clearTimeout(timer); }
     server.closeAllConnections(); await new Promise<void>(r => server.close(() => r()));
     await fs.writeFile(path.join(root, 'diagnostics.log'), output);
     // Preserve fixture evidence with no bootstrap key, private nonce or routine typed payload logs.
   });
   await wait(() => snapshots.has('/root')); if (!noModes) await wait(() => cap.targets().targets.length === 1);
   let requestId = 0, state: RecordedInputState;
-  return { root, run, broker, cap, command, snapshots, childUrl, target: () => cap.targets().targets[0],
+  return { root, run, broker, cap, command, snapshots, childUrl, url, lifecycle, target: () => cap.targets().targets[0],
     async adopt() { const target = cap.targets().targets[0]; return state = await cap.adopt({ requestId: `fixture-${++requestId}`, targetId: target.targetId, targetEpoch: target.targetEpoch, consumerEpoch: target.consumerEpoch, clipId: 'synthetic-clip', tracks, durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: 0 }); },
     async control(action: Parameters<typeof cap.control>[0]['action']) { const s = cap.state(state.leaseId); return state = await cap.control({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, commandId: s.commandId + 1, action }); },
     send(event: RecordedInputEvent, nextOffsetMs: number | null) { const s = cap.state(state.leaseId); return cap.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: s.consumedSequence + 1, event, nextOffsetMs, phase: 'play' }); },
@@ -111,6 +113,27 @@ test('real CEF retains cleanup-only resync after URL retirement, then admits the
   await f.command('navigate', { url: f.childUrl }, '/root', false); await wait(() => f.cap.targets().targets.length === 1);
   const target = f.target(); assert.equal(target.label, 'Fixture child'); assert.equal(target.targetId, original.targetId); assert.notEqual(target.consumerEpoch, original.consumerEpoch);
   assert.deepEqual(target.supported.filter(s => s.enabled).map(s => s.kind), ['hands']); await assert.rejects(f.adopt(), /kind-disabled/);
+});
+
+test('real CEF cross-site child and return use browser-owned generations and reject old consumers', { skip: !enabled, timeout: 30000 }, async t => {
+  const f = await setup(t, false, true), original = f.target();
+  assert.notEqual(new URL(f.url).hostname, new URL(f.childUrl).hostname);
+  assert.ok(nativeInputDocumentPolicy(f.childUrl, f.run.bootstrap.root, new URL(f.childUrl).origin,
+    [{ prefix: '/preview/child/', generations: false, appId: 'child', label: 'Fixture child', enabledKinds: ['hands'] }]));
+  await f.command('navigate', { url: f.childUrl }, '/root', false);
+  await wait(() => f.target()?.consumerEpoch !== original.consumerEpoch && f.target()?.label === 'Fixture child');
+  const child = f.target();
+  assert.deepEqual(child.supported.filter(s => s.enabled).map(s => s.kind), ['hands']);
+  await f.command('navigate', { url: f.url }, '/preview/child/index.html', false);
+  await wait(() => f.target()?.label === original.label && f.target()?.consumerEpoch !== original.consumerEpoch);
+  const returned = f.target(); assert.notEqual(returned.consumerEpoch, child.consumerEpoch);
+  assert.deepEqual(returned.supported.filter(s => s.enabled).map(s => s.kind), tracks.map(t => t.kind));
+  for (const [index, old] of [original, child].entries()) await assert.rejects(f.cap.adopt({ requestId: `stale-${index}`, targetId: old.targetId,
+    targetEpoch: old.targetEpoch, consumerEpoch: old.consumerEpoch, clipId: 'old-context', tracks, durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: null }), /target-unavailable/);
+  const documents = f.lifecycle.filter((p: any) => p.type === 'document') as { generation: number; frameId: string }[];
+  assert.equal(documents.length, 3); assert.notEqual(documents[0].frameId, documents[1].frameId, 'actual cross-process main frame replacement');
+  assert.ok(documents.every((p, i) => !i || p.generation > documents[i - 1].generation), 'run-wide observations do not restart with renderer-local counters');
+  await f.adopt(); await f.control('release');
 });
 
 test('real CEF cannot turn a wrong-role applied reply into consumption credit', { skip: !enabled, timeout: 25000 }, async t => {

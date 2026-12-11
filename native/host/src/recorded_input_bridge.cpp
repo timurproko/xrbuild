@@ -26,7 +26,7 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
   struct Scope {
     CefRefPtr<CefFrame> frame;
     std::string key, url;
-    uint64_t generation = 0;
+    uint64_t generation = 0, rendererSerial = 0;
     bool retired = false, alive = true, leaseSeen = false;
     Json permit;
     std::optional<DocumentGrant> grant;
@@ -37,7 +37,8 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
   CefRefPtr<CefBrowser> browser;
   std::map<std::string, Scope> scopes;
   std::function<Json()> modes;
-  uint64_t generation = 0;
+  uint64_t generation = 0, rendererSerial = 0;
+  std::string observedFrame;
   bool closed = false;
   Impl(Json boot, std::function<Json()> available) : session(boot), modes(std::move(available)) {
     authority = std::make_shared<DocumentAuthority>(boot.at("epoch"), std::vector<Route>{route(boot.at("root"))}, meshpage::randomCredential);
@@ -175,20 +176,28 @@ bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
     if (args->GetSize() != 4 || args->GetType(0) != VTYPE_STRING || args->GetType(1) != VTYPE_STRING || args->GetType(2) != VTYPE_STRING || args->GetType(3) != VTYPE_STRING) return true;
     const std::string id = args->GetString(0).ToString(), serial = args->GetString(1).ToString(), url = args->GetString(2).ToString();
     if (!key(id) || serial.empty() || serial.size() > 16 || serial.find_first_not_of("0123456789") != std::string::npos || url.size() > 8192) return true;
-    const uint64_t generation = std::stoull(serial); auto found = p_->scopes.find(id);
+    const uint64_t rendererSerial = std::stoull(serial); auto found = p_->scopes.find(id);
+    if (!rendererSerial || rendererSerial > 9007199254740991ULL) return true;
     if (name == "recorded-input-created") {
-      if (found != p_->scopes.end() || generation <= p_->generation || generation > 9007199254740991ULL || frame->GetURL().ToString() != url) return true;
+      const auto frameId = frame->GetIdentifier().ToString();
+      // CEF has already established the actual current main frame above. Renderer counters
+      // restart across processes: compare local serials ONLY within that exact frame.
+      if (found != p_->scopes.end() || frame->GetURL().ToString() != url
+          || frameId == p_->observedFrame && rendererSerial <= p_->rendererSerial) return true;
+      if (p_->generation >= 9007199254740991ULL) throw std::invalid_argument("native-generation-bound");
       p_->retireCurrent();
       std::vector<std::string> discard;
       for (const auto& [old, s] : p_->scopes) if (s.retired && !s.leaseSeen && s.operations.empty()) discard.push_back(old);
       for (const auto& old : discard) p_->forget(old);
       if (p_->scopes.size() >= 2) throw std::invalid_argument("native-context-bound");
-      p_->generation = generation;
-      Impl::Scope s; s.frame = frame; s.key = id; s.url = url; s.generation = generation; p_->scopes.emplace(id, std::move(s));
+      const auto generation = ++p_->generation; // Sole run-wide observation clock, owned by the browser.
+      p_->observedFrame = frameId; p_->rendererSerial = rendererSerial;
+      Impl::Scope s; s.frame = frame; s.key = id; s.url = url; s.generation = generation; s.rendererSerial = rendererSerial; p_->scopes.emplace(id, std::move(s));
       p_->session.publish({{"type", "document"}, {"context", id}, {"runEpoch", p_->session.bootstrap().at("epoch")}, {"browserId", browser->GetIdentifier()},
         {"frameId", frame->GetIdentifier().ToString()}, {"documentGeneration", generation}, {"url", url}, {"isMainFrame", true}}); return true;
     }
-    if (found == p_->scopes.end() || found->second.generation != generation || found->second.url != url) return true;
+    if (found == p_->scopes.end() || found->second.rendererSerial != rendererSerial || found->second.url != url
+        || !found->second.frame || found->second.frame->GetIdentifier() != frame->GetIdentifier()) return true;
     auto& s = found->second;
     if (name == "recorded-input-released") { p_->lost(s, args->GetString(3).ToString()); return true; }
     const std::string text = args->GetString(3).ToString(); if (text.empty() || text.size() > kResponseBytes) throw std::invalid_argument("native-response-bound");
@@ -212,8 +221,8 @@ bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
   return true;
 }
 
-RendererBridge::RendererBridge(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context, uint64_t generation)
-  : frame_(frame), context_(context), key_(meshpage::randomCredential()), url_(frame->GetURL()), generation_(generation), browserId_(frame->GetBrowser()->GetIdentifier()), frameId_(frame->GetIdentifier()) {}
+RendererBridge::RendererBridge(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context, uint64_t serial)
+  : frame_(frame), context_(context), key_(meshpage::randomCredential()), url_(frame->GetURL()), serial_(serial), browserId_(frame->GetBrowser()->GetIdentifier()), frameId_(frame->GetIdentifier()) {}
 RendererBridge::~RendererBridge() { release("handler-destroyed"); }
 bool RendererBridge::owns(CefRefPtr<CefV8Context> context) const { return context_ && context && context_->IsSame(context); }
 bool RendererBridge::ownsBrowser(int browser) const { return browserId_ == browser; }
@@ -221,7 +230,7 @@ bool RendererBridge::ownsFrame(CefRefPtr<CefFrame> frame) const { return frame_ 
 void RendererBridge::send(const std::string& name, const std::string& text) {
   if (released_ || !frame_ || !frame_->IsValid()) return;
   auto message = CefProcessMessage::Create(name); auto args = message->GetArgumentList();
-  args->SetString(0, key_); args->SetString(1, std::to_string(generation_)); args->SetString(2, url_); args->SetString(3, text); frame_->SendProcessMessage(PID_BROWSER, message);
+  args->SetString(0, key_); args->SetString(1, std::to_string(serial_)); args->SetString(2, url_); args->SetString(3, text); frame_->SendProcessMessage(PID_BROWSER, message);
 }
 void RendererBridge::registerPage() { send("recorded-input-created"); }
 void RendererBridge::deliver(const std::string& text) {

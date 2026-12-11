@@ -24,10 +24,16 @@ export function connectNativeRecordedInput(bridge: Partial<NativeRecordedInputBr
   let consumer: ManagedRecordedInputConsumer | undefined, permit: NativeRecordedInputPermit | undefined, retired = false, disposed = false, lastId = 0;
   const pending = new Map<number, { controller: AbortController; release: boolean }>();
   const unsettled = new Set<AbortController>(); // at most two active plus two irreversibly cancelled calls
+  const retireData = () => {
+    retired = true; consumer?.retire(); // Synchronous shared fence, including callbacks no longer in either collection.
+    for (const [id, p] of pending) if (!p.release) { p.controller.abort('consumer-retired'); pending.delete(id); }
+  };
   const send = (packet: object) => {
     if (disposed) return;
-    const message = JSON.stringify(recordedInputCopy({ version: 1, ...packet }, NATIVE_RECORDED_INPUT.responseBytes));
-    check(post.call(bridge, message), 'native-transport-lost');
+    try {
+      const message = JSON.stringify(recordedInputCopy({ version: 1, ...packet }, NATIVE_RECORDED_INPUT.responseBytes));
+      check(post.call(bridge, message), 'native-transport-lost');
+    } catch (error) { retireData(); throw error; }
   };
   const receive = (text: string) => {
     try {
@@ -35,12 +41,12 @@ export function connectNativeRecordedInput(bridge: Partial<NativeRecordedInputBr
       const p = recordedInputCopy(JSON.parse(text), NATIVE_RECORDED_INPUT.bytes) as NativeRecordedInputPacket;
       check(p.version === 1, 'native-version');
       if (p.type === 'bind') {
-        check(!consumer && p.permit && Object.keys(p).length === 3, 'consumer-conflict');
+        check(!retired && !consumer && p.permit && Object.keys(p).length === 3, 'consumer-conflict');
         permit = recordedInputCopy(p.permit, 8192); consumer = new ManagedRecordedInputConsumer(permit, adapters);
         send({ type: 'ready', supported: consumer.supported() }); return;
       }
       if (p.type === 'retire') {
-        retired = true; for (const [id, p] of pending) if (!p.release) { p.controller.abort('consumer-retired'); pending.delete(id); } return;
+        retireData(); return;
       }
       if (p.type === 'cancel') {
         check(operation(p.id), 'native-operation'); pending.get(p.id)?.controller.abort('operation-retired'); pending.delete(p.id); return;
@@ -54,11 +60,11 @@ export function connectNativeRecordedInput(bridge: Partial<NativeRecordedInputBr
       }, error => {
         if (!controller.signal.aborted) send({ type: 'reply', id, error: error instanceof RecordedInputError ? error.code : 'consumer-failed' });
       }).catch(() => {
-        retired = true; for (const active of unsettled) active.abort('native-transport-lost');
+        retireData();
       }).finally(() => { pending.delete(id); unsettled.delete(controller); });
     } catch (error) {
       // Protocol faults never fabricate an applied result or return credit.
-      retired = true; for (const active of unsettled) active.abort('consumer-retired');
+      retireData();
       if (consumer) { try { send({ type: 'fault', error: error instanceof RecordedInputError ? error.code : 'native-protocol' }); } catch {} }
     }
   };
@@ -70,6 +76,6 @@ export function connectNativeRecordedInput(bridge: Partial<NativeRecordedInputBr
       check(consumer && permit && !disposed, 'consumer-retired');
       if (consumer.acknowledgeLiveResync(identity, kind)) send({ type: 'resync', identity });
     },
-    dispose() { if (disposed) return; try { send({ type: 'fault', error: 'consumer-disposed' }); } catch {} retired = disposed = true; for (const active of unsettled) active.abort('consumer-retired'); pending.clear(); },
+    dispose() { if (disposed) return; retireData(); try { send({ type: 'fault', error: 'consumer-disposed' }); } catch {} disposed = true; for (const active of unsettled) active.abort('consumer-retired'); pending.clear(); },
   });
 }

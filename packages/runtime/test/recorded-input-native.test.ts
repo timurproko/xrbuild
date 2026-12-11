@@ -21,14 +21,19 @@ function fixture(kinds = tracks.map(t => t.kind)) {
     async control(b) { await hooks.get(`${kind}:control`)?.(b); b.assertCurrent(); effects.push(`${b.request.action}:${kind}`); return 'ready'; },
     async release(b) { await hooks.get(`${kind}:release`)?.(b); b.assertCurrent(); if (!unready.has(kind)) gates.delete(kind); effects.push(`release:${kind}`); return { resynced: !unready.has(kind) }; },
   }));
-  const driver = connectNativeRecordedInput({ recordedInputListen(callback) { receive = callback; return true; }, recordedInputSend(value) { sent.push(JSON.parse(value)); return true; } }, adapters)!;
+  const transport: { failure?: 'refuse' | 'throw' } = {};
+  const driver = connectNativeRecordedInput({ recordedInputListen(callback) { receive = callback; return true; }, recordedInputSend(value) {
+    if (transport.failure === 'throw') throw new Error('disconnected');
+    if (transport.failure === 'refuse') return false;
+    sent.push(JSON.parse(value)); return true;
+  } }, adapters)!;
   const deliver = (packet: object) => receive(JSON.stringify({ version: 1, ...packet }));
   deliver({ type: 'bind', permit });
   const request = (id: number, role: RecordedInputConsumerRequest['role'], fields: Partial<RecordedInputConsumerRequest> = {}) => {
     const r: RecordedInputConsumerRequest = { ...identity, role, sequence: 0, tracks: tracks.map(t => t.trackId), positionMs: 0, inMs: 0, outMs: 1000, ...fields };
     deliver({ type: 'request', id, request: r }); return r;
   };
-  return { driver, deliver, request, sent, effects, hooks, gates, unready, replies: () => sent.filter(p => p.type === 'reply') };
+  return { driver, deliver, request, sent, effects, hooks, gates, unready, transport, replies: () => sent.filter(p => p.type === 'reply') };
 }
 
 test('native binding has no default sinks and old/unbound host APIs remain unavailable', () => {
@@ -65,6 +70,30 @@ test('retired native binding retains exact pending cleanup and eventual live-res
   assert.equal(f.sent.filter(p => p.type === 'resync').length, 1);
   f.driver.refreshSupport(); assert.equal(f.sent.filter(p => p.type === 'support').length, 0);
 });
+for (const loss of ['retire', 'dispose', 'protocol', 'refuse', 'throw'] as const) test(`completed data boundaries are synchronously revoked on ${loss}`, async () => {
+  const f = fixture(), retained: ManagedInputBoundary[] = [];
+  for (const role of ['adopt', 'control', 'consume']) f.hooks.set(`mouse:${role}`, b => { retained.push(b); });
+  f.request(1, 'adopt', { trackDescriptors: tracks }); await flush();
+  f.request(2, 'control', { sequence: 1, action: 'reconstructionComplete' }); await flush();
+  const event = recordedInputConformanceV1.cases.find(c => c.id === 'global-equal-time-order')!.steps[0].payload as RecordedInputEvent;
+  f.request(3, 'consume', { sequence: 1, event, mappedTimeMs: 2000 }); await flush();
+  assert.equal(f.replies().length, 3); assert.equal(retained.length, 3);
+  retained.at(-1)!.assertCurrent(); // The completed consume was authorized before the lifetime ended.
+  const effects = [...f.effects];
+  if (loss === 'retire') f.deliver({ type: 'retire' });
+  else if (loss === 'dispose') f.driver.dispose();
+  else if (loss === 'protocol') f.request(3, 'consume', { sequence: 1, event, mappedTimeMs: 2000 });
+  else { f.transport.failure = loss; assert.throws(() => f.driver.refreshSupport()); }
+  // No await: a completed callback checks the required fence immediately before its delayed effect.
+  for (const boundary of retained) assert.throws(() => { boundary.assertCurrent(); f.effects.push('late'); }, /operation-retired|consumer-retired/);
+  assert.deepEqual(f.effects, effects);
+  if (loss === 'retire' || loss === 'protocol') {
+    f.request(4, 'control', { timelineEpoch: 2, sequence: 2, action: 'release' }); await flush();
+    assert.equal(f.replies().at(-1).ack.resynced, true); assert.equal(f.gates.size, 0, 'exact owned cleanup remains possible');
+  }
+  f.driver.dispose();
+});
+
 test('native binding rejects duplicate operation IDs and disposal retires the actual consumer', async () => {
   const f = fixture(); f.request(1, 'adopt', { trackDescriptors: tracks }); await flush();
   f.request(1, 'adopt', { trackDescriptors: tracks }); await flush();

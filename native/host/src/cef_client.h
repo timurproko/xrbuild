@@ -62,7 +62,7 @@ class HostRenderer : public CefRenderProcessHandler {
   CefRefPtr<meshpage::RendererBridge> mesh_;
   std::vector<CefRefPtr<recordedinput::RendererBridge>> recordedInputs_;
   std::set<int> recordedInputBrowsers_;
-  uint64_t recordedGeneration_ = 0;
+  uint64_t recordedContextSerial_ = 0; // Process-local only; the browser assigns observation generations.
   CefRefPtr<CefDictionaryValue> info_;
 };
 

@@ -27,7 +27,7 @@ class BrowserBridge {
 };
 class RendererBridge : public CefV8Handler {
  public:
-  RendererBridge(CefRefPtr<CefFrame>, CefRefPtr<CefV8Context>, uint64_t generation);
+  RendererBridge(CefRefPtr<CefFrame>, CefRefPtr<CefV8Context>, uint64_t serial);
   ~RendererBridge() override;
   bool owns(CefRefPtr<CefV8Context>) const;
   bool ownsBrowser(int) const;
@@ -44,7 +44,7 @@ class RendererBridge : public CefV8Handler {
   CefRefPtr<CefV8Context> context_;
   CefRefPtr<CefV8Value> listener_;
   std::string key_, url_, pendingBind_;
-  uint64_t generation_;
+  uint64_t serial_; // Renderer-local incarnation fence, never a run-wide observation generation.
   int browserId_;
   std::string frameId_;
   std::set<uint64_t> pending_;

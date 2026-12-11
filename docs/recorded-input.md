@@ -198,6 +198,11 @@ credentials nor private context nonces enter page globals, clips, descriptors or
 are not trusted peers: SHA-256 HMAC authenticates both directions with distinct run/role prefixes and monotonic
 counters. A spoofed endpoint never receives the key. Disconnects do not reconnect or transfer a lease.
 
+The browser boundary assigns the run-wide document observation generation only after verifying the actual
+current CEF main frame. Renderer-local context serials can restart across processes; they and the private nonce
+fence exact context messages/releases, not ordering across renderers. Approved cross-site children and return
+documents receive fresh observations and consumer incarnations, never transferred leases.
+
 The separate `/recorded-input` session reuses socket framing/authentication, not pose coalescing. It has one
 global data transaction and one reserved control transaction. Each event envelope is bounded by the common
 2 MiB event budget plus 128 KiB metadata; control retains the common 1 MiB whole-checkpoint-set budget plus
@@ -209,7 +214,10 @@ transport flow control only, never adoption, consumption or cleanup.
 `connectNativeRecordedInput` binds the actual `ManagedRecordedInputConsumer` outside rendering. It forwards
 shared normalized requests unchanged, cancels old operation signals and emits exact role-separated results only
 after application. At most two active and two cancelled-but-unsettled calls are retained; an unresponsive sink
-cannot grow a clip queue. Core alone owns pacing, the replay clock, activity and five-second wall deadlines.
+cannot grow a clip queue. Retirement, disposal and protocol/transport loss synchronously close the consumer's
+shared data-lifetime fence, including callbacks whose operations already completed. No completed-controller
+history is retained. Only exact owned release/rollback and live-resync cleanup can outlive that fence.
+Core alone owns pacing, the replay clock, activity and five-second wall deadlines.
 Original timing/mapping/provenance remains intact; later adapters must prove their actual clock/sink mapping.
 
 Native kind/schema/mode declarations come from compiled native backends and intersect actual SDK adapters.
@@ -219,7 +227,8 @@ postprocessing, default actions, cancellation and fresh-live resync before regis
 
 The explicit `recorded-input-cef.fixture.ts` lane executes real CEF context binding and the actual shared
 serialized consumer with synthetic sinks: mixed ordering, zero-render controls, cancellation under backpressure,
-wrong-role replies, foreign-frame refusal, retired cleanup/resync, actual child handoff and peer-loss quarantine.
+wrong-role replies, foreign-frame refusal, retired cleanup/resync, same-site and cross-site child/return handoff,
+stale consumer refusal and peer-loss quarantine.
 It does not certify hand contact, mouse/key native default actions or text fidelity. Run it against a freshly
 built `recorded-input-cef-tests.exe` with `XRB_TEST_RECORDED_INPUT_HOST` naming its directory. Native CI runs this
 fixture through the existing isolated-desktop runner and immutable runtime discovery.

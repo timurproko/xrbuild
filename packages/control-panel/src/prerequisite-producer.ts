@@ -84,7 +84,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // per-context nonces, role/run/counter HMAC, separate transaction capacities and empty compiled kind modes
 // do not change prerequisite consumers, setup resources, dependency pins or portable verification recipes.
 // The dedicated real-CEF target has synthetic test-only modes; production has no kind adapters or test flags.
-export const REVIEWED_PREREQUISITE_PRODUCER = '0d3f6a12abe9262f4caf67fe63f0b43e952c3bd4409d1fb7927a5761facc507e';
+// Re-reviewed after native-lane lifecycle fixes: cef_client.h, host_info.cpp and recorded_input_bridge.{cpp,h}
+// separate renderer-local context serials from the browser-owned run-wide observation counter. Exact main-frame,
+// nonce/serial release fences, finite context bounds and cryptographic bootstrap remain unchanged. Restoring
+// these four inputs alone reconstructs the prior B producer; resources, dependency pins and recipes are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'a4e720e81ca2160fc6cedc389f8bd0b5d637aa46d7c1ce94af464321fb1c06ec';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

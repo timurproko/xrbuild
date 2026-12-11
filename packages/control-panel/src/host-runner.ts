@@ -638,38 +638,39 @@ export class HostRunner extends EventEmitter {
 
   /** Clean stop; forced only if the host is still there after the grace period. */
   async stop(graceMs = STOP_GRACE_MS): Promise<void> {
-    this.startEpoch++;
-    const input = this.nativeInput; this.nativeInput = null;
+    const epoch = ++this.startEpoch;
+    // Snapshot the complete owned shutdown transaction before its first await. An old host
+    // may exit and a replacement may start while applied lane cleanup is still pending.
+    const input = this.nativeInput, observation = this.rawObserver, reservation = this.handReservation;
+    const preview = this.preview, host = this.host, closed = this.hostClosed, dev = this.dev, projectId = this.s.projectId!;
+    this.nativeInput = null; this.rawObserver = null; this.handReservation = null;
     await input?.stop(); // actual cleanup while the old document and live producer still exist
-    this.rawObserver?.close('source-retired'); this.rawObserver = null;
-    const reservation = this.handReservation; this.handReservation = null;
+    observation?.close('source-retired');
     await reservation?.close();
-    const preview = this.preview;
+    const current = () => this.startEpoch === epoch;
+    if (!current()) { if (host && closed) await closed; return; }
     if (preview?.pid) {
-      const projectId = this.s.projectId!;
       this.previewStopping = true;
       this.set({ phase: 'stopping' });
       const exited = new Promise<void>((resolve) => preview.once('close', () => resolve()));
       await this.kill(preview.pid, true);
       const done = await Promise.race([exited.then(() => true), sleep(Math.min(graceMs, 5_000)).then(() => false)]);
-      if (!done && this.preview === preview) {
+      if (!done && current() && this.preview === preview) {
         this.preview = null;
         this.previewStopping = false;
         this.stopDev();
         this.addLog('[panel] preview browser stopped');
         this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: true } });
       }
-      while (this.s.phase !== 'idle') await sleep(20);
+      while (current() && this.preview === preview && this.s.phase !== 'idle') await sleep(20);
       return;
     }
-    const host = this.host;
     if (!host?.pid) {
-      const dev = this.dev;
       if (dev?.pid && dev.exitCode === null) {
-        const projectId = this.s.projectId!;
         this.set({ phase: 'stopping' });
         this.dev = null;
         await this.kill(dev.pid, true);
+        if (!current()) return;
         this.addLog('[panel] dev preview stopped');
         this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: false } });
       } else {
@@ -678,7 +679,7 @@ export class HostRunner extends EventEmitter {
       }
       return;
     }
-    await this.stopHost(host, this.hostClosed!, graceMs);
+    await this.stopHost(host, closed!, graceMs);
   }
 
   /** Keep ownership until the designated child's close handler has finished. */
