@@ -143,7 +143,7 @@ export async function buildDelivery(target: DeliveryTarget, input: PackagerBuild
   try {
   const input: TargetBuildOptions = Object.freeze({ built: staged.stagedTree!, ...(source ? { source } : {}), out: staged.out, log: staged.log,
     project: immutable(structuredClone({ projectName: staged.projectName, identity: staged.identity,
-      selection: staged.selection, config: staged.config, embed: staged.embed !== false, launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
+      selection: staged.selection, config: staged.config, embed: staged.embed !== false, launchUrl: staged.launchUrl, iconColor: staged.iconColor, headsetStartMode: staged.headsetStartMode })) });
   const expected = target.artifact ? artifactInventory(input, await artifactPlan(target, input, trees)) : undefined;
   const checkTrees = async (phase: string) => {
     const findings = await Promise.all(trees.map(async tree => {

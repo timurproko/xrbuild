@@ -70,7 +70,7 @@ export interface StagedTree {
 export interface TargetBuildOptions {
   readonly built: StagedTree;
   readonly source?: StagedTree;
-  readonly project: Readonly<Pick<PackagerBuildOptions, 'projectName' | 'identity' | 'selection' | 'config' | 'embed' | 'launchUrl' | 'iconColor'>>;
+  readonly project: Readonly<Pick<PackagerBuildOptions, 'projectName' | 'identity' | 'selection' | 'config' | 'embed' | 'launchUrl' | 'iconColor' | 'headsetStartMode'>>;
   readonly out: string;
   readonly tools?: import('./target-access.ts').TargetTools;
   log(msg: string): void;
@@ -148,6 +148,8 @@ export interface PackagerBuildOptions {
   config?: RoleSelection & { plugins: Record<string, unknown>; url?: string; debugTopics?: import('./debug-topic-contract.ts').PluginDebugConfig };
   /** Include and run the built app; omitted by older callers means true. */
   embed?: boolean;
+  /** Resolved Headset run parameter, independent of bundled versus published content. */
+  headsetStartMode?: import('./projects.ts').HeadsetStartMode;
   /** Canonical published app route, required when embed is false. */
   launchUrl?: string;
   /** Resolve-time only: selected publication identity, never inferred from package title. */

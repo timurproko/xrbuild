@@ -40,18 +40,11 @@ import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, valida
 import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
 import { DEFAULT_SCHEMA_ID } from '@app/runtime';
-import { readRunPresets, mutateRunPresets, runPresetValues, type RunPresetValues } from './run-presets-state.ts';
+import { readRunPresets, mutateRunPresets, runPresetValues, withRunPresetValues as withPackageRun, type RunPresetValues } from './run-presets-state.ts';
 
 /** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
 const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 
-/** The app as a package runs it: display with its monitor and inputs from the Run values Build uses. */
-function withPackageRun(m: Manifest, run: RunPresetValues | undefined): Manifest {
-  if (!run) return m;
-  const next: Manifest = { ...m, display: run.display, inputs: [...run.inputs], plugins: { ...m.plugins, desktop: { ...(m.plugins?.desktop as Record<string, unknown> | undefined), monitor: run.monitor } } };
-  delete (next as { input?: unknown }).input;
-  return next;
-}
 import { launchBlocker, restartBlocker, type LaunchState } from './launch-blockers.ts';
 import { log } from './env.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
@@ -96,7 +89,7 @@ import { HandMeshRetirement } from './hand-mesh-retirement.ts';
 import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
-import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
+import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, headsetInputsOf, headsetStartModeOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import type { XrInputs } from './hand-policy-document.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
 import { discoverPublishers, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
@@ -2222,7 +2215,7 @@ ${target.identity.slug}`;
    * the app's own (its Build tab: Desktop has none, Station is `station`); it is never taken from a Run preset.
    */
   private async packageRunInputs(own: Manifest, body: { runPreset?: unknown; run?: unknown }, appCursor: AppCursor = {}) {
-    const run = buildTargetOf(own) === 'webxr' ? null : await this.packageRun(body);
+    const run = buildTargetOf(own) === 'webxr' && !own.platform ? null : await this.packageRun(body);
     const m = withPackageRun(own, run?.values);
     const packaging = this.packagingOf(m);
     const found = packaging.available ? packagerFor(this.packagers, packaging.platform)?.packager : undefined;
@@ -2402,7 +2395,7 @@ ${target.identity.slug}`;
       assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
       const inputGeneration = await fs.mkdtemp(path.join(inputRoot, 'p-'));
       const options: import('./packagers.ts').PackagerBuildOptions = {
-        workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
+        workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(isHeadsetBuild(m) ? { headsetStartMode: headsetStartModeOf(m) } : {}), ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, launchUrl, publication: publication.publication,
         icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal,
         out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),

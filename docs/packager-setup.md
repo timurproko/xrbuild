@@ -49,6 +49,14 @@ Both trees and project metadata are frozen by contract. The target's only writab
 
 For **one release**, a packager without `needs` receives the old `PackagerBuildOptions` signature, with all app/runtime/plugin paths redirected to the verified snapshot. That shim retains its old `workDir`, emits a migration warning, and does not permit direct source/plugin-folder reads or raw subprocess calls. No automatic shim expiry date is encoded; remove it in the following release migration. The built-in desktop compatibility entry point still takes this path.
 
+## Headset start mode
+
+The Headset run parameter `headset.startMode` accepts `immersive` (the absent default) or `framed`.
+Custom builds read the app manifest now; newer clients can send `run.headset.startMode` or select a named
+preset whose `headset.startMode` wins. Portable target metadata freezes this as `project.headsetStartMode`.
+It is independent of `project.embed`: bundled and published content use the same selected presentation.
+There is no App Settings or separate Build mode control. Input-only preset records remain readable.
+
 ## Archived mesh runtime
 
 A target that ships to a device-management service, whose import slows down with thousands of members, can receive a packaged hand mesh runtime as one file. Declare it on the target object:

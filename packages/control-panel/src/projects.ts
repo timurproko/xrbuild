@@ -112,7 +112,12 @@ export interface Project {
 }
 
 /** What a headset build declares as input. Unset fields are on: a Meta Quest uses both by default. */
+export type HeadsetStartMode = 'immersive' | 'framed';
+export const HEADSET_START_MODES: readonly HeadsetStartMode[] = ['immersive', 'framed'];
+export function headsetStartModeOf(m: Pick<Manifest, 'headset'>): HeadsetStartMode { return m.headset?.startMode ?? 'immersive'; }
 export interface HeadsetSettings {
+  /** Headset run parameter; independent of content embedding. */
+  startMode?: HeadsetStartMode;
   hands?: boolean;
   controllers?: boolean;
   /** far pointing with a tracked hand's ray and a pinch; off unless `true` */
@@ -172,8 +177,9 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
     const h = o.headset as Record<string, unknown>;
     if (!h || typeof h !== 'object' || Array.isArray(h)) err('headset', 'headset must be an object');
     else for (const k of Object.keys(h)) {
-      if (k === 'controllerModels') { if (!CONTROLLER_MODES.includes(h[k] as ControllerModelsMode)) err(`headset.${k}`, `headset.${k} must be one of ${CONTROLLER_MODES.join(', ')}`); }
-      else if (k !== 'hands' && k !== 'controllers' && k !== 'handRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands, controllers, handRay or controllerModels`);
+      if (k === 'startMode') { if (!HEADSET_START_MODES.includes(h[k] as HeadsetStartMode)) err('headset.startMode', 'headset.startMode must be immersive or framed'); }
+      else if (k === 'controllerModels') { if (!CONTROLLER_MODES.includes(h[k] as ControllerModelsMode)) err(`headset.${k}`, `headset.${k} must be one of ${CONTROLLER_MODES.join(', ')}`); }
+      else if (k !== 'hands' && k !== 'controllers' && k !== 'handRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use startMode, hands, controllers, handRay or controllerModels`);
       else if (typeof h[k] !== 'boolean') err(`headset.${k}`, `headset.${k} must be true or false`);
     }
   }

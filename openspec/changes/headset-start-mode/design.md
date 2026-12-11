@@ -16,9 +16,9 @@ The current `mobile-build.mjs` chooses a complete project generator from `o.embe
 
 ## Decisions
 
-### 1. Sequence on the existing preset work, rather than duplicate it
+### 1. Deliver the Custom path now and the compatible backend contract
 
-Recommend implementing after PR #182 merges. A forward-compatible manifest-only field could be added now, but main's run parser would drop it and its WebXR packaging path would ignore the selected preset. Reimplementing PR #182's infrastructure would create avoidable overlap.
+The owner approved implementation without waiting for PR #182. Honor `headset.startMode` directly from the effective manifest for current main's Headset Custom builds; add the optional Headset preset backend shape and meaningful-only application so newer callers can forward it. Leave all field/tag UI to PR #182 and reconcile its compatible input-presets work when it lands. No second setting or preset-dependent inability to perform the capability check.
 
 Extend the existing `HeadsetSettings` with optional `startMode`. Keep `HeadsetInputs` input-only; introduce a Headset run-settings type/accessor that combines those inputs with a resolved mode. Extend the new preset's `headset` type/parser with that mode, preserving all inputs, revision checks and atomic storage. Old records remain valid; invalid explicit values fail with field guidance. The UI owner must preserve the new scalar rather than reconstructing an input-only object.
 
@@ -98,11 +98,11 @@ A secure origin alone is not a pass. If this fails, record the exact content/URI
 - [Service lifetime/background policy differs on the headset] → Explicit lifecycle design and resume check; no hidden permanent daemon or activity-pause shutdown.
 - [External helper has separate license and toolchain needs] → Explicit consent/provisioning and pin checks; no automatic dependency download during Build or permissive-vendoring claim.
 - [Published runtime may predate Framed handling] → Neutral capability marker and republish guidance before online Build; no global per-publication preset or false runtime consistency.
-- [Preset UI/schema work is in flight] → Agree the exact key now, implement after PR #182, leave field/tag UI to its owner.
+- [Preset UI/schema work is in flight] → Honor Custom manifest values now and expose the compatible backend contract; leave field/tag UI to its owner.
 
 ## Migration Plan
 
-Land the preset infrastructure first. Add the optional mode and common layers with backward-readable records; no automatic settings rewrites, signing-key changes or edits to old APKs. Explicit setup prepares the mode-capable helper/cache. Rebuild/republish older web content once for the startup capability. Validate the synthetic local immersive route before claiming headset compatibility. Rollback uses previous source/artifacts without deleting existing user presets, identities or packages.
+Honor Custom manifest settings on current main now and add the compatible optional preset backend contract. Add the common layers with backward-readable records; no automatic settings rewrites, signing-key changes or edits to old APKs. Explicit setup prepares the mode-capable helper/cache. Rebuild/republish older web content once for the startup capability. Validate the synthetic local immersive route before claiming headset compatibility. Rollback uses previous source/artifacts without deleting existing user presets, identities or packages.
 
 ## References
 

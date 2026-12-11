@@ -2,7 +2,7 @@
 
 **Shared storage contract: `headset.startMode: "immersive" | "framed"`, absent = `"immersive"`.** In a saved run preset this is `presets[].headset.startMode` in `config/run/presets.json`; Custom run values use `app.json` → `headset.startMode`, and a custom build request uses `run.headset.startMode`. The selected preset is authoritative for Build. No `xr.startMode`, App Settings field, or independent Build setting is proposed.
 
-**Dependency: sequence backend implementation after PR #182's Headset run-preset contract merges.** That UI owner supplies the Run field and Run/Build summary tags; this change supplies the backend, packaging and runtime only.
+**Approved capability implementation: do not wait for PR #182.** Honor Custom `app.json` → `headset.startMode` on the current main build path now, add the forward-compatible preset backend contract, and leave the Run field and Run/Build summary tags to that UI owner. Device acceptance remains open pending the owner's check.
 
 ## Why
 
@@ -21,7 +21,7 @@ The existing headset packager selects an entire Android shell from Embedded, con
 
 The browser launcher plus loopback service is the recommended engineering route, not a claim of completed headset validation. Public documentation supports immersive browser-backed apps, loopback browsing and potentially trustworthy loopback origins separately. It does **not** explicitly certify immersive PWA activation or trust verification for an APK-local HTTP origin. The public browser helper accepts a launch URI and selects its immersive activity; acceptance by the installed browser still needs the single cold-launch check described in design.md.
 
-Approval must cover this capability-validation step and sequencing after PR #182. If the check fails, report its exact cause and revise the plan with the coordinator; do not replace the four-combination requirement with refusal or a silent fallback. The prior application-setting placement and Embedded-refusal proposal are superseded.
+The owner approved route B as a capability-validation implementation and explicitly accepted setup-time acquisition of the public helper under its SDK license. Deliver a self-contained synthetic diagnostic app and a task-local development panel on port 5195 for the owner's check, without waiting for PR #182 or accessing a device. If the check fails, report its exact cause and revise the plan; do not replace the four-combination requirement with refusal or a silent fallback.
 
 ## Capabilities
 

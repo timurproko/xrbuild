@@ -1,13 +1,13 @@
 # Tasks
 
-Planning only. Implement after approval, after PR #182's Headset preset contract merges, and with its UI owner using `headset.startMode`. All four combinations remain required; a failed capability check is a reason to revise the plan, not to refuse Embedded + Immersive.
+Approved capability implementation: do not wait for PR #182. Honor Custom `app.json` → `headset.startMode` on current main, add its compatible preset backend contract, and leave all field/tag UI to its owner. All four combinations remain required. Deliver the synthetic diagnostic and panel on port 5195; device acceptance stays open until the owner's check.
 
 ## 1. Headset run values validate, retain and freeze start mode
 
-- [ ] 1.1 Extend the manifest Headset settings and Headset run-preset parser with optional `startMode: immersive | framed`, resolving absence to Immersive while retaining input-only types; cover valid/invalid values and old records in focused projects/run-preset tests.
-- [ ] 1.2 Preserve the field through preset add/overwrite/read, Custom application and selected-preset package resolution; prove the selected preset wins over manifest Custom and that changing Embedded never changes it.
-- [ ] 1.3 Add additive portable `headsetStartMode` staging/target metadata from the same frozen effective run snapshot; cover older callers, deep freezing and exclusion from native-host/ordinary Browser runs in packaging tests.
-- [ ] 1.4 Document the shared storage and API contract in packaging docs; check the UI owner's declared field/tag paths use the agreed key without editing their UI in this task.
+- [x] 1.1 Extend the manifest Headset settings and Headset run-preset parser with optional `startMode: immersive | framed`, resolving absence to Immersive while retaining input-only types; cover valid/invalid values and old records in focused projects/run-preset tests.
+- [x] 1.2 Preserve the field through preset add/overwrite/read, Custom application and selected-preset package resolution; prove the selected preset wins over manifest Custom and that changing Embedded never changes it.
+- [x] 1.3 Add additive portable `headsetStartMode` staging/target metadata from the same frozen effective run snapshot; cover older callers, deep freezing and exclusion from native-host/ordinary Browser runs in packaging tests.
+- [x] 1.4 Document the shared storage and API contract in packaging docs; check the UI owner's declared field/tag paths use the agreed key without editing their UI in this task.
 
 ## 2. Content adapters independently deliver bundled or published assets
 
