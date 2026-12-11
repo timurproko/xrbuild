@@ -10,6 +10,7 @@ const HANDS = ['left', 'right'];
 export { setSlotValue, slotValue };
 
 function calloutMenu(slot, value, actions, readOnly) {
+  if (slot.kind === 'reserved') return `<div class="dropdown xrb-controller-menu" data-options="reserved" data-raw="1" data-labels="${esc(JSON.stringify({ reserved: 'Reserved by the system' }))}"><input type="hidden" value="reserved"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Right system button" disabled></button></div>`;
   const own = actions.filter((a) => a.kind === slot.kind);
   const core = slot.choices.filter((c) => c.id !== 'none');
   const values = [...core.map((c) => c.id), ...own.map((a) => a.id)];
@@ -30,9 +31,7 @@ function calloutMenu(slot, value, actions, readOnly) {
 
 function callout(slot, bindings, actions, readOnly) {
   const group = SLOT_GROUP[slot.id];
-  const body = slot.kind === 'reserved'
-    ? '<span class="xrb-controller-reserved">Reserved by the system</span>'
-    : calloutMenu(slot, slotValue(bindings, slot), actions, readOnly);
+  const body = calloutMenu(slot, slot.kind === 'reserved' ? 'reserved' : slotValue(bindings, slot), actions, readOnly);
   return `<div class="xrb-controller-callout" data-slot="${slot.hand}.${slot.id}" data-group="${group}"${slot.kind === 'reserved' ? ' data-reserved' : ''}>
     ${renderField(`<span class="xrb-controller-label">${esc(slot.label)}<span class="xrb-controller-dot" aria-hidden="true"></span></span>`, body, { tag: 'div' })}</div>`;
 }
