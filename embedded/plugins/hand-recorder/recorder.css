@@ -26,5 +26,10 @@
 .recorder-row:has(.xrb-name-editor) .title { overflow:visible; }
 .recorder-row .xrb-name-editor { height:28px; }
 .recorder-menu { position:fixed; z-index:100; min-width:150px; }
+.xrb-run-control .recorder-record { color:var(--err); }
+.xrb-run-control .recorder-record[aria-pressed="true"] { background:var(--err-soft); border-color:var(--err); }
 .xrb-run-control .recorder-record:disabled { color:var(--muted); }
+.hand-recorder-transport[data-recording="true"] .recorder-fill { background:var(--err); }
+.hand-recorder-transport[data-recording="true"] .recorder-position::-webkit-slider-thumb { background:var(--err); }
+.hand-recorder-transport[data-recording="true"] .recorder-position::-moz-range-thumb { background:var(--err); }
 @media (max-width:560px) { .hand-recorder-transport { grid-template-columns:auto auto minmax(0,1fr); gap:4px 8px; } .recorder-track { grid-column:1 / -1; grid-row:2; margin-inline:10px; } .recorder-time { grid-column:3; grid-row:1; justify-self:end; } }

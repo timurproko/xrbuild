@@ -14,18 +14,19 @@ export function mount(host) {
   const inLabel = transport.content.querySelector('.recorder-in-label'), outLabel = transport.content.querySelector('.recorder-out-label'), fill = transport.content.querySelector('.recorder-fill');
   const list = doc.createElement('div'); list.className = 'list'; tab.body.append(list);
   let state = null, selected = null, at = 0, signature = '', editing = false, disposed = false, polling = false, mutation = false, readGeneration = 0, pendingRead = null;
-  let rangeDraft = null;
+  let rangeDraft = null, lastSaveSerial = 0, lastCaptureError = '';
+  const headers=new Set();
   const report = error => {
     if (disposed || host.signal.aborted || host.session?.closed || host.session?.isUnavailable?.(error)) return;
-    host.ui.notify({ id: 'hand-recorder-error', title: 'Hand recorder', message: error.message, tone: 'err' });
+    host.ui.notify({ id: 'hand-recorder-error', title: 'Input recorder', message: error.message, tone: 'err' });
   };
   const chosen = () => state?.entries.find(e => e.id === selected) ?? null;
   async function change(action, body) {
     if (mutation || disposed || host.session?.closed) return;
-    mutation = true; readGeneration++; renderControls();
+    mutation = true; readGeneration++; renderControls();renderHeaders();
     try { await host.request(action, { method: 'POST', body }); signature = ''; if (pendingRead) await pendingRead.catch(() => {}); await refresh(true); }
     catch (error) { if (!disposed) report(error); }
-    finally { mutation = false; if (!disposed) renderControls(); }
+    finally { mutation = false; if (!disposed) {renderControls();renderHeaders();} }
   }
   function select(id) {
     if (editing) return;
@@ -75,11 +76,21 @@ export function mount(host) {
     }
   }
   function renderControls() {
-    const hasItems = !!state?.entries.length;
+    const live=state?.capture?.busy&&['recording','saving'].includes(state.capture.phase)?state.capture.take:null;
+    const hasItems = !!state?.entries.length||!!live;
+    tab.strip.dataset.recording=String(!!live);
     tab.strip.classList.toggle('hand-recorder-transport', hasItems);
     if (hasItems && !tab.strip.firstChild) tab.strip.append(...transportNodes);
     if (!hasItems && tab.strip.firstChild) tab.strip.replaceChildren();
     const entry = rangeDraft?.id === selected ? rangeDraft : chosen();
+    if(live){
+      remove.disabled=true;rangeIn.hidden=rangeOut.hidden=inLabel.hidden=outLabel.hidden=true;
+      for(const input of [position,rangeIn,rangeOut])input.disabled=true;
+      position.max=String(live.maxMs/1000);position.value=String(live.elapsedMs/1000);
+      fill.hidden=false;fill.style.left='0%';fill.style.width=`${100*live.elapsedMs/live.maxMs}%`;
+      readout.textContent=`${time(live.elapsedMs/1000)} / ${time(live.maxMs/1000)}`;return;
+    }
+    rangeIn.hidden=rangeOut.hidden=false;
     remove.disabled = !entry || mutation || !!rangeDraft;
     for (const input of [position, rangeIn, rangeOut]) { input.max = String(entry?.duration ?? 1); input.disabled = !entry || mutation; }
     inLabel.hidden = outLabel.hidden = !entry; fill.hidden = !entry;
@@ -131,10 +142,32 @@ export function mount(host) {
       else commitRange(draft);
     });
   }, { capture: true, signal: host.signal });
-  const stopRun = host.runControls.register(({ element }) => {
+  function renderHeaders(){
+    for(const h of headers){
+      if(h.signal?.aborted)continue;
+      const capture=state?.capture,own=capture?.busy&&capture.take?.headerId===h.target?.id;
+      const source=capture?.targets.find(t=>t.headerId===h.target?.id);
+      h.button.disabled=mutation||!h.target?.active||!(own?capture.phase==='recording':source?.eligible);
+      h.button.setAttribute('aria-pressed',String(!!own&&capture.phase==='recording'));
+      h.setStatus?.(own&&capture.phase==='recording'?{text:'Recording',tone:'recording'}:own&&capture.phase==='saving'?{text:'Saving'}:null);
+    }
+  }
+  const stopRun = host.runControls.register(({ element,target,signal,setStatus }) => {
     const button = doc.createElement('button'); button.type = 'button'; button.className = 'xrb-run-button recorder-record'; button.innerHTML = dot; button.disabled = true;
     button.setAttribute('aria-label', 'Record'); button.setAttribute('aria-pressed', 'false'); button.dataset.tooltip = 'Record'; element.append(button);
-    return () => button.remove();
+    const h={button,target,signal,setStatus};headers.add(h);renderHeaders();
+    const click=async()=>{
+      if(disposed||signal?.aborted||button.disabled||mutation)return;
+      const capture=state?.capture,own=capture?.busy&&capture.take?.headerId===target.id;
+      rangeDraft=null;
+      if(own){state.capture={...capture,phase:'saving'};renderControls();renderHeaders();await change('capture-stop',{takeId:capture.take.id});}
+      else{
+        const source=capture?.targets.find(t=>t.headerId===target.id);if(!source?.eligible)return;
+        await change('capture-start',{commandId:doc.defaultView.crypto.randomUUID(),headerId:target.id,targetEpoch:source.targetEpoch});
+      }
+    };
+    button.addEventListener('click',click);
+    return () => {headers.delete(h);button.removeEventListener('click',click);button.remove();};
   });
   function refresh(force = false) {
     if (disposed || host.session?.closed || mutation && !force) return Promise.resolve();
@@ -145,8 +178,14 @@ export function mount(host) {
       const next = await host.request('state');
       if (disposed || generation !== readGeneration) return;
       state = next;
+      if(next.capture?.saveSerial>lastSaveSerial&&next.entries.some(e=>e.id===next.capture.latestSavedId)&&!editing){
+        lastSaveSerial=next.capture.saveSerial;selected=next.capture.latestSavedId;rangeDraft=null;at=chosen()?.in??0;
+        if(next.capture.latestSavedPartialReason)host.ui.notify({id:'hand-recorder-prefix',title:'Input recorder',message:next.capture.latestSavedPartialReason.endsWith('-prefix')?'Saved the known input prefix; the native stop boundary is unverified.':'Saved a partial input clip; some input was unavailable.',tone:'warn'});
+      }
+      if(next.capture?.error&&next.capture.error!==lastCaptureError)report(new Error(next.capture.error));
+      lastCaptureError=next.capture?.error??'';
       if (selected && !chosen()) { selected = null; rangeDraft = null; }
-      renderList(); renderControls();
+      renderList(); renderControls();renderHeaders();
     } catch (error) { if (!disposed && generation === readGeneration) throw error; }
     finally { polling = false; pendingRead = null; }
     })();

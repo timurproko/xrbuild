@@ -12,6 +12,6 @@
 
 ## 3. Approved Input recorder UI integration
 
-- [ ] 3.1 Wire generation-bound Record eligibility/commands and Recording/Saving status; verify actual isolated plugin browser fixtures with synthetic capabilities only.
-- [ ] 3.2 Render the existing live red current/max strip without In/Out and reconcile committed selection once; verify empty capture, saving, Pause, drawer closure and range/library regressions.
-- [ ] 3.3 Rename user-facing labels without technical/config migration and document usage/limits; run targeted owner/prerequisite/pin/boundary checks and report exact head, known gaps and cleanup.
+- [x] 3.1 Wire generation-bound Record eligibility/commands and Recording/Saving status; verify actual isolated plugin browser fixtures with synthetic capabilities only.
+- [x] 3.2 Render the existing live red current/max strip without In/Out and reconcile committed selection once; verify empty capture, saving, Pause, drawer closure and range/library regressions.
+- [x] 3.3 Rename user-facing labels without technical/config migration and document usage/limits; run targeted owner/prerequisite/pin/boundary checks and report exact head, known gaps and cleanup.
