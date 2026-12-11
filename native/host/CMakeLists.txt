@@ -111,6 +111,10 @@ target_link_libraries(host-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STA
 set_target_properties(host-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 add_dependencies(host-tests app-host)  # runs from the same folder as libcef.dll
 
+# Pure managed-document policy; also exercised by host-tests, without enabling a replay lane.
+add_executable(recorded-input-authority-tests tests/recorded_input_authority_tests.cpp)
+target_compile_features(recorded-input-authority-tests PRIVATE cxx_std_20)
+
 add_executable(mesh-admission-tests ../mesh-admission-tests/main.cpp)
 target_compile_features(mesh-admission-tests PRIVATE cxx_std_20)
 target_compile_definitions(mesh-admission-tests PRIVATE JSON_DIAGNOSTICS=1)

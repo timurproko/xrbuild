@@ -23,6 +23,7 @@
 #include "include/cef_process_message.h"
 #include "include/cef_request_handler.h"
 #include "mesh_page_bridge.h"
+#include "recorded_input_authority.h"
 #include "prerequisite_dialog.h"
 
 // Renderer side: puts a read-only window.__APP_HOST__ in every main frame before
@@ -118,18 +119,25 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
   std::function<void(const std::string&)> onCursorStyle;
   bool fullscreen = false;
   std::shared_ptr<meshpage::BrowserBridge> meshPage;
+  // Configured only by the future managed native lane, never by ordinary host/page flags.
+  std::shared_ptr<recordedinput::DocumentAuthority> recordedInput;
 
-  bool OnBeforeBrowse(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest>, bool, bool) override {
-    if (frame && frame->IsMain() && meshPage) meshPage->retire(); return false;
+  bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest>, bool, bool) override {
+    if (frame && frame->IsMain() && meshPage) meshPage->retire();
+    if (recordedInput && browser && frame) recordedInput->beforeBrowse(browser->GetIdentifier(), frame->IsMain());
+    return false;
   }
-  void OnAddressChange(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, const CefString& url) override {
+  void OnAddressChange(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const CefString& url) override {
     if (frame && frame->IsMain() && meshPage) meshPage->address(url.ToString());
+    if (recordedInput && browser && frame) recordedInput->address(browser->GetIdentifier(), frame->GetIdentifier().ToString(), frame->IsMain(), url.ToString());
   }
-  void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus, int, const CefString&) override {
+  void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser, TerminationStatus, int, const CefString&) override {
     if (meshPage) meshPage->retire();
+    if (recordedInput && browser) recordedInput->rendererLost(browser->GetIdentifier());
   }
   void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType) override {
     if (frame && frame->IsMain()) { shell_.reset(); if (meshPage) meshPage->loaded(browser, frame); if (onCursorStyle) onCursorStyle("ring-dot"); }
+    if (recordedInput && browser && frame) recordedInput->loaded(browser->GetIdentifier(), frame->GetIdentifier().ToString(), frame->IsMain(), frame->GetURL().ToString());
   }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
                                CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
@@ -182,15 +190,17 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
   bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString&, const CefString&,
                      CefLifeSpanHandler::WindowOpenDisposition, bool, const CefPopupFeatures&, CefWindowInfo&, CefRefPtr<CefClient>&,
                      CefBrowserSettings&, CefRefPtr<CefDictionaryValue>&, bool*) override {
-    return meshPage != nullptr;  // A published package admits only its owning browser.
+    return meshPage != nullptr || recordedInput != nullptr;  // Admitted surfaces cannot open another browser.
   }
   void OnAfterCreated(CefRefPtr<CefBrowser> b) override {
     browser_ = b;
     if (meshPage) meshPage->bind(b);
+    if (recordedInput) recordedInput->bind(b->GetIdentifier());
     b->GetHost()->SetFocus(true);  // off-screen browsers only get key events while focused
   }
-  void OnBeforeClose(CefRefPtr<CefBrowser>) override {
+  void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
     if (meshPage) meshPage->retire();
+    if (recordedInput && browser) recordedInput->close(browser->GetIdentifier());
     browser_ = nullptr;
     closed_ = true;
   }
