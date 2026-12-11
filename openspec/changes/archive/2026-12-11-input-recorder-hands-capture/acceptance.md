@@ -30,10 +30,10 @@ The maintainer integration decision accepts these scenarios:
     "Unsupported enabled kinds remain unavailable, and Hands capture excludes panel and camera interactions.",
     "Input recorder naming preserves the technical plugin identity, duration configuration and existing sidecars."
   ],
-  "archiveDigest": "e36d31dcab3bbd2ed40793e1caf94a0cb06518a9ebd495adb416095302ee985b",
+  "archiveDigest": "a77048abfb5d456d02f2d288fcb0e4375f00a26cc1dfc8d0ef8f77869e7f5fea",
   "specDigest": "ded9ae9e67defcb47d078009240adbe29c90d07209c48f7a2a5926d2e7235ccd",
   "tasksDigest": "0b3d17f2ec848aaf3f059fc30356f59d0ae4c3eb1fc2a072a0eab6d6fe312e55",
-  "evidenceDigest": "9139ece590a5a6294f1f90d890a71b9e54aa207b7462a7366b50bbe03ced51c8",
+  "evidenceDigest": "34cb4f7b4f923b47ed4e758f5b007ec8e1fdd59adbd7fa98b87d5bf0b3c85485",
   "knownGaps": []
 }
 ```
