@@ -10,6 +10,22 @@ const legacy = { name: 'Sample', kind: 'app' as const, target: 'webxr' as const,
   headset: { hands: false, controllers: true, handRay: true, controllerModels: 'simple' as const } };
 const desktop = { display: 'desktop', monitor: 1, inputs: ['mouse'], fullscreen: true, flat: true };
 
+test('development-only values are ignored on load and comparison and dropped on the next preset save', async t => {
+  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
+  const root = await fs.mkdtemp(path.join(parent, 'run-development-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const file = path.join(workspace, 'config/run/presets.json'); await fs.mkdir(path.dirname(file), { recursive: true });
+  const id = `r-${crypto.randomUUID()}`, record = { id, name: 'Legacy', ...desktop, dev: true, devServer: true };
+  const before = JSON.stringify({ version: 1, presets: [record] }); await fs.writeFile(file, before);
+  const store = await readRunPresets(core, workspace);
+  assert.deepEqual(store.presets[0], { id, name: 'Legacy', ...desktop });
+  assert.equal(await fs.readFile(file, 'utf8'), before, 'reads never rewrite older records');
+  assert.deepEqual(runValues(record), desktop);
+  assert.equal(sameRunValues({ ...record, dev: false }, record), true, 'development changes cannot turn a preset into Custom');
+  await mutateRunPresets(core, workspace, 'rename', id, { name: 'Saved', revision: store.revision });
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).presets[0], { id, name: 'Saved', ...desktop });
+});
+
 test('legacy headset build choices become Custom run values without rewriting or losing inactive options', () => {
   const before = structuredClone(legacy), values = headsetRunValues(legacy);
   assert.deepEqual(values.headset, legacy.headset);

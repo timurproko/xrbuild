@@ -1573,11 +1573,9 @@ function mountSettingsTabs(card) {
   heading.insertBefore(list, heading.querySelector('[data-controller-presets], [data-collapse]'));
   // The tabs take their saved order (tab-reorder.js: one order for every app, in this browser) before anything shows.
   applyTabOrder(list);
-  // Headset gains RUN after older saved tab orders; it must lead, not be appended after LEFT/RIGHT.
-  if (card.querySelector('[data-controller-settings]')) {
-    const run = list.querySelector('[data-tab="run"]');
-    if (run) list.prepend(run);
-  }
+  // RUN leads every platform, including where an older saved tab order did not contain it.
+  const run = list.querySelector('[data-tab="run"]');
+  if (run) list.prepend(run);
   orderSettingsSections(card);
   applySettingsView(card);
   watchStatusFields(card);
@@ -2039,12 +2037,19 @@ function platformField(m, surface) {
   const unavailable = warning && !choices.includes(selected) ? selected : null;
   const options = orderedPlatforms(unavailable ? [...choices, selected] : choices);
   const tabLabel = (value) => String(labels[value] ?? value).replace(/ \(unavailable\)$/, '');
+  const measureLabels = new Set(options.map(tabLabel));
+  for (const context of ['display', 'build']) {
+    const choices = platformChoices(m, pluginsView(), context);
+    for (const value of choices.options) measureLabels.add(choices.labels[value] ?? value);
+  }
+  // Intrinsic CSS grid measurement shares the widest label across contexts, without extra accessible text.
+  const measure = `<span class="xrb-segment-measure" aria-hidden="true">${[...measureLabels].map(label => `<span data-label="${esc(label)}"></span>`).join('')}</span>`;
   // Titled like the fields beside it (Display, Package title): the tabs are the surface's Platform choice.
   return `<div class="platform-switch xrb-field-label">
     <span class="platform-title">Platform</span>
     <input type="hidden" name="platform-choice" value="${esc(selected)}">
-    <div class="platform-options xrb-segmented" role="group" aria-label="Platform">${options.map((value) => `<button type="button" data-choice="${esc(value)}" draggable="true"
-      aria-pressed="${value === selected}" ${warning && value === selected ? `disabled data-tooltip="${esc(warning)}"` : ''}>${esc(tabLabel(value))}</button>`).join('')}</div>
+    <div class="platform-options xrb-segmented xrb-segmented-fixed" role="group" aria-label="Platform">${options.map((value) => `<button type="button" data-choice="${esc(value)}" draggable="true"
+      aria-pressed="${value === selected}" ${warning && value === selected ? `disabled data-tooltip="${esc(warning)}"` : ''}><span>${esc(tabLabel(value))}</span>${measure}</button>`).join('')}</div>
   </div>`;
 }
 
@@ -3130,14 +3135,11 @@ function openRunAdjust(projectId) {
   const render = () => {
     const p = project();
     if (!p?.manifest || !dialog.isConnected) return;
-    const m = p.manifest, running = projectRunning(p), desktop = (m.display ?? 'desktop') === 'desktop';
+    const m = p.manifest, running = projectRunning(p);
     form.dataset.dropdownScope = `${p.id}:${platformChoiceOf(m)}`;
     subtitle.textContent = appRunPreset(p)?.name ?? 'Custom';
-    const full = desktop
-      ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Run borderless on the selected display."><input type="checkbox" data-run-option="fullscreen" ${fullscreenMode(p) ? 'checked' : ''}> Fullscreen</label>`
-      : `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="3D displays always run fullscreen."><input type="checkbox" checked disabled> Fullscreen</label>`;
-    const flat = `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="${desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : 'Start the display and managed camera in 2D.'}"><input type="checkbox" data-run-option="flat" ${flatMode(p) ? 'checked' : ''}> 2D</label>`;
-    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}>${isPackagedHeadset(m) ? `<div class="settings-grid run-adjust-grid">${headsetRunFields(p, m, true)}</div>` : `<div class="row run-adjust-toggles">${full}${flat}</div><div class="settings-grid run-adjust-grid">${displayField(m)}${inputField(p, m)}</div>`}</fieldset>`;
+    const options = runOptionFields(p, true);
+    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}>${options ? `<div class="row run-adjust-toggles">${options}</div>` : ''}<div class="settings-grid xrb-field-grid inline run-adjust-grid">${runFields(p, m, true)}</div></fieldset>`;
     menu?.refresh();
     const button = dialog.querySelector('[data-presets-button]');
     if (button) button.disabled = running;
@@ -3147,10 +3149,14 @@ function openRunAdjust(projectId) {
     const p = project(); if (!p || projectRunning(p)) return;
     const option = event.target.dataset?.runOption;
     if (option) { setAppRunOption(option, p, event.target.checked); renderDetail(true); render(); return; }
-    if (event.target.dataset.headsetInput) { await savePackageChoice(p, manifest => withHeadsetInput(manifest, event.target.dataset.headsetInput, event.target.checked)); render(); return; }
+    if (event.target.dataset.headsetInput) {
+      const saving = savePackageChoice(p, manifest => withHeadsetInput(manifest, event.target.dataset.headsetInput, event.target.checked));
+      render(); await saving; render(); return;
+    }
     if (!['display', 'inputs', 'headsetDialogInputs', 'headsetDialogControllerModels'].includes(event.target.name)) return;
-    await saveSettings(p, new FormData(form), event.target.name);
-    render();
+    const saving = saveSettings(p, new FormData(form), event.target.name);
+    render(); // Conditional fields follow the same optimistic snapshot as Run, not the completed HTTP write.
+    await saving; render();
   }));
   menu = mountRunPresets(dialog.querySelector('.run-adjust-presets'), runPresetOptions(projectId, render));
   const close = () => { menu?.dispose(); dialog.remove(); };
@@ -3265,7 +3271,6 @@ function renderDetail(force = false) {
   const displaySurface = surface === 'display';
   const publishSurface = surface === 'publish';
   const headset = isHeadset(m);
-  const packagedHeadset = headset && !!m?.platform;
   // Until a pending rebuild loads the packagers, Build cannot switch the app to its platform. Its Settings card still
   // shows the sections Build shows unlocked: those of the saved Build choice (else Desktop, Build's first platform).
   const buildLockedByRebuild = !!m && m.kind === 'app' && !(state.run && state.run.phase !== 'idle') && !!componentsPending(p) && projectSurface(p) === 'build';
@@ -3276,7 +3281,6 @@ function renderDetail(force = false) {
   // Its package fields too: the title and version of Build's own platform, never the Run platform's.
   const pinnedPackaging = buildPin ? p.packagingChoices?.[buildPin.choice] : null;
   const bp = pinnedPackaging ? { ...p, packaging: pinnedPackaging } : p;
-  const controls = m && displaySurface ? (packagedHeadset ? null : headset ? headsetButtons(p, busy) : runButtons(p, busy)) : null;
   const packageControl = m && surface === 'build' ? packageAction(bp) : { button: '', details: '' };
   const publicationControl = m && publishSurface ? publicationFields(p) : { button: '', fields: '' };
   // Develop's Run/Stop lives only in the header (#run-dock), which mirrors the selected app on every tab.
@@ -3315,7 +3319,7 @@ function renderDetail(force = false) {
   }
   const pkg = bp.packaging?.available ? (m.plugins?.[bp.packaging.platform] ?? {}) : identity(m);
   const runtimeSettings = displaySurface
-    ? packagedHeadset ? headsetRunFields(p, m) : `${displayField(m, { monitorsOnly: headset })}${inputField(p, m)}`
+    ? runFields(p, m)
     : '';
   // App settings (Hands, component groups) are their own card below the workflow card, visible on every tab.
   const live = runOverrides(p)?.componentSettings;
@@ -3329,7 +3333,7 @@ function renderDetail(force = false) {
       : field(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`;
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
-  const displayOptions = displaySurface ? packagedHeadset ? '' : `${controls?.view ?? ''}${controls?.dev ?? ''}`
+  const displayOptions = displaySurface ? runOptionFields(p)
     : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
@@ -3357,13 +3361,13 @@ function renderDetail(force = false) {
   const cursorField = buildLockedByRebuild ? cursorSettingsField(sp, isHeadset(sm) && !!sm.platform) : cursorSettingsField(p);
   const leadField = runField + (runField ? cursorField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : cursorField);
   // Controllers: a Headset app's controller mapping schema, drawn on both controllers; after the app's own sections.
-  const controllersField = m.kind === 'app' && isHeadset(sm) && !!sm.platform ? controllerSettingsHtml(sp, { running: projectRunning(p), divider: !!(leadField || handsField || debugField) }) : '';
+  const controllersField = m.kind === 'app' && isHeadset(sm) && !!sm.platform && headsetInputs(sm).controllers ? controllerSettingsHtml(sp, { running: projectRunning(p), divider: !!(leadField || handsField || debugField) }) : '';
   const appSettings = leadField || handsField || debugField || controllersField || componentFields;
   const collapsed = settingsCollapsed();
   const settingsCard = !publishSurface && appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${controllersField ? '<span class="controller-presets" data-controller-presets></span>' : ''}${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${controllersField}${leadField || handsField || debugField || controllersField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings" data-dropdown-scope="${esc(`${p.id}:${platformChoiceOf(m)}`)}">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
-      ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
+      ${runtimeSettings ? `<div class="settings-grid xrb-field-grid inline runtime-settings">${runtimeSettings}</div>` : ''}
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>
     </form>`;
   const packageFields = surface === 'build' && bp.packaging?.available ? `<div class="package-inline">
@@ -3401,7 +3405,7 @@ function renderDetail(force = false) {
   el.querySelector(':scope > .component-settings-card')?.remove();
   if (settingsCard) { el.insertAdjacentHTML('beforeend', settingsCard); mountSettingsTabs(el.querySelector(':scope > .component-settings-card')); }
   void mountControllerSettings(el.querySelector('[data-controller-settings]'), sp, { api, report, running: projectRunning(p), selectSchema: (id) => selectControllerSchema(p, id) });
-  syncRunPresets(el, p, displaySurface && (!headset || packagedHeadset));
+  syncRunPresets(el, p, displaySurface && (!headset || isPackagedHeadset(m)));
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   resumeAnimations(el);
   for (const block of el.querySelectorAll('[data-publication-effect]')) {
@@ -3748,10 +3752,20 @@ function headsetHandRay(p, m, dialog = false) {
   const label = `${dialog ? 'dialog-' : ''}settings-headset-hand-ray-label`;
   return renderField(`<span id="${label}">Hand ray</span>`, `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="${dialog ? 'dialog-' : ''}act-headset-handRay" aria-labelledby="${label}" data-headset-input="handRay" data-no-tooltip ${on.handRay ? 'checked' : ''} ${projectRunning(p) ? 'disabled' : ''}></span></span>`, { tag: 'div' });
 }
+function runFields(p, m, dialog = false) {
+  return isPackagedHeadset(m) ? headsetRunFields(p, m, dialog) : `${displayField(m, { monitorsOnly: isHeadset(m) })}${inputField(p, m)}`;
+}
+function runOptionFields(p, dialog = false) {
+  if (isPackagedHeadset(p.manifest)) return '';
+  const busy = !!state.run && state.run.phase !== 'idle';
+  const controls = isHeadset(p.manifest) ? headsetButtons(p, busy) : runButtons(p, busy);
+  // Development-only controls stay on Run, never in the build-oriented preset editor.
+  let fields = controls.view + (dialog ? '' : controls.dev);
+  if (dialog) for (const name of ['fullscreen', 'flat']) fields = fields.replaceAll(`id="act-${name}"`, `data-run-option="${name}"`);
+  return fields;
+}
 function headsetRunFields(p, m, dialog = false) {
-  // Reserve the models column while hidden, so Hand ray stays in the third grid slot (row two).
-  const models = controllerModelsField(p, m, dialog);
-  return `${headsetInputField(p, m, dialog)}${models || '<div aria-hidden="true"></div>'}${headsetHandRay(p, m, dialog)}`;
+  return `${headsetInputField(p, m, dialog)}${controllerModelsField(p, m, dialog)}${headsetHandRay(p, m, dialog)}`;
 }
 function headsetInputField(p, m, dialog = false) {
   const on = headsetInputs(m), name = dialog ? 'headsetDialogInputs' : 'headsetInputs';

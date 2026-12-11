@@ -9,12 +9,12 @@ const packager = (name: string, label: string, webxr = false, standalone = false
 
 test('Headset Run configures shared presets, Build starts with RUN and headset transport never launches', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t);
-  f.server.panel.packagers = { found: [packager('headset', 'Headset', true)].map(p => ({ dir: f.core, packager: p as any })), problems: [] };
+  f.server.panel.packagers = { found: [packager('headset', 'Headset', true), packager('station', 'Station')].map(p => ({ dir: f.core, packager: p as any })), problems: [] };
   f.server.panel.publishers = { found: [], problems: [] };
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const legacy = { hands: false, controllers: true, handRay: true, controllerModels: 'simple' };
   const p = await f.get();
-  assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', headset: legacy }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);
+  assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', headset: legacy, scripts: { dev: 'dev' } }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);
   let preparations = 0;
   const panel = f.server.panel as any;
   const preparation = panel.preparationNeeded;
@@ -83,8 +83,14 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     await evaluate(`document.querySelector('#run-dock button').dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
     assert.deepEqual((await f.get()).manifest.headset, legacy);
     assert.equal(panel.jobs.list().some((job: any) => ['run', 'preview-run'].includes(job.kind)), false);
+    const platformGeometry = () => evaluate(`(()=>{const e=document.querySelector('#settings .platform-options'),r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,segments:[...e.children].map(c=>c.getBoundingClientRect().width)};})()`);
+    const runGeometry = await platformGeometry();
+    assert.equal(runGeometry.segments.length, 3);
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#settings .platform-options button')).paddingInlineStart`), '6px', 'shared segments halve horizontal padding without truncating labels');
+    assert.ok(runGeometry.segments.every((width: number) => Math.abs(width-runGeometry.segments[0])<1), 'platform segments have equal widths');
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
     await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true'`);
+    assert.deepEqual(await platformGeometry(), runGeometry, 'Run and Build platform controls have identical position, total size and segment widths');
     await until(`document.querySelector('.settings-section-tabs [role="tab"]')?.dataset.tab==='run'`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(e=>e.dataset.tab)`), ['run', 'left', 'right', 'ui kit']);
     assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), true);
@@ -116,7 +122,10 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['hand', 'controller']);
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'off');
     const rayPosition = () => evaluate(`(()=>{const grid=document.querySelector('#settings .runtime-settings'),field=grid.querySelector('[data-headset-input="handRay"]').closest('.xrb-field-label'),a=grid.getBoundingClientRect(),b=field.getBoundingClientRect();return {slot:[...grid.children].indexOf(field),x:Math.round(b.x-a.x),y:Math.round(b.y-a.y)};})()`);
-    const position = await rayPosition(); assert.equal(position.slot, 2);
+    const position = await rayPosition(); assert.equal(position.slot, 2); assert.equal(position.y, 0, 'all visible run fields share one row when wide');
+    assert.equal(await evaluate(`document.querySelector('#settings [data-headset-input="handRay"]').closest('.xrb-field-label').getBoundingClientRect().width < 120`), true, 'switch keeps its natural width');
+    const narrow = await evaluate(`(()=>{const grid=document.querySelector('#settings .runtime-settings');grid.style.width='320px';const r=grid.getBoundingClientRect(),fields=[...grid.children].map(e=>e.getBoundingClientRect());const result={wrap:fields[1].top>fields[0].top,inside:fields.every(b=>b.right<=r.right+1)};grid.style.width='';return result;})()`);
+    assert.deepEqual(narrow, { wrap: true, inside: true }, 'the shared field row wraps only when narrow without overflowing');
     assert.equal(await evaluate(`document.querySelector('[data-headset-input="handRay"]').getAttribute('role')`), 'switch');
     assert.equal(await evaluate(`!!document.querySelector('[data-headset-input="handRay"]').closest('.settings-debug-switch .xrb-switch')`), true, 'the Debug Overlay switch component is reused');
     assert.equal(await evaluate(`!!document.querySelector('.settings-toolbar [data-headset-input="handRay"]')`), false, 'Platform has no extra headset options');
@@ -132,7 +141,9 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
       await setInputs(inputs);
       assert.equal(await evaluate(`!!document.querySelector('[name="headsetControllerModels"]')`), inputs.includes('controller'));
       assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input="handRay"]')`), inputs.includes('hand'));
-      if (inputs.includes('hand')) assert.deepEqual(await rayPosition(), position, 'Hand ray never moves into the hidden models slot');
+      if (inputs.includes('hand')) { const ray = await rayPosition(); assert.equal(ray.slot, inputs.includes('controller') ? 2 : 1); assert.equal(ray.y, 0, 'visible fields flow inline without a hidden-field hole'); }
+      assert.equal(await evaluate(`document.querySelector('#settings .runtime-settings').children.length`), 1 + Number(inputs.includes('hand')) + Number(inputs.includes('controller')));
+      assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="left"]')`), inputs.includes('controller'), 'mapping tabs follow Controllers');
       const chips = await evaluate(`[...document.querySelectorAll('.run-chips > .state')].map(e=>e.textContent.trim()).filter(s=>s&&s!=='…')`);
       assert.deepEqual(chips, [inputs.map(s=>s==='hand'?'Hands':'Controllers').join(', ')||'No input', ...(inputs.includes('hand')?['Hand ray']:[]), ...(inputs.includes('controller')?['Off']:[])]);
       const saved = (await f.get()).manifest.headset;
@@ -142,6 +153,17 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
         assert.equal(await evaluate(`!!document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]')`), false);
         assert.equal(await evaluate(`document.querySelector('.run-adjust-dialog [data-headset-input="handRay"]').getAttribute('role')`), 'switch');
         await assertMultiAnchored('.run-adjust-dialog [name="headsetDialogInputs"]');
+        assert.equal(await evaluate(`(()=>{const e=document.querySelector('.run-adjust-grid'),r=e.getBoundingClientRect();return [...e.children].every(c=>Math.abs(c.getBoundingClientRect().top-r.top)<1);})()`), true, 'modal uses the same inline field layout');
+        await evaluate(`window.__modalFetch=window.fetch;window.__holdModalWrite=true;window.fetch=async(...args)=>{if(window.__holdModalWrite&&args[1]?.method==='PUT'&&String(args[0]).endsWith('/manifest'))await new Promise(resolve=>window.__releaseModalWrite=resolve);return window.__modalFetch(...args);};`);
+        try {
+          assert.equal(await evaluate(`(()=>{const input=document.querySelector('.run-adjust-dialog [name="headsetDialogInputs"]');input.value='["hand","controller"]';input.dispatchEvent(new Event('change',{bubbles:true}));return !!document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]');})()`), true, 'Controller models appears synchronously, before the manifest write finishes');
+          await until(`typeof window.__releaseModalWrite==='function'`);
+          assert.equal((await f.get()).manifest.headset.controllers, false, 'the server write is still deliberately held');
+          await evaluate(`window.__holdModalWrite=false;window.__releaseModalWrite()`);
+          await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.headset?.controllers!==false)`);
+          await evaluate(`(()=>{const input=document.querySelector('.run-adjust-dialog [name="headsetDialogInputs"]');input.value='["hand"]';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+          await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.headset?.controllers===false)`);
+        } finally { await evaluate(`window.__holdModalWrite=false;window.__releaseModalWrite?.();window.fetch=window.__modalFetch`); }
         await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
       }
     }
@@ -150,8 +172,10 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     assert.equal(await evaluate(`!!document.querySelector('#settings [name="display"]')`), true);
     await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>!p.manifest.target&&!p.manifest.platform)`);
     await assertMultiAnchored('#settings [name="inputs"]');
+    assert.equal(await evaluate(`!!document.querySelector('#act-dev')`), true, 'Dev server remains on Run when the app declares it');
     await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
     await assertMultiAnchored('.run-adjust-dialog [name="inputs"]');
+    assert.equal(await evaluate(`!!document.querySelector('.run-adjust-dialog [data-run-option="dev"],.run-adjust-dialog #act-dev')`), false, 'Dev server never belongs to the preset modal');
     await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
     await evaluate(`document.querySelector('[data-choice="webxr:"]').click()`);
     await until(`document.querySelector('[data-choice="webxr:"][aria-pressed="true"]') && !document.querySelector('#run-dock button').disabled`);
