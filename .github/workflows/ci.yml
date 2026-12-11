@@ -132,10 +132,9 @@ jobs:
       # pnpm/action-setup does not populate Corepack's separate cache. Bootstrap the root-pinned
       # manager here, not during a timed fixture's first real frozen install (even an empty graph).
       - run: corepack install
-      # panel-bootstrap runs alone first: its tests ask Windows which program owns a port through a fresh PowerShell
-      # that compiles a small C# helper, under the product's fixed 10 s limit. Beside the other packages on this 4-vCPU
-      # runner that cold start reached the limit (main went red after #164), so it gets the runner to itself.
-      # Its package runner also serializes test files: package-level isolation alone still overlaps cold helpers.
+      # panel-bootstrap runs alone first: its Windows owner probes keep the product's fixed 10 s limit.
+      # The query emits a fixed native signature in memory, without a cold C# compiler or CIM discovery.
+      # Its package runner also serializes test files so independent owner probes do not compete.
       - id: panel-bootstrap
         run: pnpm --filter @xr-build/panel-bootstrap test
       # --no-bail: every suite reports, not only the first that fails; this step also runs when panel-bootstrap failed.

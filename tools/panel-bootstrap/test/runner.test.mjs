@@ -9,7 +9,7 @@ test('package runner serializes complete test files so cold native probes do not
   const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const command = manifest.scripts.test.match(/"[^"]*"|\S+/g);
   assert.deepEqual(command, ['node', '--test', '--test-concurrency=1', '"test/*.test.mjs"'],
-    'Keep every test enrolled, but do not overlap independent cold PowerShell/C# helpers');
+    'Keep every test enrolled, but do not overlap independent PowerShell owner probes');
   const f = fixture(t);
   const source = `import test from 'node:test';
 import fs from 'node:fs';
