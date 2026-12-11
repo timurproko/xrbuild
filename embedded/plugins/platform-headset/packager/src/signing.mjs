@@ -1,13 +1,14 @@
 import path from 'node:path';
 import {read} from './ownership.mjs';
+import {identityState} from './identity-lifecycle.mjs';
 export function signingDir(paths,packageId){return path.join(paths.config,'signing',packageId);}
 export function signingGuidance(packageId){
- return `Headset signing is not set up for the package in config/plugins/platform-headset/signing/${packageId}/ (selected workspace). Provision android.keystore and secret.json (alias/password) manually. Restore the original identity; create one externally only for a new app. See the Headset README.`;
+ return `Headset signing is not set up for config/plugins/platform-headset/signing/${packageId}/ (selected workspace). Preserve existing files; restore the original android.keystore and secret.json (alias/password). See the Headset README.`;
 }
 export async function signingStep(paths,packageId){
  const step={id:'signing',label:'App signing identity',installable:false};
- try{await signingKey(paths,packageId);return{...step,state:'ready'};}
- catch{return{...step,state:'missing',detail:`Manually provision config/plugins/platform-headset/signing/${packageId}/ with android.keystore + secret.json.`};}
+ try{await identityState(paths,packageId);return{...step,state:'ready'};}
+ catch(error){return{...step,state:'blocked',detail:error.message?.startsWith('Headset signing operation is active')?error.message:`Preserve config/plugins/platform-headset/signing/${packageId}/. Restore original identity; see README.`};}
 }
 export async function signingKey(paths,packageId){
  const dir=signingDir(paths,packageId),keystore=path.join(dir,'android.keystore');

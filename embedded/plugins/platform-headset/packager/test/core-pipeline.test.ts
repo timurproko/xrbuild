@@ -58,7 +58,7 @@ test('headset pipeline embeds the source-export bytes before signing, through it
       const apk = await apkFixture(o.assets, { deflate: true });
       // A real subprocess emits a ZIP artifact; SDK/signing remain synthetic in this test.
       await new Promise<void>((resolve, reject) => execFile(process.execPath, ['-e', `require('node:fs').writeFileSync(${JSON.stringify(unsigned)}, Buffer.from(${JSON.stringify(apk.toString('base64'))}, 'base64'))`], { cwd: dir, env, windowsHide: true }, error => error ? reject(error) : resolve()));
-    }) });
+    }, async (o: any) => (await library.AndroidSdkTools.create()).apksigner(o.keystore, o.password, o.alias, o.password, o.aligned, o.signed)) });
   const options = { app, runtimeDir: '', plugins: [], selection: { input: 'none', display: 'desktop', platform: '' }, source, icon,
     identity: { id: 'com.example.app', title: 'Headset fixture', version: '1.0.0' }, projectName: 'Headset fixture', launchUrl: 'https://example.test/apps/fixture/',
     out: path.join(workspace, 'output'), workDir: path.join(workspace, 'work'), log() {} };
