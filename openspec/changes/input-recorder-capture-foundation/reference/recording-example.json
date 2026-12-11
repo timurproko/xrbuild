@@ -53,7 +53,7 @@
         {
           "trackId": "keyboard-0", "trackSequence": 1, "clipSequence": 3, "offsetMs": 20, "sourceSequence": 1,
           "clocks": { "captureMs": null, "publishMs": 320, "arrivalMs": 321 }, "uncertaintyMs": 0.1, "origin": "physical",
-          "data": { "type": "text", "transactionId": "edit-1", "phase": "commit", "route": "committed-edit", "text": "a", "inputType": "insertText", "isComposing": false }
+          "data": { "type": "text", "transactionId": "edit-1", "transactionSequence": 1, "phase": "commit", "route": "committed-edit", "text": "a", "inputType": "insertText", "isComposing": false }
         }
       ]
     }

@@ -4,10 +4,10 @@ Pinned recordedInputV1 revision 3 at 2ab4cfb870c3d5914a8a1df93983b56709ba284f. C
 
 ## 1. Typed multi-track format and bounded reader preserve the v2 hand codec
 
-- [ ] 1.1 Align/pin revision 3, concrete schema, reader ownership and active-time/explicit-recovery decisions; verify the aligned design and reference example agree with the implemented validators.
-- [ ] 1.2 Implement checked owned/frozen hand/mouse/keyboard event and checkpoint/gap/clock schemas; verify input-format.test.mjs covers raw precision, text routes, empty tracks, bounds and invalid fields/state.
-- [ ] 1.3 Implement one bounded streaming v2/v3 reader, global merge, supported-track projection, checkpoint lookup and pinned file identity; verify input-reader.test.mjs covers chunked JSON, order, partials and changed files.
-- [ ] 1.4 Document the concrete reader/format API and limits; run only named outcome-1 tests and validate the committed synthetic reference.
+- [x] 1.1 Align/pin revision 3, concrete schema, reader ownership and active-time/explicit-recovery decisions; verify the aligned design and reference example agree with the implemented validators.
+- [x] 1.2 Implement checked owned/frozen hand/mouse/keyboard event and checkpoint/gap/clock schemas; verify input-format.test.mjs covers raw precision, text routes, empty tracks, bounds and invalid fields/state.
+- [x] 1.3 Implement one bounded streaming v2/v3 reader, global merge, supported-track projection, checkpoint lookup and pinned file identity; verify input-reader.test.mjs covers chunked JSON, order, partials and changed files.
+- [x] 1.4 Document the concrete reader/format API and limits; run only named outcome-1 tests and validate the committed synthetic reference.
 
 ## 2. Bounded journal writer publishes immutable raw files and metadata exactly once
 

@@ -4,5 +4,5 @@
   "version": "0.1.0",
   "description": "A local recording library in the panel console; capture is delivered separately.",
   "config": [{ "key": "maxClipDurationSeconds", "label": "Max clip duration (seconds)", "type": "number", "default": 120, "min": 5, "max": 600, "step": 1, "hint": "Applies to the next take. Recording automatically saves at the limit." }],
-  "exports": { "panel-extension": "./server.mjs" }
+  "exports": { "panel-extension": "./server.mjs", "input-recording-reader": "./input-reader.mjs" }
 }
