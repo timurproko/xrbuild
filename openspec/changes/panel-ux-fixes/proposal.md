@@ -6,7 +6,7 @@ Run controls, presets and summaries disagree between platforms, while platform d
 
 ## What Changes
 
-- Track all 26 requested results as separate PR outcomes, grouped by the person's UI areas; a PR tick requires committed, pushed and freshly live-verified behavior.
+- Track all 27 requested results as separate PR outcomes, grouped by the person's UI areas; a PR tick requires committed, pushed and freshly live-verified behavior.
 - Keep main's direct-label platform markup and styles. Share one slot order between Run and Build, pairing their alternative platforms by declaration data, with instant native drops, background persistence and common rollback.
 - Size only differing labels in a paired slot through a measured inline minimum width; no grid, hidden button spans, padding, height or alignment changes.
 - Use the existing three-dots Project tools icon, move folder actions into its menu, omit their Opening status and match preset-menu placement.
@@ -16,6 +16,7 @@ Run controls, presets and summaries disagree between platforms, while platform d
 - Preserve unsupported-headset-run admission guards, provide the Headset Build RUN section, and add its Start in scalar without implementing packaging behavior.
 - Retain the shared controller preset/menu improvements, editable mappings, None-first options, grouped controls and illustration interaction. Keep restricted artwork unpublished until separate licence/publication approval.
 - Omit Publish's entire lower settings section and declare Debug only where an existing overlay channel actually works.
+- Reuse feature-owned tab visibility across platforms: effective inputs control MOUSE/HANDS and controller mapping tabs, with immediate updates, remembered RUN fallback and failed-save rollback.
 
 ## Capabilities
 

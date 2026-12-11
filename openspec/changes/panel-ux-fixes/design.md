@@ -2,7 +2,7 @@
 
 ## Context and scope
 
-The cumulative approved master checklist has 26 items. Later decisions replace equal-width grid tabs with main's layout, independent surface orders with shared position slots, and one-row fields with fixed half-row dropdowns followed by switches. PR outcomes and task groups follow the same grouped order; implementation follows the master's explicit priority overrides.
+The cumulative approved master checklist has 27 items. Later decisions replace equal-width grid tabs with main's layout, independent surface orders with shared position slots, and one-row fields with fixed half-row dropdowns followed by switches. PR outcomes and task groups follow the same grouped order; implementation follows the master's explicit priority overrides.
 
 ## Decisions
 
@@ -18,6 +18,8 @@ The cumulative approved master checklist has 26 items. Later decisions replace e
 10. Headset Play remains unsupported, disabled with an explanation and refused before preparation/jobs. Headset Build exposes RUN and conditional mapping tabs while retaining Embedded and one clean header action. Debug capability reflects existing native host/channel support only; Publish has no lower settings card.
 11. Headset Start in uses headset.startMode, immersive or framed, absent immersive. Save it in presets[].headset.startMode, app.json headset.startMode and request run.headset.startMode. Extend the run-settings type, leaving HeadsetInputs input-only. This stream owns declaration/UI/preset/tag preservation, not APK/runtime behavior.
 12. Controller presets and per-app Custom mappings retain lazy, lossless migration. Every assignable mapping menu starts with None; System stays reserved. Group related controls, link rows/shapes by control identity without connector lines, and use same-control toggling plus subtle own-colour hover/focus/open fill.
+
+13. Reuse the existing conditional feature-settings tab mechanism for every platform through declared effective-input conditions. LEFT/RIGHT require Controllers just as MOUSE/HANDS require their inputs. Recompute immediately on field and selected Build-preset changes; hiding the active tab selects and remembers RUN, while failed saves restore visibility with the value. Report the exact previously failing case, not only the already-working Hands-only screenshot.
 
 ## Risks and verification
 

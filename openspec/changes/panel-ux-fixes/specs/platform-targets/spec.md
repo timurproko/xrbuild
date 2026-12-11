@@ -99,3 +99,21 @@ Headset run settings SHALL declare Start in with immersive and framed values, de
 - **WHEN** the person selects Framed and saves or applies a headset run preset
 - **THEN** the modal, Custom comparison, summary and run.headset.startMode agree with presets[].headset.startMode and app.json headset.startMode
 - **AND** this UI contract does not add packaging or runtime behavior
+
+### Requirement: Feature-owned tabs follow effective selections
+
+Settings tabs SHALL exist only while their owning input or feature is selected in effective run settings, using the same declared mechanism on all platforms. Hiding an active tab SHALL select and remember RUN. Failed saves SHALL restore tab visibility with the field value.
+
+#### Scenario: Edit headset Input while a mapping tab is active
+- **WHEN** Controllers is unticked on Run while LEFT or RIGHT is active
+- **THEN** both mapping tabs disappear immediately and RUN becomes selected without waiting for the save
+- **AND** reload does not restore a hidden active tab and selecting Controllers restores the tabs after RUN
+
+#### Scenario: Change the Headset Build preset
+- **WHEN** the person switches between run presets with and without Controllers, including Custom with None
+- **THEN** LEFT and RIGHT track the effective preset Input immediately
+- **AND** a failed change restores their visibility together with Input
+
+#### Scenario: Other platforms use the same feature rule
+- **WHEN** Mouse or Hands is not selected in a platform's effective inputs
+- **THEN** its MOUSE or HANDS settings tab is absent through the same declaration mechanism

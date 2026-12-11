@@ -110,3 +110,8 @@ Task groups match PR outcome order; master item numbers remain explicit. A PR ti
 - [ ] 26.3 Derive field/modal/summary/preset/default/comparison behavior from one effective state, preserving inactive and legacy choices.
 - [ ] 26.4 Add per-platform parity coverage and resolve the previously failing combined Hand ray regression without weakening assertions.
 - [ ] 26.5 Complete targeted browser acceptance, reconcile the numbered PR ticks after each pushed item and report remaining publication blockers literally.
+
+## 27. Feature-owned settings tabs (master 27)
+- [ ] 27.1 Reuse the existing feature-owned MOUSE/HANDS tab mechanism through declared effective-input conditions for every platform, including LEFT/RIGHT.
+- [ ] 27.2 Hide/reappear immediately on Input or Build-preset changes, persist RUN fallback when an active mapping tab is hidden, and roll visibility back with failed saves.
+- [ ] 27.3 Cover all five requested cases in browser tests and live, identifying which previously failed and any other tab exposed without its feature.
