@@ -229,7 +229,7 @@ export interface PackagerMetadata {
   identityFields: IdentityField[];
   validate(identity: Record<string, unknown>): IdentityError[];
   /** Read-only check; never installs tools or generates signing keys. Required when setup is exposed. */
-  setupStatus?(): Promise<PackagerSetupStatus>;
+  setupStatus?(options?: { identity: Readonly<Record<string, string>> }): Promise<PackagerSetupStatus>;
   /** Explicit opt-in tool installation. Must be idempotent and keep secrets out of log output. */
   /** `step` installs one checklist step; without it, the packager's whole setup runs. */
   setup?(o: { log(msg: string): void; acceptTerms: boolean; step?: string; signal?: AbortSignal }): Promise<void>;
