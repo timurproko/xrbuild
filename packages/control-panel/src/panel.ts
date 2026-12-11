@@ -3271,10 +3271,12 @@ ${target.identity.slug}`;
     }
     if (api[0] === 'controllers' && api[1] === 'mappings') {
       if (method === 'GET' && api.length === 2) { sendJson(res, 200, await controllerMappingsPayload(this.repo, this.workspace, await this.controllerMappingUsage())); return true; }
-      const action = api.length === 2 && method === 'POST' ? 'duplicate' : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
+      const action = api.length === 2 && method === 'POST' ? 'duplicate' : api.length === 3 && method === 'POST' && api[2] === 'custom' ? 'custom'
+        : api.length === 3 && method === 'POST' && api[2] === 'save' ? 'save' : api.length === 3 && method === 'POST' && api[2] === 'reset' ? 'reset'
+        : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
         : api.length === 4 && api[3] === 'bindings' && method === 'PUT' ? 'bindings' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
       if (!action) return false;
-      const saved = await mutateControllerMappings(this.repo, this.workspace, action, action === 'duplicate' || action === 'reorder' ? undefined : api[2], await readJson<Record<string, unknown>>(req));
+      const saved = await mutateControllerMappings(this.repo, this.workspace, action, ['duplicate', 'reorder', 'custom', 'save', 'reset'].includes(action) ? undefined : api[2], await readJson<Record<string, unknown>>(req));
       this.hub.send('controller-mappings-changed', {});
       sendJson(res, 200, { ...(await controllerMappingsPayload(this.repo, this.workspace, await this.controllerMappingUsage())), ...(saved.id ? { id: saved.id } : {}) });
       return true;

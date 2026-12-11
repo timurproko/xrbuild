@@ -48,7 +48,8 @@ export async function controllerMappingsChanged(api) {
 /** Called once the first read lands, so a section drawn before it can be drawn with the schemas. */
 export const onControllerMappingsLoaded = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
 
-const schemasOf = (s) => [...(s?.builtIns ?? []).map((b) => ({ ...b, builtIn: true })), ...(s?.schemas ?? [])];
+const allSchemas = (s) => [...(s?.builtIns ?? []), ...(s?.schemas ?? [])];
+const schemasOf = (s) => allSchemas(s).filter(schema => schema.owner === undefined);
 let usage = null;
 /** How the page counts the apps using a schema (from the projects it lists); without it, the store's count. */
 export const setControllerMappingUsage = (count) => { usage = count; };
@@ -58,7 +59,7 @@ const appActionsOf = (m) => (Array.isArray(m?.controllerActions) ? m.controllerA
 
 function chosen(m) {
   const id = m?.controllerMapping ?? store?.defaultId ?? 'default';
-  return { id, schema: schemasOf(store).find((s) => s.id === id) ?? null };
+  return { id, schema: allSchemas(store).find((s) => s.id === id) ?? null };
 }
 
 function hint(m) {
@@ -72,10 +73,10 @@ export function controllerSettingsHtml(p, { running = false, divider = false } =
   const m = p.manifest;
   const head = (hand) => `<div class="xrb-stack component-settings-group controller-settings-group${divider || hand === 'right' ? ' xrb-section-divider' : ''}" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}"><h2>${hand === 'left' ? 'Left' : 'Right'}</h2><span class="xrb-field-label">Controller mapping</span>`;
   if (!store) return ['left', 'right'].map(hand => `${head(hand)}${hand === 'left' ? `<p class="xrb-help" data-controller-loading>${problem ? `Could not read controller schemas: ${esc(problem)}` : 'Reading controller schemas…'}</p>` : ''}</div>`).join('');
-  const { id, schema } = chosen(m), readOnly = running || !schema || !!schema.builtIn || !store.revision;
+  const { id, schema } = chosen(m), readOnly = running || !store.revision;
   const note = hint(m);
   const storeProblem = store.problem ? `<p class="xrb-help field-error" role="alert">${esc(store.problem)}</p>` : '';
-  const bindings = (schema ?? schemasOf(store).find((s) => s.id === store.defaultId))?.bindings ?? { left: {}, right: {} };
+  const bindings = schema?.bindings ?? store.defaultBindings ?? schemasOf(store).find(s => s.id === store.defaultId)?.bindings ?? { left: {}, right: {} };
   return ['left', 'right'].map(hand => `${head(hand)}${hand === 'left' ? `<input type="hidden" name="controllerMapping" value="${esc(id)}">${note ? `<p class="xrb-help">${esc(note)}</p>` : ''}${storeProblem}` : ''}
     ${map.controllerMapHtml({ slots: store.slots, bindings, actions: appActionsOf(m), readOnly, hand, showHeading: false })}
     <p class="xrb-help field-error" data-controller-error hidden></p></div>`).join('');
@@ -106,6 +107,7 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
   const error = () => section.querySelector('[data-controller-error]');
   const showError = (message) => { const note = error(); if (note) { note.textContent = message ? `Not saved. ${message}` : ''; note.hidden = !message; } };
   const draw = () => {
+    if (!section.isConnected) return;
     dispose();
     const fresh = document.createElement('div');
     fresh.innerHTML = controllerSettingsHtml(current, { running, divider: section.classList.contains('xrb-section-divider') });
@@ -117,12 +119,11 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
     wire();
   };
   const wire = () => {
-    const { schema } = chosen(current.manifest);
     for (const part of sections) {
       for (const owner of part.querySelectorAll('.dropdown')) refreshDropdown(owner);
       disposers.push(map.mountControllerMap(part, {
         slots: store.slots,
-        onChange: (slot, value) => { void saveBinding(schema?.id, slot, value); },
+        onChange: (slot, value) => { void saveBinding(slot, value); },
       }));
     }
     const slot = section.closest('.component-settings-card')?.querySelector('[data-controller-presets]');
@@ -132,48 +133,64 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
   async function apply(next) { store = next; }
   // Edits save one after another, each on the bindings the last one left.
   let saving = Promise.resolve();
-  function saveBinding(id, slot, value) {
-    saving = saving.then(() => saveOne(id, slot, value));
+  function saveBinding(slot, value) {
+    saving = saving.then(() => saveOne(slot, value));
     return saving;
   }
-  async function saveOne(id, slot, value) {
-    const schema = store.schemas.find((s) => s.id === id);
-    if (!schema) return;
-    const bindings = map.setSlotValue(schema.bindings, slot, value);
-    // The menu already shows the choice; the store answers with its new revision, or the section shows what is stored.
-    store = { ...store, schemas: store.schemas.map((s) => (s.id === id ? { ...s, bindings } : s)) };
+  async function saveOne(slot, value) {
+    if (running) return;
+    const before = chosen(current.manifest).schema?.bindings ?? store.defaultBindings ?? { left: {}, right: {} };
+    const bindings = map.setSlotValue(before, slot, value);
     showError('');
     try {
-      await apply(await written(api('PUT', `${ROUTE}/${encodeURIComponent(id)}/bindings`, { revision: store.revision, bindings })));
+      const saved = await written(api('POST', `${ROUTE}/custom`, { owner: p.id, revision: store.revision, bindings }));
+      await apply(saved);
+      current.manifest = { ...current.manifest, controllerMapping: saved.id };
+      await selectSchema(saved.id);
     } catch (e) {
       await loadControllerMappings(api, true).catch(() => {});
-      draw(); showError(e.message);
+      draw(); showError(e.message); report(e);
     }
   }
   function mountMenu(slot, active) {
     const { mountPresetMenu } = presets;
     if (!slot.isConnected || !active()) return;
-    const builtIns = new Set((store.builtIns ?? []).map((b) => b.id));
-    const listed = () => ({ presets: schemasOf(store).map(({ id, name }) => ({ id, name })), selected: chosen(current.manifest).id });
+    const listed = () => {
+      const { id, schema } = chosen(current.manifest);
+      return { presets: schemasOf(store).map(({ id, name }) => ({ id, name })), selected: schema && schema.owner === undefined ? id : 'custom' };
+    };
+    const select = async id => { current.manifest = { ...current.manifest, controllerMapping: id }; await selectSchema(id); };
     const menu = mountPresetMenu(slot, {
-      classPrefix: 'controller', noun: 'Controllers', confirmDelete: true, readOnlyIds: builtIns, customValues: false,
+      classPrefix: 'controller', noun: 'Controller mapping', confirmDelete: true,
       confirmText: (id) => { const n = usedBy(id); return n ? `Delete (${apps(n)} fall back to Default)` : 'Confirm delete'; },
       onError: report,
       load: async () => { await loadControllerMappings(api, true); return listed(); },
       mutate: async (operation, args) => {
-        if (operation === 'select') { await selectSchema(args.id); return { ...listed(), selected: args.id }; }
+        if (operation === 'select') { await select(args.id); return listed(); }
+        if (operation === 'save') {
+          const bindings = chosen(current.manifest).schema?.bindings ?? store.defaultBindings;
+          const saved = await written(api('POST', `${ROUTE}/save`, { ...args, bindings, revision: store.revision }));
+          await apply(saved); await select(saved.id); return listed();
+        }
         if (operation === 'duplicate') { const saved = await written(api('POST', ROUTE, { from: args.id, name: args.name, revision: store.revision })); await apply(saved); return listed(); }
         if (operation === 'rename') await apply(await written(api('PATCH', `${ROUTE}/${encodeURIComponent(args.id)}`, { name: args.name, revision: store.revision })));
-        if (operation === 'delete') await apply(await written(api('DELETE', `${ROUTE}/${encodeURIComponent(args.id)}`, { revision: store.revision })));
+        if (operation === 'delete') {
+          const keepValues = chosen(current.manifest).id === args.id;
+          const saved = await written(api('DELETE', `${ROUTE}/${encodeURIComponent(args.id)}`, { revision: store.revision, owner: p.id, keepValues }));
+          await apply(saved);
+          if (saved.id) await select(saved.id);
+        }
         if (operation === 'reorder') {
-          const users = store.schemas.map((s) => s.id).filter((id) => id !== args.id);
-          const before = schemasOf(store).filter((s) => s.id !== args.id).slice(0, args.index).filter((s) => !builtIns.has(s.id)).length;
-          users.splice(before, 0, args.id);
+          const users = schemasOf(store).map((s) => s.id).filter((id) => id !== args.id);
+          users.splice(args.index, 0, args.id);
           await apply(await written(api('PUT', `${ROUTE}/order`, { order: users, revision: store.revision })));
         }
         return listed();
       },
-      reset: async () => {},
+      reset: async () => {
+        await apply(await written(api('POST', `${ROUTE}/reset`, { revision: store.revision })));
+        await select(store.defaultId);
+      },
       onSelected: async () => { draw(); },
     });
     // Schemas were loaded with the section. Seed synchronously so the first click never waits for a refresh.

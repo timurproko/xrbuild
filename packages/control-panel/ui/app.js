@@ -1650,7 +1650,9 @@ async function selectControllerSchema(p, id) {
   const input = document.querySelector(`[data-controller-settings="${CSS.escape(p.id)}"] [name="controllerMapping"]`);
   if (!input || input.value === id) return;
   input.value = id;
-  input.dispatchEvent(new Event('change', { bubbles: true }));
+  const form = new FormData();
+  form.set('controllerMapping', id);
+  await saveSettings(p, form, 'controllerMapping');
 }
 async function saveAppHandPreset(projectId, storeId) {
   const p = allProjects().find((project) => project.id === projectId), id = storeId === 'default' ? 'custom' : storeId;
