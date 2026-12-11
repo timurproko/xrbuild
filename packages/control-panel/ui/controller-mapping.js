@@ -78,7 +78,7 @@ export function controllerSettingsHtml(p, { running = false, divider = false } =
   const storeProblem = store.problem ? `<p class="xrb-help field-error" role="alert">${esc(store.problem)}</p>` : '';
   const bindings = schema?.bindings ?? store.defaultBindings ?? schemasOf(store).find(s => s.id === store.defaultId)?.bindings ?? { left: {}, right: {} };
   return ['left', 'right'].map(hand => `${head(hand)}${hand === 'left' ? `<input type="hidden" name="controllerMapping" value="${esc(id)}">${note ? `<p class="xrb-help">${esc(note)}</p>` : ''}${storeProblem}` : ''}
-    ${map.controllerMapHtml({ slots: store.slots, bindings, actions: appActionsOf(m), readOnly, hand, showHeading: false })}
+    ${map.controllerMapHtml({ slots: store.slots, bindings, actions: appActionsOf(m), readOnly, hand, showHeading: false, fieldGrid: true })}
     <p class="xrb-help field-error" data-controller-error hidden></p></div>`).join('');
 }
 

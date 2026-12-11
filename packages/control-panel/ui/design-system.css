@@ -947,8 +947,9 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
   --xrb-input-face: var(--update); --xrb-input-system: var(--muted);
 }
 .xrb-controller-map { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-section); }
-.xrb-controller-half { display: grid; grid-template-columns: minmax(180px, 240px) minmax(140px, 1fr); grid-template-areas: "label label" "callouts figure"; column-gap: var(--xrb-space-section); row-gap: var(--xrb-space-stack); align-items: start; min-width: 0; }
-.xrb-controller-half[data-hand="right"] { grid-template-columns: minmax(140px, 1fr) minmax(180px, 240px); grid-template-areas: "label label" "figure callouts"; }
+.xrb-controller-half { display: grid; grid-template-areas: "label label" "callouts figure"; align-items: start; min-width: 0; }
+.xrb-controller-half:not(.settings-grid) { grid-template-columns: minmax(180px, 240px) minmax(140px, 1fr); column-gap: var(--xrb-space-section); row-gap: var(--xrb-space-stack); }
+.xrb-controller-half:not(.settings-grid)[data-hand="right"] { grid-template-columns: minmax(140px, 1fr) minmax(180px, 240px); grid-template-areas: "label label" "figure callouts"; }
 .xrb-controller-half > .xrb-section-label { grid-area: label; margin: 0; }
 .xrb-controller-half[data-hand="right"] > .xrb-section-label { text-align: right; }
 .xrb-controller-callouts { grid-area: callouts; display: grid; gap: 10px; min-width: 0; }

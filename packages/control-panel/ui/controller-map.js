@@ -47,8 +47,8 @@ function orderedSlots(hand, slots) {
  * The markup of the map: `slots` from the API, `bindings` of the schema, the app's own `actions`; `readOnly` shows the
  * values with disabled menus (a built-in schema).
  */
-export function controllerMapHtml({ slots = CONTROLLER_SLOTS, bindings, actions = [], readOnly = false, hand = null, showHeading = true }) {
-  const half = (hand) => `<section class="xrb-controller-half" data-hand="${hand}" aria-label="${hand === 'left' ? 'Left' : 'Right'} controller">
+export function controllerMapHtml({ slots = CONTROLLER_SLOTS, bindings, actions = [], readOnly = false, hand = null, showHeading = true, fieldGrid = false }) {
+  const half = (hand) => `<section class="xrb-controller-half${fieldGrid ? ' settings-grid' : ''}" data-hand="${hand}" aria-label="${hand === 'left' ? 'Left' : 'Right'} controller">
     ${showHeading ? `<h3 class="xrb-section-label">${hand === 'left' ? 'Left' : 'Right'} controller</h3>` : ''}
     <div class="xrb-controller-callouts">${orderedSlots(hand, slots).map((s) => callout(s, bindings, actions, readOnly)).join('')}</div>
     <div class="xrb-controller-figure">${controllerArtSvg(hand)}</div></section>`;

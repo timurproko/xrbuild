@@ -494,5 +494,5 @@ dialog.ask .log { max-height: 200px; }
 .settings-owner-heading:has(> .controller-presets) > .settings-section-tabs { margin-right: 0; }
 .controller-settings-group > .xrb-controller-map { grid-template-columns: minmax(0, 1fr); }
 .controller-settings-group .xrb-controller-half,
-.controller-settings-group .xrb-controller-half[data-hand="right"] { grid-template-columns: minmax(180px, 320px) minmax(140px, 250px); grid-template-areas: "callouts figure"; justify-content: start; }
+.controller-settings-group .xrb-controller-half[data-hand="right"] { grid-template-areas: "callouts figure"; }
 .controller-settings-group .xrb-controller-map.is-lineless .xrb-controller-half { grid-template-columns: minmax(0, 1fr); grid-template-areas: "figure" "callouts"; }
