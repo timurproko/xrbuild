@@ -1,6 +1,17 @@
 // Test-process browser ownership and bounded startup; never retry a failed browser.
-export const BROWSER_STARTUP_MS = 30000;
+export const BROWSER_STARTUP_MS = 60000;
 export const BROWSER_STDERR_BYTES = 8192;
+
+/** One cold-start allowance shared by port publication, HTTP, WebSocket and initial CDP commands. */
+export function browserStartupBudget(options: { now?: () => number; timeoutMs?: number } = {}) {
+  const now = options.now ?? (() => performance.now()), timeoutMs = options.timeoutMs ?? BROWSER_STARTUP_MS;
+  const deadlineMs = now() + timeoutMs;
+  return Object.freeze({ deadlineMs, remaining(phase: string) {
+    const remaining = Math.ceil(deadlineMs - now());
+    if (remaining <= 0) throw new Error(`Browser startup failed: ${phase} exceeded the shared ${timeoutMs} ms deadline`);
+    return remaining;
+  } });
+}
 
 export function browserArguments(profile: string): string[] {
   return ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
@@ -16,10 +27,11 @@ export async function waitForBrowserPort(options: {
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
   timeoutMs?: number;
+  deadlineMs?: number;
 }): Promise<string> {
   const now = options.now ?? (() => performance.now());
   const wait = options.wait ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
-  const timeoutMs = options.timeoutMs ?? BROWSER_STARTUP_MS, deadline = now() + timeoutMs;
+  const timeoutMs = options.timeoutMs ?? BROWSER_STARTUP_MS, deadline = options.deadlineMs ?? now() + timeoutMs;
   let lastRead = 'DevToolsActivePort not written';
   const fail = (reason: string): never => {
     const stderr = Buffer.from(options.stderr()).subarray(-BROWSER_STDERR_BYTES).toString('utf8');

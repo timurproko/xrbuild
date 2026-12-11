@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { browserArguments, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
+import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Opt-in real-browser checks use isolated profiles and task-owned scratch. */
@@ -10,6 +10,7 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
   const artifacts = process.env.XRB_TEST_ROOT ?? path.resolve(import.meta.dirname, '../../../.artifacts');
   await mkdir(artifacts, { recursive: true });
   const profile = await mkdtemp(path.join(artifacts, 'shell-browser-'));
+  const startup = browserStartupBudget();
   const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile), { stdio: ['ignore', 'ignore', 'pipe'] });
   let socket: WebSocket | undefined, launchError: Error | undefined, stderr = Buffer.alloc(0);
   processHandle.on('error', error => launchError = error);
@@ -17,11 +18,12 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
   const exited = new Promise<void>(resolve => processHandle.once('close', () => resolve()));
   try {
     const port = await waitForBrowserPort({
+      deadlineMs: startup.deadlineMs,
       readPort: () => readFile(path.join(profile, 'DevToolsActivePort'), 'utf8'),
       state: () => ({ error: launchError, exitCode: processHandle.exitCode, signalCode: processHandle.signalCode }),
       stderr: () => stderr.toString('utf8'),
     });
-    const response = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(5000) });
+    const response = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(startup.remaining('debugging target creation')) });
     assert.ok(response.ok, `Browser debugging endpoint: HTTP ${response.status}`);
     const target = await response.json() as { webSocketDebuggerUrl: string };
     socket = new WebSocket(target.webSocketDebuggerUrl);
@@ -30,10 +32,11 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
       const opened = () => { clear(); resolve(); };
       const failed = () => { clear(); reject(new Error('Browser debugging connection failed')); };
       const closed = () => { clear(); reject(new Error('Browser closed before the debugging connection opened')); };
-      const timer = setTimeout(() => { clear(); reject(new Error('Browser debugging connection did not open within 10000 ms')); }, 10000);
+      const timeout = startup.remaining('debugging connection');
+      const timer = setTimeout(() => { clear(); reject(new Error('Browser debugging connection exceeded the startup deadline')); }, timeout);
       socket!.addEventListener('open', opened, { once: true }); socket!.addEventListener('error', failed, { once: true }); socket!.addEventListener('close', closed, { once: true });
     });
-    let id = 0, closing = false;
+    let id = 0, closing = false, started = false;
     const pending = new Map<number, { resolve: (value: any) => void; reject: (error: unknown) => void }>();
     socket.addEventListener('message', event => {
       const message = JSON.parse(String(event.data)), entry = pending.get(message.id);
@@ -49,7 +52,8 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
       pending.clear();
     });
     const send = (method: string, params: object = {}) => new Promise<any>((resolve, reject) => {
-      const key = ++id, timeout = setTimeout(() => { pending.delete(key); reject(new Error(`Timed out: ${method}`)); }, 10000);
+      const timeoutMs = started ? 10000 : startup.remaining(method);
+      const key = ++id, timeout = setTimeout(() => { pending.delete(key); reject(new Error(`Timed out: ${method}`)); }, timeoutMs);
       pending.set(key, { resolve: value => { clearTimeout(timeout); resolve(value); }, reject: error => { clearTimeout(timeout); reject(error); } });
       socket!.send(JSON.stringify({ id: key, method, params }));
     });
@@ -66,6 +70,8 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
     };
     await send('Page.enable');
     await send('Page.bringToFront');
+    startup.remaining('initial CDP readiness');
+    started = true;
     await run({ send, evaluate, navigate });
     closing = true;
     await send('Browser.close');
