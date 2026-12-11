@@ -23,3 +23,8 @@
 
 - [x] 4.1 Load/cache schemas and rendering dependencies alongside projects, before Settings renders; cover delayed initial schema reads and the absence of an interim controller-loading section in the browser regression.
 - [ ] 4.2 Document cold-start and failure behaviour, inspect first-render content and the preset icon on port 5193, and run targeted and required stream checks with exact results.
+
+## 5. Controller rows group inputs of the same colour
+
+- [x] 5.1 Order callouts by thumbstick, face, system, trigger and grip groups while preserving slot anchors; assert both hands' exact row order in the controller browser regression.
+- [ ] 5.2 Update the controller-map documentation, inspect grouped rows on port 5193 and run the targeted and required stream checks, recording their exact results.

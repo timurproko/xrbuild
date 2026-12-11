@@ -26,6 +26,8 @@ The shared `preset-menu.js` already provides selection, protected built-ins, con
 
 8. Await the cached schema read alongside the initial project request, and preload the controller-map and preset-menu modules in the same read. Settings can then render the maps and mount its seeded preset icon synchronously; choosing another project reuses the cache. Cold startup stays in the shared page-loading lifecycle, and a failed read renders a controller-specific error without blocking the project list.
 
+9. Order shared-map callouts by the existing input colour groups, with drawing height as a tie-breaker within each group. Slot identifiers and drawing anchors are unchanged, so the existing measured leader-line renderer follows the reordered rows without rewiring inputs.
+
 ## Risks / Trade-offs
 
 - Header slot outlives a content redraw or a project switch → dispose the old menu explicitly and mount against the current card; cover repeated selection and navigation.

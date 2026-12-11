@@ -35,7 +35,13 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
         window.__schemaReads=0;window.__controllerLoadingSeen=false;
         new MutationObserver(()=>{if(document.querySelector('[data-controller-loading]'))window.__controllerLoadingSeen=true;}).observe(document,{subtree:true,childList:true});
         const realFetch=window.fetch;
-        window.fetch=async(...args)=>{if(String(args[0]).endsWith('/api/controllers/mappings')&&++window.__schemaReads===1)await new Promise(r=>setTimeout(r,350));return realFetch(...args);};
+        window.fetch=async(...args)=>{
+          const url=String(args[0]);
+          if(url.endsWith('/api/controllers/mappings')&&++window.__schemaReads===1)await new Promise(r=>setTimeout(r,350));
+          const response=await realFetch(...args);
+          if(url.endsWith('/api/monitors'))void response.clone().text().then(()=>setTimeout(()=>window.__startupMetadataReady=true,100));
+          return response;
+        };
       ` });
       const until = async (expression: string) => {
         for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(100); }
@@ -67,12 +73,18 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       assert.equal(await evaluate(`!!document.querySelector('[data-controller-settings]')`), false, 'a host app has no controller sections');
       assert.equal(await evaluate(`!!document.querySelector('[data-controller-presets]')`), false, 'a host app has no controller presets icon');
       assert.equal(await evaluate(`window.__schemaReads`), 1, 'schemas are loaded with the initial project data, not deferred until opening Controllers');
+      // Startup provider/monitor metadata can replace the card; finish that independent work before mutation races.
+      await until(`window.__startupMetadataReady`);
 
       await open('headset-proof');
       await until(showControllers);
       assert.equal(await evaluate(`window.__controllerLoadingSeen`), false, 'even a delayed cold read never renders an interim controller loading section');
       await until(`!!${presets}?.querySelector('[data-presets-button]')`);
       assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-controller-settings] > h2')].map(e=>e.textContent)`), ['Left controller', 'Right controller']);
+      for (const hand of ['left', 'right']) {
+        const order = ['stick-vertical', 'stick-horizontal', 'stick-press', 'face-upper', 'face-lower', hand === 'left' ? 'menu' : 'system', 'trigger', 'squeeze'].map(slot => `${hand}.${slot}`);
+        assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-controller-hand="${hand}"] .xrb-controller-callout')].map(e=>e.dataset.slot)`), order, 'same-colour inputs stay together in the requested order');
+      }
       assert.equal(await evaluate(`${section}.querySelector('.xrb-controller-half .xrb-section-label')`), null, 'no dark controller header bands inside the settings sections');
       assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('.settings-section-tabs [role=tab]')].map(e=>e.textContent)`), ['Left controller', 'Right controller']);
       assert.equal(await evaluate(`!!${presets}.closest('.settings-owner-heading') && ${presets}.nextElementSibling.hasAttribute('data-collapse')`), true, 'presets sit immediately before the Settings chevron');

@@ -37,11 +37,11 @@ function callout(slot, bindings, actions, readOnly) {
     <span class="xrb-controller-dot" aria-hidden="true"></span><span class="xrb-controller-label">${esc(slot.label)}</span>${body}</div>`;
 }
 
-/** A hand's slots in the order their inputs sit on the drawing, top to bottom, so the leader lines hardly cross. */
-function byHeight(hand, slots) {
-  const anchors = controllerAnchors(hand);
-  return slots.filter((s) => s.hand === hand).map((s, i) => [s, anchors[s.id]?.y ?? Infinity, i])
-    .sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([s]) => s);
+/** Keep each input colour together, then follow drawing height within the group. */
+function orderedSlots(hand, slots) {
+  const anchors = controllerAnchors(hand), groups = ['stick', 'face', 'system', 'trigger', 'grip'];
+  return slots.filter((s) => s.hand === hand).map((s, i) => [s, groups.indexOf(SLOT_GROUP[s.id]), anchors[s.id]?.y ?? Infinity, i])
+    .sort((a, b) => a[1] - b[1] || a[2] - b[2] || a[3] - b[3]).map(([s]) => s);
 }
 
 /**
@@ -51,7 +51,7 @@ function byHeight(hand, slots) {
 export function controllerMapHtml({ slots = CONTROLLER_SLOTS, bindings, actions = [], readOnly = false, hand = null, showHeading = true }) {
   const half = (hand) => `<section class="xrb-controller-half" data-hand="${hand}" aria-label="${hand === 'left' ? 'Left' : 'Right'} controller">
     ${showHeading ? `<h3 class="xrb-section-label">${hand === 'left' ? 'Left' : 'Right'} controller</h3>` : ''}
-    <div class="xrb-controller-callouts">${byHeight(hand, slots).map((s) => callout(s, bindings, actions, readOnly)).join('')}</div>
+    <div class="xrb-controller-callouts">${orderedSlots(hand, slots).map((s) => callout(s, bindings, actions, readOnly)).join('')}</div>
     <div class="xrb-controller-figure">${controllerArtSvg(hand)}</div></section>`;
   return `<div class="xrb-controller-map${readOnly ? ' is-read-only' : ''}"><svg class="xrb-controller-lines" aria-hidden="true" focusable="false"></svg>${(hand ? [hand] : HANDS).map(half).join('')}</div>`;
 }

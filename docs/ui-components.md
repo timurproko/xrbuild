@@ -52,8 +52,8 @@ Icon tabs use shared `xrb-tab-icon`, `xrb-tab-label`, `xrb-tab-action` and `data
 ## Controller map
 
 `ui/controller-map.js` draws both controllers as our own line art (`ui/controller-art.js`) with one callout per input,
-ordered by height and joined to its input by a leader line coloured by input group (trigger, grip, stick, face,
-system). `controllerMapHtml({ slots, bindings, actions, readOnly, hand, showHeading })` renders it; omit `hand` for both
+grouped by input colour (thumbstick axes/press, face buttons, system/menu, trigger, grip), then ordered by drawing
+height within a group, and joined to its input by a leader line of that colour. `controllerMapHtml({ slots, bindings, actions, readOnly, hand, showHeading })` renders it; omit `hand` for both
 controllers or pass `left` / `right` for one, and use `showHeading: false` when the owning Settings section supplies
 its title. Each callout is a shared dropdown that
 offers only the choices that fit the input and the app's own actions under **App actions**, with a warning mark for an

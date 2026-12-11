@@ -65,3 +65,12 @@ The panel SHALL load and cache controller schemas and their rendering dependenci
 #### Scenario: Reopen cached controller settings
 - **WHEN** the person switches to an app with controller settings after project data has loaded
 - **THEN** its controller content and seeded preset icon render from the cache without another blocking read
+
+### Requirement: Controller callouts group related inputs
+
+Each controller's callouts SHALL group thumbstick up/down, left/right and press first, then its upper and lower face buttons, then Menu or System, Trigger and Grip. Existing input colours, bindings and drawing anchors SHALL remain associated with the same inputs after reordering.
+
+#### Scenario: Colour-grouped left and right controllers
+- **WHEN** the person views either controller
+- **THEN** its three purple thumbstick rows precede the two cyan face-button rows, followed by Menu or System, Trigger and Grip
+- **AND** every leader line still attaches its row to the corresponding input on the drawing
