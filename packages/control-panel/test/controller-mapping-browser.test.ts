@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
+import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
@@ -211,4 +212,78 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       assert.equal(await evaluate(`document.querySelector('[data-locked-proof] [data-presets-button]').dataset.tooltip`), 'Locked while the app runs');
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+});
+
+test('controller illustration toggles menus and tints linked controls while hovered, focused or open', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const files = new Map<string, { bytes: string | Buffer; type: string }>();
+  for (const name of ['controller-map.js', 'design-system.js', 'design-system.css', 'scrollbars.js', 'workspace-layout.js', 'range-control.js', 'tab-reorder.js', 'dom-controls.js']) {
+    files.set(`/${name}`, { bytes: await fs.readFile(path.join(repo, 'packages/control-panel/ui', name)), type: name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript' });
+  }
+  // Interaction protocol fixture: abstract hit targets, no dependency on licensed artwork or its publication policy.
+  files.set('/controller-art.js', { type: 'text/javascript', bytes: `
+    export const SLOT_GROUP={trigger:'trigger',squeeze:'grip','stick-vertical':'stick','stick-horizontal':'stick','stick-press':'stick','face-upper':'face','face-lower':'face',menu:'system',system:'system'};
+    export const controllerAnchors=()=>({});
+    export function controllerArtSvg(hand){
+      const slots=['stick-press','face-upper','face-lower',hand==='left'?'menu':'system','trigger','squeeze'];
+      return '<svg class="xrb-controller-art" viewBox="0 0 240 352" width="240" height="352">'+slots.map((slot,i)=>
+        '<g class="xrb-controller-input" data-input="'+hand+'.'+slot+'" data-group="'+SLOT_GROUP[slot]+'"'+(slot==='stick-press'?' data-input-aliases="'+hand+'.stick-vertical '+hand+'.stick-horizontal"':'')+'><rect class="xrb-controller-mark" data-input-fill="" x="'+(20+i%2*100)+'" y="'+(20+Math.floor(i/2)*80)+'" width="50" height="30" fill="none" pointer-events="all"/></g>'
+      ).join('')+'</svg>';
+    }
+  ` });
+  for (const name of ['controller-schemas', 'controller-mapping']) {
+    const source = await fs.readFile(path.join(repo, 'packages/runtime/src', `${name}.ts`), 'utf8');
+    files.set(`/sdk/${name}.${name === 'controller-schemas' ? 'js' : 'ts'}`, { bytes: stripTypeScriptTypes(source), type: 'text/javascript' });
+  }
+  const html = `<!doctype html><link rel="stylesheet" href="/design-system.css"><main id="map"></main><button id="outside">Outside</button><script type="module">
+    import {controllerMapHtml,mountControllerMap} from '/controller-map.js';
+    import {installDropdowns,closeDropdown} from '/design-system.js';
+    const root=document.querySelector('#map');root.innerHTML=controllerMapHtml({bindings:{left:{},right:{}},actions:[{id:'fire',label:'Fire',kind:'button'},{id:'zoom',label:'Zoom',kind:'axis'}]});
+    mountControllerMap(root);installDropdowns(document);window.__closeDropdown=closeDropdown;window.__ready=true;
+  </script>`;
+  const server = http.createServer((request, response) => {
+    if (request.url === '/') { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html); return; }
+    const file = files.get(request.url ?? '');
+    response.writeHead(file ? 200 : 404, { 'content-type': file?.type ?? 'text/plain' }); response.end(file?.bytes ?? 'Not found');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1100, deviceScaleFactor: 1, mobile: false });
+      await navigate(`http://127.0.0.1:${(server.address() as { port: number }).port}/`, 'window.__ready');
+      assert.deepEqual(await evaluate(`(()=>{const menus=[...document.querySelectorAll('.xrb-controller-callout:not([data-reserved]) .dropdown')];return {count:menus.length,noneFirst:menus.every(e=>e.dataset.options.split('|')[0]==='none')};})()`), { count: 15, noneFirst: true }, 'None leads every assignable mapping menu on both hands');
+      const selector = (key: string) => `.xrb-controller-art [data-input="${key}"] [data-input-fill]`;
+      const click = async (key: string) => {
+        const point = await evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector(key))}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
+      };
+      const opened = (key: string) => evaluate(`document.querySelector('[data-slot="${key}"] .dropdown-btn').getAttribute('aria-expanded')==='true'`);
+      // Simulate the usual outside-pointerdown trap, even if the shared single-select currently closes on click.
+      await evaluate(`document.addEventListener('pointerdown',e=>{if(e.target.closest('.xrb-controller-art'))window.__closeDropdown();},true)`);
+      for (const hand of ['left', 'right']) {
+        const first = `${hand}.face-upper`, next = `${hand}.face-lower`;
+        await click(first); assert.equal(await opened(first), true);
+        assert.equal(await evaluate(`document.querySelector('.dropdown-list [role="option"]').textContent.trim()`), 'None');
+        await click(first); assert.equal(await opened(first), false, 'second physical pointer click ends closed');
+        await click(first); await click(next);
+        assert.equal(await opened(first), false); assert.equal(await opened(next), true, 'another control switches the menu');
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1590, y: 1090 });
+        assert.equal(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector(next))})).fillOpacity`), '0.15', 'open menu pins the tint after the pointer leaves');
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+        assert.equal(await opened(next), false, 'Escape still closes');
+        await click(first);
+        await evaluate(`document.querySelector('#outside').click();document.querySelector('#outside').focus();document.querySelector('.xrb-controller-map').dispatchEvent(new MouseEvent('mouseout',{bubbles:true,relatedTarget:document.body}))`);
+        assert.equal(await opened(first), false, 'outside click still closes');
+        for (const slot of ['stick-vertical', 'stick-horizontal', 'stick-press', 'face-upper', 'face-lower', hand === 'left' ? 'menu' : 'system', 'trigger', 'squeeze']) {
+          const key = `${hand}.${slot}`;
+          assert.equal(await evaluate(`(()=>{const row=document.querySelector('[data-slot="${key}"]');row.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));const g=document.querySelector('[data-input="${key}"], [data-input-aliases~="${key}"]');return getComputedStyle(g.querySelector('[data-input-fill]')).fillOpacity==='0.15'&&getComputedStyle(g.querySelector('[data-input-fill]')).fill!=='none';})()`), true, `${key} linked row tints the shape`);
+          await evaluate(`document.querySelector('[data-slot="${key}"]').dispatchEvent(new FocusEvent('focusout',{bubbles:true,relatedTarget:document.body}))`);
+        }
+      }
+      assert.equal(await evaluate(`[...document.querySelectorAll('[data-input-fill]')].every(e=>getComputedStyle(e).fill==='none')`), true, 'idle controls have no fill');
+    });
+  } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 });

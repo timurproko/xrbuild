@@ -1619,6 +1619,14 @@ function applySettingsView(card) {
     if (compact) { section.setAttribute('role', 'tabpanel'); section.setAttribute('aria-labelledby', tab.id); }
     else { section.removeAttribute('role'); section.removeAttribute('aria-labelledby'); }
   }
+  const presets = card.querySelector('[data-controller-presets]');
+  if (presets) {
+    const heading = card.querySelector(':scope > .settings-owner-heading');
+    const show = !compact || document.getElementById(current?.getAttribute('aria-controls'))?.hasAttribute('data-controller-settings');
+    presets.hidden = !show;
+    if (show) heading.insertBefore(presets, heading.querySelector('[data-collapse]'));
+    else card.append(presets); // Keep the mounted menu, but not a second action in the active section's gear slot.
+  }
   syncSettingsTabDots(card);
 }
 /** A section that needs attention (its Hands preset needs prerequisites or failed) marks its tab with the tab dot. */
@@ -3128,7 +3136,7 @@ function openRunAdjust(projectId) {
       ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Run borderless on the selected display."><input type="checkbox" data-run-option="fullscreen" ${fullscreenMode(p) ? 'checked' : ''}> Fullscreen</label>`
       : `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="3D displays always run fullscreen."><input type="checkbox" checked disabled> Fullscreen</label>`;
     const flat = `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="${desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : 'Start the display and managed camera in 2D.'}"><input type="checkbox" data-run-option="flat" ${flatMode(p) ? 'checked' : ''}> 2D</label>`;
-    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}>${isPackagedHeadset(m) ? `<div class="settings-grid run-adjust-grid">${headsetInputField(p, m, true)}</div>` : `<div class="row run-adjust-toggles">${full}${flat}</div><div class="settings-grid run-adjust-grid">${displayField(m)}${inputField(p, m)}</div>`}</fieldset>`;
+    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}>${isPackagedHeadset(m) ? `<div class="settings-grid run-adjust-grid">${headsetInputField(p, m, true)}${controllerModelsField(p, m, true)}</div><div class="row run-adjust-toggles">${headsetHandRay(p, m, true)}</div>` : `<div class="row run-adjust-toggles">${full}${flat}</div><div class="settings-grid run-adjust-grid">${displayField(m)}${inputField(p, m)}</div>`}</fieldset>`;
     menu?.refresh();
     const button = dialog.querySelector('[data-presets-button]');
     if (button) button.disabled = running;
@@ -3139,8 +3147,7 @@ function openRunAdjust(projectId) {
     const option = event.target.dataset?.runOption;
     if (option) { setAppRunOption(option, p, event.target.checked); renderDetail(true); render(); return; }
     if (event.target.dataset.headsetInput) { await savePackageChoice(p, manifest => withHeadsetInput(manifest, event.target.dataset.headsetInput, event.target.checked)); render(); return; }
-    if (event.target.matches('[data-headset-models]')) { await savePackageChoice(p, manifest => withControllerModels(manifest, event.target.value)); render(); return; }
-    if (!['display', 'inputs', 'headsetDialogInputs'].includes(event.target.name)) return;
+    if (!['display', 'inputs', 'headsetDialogInputs', 'headsetDialogControllerModels'].includes(event.target.name)) return;
     await saveSettings(p, new FormData(form), event.target.name);
     render();
   }));
@@ -3307,7 +3314,7 @@ function renderDetail(force = false) {
   }
   const pkg = bp.packaging?.available ? (m.plugins?.[bp.packaging.platform] ?? {}) : identity(m);
   const runtimeSettings = displaySurface
-    ? packagedHeadset ? headsetInputField(p, m) : `${displayField(m, { monitorsOnly: headset })}${inputField(p, m)}`
+    ? packagedHeadset ? `${headsetInputField(p, m)}${controllerModelsField(p, m)}` : `${displayField(m, { monitorsOnly: headset })}${inputField(p, m)}`
     : '';
   // App settings (Hands, component groups) are their own card below the workflow card, visible on every tab.
   const live = runOverrides(p)?.componentSettings;
@@ -3321,7 +3328,7 @@ function renderDetail(force = false) {
       : field(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`;
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
-  const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
+  const displayOptions = displaySurface ? packagedHeadset ? headsetHandRay(p, m) : `${controls?.view ?? ''}${controls?.dev ?? ''}`
     : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
@@ -3562,13 +3569,6 @@ function renderDetail(force = false) {
     try { await savePackageChoice(p, (manifest) => withHeadsetInput(manifest, key, checked)); }
     finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }));
-  $('#settings [data-headset-models]')?.addEventListener('change', action(async (event) => {
-    const mode = event.target.value;
-    if (state.embedSaving) { event.target.value = headsetInputs(p.manifest).controllerModels; renderDetail(true); return; }
-    const busy = state.embedSaving = { projectId: p.id, platform: p.packaging?.platform ?? p.manifest.platform, key: 'controllerModels' };
-    try { await savePackageChoice(p, (manifest) => withControllerModels(manifest, mode)); }
-    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
-  }));
   $('#act-dev')?.addEventListener('change', (e) => setDevMode(p, e.target.checked));
   $('#act-fullscreen')?.addEventListener('change', (e) => {
     setAppRunOption('fullscreen', p, e.target.checked);
@@ -3741,26 +3741,24 @@ async function savePackageChoice(p, change) {
   await loadProjects();
 }
 /** A headset build's Hands and Controllers inputs, both on by default (a Meta Quest uses both), and the hand ray, off by default. */
-const HEADSET_INPUT_TIPS = {
-  hands: 'Use the headset\'s hand tracking (WebXR hands). Uncheck to build without hands.',
-  controllers: 'Take the headset controllers as input. Uncheck to build without controllers.',
-  handRay: 'Point at controls out of reach with a hand\'s ray and pinch to press. The ray hides while a finger is near a control.',
-};
+const HEADSET_HAND_RAY_TIP = 'Point at controls out of reach with a hand\'s ray and pinch to press. The ray hides while a finger is near a control.';
+function headsetHandRay(p, m, dialog = false) {
+  const on = headsetInputs(m);
+  return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, 'handRay') ? 'aria-busy="true"' : ''} data-tooltip="${esc(on.hands ? HEADSET_HAND_RAY_TIP : 'Needs Hands.')}"><input type="checkbox" id="${dialog ? 'dialog-' : ''}act-headset-handRay" data-headset-input="handRay" ${on.handRay ? 'checked' : ''} ${on.hands && !projectRunning(p) ? '' : 'disabled'}> Hand ray</label>`;
+}
 function headsetInputField(p, m, dialog = false) {
   const on = headsetInputs(m), name = dialog ? 'headsetDialogInputs' : 'headsetInputs';
   const values = [...(on.hands ? ['hand'] : []), ...(on.controllers ? ['controller'] : [])];
-  const ray = `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, 'handRay') ? 'aria-busy="true"' : ''} data-tooltip="${esc(on.hands ? HEADSET_INPUT_TIPS.handRay : 'Needs Hands.')}"><input type="checkbox" id="${dialog ? 'dialog-' : ''}act-headset-handRay" data-headset-input="handRay" ${on.handRay ? 'checked' : ''} ${on.hands ? '' : 'disabled'}> Hand ray</label>`;
   return field('Input', name, values, { options: ['hand', 'controller'], optionLabels: { hand: 'Hands', controller: 'Controllers' },
-    optionDetails: { hand: HEADSET_INPUT_TIPS.hands, controller: HEADSET_INPUT_TIPS.controllers }, multiple: true, raw: true,
-    disabled: projectRunning(p), after: `<span class="row display-options">${ray}${controllerModelsChoice(p, on, dialog)}</span>` });
+    multiple: true, raw: true, disabled: projectRunning(p) });
 }
 const CONTROLLER_MODELS_TIP = 'How controllers look in the headset: realistic models with their buttons moving, a simple ray, or no ray (only the cursor where it points).';
 /** Controller models: Realistic (default), Simple ray or Off; only while Controllers is checked. */
-function controllerModelsChoice(p, on, dialog = false) {
-  const off = !on.controllers, busy = embedSaving(p, 'controllerModels');
-  return `<div class="dropdown xrb-select-compact headset-controller-models" data-options="${CONTROLLER_MODEL_MODES.join('|')}" data-labels="${esc(JSON.stringify(CONTROLLER_MODEL_LABELS))}" data-tooltip="${esc(off ? 'Needs Controllers.' : CONTROLLER_MODELS_TIP)}">`
-    + `<input type="hidden" id="${dialog ? 'dialog-' : ''}act-headset-controllerModels" data-headset-models value="${esc(on.controllerModels)}">`
-    + `<button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Controller models" ${busy ? 'aria-busy="true"' : ''} ${off || busy ? 'disabled' : ''}><span class="xrb-option-label">${esc(CONTROLLER_MODEL_LABELS[on.controllerModels])}</span></button></div>`;
+function controllerModelsField(p, m, dialog = false) {
+  const on = headsetInputs(m), name = dialog ? 'headsetDialogControllerModels' : 'headsetControllerModels';
+  return field('Controller models', name, on.controllerModels, { options: CONTROLLER_MODEL_MODES,
+    optionLabels: CONTROLLER_MODEL_LABELS, raw: true, disabled: !on.controllers || projectRunning(p),
+    title: on.controllers ? CONTROLLER_MODELS_TIP : 'Needs Controllers.' });
 }
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
   ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);
@@ -3977,6 +3975,10 @@ async function saveSettings(p, form, changedName) {
       routes,
       ...(previous?.versions ? { versions: { ...previous.versions } } : {}),
     };
+  }
+  if (changedName === 'headsetControllerModels' || changedName === 'headsetDialogControllerModels') {
+    if (projectRunning(p)) return;
+    m = withControllerModels(m, get(changedName));
   }
   if (changedName === 'headsetInputs' || changedName === 'headsetDialogInputs') {
     if (projectRunning(p)) return;
