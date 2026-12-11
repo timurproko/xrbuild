@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { appRuntimeBytes, isRuntimeFile, RUNTIME_PACKAGE } from './app-runtime.ts';
 
 export interface RuntimeMirror { stop(): void; settled(): Promise<void> }
@@ -43,13 +44,20 @@ async function syncFile(source: string, target: string, rel: string): Promise<'c
   const current = await readOrNull(to);
   if (current && Buffer.compare(current, next) === 0) return null;
   await fsp.mkdir(path.dirname(to), { recursive: true });
-  await fsp.writeFile(to, next);
+  // Readers (including the dev server) must see the old or the complete new file,
+  // never writeFile's truncated/intermediate bytes. Keep the generation folder open.
+  const temporary = `${to}.mirror-${randomUUID()}.tmp`;
+  const staged = await fsp.open(temporary, 'wx');
+  try {
+    try { await staged.writeFile(next); } finally { await staged.close(); }
+    await fsp.rename(temporary, to);
+  } finally { await fsp.rm(temporary, { force: true }); }
   return 'copied';
 }
 
 /**
  * Starts mirroring `source` (the core's packages/runtime) into `target` (a generation's runtime copy): one full
- * reconciliation now, then each changed path. Writes go file by file; the folder itself is never replaced, because a
+ * reconciliation now, then each changed path. Files are staged and atomically replaced; the folder itself is never replaced, because a
  * running dev server holds it open.
  */
 export function mirrorRuntime(o: RuntimeMirrorOptions): RuntimeMirror {

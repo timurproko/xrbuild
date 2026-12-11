@@ -394,7 +394,9 @@ variants, including independently configured columns, without changing runtime b
 Live core runtime: while an embedded app (UI Kit, Launcher) runs with **Dev server** checked, the panel mirrors
 edits to `packages/runtime` (its `package.json`, `README.md` and `src/`) into that run's working-generation runtime
 copy, so the dev server hot-reloads UI kit, theme and SDK changes without a rebuild. The run log names the link and
-each mirrored file. The copy stays equal to the core runtime, so the next Run or Build accepts it; built runs,
+each mirrored file. Each replacement is staged beside its destination and published by rename, so readers see a
+complete old or new file, never a temporarily empty manifest or partial module. Failed replacements retain the old
+file and remove their staging file. The copy stays equal to the core runtime, so the next Run or Build accepts it; built runs,
 packaging and custom projects' own `runtime/` copies are never mirrored.
 
 Use the CMake bundled with VS Build Tools
