@@ -954,7 +954,7 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-controller-half[data-hand="right"] > .xrb-section-label { text-align: right; }
 .xrb-controller-callouts { grid-area: callouts; display: grid; gap: 10px; min-width: 0; }
 .xrb-controller-figure { grid-area: figure; display: flex; justify-content: center; min-width: 0; }
-.xrb-controller-art { display: block; width: 100%; max-width: 250px; height: auto; color: var(--fg); overflow: visible; }
+.xrb-controller-art { display: block; width: 100%; max-width: 360px; height: auto; color: var(--fg); overflow: visible; }
 .xrb-controller-body path { fill: var(--surface); stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .xrb-controller-body .xrb-controller-detail { fill: none; stroke: var(--line); stroke-width: 1.5; }
 .xrb-controller-input { --xrb-input: var(--xrb-input-system); color: var(--xrb-input); cursor: pointer; }

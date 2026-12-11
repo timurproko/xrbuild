@@ -91,9 +91,12 @@ import { digest, plainPath } from './package-content.ts';
 // Then single-hand settings maps use the existing .settings-grid columns/gap instead of fixed widths. The gallery's
 // non-settings half rules are split out (1026 -> 1027 markers, one repeat of .xrb-controller-half); style.css drops
 // the custom columns (same 68 marker identities, shifted). No visible text, setup script or native input changed.
+// Then the authored controller SVG gets one connected oblique silhouette; design-system.css raises its display cap
+// from 250px to 360px (same 1027 markers at the same offsets). Only that numeric CSS value enters these resources;
+// controller-art.js is outside the setup bundle. No imported artwork, visible text or native producer changes.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['52d3466464419626cf4dec933f2ad2d77649893852e3b21fd90029b40783d44c', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
-  'design-system.css': ['25d312781440872e7e46b88abb7c2d44b183a8e3e808e7fe0538765a55586717', 1027, '40fb5470df0295ac29cca5eda3da0f6e0fad43023266a8f93f60d7b0ee51c7a2'],
+  'design-system.css': ['9ad2d82c769b07685f72964c2b05c5f5c3dc17305d76a52c10255db3bc055dd0', 1027, '40fb5470df0295ac29cca5eda3da0f6e0fad43023266a8f93f60d7b0ee51c7a2'],
   'style.css': ['1289714210d64098fea8f4b0c848e137a44aba2a0bef05597a013faa2cd78afc', 68, '820c3c217011f9c915e8390cbce6888ad8c221b9f42379f2492b4eef0dbad63f'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

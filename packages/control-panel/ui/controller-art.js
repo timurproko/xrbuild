@@ -1,9 +1,8 @@
-// Line art of a generic tracked controller pair, drawn for this project: a front view of the face (thumbstick, two
-// face buttons, a small menu or system button) and a side view of the handle (trigger, grip). One element per editor
-// slot carries `data-input="<hand>.<slot>"`; ANCHORS give the point a callout's leader line ends on, in SVG units.
-// Strokes use currentColor and the input colours come from the design system, so both themes work.
+// Authored controller diagram: one oblique view per hand, with an uninterrupted shell and angled handle.
+// Geometry is constructed here, not imported or traced from an image. The right-hand geometry is an exact mirror;
+// its button letters remain upright. Each input retains its editor slot and the shared theme/hover colours.
 
-export const ART_WIDTH = 220, ART_HEIGHT = 330;
+export const ART_WIDTH = 240, ART_HEIGHT = 352;
 
 /** The colour group of each editor slot. */
 export const SLOT_GROUP = Object.freeze({
@@ -11,65 +10,60 @@ export const SLOT_GROUP = Object.freeze({
   'face-upper': 'face', 'face-lower': 'face', menu: 'system', system: 'system',
 });
 
-const r1 = (n) => Math.round(n * 10) / 10;
+// One coordinate system for the face, shell and handle. The raised stick and elliptical button caps share the
+// face plate's oblique angle; the trigger emerges below its front lip and the grip sits on the handle's side.
+const STICK = { x: 112, y: 42 }, UPPER = { x: 158, y: 73 }, LOWER = { x: 120, y: 99 }, SMALL = { x: 81, y: 100 };
+const mirroredX = (hand, x) => hand === 'left' ? x : ART_WIDTH - x;
 
-function geometry(hand) {
-  // Drawn for the left hand; the right one is its mirror image.
-  const x = (v) => (hand === 'left' ? v : ART_WIDTH - v);
-  const stick = { x: x(136), y: 82, r: 21 };
-  const upper = { x: x(74), y: 66, r: 13 }, lower = { x: x(92), y: 104, r: 13 };
-  const small = { x: x(122), y: 124, r: 7 };
-  return { x, stick, upper, lower, small };
-}
-
-/** Where each slot's leader line ends, per hand, in SVG units. */
+/** Stable input locations in SVG units, also used to order rows within their colour group. */
 export function controllerAnchors(hand) {
-  const { x, stick, upper, lower, small } = geometry(hand);
-  const outward = hand === 'left' ? -1 : 1;
-  // Lines arrive from the callouts' side, so each ends on the near edge of its input.
+  const point = (x, y) => ({ x: mirroredX(hand, x), y });
   return {
-    'stick-vertical': { x: stick.x, y: stick.y - stick.r },
-    'stick-horizontal': { x: stick.x + outward * stick.r, y: stick.y },
-    'stick-press': { x: stick.x + outward * 4, y: stick.y + 6 },
-    'face-upper': { x: upper.x + outward * upper.r, y: upper.y },
-    'face-lower': { x: lower.x + outward * lower.r, y: lower.y },
-    [hand === 'left' ? 'menu' : 'system']: { x: small.x + outward * small.r, y: small.y },
-    trigger: { x: x(41), y: 262 },
-    squeeze: { x: x(103), y: 275 },
+    'stick-vertical': point(STICK.x, 15),
+    'stick-horizontal': point(85, 39),
+    'stick-press': point(STICK.x, STICK.y),
+    'face-upper': point(UPPER.x, UPPER.y),
+    'face-lower': point(LOWER.x, LOWER.y),
+    [hand === 'left' ? 'menu' : 'system']: point(SMALL.x, SMALL.y),
+    trigger: point(220, 121),
+    squeeze: point(136, 197),
   };
 }
 
-const path = (hand, d) => {
-  // Mirror a path drawn for the left hand by flipping its x coordinates.
-  if (hand === 'left') return d;
-  return d.replace(/(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g, (_m, a, b) => `${r1(ART_WIDTH - Number(a))} ${b}`);
-};
-
-/** The SVG markup of one controller. */
+/** Original SVG markup; paths are shared by both hands rather than maintaining two approximate silhouettes. */
 export function controllerArtSvg(hand) {
-  const { stick, upper, lower, small } = geometry(hand);
-  const faceUpper = hand === 'left' ? 'Y' : 'B', faceLower = hand === 'left' ? 'X' : 'A';
-  const smallSlot = hand === 'left' ? 'menu' : 'system';
+  const right = hand === 'right', smallSlot = right ? 'system' : 'menu';
   const input = (slot, body) => `<g class="xrb-controller-input" data-input="${hand}.${slot}" data-group="${SLOT_GROUP[slot]}">${body}</g>`;
-  const face = path(hand, 'M 46 42 C 66 14 150 10 176 40 C 196 62 194 108 168 128 C 152 140 140 146 134 166 L 130 186 L 74 186 L 70 164 C 66 146 54 136 44 122 C 26 98 28 64 46 42 Z');
-  const ring = path(hand, 'M 60 50 C 84 30 146 28 166 52 C 180 70 178 104 156 118 C 132 132 86 130 64 114 C 44 98 42 66 60 50 Z');
-  const side = path(hand, 'M 40 214 C 58 198 112 196 128 210 C 136 218 134 232 122 238 L 128 312 C 129 322 120 328 110 326 C 100 324 96 316 96 308 L 84 244 C 64 240 32 230 40 214 Z');
-  const sideRing = path(hand, 'M 46 216 C 62 206 108 204 122 214');
-  const trigger = path(hand, 'M 52 240 C 40 246 38 264 46 276 C 54 274 62 262 70 248 Z');
-  const grip = path(hand, 'M 108 246 C 118 246 124 252 124 260 L 126 292 C 126 300 120 304 114 304 C 108 304 104 300 104 292 L 102 254 C 102 250 104 246 108 246 Z');
-  const label = (b, text) => `<text x="${b.x}" y="${b.y + 4.5}" text-anchor="middle" class="xrb-controller-glyph">${text}</text>`;
+  const ellipse = (cx, cy, rx, ry, className) => `<ellipse class="${className}" cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" transform="rotate(-35 ${cx} ${cy})"/>`;
+  const glyph = ({ x, y }, text) => `<text class="xrb-controller-glyph" x="${x}" y="${y + 4.5}" text-anchor="middle"${right ? ` transform="translate(${2 * x} 0) scale(-1 1)"` : ''}>${text}</text>`;
+
+  const handle = 'M 77 119 C 68 151 43 208 29 251 C 16 288 16 314 35 331 C 49 344 71 345 86 331 C 108 311 125 265 137 224 L 168 143 C 140 123 106 116 77 119 Z';
+  const trigger = 'M 211 83 C 224 94 231 111 228 128 C 222 139 211 143 201 138 L 203 124 C 212 111 216 96 211 83 Z';
+  const grip = 'M 128 175 C 140 171 152 170 158 175 C 164 182 158 199 153 209 C 150 218 138 223 124 220 C 110 218 103 211 105 201 C 107 189 116 180 128 175 Z';
+
   return `<svg class="xrb-controller-art" data-hand="${hand}" viewBox="0 0 ${ART_WIDTH} ${ART_HEIGHT}" width="${ART_WIDTH}" height="${ART_HEIGHT}" aria-hidden="true" focusable="false">
-  <g class="xrb-controller-body"><path d="${face}"/><path class="xrb-controller-detail" d="${ring}"/>
-    <path d="${side}"/><path class="xrb-controller-detail" d="${sideRing}"/></g>
-  <g class="xrb-controller-stick">${input('stick-press', `<circle class="xrb-controller-shape" cx="${stick.x}" cy="${stick.y}" r="${stick.r}"/><circle class="xrb-controller-cap" cx="${stick.x}" cy="${stick.y}" r="${stick.r - 8}"/>`)}
-    ${input('stick-vertical', `<path class="xrb-controller-mark" d="M ${stick.x} ${stick.y - stick.r - 3} v -6 M ${stick.x} ${stick.y + stick.r + 3} v 6"/>`)}
-    ${input('stick-horizontal', `<path class="xrb-controller-mark" d="M ${stick.x - stick.r - 3} ${stick.y} h -6 M ${stick.x + stick.r + 3} ${stick.y} h 6"/>`)}</g>
-  ${input('face-upper', `<circle class="xrb-controller-shape" cx="${upper.x}" cy="${upper.y}" r="${upper.r}"/>${label(upper, faceUpper)}`)}
-  ${input('face-lower', `<circle class="xrb-controller-shape" cx="${lower.x}" cy="${lower.y}" r="${lower.r}"/>${label(lower, faceLower)}`)}
-  ${input(smallSlot, `<circle class="xrb-controller-shape" cx="${small.x}" cy="${small.y}" r="${small.r}"/>${smallSlot === 'menu'
-    ? `<path class="xrb-controller-mark" d="M ${small.x - 3} ${small.y - 1.5} h 6 M ${small.x - 3} ${small.y + 1.5} h 6"/>`
-    : `<circle class="xrb-controller-mark" cx="${small.x}" cy="${small.y}" r="2.5"/>`}`)}
-  ${input('trigger', `<path class="xrb-controller-shape" d="${trigger}"/>`)}
-  ${input('squeeze', `<path class="xrb-controller-shape" d="${grip}"/>`)}
+  <g${right ? ` transform="translate(${ART_WIDTH} 0) scale(-1 1)"` : ''}>
+    <g class="xrb-controller-body">
+      <path d="${handle}"/>
+      <path class="xrb-controller-detail" d="M 68 158 C 50 207 30 261 26 291 C 24 309 30 323 43 331"/>
+      <path d="M 41 98 A 98 63 0 1 0 237 98 A 98 63 0 1 0 41 98 Z" transform="rotate(-35 139 98)"/>
+    </g>
+    ${input('trigger', `<path class="xrb-controller-shape" d="${trigger}"/>`)}
+    <g class="xrb-controller-body">
+      <path d="M 43 86 A 96 61 0 1 0 235 86 A 96 61 0 1 0 43 86 Z" transform="rotate(-35 139 86)"/>
+      <path class="xrb-controller-detail" d="M 51 86 A 88 53 0 1 0 227 86 A 88 53 0 1 0 51 86 Z" transform="rotate(-35 139 86)"/>
+    </g>
+    <g class="xrb-controller-stick">
+      ${input('stick-press', `${ellipse(115, 53, 21, 13, 'xrb-controller-shape')}<path class="xrb-controller-shape" d="M 103 43 L 104 53 C 109 58 122 54 125 48 L 121 37 Z"/>${ellipse(STICK.x, STICK.y, 19, 12, 'xrb-controller-cap')}`)}
+      ${input('stick-vertical', '<path class="xrb-controller-mark" d="M 112 19 L 112 13 M 118 68 L 118 74"/>')}
+      ${input('stick-horizontal', '<path class="xrb-controller-mark" d="M 86 44 L 80 47 M 140 29 L 146 26"/>')}
+    </g>
+    ${input('face-upper', `${ellipse(UPPER.x, UPPER.y, 15, 11, 'xrb-controller-shape')}${glyph(UPPER, right ? 'B' : 'Y')}`)}
+    ${input('face-lower', `${ellipse(LOWER.x, LOWER.y, 15, 11, 'xrb-controller-shape')}${glyph(LOWER, right ? 'A' : 'X')}`)}
+    ${input(smallSlot, `${ellipse(SMALL.x, SMALL.y, 10, 7, 'xrb-controller-shape')}${right
+      ? `<circle class="xrb-controller-mark" cx="${SMALL.x}" cy="${SMALL.y}" r="3"/>`
+      : `<path class="xrb-controller-mark" d="M 77 98 H 85 M 77 102 H 85"/>`}`)}
+    ${input('squeeze', `<path class="xrb-controller-shape" d="${grip}"/>`)}
+  </g>
 </svg>`;
 }
