@@ -12,7 +12,7 @@ import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithS
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
-import { CONTROLLER_MODEL_LABELS, CONTROLLER_MODEL_MODES, HEADSET_INPUT_KEYS, headsetInputs, withControllerModels, withHeadsetInput } from './headset-inputs.js';
+import { CONTROLLER_MODEL_LABELS, CONTROLLER_MODEL_MODES, headsetInputs, headsetRunValues, withControllerModels, withHeadsetInput } from './headset-inputs.js';
 import { runPresetStore, mountRunPresets, runValues, sameRunValues } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
@@ -1453,6 +1453,7 @@ function headsetButtons(p, busy) {
  */
 function startProjectRun(p) {
   const m = p.manifest;
+  if (isPackagedHeadset(m)) throw new Error('Running on a headset is not supported yet. Build a package instead.');
   const checked = (id, fallback) => { const box = $(`#${id}`); return box ? box.checked : fallback; };
   const mode = p.canDev && checked('act-dev', !p.entryExists || devMode(p)) ? 'dev' : 'built';
   const flat = checked('act-flat', flatMode(p));
@@ -1480,6 +1481,8 @@ function startProjectRun(p) {
 
 /** Whether a project is built for a WebXR headset (manifest `target`; unset = the host). */
 const isHeadset = (m) => m?.target === 'webxr';
+const isPackagedHeadset = (m) => isHeadset(m) && !!m.platform;
+const headsetChoice = choice => choice?.startsWith('webxr:') && choice !== 'webxr:';
 /**
  * A role selector: the providers the built host offers for the role (built-ins and plugins, from
  * `app-host --list-plugins`); the platform also lists the platforms a packager plugin packages for.
@@ -1570,6 +1573,11 @@ function mountSettingsTabs(card) {
   heading.insertBefore(list, heading.querySelector('[data-controller-presets], [data-collapse]'));
   // The tabs take their saved order (tab-reorder.js: one order for every app, in this browser) before anything shows.
   applyTabOrder(list);
+  // Headset gains RUN after older saved tab orders; it must lead, not be appended after LEFT/RIGHT.
+  if (card.querySelector('[data-controller-settings]')) {
+    const run = list.querySelector('[data-tab="run"]');
+    if (run) list.prepend(run);
+  }
   orderSettingsSections(card);
   applySettingsView(card);
   watchStatusFields(card);
@@ -2825,8 +2833,8 @@ function projectSurface(p) {
  * Run tab itself does; Build gets its own platform back when it is selected again.
  */
 async function useRunPlatform(p) {
-  const options = choicesForSurface(p, 'display'), current = platformChoiceOf(p.manifest);
-  if (!options.length || options.includes(current)) return;
+  const options = choicesForSurface(p, 'display').filter(choice => projectSurface(p) !== 'publish' || !headsetChoice(choice)), current = platformChoiceOf(p.manifest);
+  if (!options.length || options.includes(current) && !isPackagedHeadset(p.manifest)) return;
   const remembered = localStorage.getItem(surfaceChoiceKey(p, 'display'));
   await savePlatformChoice(p, remembered && options.includes(remembered) ? remembered : options[0]);
 }
@@ -2891,11 +2899,12 @@ const fullscreenMode = (p) => appRunOption('fullscreen', p);
 // Run presets (workspace-wide): Display with its monitor, Input, Fullscreen and 2D. The Run tab applies and saves them;
 // Build packages from one, or from the current Run values.
 const runPresets = runPresetStore();
-const runPresetKey = (p) => `panel.runPreset.${preferenceId(p)}`;
+const runPresetKey = (p) => `panel.runPreset.${preferenceId(p)}${isPackagedHeadset(p?.manifest) ? '.headset' : ''}`;
 let runPresetMenu = null, runPresetSlot = null, runPresetFor = null;
 /** What Run starts the app with now; a 3D display always runs fullscreen. */
 function currentRunValues(p) {
   const m = p.manifest ?? {}, display = m.display ?? 'desktop';
+  if (isPackagedHeadset(m)) return headsetRunValues(m);
   return { display, monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: appInputs(m), fullscreen: display === 'desktop' ? fullscreenMode(p) : true, flat: flatMode(p) };
 }
 /** Write Run values to the app: Display, monitor and Input to its manifest, Fullscreen and 2D to this browser. */
@@ -2903,11 +2912,16 @@ async function applyRunValues(id, values) {
   const p = allProjects().find((project) => project.id === id);
   if (!p?.manifest) throw new Error('The app is no longer listed');
   if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
-  setAppRunOption('fullscreen', p, values.fullscreen); setAppRunOption('flat', p, values.flat);
+  const headset = isPackagedHeadset(p.manifest);
+  if (headset !== !!values.headset) throw new Error('Choose a Run preset for the selected platform');
   const previousManifest = p.manifest, m = structuredClone(previousManifest);
-  m.display = values.display;
-  m.plugins = { ...m.plugins, desktop: { ...m.plugins?.desktop, monitor: values.monitor } };
-  m.inputs = [...values.inputs]; delete m.input;
+  if (headset) m.headset = { ...m.headset, ...values.headset };
+  else {
+    setAppRunOption('fullscreen', p, values.fullscreen); setAppRunOption('flat', p, values.flat);
+    m.display = values.display;
+    m.plugins = { ...m.plugins, desktop: { ...m.plugins?.desktop, monitor: values.monitor } };
+    m.inputs = [...values.inputs]; delete m.input;
+  }
   const saving = settingsWriter.enqueue(p.id, previousManifest, m);
   for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id) project.manifest = settingsWriter.overlay(p.id, project.manifest);
   renderDetail(true);
@@ -2939,7 +2953,8 @@ function runPresetOptions(projectId, after = () => {}) {
     chosen: () => localStorage.getItem(runPresetKey(project())) ?? '',
     choose: (id) => { if (id) localStorage.setItem(runPresetKey(project()), id); else localStorage.removeItem(runPresetKey(project())); queueMicrotask(() => { renderDetail(true); after(); }); },
     apply: (values) => applyRunValues(projectId, values).then(after),
-    defaults: () => ({ display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: project().runDefaults?.fullscreen === true, flat: project().runDefaults?.flat === true }),
+    compatible: preset => !!preset.headset === isPackagedHeadset(project()?.manifest),
+    defaults: () => isPackagedHeadset(project()?.manifest) ? headsetRunValues({}) : ({ display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: project().runDefaults?.fullscreen === true, flat: project().runDefaults?.flat === true }),
   };
 }
 /** Choose a Run preset for the app (applies its values) or Custom (keeps the values, drops the preset). */
@@ -2953,7 +2968,13 @@ async function chooseRunPreset(projectId, id) {
   await applyRunValues(projectId, runValues(preset));
 }
 const runValueChips = (values) => {
-  const inputs = { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands' };
+  const inputs = { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands', controller: 'Controllers' };
+  if (values.headset) {
+    const h = values.headset;
+    return [values.inputs.map(name => inputs[name] ?? name).join(', ') || 'No input',
+      h.handRay ? `Hand ray${h.hands ? '' : ' (Hands off)'}` : 'Hand ray off',
+      `${CONTROLLER_MODEL_LABELS[h.controllerModels]}${h.controllers ? '' : ' (Controllers off)'}`];
+  }
   return [runDisplayLabel(values), values.flat ? '2D' : '3D', values.display !== 'desktop' || values.fullscreen ? 'Fullscreen' : 'Windowed', values.inputs.map((name) => inputs[name] ?? name).join(', ') || 'No input'];
 };
 function runDisplayLabel(values) {
@@ -2974,7 +2995,7 @@ function runDisplayLabel(values) {
 function runSettingsField(p) {
   const store = runPresets.get();
   if (!store) runPresets.ensure().then(() => { if (selected()?.id === p.id) renderDetail(true); }).catch(report);
-  const preset = appRunPreset(p), presets = store?.presets ?? [];
+  const preset = appRunPreset(p), presets = (store?.presets ?? []).filter(candidate => !!candidate.headset === isPackagedHeadset(p.manifest));
   const chips = `<span class="status-chips run-chips" aria-label="Run values">${runValueChips(currentRunValues(p)).map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}${moreChipHtml()}</span>`;
   const choice = field('Preset', 'runPreset', preset?.id ?? 'custom', { options: ['custom', ...presets.map((item) => item.id)], optionLabels: { custom: 'Custom', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, busyLabel: store ? null : 'Loading', disabled: projectRunning(p), after: chips });
   const heading = `<div class="component-settings-heading"><h2>Run</h2><button type="button" class="xrb-icon-button" data-run-adjust="${esc(p.id)}" aria-label="Adjust Run" data-tooltip="Adjust Run">${iconSvg('settings')}</button></div>`;
@@ -3107,7 +3128,7 @@ function openRunAdjust(projectId) {
       ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Run borderless on the selected display."><input type="checkbox" data-run-option="fullscreen" ${fullscreenMode(p) ? 'checked' : ''}> Fullscreen</label>`
       : `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="3D displays always run fullscreen."><input type="checkbox" checked disabled> Fullscreen</label>`;
     const flat = `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="${desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : 'Start the display and managed camera in 2D.'}"><input type="checkbox" data-run-option="flat" ${flatMode(p) ? 'checked' : ''}> 2D</label>`;
-    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}><div class="row run-adjust-toggles">${full}${flat}</div><div class="settings-grid run-adjust-grid">${displayField(m)}${inputField(p, m)}</div></fieldset>`;
+    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}>${isPackagedHeadset(m) ? `<div class="settings-grid run-adjust-grid">${headsetInputField(p, m, true)}</div>` : `<div class="row run-adjust-toggles">${full}${flat}</div><div class="settings-grid run-adjust-grid">${displayField(m)}${inputField(p, m)}</div>`}</fieldset>`;
     menu?.refresh();
     const button = dialog.querySelector('[data-presets-button]');
     if (button) button.disabled = running;
@@ -3117,7 +3138,9 @@ function openRunAdjust(projectId) {
     const p = project(); if (!p || projectRunning(p)) return;
     const option = event.target.dataset?.runOption;
     if (option) { setAppRunOption(option, p, event.target.checked); renderDetail(true); render(); return; }
-    if (event.target.name !== 'display' && event.target.name !== 'inputs') return;
+    if (event.target.dataset.headsetInput) { await savePackageChoice(p, manifest => withHeadsetInput(manifest, event.target.dataset.headsetInput, event.target.checked)); render(); return; }
+    if (event.target.matches('[data-headset-models]')) { await savePackageChoice(p, manifest => withControllerModels(manifest, event.target.value)); render(); return; }
+    if (!['display', 'inputs', 'headsetDialogInputs'].includes(event.target.name)) return;
     await saveSettings(p, new FormData(form), event.target.name);
     render();
   }));
@@ -3284,7 +3307,7 @@ function renderDetail(force = false) {
   }
   const pkg = bp.packaging?.available ? (m.plugins?.[bp.packaging.platform] ?? {}) : identity(m);
   const runtimeSettings = displaySurface
-    ? `${displayField(m, { monitorsOnly: headset })}${inputField(p, m)}`
+    ? packagedHeadset ? headsetInputField(p, m) : `${displayField(m, { monitorsOnly: headset })}${inputField(p, m)}`
     : '';
   // App settings (Hands, component groups) are their own card below the workflow card, visible on every tab.
   const live = runOverrides(p)?.componentSettings;
@@ -3299,7 +3322,7 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>${headsetInputToggles(p, m)}` : '';
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
   // An app's own Custom values (`p.handCustomPreset`, made by an edit in its Hands dialog) show as Custom too.
@@ -3320,8 +3343,8 @@ function renderDetail(force = false) {
   // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
   const debugApplies = m.kind === 'app' && !isHeadset(sm) && activity.debug.available;
   const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}</div></div>` : '';
-  // RUN leads Settings on every tab for apps that run on the host; a WebXR app (Browser preview or Headset) has no Run values.
-  const runField = m.kind === 'app' && !isHeadset(sm) ? runSettingsField(p) : '';
+  // RUN leads Headset Build too, selecting the same preset/Custom choices configured on Run.
+  const runField = m.kind === 'app' && (!isHeadset(sm) || !!sm.platform) ? runSettingsField(sp) : '';
   // CURSOR follows RUN (Mouse is one of RUN's inputs); together they lead the card.
   const cursorField = buildLockedByRebuild ? cursorSettingsField(sp, isHeadset(sm) && !!sm.platform) : cursorSettingsField(p);
   const leadField = runField + (runField ? cursorField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : cursorField);
@@ -3370,7 +3393,7 @@ function renderDetail(force = false) {
   el.querySelector(':scope > .component-settings-card')?.remove();
   if (settingsCard) { el.insertAdjacentHTML('beforeend', settingsCard); mountSettingsTabs(el.querySelector(':scope > .component-settings-card')); }
   void mountControllerSettings(el.querySelector('[data-controller-settings]'), sp, { api, report, running: projectRunning(p), selectSchema: (id) => selectControllerSchema(p, id) });
-  syncRunPresets(el, p, displaySurface && !headset);
+  syncRunPresets(el, p, displaySurface && (!headset || packagedHeadset));
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   resumeAnimations(el);
   for (const block of el.querySelectorAll('[data-publication-effect]')) {
@@ -3531,18 +3554,18 @@ function renderDetail(force = false) {
     try { await saveEmbed(p, platform, checked); }
     finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }));
-  for (const toggle of document.querySelectorAll('[data-headset-input]')) toggle.addEventListener('change', action(async (event) => {
+  for (const toggle of document.querySelectorAll('#settings [data-headset-input]')) toggle.addEventListener('change', action(async (event) => {
     const key = event.target.dataset.headsetInput, checked = event.target.checked;
     // One press, one save, as Embed: a press while a package choice saves is undone.
     if (state.embedSaving) { event.target.checked = !checked; return; }
-    const busy = state.embedSaving = { projectId: p.id, platform: p.packaging.platform, key };
+    const busy = state.embedSaving = { projectId: p.id, platform: p.packaging?.platform ?? p.manifest.platform, key };
     try { await savePackageChoice(p, (manifest) => withHeadsetInput(manifest, key, checked)); }
     finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }));
-  $('[data-headset-models]')?.addEventListener('change', action(async (event) => {
+  $('#settings [data-headset-models]')?.addEventListener('change', action(async (event) => {
     const mode = event.target.value;
     if (state.embedSaving) { event.target.value = headsetInputs(p.manifest).controllerModels; renderDetail(true); return; }
-    const busy = state.embedSaving = { projectId: p.id, platform: p.packaging.platform, key: 'controllerModels' };
+    const busy = state.embedSaving = { projectId: p.id, platform: p.packaging?.platform ?? p.manifest.platform, key: 'controllerModels' };
     try { await savePackageChoice(p, (manifest) => withControllerModels(manifest, mode)); }
     finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }));
@@ -3723,22 +3746,20 @@ const HEADSET_INPUT_TIPS = {
   controllers: 'Take the headset controllers as input. Uncheck to build without controllers.',
   handRay: 'Point at controls out of reach with a hand\'s ray and pinch to press. The ray hides while a finger is near a control.',
 };
-const HEADSET_INPUT_LABELS = { hands: 'Hands', controllers: 'Controllers', handRay: 'Hand ray' };
-function headsetInputToggles(p, m) {
-  if (!isHeadset(m) || !m.platform) return '';
-  const on = headsetInputs(m);
-  return HEADSET_INPUT_KEYS.map(key => {
-    // The hand ray needs hands: unavailable while Hands is unchecked.
-    const off = key === 'handRay' && !on.hands;
-    return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, key) ? 'aria-busy="true"' : ''} data-tooltip="${esc(off ? 'Needs Hands.' : HEADSET_INPUT_TIPS[key])}"><input type="checkbox" id="act-headset-${key}" data-headset-input="${key}" ${on[key] ? 'checked' : ''} ${off ? 'disabled' : ''}> ${HEADSET_INPUT_LABELS[key]}</label>`;
-  }).join('') + controllerModelsChoice(p, on);
+function headsetInputField(p, m, dialog = false) {
+  const on = headsetInputs(m), name = dialog ? 'headsetDialogInputs' : 'headsetInputs';
+  const values = [...(on.hands ? ['hand'] : []), ...(on.controllers ? ['controller'] : [])];
+  const ray = `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, 'handRay') ? 'aria-busy="true"' : ''} data-tooltip="${esc(on.hands ? HEADSET_INPUT_TIPS.handRay : 'Needs Hands.')}"><input type="checkbox" id="${dialog ? 'dialog-' : ''}act-headset-handRay" data-headset-input="handRay" ${on.handRay ? 'checked' : ''} ${on.hands ? '' : 'disabled'}> Hand ray</label>`;
+  return field('Input', name, values, { options: ['hand', 'controller'], optionLabels: { hand: 'Hands', controller: 'Controllers' },
+    optionDetails: { hand: HEADSET_INPUT_TIPS.hands, controller: HEADSET_INPUT_TIPS.controllers }, multiple: true, raw: true,
+    disabled: projectRunning(p), after: `<span class="row display-options">${ray}${controllerModelsChoice(p, on, dialog)}</span>` });
 }
 const CONTROLLER_MODELS_TIP = 'How controllers look in the headset: realistic models with their buttons moving, a simple ray, or no ray (only the cursor where it points).';
 /** Controller models: Realistic (default), Simple ray or Off; only while Controllers is checked. */
-function controllerModelsChoice(p, on) {
+function controllerModelsChoice(p, on, dialog = false) {
   const off = !on.controllers, busy = embedSaving(p, 'controllerModels');
   return `<div class="dropdown xrb-select-compact headset-controller-models" data-options="${CONTROLLER_MODEL_MODES.join('|')}" data-labels="${esc(JSON.stringify(CONTROLLER_MODEL_LABELS))}" data-tooltip="${esc(off ? 'Needs Controllers.' : CONTROLLER_MODELS_TIP)}">`
-    + `<input type="hidden" id="act-headset-controllerModels" data-headset-models value="${esc(on.controllerModels)}">`
+    + `<input type="hidden" id="${dialog ? 'dialog-' : ''}act-headset-controllerModels" data-headset-models value="${esc(on.controllerModels)}">`
     + `<button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Controller models" ${busy ? 'aria-busy="true"' : ''} ${off || busy ? 'disabled' : ''}><span class="xrb-option-label">${esc(CONTROLLER_MODEL_LABELS[on.controllerModels])}</span></button></div>`;
 }
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
@@ -3956,6 +3977,11 @@ async function saveSettings(p, form, changedName) {
       routes,
       ...(previous?.versions ? { versions: { ...previous.versions } } : {}),
     };
+  }
+  if (changedName === 'headsetInputs' || changedName === 'headsetDialogInputs') {
+    if (projectRunning(p)) return;
+    const chosen = JSON.parse(get(changedName));
+    m = withHeadsetInput(withHeadsetInput(m, 'hands', chosen.includes('hand')), 'controllers', chosen.includes('controller'));
   }
   if (changedName === 'inputs') {
     const chosen = logicalInputNames(JSON.parse(get('inputs')));
@@ -5712,15 +5738,18 @@ function syncRunDock(p) {
   const busy = !!state.run && state.run.phase !== 'idle';
   // Non-apps have no Run; the header still names the selected app. A Build/Publish platform (a packaged headset) does
   // not hide it: Start runs the Run tab's own choice.
-  const onRunChoice = choicesForSurface(p, 'display').includes(platformChoiceOf(m));
+  const onRunChoice = choicesForSurface(p, 'display').includes(platformChoiceOf(m)) && !isPackagedHeadset(m);
+  const runChoice = projectSurface(p) === 'display' ? platformChoiceOf(m) : localStorage.getItem(surfaceChoiceKey(p, 'display')) ?? (isPackagedHeadset(m) ? 'host:' : platformChoiceOf(m));
+  const unsupported = headsetChoice(runChoice);
   const runnable = !!m && m.kind === 'app' && choicesForSurface(p, 'display').length > 0;
   const available = !onRunChoice || !isHeadset(m) || p.entryExists || !!m?.scripts?.build || (p.canDev && (!p.entryExists || devMode(p)));
   btn.hidden = !running && !runnable;
   // Start/Stop like Hands: the label flips at once and the button is disabled while starting or stopping, never "...".
   btn.className = '';  // a bare play / stop icon, as on Hands (setRunButtonLabel styles it)
   setRunButtonLabel(btn, running ? 'Stop' : 'Start');
-  btn.title = running ? 'Stop' : 'Start';
-  btn.disabled = pending || (!running && (busy || !available));
+  btn.title = running ? 'Stop' : unsupported ? 'Running on a headset is not supported yet. Build a package instead.' : 'Start';
+  btn.dataset.tooltip = btn.title;
+  btn.disabled = pending || (!running && (busy || !available || unsupported));
   // Pause holds a native run's frame loop; browser previews have no host channel to pause.
   setPauseButton(dock.querySelector('[data-run-pause]'), { paused: !!state.run?.paused, enabled: running && state.run?.phase === 'running' && !!state.run?.channelUrl });
   runDockVisible = true;
@@ -5738,10 +5767,10 @@ $('#run-dock [data-run-pause]').addEventListener('click', action(async () => {
 }));
 $('#run-dock button:not([data-run-pause])').addEventListener('click', action(async () => {
   const p = selected();
-  if (!p) return;
+  if (!p || $('#run-dock button').disabled) return;
   if (projectRunning(p)) return stopManagedRun();
   // From Build or Publish the app runs what Run selects (its platform and preset), and the tab stays where it is.
-  if (!choicesForSurface(p, 'display').includes(platformChoiceOf(p.manifest))) {
+  if (!choicesForSurface(p, 'display').includes(platformChoiceOf(p.manifest)) || isPackagedHeadset(p.manifest)) {
     const pin = { surface: projectSurface(p), choice: platformChoiceOf(p.manifest), starting: true };
     runSurfacePins.set(p.id, pin);
     try {

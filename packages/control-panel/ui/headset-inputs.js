@@ -36,3 +36,10 @@ export function withControllerModels(manifest, mode) {
   if (!Object.keys(headset).length) delete next.headset;
   return next;
 }
+
+/** Existing build choices become Custom run values without rewriting or losing any saved choice. */
+export function headsetRunValues(manifest) {
+  const headset = headsetInputs(manifest);
+  return { display: 'desktop', monitor: 0, inputs: [...(headset.hands ? ['hand'] : []), ...(headset.controllers ? ['controller'] : [])],
+    fullscreen: false, flat: false, headset };
+}

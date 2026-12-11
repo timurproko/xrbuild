@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { headsetRunValues } from '../ui/headset-inputs.js';
+
+const packager = (name: string, label: string, webxr = false, standalone = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone,
+  needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in UI fixture'); } });
+
+test('Headset Run configures shared presets, Build starts with RUN and headset transport never launches', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const f = await componentSettingsFixture(t);
+  f.server.panel.packagers = { found: [packager('headset', 'Headset', true)].map(p => ({ dir: f.core, packager: p as any })), problems: [] };
+  f.server.panel.publishers = { found: [], problems: [] };
+  f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  const legacy = { hands: false, controllers: true, handRay: true, controllerModels: 'simple' };
+  const p = await f.get();
+  assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', headset: legacy }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);
+  let preparations = 0;
+  const panel = f.server.panel as any;
+  const preparation = panel.preparationNeeded;
+  panel.preparationNeeded = async () => { preparations++; throw new Error('Headset launch must not prepare anything'); };
+  const refused = await f.request('POST', '/api/projects/launcher/preview', { mode: 'built', token: crypto.randomUUID(), flat: false });
+  assert.equal(refused.status, 409); assert.match(refused.json.error, /not supported yet/); assert.equal(preparations, 0);
+  panel.preparationNeeded = preparation;
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
+    const until = async (expression: string) => {
+      for (let i = 0; i < 120; i++) { if (await evaluate(expression)) return; await sleep(50); }
+      assert.fail(`${expression}\n` + JSON.stringify(await evaluate(`({text:document.querySelector('#detail')?.textContent,errors:[...document.querySelectorAll('.field-error,.errors')].map(e=>e.textContent)})`)));
+    };
+    // The minimal core has no runtime plugin metadata; declare Browser's capability in this browser fixture only.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch=fetch;window.fetch=async(...args)=>{const response=await originalFetch(...args);if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return new Response(JSON.stringify({...data,standaloneTargets:['webxr']}),{headers:{'content-type':'application/json'}});}return response;};` });
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+    await until(`!!document.querySelector('#settings [name="headsetInputs"]')`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#settings .platform-options button')].map(e=>e.textContent.trim()).sort()`), ['Browser', 'Desktop', 'Headset']);
+    assert.equal(await evaluate(`!!document.querySelector('#settings [name="display"]')`), false);
+    assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['controller']);
+    assert.equal(await evaluate(`document.querySelector('[data-headset-input="handRay"]').disabled && document.querySelector('[data-headset-input="handRay"]').checked`), true, 'disabled saved hand ray is preserved');
+    assert.equal(await evaluate(`document.querySelector('[data-headset-models]').value`), 'simple');
+    assert.equal(await evaluate(`document.querySelector('#run-dock button').disabled`), true);
+    assert.match(await evaluate(`document.querySelector('#run-dock button').dataset.tooltip || document.querySelector('#run-dock button').title`), /not supported yet/);
+    await evaluate(`document.querySelector('#run-dock button').dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
+    assert.deepEqual((await f.get()).manifest.headset, legacy);
+    assert.equal(panel.jobs.list().some((job: any) => ['run', 'preview-run'].includes(job.kind)), false);
+    await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+    await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true'`);
+    await until(`document.querySelector('.settings-section-tabs [role="tab"]')?.dataset.tab==='run'`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(e=>e.dataset.tab)`), ['run', 'left', 'right', 'ui kit']);
+    assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), true);
+    assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input],#settings [data-headset-models],#settings [name="headsetInputs"]')`), false, 'Build has no loose headset controls');
+    assert.equal(await evaluate(`document.querySelector('[name="runPreset"]').value`), 'custom');
+    assert.match(await evaluate(`document.querySelector('.run-chips').textContent`), /Controllers.*Hand ray \(Hands off\).*Simple ray/);
+    const store = (await f.request('GET', '/api/run/presets')).json;
+    const values = headsetRunValues({ headset: { hands: true, controllers: true, handRay: true, controllerModels: 'off' } });
+    const preset = (await f.request('POST', '/api/run/presets', { name: 'Headset proof', values, revision: store.revision })).json;
+    await until(`document.querySelector('[name="runPreset"]')?.closest('.dropdown').dataset.options.includes('${preset.id}')`);
+    await evaluate(`(()=>{const input=document.querySelector('[name="runPreset"]');input.value='${preset.id}';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await until(`document.querySelector('[name="runPreset"]').value==='${preset.id}' && document.querySelector('.run-chips').textContent.includes('Hands, Controllers')`);
+    for (let i = 0; i < 100 && (await f.get()).manifest.headset.controllerModels !== 'off'; i++) await sleep(50);
+    assert.deepEqual((await f.get()).manifest.headset, values.headset);
+    const resolved = await panel.packageRunInputs((await f.get()).manifest, { runPreset: preset.id });
+    assert.deepEqual(resolved.m.headset, values.headset, 'the selected preset reaches actual package input resolution');
+    await evaluate(`document.querySelector('[data-surface="display"]').click()`);
+    await until(`!!document.querySelector('[name="headsetInputs"]')`);
+    assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['hand', 'controller']);
+    assert.equal(await evaluate(`document.querySelector('[data-headset-models]').value`), 'off');
+    await evaluate(`document.querySelector('[data-choice="host:"]').click()`);
+    await until(`document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !document.querySelector('#run-dock button').disabled`);
+    assert.equal(await evaluate(`!!document.querySelector('#settings [name="display"]')`), true);
+    await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>!p.manifest.target&&!p.manifest.platform)`);
+    await evaluate(`document.querySelector('[data-choice="webxr:"]').click()`);
+    await until(`document.querySelector('[data-choice="webxr:"][aria-pressed="true"]') && !document.querySelector('#run-dock button').disabled`);
+    await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.target==='webxr'&&!p.manifest.platform)`);
+    await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
+    await until(`document.querySelector('[name="headsetInputs"]') && document.querySelector('#run-dock button').disabled`);
+    await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.target==='webxr'&&p.manifest.platform==='headset')`);
+    assert.deepEqual((await f.get()).manifest.headset, values.headset, 'platform switches do not lose headset settings');
+  });
+});

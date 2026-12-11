@@ -5,10 +5,12 @@ export const CUSTOM_RUN = '~custom';
 const sorted = list => [...list].sort().join(',');
 /** Whether two Run value sets start the app the same way; a 3D display always runs fullscreen, so its flag does not count. */
 export function sameRunValues(a, b) {
-  return !!a && !!b && a.display === b.display && Number(a.monitor) === Number(b.monitor) && a.flat === b.flat
+  if (!a || !b || !!a.headset !== !!b.headset) return false;
+  if (a.headset) return ['hands', 'controllers', 'handRay', 'controllerModels'].every(key => a.headset[key] === b.headset[key]);
+  return a.display === b.display && Number(a.monitor) === Number(b.monitor) && a.flat === b.flat
     && sorted(a.inputs) === sorted(b.inputs) && (a.display !== 'desktop' || a.fullscreen === b.fullscreen);
 }
-export const runValues = p => ({ display: p.display, monitor: p.monitor, inputs: [...p.inputs], fullscreen: p.fullscreen, flat: p.flat });
+export const runValues = p => ({ display: p.display, monitor: p.monitor, inputs: [...p.inputs], fullscreen: p.fullscreen, flat: p.flat, ...(p.headset ? { headset: { ...p.headset } } : {}) });
 
 async function request(method, suffix = '', body) {
   const res = await fetch(`/api/run/presets${suffix}`, { method, cache: 'no-store', headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -36,11 +38,11 @@ export function runPresetStore({ api = request } = {}) {
  * The presets icon on the Run tab. `current()` gives the selected app's Run values, `chosen()`/`choose(id)` remember
  * the preset it last used, `apply(values)` writes values to the app, and `defaults()` are what Reset puts back.
  */
-export function mountRunPresets(slot, { store, current, chosen, choose, apply, defaults, onError }) {
+export function mountRunPresets(slot, { store, current, chosen, choose, apply, defaults, onError, compatible = () => true }) {
   const view = () => {
     const s = store.get();
-    const preset = s.presets.find(p => p.id === chosen());
-    return { presets: s.presets, revision: s.revision, selected: preset && sameRunValues(preset, current()) ? preset.id : CUSTOM_RUN };
+    const presets = s.presets.filter(compatible), preset = presets.find(p => p.id === chosen());
+    return { presets, revision: s.revision, selected: preset && sameRunValues(preset, current()) ? preset.id : CUSTOM_RUN };
   };
   const save = next => { store.set(next); return view(); };
   const menu = mountPresetMenu(slot, {
@@ -54,7 +56,9 @@ export function mountRunPresets(slot, { store, current, chosen, choose, apply, d
         choose(preset.id); await apply(runValues(preset)); return view();
       }
       if (operation === 'reorder') {
-        const order = s.presets.map(p => p.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1));
+        const visible = s.presets.filter(compatible).map(p => p.id);
+        visible.splice(args.index, 0, ...visible.splice(visible.indexOf(args.id), 1));
+        const order = s.presets.map(p => compatible(p) ? visible.shift() : p.id);
         return save(await store.api('PUT', '/order', { order, revision }));
       }
       if (operation === 'rename') return save(await store.api('PATCH', `/${args.id}`, { name: args.name, revision }));
