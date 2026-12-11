@@ -73,6 +73,7 @@ export interface TargetBuildOptions {
   readonly project: Readonly<Pick<PackagerBuildOptions, 'projectName' | 'identity' | 'selection' | 'config' | 'embed' | 'launchUrl' | 'iconColor'>>;
   readonly out: string;
   readonly tools?: import('./target-access.ts').TargetTools;
+  readonly signal?: AbortSignal;
   log(msg: string): void;
 }
 

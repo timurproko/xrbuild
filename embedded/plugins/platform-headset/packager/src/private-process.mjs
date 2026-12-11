@@ -5,6 +5,10 @@ export function toolEnvironment(extra={}){
  const env={};for(const key of ['SystemRoot','SYSTEMROOT','WINDIR','TEMP','TMP','ComSpec'])if(process.env[key])env[key]=process.env[key];
  return {...env,...extra};
 }
+export function stopChild(child){
+ if(process.platform==='win32'&&child.pid)spawn(path.join(process.env.SystemRoot??'C:/Windows','System32/taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'}).on('error',()=>{child.kill();});
+ else child.kill('SIGKILL');
+}
 export async function privateProcess(command,args,{input=Buffer.alloc(0),env=toolEnvironment(),signal,timeout=60000,spawnChild=spawn}={}){
  signal?.throwIfAborted();
  return new Promise((resolve,reject)=>{
@@ -12,11 +16,10 @@ export async function privateProcess(command,args,{input=Buffer.alloc(0),env=too
   let failed=false,stopped=false;
   const stop=()=>{
    if(stopped)return;stopped=true;
-   if(process.platform==='win32'&&child.pid)spawn(path.join(process.env.SystemRoot??'C:/Windows','System32/taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'}).on('error',()=>{child.kill();});
-   else child.kill('SIGKILL');
+   stopChild(child);
   };
   const timer=setTimeout(()=>{failed=true;stop();},timeout);
-  signal?.addEventListener('abort',stop,{once:true});
+  signal?.addEventListener('abort',stop,{once:true});if(signal?.aborted)stop();
   // Drain, never retain or log sensitive tool output; arbitrary echoed fragments cannot escape redaction.
   let size=0;for(const stream of [child.stdout,child.stderr])stream.on('data',bytes=>{size+=bytes.length;if(size>1024*1024){failed=true;stop();}});
   child.stdin.on('error',()=>{});

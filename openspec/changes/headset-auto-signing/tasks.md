@@ -16,9 +16,9 @@
 
 ## 3. Password-safe actual package signing
 
-- [ ] 3.1 Audit and replace any opaque password-bearing signer transport with a fixed configured-tool invocation using private stdin; spawn-level fixtures assert no password in arguments, environment, commands or temporary password files.
-- [ ] 3.2 Bound and redact child output/errors, enforce cancellation and drain child processes, and retain immutable identity checks; synthetic echoed-secret failures and repeated-signing tests prove redaction and unchanged key bytes.
-- [ ] 3.3 Update signing-operation guidance for secret transport; focused pipeline/embed-mode fixtures show the verified inventory path and zero-argument target capability remain unchanged.
+- [x] 3.1 Audit and replace any opaque password-bearing signer transport with a fixed configured-tool invocation using private stdin; spawn-level fixtures assert no password in arguments, environment, commands or temporary password files.
+- [x] 3.2 Bound and redact child output/errors, enforce cancellation and drain child processes, and retain immutable identity checks; synthetic echoed-secret failures and repeated-signing tests prove redaction and unchanged key bytes.
+- [x] 3.3 Update signing-operation guidance for secret transport; focused pipeline/embed-mode fixtures show the verified inventory path and zero-argument target capability remain unchanged.
 
 ## 4. Private storage boundaries and local-development guidance
 

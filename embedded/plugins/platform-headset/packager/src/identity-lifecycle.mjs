@@ -21,7 +21,7 @@ export async function identityState(paths,id){
  if(!await stat(dir))return 'absent';
  await signingKey(paths,id);return 'complete';
 }
-function credentialInput(key){
+export function credentialInput(key){
  const password=Buffer.from(key.password),alias=Buffer.from(key.alias),a=Buffer.alloc(4),b=Buffer.alloc(4);a.writeUInt32BE(password.length);b.writeUInt32BE(alias.length);return Buffer.concat([a,password,b,alias]);
 }
 export async function verifyIdentity(paths,id,toolchain,{run=privateProcess,restrict=privateStorage,signal}={}){

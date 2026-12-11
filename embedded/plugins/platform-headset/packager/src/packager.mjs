@@ -10,6 +10,7 @@ import {loadToolchain,toolchainDescriptor,toolchainSteps} from './toolchain.mjs'
 import {installAndroidSdk,installGradle,installJdk,installLibrary} from './install.mjs';
 import {buildApk} from './mobile-build.mjs';
 import {ensureIdentity} from './identity-lifecycle.mjs';
+import {signingHelper} from './apk-signing.mjs';
 import {verifyApkAssets} from './apk-assets.mjs';
 export function launcherRoute(value){
  if(typeof value!=='string'||!value)throw Error('Publish the WebXR app or select a publisher before building its headset package');
@@ -60,7 +61,7 @@ export async function createPackager(context,dependencies={}){
    // toolchain paths, source options, command, or callback accepting caller-controlled arguments.
    const defaultIcon=o.built.files['app-icon.png']?null:(await import(pathToFileURL(context.pluginApi??process.env.XRB_PLUGIN_API??path.join(paths.core,'packages/plugin-api/index.ts')).href)).defaultIcon(512,iconColor);
    const work=path.join(out,'.headset-work',id,'g-'+randomUUID());
-   return{packageHeadset:{reads:[toolchain.root,toolchain.jdkPath,toolchain.sdkPath,toolchain.gradleCommand,toolchain.gradleReadOnlyCache,key.keystore,secretFile].filter(Boolean),locks:[lock],subprocesses:true,
+   return{packageHeadset:{reads:[signingHelper,toolchain.root,toolchain.jdkPath,toolchain.sdkPath,toolchain.gradleCommand,toolchain.gradleReadOnlyCache,key.keystore,secretFile].filter(Boolean),locks:[lock],subprocesses:true,
     async run(){return redacting(key.password,()=>locked(lock,async()=>{
      if(!(await read(key.keystore,8*1024*1024)).equals(keyBefore)||!(await read(secretFile)).equals(secretBefore))throw Error('Headset signing identity changed before build');
      await fs.mkdir(path.dirname(work),{recursive:true});await fs.mkdir(work);
@@ -69,7 +70,7 @@ export async function createPackager(context,dependencies={}){
       const icon=defaultIcon??await read(path.join(o.built.root,'app-icon.png'),8*1024*1024);
       if(icon.length<24||icon.toString('hex',0,8)!=='89504e470d0a1a0a')throw Error('Headset icon must be PNG');
       const local=await serveIcon(icon);let apk;
-      try{apk=await build({projectDir:path.join(work,'mobile'),cacheDir:path.join(out,'.headset-cache','gradle'),packageId:id,title:identity.title,embed,iconBytes:icon,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,version,versionCode:versionCode(version),assets,...key,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
+      try{apk=await build({projectDir:path.join(work,'mobile'),cacheDir:path.join(out,'.headset-cache','gradle'),packageId:id,title:identity.title,embed,iconBytes:icon,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,version,versionCode:versionCode(version),assets,...key,signal:o.signal,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
       if(!inside(work,path.resolve(apk)))throw Error('Headset toolchain output escaped its generation');
       const bytes=await read(apk,256*1024*1024);if(!bytes.length)throw Error('Headset toolchain produced an empty package');
       verifyApkAssets(bytes,assets);

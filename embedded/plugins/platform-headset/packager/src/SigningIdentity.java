@@ -15,7 +15,8 @@ class SigningIdentity {
                 Files.move(from, to);
                 return;
             }
-            if (args.length != 2 || !args[0].equals("verify")) System.exit(2);
+            boolean signing = args.length == 4 && args[0].equals("sign");
+            if (!signing && (args.length != 2 || !args[0].equals("verify"))) System.exit(2);
             DataInputStream input = new DataInputStream(System.in);
             int length = input.readInt();
             if (length < 1 || length > 1024) System.exit(2);
@@ -41,6 +42,21 @@ class SigningIdentity {
             byte[] proof = signature.sign();
             signature.initVerify(cert.getPublicKey()); signature.update(challenge);
             if (!signature.verify(proof)) System.exit(2);
+            if (signing) {
+                // The provisioned signer library receives key objects in-process, never password arguments.
+                // Reflection keeps verification usable with only the provisioned JDK, without the signer jar.
+                var certificates = java.util.Arrays.asList(store.getCertificateChain(alias));
+                Class<?> configBuilder = Class.forName("com.android.apksig.ApkSigner$SignerConfig$Builder");
+                Object builder = configBuilder.getConstructor(String.class, PrivateKey.class, java.util.List.class)
+                    .newInstance(alias, (PrivateKey)key, certificates);
+                Object config = configBuilder.getMethod("build").invoke(builder);
+                Class<?> apkBuilder = Class.forName("com.android.apksig.ApkSigner$Builder");
+                Object apk = apkBuilder.getConstructor(java.util.List.class).newInstance(java.util.List.of(config));
+                apkBuilder.getMethod("setInputApk", File.class).invoke(apk, new File(args[2]));
+                apkBuilder.getMethod("setOutputApk", File.class).invoke(apk, new File(args[3]));
+                Object signer = apkBuilder.getMethod("build").invoke(apk);
+                signer.getClass().getMethod("sign").invoke(signer);
+            }
         } catch (Exception ignored) {
             // Never print tool exceptions or credentials.
             System.exit(2);
