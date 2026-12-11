@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {test} from 'node:test';
 import {createPackager,launcherRoute,serveIcon} from '../src/packager.mjs';
 import {contextPaths,read} from '../src/ownership.mjs';
+import {signingStep} from '../src/signing.mjs';
 import {identityErrors,versionCode} from '../src/identity.mjs';
 import {buildApk,twaManifestData,embedAssets} from '../src/mobile-build.mjs';
 import {toolchainDescriptor} from '../src/toolchain.mjs';
@@ -73,6 +74,12 @@ for(const missing of ['signing folder','package folder','android.keystore','secr
  await assert.rejects(fs.access(f.options.out));
  if(missing==='signing folder'||missing==='package folder')await assert.rejects(fs.access(f.keyDir));
  else{await assert.rejects(fs.access(path.join(f.keyDir,missing)));const remaining=missing==='secret.json'?'android.keystore':'secret.json';assert.deepEqual(await fs.readFile(path.join(f.keyDir,remaining)),remaining==='secret.json'?f.secret:f.key);}
+});
+test('blocked signing row retains the full directory for the longest accepted package ID',async t=>{
+ const f=await fixture(t),id='a.'+'b'.repeat(198),dir=path.join(f.config,'signing',id);await fs.mkdir(dir);
+ const step=await signingStep({config:f.config},id);
+ assert.equal(step.state,'blocked');assert.ok(step.detail.includes('config/plugins/platform-headset/signing/'+id+'/'));
+ assert.ok(step.detail.length<=300,'the row must pass the core setup-status validator without truncation');
 });
 test('complete synthetic signing status is app-specific and leaves identity bytes unchanged',async t=>{
  const f=await fixture(t);await configuredTools(f);const p=await createPackager(f.context);
