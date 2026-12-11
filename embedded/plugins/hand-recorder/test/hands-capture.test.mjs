@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { createHandsCapture } from '../hands-capture.mjs';
+import { createCaptureWriter } from '../capture-writer.mjs';
+import { openRecording } from '../input-reader.mjs';
+import { RecordingLibrary } from '../library.mjs';
+
+async function fixture(t,options={}){
+  const base=process.env.XRB_TEST_ROOT??os.tmpdir();await fs.mkdir(base,{recursive:true});const home=await fs.mkdtemp(path.join(base,'hands-capture-'));
+  let now=1000,held=false,reservations=0,releases=0,finishes=0,max=5,nextTimer=0;
+  const timers=new Map(),intervals=new Set(),listeners=new Set(),handles=new Set(),abort=new AbortController();
+  const source={version:1,sourceId:'source',sourceEpoch:'source-epoch',observationEpoch:'observation-epoch',targetId:'app',sessionId:'session',owner:'workspace:example',provider:'native',providerVersion:'1.2.3',kind:'app',eligible:true,reason:'',lastSequence:1,clockMapping:{offsetMs:900,uncertaintyMs:0}};
+  let target={targetId:'app',targetEpoch:'run',sessionId:'session',headerId:'header',kind:'app',running:true,paused:false,changedAtMs:1000,enabledKinds:['hands'],sources:[source]};
+  const snapshot=()=>structuredClone({version:1,nowMs:now,targets:[target]});
+  const capability={version:1,snapshot,subscribe(fn){listeners.add(fn);fn(snapshot());return()=>listeners.delete(fn);}};
+  const activity={version:1,available:()=>!held,reserveCapture(){if(held)throw new Error('activity-busy');held=true;reservations++;let released=false;return{release(){if(!released){held=false;releases++;released=true;}}};}};
+  const raw={version:1,limits:{handles:8},observe(s){
+    const queue=[];let waiting=null,closed=false;
+    const h={source:s.sourceEpoch,startAfterSequence:s.lastSequence,read(){if(queue.length)return Promise.resolve(queue.shift());if(closed)return Promise.resolve(null);return new Promise(resolve=>waiting=resolve);},close(){closed=true;handles.delete(h);waiting?.(null);waiting=null;},deliver(e){if(closed)return;if(waiting){const resolve=waiting;waiting=null;resolve(e);}else queue.push(e);}};
+    handles.add(h);return h;
+  }};
+  const writer=options.createWriter??(async(...args)=>{const w=await createCaptureWriter(...args),finish=w.finish;w.finish=(...args)=>{finishes++;return finish(...args);};return w;});
+  const capture=createHandsCapture({workspace:home,capabilities:{inputCaptureTargetsV1:capability,rawHandPublicationsV1:raw,inputActivityV1:activity},settings:()=>({maxDurationSeconds:max}),signal:abort.signal},{now:()=>now,createWriter:writer,setInterval:fn=>{intervals.add(fn);return fn;},clearInterval:fn=>intervals.delete(fn),setTimeout:(fn,delay)=>{const id=++nextTimer;timers.set(id,{fn,at:now+delay});return id;},clearTimeout:id=>timers.delete(id)});
+  t.after(async()=>{await capture.close();await fs.rm(home,{recursive:true,force:true,maxRetries:5});});
+  const broadcast=()=>{for(const fn of listeners)fn(snapshot());};
+  const advance=ms=>{now+=ms;for(const fn of intervals)fn();for(const [id,timer]of [...timers])if(timer.at<=now){timers.delete(id);timer.fn();}};
+  const emit=(sequence,captureTimeMs,frame={})=>{
+    source.lastSequence=sequence;
+    const e={version:1,kind:'publication',...source,sequence,captureTimeMs,publishTimeMs:captureTimeMs+1,frame:{type:2,version:2,seq:sequence,hostTimeMs:captureTimeMs+1,captureTimeMs,trackingHz:60,capabilities:{pinch:true,grab:true,palm:true},hands:[],...frame}};e.kind='publication';
+    for(const h of handles)if(h.source===source.sourceEpoch)h.deliver(structuredClone(e));
+  };
+  const start=(commandId='start')=>capture.start({commandId,headerId:'header',targetEpoch:target.targetEpoch});
+  const read=async()=>{const r=await openRecording(path.join(home,'recordings',capture.status().latestSavedId+'.json'));const events=[];for await(const e of r.events())events.push(e);const header=r.header,tracks=r.tracks;await r.close();return{header,tracks,events};};
+  return {home,capture,abort,source,start,read,emit,advance,broadcast,gap(sequence,captureTimeMs){source.lastSequence=sequence;for(const h of handles)h.deliver({kind:'gap',sequence,throughSequence:sequence,captureTimeMs,publishTimeMs:null,reason:'invalid-joint'});},get target(){return target;},set target(v){target=v;broadcast();},set max(v){max=v;},get held(){return held;},get reservations(){return reservations;},get releases(){return releases;},get finishes(){return finishes;},set externalBusy(v){held=v;},get handleCount(){return handles.size;}};
+}
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+
+test('discovery is inert; stale, unsupported and shared-busy targets cannot reserve or create files',async t=>{
+  const f=await fixture(t);assert.equal(f.capture.status().targets[0].eligible,true);await assert.rejects(fs.stat(path.join(f.home,'recordings')),{code:'ENOENT'});
+  f.source.eligible=false;await assert.rejects(f.start(),/fresh/);f.source.eligible=true;
+  f.target={...f.target,enabledKinds:['hands','keyboard']};await assert.rejects(f.start(),/input kinds/);
+  f.target={...f.target,enabledKinds:['hands']};f.externalBusy=true;await assert.rejects(f.start(),/playback/);f.externalBusy=false;
+  assert.equal(f.reservations,0);await assert.rejects(fs.stat(path.join(f.home,'recordings')),{code:'ENOENT'});
+});
+test('raw hands preserve provenance and original clocks; Pause excludes time and data with a new resume mapping',async t=>{
+  const f=await fixture(t);const first=f.start(),duplicate=f.start();await Promise.all([first,duplicate]);assert.equal(f.reservations,1);
+  f.advance(10);f.emit(2,110);await flush();
+  f.advance(10);f.target={...f.target,paused:true,changedAtMs:1020};f.emit(3,130);await flush();
+  f.advance(60000);assert.equal(f.capture.status().phase,'recording');assert.equal(f.capture.status().take.elapsedMs,20);
+  f.target={...f.target,paused:false,changedAtMs:61020};f.emit(4,60120);await flush();
+  f.advance(10);f.emit(5,60130);await flush();f.advance(10);
+  await f.capture.finish();assert.equal(f.releases,1);assert.equal(f.finishes,1);assert.equal(f.handleCount,0);
+  const r=await f.read(),pubs=r.events.filter(e=>e.data.type==='publication');assert.deepEqual(pubs.map(e=>e.sourceSequence),[2,4,5]);assert.deepEqual(pubs.map(e=>e.offsetMs),[10,20,30]);assert.deepEqual(pubs.map(e=>e.clocks.captureMs),[110,60120,60130]);
+  assert.equal(r.tracks[0].source.providerVersion,'1.2.3');assert.equal(r.tracks[0].source.id,'native');assert.equal(r.header.durationMs,40);assert.equal(r.header.complete,false,'no native stop watermark: explicitly finalized known prefix');assert.equal(r.header.stopReason,'user-prefix');assert.equal(r.events.filter(e=>e.data.type==='clock-segment').length,2);
+});
+test('Pause interval history has an explicit finite bound without a wall-duration cap',async t=>{
+  const f=await fixture(t);await f.start();for(let i=0;i<128;i++){f.advance(1);f.target={...f.target,paused:true,changedAtMs:1001+i};f.target={...f.target,paused:false,changedAtMs:1001+i};}
+  await f.capture.finish();assert.equal((await f.read()).header.integrity.reason,'pause-boundary-limit');assert.equal(f.releases,1);
+});
+test('complete published hand evidence and mixed-channel wire sequence survive owned recording',async t=>{
+  const f=await fixture(t);await f.start();f.advance(10);
+  const vector=[-0,.125,-.25],hand={id:-7,handedness:-1,grabbing:true,pinch:[true,false,true,false],keypoints:Array.from({length:21},()=>vector),scores:Array(21).fill(.5),pinchPositions:Array.from({length:4},()=>vector),grabPosition:vector,palm:Array.from({length:4},()=>vector)};
+  f.emit(2,110,{seq:101,hands:[hand]});vector[1]=999;await flush();f.advance(10);await f.capture.finish();
+  const e=(await f.read()).events.find(e=>e.data.type==='publication');assert.equal(e.sourceSequence,2);assert.equal(e.data.sample.frame.seq,101);assert.equal(e.data.sample.frame.hands[0].keypoints[20][1],.125);assert.equal(Object.is(e.data.sample.frame.hands[0].palm[0][0],-0),true);assert.equal(e.clocks.arrivalMs,null,'unknown arrival is not inferred');
+  assert.equal(JSON.stringify(f.capture.status()).includes('keypoints'),false,'status contains no pose payload');
+});
+test('a source gap seals before its mapped first loss, not at later receipt time',async t=>{
+  const f=await fixture(t);await f.start();f.advance(10);f.emit(2,110);await flush();f.advance(100);f.gap(3,150);await flush();await f.capture.finish();
+  const r=await f.read();assert.equal(r.header.durationMs,50);assert.equal(r.header.integrity.reason,'input-gap');assert.equal(r.events.filter(e=>e.data.type==='publication').length,1);
+});
+test('unknown first loss without a checkpoint cannot invent a usable prefix',async t=>{
+  const f=await fixture(t);await f.start();f.advance(100);f.gap(2,null);await flush();await f.capture.finish();assert.equal(f.capture.status().phase,'error');assert.equal(f.releases,1);assert.deepEqual(await new RecordingLibrary(f.home).list(),[]);
+});
+test('backend Max pins the start setting and saves once without frames or a visible browser',async t=>{
+  const f=await fixture(t);await f.start();f.max=600;f.source.eligible=false;
+  f.advance(4999);assert.equal(f.capture.status().phase,'recording');assert.equal(f.capture.status().take.maxMs,5000);
+  f.advance(1);const a=f.capture.finish(),b=f.capture.finish();assert.equal(a,b);assert.equal(f.held,true,'Saving retains activity ownership');await a;
+  const r=await f.read();assert.equal(r.header.durationMs,5000);assert.equal(r.header.stopReason,'maximum-prefix');assert.deepEqual(r.events,[],'quiet is not fabricated empty input');assert.equal(f.finishes,1);assert.equal(f.releases,1);
+});
+test('an uncertain target Pause trims to its command frontier instead of claiming active time afterwards',async t=>{
+  const f=await fixture(t);await f.start();f.advance(5);f.emit(2,105);await flush();f.advance(995);f.target={...f.target,pauseKnown:false,changedAtMs:1010};await f.capture.finish();const r=await f.read();assert.equal(r.header.durationMs,10);assert.equal(r.header.integrity.reason,'pause-unverified');assert.equal(r.events.filter(e=>e.data.type==='publication').length,1);
+});
+test('simultaneous target Stop/manual Save is exactly once and stale target epochs cannot start',async t=>{
+  const f=await fixture(t);await f.start();f.advance(100);f.target={...f.target,running:false,changedAtMs:1100};await Promise.all([f.capture.finish(),f.capture.finish()]);assert.equal(f.finishes,1);assert.equal(f.releases,1);
+  f.target={...f.target,running:true,targetEpoch:'new-run'};await assert.rejects(f.capture.start({commandId:'old',headerId:'header',targetEpoch:'run'}),/Start this target/);await f.start('new');f.advance(100);await f.capture.finish();assert.equal(f.reservations,2);assert.equal(f.finishes,2);
+});
+test('source replacement and clock discontinuity finalize explicit prefixes without acquiring replacements',async t=>{
+  for(const kind of ['epoch','clock'])await t.test(kind,async t=>{
+    const f=await fixture(t);await f.start();f.advance(100);
+    if(kind==='epoch')f.source.sourceEpoch='replacement';else f.source.clockMapping.offsetMs=950;
+    f.broadcast();await f.capture.finish();assert.equal(f.finishes,1);assert.equal(f.reservations,1);assert.equal((await f.read()).header.complete,false);
+  });
+});
+test('owner abort during arming cannot publish or release before writer cleanup completes',async t=>{
+  let resolve;const f=await fixture(t,{createWriter:(...args)=>new Promise(r=>{resolve=async()=>r(await createCaptureWriter(...args));})});
+  const start=f.start();const rejected=assert.rejects(start,/changed while arming/);f.abort.abort();assert.equal(f.held,true);await resolve();await rejected;await f.capture.close();assert.equal(f.releases,1);assert.deepEqual(await new RecordingLibrary(f.home).list(),[]);
+});
+test('unverified writer construction failure retains shared activity',async t=>{
+  const f=await fixture(t,{createWriter:async()=>{throw new Error('writer setup failed');}});await assert.rejects(f.start(),/setup failed/);assert.equal(f.capture.status().busy,true);assert.equal(f.releases,0);
+});
+test('unverified writer close retains shared activity and refuses another Record',async t=>{
+  const f=await fixture(t,{createWriter:async()=>({status:{cleanupVerified:false},checkpoint:async()=>{},finish:async()=>{throw new Error('close failed');},sealPartial(){},enqueue(){return true;},abandon:async()=>{}})});
+  await f.start();f.advance(100);await f.capture.finish();assert.equal(f.capture.status().busy,true);assert.equal(f.held,true);assert.equal(f.releases,0);await assert.rejects(f.start('again'),/already recording or saving/);
+});

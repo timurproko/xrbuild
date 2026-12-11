@@ -48,7 +48,7 @@ export interface ForeignHost {
 }
 
 export interface RunState {
-  capture?: { epoch: string; enabledKinds: string[]; changedAtMs: number };
+  capture?: { epoch: string; enabledKinds: string[]; changedAtMs: number; pauseKnown?: boolean };
   projectId: string | null;
   /** Display name captured at launch, used to group the app's debug topics. */
   projectName?: string;
@@ -229,11 +229,14 @@ export function sendSetPause(channelUrl: string, paused: boolean, Socket: typeof
   return new Promise((resolve, reject) => {
     const ws = new Socket(channelUrl);
     const timer = setTimeout(() => { ws.close(); reject(new Error('the host channel did not answer within 3 s')); }, 3000);
-    ws.onopen = () => {
-      ws.send(encodeSetPause(paused));
-      setTimeout(() => { clearTimeout(timer); ws.close(); resolve(); }, 50);
+    ws.binaryType='arraybuffer';
+    ws.onopen = () => { ws.send(encodeSetPause(paused)); };
+    ws.onmessage = event => {
+      if(!(event.data instanceof ArrayBuffer))return;const bytes=new Uint8Array(event.data);
+      if(bytes.length!==17||bytes[0]!==19||bytes[1]!==2||bytes[2]||bytes[3]||bytes[16]!==Number(paused))return;
+      clearTimeout(timer);ws.close();resolve();
     };
-    ws.onerror = () => { clearTimeout(timer); reject(new Error('cannot reach the host channel')); };
+    ws.onerror = () => { clearTimeout(timer);ws.close();reject(new Error('cannot reach the host channel')); };
   });
 }
 
@@ -331,6 +334,7 @@ export class HostRunner extends EventEmitter {
   private hostClosed: Promise<void> | null = null;
   private handReservation: HandAcquisitionReservation | null = null;
   private startEpoch = 0;
+  private pauseWork: Promise<void> = Promise.resolve();
   rawPublications: RawHandPublicationBroker | null = null;
   private rawObserver: RawProducer | null = null;
   reserveAcquisition = reserveHandAcquisition;
@@ -371,7 +375,7 @@ export class HostRunner extends EventEmitter {
   }
   captureState(): InputCaptureTargetState | null {
     const s=this.s,c=s.capture;if(!c||!s.projectId||s.projectId===DEBUG_SESSION_ID)return null;
-    return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',running:s.phase==='running',paused:!!s.paused,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
+    return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',running:s.phase==='running',paused:!!s.paused,pauseKnown:c.pauseKnown!==false,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
   }
 
   logLines(): string[] {
@@ -386,6 +390,7 @@ export class HostRunner extends EventEmitter {
   private set(patch: Partial<RunState>): void {
     // A new or ended run is never paused.
     if (patch.phase === 'idle' || patch.phase === 'starting') patch = { ...patch, paused: false };
+    if(patch.capture&&patch.capture.epoch!==this.s.capture?.epoch)this.pauseWork=Promise.resolve();
     const capture=patch.capture??this.s.capture;
     if(capture&&((patch.phase!==undefined&&patch.phase!==this.s.phase)||(patch.paused!==undefined&&patch.paused!==this.s.paused)))patch={...patch,capture:{...capture,changedAtMs:performance.now()}};
     this.s = { ...this.s, ...patch };
@@ -706,9 +711,15 @@ export class HostRunner extends EventEmitter {
   /** Pause holds the running app's frame loop; the last frame stays on screen until Resume. */
   async setPaused(paused: boolean, send = sendSetPause): Promise<void> {
     if (this.s.phase !== 'running' || !this.s.channelUrl) throw new Error('no native app is running');
-    await send(this.s.channelUrl, paused);
-    this.addLog(`[panel] ${paused ? 'paused' : 'resumed'} the app's frame loop`);
-    this.set({ paused });
+    const epoch=this.startEpoch,url=this.s.channelUrl;
+    const current=()=>this.startEpoch===epoch&&this.s.phase==='running'&&this.s.channelUrl===url;
+    const work=this.pauseWork.catch(()=>{}).then(async()=>{
+      if(!current())throw new Error('Pause target retired');const sentAt=performance.now();
+      try{await send(url,paused);}catch(error){if(current()&&this.s.capture)this.set({capture:{...this.s.capture,pauseKnown:false,changedAtMs:sentAt}});throw error;}
+      if(!current())throw new Error('Pause target retired');
+      this.addLog(`[panel] ${paused ? 'paused' : 'resumed'} the app's frame loop`);
+      this.set({paused,...(this.s.capture?{capture:{...this.s.capture,pauseKnown:true,changedAtMs:performance.now()}}:{})});
+    });this.pauseWork=work;await work;
   }
 
   /** Stops a host the panel did not start, the clean way. */

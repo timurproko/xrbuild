@@ -2,7 +2,7 @@
 import type { RawHandPublicationBroker, RawSourceDescriptor } from './raw-hand-publications.ts';
 export interface InputCaptureTargetState {
   targetId: string; targetEpoch: string; sessionId: string; headerId: string;
-  kind: 'app' | 'hands'; running: boolean; paused: boolean; changedAtMs: number; enabledKinds: string[];
+  kind: 'app' | 'hands'; running: boolean; paused: boolean; pauseKnown?: boolean; changedAtMs: number; enabledKinds: string[];
 }
 export interface InputCaptureTarget extends InputCaptureTargetState { sources: RawSourceDescriptor[] }
 export interface InputCaptureSnapshot { version: 1; revision: number; nowMs: number; targets: InputCaptureTarget[] }
@@ -25,6 +25,7 @@ export class InputCaptureTargets {
     const sources = this.raw.sources().sources;
     return { version: 1, revision: this.revision, nowMs: this.now(), targets: this.read().slice(0,32).map(t => ({ ...structuredClone(t), sources: sources.filter(s => s.targetId === t.targetId && s.sessionId === t.sessionId && s.kind === t.kind) })) };
   }
+  changed() { this.refresh(); }
   private refresh() {
     if(this.closed||!this.listeners.size)return; const signature=JSON.stringify(this.snapshot().targets);
     if(signature===this.signature)return;this.signature=signature;this.revision++;

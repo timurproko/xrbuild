@@ -516,6 +516,7 @@ export class Panel {
     this.workspace = workspace;
     this.debugTools = new DebugTools(repo, workspace);
     this.captureTargets = new InputCaptureTargets(this.rawHandPublications, () => [this.runner.captureState(),this.handSessions?.captureState()].filter((t): t is NonNullable<typeof t> => !!t));
+    this.runner.on('state',()=>this.captureTargets.changed());
     this.extensions = new PanelExtensions(repo, workspace, scope => ({ inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope) }));
     this.runner.rawPublications = this.rawHandPublications;
     this.desktopSetup = new DesktopSetup(repo, workspace);
@@ -525,7 +526,7 @@ export class Panel {
     this.activity = new ActivityLog(entry => hub.send('activity', entry));
     // Core and plugin code raise toasts on every open page through this one path.
     setPanelNotifier(toast => this.hub.send('toast', toast));
-    this.handSessions = new HandSessions({ origin: () => new URL(this.panelUrl!).origin, meshRetirement: this.meshRetirement, rawPublications: this.rawHandPublications,
+    this.handSessions = new HandSessions({ origin: () => new URL(this.panelUrl!).origin, meshRetirement: this.meshRetirement, rawPublications: this.rawHandPublications, captureChanged:()=>this.captureTargets.changed(),
       activity: (level, text) => { this.activity.append({ source: 'hands', level, text }); },
       prepare: async request => {
         const prepared = await prepareHandSession(this.repo, this.workspace, request, this.nativeProviders);
@@ -2635,7 +2636,7 @@ ${target.identity.slug}`;
       { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
     let href = '';
     try {
-      await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>['mouse','keyboard'].includes(n)?n:'hands'))], projectId: p.id, projectName: m.name, ...(selection.handSkipped ? { notices: [selection.handSkipped] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat }, mode, async (devUrl) => {
+      await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(selection.handSkipped ? { notices: [selection.handSkipped] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat }, mode, async (devUrl) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
         if (devUrl) url.searchParams.set('app-resume', '1');
         url.searchParams.set('app-preview-token', token);
@@ -2764,7 +2765,7 @@ ${target.identity.slug}`;
         projectId: p.id, projectName: m.name, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         rawSources,
-        captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>['mouse','keyboard'].includes(n)?n:'hands'))],
+        captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
         builtUrl: mode === 'built' && this.panelUrl
           ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
         devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, flat, switchView: selection.display !== 'desktop', cameraView,

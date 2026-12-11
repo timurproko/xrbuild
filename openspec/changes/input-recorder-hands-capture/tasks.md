@@ -6,9 +6,9 @@
 
 ## 2. Owned bounded hands capture lifecycle
 
-- [ ] 2.1 Implement passive eligibility/start rechecks, shared activity reservation and raw hand adapters using the existing writer; verify fresh/empty/stale/unsupported-kind and contention fixtures.
-- [ ] 2.2 Implement pause-aware mappings, bounded admission/watermarks/checkpoints and independent active-time Max; verify fake-clock Pause, no-input/hidden UI deadlines and raw precision.
-- [ ] 2.3 Implement idempotent finish/drain, target/manual/max races and owner/error cleanup with active-file protection; verify exactly one saved entry and retained partials/leases on failures.
+- [x] 2.1 Implement passive eligibility/start rechecks, shared activity reservation and raw hand adapters using the existing writer; verify fresh/empty/stale/unsupported-kind and contention fixtures.
+- [x] 2.2 Implement pause-aware mappings, bounded admission/watermarks/checkpoints and independent active-time Max; verify fake-clock Pause, no-input/hidden UI deadlines and raw precision.
+- [x] 2.3 Implement idempotent finish/drain, target/manual/max races and owner/error cleanup with active-file protection; verify exactly one saved entry and retained partials/leases on failures.
 
 ## 3. Approved Input recorder UI integration
 

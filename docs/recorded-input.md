@@ -128,6 +128,8 @@ Transaction-route conflicts, unknown state and unbounded held/transaction histor
 
 ## Shared capture/playback reservation
 
+`context.capabilities.inputActivityV1.available()` is a passive, fail-closed availability hint: it reads the same canonical-home reservation/lock and creates nothing. It is not ownership proof; explicit commands must still reserve atomically.
+
 The capture owner uses `context.capabilities.inputActivityV1.reserveCapture()` on explicit Record and retains
 its returned release handle until writer finalization/cleanup is verified. The broker uses that same
 `InputActivityRegistry` for playback. This is separate from the capture owner's durable file/writer lease

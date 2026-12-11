@@ -28,6 +28,7 @@ export interface SessionDependencies {
   meshRetirement?: HandMeshRetirement;
   origin(): string;
   rawPublications?: RawHandPublicationBroker;
+  captureChanged?: () => void;
   reserve?: typeof reserveHandAcquisition;
   spawn?: typeof spawn;
   platform?: string;
@@ -143,7 +144,7 @@ export class HandSessions {
     if (action === '/stop') { await this.stop(s, typeof body.reason === 'string' ? body.reason.slice(0, 512) : ''); return sendJson(res, 200, this.status(owner)); }
     if (action === '/pause') {
       if(s.cancelled||s.phase!=='running'||typeof body.paused!=='boolean')throw new HttpError(409,'Hands Pause requires a running owned session');
-      if(s.paused!==body.paused){s.paused=body.paused;s.captureChangedAtMs=performance.now();}
+      if(s.paused!==body.paused){s.paused=body.paused;s.captureChangedAtMs=performance.now();this.deps.captureChanged?.();}
       return sendJson(res,200,this.status(owner));
     }
     if (action === '/heartbeat') { if (this.busy && !s.cancelled) s.heartbeat = performance.now(); return sendJson(res, 200, this.status(owner)); }
@@ -234,7 +235,7 @@ export class HandSessions {
       while (!s.url) { if (s.cancelled || s.ended || s.reason || performance.now() > deadline) throw new Error(s.reason || 'Provider Start cancelled or timed out'); await pause(10); }
       if (handoff) await handoff;
       if (s.cancelled || s.ended) throw new Error(s.reason || 'Hands Start cancelled');
-      s.phase = 'running'; s.captureChangedAtMs=performance.now(); s.raw?.running();
+      s.phase = 'running'; s.captureChangedAtMs=performance.now(); s.raw?.running();this.deps.captureChanged?.();
       this.note('info', `${s.source?.label ?? 'Hands provider'} running`);
       this.meshRun?.appStarted(); // Attachment allowance starts after provider startup, not mesh readiness.
       return { ...this.status(owner), epoch: s.epoch, url: s.url, observer: s.token, profile: s.live.envelope };
@@ -274,7 +275,7 @@ export class HandSessions {
     if (s.stop) return s.stop;
     if (!s.cancelled) this.note(s.reason ? 'warn' : 'info', s.reason ? `Hands session stopped: ${s.reason}` : 'Hands session stopped');
     s.raw?.close('source-retired');
-    s.captureChangedAtMs=performance.now(); s.cancelled = true; s.token = ''; s.live?.close(); this.deps.retireCorrection?.(s.id); s.reason ||= reason; s.phase = 'stopping';
+    s.captureChangedAtMs=performance.now(); s.cancelled = true; s.token = ''; s.live?.close(); this.deps.retireCorrection?.(s.id); s.reason ||= reason; s.phase = 'stopping';this.deps.captureChanged?.();
     const meshCleanup = this.retireMesh();
     const attempt = (async () => {
       const preparingBy = performance.now() + 31000;

@@ -24,15 +24,15 @@ export async function createCaptureWriter(home,options) {
   try { await atomicJSON(path.join(dir,'owner.json'),{generation,...manifest.owner},false); await atomicJSON(path.join(dir,'manifest.json'),manifest,false); for(let i=0;i<tracks.length;i++)handles.push(await fs.open(journalPath(dir,i),'wx')); }
   catch(e){await Promise.all(handles.map(h=>h.close()));throw e;}
   const states=tracks.map(()=>progress()),pending=[],sizes=tracks.map(()=>0);
-  let chain=Promise.resolve(),watermark=-1,sequence=0,ordinal=0,count=0,queuedBytes=0,peakBytes=0,peakRecords=0,bytes=initialBytes,terminal=null,admitting=true,finishPromise=null,checkpointPromise=null,closed=false;
+  let chain=Promise.resolve(),watermark=-1,sequence=0,ordinal=0,count=0,queuedBytes=0,peakBytes=0,peakRecords=0,bytes=initialBytes,terminal=null,admitting=true,finishPromise=null,checkpointPromise=null,closed=false,cleanupVerified=false;
   const fail=(reason,offset=null)=>{terminal??={reason,offset}; if(offset!==null)terminal.offset=terminal.offset===null?offset:Math.min(terminal.offset,offset);admitting=false;};
   const drain=()=>{ chain=chain.then(async()=>{
     pending.sort((a,b)=>a.event.offsetMs-b.event.offsetMs||a.ordinal-b.ordinal);
     while(pending.length&&pending[0].event.offsetMs<=watermark){ const item=pending.shift(); queuedBytes-=item.bytes; const event={...item.event,clipSequence:++sequence}; sizes[item.index]+=await appendRecord(handles[item.index],event); }
   }).catch(e=>{fail('storage-write-failed');throw e;}); chain.catch(()=>{}); return chain; };
-  const release=async()=>{if(closed)return;closed=true;admitting=false; await Promise.all(handles.map(h=>h.close()));manifest.released=true;await persistManifest(dir,manifest);await fs.unlink(path.join(dir,'owner.json'));};
+  const release=async()=>{if(closed)return;closed=true;admitting=false; await Promise.all(handles.map(h=>h.close()));cleanupVerified=true;manifest.released=true;await persistManifest(dir,manifest);await fs.unlink(path.join(dir,'owner.json'));};
   const api={ id,generation,dir,
-    get status(){return owned({admitting,terminal,watermark,committedEvents:sequence,admittedEvents:count,queuedBytes,peakBytes,peakRecords,reservedBytes:bytes,closed});},
+    get status(){return owned({admitting,terminal,watermark,committedEvents:sequence,admittedEvents:count,queuedBytes,peakBytes,peakRecords,reservedBytes:bytes,closed,cleanupVerified});},
     enqueue(candidate,ingressOrdinal){
       if(!admitting||closed)return false;
       let offset=null;
@@ -50,6 +50,7 @@ export async function createCaptureWriter(home,options) {
         states[index]=p;ordinal=ingressOrdinal;count++;bytes+=size;queuedBytes+=size;peakBytes=Math.max(peakBytes,queuedBytes);pending.push({event:e,index,ordinal:ingressOrdinal,bytes:size});peakRecords=Math.max(peakRecords,pending.length);return true;
       } catch(e){fail('invalid-input',offset);return false;}
     },
+    sealPartial(reason,offset=null){demand(label(reason)&& (offset===null||Number.isFinite(offset)&&offset>=0&&offset<=maxDurationSeconds*1000));fail(reason,offset);},
     advanceWatermark(value){demand(!closed&&Number.isFinite(value)&&value>=watermark&&value<=maxDurationSeconds*1000,'Invalid watermark');watermark=value;return drain();},
     checkpoint(activeMs){
       demand(!checkpointPromise&&!finishPromise&&!closed&&Number.isFinite(activeMs)&&activeMs>=manifest.checkpoint.durationMs&&activeMs<=maxDurationSeconds*1000);

@@ -7,7 +7,7 @@ import { RecordedInputCodecs, RecordedInputError, RECORDED_INPUT_LIMITS, recorde
   type RecordedInputIdentity, type RecordedInputTarget, type RecordedInputAdopt, type RecordedInputSend, type RecordedInputControl, type RecordedInputState, type RecordedInputV1, type RecordedInputTrack } from '@app/runtime/recorded-input';
 
 export interface InputActivityScope { owner: string; workspace: string; signal: AbortSignal }
-export interface InputActivityV1 { readonly version: 1; reserveCapture(): { release(): void } }
+export interface InputActivityV1 { readonly version: 1; available(): boolean; reserveCapture(): { release(): void } }
 /** Shared capture/playback reservation. Stale crash locks fail closed; never steal by PID/age. */
 export class InputActivityRegistry {
   private homes = new Map<string, symbol>();
@@ -34,7 +34,16 @@ export class InputActivityRegistry {
       if (this.homes.get(key) === token) this.homes.delete(key);
     };
   }
-  capability(scope: InputActivityScope): InputActivityV1 { return Object.freeze({ version: 1 as const, reserveCapture: () => { const release = this.acquire(scope); return Object.freeze({ release }); } }); }
+  available(scope: InputActivityScope): boolean {
+    if(scope.signal.aborted)return false;
+    try{const root=realpathSync(resolve(scope.workspace)),key=process.platform==='win32'?root.toLowerCase():root;
+      if(this.homes.has(key))return false;
+      const folder=join(root,'.xrb');let dir;try{dir=lstatSync(folder);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return true;throw e;}
+      if(!dir.isDirectory()||dir.isSymbolicLink())return false;
+      try{lstatSync(join(folder,'input-activity.lock'));return false;}catch(e){return (e as NodeJS.ErrnoException).code==='ENOENT';}
+    }catch{return false;}
+  }
+  capability(scope: InputActivityScope): InputActivityV1 { return Object.freeze({ version: 1 as const, available:()=>this.available(scope), reserveCapture: () => { const release = this.acquire(scope); return Object.freeze({ release }); } }); }
 }
 export interface RecordedInputConsumerRequest extends RecordedInputIdentity {
   role: 'adopt' | 'consume' | 'control'; sequence: number; tracks: string[];

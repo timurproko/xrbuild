@@ -15,10 +15,10 @@ async function fixture(t: any, heartbeatMs = 1000000, rawPublications?: RawHandP
   let now = 0, origin = '', acquired = 0, released = 0, reserved = 0, reservationClosed = 0, bootstraps = 0;
   let mode = 'running', finishPrepare: any, finishReserve: any;
   t.mock.method(performance, 'now', () => now);
-  const children: any[] = [], sockets: any[] = [], statuses: any[] = [], activity: string[] = [];
+  const children: any[] = [], sockets: any[] = [], statuses: any[] = [], activity: string[] = [], captures: any[] = [];
   const prepared = { workerExe: 'fixture/xrb-provider-session.exe', helperExe: 'fixture/xrb-acquisition.exe', runtimeName: 'simulated', config: {}, source: { owner: 'core', id: 'simulated', label: 'Synthetic', version: '1' }, profile: handProfile(), revision: selection.revision };
   const reservation = () => ({ ticket: 'b'.repeat(64), async handoff() {}, async close() { reservationClosed++; } });
-  const service = new HandSessions({ origin: () => origin, platform: 'win32', heartbeatMs, rawPublications, activity: (level, text) => { activity.push(`${level}: ${text}`); },
+  const service = new HandSessions({ origin: () => origin, platform: 'win32', heartbeatMs, rawPublications, captureChanged:()=>captures.push(service.captureState()), activity: (level, text) => { activity.push(`${level}: ${text}`); },
     acquire: () => { acquired++; return () => { released++; }; },
     prepare: async () => mode === 'preparing' ? new Promise(r => { finishPrepare = () => r(prepared); }) : prepared,
     reserve: (async () => { reserved++; return mode === 'reserving' ? new Promise(r => { finishReserve = () => r(reservation()); }) : reservation(); }) as any,
@@ -47,7 +47,7 @@ async function fixture(t: any, heartbeatMs = 1000000, rawPublications?: RawHandP
       fetcher: (url: string, options: any) => { if (url.endsWith('/bootstrap')) bootstraps++; const next = () => fetch(origin + url, { ...options, headers: { ...options.headers, origin, 'sec-fetch-site': 'same-origin' } }); return intercept ? intercept(url, next) : next(); }, ...options });
     return { session, view };
   };
-  return { service, call, client, children, sockets, statuses, activity,
+  return { service, call, client, children, sockets, statuses, activity, captures,
     set mode(value: string) { mode = value; }, advance(ms: number) { now += ms; },
     get acquired() { return acquired; }, get released() { return released; }, get reserved() { return reserved; }, get reservationClosed() { return reservationClosed; }, get bootstraps() { return bootstraps; },
     finishPrepare() { finishPrepare?.(); }, finishReserve() { finishReserve?.(); },
@@ -65,6 +65,7 @@ test('acknowledged Hands Pause is owner-bound and visible to capture independent
     assert.equal((await f.call('/pause',{sessionId,paused:true},owner)).body.paused,true);assert.equal(f.service.captureState()!.changedAtMs,100);
     f.advance(60000);assert.equal(f.service.captureState()!.paused,true);
     assert.equal((await f.call('/pause',{sessionId,paused:false},owner)).body.paused,false);assert.equal(f.service.captureState()!.changedAtMs,60100);
+    assert.deepEqual(f.captures.slice(-2).map(s=>s.paused),[true,false],'both acknowledged edges publish, even without a poll or frame');
     assert.equal(f.acquired,1);assert.equal(f.released,0);
     await f.call('/stop',{sessionId},owner);assert.equal(f.service.captureState()!.running,false);
   }finally{await f.close();}
