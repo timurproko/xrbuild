@@ -34,6 +34,7 @@
 #include "machine_topics.h"
 #include "debug_shortcut.h"
 #include "hand_recording.h"
+#include "raw_hand_publications.h"
 #include "packaged_mesh.h"
 #include "verified_runtime.h"
 #include "mesh_page_bridge.h"
@@ -98,6 +99,7 @@ static std::string fileUrl(const std::wstring& path) {
 }
 
 int main() {
+  const auto rawBootstrap = rawhands::environment(); // Clear before any browser/provider child can inherit it.
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 
@@ -114,7 +116,7 @@ int main() {
     plugins::Catalog catalog;
     catalog.scan(pluginRoots(exeDir(), early));
     const std::string inventory = plugins::catalogJson(catalog, builtinProviders());
-    printf("@plugins {\"handAcquisition\":1,%s\n", inventory.c_str() + 1);  // Only this host entry implements the early acquisition gate.
+    printf("@plugins {\"handAcquisition\":1,\"rawHandPublications\":1,%s\n", inventory.c_str() + 1);  // Only this host entry implements the early acquisition gate.
     fflush(stdout);
     LocalFree(argv);
     return 0;
@@ -161,6 +163,7 @@ int main() {
   machine::MachineTopic machineTopic;
   // Declared before the providers: their callbacks publish here, and they are destroyed after them.
   channel::Server chan;
+  rawhands::Observer rawObserver;
   HandRecorder recorder;
   PackagedMesh packagedMesh;
   std::shared_ptr<prerequisite::Lifecycle> prerequisiteLifecycle;
@@ -685,10 +688,14 @@ int main() {
     inputStates.assign(sel.inputs.size(), -1);
     inputRates.assign(sel.inputs.size(), 0);
     if (sel.inputs.empty()) LOGI("[hands] off");
+    if (rawObserver.start(rawBootstrap, sel.inputs.size())) {
+      auto receipt = rawObserver.receipt(); receipt["sources"] = sel.inputs;
+      printf("@rawhands %s\n", receipt.dump().c_str()); fflush(stdout);
+    }
     for (size_t i = 0; i < sel.inputs.size(); ++i) {
       const std::string name = sel.inputs[i];
       auto source = std::make_unique<providers::Sink>(sink);
-      source->hands = [&, i](const XrbHandFrame& frame) {
+      source->hands = rawhands::beforeLive(rawObserver, static_cast<uint32_t>(i), [&, i](const XrbHandFrame& frame, double) {
         // The SDK keeps hands from different messages until they time out. Give each provider's
         // local hand IDs a stable, process-wide ID so two plugins can both track hand 0.
         std::vector<XrbHand> hands;
@@ -712,7 +719,7 @@ int main() {
         combined.hands = hands.data();
         combined.count = (uint32_t)hands.size();
         sink.hands(combined);
-      };
+      });
       source->inputStatus = [&, i, name](int state, float hz, const std::string& text) {
         int overall = XRB_INPUT_FAILED;
         {
@@ -935,6 +942,7 @@ int main() {
   if (!inputsStopped) for (auto& input : inputs) if (*input) input->api->stop(input->self);
   inputs.clear();
   inputSinks.clear();
+  rawObserver.finish();
   platform.reset();
   display.reset();
   if (!packagedMesh.stop()) { LOGI("[mesh] cleanup not verified"); exitCode = 1; }

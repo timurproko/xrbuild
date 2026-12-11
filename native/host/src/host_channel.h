@@ -139,6 +139,11 @@ class Server {
   // Optional headless-session mode: no credentials in URL, exact browser Origin, first-message
   // authentication, one receiver and consumption-acknowledged newest-frame delivery.
   std::string sessionToken, sessionOrigin;
+  // Optional stronger first-message binding for a separate ordered observer connection.
+  std::string sessionAuthentication;
+  // Produces one complete channel message only after the previous message is acknowledged.
+  // Separate from publish()/pending/lastFrames_: never coalesces or retains a pose.
+  std::function<std::vector<uint8_t>()> orderedNext;
   uint8_t sessionFrameType = 21;
   std::function<void()> onDisconnect;
 

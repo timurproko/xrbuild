@@ -65,6 +65,7 @@ import { openSetupHelp } from './setup-help.ts';
 import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
 import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, MeshSetupUnavailable, receiveMeshSetupInput } from './hand-mesh-setup.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
+import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
@@ -425,6 +426,7 @@ export class Panel {
   }
   private readonly settingsWrites = new Set<string>();
   readonly runner = new HostRunner();
+  readonly rawHandPublications = new RawHandPublicationBroker();
   desktopSetup: DesktopSetup;
   /** Test seams for Update (a stubbed Git runner or rebuild); production uses Git and rebuildHost. */
   updateDeps: Partial<UpdateDeps> = {};
@@ -509,7 +511,8 @@ export class Panel {
     this.repo = repo;
     this.workspace = workspace;
     this.debugTools = new DebugTools(repo, workspace);
-    this.extensions = new PanelExtensions(repo, workspace);
+    this.extensions = new PanelExtensions(repo, workspace, scope => ({ rawHandPublicationsV1: this.rawHandPublications.capability(scope) }));
+    this.runner.rawPublications = this.rawHandPublications;
     this.desktopSetup = new DesktopSetup(repo, workspace);
     this.projects = projects;
     this.bootstrapPackageLock = bootstrapPackageLock;
@@ -517,7 +520,7 @@ export class Panel {
     this.activity = new ActivityLog(entry => hub.send('activity', entry));
     // Core and plugin code raise toasts on every open page through this one path.
     setPanelNotifier(toast => this.hub.send('toast', toast));
-    this.handSessions = new HandSessions({ origin: () => new URL(this.panelUrl!).origin, meshRetirement: this.meshRetirement,
+    this.handSessions = new HandSessions({ origin: () => new URL(this.panelUrl!).origin, meshRetirement: this.meshRetirement, rawPublications: this.rawHandPublications,
       activity: (level, text) => { this.activity.append({ source: 'hands', level, text }); },
       prepare: async request => {
         const prepared = await prepareHandSession(this.repo, this.workspace, request, this.nativeProviders);
@@ -2740,10 +2743,22 @@ ${target.identity.slug}`;
       } catch (error) { this.meshStatus = `Skeleton fallback: ${(error as Error).message}`; await this.stopMesh(); }
     }
     const nativeSelection = { ...selection, ...(debug ? { debug } : {}), ...(meshRuntime ? { handMeshRuntime: meshRuntime } : {}) };
+    let rawSources: RawSource[] = [];
+    if (selection.handPolicy === 'native') {
+      try {
+        const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
+        rawSources = (selection.inputs ?? []).filter(name => !['none', 'mouse', 'keyboard'].includes(name)).map(runtimeName => {
+          const rows = registry.providers.filter(row => row.available && row.runtimeName === runtimeName);
+          if (rows.length !== 1) throw new Error('Unresolved raw source');
+          const row = rows[0]; return { owner: row.owner, id: row.id, runtimeName, label: row.label };
+        });
+      } catch { /* Missing optional source proof leaves observation unavailable, never substitutes a provider. */ }
+    }
     try {
       await this.runner.start({
         projectId: p.id, projectName: m.name, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
+        rawSources,
         builtUrl: mode === 'built' && this.panelUrl
           ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
         devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, flat, switchView: selection.display !== 'desktop', cameraView,
@@ -3797,6 +3812,7 @@ ${target.identity.slug}`;
     await Promise.all(maintenance.map(job => this.jobs.wait(job)));
     // Start both retirements before awaiting optional verification. Input owners stop independently.
     const extensions = this.extensions.close();
+    this.rawHandPublications.close();
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
     this.stopPackageWatch();
