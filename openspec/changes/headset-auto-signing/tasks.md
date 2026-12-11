@@ -2,10 +2,10 @@
 
 ## 1. Atomic per-app local identity creation
 
-- [ ] 1.1 Add absent/usable/blocked/interrupted classification and cryptographic pair verification without mutation; synthetic cases cover both missing files, malformed secrets, wrong password/alias, empty directories, unsafe ownership, links and shared files.
-- [ ] 1.2 Implement configured-tool generation with a random password of at least 256 bits, private stdin and restricted current-user permissions before secret writes; fixture probes assert arguments, ACL/mode refusal, redaction and no tool discovery/download.
-- [ ] 1.3 Add an external per-app lifecycle lock, exclusive temporary pair writes, validation and atomic no-overwrite publication; fault-injection/concurrency tests cover cancellation, crashes, destination collisions, stale/foreign state and retry after publication.
-- [ ] 1.4 Document the helper lifecycle and compatibility invariants next to the signing module; focused tests show complete legacy pairs remain byte-identical and no partial identity is repaired.
+- [x] 1.1 Add absent/usable/blocked/interrupted classification and cryptographic pair verification without mutation; synthetic cases cover both missing files, malformed secrets, wrong password/alias, empty directories, unsafe ownership, links and shared files.
+- [x] 1.2 Implement configured-tool generation with a random password of at least 256 bits, private stdin and restricted current-user permissions before secret writes; fixture probes assert arguments, ACL/mode refusal, redaction and no tool discovery/download.
+- [x] 1.3 Add an external per-app lifecycle lock, exclusive temporary pair writes, validation and atomic no-overwrite publication; fault-injection/concurrency tests cover cancellation, crashes, destination collisions, stale/foreign state and retry after publication.
+- [x] 1.4 Document the helper lifecycle and compatibility invariants next to the signing module; focused tests show complete legacy pairs remain byte-identical and no partial identity is repaired.
 
 ## 2. Automatic Build admission and honest Setup status
 
