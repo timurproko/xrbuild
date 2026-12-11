@@ -975,7 +975,8 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-controller-reserved { color: var(--muted); font-size: .9rem; padding: 7px 0; }
 .xrb-controller-callout.is-active .xrb-controller-label { color: var(--fg); }
 .xrb-controller-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-.xrb-controller-line { color: var(--xrb-input); }
+.xrb-controller-line { color: var(--xrb-input-system); }
+.xrb-controller-line.is-active { color: var(--xrb-input); }
 .xrb-controller-line polyline { fill: none; stroke: currentColor; stroke-width: 1.2; opacity: .75; }
 .xrb-controller-line circle { fill: currentColor; }
 .xrb-controller-line.is-active polyline { stroke-width: 2; opacity: 1; }

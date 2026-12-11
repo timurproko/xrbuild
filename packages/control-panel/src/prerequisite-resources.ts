@@ -79,9 +79,12 @@ import { digest, plainPath } from './package-content.ts';
 // (65 -> 68). No visible text, new marker identity, native source or other setup resource changed.
 // Then both controller sections use the same callouts-left/figure-right columns; only the right-hand section's grid
 // areas and widths change (same 68 marker identities, shifted). The art and all other setup resources are unchanged.
+// Then design-system.css makes callout lines neutral at rest and their input colour only while active. Its new
+// .xrb-controller-line.is-active rule repeats two existing internal marker identities (1035 -> 1037); no visible text,
+// template, native producer or other stylesheet changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['52d3466464419626cf4dec933f2ad2d77649893852e3b21fd90029b40783d44c', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
-  'design-system.css': ['8ba677d9250f69e35d82476aa0d6efda5624e2837fc011e8ce6c07e644b68397', 1035, '366b8e272c3b52d15003a9b064f4632caab19848198597759e1e34c760e219a5'],
+  'design-system.css': ['9d1144c37abe4b7064a33e490d8334127a57a92f549b8e8acbeeb6e6f080302a', 1037, 'e4fe185edd3d84f30e535eea188932105330effacb910a61e535da03d285548b'],
   'style.css': ['7a80787006bf8276543c3a851dea925516b1dda91fe1db320b313340c0ef3721', 68, 'ae11ffe0d526e5a9b02afde9386e0109e46466a49ceeed5dd923ee8b7d512ebb'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

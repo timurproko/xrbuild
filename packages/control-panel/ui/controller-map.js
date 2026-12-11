@@ -90,8 +90,9 @@ export function mountControllerMap(root, { slots = CONTROLLER_SLOTS, onChange } 
         const slot = row.dataset.slot.split('.')[1], anchor = anchors[slot];
         if (!anchor) continue;
         const point = new DOMPoint(anchor.x, anchor.y).matrixTransform(matrix);
-        const rect = row.getBoundingClientRect();
-        const startX = (artLeft ? rect.left - 4 : rect.right + 4) - box.left, startY = rect.top + rect.height / 2 - box.top;
+        const control = row.querySelector('.dropdown, .xrb-controller-reserved') ?? row;
+        const rect = control.getBoundingClientRect();
+        const startX = (artLeft ? rect.left : rect.right) - box.left, startY = rect.top + rect.height / 2 - box.top;
         const bendX = startX + (artLeft ? -10 : 10);
         const end = { x: point.x - box.left, y: point.y - box.top };
         parts.push(`<g class="xrb-controller-line" data-slot="${row.dataset.slot}" data-group="${row.dataset.group}"><polyline points="${startX.toFixed(1)},${startY.toFixed(1)} ${bendX.toFixed(1)},${startY.toFixed(1)} ${end.x.toFixed(1)},${end.y.toFixed(1)}"/><circle cx="${end.x.toFixed(1)}" cy="${end.y.toFixed(1)}" r="2.6"/></g>`);
