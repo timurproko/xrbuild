@@ -103,6 +103,18 @@ test('conflicting or duplicate closed text transaction fails instead of a second
     const f = fixture(), h = f.open(); try { f.event(1, text(1, conflict ? 'intent' : 'commit')); await h.read(); f.event(2, { ...text(1), ...(conflict ? { route: 'committed-edit' } : {}) }); assert.equal((await h.read())?.kind, 'terminal'); } finally { f.close(); }
   }
 });
+test('an older open composition may only close after the next starts, once', async () => {
+  const composing = (id: number, value: string) => ({ ...text(id, 'composition', value), inputType: 'compositionupdate', isComposing: true });
+  const f = fixture(), h = f.open();
+  try {
+    f.event(1, composing(1, 'held')); f.event(2, composing(2, 'b')); f.event(3, text(1, 'commit', 'held')); f.event(4, text(2, 'commit', 'b'));
+    const events: DeliveredEvent[] = []; for (let i = 0; i < 4; i++) events.push((await h.read())!);
+    assert.deepEqual(events.map(e => e.kind === 'publication' && [e.data.transactionId, e.data.phase]), [[1, 'composition'], [2, 'composition'], [1, 'commit'], [2, 'commit']]);
+    f.event(5, text(1, 'commit', 'held')); assert.equal((await h.read())?.kind, 'terminal');
+  } finally { f.close(); }
+  const g = fixture(), k = g.open();
+  try { g.event(1, composing(1, 'a')); g.event(2, composing(2, 'b')); await k.read(); await k.read(); g.event(3, composing(1, 'c')); assert.equal((await k.read())?.kind, 'terminal'); } finally { g.close(); }
+});
 test('clock discontinuity retires observation independently of input traffic', async () => {
   const f = fixture(), h = f.open(); try { const pending = h.read(); f.callbacks.clock(1000, 6000, 6000, 1000); assert.equal((await pending)?.kind, 'terminal'); assert.equal(f.api.sources().sources.length, 0); } finally { f.close(); }
 });

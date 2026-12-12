@@ -5,7 +5,7 @@ import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
-import { DeliveredAppInputBroker, type DeliveredPublication } from '../src/delivered-app-input.ts';
+import { DeliveredAppInputBroker, type DeliveredPublication, type DeliveredEvent, type DeliveredAppInputV1 } from '../src/delivered-app-input.ts';
 import { LineSplitter } from '../src/jobs.ts';
 import { connectRawObserver } from '../src/raw-hand-socket.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
@@ -18,7 +18,7 @@ const skip = !exe ? 'Set XRB_TEST_NATIVE_WORKSPACE or XRB_DELIVERED_INPUT_FIXTUR
 // One real fixture process: production renderer/client/transport and the ordinary authenticated broker.
 async function launch() {
   await fs.mkdir(root, { recursive: true }); const home = await fs.mkdtemp(path.join(root, 'case-')), app = path.join(home, 'app'); await fs.mkdir(app);
-  const html = '<!doctype html><meta charset="utf-8"><textarea id="edit"></textarea><script>if(window===top)document.getElementById("edit").focus();document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("beforeinput",e=>{if(window.blockEdit)e.preventDefault()});</script>';
+  const html = '<!doctype html><meta charset="utf-8"><textarea id="edit"></textarea><script>if(window===top)document.getElementById("edit").focus();document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("beforeinput",e=>{if(window.blockEdit)e.preventDefault()});document.addEventListener("compositionstart",()=>{if(window.forgeOnStart){window.forgeOnStart=false;document.getElementById("edit").dispatchEvent(new CompositionEvent("compositionend",{data:"",bubbles:true}))}});</script>';
   await fs.writeFile(path.join(app, 'index.html'), html + '<iframe name="fixture-child" src="child.html"></iframe>');
   for (const file of ['child.html', 'foreign.html']) await fs.writeFile(path.join(app, file), html);
   const trace: string[] = [];
@@ -137,5 +137,48 @@ test('escaped text past the envelope retires the source explicitly instead of go
     let end = await read(); while (end?.kind === 'publication') end = await read();
     assert.equal(end?.kind, 'terminal'); assert.equal(end.reason, 'producer-overflow'); assert.ok(!JSON.stringify(end).includes('"'.repeat(64)));
     await wait(() => api.sources().sources.length === 0, 'Stopped observer still advertised as available');
+  } finally { await f.finish(); }
+});
+
+type Seen = DeliveredPublication & { data: Record<string, any> };
+async function readUntil(handle: ReturnType<DeliveredAppInputV1['observe']>, what: string, done: (seen: (Seen | DeliveredEvent)[]) => boolean, output: () => string, limit = 48) {
+  const seen: (Seen | DeliveredEvent)[] = [];
+  while (!done(seen)) {
+    if (seen.length >= limit) throw new Error(`Too many events before ${what}: ` + JSON.stringify(seen));
+    let timer; try { seen.push((await Promise.race([handle.read(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`No real delivered ${what}: ` + JSON.stringify(seen) + '\n' + output())), 5000); })]))!); } finally { clearTimeout(timer); }
+  }
+  return seen as Seen[];
+}
+test('a late native IME end settles its own commit first and a stale end cannot settle a forged one', { skip }, async () => {
+  const f = await launch(), { api, send } = f;
+  try {
+    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    const handle = api.observe(api.sources().sources[0]), texts = (seen: Seen[]) => seen.filter(e => e.kind === 'publication' && e.data.type === 'text');
+    // A stale unconsumed native cancel ('') plus a page-forged end on the next trusted start cannot settle it.
+    send('stale-end'); send('forge-on-start'); await wait(() => f.output.includes('fixture:forge-armed'), 'Forge not armed');
+    send('ime-start'); await new Promise(r => setTimeout(r, 150)); send('ime-cancel');
+    const guarded = texts(await readUntil(handle, 'native cancel', seen => seen.some(e => e.kind === 'publication' && e.data.type === 'text' && e.data.phase === 'cancel'), () => f.output));
+    const cancelled = guarded.filter(e => e.data.phase === 'cancel');
+    assert.equal(cancelled.length, 1, JSON.stringify(guarded.map(e => e.data)));
+    assert.ok(guarded.some(e => e.data.phase === 'composition' && e.data.transactionId === cancelled[0].data.transactionId && e.sequence < cancelled[0].sequence), 'The stale end settled the forged composition: ' + JSON.stringify(guarded.map(e => e.data)));
+    // The first composition's native end is held until the next composition has started: both commits, once, in order.
+    send('ime-held'); await new Promise(r => setTimeout(r, 150)); send('ime-start'); await new Promise(r => setTimeout(r, 150)); send('release-held'); send('ime-finish');
+    const late = texts(await readUntil(handle, 'both commits', seen => seen.some(e => e.kind === 'publication' && e.data.type === 'text' && e.data.phase === 'commit' && e.data.text === '\u65e5\u672c'), () => f.output));
+    const commits = late.filter(e => e.data.phase === 'commit');
+    assert.deepEqual(commits.map(e => e.data.text), ['held', '\u65e5\u672c'], JSON.stringify(late.map(e => e.data)));
+    assert.ok(commits[0].data.transactionId < commits[1].data.transactionId);
+    assert.equal(api.sources().sources[0]?.available, true);
+  } finally { await f.finish(); }
+});
+test('a capture-loss cancel never precedes a down delayed past the deadline: the source faults instead', { skip }, async () => {
+  const f = await launch(), { api, send } = f;
+  try {
+    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    const handle = api.observe(api.sources().sources[0]);
+    send('capture-lost-late'); await new Promise(r => setTimeout(r, 400)); send('late-down');
+    const seen = await readUntil(handle, 'capture-order fault', seen => seen.some(e => e.kind === 'terminal'), () => f.output);
+    const end = seen.at(-1) as DeliveredEvent; assert.equal(end.kind, 'terminal'); assert.equal(end.kind === 'terminal' && end.reason, 'capture-order-lost');
+    assert.ok(!seen.some(e => e.kind === 'publication' && e.data.type === 'cancel'), JSON.stringify(seen));
+    await wait(() => api.sources().sources.length === 0, 'Faulted source remained available'); assert.equal(f.ended, false);
   } finally { await f.finish(); }
 });

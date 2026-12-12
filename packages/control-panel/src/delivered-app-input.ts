@@ -97,7 +97,7 @@ export class DeliveredProducer {
   readonly bootstrap: RawObserverBootstrap & { runEpoch: string; routes: DeliveredRoute[] };
   descriptor: DeliveredSource | null = null;
   readonly records: RecordEntry[] = []; readonly handles = new Set<Handle>();
-  private connection: ReturnType<typeof connectRawObserver> | null = null; private wire = 0; private offset: number | null = null; private uncertainty: number | null = null; private retired = false; private kindSequences = { mouse: 0, keyboard: 0 }; private sourceTimes = { mouse: -1, keyboard: -1 }; private observed = -1; private transaction: { id: number; route: string; closed: boolean } | null = null; private generation = 0;
+  private connection: ReturnType<typeof connectRawObserver> | null = null; private wire = 0; private offset: number | null = null; private uncertainty: number | null = null; private retired = false; private kindSequences = { mouse: 0, keyboard: 0 }; private sourceTimes = { mouse: -1, keyboard: -1 }; private observed = -1; private lastTransaction = 0; private openTransactions = new Map<number, string>(); private generation = 0;
   private broker: DeliveredAppInputBroker; readonly info: DeliveredLaunch;
   constructor(broker: DeliveredAppInputBroker, info: DeliveredLaunch) { this.broker = broker; this.info = info; this.bootstrap = { version: 1, token: randomBytes(32).toString('hex'), epoch: randomBytes(32).toString('hex'), origin: info.origin, runEpoch: info.runEpoch, routes: info.routes! }; }
   attach(receipt: unknown) {
@@ -120,7 +120,7 @@ export class DeliveredProducer {
         fields(m, ['kind', 'documentEpoch', 'documentGeneration', 'sourceEpoch', 'runEpoch', 'surfaceId', 'url', 'clock', 'focused']); fields(m.clock, ['offsetMs', 'uncertaintyMs']);
         const route = this.info.routes!.find(r => r.url === m.url && r.surfaceId === m.surfaceId);
         check(route && integer(m.documentGeneration) && m.documentGeneration > this.generation && typeof m.focused === 'boolean' && token(m.documentEpoch) && token(m.sourceEpoch) && m.runEpoch === this.info.runEpoch && [m.sourceEpoch, m.documentEpoch].every(v => v !== this.bootstrap.token && v !== this.bootstrap.epoch) && Number.isFinite(m.clock.offsetMs) && time(m.clock.uncertaintyMs) && m.clock.uncertaintyMs <= 50);
-        this.generation = m.documentGeneration; this.retireDocument('document-replaced'); this.kindSequences = { mouse: 0, keyboard: 0 }; this.sourceTimes = { mouse: -1, keyboard: -1 }; this.observed = -1; this.transaction = null;
+        this.generation = m.documentGeneration; this.retireDocument('document-replaced'); this.kindSequences = { mouse: 0, keyboard: 0 }; this.sourceTimes = { mouse: -1, keyboard: -1 }; this.observed = -1; this.lastTransaction = 0; this.openTransactions.clear();
         this.descriptor = { ...identity({ sourceId: randomUUID(), sourceEpoch: m.sourceEpoch, runEpoch: this.info.runEpoch, documentEpoch: m.documentEpoch, targetId: this.info.targetId, surfaceId: route.surfaceId }), captureReady: false, captureStage: 'document-dispatch', supportedKinds: route.enabledKinds.filter((k): k is 'mouse' | 'keyboard' => k === 'mouse' || k === 'keyboard'), documentGeneration: m.documentGeneration, initialState: { known: false }, documentClock: { ...m.clock }, enabledKinds: [...route.enabledKinds], available: false, reason: 'clock-unavailable', focused: m.focused, lastSequence: 0, clockMapping: null, control: { supported: false } }; this.refresh(); return;
       }
       const d = this.descriptor; check(d && m.documentEpoch === d.documentEpoch);
@@ -132,9 +132,16 @@ export class DeliveredProducer {
       check(m.eventTimeMs === undefined || m.eventTimeMs === null || time(m.eventTimeMs));
       validateData(kind, m.data);
       if (m.data.type === 'text') {
-        const old = this.transaction, data = m.data;
-        check(!old || data.transactionId > old.id || data.transactionId === old.id && !old.closed && data.route === old.route);
-        this.transaction = { id: data.transactionId, route: data.route, closed: ['commit', 'cancel'].includes(data.phase) };
+        // A DOM-ended composition may settle after the next one starts (late native end): an older transaction that is
+        // still open may only close; everything else is strictly newer. At most two stay open.
+        const data = m.data, closing = ['commit', 'cancel'].includes(data.phase), open = this.openTransactions;
+        if (data.transactionId > this.lastTransaction) {
+          for (const id of [...open.keys()]) if (id !== this.lastTransaction) open.delete(id);
+          this.lastTransaction = data.transactionId; if (!closing) open.set(data.transactionId, data.route);
+        } else {
+          check(open.get(data.transactionId) === data.route && (data.transactionId === this.lastTransaction || closing));
+          if (closing) open.delete(data.transactionId);
+        }
       }
       const size = bytes.length; check(size <= (kind === 'mouse' ? 16 * 1024 : DELIVERED_INPUT_LIMITS.eventBytes));
       while (this.records.length >= DELIVERED_INPUT_LIMITS.records || this.records.reduce((n, r) => n + r.size, 0) + size > DELIVERED_INPUT_LIMITS.bytes) { const old = this.records.shift()!; this.broker.free(old.size); }

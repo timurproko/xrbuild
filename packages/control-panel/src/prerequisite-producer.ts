@@ -94,7 +94,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // resource, dependency pin or portable verification recipe changes; restoring those inputs restores the prior pin.
 // Re-reviewed after the delivered-input review fixes: native IME-end and capture-loss evidence (delivered_input,
 // cef_client.h, main.cpp, observer), explicit overflow faults, the recorded-input CEF target link and fixture commands.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'b02e2ff4e5e9a647dc0f5156d1b1038db166d054a5f9b0d4c9d2cb5e9333ed46';
+// Re-reviewed after the PR 189 follow-ups: private native composition start, renderer-ordered capture loss with its
+// deadline fault, new terminal reasons and fixture-only hold/delay commands. No consumer, resource, pin or recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '44b6671f56423af71c3c7b641bdb7929640132b43d0dbec80904568c142cca6c';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

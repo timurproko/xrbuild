@@ -299,6 +299,8 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     line.range = CefRange(0, static_cast<uint32_t>(text.size()));
     line.style = CEF_CUS_SOLID;
     const auto at = static_cast<uint32_t>(cursor < 0 ? text.size() : (std::min)(static_cast<size_t>(cursor), text.size()));
+    // Same private lane as the end, sent first: lets the observer tell a stale end from one overtaking its DOM start.
+    if (!composing_ && deliveredInput) deliveredInput->compositionStarted();
     browser_->GetHost()->ImeSetComposition(text, {line}, CefRange::InvalidRange(), CefRange(at, at));
     composing_ = true;
   }

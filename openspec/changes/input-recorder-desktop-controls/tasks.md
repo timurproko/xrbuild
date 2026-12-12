@@ -4,8 +4,8 @@ Read design.md "Start here" first. Synthetic events only; no clip writing, recor
 
 ## 1. PR 189 follow-ups: late native IME ends and capture-loss ordering are safe
 
-- [ ] 1.1 Keep a DOM-ended unsettled composition pending across the next trusted compositionstart (bounded FIFO), settle native ends oldest-first, discard unmatched native ends at each composition boundary, and fault `ime-end-lost` instead of dropping; add the held-native-end and stale-end-plus-forged-end fixture regressions.
-- [ ] 1.2 Move capture-loss ordering into the observer (count dispatched trusted transitions against native `after`), fault `capture-order-lost` at the 250 ms deadline instead of publishing an early cancel, document it, and add the delayed-down fixture regression next to the in-order case.
+- [x] 1.1 Keep a DOM-ended unsettled composition pending across the next trusted compositionstart (bounded FIFO), settle native ends oldest-first, discard unmatched native ends at each composition boundary, and fault `ime-end-lost` instead of dropping; add the held-native-end and stale-end-plus-forged-end fixture regressions.
+- [x] 1.2 Move capture-loss ordering into the observer (count dispatched trusted transitions against native `after`), fault `capture-order-lost` at the 250 ms deadline instead of publishing an early cancel, document it, and add the delayed-down fixture regression next to the in-order case.
 
 ## 2. The private document frame hook applies Pause/Resume and publishes in-band applied frontiers
 

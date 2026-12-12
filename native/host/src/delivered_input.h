@@ -26,6 +26,7 @@ class Browser : public std::enable_shared_from_this<Browser> {
   void close() { retire(); if (browser_) authority_.close(browser_->GetIdentifier()); browser_ = nullptr; }
   void focus(bool);
   // Private native lifecycle evidence for the observer: never page-dispatchable.
+  void compositionStarted();
   void compositionEnded(const std::wstring& text);
   void captureLost();
   // A button transition the native client sent to the page (capture-loss ordering evidence).
@@ -51,11 +52,12 @@ class Browser : public std::enable_shared_from_this<Browser> {
   // Focus as the document itself declared it in sequence (focus boundaries). Native blur and in-flight input race
   // across separate IPC channels; ordering against the serialized boundary is exact, wall-clock comparison is not.
   bool documentFocused_ = false;
-  // Capture loss travels on a different IPC channel than mouse input: hold it until the document has published
-  // the transitions sent before it (bounded by a deadline), so it never precedes the down it ends.
-  uint64_t sentTransitions_ = 0, publishedTransitions_ = 0, lossAfter_ = 0, lossSerial_ = 0;
-  bool lossPending_ = false;
-  void flushCaptureLoss(bool deadline);
+  // Capture loss travels on a different IPC channel than mouse input. The renderer observer orders it: native sends
+  // the count of button transitions sent to this document before the loss, and the observer publishes the cancel only
+  // after dispatching that many. Past the 250 ms deadline the observer faults (capture-order-lost), never cancels early.
+  uint64_t sentTransitions_ = 0, grantTransitions_ = 0, lossSerial_ = 0;
+  std::deque<uint64_t> losses_;
+  void captureDeadline(uint64_t serial);
   std::atomic<int> fault_{0};
   bool terminalSent_ = false;
 };

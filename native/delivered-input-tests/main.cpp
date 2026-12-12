@@ -96,6 +96,18 @@ int main(int argc, char** argv) {
           if (const auto in = nativeinput::translate(m, w, MAKELPARAM(310, 205), false)) client->mouse(*in);
         client->captureLost();
       }
+      else if (command == "capture-lost-late") {
+        // Fixture-only delay: the down is counted as sent before the loss but delivered after the 250 ms deadline.
+        client->deliveredInput->mouseTransitionSent(); client->captureLost();
+      }
+      else if (command == "late-down") { CefMouseEvent e; e.x = 310; e.y = 205; e.modifiers = EVENTFLAG_LEFT_MOUSE_BUTTON; client->browser()->GetHost()->SendMouseClickEvent(e, MBT_LEFT, false, 1); }
+      // Fixture-only hold: the native end of a committed composition is withheld until after the next one starts.
+      else if (command == "ime-held") { client->imeCompose(L"held", 4); const auto saved = client->deliveredInput; client->deliveredInput = nullptr; client->imeCommit(L"held"); client->deliveredInput = saved; }
+      else if (command == "ime-start") client->imeCompose(L"\x306b", 1);
+      else if (command == "release-held") client->deliveredInput->compositionEnded(L"held");
+      else if (command == "ime-finish") { client->imeCompose(L"\x306b\x307b", 2); client->imeCommit(L"\x65e5\x672c"); }
+      else if (command == "stale-end") client->deliveredInput->compositionEnded(L"");
+      else if (command == "forge-on-start") client->browser()->GetMainFrame()->ExecuteJavaScript("window.forgeOnStart=true;console.log('fixture:forge-armed')", "https://app.local/fixture", 0);
       else if (command == "release") { if (const auto in = nativeinput::translate(WM_LBUTTONUP, 0, MAKELPARAM(310, 205), false)) client->mouse(*in); }
       else if (command == "escaped") client->imeCommit(std::wstring(64000, L'"'));
       else if (command == "large") client->imeCommit(std::wstring(60000, L'x'));
