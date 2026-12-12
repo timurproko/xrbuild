@@ -16,6 +16,8 @@ class Presenter {
 
   // Mouse in window client pixels; the host maps it onto the page.
   std::function<void(int x, int y, bool down, bool up)> onMouse;
+  // The window lost keyboard focus or mouse capture (app-scoped; never a global hook).
+  std::function<void()> onFocusLost;
   std::function<void()> onQuit;
   std::function<void()> onResize;
   // Keyboard messages for the page (WM_KEYDOWN / WM_KEYUP / WM_CHAR and their SYS variants).

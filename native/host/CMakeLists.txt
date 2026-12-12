@@ -31,6 +31,7 @@ set(HOST_SOURCES
   src/mesh_page_bridge.cpp
   src/recorded_input_session.cpp
   src/recorded_input_bridge.cpp
+  src/recorded_mouse.cpp
   src/prerequisite_contract.cpp
   src/prerequisite_runner.cpp
   src/prerequisite_store.cpp
@@ -100,7 +101,7 @@ add_custom_command(TARGET app-host POST_BUILD
 
 # Unit tests for the host's pure functions (path mapping, coordinate frames).
 add_executable(host-tests tests/host_tests.cpp src/app_scheme.cpp src/app_icon.cpp src/log.cpp src/args.cpp src/host_channel.cpp src/debug_topics.cpp src/machine_topics.cpp src/status_report.cpp src/plugins.cpp
-  src/providers.cpp src/builtin_providers.cpp src/builtin_inputs.cpp src/host_config.cpp src/hand_recording.cpp src/recorded_input_session.cpp
+  src/providers.cpp src/builtin_providers.cpp src/builtin_inputs.cpp src/host_config.cpp src/hand_recording.cpp src/recorded_input_session.cpp src/recorded_mouse.cpp
   "${XRB_PLUGIN_SDK}/tests/abi_check.c")
 # The ABI check is plain C11: it proves xrb_plugin.h compiles as C.
 set_source_files_properties("${XRB_PLUGIN_SDK}/tests/abi_check.c" PROPERTIES COMPILE_OPTIONS "/std:c11")
@@ -116,13 +117,19 @@ add_dependencies(host-tests app-host)  # runs from the same folder as libcef.dll
 # Pure managed-document policy; also exercised by host-tests, without enabling a replay lane.
 add_executable(recorded-input-authority-tests tests/recorded_input_authority_tests.cpp)
 target_compile_features(recorded-input-authority-tests PRIVATE cxx_std_20)
+# Pure managed mouse replay policy (CEF-free); the real sink is covered by recorded-input-cef-tests.
+add_executable(recorded-mouse-tests tests/recorded_mouse_tests.cpp src/recorded_mouse.cpp)
+target_compile_features(recorded-mouse-tests PRIVATE cxx_std_20)
+target_compile_options(recorded-mouse-tests PRIVATE /EHsc)
+target_compile_definitions(recorded-mouse-tests PRIVATE JSON_DIAGNOSTICS=1)
+target_include_directories(recorded-mouse-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
 
 add_executable(mesh-admission-tests ../mesh-admission-tests/main.cpp)
 target_compile_features(mesh-admission-tests PRIVATE cxx_std_20)
 target_compile_definitions(mesh-admission-tests PRIVATE JSON_DIAGNOSTICS=1)
 target_include_directories(mesh-admission-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
 
-add_executable(mesh-page-tests ../mesh-admission-tests/cef_main.cpp src/mesh_page_bridge.cpp src/host_info.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp src/packaged_mesh.cpp src/recorded_input_session.cpp src/recorded_input_bridge.cpp
+add_executable(mesh-page-tests ../mesh-admission-tests/cef_main.cpp src/mesh_page_bridge.cpp src/host_info.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp src/packaged_mesh.cpp src/recorded_input_session.cpp src/recorded_input_bridge.cpp src/recorded_mouse.cpp
   src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)
 SET_EXECUTABLE_TARGET_PROPERTIES(mesh-page-tests)
 target_compile_features(mesh-page-tests PRIVATE cxx_std_20)
@@ -132,7 +139,7 @@ target_link_libraries(mesh-page-tests PRIVATE libcef_lib libcef_dll_wrapper ${CE
 add_dependencies(mesh-page-tests app-host)
 set_target_properties(mesh-page-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 # Focused recorded-input CEF fixture: no app-host/provider dependency and no production test flags.
-add_executable(recorded-input-cef-tests tests/recorded_input_cef_main.cpp src/recorded_input_bridge.cpp src/recorded_input_session.cpp
+add_executable(recorded-input-cef-tests tests/recorded_input_cef_main.cpp src/recorded_input_bridge.cpp src/recorded_mouse.cpp src/recorded_input_session.cpp
   src/mesh_page_bridge.cpp src/host_info.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp
   src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)
 SET_EXECUTABLE_TARGET_PROPERTIES(recorded-input-cef-tests)

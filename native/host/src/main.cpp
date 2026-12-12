@@ -449,10 +449,13 @@ int main() {
     // mono or side by side. The SDK's hand pointer follows the same rule.
     presenter.onMouse = [&](int x, int y, bool down, bool up) {
       if (!sel.mouse) return;
+      // Replay-owned pointer: live input only updates app-scoped resync evidence and never enters CEF.
+      if (client->recordedInputLane && !client->recordedInputLane->liveMouse(down, up)) return;
       int px = presenter.clientW() > 0 ? x * pageW / presenter.clientW() : x;
       int py = presenter.clientH() > 0 ? y * pageH / presenter.clientH() : y;
       client->mouse(px, py, down, up);
     };
+    presenter.onFocusLost = [&] { if (client->recordedInputLane) client->recordedInputLane->mouseFocusLost(); };
     auto debugShortcut = DebugShortcut::fromConfig(fileCfg);
     presenter.onKey = [&](UINT m, WPARAM w, LPARAM l) {
       const bool character = m == WM_CHAR || m == WM_SYSCHAR;
@@ -933,6 +936,7 @@ int main() {
     }
     // CefShutdown still pumps window messages: a mouse move must not reach the released client.
     presenter.onMouse = nullptr;
+    presenter.onFocusLost = nullptr;
     presenter.onKey = nullptr;
     presenter.onResize = nullptr;
     presenter.onQuit = nullptr;

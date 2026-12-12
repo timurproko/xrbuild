@@ -268,9 +268,9 @@ fixture through the existing isolated-desktop runner and immutable runtime disco
 
 ## Managed mouse replay (in progress)
 
-This section describes the mouse slice (OpenSpec change `managed-native-mouse-replay`) as it lands. Until the native
-sink and runtime adapter ship, no managed target advertises mouse support: everything below is pure-model and
-storage-projection behavior, **not** native delivery or app activation evidence.
+This section describes the mouse slice (OpenSpec change `managed-native-mouse-replay`) as it lands. The native sink
+and runtime adapter exist and are exercised by the dedicated real-CEF fixture, but production `app-host` does not yet
+register a mouse mode: no managed Desktop target advertises mouse support until that registration lands.
 
 **Storage-to-transport convention.** A v3 mouse track is admitted only for a target supporting
 `mouse`/`app-mouse-v1`/`mode: default` with `stateRecords: 1`, capture stage `accepted-app-input`, fidelity
@@ -308,6 +308,36 @@ points are not clamped; zero/missing/stereo surfaces refuse. Held checkpoint but
 never restored downs or capture. A neutral or partial `buttons` snapshot re-arms the buttons it no longer holds; only
 a later fresh down presses. Unknown state stays disarmed until a neutral event (which itself is not replayed). Gaps,
 blur and cancel records neutralize and continue as ordinary time.
+
+**Native delivery** (`native/host/src/recorded_mouse.{h,cpp}`, `recorded_input_bridge.cpp`). The browser process
+gates live mouse synchronously when it forwards an adoption naming a mouse track, before the renderer sees it. Each
+recorded pointer is bound to its exact pending consume operation; the page-side adapter (`createNativeMouseAdapter`)
+asks native code to dispatch it over one data slot plus one reserved cancellation slot. Native code first arms a
+private guard installed before any app script, then sends real CEF input: `SendMouseMoveEvent`,
+`SendMouseClickEvent` (left/middle/right), `SendMouseWheelEvent`, `SendCaptureLostEvent`, and the CEF DevTools
+`Input.dispatchMouseEvent` for back/forward. It never synthesizes DOM events and never injects OS input. Success is
+reported only after the guard has seen the expected trusted events and a following task has run, so the consumer's
+applied receipt cannot come before the document's dispatch. A page reply that arrives before then fails the native
+session. Mapping uses the current view size (`round(x * width)`, device scale 1 in this windowless host).
+
+**Cancellation without activation.** Pause, seek/range, Stop/release, gaps, blur/cancel records, app focus or capture
+loss (`WM_KILLFOCUS`/`WM_CAPTURECHANGED` on the host's own window) and retirement send native ups for every replayed
+held button, then capture loss. The guard stops `pointerup`, `mouseup`, `click`, `auxclick`, `dblclick`,
+`contextmenu`, `drop` and `dragend` before app listeners and cancels their defaults. It then dispatches one
+source-tagged `pointercancel` on the original target, so the SDK interactor ends the gesture as `lost` and
+component-pointer drops the press. A later fresh down/up activates normally.
+
+**Live fencing.** While replay owns the pointer, presenter mouse input is never delivered to CEF. Native code still
+tracks it, scoped to the app window. If a live button went down during the lease, release answers
+`resynced: false` and the target waits until a live up supplies neutral evidence. The adapter then acknowledges the
+resync. No OS hooks, no polling of modifiers or buttons, and no focus activation.
+
+**Coverage and limits.** The real-CEF fixture covers coordinates, all five buttons, modifiers, wheel with default
+scrolling, prevented downs, same-point no-op moves, Pause/seek/Stop/focus loss during holds, live fencing and
+resync, and a page-forged early receipt. Moves with nothing held that leave the surface are not delivered: there is
+no off-surface hover. A move to the same point and state is a no-op. Wheel `line`/`page` units and nonzero Z are
+refused before adoption. Chromium drops input sent before a document's first contentful paint. Such an event never
+reaches the guard, so its consume times out and the lease fails closed rather than counting undelivered input.
 
 ## Shared capture/playback reservation
 

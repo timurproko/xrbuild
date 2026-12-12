@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <fstream>
 #include <iostream>
+#include <algorithm>
+#include <cstdio>
 
 namespace {
 class App : public CefApp {
@@ -32,7 +34,8 @@ int main(int argc, char** argv) {
   if (!CefInitialize(args, settings, app, nullptr)) return 5;
   bool done = false;
   CefRefPtr<HostClient> client(new HostClient(640, 480));
-  client->recordedInputLane = recordedinput::BrowserBridge::create(bootstrap, [modes] { return modes; });
+  // The real document-owned mouse sink; the view is this fixture's own windowless surface.
+  client->recordedInputLane = recordedinput::BrowserBridge::create(bootstrap, [modes] { return modes; }, [client](int& w, int& h) { return client->viewSize(w, h); });
   if (!client->recordedInputLane) return 6;
   client->recordedInput = client->recordedInputLane->authority();
   client->onConsole = [&](const std::string& line) { std::cout << line << std::endl; if (line.starts_with("FIXTURE_DONE")) done = true; };
@@ -41,10 +44,30 @@ int main(int argc, char** argv) {
   auto info = CefDictionaryValue::Create(); info->SetInt("version", 1); info->SetBool("stereo", false); info->SetBool("recordedInputEnabled", true);
   auto display = CefDictionaryValue::Create(); display->SetDouble("widthM", .6); display->SetDouble("heightM", .34); display->SetDouble("tiltRad", 0); display->SetInt("pixelsW", 640); display->SetInt("pixelsH", 480); info->SetDictionary("display", display);
   auto eye = CefDictionaryValue::Create(); eye->SetInt("width", 640); eye->SetInt("height", 480); info->SetDictionary("eye", eye);
-  CefWindowInfo window; window.SetAsWindowless(nullptr); CefBrowserSettings browserSettings; browserSettings.windowless_frame_rate = 1;
+  CefWindowInfo window; window.SetAsWindowless(nullptr); CefBrowserSettings browserSettings; browserSettings.windowless_frame_rate = 30; // real input hit-testing needs compositor frames
   CefBrowserHost::CreateBrowser(window, client, argv[1], browserSettings, info, nullptr);
   const auto deadline = GetTickCount64() + 45000;
-  while (!done && GetTickCount64() < deadline) { CefDoMessageLoopWork(); Sleep(2); }
+  // Fixture-only stdin commands stand in for the presenter (live window mouse) and app focus loss.
+  HANDLE input = GetStdHandle(STD_INPUT_HANDLE); std::string pending;
+  auto command = [&](const std::string& line) {
+    int x = 0, y = 0; char kind[16] = {};
+    if (line == "focus-lost") { client->recordedInputLane->mouseFocusLost(); std::cout << "@fixture focus-lost" << std::endl; return; }
+    if (sscanf_s(line.c_str(), "live-%15s %d %d", kind, static_cast<unsigned>(sizeof(kind)), &x, &y) != 3) return;
+    const std::string k = kind; const bool down = k == "down", up = k == "up";
+    const bool delivered = client->recordedInputLane->liveMouse(down, up);
+    if (delivered) client->mouse(x, y, down, up);
+    std::cout << "@fixture live " << k << " " << (delivered ? "delivered" : "muted") << std::endl;
+  };
+  while (!done && GetTickCount64() < deadline) {
+    CefDoMessageLoopWork();
+    DWORD available = 0;
+    if (input && input != INVALID_HANDLE_VALUE && PeekNamedPipe(input, nullptr, 0, nullptr, &available, nullptr) && available) {
+      char buffer[256]; DWORD read = 0;
+      if (ReadFile(input, buffer, std::min<DWORD>(available, sizeof(buffer)), &read, nullptr)) pending.append(buffer, read);
+      for (size_t at; (at = pending.find('\n')) != std::string::npos;) { command(pending.substr(0, at)); pending.erase(0, at + 1); }
+    }
+    Sleep(2);
+  }
   client->close(); for (int i = 0; i < 500 && !client->closed(); ++i) { CefDoMessageLoopWork(); Sleep(2); }
   client->recordedInputLane->close(); client->recordedInputLane.reset(); client->recordedInput.reset(); client = nullptr; app = nullptr; CefShutdown();
   return done ? 0 : 7;

@@ -97,6 +97,7 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<Cef
       host->SetValue("recordedInputListen", CefV8Value::CreateFunction("recordedInputListen", input), kFrozen);
       host->SetValue("recordedInputSend", CefV8Value::CreateFunction("recordedInputSend", input), kFrozen);
       input->registerPage();
+      input->installGuard(); // before any app script: trusted input observation and cleanup suppression
     } catch (...) { /* No nonce/context bridge means no eligible consumer, never a fallback grant. */ }
   }
   if (publishedChannel) {

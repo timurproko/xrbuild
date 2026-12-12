@@ -88,7 +88,13 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // separate renderer-local context serials from the browser-owned run-wide observation counter. Exact main-frame,
 // nonce/serial release fences, finite context bounds and cryptographic bootstrap remain unchanged. Restoring
 // these four inputs alone reconstructs the prior B producer; resources, dependency pins and recipes are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'a4e720e81ca2160fc6cedc389f8bd0b5d637aa46d7c1ce94af464321fb1c06ec';
+// Reviewed after managed-native-mouse-replay (native delivery): host/src/{recorded_mouse.{cpp,h},
+// recorded_input_bridge.{cpp,h},host_info.cpp,cef_client.h,presenter.{cpp,h},main.cpp}, host/CMakeLists.txt and
+// host/tests/{host_tests.cpp,recorded_input_cef_main.cpp,recorded_mouse_tests.{cpp,h}} add the bounded native mouse
+// policy, the private pre-app dispatch guard, real CEF mouse input, live fencing and app-scoped focus/capture loss.
+// Restoring these fourteen inputs alone reproduces a4e720e81ca2160fc6cedc389f8bd0b5d637aa46d7c1ce94af464321fb1c06ec.
+// Prerequisite consumers, setup resources, dependency pins and portable recipes are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = '0d8a0fcbb2053fda8c8115d45723bacfb6346822d66b2bc36b3e62d470c0b674';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

@@ -77,6 +77,11 @@ LRESULT CALLBACK Presenter::wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONUP:
       if (self && self->onMouse) self->onMouse(GET_X_LPARAM(l), GET_Y_LPARAM(l), m == WM_LBUTTONDOWN, m == WM_LBUTTONUP);
       return 0;
+    case WM_KILLFOCUS:
+    case WM_CAPTURECHANGED:
+      // App-scoped focus/capture loss only: replay-owned mouse state cancels; nothing is polled or activated.
+      if (self && self->onFocusLost) self->onFocusLost();
+      break;
   }
   return DefWindowProcW(h, m, w, l);
 }

@@ -41,3 +41,4 @@ export * from './hand-correction-loader.ts';
 export * from './managed-recorded-input.ts';
 export * from './recorded-input-native.ts';
 export * from './recorded-mouse-source.ts';
+export * from './recorded-mouse-native.ts';
