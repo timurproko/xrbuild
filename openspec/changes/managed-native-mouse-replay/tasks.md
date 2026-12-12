@@ -4,10 +4,10 @@ The three groups correspond one-for-one, in order, to the PR Implementation outc
 
 ## 1. Mouse mapping and checkpoint reconstruction preserve bounded input state without historical actions
 
-- [ ] 1.1 Add the DOM-free mouse model using the existing digital-state helper, with current-view coordinate/DPI/rounding and five-button/modifier/capture-generation checks; pass the new recorded-mouse-source tests plus existing recorded-input-source tests, including outside coordinates and incompatible mapping refusal.
-- [ ] 1.2 Implement lossless v3 mouse/state normalization with explicit modifier/held-button conventions, 8-KiB whole-envelope bound and source/boundary/cleanup-cancel origin rules; document the conventions and pass new owner mouse-playback tests using the existing writer and sole reader, including unsupported data refusing before gates.
-- [ ] 1.3 Add mouse-specific initial/reset checkpoint reconstruction to the existing backend, preserving the Hands-only warm-up branch; pass synthetic 180-second hold, strictly-before-position checkpoint, equal-time ordering, unknown state, empty range and finite history-budget tests with zero native actions during reconstruction.
-- [ ] 1.4 Cover neutral/release then fresh-down re-arm after Pause/reset and pointer snapshots that cannot manufacture missing downs; bind applicable published mouse/digital conformance cases without copied expectations, and document which pure results are not native delivery evidence.
+- [x] 1.1 Add the DOM-free mouse model using the existing digital-state helper, with current-view coordinate/DPI/rounding and five-button/modifier/capture-generation checks; pass the new recorded-mouse-source tests plus existing recorded-input-source tests, including outside coordinates and incompatible mapping refusal.
+- [x] 1.2 Implement lossless v3 mouse/state normalization with explicit modifier/held-button conventions, 8-KiB whole-envelope bound and source/boundary/cleanup-cancel origin rules; document the conventions and pass new owner mouse-playback tests using the existing writer and sole reader, including unsupported data refusing before gates.
+- [x] 1.3 Add mouse-specific initial/reset checkpoint reconstruction to the existing backend, preserving the Hands-only warm-up branch; pass synthetic 180-second hold, strictly-before-position checkpoint, equal-time ordering, unknown state, empty range and finite history-budget tests with zero native actions during reconstruction.
+- [x] 1.4 Cover neutral/release then fresh-down re-arm after Pause/reset and pointer snapshots that cannot manufacture missing downs; bind applicable published mouse/digital conformance cases without copied expectations, and document which pure results are not native delivery evidence.
 
 ## 2. Native mouse delivery acknowledges real dispatch and cancels owned state without activation
 

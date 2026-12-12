@@ -266,6 +266,49 @@ It does not certify hand contact, mouse/key native default actions or text fidel
 built `recorded-input-cef-tests.exe` with `XRB_TEST_RECORDED_INPUT_HOST` naming its directory. Native CI runs this
 fixture through the existing isolated-desktop runner and immutable runtime discovery.
 
+## Managed mouse replay (in progress)
+
+This section describes the mouse slice (OpenSpec change `managed-native-mouse-replay`) as it lands. Until the native
+sink and runtime adapter ship, no managed target advertises mouse support: everything below is pure-model and
+storage-projection behavior, **not** native delivery or app activation evidence.
+
+**Storage-to-transport convention.** A v3 mouse track is admitted only for a target supporting
+`mouse`/`app-mouse-v1`/`mode: default` with `stateRecords: 1`, capture stage `accepted-app-input`, fidelity
+`app-delivered` and a declared event budget of at most the 8-KiB mouse codec envelope. The recorder normalizer maps:
+
+| Storage | Normalized `RecordedMouse` |
+| --- | --- |
+| `type` move/down/up/wheel/lost-capture | `action` (focus/blur/cancel come from ordered state records) |
+| integer `modifiers` bits 1/2/4/8/16 | `shift`/`ctrl`/`alt`/`meta`/`capsLock`; `numLock` is always false, never fabricated |
+| `viewport.width/height/scale` | `width`/`height`/`scale` (provenance only; replay maps to the current view) |
+| `viewport.generation` | `mapping: app-surface/<generation>` |
+| `wheel.x/y/z/unit` (wheel only) | `wheelX`/`wheelY`/`wheelZ`/`wheelUnit`; zero/`pixel` for other actions |
+| — | `captureGeneration: 0` |
+
+Known mouse checkpoints use held labels `button:0` … `button:4` (browser `buttons` bits `[1,4,2,8,16]`), the integer
+modifier bits above, `focus`, a logical `capture` token (only with a held button) and `composition: null`. Unknown
+labels, key labels or composition refuse. `focus: null` means unknown state. This is the replay bridge's declared
+convention; it is not a claim that the capture producer already writes it.
+
+**Refused before any gate.** Whole-clip preflight (the backend normalizes every admitted event before adoption)
+refuses `line`/`page` wheel units, nonzero wheel Z, a pointer other than `pointerId: 1`, a down/up whose `buttons`
+snapshot contradicts the transition, cleanup/derived/replay action origins, more than one admitted mouse track and
+a mix of supported kinds (no mixed transport yet). Disabled or unavailable support is a refusal, never an omitted track.
+
+**Reconstruction.** Hands keeps its one-second/2,000-observation warm-up. Mouse adoption and seek/range take the
+latest reader checkpoint **strictly before** the position (the immediately preceding double, because the reader's
+lookup is inclusive; the initial state at 0 or when none exists) and silently replay every record from that
+checkpoint's offset, including its whole equal-offset group, up to but excluding the position. A checkpoint at the
+position belongs to ordinary playback. The allowance is 65,536 records and five wall seconds; over it, playback fails
+and releases instead of approximating or truncating history.
+
+**Pure digital rules** (`@app/runtime/core` `RecordedMouseState`, `recordedMouseMap`, `recordedMouseRefusal`):
+normalized whole-surface `x/y` map to the current CSS size, then device scale once with rounding; out-of-surface
+points are not clamped; zero/missing/stereo surfaces refuse. Held checkpoint buttons/modifiers are blocked history,
+never restored downs or capture. A neutral or partial `buttons` snapshot re-arms the buttons it no longer holds; only
+a later fresh down presses. Unknown state stays disarmed until a neutral event (which itself is not replayed). Gaps,
+blur and cancel records neutralize and continue as ordinary time.
+
 ## Shared capture/playback reservation
 
 `context.capabilities.inputActivityV1.available()` is a passive, fail-closed availability hint: it reads the same canonical-home reservation/lock and creates nothing. It is not ownership proof; explicit commands must still reserve atomically.
