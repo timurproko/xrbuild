@@ -4,7 +4,7 @@
 
 ### Requirement: Controller presets use the Settings header menu
 
-For an app with controller mapping settings, the panel SHALL place one icon-only controller presets control in the Settings card header immediately before its collapse chevron. That menu SHALL be the only schema selector. The content SHALL contain no Schema dropdown, Duplicate button or built-in read-only instructional text. Preset context menus SHALL offer Duplicate, with built-ins protected from rename and deletion.
+For an app with controller mapping settings, the panel SHALL place one icon-only controller presets control in the Settings card header immediately before its collapse chevron. That menu SHALL be the only schema selector. The content SHALL contain no Schema dropdown, Duplicate button or built-in read-only instructional text. Preset context menus SHALL offer Rename, Duplicate and Delete; the shipped defaults are ordinary editable presets that the presets menu can restore.
 
 #### Scenario: Choose a schema from the header
 - **WHEN** the person opens controller settings and chooses Trigger only from the header presets icon
@@ -12,10 +12,10 @@ For an app with controller mapping settings, the panel SHALL place one icon-only
 - **AND** no separate schema selector or Duplicate button appears in the content
 
 #### Scenario: Duplicate through the context menu
-- **WHEN** the person opens a built-in schema's context menu in the header presets menu and chooses Duplicate
+- **WHEN** the person opens the Default schema's context menu in the header presets menu and chooses Duplicate
 - **THEN** an editable copy is created and available for selection from that menu
-- **AND** the built-in remains unchanged and cannot be renamed or deleted
-- **AND** the content does not show the built-in read-only instructional text
+- **AND** that context menu offers Rename, Duplicate and Delete
+- **AND** the content does not show read-only instructional text
 
 #### Scenario: Collapsed settings retain access to presets
 - **WHEN** the Settings card is collapsed and the person opens its controller presets icon

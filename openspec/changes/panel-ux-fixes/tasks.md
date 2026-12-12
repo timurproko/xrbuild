@@ -82,6 +82,7 @@ Task groups match PR outcome order; master item numbers remain explicit. A PR ti
 ## 21. None-first mapping options (master 14)
 - [x] 21.1 Put None first in every assignable mapping menu while preserving reserved System and editable presets/Custom migration.
 - [x] 21.2 Freshly inspect every mapping menu on the isolated panel.
+- [x] 21.3 Save the app's choice when a controller preset is chosen or an edit becomes its Custom, without pre-setting the shared project manifest.
 
 ## 22. Simplified controller illustration (master 15)
 - [x] 22.1 Obtain a compliant separate licence/publication decision before publishing restricted derivative assets.

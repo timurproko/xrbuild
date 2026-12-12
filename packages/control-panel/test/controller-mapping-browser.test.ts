@@ -7,7 +7,7 @@ import { createServer, sdkModuleSource } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('Settings > Controllers: headset apps only, a built-in is read-only until duplicated, edits save to the schema and survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async () => {
+test('Settings > Controllers: headset apps only, shipped presets are editable, choosing one saves it, edits save to the app Custom and survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(scratch, 'controller-mapping-browser-'));
@@ -80,13 +80,13 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       await until(showControllers);
       assert.equal(await evaluate(`window.__controllerLoadingSeen`), false, 'even a delayed cold read never renders an interim controller loading section');
       await until(`!!${presets}?.querySelector('[data-presets-button]')`);
-      assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-controller-settings] > h2')].map(e=>e.textContent)`), ['Left controller', 'Right controller']);
+      assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-controller-settings] > h2')].map(e=>e.textContent)`), ['Left', 'Right'], 'LEFT and RIGHT (PR #182 items 11 and 27)');
       for (const hand of ['left', 'right']) {
         const order = ['stick-vertical', 'stick-horizontal', 'stick-press', 'face-upper', 'face-lower', hand === 'left' ? 'menu' : 'system', 'trigger', 'squeeze'].map(slot => `${hand}.${slot}`);
         assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-controller-hand="${hand}"] .xrb-controller-callout')].map(e=>e.dataset.slot)`), order, 'same-colour inputs stay together in the requested order');
       }
       assert.equal(await evaluate(`${section}.querySelector('.xrb-controller-half .xrb-section-label')`), null, 'no dark controller header bands inside the settings sections');
-      assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('.settings-section-tabs [role=tab]')].map(e=>e.textContent)`), ['Left controller', 'Right controller']);
+      assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('.settings-section-tabs [role=tab]')].map(e=>e.textContent).slice(0, 3)`), ['Run', 'Left', 'Right'], 'RUN, then LEFT and RIGHT (PR #182 items 11 and 27)');
       assert.equal(await evaluate(`!!${presets}.closest('.settings-owner-heading') && ${presets}.nextElementSibling.hasAttribute('data-collapse')`), true, 'presets sit immediately before the Settings chevron');
       assert.equal(await evaluate(`${section}.querySelector('.controller-schema-select, [data-controller-presets], [data-controller-duplicate]')`), null, 'no schema selector or preset management controls in the content');
       assert.equal(await evaluate(`${section}.textContent.includes('Built-in schemas are read-only')`), false, 'no built-in instructional text');
@@ -107,45 +107,47 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       assert.equal(await evaluate(`${card}.hasAttribute('data-collapsed')`), true);
       assert.equal(await evaluate(`${presets}.querySelector('[data-preset-id="default"]').getAttribute('aria-checked')`), 'true');
       await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-      await evaluate(`${card}.querySelector('[data-tab="right controller"]').click()`);
+      await evaluate(`${card}.querySelector('[data-tab="right"]').click()`);
       assert.equal(await evaluate(`${card}.querySelector('[data-controller-hand="left"]').hidden && !${card}.querySelector('[data-controller-hand="right"]').hidden`), true, 'compact Settings select one controller section at a time');
       assert.equal(await evaluate(`${card}.querySelector('[data-controller-hand="right"] .xrb-controller-half').dataset.hand`), 'right');
       await evaluate(`${card}.querySelector('[data-collapse]').click()`);
       await until(`!${card}.hasAttribute('data-collapsed')`);
-      assert.equal(await evaluate(`[...${section}.querySelectorAll('.xrb-controller-menu .dropdown-btn')].every(b=>b.disabled)`), true, 'a built-in is read-only');
+      assert.equal(await evaluate(`[...${section}.querySelectorAll('.xrb-controller-menu .dropdown-btn')].filter(b=>!b.closest('[data-slot$=".system"]')).every(b=>!b.disabled)`), true, 'a built-in is editable: an edit becomes the app Custom (PR #182 item 21, task 21.1)');
       assert.equal(await evaluate(`${section}.querySelector('[data-slot="right.system"]').textContent.includes('Reserved by the system')`), true);
-      assert.equal(await evaluate(`${section}.querySelector('[data-slot="right.system"] .dropdown')`), null, 'the system button has no menu');
+      assert.equal(await evaluate(`${section}.querySelector('[data-slot="right.system"] .dropdown-btn').disabled`), true, 'the system button is a disabled field (76f8bcee)');
 
-      // Duplicate is available only in the preset context menu, including for protected built-ins.
+      // Duplicate is available only in the preset context menu, including for the shipped Default.
       await openPresets();
       await evaluate(`${presets}.querySelector('[data-preset-id="default"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))`);
-      assert.deepEqual(await evaluate(`[...${presets}.querySelectorAll('.xrb-preset-context button:not([hidden])')].map(b=>b.textContent.trim())`), ['Duplicate']);
+      assert.deepEqual(await evaluate(`[...${presets}.querySelectorAll('.xrb-preset-context button:not([hidden])')].map(b=>b.textContent.trim())`), ['Rename', 'Duplicate', 'Delete'], 'shipped defaults are editable presets (12a991e0)');
       await evaluate(`${presets}.querySelector('[data-preset-action="duplicate"]').click()`);
       await until(`fetch('/api/controllers/mappings').then(r=>r.json()).then(s=>s.schemas.some(p=>p.name==='Default copy'))`);
       // Independent startup metadata may redraw the Settings card; the saved copy must still be selectable.
       if (await evaluate(`${presets}.querySelector('.xrb-preset-menu').hidden`)) await openPresets();
       await until(`!!${presets}.querySelector('[data-preset-name="Default copy"]')`);
+      // The menu ignores clicks while its Duplicate is still finishing (button disabled).
+      await until(`!${presets}.querySelector('[data-presets-button]').disabled`);
+      if (await evaluate(`${presets}.querySelector('.xrb-preset-menu').hidden`)) await openPresets();
       const id = await evaluate(`${presets}.querySelector('[data-preset-name="Default copy"]').dataset.presetId`);
       await evaluate(`${presets}.querySelector('[data-preset-name="Default copy"]').click()`);
       await until(`fetch('/api/projects').then(r=>r.json()).then(d=>d.projects.find(p=>p.id==='headset-proof')?.manifest.controllerMapping===${JSON.stringify(id)})`);
       assert.equal((await manifest()).controllerMapping, id);
       await until(`${showControllers} && ${section}.querySelector('[name="controllerMapping"]').value===${JSON.stringify(id)}`);
-      await until(`[...${section}.querySelectorAll('.xrb-controller-menu .dropdown-btn')].every(b=>!b.disabled)`);
-      assert.match(await evaluate(`${section}.querySelector('.xrb-help').textContent`), /Used by 1 app/);
+      await until(`[...${section}.querySelectorAll('.xrb-controller-menu .dropdown-btn')].filter(b=>!b.closest('[data-slot$=".system"]')).every(b=>!b.disabled)`);
 
       // Menus list only the choices that fit, with this app's own actions.
       await evaluate(`${section}.querySelector('[data-slot="right.face-lower"] .dropdown-btn').click()`);
       await until(`!!document.querySelector('.dropdown-list')`);
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`), ['Press / drag', 'Grab', 'Step value up', 'Step value down', 'Recenter panel', 'Fire', 'None']);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`), ['None', 'Press / drag', 'Grab', 'Step value up', 'Step value down', 'Recenter panel', 'Fire'], 'None first (PR #182 item 14)');
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Fire').click()`);
-      for (let i = 0; i < 50; i++) { const s = JSON.parse(await fs.readFile(storeFile, 'utf8').catch(() => '{"schemas":[]}')); if (s.schemas[0]?.bindings.right['button-a'] === 'fire') break; await sleep(100); }
-      assert.equal(JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas[0].bindings.right['button-a'], 'fire');
+      for (let i = 0; i < 50; i++) { const s = JSON.parse(await fs.readFile(storeFile, 'utf8').catch(() => '{"schemas":[]}')); if (s.schemas.find(x=>x.owner==='headset-proof')?.bindings.right['button-a'] === 'fire') break; await sleep(100); }
+      assert.equal(JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas.find(x=>x.owner==='headset-proof').bindings.right['button-a'], 'fire');
       await evaluate(`${section}.querySelector('[data-slot="right.stick-vertical"] .dropdown-btn').click()`);
       await until(`!!document.querySelector('.dropdown-list')`);
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`), ['Step value', 'Panel nearer / farther', 'Zoom', 'None']);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`), ['None', 'Step value', 'Panel nearer / farther', 'Zoom'], 'None first (PR #182 item 14)');
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Zoom').click()`);
-      for (let i = 0; i < 50; i++) { const s = JSON.parse(await fs.readFile(storeFile, 'utf8')); if (s.schemas[0].bindings.right['thumbstick-y'] === 'zoom') break; await sleep(100); }
-      assert.deepEqual(JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas[0].bindings.right, { trigger: 'press', squeeze: 'grab', 'thumbstick-right': 'step-up', 'thumbstick-left': 'step-down', 'button-a': 'fire', 'thumbstick-y': 'zoom' });
+      for (let i = 0; i < 50; i++) { const s = JSON.parse(await fs.readFile(storeFile, 'utf8')); if (s.schemas.find(x=>x.owner==='headset-proof').bindings.right['thumbstick-y'] === 'zoom') break; await sleep(100); }
+      assert.deepEqual(JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas.find(x=>x.owner==='headset-proof').bindings.right, { trigger: 'press', squeeze: 'grab', 'thumbstick-right': 'step-up', 'thumbstick-left': 'step-down', 'button-a': 'fire', 'thumbstick-y': 'zoom' });
 
       // A reload shows what was saved.
       await navigate(server.url, `!!document.querySelector('button.proj')`);
@@ -155,8 +157,8 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       assert.equal(await evaluate(`${section}.querySelector('[data-slot="right.stick-vertical"] .dropdown-btn').textContent.trim()`), 'Zoom');
 
       // An action the app does not declare is kept and marked.
-      const store = JSON.parse(await fs.readFile(storeFile, 'utf8'));
-      const answer = await evaluate(`fetch('/api/controllers/mappings/${id}/bindings',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({revision:${JSON.stringify((await (await fetch(`${server.url}api/controllers/mappings`)).json()).revision)},bindings:${JSON.stringify({ ...store.schemas[0].bindings, right: { ...store.schemas[0].bindings.right, trigger: 'jump' } })}})}).then(r=>r.status)`);
+      const store = JSON.parse(await fs.readFile(storeFile, 'utf8')), custom = store.schemas.find(x=>x.owner==='headset-proof');
+      const answer = await evaluate(`fetch('/api/controllers/mappings/custom',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({owner:'headset-proof',revision:${JSON.stringify((await (await fetch(`${server.url}api/controllers/mappings`)).json()).revision)},bindings:${JSON.stringify({ ...custom.bindings, right: { ...custom.bindings.right, trigger: 'jump' } })}})}).then(r=>r.status)`);
       assert.equal(answer, 200);
       await until(`${section}?.querySelector('[data-slot="right.trigger"] .dropdown-btn')?.textContent.includes('Not declared by this app')`);
 
@@ -177,8 +179,8 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       await sleep(500);
       assert.equal(await evaluate(`${section}.querySelector('[data-slot="right.squeeze"] .dropdown-btn')?.getAttribute('aria-expanded')`), 'true', 'the menu opened during the save stays open');
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Step value up').click()`);
-      for (let i = 0; i < 50; i++) { const b = JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas[0].bindings; if (b.left['button-x'] === 'grab' && b.right.squeeze === 'step-up') break; await sleep(100); }
-      const both = JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas[0].bindings;
+      for (let i = 0; i < 50; i++) { const b = JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas.find(x=>x.owner==='headset-proof').bindings; if (b.left['button-x'] === 'grab' && b.right.squeeze === 'step-up') break; await sleep(100); }
+      const both = JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas.find(x=>x.owner==='headset-proof').bindings;
       assert.deepEqual([both.left['button-x'], both.right.squeeze], ['grab', 'step-up'], 'both choices are saved');
       await evaluate(`window.__events.close();true`);
 
@@ -188,7 +190,7 @@ test('Settings > Controllers: headset apps only, a built-in is read-only until d
       await open('headset-proof');
       await until(showControllers);
       await openPresets();
-      assert.equal(await evaluate(`${presets}.querySelector('[aria-checked="true"]').dataset.presetId`), id);
+      assert.equal(await evaluate(`${presets}.querySelector('[aria-checked="true"]').hasAttribute('data-preset-custom')`), true, 'edited bindings show as the app Custom (12a991e0)');
       await evaluate(`${presets}.querySelector('[data-preset-id="trigger-only"]').click()`);
       await until(`fetch('/api/projects').then(r=>r.json()).then(d=>d.projects.find(p=>p.id==='headset-proof')?.manifest.controllerMapping==='trigger-only')`);
       assert.equal((await manifest()).controllerMapping, 'trigger-only');

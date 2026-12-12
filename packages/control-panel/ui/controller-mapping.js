@@ -103,7 +103,8 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
   const sections = [...section.parentElement.querySelectorAll(':scope > [data-controller-settings]')].filter(part => part.dataset.controllerSettings === p.id);
   let generation = 0;
   const dispose = () => { generation++; for (const stop of disposers.splice(0)) stop(); };
-  const current = p;
+  // The section's own view of the choice. Never the shared project: its manifest is the base the save compares with.
+  const current = { ...p };
   const error = () => section.querySelector('[data-controller-error]');
   const showError = (message) => { const note = error(); if (note) { note.textContent = message ? `Not saved. ${message}` : ''; note.hidden = !message; } };
   const draw = () => {
