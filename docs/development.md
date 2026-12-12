@@ -49,9 +49,19 @@ browser tests still mount the real panel page. No module bridge, source-path imp
 Pure modules decide the panel's Run fields, preset choices, summary chips, feature tabs, shared platform slot/order
 and queued settings saves (`packages/control-panel/ui/run-model.js`, `run-preset-model.js`,
 `platform-state.js`, `settings-save-state.js`, with `run-parameter-summary.js` and `platform-order.js`). They take
-supplied data and return data and effects. Queued settings saves already run through them (`settings-writer.js` is a
-thin adapter); moving the rest of `ui/app.js` onto them follows in a separate change. Their table tests run in about a
-second with no browser, server or files (the HTTP slot-order store case is in `test/platform-order-store.test.ts`):
+supplied data and return data and effects. The page consumes them through thin adapters:
+
+- `settings-writer.js` performs queued settings saves.
+- `run-page-model.js` turns the platform's Run declaration (its registry owner comes from the served
+  `platformRunOwners`) into Run and Run dialog fields, edits and their effects, and the settings sections (MOUSE,
+  HANDS, DEBUG, LEFT/RIGHT controllers) its tab conditions show; `ui/app.js` only draws them and supplies facts.
+- `platform-adapters.js` performs the platform selection, save, Run pin and slot-order reducers' effects through
+  page IO, binding each completion to the write that started it (`test/platform-adapters.test.ts` traces them).
+
+Launch-only guards stay in the page: a Headset choice that cannot run here, the app kind a section needs, and the
+Debug module being installed (a fact the declaration reads). Run presets, defaults and chips still use the page's
+own code until the follow-up change. Their table tests run in about a second with no browser, server or files (the
+HTTP slot-order store case is in `test/platform-order-store.test.ts`):
 
 ```bash
 pnpm --filter @xr-build/control-panel test:run-model
