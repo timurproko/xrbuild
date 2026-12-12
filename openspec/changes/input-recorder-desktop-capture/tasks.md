@@ -4,8 +4,8 @@ Coordinator-approved split: real native observation and its fixture in this PR; 
 
 ## 1. Managed Desktop registers an authenticated bounded native producer scoped to the actual run and document
 
-- [ ] 1.1 Wire managed launch bootstrap, capture-only native document/route authority and authenticated observation transport; cover actual root/approved-child, wrong-frame, stale context, navigation and run-retirement cases without replay registration.
-- [ ] 1.2 Bind the public broker to the real producer's registration/wire/clock evidence and expose idle observation availability separately from unsupported controls and captureReady:false; cover normal discovery and owner-scoped handles through the real native fixture.
+- [x] 1.1 Wire managed launch bootstrap, capture-only native document/route authority and authenticated observation transport; cover actual root/approved-child, wrong-frame, stale context, navigation and run-retirement cases without replay registration.
+- [x] 1.2 Bind the public broker to the real producer's registration/wire/clock evidence and expose idle observation availability separately from unsupported controls and captureReady:false; cover normal discovery and owner-scoped handles through the real native fixture.
 
 ## 2. Delivered mouse, keyboard and text reach the read-only producer through the real native input path
 
