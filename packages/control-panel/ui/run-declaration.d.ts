@@ -2,7 +2,7 @@
 
 export type RunParameterControlV1 = 'dropdown' | 'multi-select' | 'switch';
 export type RunFeatureTabV1 = 'mouse' | 'hands' | 'controller-left' | 'controller-right' | 'debug';
-export type RunContextFactV1 = 'surface' | 'running' | 'busy' | 'handsAvailable' | 'handsRun' | 'externalDisplay' | 'viewLocked' | 'debugAvailable' | 'buildsForHeadset';
+export type RunContextFactV1 = 'surface' | 'running' | 'busy' | 'runReady' | 'viewSwitchable' | 'handsAvailable' | 'handsRun' | 'externalDisplay' | 'displayUnavailable' | 'devAvailable' | 'debugAvailable' | 'buildsForHeadset';
 export type RunOptionSourceV1 = 'displays' | 'monitors';
 export type RunDefaultSourceV1 = 'runDefaults';
 export type RunProjectionV1 = 'display-monitor' | 'monitor' | 'inputs';
@@ -34,6 +34,8 @@ interface RunParameterBaseV1 {
   id: string;
   label: string;
   tooltip?: string;
+  /** Tooltips that replace `tooltip` while their condition holds; the first that holds wins. */
+  tooltipWhen?: Array<{ when: RunConditionV1; text: string }>;
   visibleWhen?: RunConditionV1;
   disabledWhen?: Array<{ when: RunConditionV1; reason: string }>;
   /** Saved in Run presets and compared for Custom (default true). */
@@ -49,6 +51,8 @@ interface RunParameterBaseV1 {
 export interface RunSwitchParameterV1 extends RunParameterBaseV1 {
   control: 'switch';
   default?: boolean;
+  /** While the app runs, the switch shows the value the running app reports (e.g. a view it can switch live). */
+  live?: boolean;
   forced?: { when: RunConditionV1; value: boolean; reason: string };
 }
 export interface RunDropdownParameterV1 extends RunParameterBaseV1 {

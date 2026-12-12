@@ -210,20 +210,21 @@ export const presetParameters = declaration => declaration.parameters.filter(p =
 
 /**
  * A record's parameter values, checked against its declaration. Absent fields read as defaults (no rewrite). Throws
- * RunValueError naming the first invalid field.
+ * RunValueError naming the first invalid field. `lenient` reads without checking (for comparison only: fixed fields and
+ * value shapes are not judged, so equal meanings compare equal).
  */
-export function valuesOfRecord(entry, record) {
+export function valuesOfRecord(entry, record, { lenient = false } = {}) {
   const d = entry.declaration, legacy = d.presets.legacy, kind = d.presets.kind;
   const parameters = record.parameters === undefined ? {} : record.parameters;
   if (!object(parameters)) throw new RunValueError('Run preset parameters are invalid');
-  if (legacy) {
+  if (lenient) { /* not judged */ } else if (legacy) {
     // Other top-level fields are not this kind's: ignored here and dropped when the record is next written.
     for (const [key, v] of Object.entries(legacy.constants ?? {})) if (Object.hasOwn(record, key) && record[key] !== v) throw new RunValueError(`Run preset ${key} is invalid`);
     for (const [top, allowed] of legacyNested(d)) if (record[top] !== undefined && (!object(record[top]) || Object.keys(record[top]).some(key => !allowed.has(key)))) throw new RunValueError(`Run preset ${top} settings are invalid`);
   } else if (record.runPlatform !== entry.runPlatform) throw new RunValueError('Run preset platform is invalid');
   const declared = new Set(presetParameters(d).map(p => p.id));
   const unknown = Object.keys(parameters).find(id => !declared.has(id));
-  if (unknown !== undefined) throw new RunValueError(`Run preset parameter ${unknown.slice(0, 40)} is not declared`);
+  if (unknown !== undefined && !lenient) throw new RunValueError(`Run preset parameter ${unknown.slice(0, 40)} is not declared`);
   const values = {};
   for (const p of presetParameters(d)) {
     const r = legacy ? p.record : undefined;
@@ -235,13 +236,13 @@ export function valuesOfRecord(entry, record) {
       if (value && r.projection !== 'inputs') for (const f of projection.recordFields) if (value[f] === undefined) value[f] = defaultValue(p)[f];
     } else if ('membership' in r) {
       const defaults = membershipDefaults(p);
-      const flags = Object.entries(r.membership).map(([option, path]) => { const v = getPath(record, path); if (v !== undefined && typeof v !== 'boolean') throw new RunValueError(`Run preset ${path.split('.')[0]} settings are invalid`); return [option, typeof v === 'boolean' ? v : defaults.has(option)]; });
+      const flags = Object.entries(r.membership).map(([option, path]) => { const v = getPath(record, path); if (v !== undefined && typeof v !== 'boolean' && !lenient) throw new RunValueError(`Run preset ${path.split('.')[0]} settings are invalid`); return [option, typeof v === 'boolean' ? v : defaults.has(option)]; });
       value = flags.filter(([, on]) => on).map(([option]) => option);
       const list = r.list ? getPath(record, r.list) : undefined;
-      if (list !== undefined && !sameSet(list, value)) throw new RunValueError(`Run preset ${kind} ${r.list} do not match its settings`);
+      if (list !== undefined && !lenient && !sameSet(list, value)) throw new RunValueError(`Run preset ${kind} ${r.list} do not match its settings`);
     } else value = getPath(record, r.path);
     if (value === undefined) value = defaultValue(p);
-    const problem = parameterProblem(p, value);
+    const problem = lenient ? null : parameterProblem(p, value);
     if (problem) throw new RunValueError(r && 'path' in r && r.path.includes('.') ? `Run preset ${r.path.split('.')[0]} settings are invalid` : `Run preset ${problem}`);
     values[p.id] = value;
   }
@@ -308,4 +309,184 @@ export function effectiveValues(declaration, values, facts = {}) {
 export function sameValues(declaration, a, b, facts = {}) {
   const ea = effectiveValues(declaration, a, facts), eb = effectiveValues(declaration, b, facts);
   return presetParameters(declaration).every(p => sameParameterValue(p, ea[p.id], eb[p.id]));
+}
+
+// ---- Which declaration runs an app ----
+
+/**
+ * The registered declaration an app's manifest runs with: a WebXR app with a platform runs as that platform (null when it
+ * declares nothing: no Run values), one without as the local Browser preview; a host app as its own declared platform,
+ * else the Desktop host. Decided by target and declarations, never by a platform name.
+ */
+export function runEntryFor(registry, manifest) {
+  const platform = typeof manifest?.platform === 'string' && manifest.platform ? manifest.platform : null;
+  const builtin = name => registry.entries.find(e => e.runPlatform === `core:${name}`) ?? null;
+  if (manifest?.target === 'webxr') return platform ? registry.entries.find(e => !e.runPlatform.startsWith('core:') && e.declaration.platform === platform) ?? null : builtin('browser');
+  const own = platform && registry.entries.find(e => !e.runPlatform.startsWith('core:') && e.declaration.platform === platform && e.builds?.target === 'host');
+  return own || builtin('desktop');
+}
+
+// ---- Current values, fields, chips and feature tabs ----
+
+/** Whether a declared option is offered now (its availability condition, if any, holds). */
+const offered = (option, context) => !option.availableWhen || evaluateCondition(option.availableWhen, context);
+
+/**
+ * An app's Run values: `stored` as saved (manifest, preferences, defaults), `values` as the platform runs them (a saved
+ * choice of an option it does not offer now stays saved but is not run, shown or put in presets), and `effective` with
+ * forced values applied (a 3D display runs fullscreen). Facts are supplied; nothing is read from the page.
+ * @param {object} declaration
+ * @param {{ manifest?: object, preferences?: Record<string, boolean|undefined>, runDefaults?: Record<string, boolean>|null, ownerKey?: string, facts?: Record<string, unknown> }} source
+ */
+export function runSnapshot(declaration, source = {}) {
+  const facts = source.facts ?? {}, stored = {};
+  for (const p of declaration.parameters) stored[p.id] = readParameter(p, source);
+  const context = { values: stored, facts: valueFacts(declaration, stored, facts), capabilities: declaration.capabilities };
+  const values = { ...stored };
+  for (const p of declaration.parameters) {
+    if (p.control !== 'multi-select' || !p.options?.some(o => o.availableWhen)) continue;
+    const hidden = new Set(p.options.filter(o => !offered(o, context)).map(o => o.value));
+    values[p.id] = stored[p.id].filter(v => !hidden.has(v));
+  }
+  return { stored, values, effective: effectiveValues(declaration, values, facts) };
+}
+
+const firstHolding = (rules, context, key) => rules?.find(rule => evaluateCondition(rule.when, context))?.[key] ?? null;
+
+/**
+ * The Run fields as data, in declaration order: each with its layout group (`dropdowns` in half columns, `switches` on
+ * the line below them, `platform-row` beside the platform choice and never in the Run dialog), its options (declared and
+ * offered, or from a supplied option source), shown value, tooltip and why it is disabled. Hidden fields are left out.
+ * `live` holds values the running app reports, shown by `live` switches while it runs.
+ * @param {object} declaration
+ * @param {{ values: Record<string, unknown>, facts?: Record<string, unknown>, sources?: Record<string, { options: Array<{ value: string, label: string }>, value?: string, refreshing?: boolean }>, live?: Record<string, unknown>, dialog?: boolean, factsPending?: boolean }} context
+ */
+export function runFields(declaration, { values, facts = {}, sources = {}, live = {}, dialog = false, factsPending = false }) {
+  const context = { values, facts: valueFacts(declaration, values, facts), capabilities: declaration.capabilities };
+  const fields = [];
+  for (const p of declaration.parameters) {
+    if (dialog && p.placement === 'platform-row') continue;
+    if (p.visibleWhen && !evaluateCondition(p.visibleWhen, context)) continue;
+    const forced = p.forced && evaluateCondition(p.forced.when, context) ? p.forced : null;
+    const reason = forced ? forced.reason : firstHolding(p.disabledWhen, context, 'reason');
+    const field = {
+      id: p.id, label: p.label, control: p.control,
+      group: p.placement === 'platform-row' ? 'platform-row' : p.control === 'switch' ? 'switches' : 'dropdowns',
+      value: null, options: null, tooltip: forced ? forced.reason : firstHolding(p.tooltipWhen, context, 'text') ?? p.tooltip ?? null,
+      disabled: !!reason, reason, forced: !!forced, refreshing: false,
+      ...(p.emptyLabel !== undefined ? { emptyLabel: p.emptyLabel } : {}),
+    };
+    if (p.control === 'switch') field.value = forced ? forced.value : p.live && facts.running === true && typeof live[p.id] === 'boolean' ? live[p.id] : values[p.id] === true;
+    else {
+      const source = p.optionSource ? sources[p.optionSource] : null;
+      const projection = PROJECTIONS[p.binding?.projection ?? p.record?.projection];
+      field.options = source ? source.options.map(o => ({ value: o.value, label: o.label })) : (p.options ?? []).filter(o => offered(o, context)).map(o => ({ value: o.value, label: o.label }));
+      field.value = forced ? clone(forced.value) : source?.value ?? (projection && p.control === 'dropdown' ? projection.optionOf(values[p.id]) : clone(values[p.id]));
+      field.refreshing = source ? !!source.refreshing : factsPending && !!p.options?.some(o => o.availableWhen);
+    }
+    fields.push(field);
+  }
+  return fields;
+}
+
+/**
+ * The summary chips of Run values, in declaration order: a visible true switch is its label, a false or hidden one
+ * nothing; choices show their option labels (`labels` supplies those of option sources, by parameter id). Parameters
+ * with `summary: false` never show.
+ * @param {object} declaration
+ * @param {Record<string, unknown>} values effective values
+ * @param {{ facts?: Record<string, unknown>, labels?: Record<string, (value: unknown) => string> }} [options]
+ */
+export function runChipObservations(declaration, values, { facts = {}, labels = {} } = {}) {
+  const context = { values, facts: valueFacts(declaration, values, facts), capabilities: declaration.capabilities };
+  return declaration.parameters.filter(p => p.summary).map(p => {
+    const visible = !p.visibleWhen || evaluateCondition(p.visibleWhen, context);
+    if (p.control === 'switch') return { control: 'switch', label: p.label, value: values[p.id], visible };
+    const optionLabels = Object.fromEntries((p.options ?? []).map(o => [o.value, o.label]));
+    if (labels[p.id]) return { control: 'select', value: labels[p.id](values[p.id]), visible };
+    return p.control === 'multi-select'
+      ? { control: 'multi', value: values[p.id] ?? [], optionLabels, emptyLabel: p.emptyLabel, visible }
+      : { control: 'select', value: values[p.id], optionLabels, visible };
+  });
+}
+
+/**
+ * The feature-owned settings sections the app shows, in declaration order, judged on its stored values (a saved choice
+ * the platform does not run now still owns its section where the declaration says so) and the supplied facts.
+ */
+export function runFeatureTabs(declaration, { values, facts = {} }) {
+  const context = { values, facts: valueFacts(declaration, values, facts), capabilities: declaration.capabilities };
+  return declaration.tabs.filter(tab => !tab.visibleWhen || evaluateCondition(tab.visibleWhen, context)).map(tab => tab.feature);
+}
+
+/**
+ * The settings tab to show from the tabs present (RUN leads them) and the remembered one: the remembered tab while it
+ * is present, else the first; a remembered tab that disappeared is replaced in memory too (`remember`), so it does not
+ * return on a later redraw.
+ * @returns {{ active: string|null, remember: string|null }}
+ */
+export function settingsTabSelection(tabs, remembered) {
+  const active = tabs.includes(remembered) ? remembered : tabs[0] ?? null;
+  return { active, remember: remembered && active && active !== remembered ? active : null };
+}
+
+// ---- Display option source ----
+
+/**
+ * The Display choices: each monitor, and next to the screen an enabled display provider names (or the one secondary
+ * screen, when there is one provider and one such screen), named as the system names it; providers no screen claims
+ * follow. A saved choice that is not offered stays readable: a disconnected monitor is kept as a choice, a missing
+ * provider shows its id as unavailable. `monitorsOnly` (Browser) offers monitors only.
+ * @param {{ value: { display: string, monitor: number }, monitors?: Array<{ index: number, name: string, primary?: boolean }>, providers?: Array<{ name: string, role?: string, builtin?: boolean, screenName?: string, displayMode?: string }>, disabled?: string[], monitorsOnly?: boolean, loaded?: boolean }} input
+ * @returns {{ options: Array<{ value: string, label: string }>, value: string, refreshing: boolean }}
+ */
+export function displayOptions({ value, monitors = [], providers = [], disabled = [], monitorsOnly = false, loaded = true }) {
+  const screens = monitors.length ? monitors : [{ index: 0, name: 'Primary monitor', primary: true }];
+  const secondary = screens.filter(screen => !screen.primary), off = new Set(disabled);
+  const usable = monitorsOnly ? [] : providers.filter(p => p.role === 'display' && !p.builtin && !off.has(p.name));
+  const matches = (provider, screen) => provider.screenName
+    ? screen.name.toLowerCase().startsWith(provider.screenName.toLowerCase())
+    : usable.length === 1 && secondary.length === 1 && secondary[0].index === screen.index;
+  const monitor = `desktop:${monitorOf(value?.monitor)}`;
+  const current = monitorsOnly || !value?.display || value.display === 'desktop' ? monitor : off.has(value.display) ? 'desktop:0' : value.display;
+  const values = [], labels = {};
+  for (const screen of screens) {
+    const paired = usable.filter(provider => matches(provider, screen)), option = `desktop:${screen.index}`;
+    values.push(option);
+    labels[option] = paired.some(provider => provider.displayMode === '3D') ? `${screen.name} (2D)` : screen.name;
+    for (const provider of paired) {
+      if (values.includes(provider.name)) continue;
+      values.push(provider.name);
+      labels[provider.name] = `${screen.name}${provider.displayMode ? ` (${provider.displayMode})` : ` (${provider.name})`}`;
+    }
+  }
+  for (const provider of usable) {
+    if (values.includes(provider.name)) continue;
+    values.push(provider.name);
+    labels[provider.name] = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
+  }
+  if (!values.includes(current)) {
+    labels[current] = current.startsWith('desktop:') ? `${screens.find(screen => `desktop:${screen.index}` === current)?.name ?? 'Missing monitor'} (desktop)` : `${current} (unavailable)`;
+    if (current.startsWith('desktop:')) values.push(current);
+  }
+  return { options: values.map(v => ({ value: v, label: labels[v] })), value: current, refreshing: !loaded };
+}
+
+/**
+ * A Display value's chip: the monitor's name (else Primary monitor / Monitor N), or the provider's screen name with its
+ * mode. While providers are not loaded, the last known name (`known`) stands in, never the bare id once seen; `remember`
+ * is the name to keep for that.
+ * @returns {{ label: string, remember: { display: string, label: string } | null }}
+ */
+export function displayChipLabel(value, { monitors = [], providers = [], known = {} } = {}) {
+  if (value.display === 'desktop') {
+    const monitor = Number(value.monitor) || 0;
+    return { label: monitors.find(screen => screen.index === monitor)?.name ?? (monitor ? `Monitor ${monitor + 1}` : 'Primary monitor'), remember: null };
+  }
+  const provider = providers.find(candidate => candidate.role === 'display' && candidate.name === value.display);
+  if (provider) {
+    const label = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
+    return { label, remember: { display: value.display, label } };
+  }
+  return { label: known[value.display] ?? value.display, remember: null };
 }

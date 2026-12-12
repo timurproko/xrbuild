@@ -107,11 +107,109 @@ test('Custom comparison follows each declaration and ignores development-only va
   // In-memory values (not stored records) may carry a monitor as text: compared as a number.
   assert.equal(sameParameterValue(param(desktop, 'display'), { display: 'desktop', monitor: 1 }, { display: 'desktop', monitor: '1' }), true);
   // Headset values hold no host fields at all, so host fields cannot make a Headset preset Custom.
-  assert.deepEqual(Object.keys(valuesOfRecord(registry.byKind('headset')!, BASELINE_RESET.headset)), ['inputs', 'controllerModels', 'handRay']);
+  assert.deepEqual(Object.keys(valuesOfRecord(registry.byKind('headset')!, BASELINE_RESET.headset)), ['inputs', 'handRay', 'controllerModels']);
   for (const { name, a, b, same } of BASELINE_SAME.filter(c => !['monitor compares as a number', 'Headset ignores the constant host fields'].includes(c.name))) {
     const fa = classifyRecord(registry, a), fb = classifyRecord(registry, b);
     if (!('entry' in fa) || !('entry' in fb)) { assert.fail(name); continue; }
     if (fa.entry !== fb.entry) { assert.equal(same, false, name); continue; }
     assert.equal(sameValues(fa.entry.declaration, valuesOfRecord(fa.entry, a), valuesOfRecord(fb.entry, b)), same, name);
   }
+});
+
+// ---- Fields, locks, display options and tab selection (settings-run-lock-, run-field-layout-, live-input-,
+// settings-tabs-browser state cases). Literal base answers from ui/app.js runFields/desktopRunSwitches/
+// browserRunSwitches/runButtons/displayField/applySettingsView.
+import { displayOptions, runFields, runSnapshot, settingsTabSelection } from '../ui/run-model.js';
+const brief = (fields: any[]) => fields.map(f => [f.id, f.group, f.value, f.disabled, f.forced]);
+const DESKTOP_TIP = { idle: 'Use an Orthographic camera in 2D; Perspective in 3D.', ext: 'Start the display and managed camera in 2D.', extRunning: 'Switch the display and managed camera between 2D and 3D while the app runs.' };
+
+test('Desktop and Browser fields: dropdowns, then the switches line; Dev server on the Platform row of Run only', () => {
+  for (const [d, kind] of [[desktop, 'desktop'], [browser, 'browser']] as const) {
+    const values = freeze(runSnapshot(d, { manifest: { kind: 'app' }, preferences: { fullscreen: true } }).values);
+    assert.deepEqual(brief(runFields(d, { values, facts: { devAvailable: true } })), [
+      ['display', 'dropdowns', 'desktop:0', false, false], ['inputs', 'dropdowns', ['mouse', 'keyboard'], false, false],
+      ['fullscreen', 'switches', true, false, false], ['flat', 'switches', false, false, false], ['dev', 'platform-row', false, false, false]], kind);
+    assert.deepEqual(runFields(d, { values, facts: { devAvailable: true }, dialog: true }).map(f => f.id), ['display', 'inputs', 'fullscreen', 'flat'], 'the Run dialog never shows Dev server');
+    assert.deepEqual(runFields(d, { values, facts: { devAvailable: false } }).map(f => f.id), ['display', 'inputs', 'fullscreen', 'flat'], 'no Dev server where the app cannot run from source');
+  }
+  const tips = (d: any, facts: object, values: object) => runFields(d, { values: { ...runSnapshot(d, {}).values, ...values }, facts: { ...facts, devAvailable: true } }).filter(f => f.control === 'switch').map(f => f.tooltip);
+  assert.deepEqual(tips(desktop, {}, {}), ['Run borderless on the selected display.', DESKTOP_TIP.idle, 'Run from source with live reload instead of the last build.']);
+  assert.deepEqual(tips(browser, {}, {}), ['Open the browser preview in fullscreen on the selected display.', 'Use an Orthographic camera in the local preview; published WebXR stays Perspective.', 'Run from source with live reload instead of the last build.']);
+});
+
+test('a 3D display forces Fullscreen on and changes the 2D hint; a disabled display provider runs as the desktop', () => {
+  const values = freeze({ ...runSnapshot(desktop, {}).values, display: { display: 'sr-display', monitor: 0 } });
+  const [, , full, flat] = runFields(desktop, { values });
+  assert.deepEqual([full.value, full.disabled, full.forced, full.tooltip], [true, true, true, '3D displays always run fullscreen.']);
+  assert.equal(flat.tooltip, DESKTOP_TIP.ext);
+  assert.equal(runFields(desktop, { values, facts: { running: true, busy: true, viewSwitchable: true } })[3].tooltip, DESKTOP_TIP.extRunning);
+  const off = runFields(desktop, { values, facts: { displayUnavailable: true } });
+  assert.deepEqual([off[2].value, off[2].forced, off[3].tooltip], [false, false, DESKTOP_TIP.idle]);
+  assert.equal(runSnapshot(desktop, { manifest: { display: 'sr-display' } }).effective.fullscreen, true, 'what Run starts and presets compare: always fullscreen');
+});
+
+// Runtime locks: [facts, Desktop fullscreen/2D/dev disabled, Browser fullscreen/2D/dev disabled].
+const LOCKS: Array<[string, object, boolean[], boolean[]]> = [
+  ['idle', {}, [false, false, false], [false, false, false]],
+  ['another app runs', { busy: true }, [true, true, true], [true, false, true]],
+  ['this app starting', { running: true, busy: true }, [true, true, true], [true, true, true]],
+  ['running, not switchable yet', { running: true, busy: true, runReady: true }, [true, true, true], [true, false, true]],
+  ['running and switchable', { running: true, busy: true, runReady: true, viewSwitchable: true }, [true, false, true], [true, false, true]],
+];
+test('runtime locks disable exactly the base switches, with their reasons', () => {
+  for (const [name, facts, desktopLocks, browserLocks] of LOCKS) for (const [d, locks] of [[desktop, desktopLocks], [browser, browserLocks]] as const) {
+    const fields = runFields(d, { values: runSnapshot(d, {}).values, facts: { ...facts, devAvailable: true } }).filter(f => f.control === 'switch');
+    assert.deepEqual(fields.map(f => f.disabled), locks, `${d.platform}: ${name}`);
+    for (const f of fields) assert.equal(!!f.reason, f.disabled);
+  }
+  assert.equal(runFields(desktop, { values: runSnapshot(desktop, {}).values, facts: { busy: true } })[2].reason, 'Stop the app to change its Run values.');
+});
+
+test('while the app runs, 2D and Dev server show the running app\'s view and mode; stopped, the saved choices', () => {
+  const values = runSnapshot(desktop, { preferences: { flat: false, dev: false } }).values;
+  const shown = (facts: object) => runFields(desktop, { values, facts: { ...facts, devAvailable: true }, live: { flat: true, dev: true } }).filter(f => f.control === 'switch').map(f => f.value);
+  assert.deepEqual(shown({ running: true }), [false, true, true]);
+  assert.deepEqual(shown({ busy: true }), [false, false, false]);
+});
+
+test('Headset fields: Input and Controller models share a row, Hand ray on the switches line, each shown with its input', () => {
+  const fields = (manifest: object, facts = {}) => brief(runFields(HEADSET_DECLARATION, { values: runSnapshot(HEADSET_DECLARATION, { manifest }).values, facts }));
+  assert.deepEqual(fields({}), [['inputs', 'dropdowns', ['hand', 'controller'], false, false], ['handRay', 'switches', false, false, false], ['controllerModels', 'dropdowns', 'realistic', false, false]]);
+  assert.deepEqual(fields({ headset: { controllers: false, handRay: true } }), [['inputs', 'dropdowns', ['hand'], false, false], ['handRay', 'switches', true, false, false]]);
+  assert.deepEqual(fields({ headset: { hands: false, controllerModels: 'off' } }), [['inputs', 'dropdowns', ['controller'], false, false], ['controllerModels', 'dropdowns', 'off', false, false]]);
+  assert.deepEqual(fields({ headset: { hands: false, controllers: false } }), [['inputs', 'dropdowns', [], false, false]]);
+  assert.deepEqual(fields({}, { running: true }).map(f => f[3]), [true, true, true], 'locked while the app runs');
+  const models = runFields(HEADSET_DECLARATION, { values: runSnapshot(HEADSET_DECLARATION, {}).values }).find(f => f.id === 'controllerModels')!;
+  assert.deepEqual(models.options, [{ value: 'off', label: 'Off' }, { value: 'realistic', label: 'Realistic' }, { value: 'simple', label: 'Simple ray' }]);
+  assert.equal(models.tooltip, 'How controllers look in the headset: realistic models with their buttons moving, a simple ray, or no ray (only the cursor where it points).');
+});
+
+test('Input shows Refreshing until hand availability is known; option sources carry their own state', () => {
+  const values = runSnapshot(desktop, {}).values;
+  const sources = { displays: { options: [{ value: 'desktop:0', label: 'Primary monitor' }], value: 'desktop:0', refreshing: true } };
+  const [display, inputs] = runFields(desktop, { values, sources, factsPending: true, facts: { handsAvailable: true } });
+  assert.deepEqual([display.refreshing, display.options, inputs.refreshing], [true, [{ value: 'desktop:0', label: 'Primary monitor' }], true]);
+  assert.equal(runFields(HEADSET_DECLARATION, { values: runSnapshot(HEADSET_DECLARATION, {}).values, factsPending: true })[0].refreshing, false, 'Headset Input depends on no facts');
+});
+
+test('Display offers monitors and display providers as the system names them', () => {
+  const monitors = [{ index: 0, name: 'Office monitor', primary: true }, { index: 1, name: 'Studio 3D panel' }];
+  const sr = { name: 'sr-display', role: 'display', screenName: 'Studio 3D', displayMode: '3D' };
+  const list = (input: any) => { const r = displayOptions(input); return [r.value, r.options.map(o => `${o.value}=${o.label}`), r.refreshing]; };
+  assert.deepEqual(list({ value: { display: 'desktop', monitor: 0 } }), ['desktop:0', ['desktop:0=Primary monitor'], false]);
+  assert.deepEqual(list({ value: { display: 'sr-display', monitor: 1 }, monitors, providers: [sr] }), ['sr-display', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel (2D)', 'sr-display=Studio 3D panel (3D)'], false]);
+  assert.deepEqual(list({ value: { display: 'sr-display', monitor: 1 }, monitors, providers: [sr], monitorsOnly: true }), ['desktop:1', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], false], 'Browser: monitors only');
+  assert.deepEqual(list({ value: { display: 'sr-display', monitor: 0 }, monitors, providers: [sr], disabled: ['sr-display'] }), ['desktop:0', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], false], 'a disabled provider is not offered and shows as the desktop');
+  assert.deepEqual(list({ value: { display: 'desktop', monitor: 3 }, monitors, loaded: false }), ['desktop:3', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel', 'desktop:3=Missing monitor (desktop)'], true]);
+  assert.deepEqual(list({ value: { display: 'gone-display', monitor: 0 }, monitors }), ['gone-display', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], false]);
+  const lone = { name: 'looking-glass', role: 'display', displayMode: '3D' };
+  assert.deepEqual(list({ value: { display: 'desktop', monitor: 0 }, monitors, providers: [lone, { name: 'builtin', role: 'display', builtin: true }] })[1],
+    ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel (2D)', 'looking-glass=Studio 3D panel (3D)'], 'one provider and one secondary screen pair up');
+});
+
+test('the settings tab shown: the remembered one while present, else RUN, remembered instead', () => {
+  assert.deepEqual(settingsTabSelection(['run', 'cursor', 'controllers'], 'controllers'), { active: 'controllers', remember: null });
+  assert.deepEqual(settingsTabSelection(['run', 'cursor'], 'controllers'), { active: 'run', remember: 'run' });
+  assert.deepEqual(settingsTabSelection(['run'], null), { active: 'run', remember: null });
+  assert.deepEqual(settingsTabSelection([], 'run'), { active: null, remember: null });
 });

@@ -32,6 +32,21 @@ test('paired slots migrate from Run, map across surfaces, and leave unmapped pla
   assert.deepEqual(platformOrderFor({ platformSlots: ['custom', 'desktop', 'alt', 'headset'] }, 'build', mapping), ['host:extra', 'host:', 'host:station', 'webxr:headset'], 'pairing is data-driven, not a platform-name branch');
 });
 
+test('drops on either surface keep slots of platforms absent there, and dropping the shown order changes nothing', () => {
+  const layout = { platformSlots: ['headset', 'desktop', 'alt'] };
+  // Run shows no Headset: reordering Desktop and Browser leaves Headset's slot where it was.
+  assert.deepEqual(platformSlotsAfterDrop(layout, ['webxr:', 'host:'], 'run'), ['headset', 'alt', 'desktop']);
+  assert.deepEqual(platformSlotsAfterDrop(layout, ['host:station', 'webxr:headset'], 'build'), ['alt', 'desktop', 'headset']);
+  assert.deepEqual(platformSlotsAfterDrop(layout, ['host:', 'webxr:'], 'run'), ['headset', 'desktop', 'alt'], 'the shown order is the stored order');
+  assert.deepEqual(platformSlotsAfterDrop(layout, ['webxr:unknown', 'host:', 'webxr:'], 'run'), ['headset', 'desktop', 'alt'], 'unmapped platforms carry no slot');
+  // Two quick drags on different surfaces: the second starts from the first's unconfirmed slots.
+  const first = { platformSlots: platformSlotsAfterDrop(layout, ['webxr:', 'webxr:headset', 'host:'], 'run') };
+  assert.deepEqual(first.platformSlots, ['alt', 'headset', 'desktop']);
+  const second = { platformSlots: platformSlotsAfterDrop(first, ['host:', 'host:station', 'webxr:headset'], 'build') };
+  assert.deepEqual([platformOrderFor(second, 'run'), platformOrderFor(second, 'build')],
+    [['host:', 'webxr:', 'webxr:headset'], ['host:', 'host:station', 'webxr:headset']]);
+});
+
 test('slot order reads do not migrate bytes; explicit saves replace old arrays without moving projects', async t => {
   const f = await componentSettingsFixture(t), route = '/api/layout/platform-slots';
   const initial = (await f.request('GET', '/api/projects')).json;

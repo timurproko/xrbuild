@@ -44,6 +44,21 @@ launch the panel package's `test:serve` fixture CLI on an isolated loopback port
 routes. Debug tests load the real `/charts/index.js` browser entry through a loopback-only ESM loader; calibration
 browser tests still mount the real panel page. No module bridge, source-path import or plugin API addition is used.
 
+### Fast Run/preset model tests
+
+The panel's Run fields, preset choices, summary chips, feature tabs, shared platform slot/order and queued settings
+saves are decided by pure modules (`packages/control-panel/ui/run-model.js`, `run-preset-model.js`,
+`platform-state.js`, `settings-save-state.js`, with `run-parameter-summary.js` and `platform-order.js`). They take
+supplied data and return data and effects; the page only renders and executes effects. Their table tests run in about
+a second with no browser, server or files:
+
+```bash
+pnpm --filter @xr-build/control-panel test:run-model
+```
+
+`test/run-model-boundary.test.ts` (outside that set) checks that their import graph reads no page, storage, network,
+timer, clock or filesystem. CI runs all of them in the ordinary control-panel shards.
+
 ## Layout
 
 - `native/host` - `app-host.exe`: CEF off-screen browser -> frame on the display (side by side for a 3D display);

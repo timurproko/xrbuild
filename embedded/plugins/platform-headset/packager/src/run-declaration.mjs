@@ -13,17 +13,16 @@ export const RUN_DECLARATION = Object.freeze({
       options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],
       binding: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, elideDefault: true },
       record: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, list: 'inputs' } },
+    // Far pointing with a tracked hand; off by default, only while Hands is selected.
+    { id: 'handRay', label: 'Hand ray', control: 'switch', default: false, visibleWhen: HANDS, disabledWhen: RUNNING,
+      binding: { path: 'headset.handRay', elideDefault: true }, record: { path: 'headset.handRay' } },
     // Off first, then Realistic (default) and Simple ray; only while Controllers is selected.
     { id: 'controllerModels', label: 'Controller models', control: 'dropdown', default: 'realistic', visibleWhen: CONTROLLERS, disabledWhen: RUNNING,
       tooltip: 'How controllers look in the headset: realistic models with their buttons moving, a simple ray, or no ray (only the cursor where it points).',
       options: [{ value: 'off', label: 'Off' }, { value: 'realistic', label: 'Realistic' }, { value: 'simple', label: 'Simple ray' }],
       binding: { path: 'headset.controllerModels', elideDefault: true }, record: { path: 'headset.controllerModels' } },
-    // Far pointing with a tracked hand; off by default, only while Hands is selected.
-    { id: 'handRay', label: 'Hand ray', control: 'switch', default: false, visibleWhen: HANDS, disabledWhen: RUNNING,
-      binding: { path: 'headset.handRay', elideDefault: true }, record: { path: 'headset.handRay' } },
   ],
   tabs: [
-    { feature: 'hands', visibleWhen: { equals: [{ fact: 'handsRun' }, true] } },
     { feature: 'controller-left', visibleWhen: CONTROLLERS },
     { feature: 'controller-right', visibleWhen: CONTROLLERS },
   ],

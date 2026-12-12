@@ -29,16 +29,19 @@ test('Desktop and Browser declare the base fields, switches and Dev server in ba
   assert.equal(BUILTIN_RUN_DECLARATIONS.desktop.parameters[0].optionSource, 'displays', 'Desktop offers displays with monitors');
   assert.equal(BUILTIN_RUN_DECLARATIONS.browser.parameters[0].optionSource, 'monitors', 'Browser offers monitors only');
   const forced = BUILTIN_RUN_DECLARATIONS.desktop.parameters.find(p => p.id === 'fullscreen')!.forced;
-  assert.deepEqual(forced, { when: { equals: [{ fact: 'externalDisplay' }, true] }, value: true, reason: BASELINE_FIELDS.desktop.switches[0].forcedOnExternalDisplay.tip });
+  assert.deepEqual(forced, { when: { all: [{ equals: [{ fact: 'externalDisplay' }, true] }, { not: { equals: [{ fact: 'displayUnavailable' }, true] } }] }, value: true, reason: BASELINE_FIELDS.desktop.switches[0].forcedOnExternalDisplay.tip });
   assert.equal(BUILTIN_RUN_DECLARATIONS.browser.parameters.find(p => p.id === 'fullscreen')!.forced, undefined, 'Browser has no 3D display');
   assert.ok(Object.isFrozen(BUILTIN_RUN_DECLARATIONS.desktop.parameters[1].options));
 });
 
 test('the public Headset declaration gives the base Headset fields and is admitted only for its reviewed owner', () => {
   const base = BASELINE_FIELDS.headset, d = shape(HEADSET_DECLARATION);
-  assert.deepEqual(d.map((p: any) => [p.id, p.label, p.control, p.default]), [...base.fields.map(f => [f.id, f.label, f.control, f.default]), ...base.switches.map(f => [f.id, f.label, 'switch', f.default])]);
-  assert.deepEqual(d[1].options, [['off', 'Off'], ['realistic', 'Realistic'], ['simple', 'Simple ray']], 'Off first');
-  assert.deepEqual(HEADSET_DECLARATION.tabs.map(t => t.feature), ['hands', 'controller-left', 'controller-right']);
+  // Declared in summary order (Input, Hand ray, Controller models); laid out as dropdowns, then the switches line.
+  assert.deepEqual(d.map((p: any) => p.id), ['inputs', 'handRay', 'controllerModels']);
+  const laidOut = [...d.filter((p: any) => p.control !== 'switch'), ...d.filter((p: any) => p.control === 'switch')];
+  assert.deepEqual(laidOut.map((p: any) => [p.id, p.label, p.control, p.default]), [...base.fields.map(f => [f.id, f.label, f.control, f.default]), ...base.switches.map(f => [f.id, f.label, 'switch', f.default])]);
+  assert.deepEqual(d[2].options, [['off', 'Off'], ['realistic', 'Realistic'], ['simple', 'Simple ray']], 'Off first');
+  assert.deepEqual(HEADSET_DECLARATION.tabs.map(t => t.feature), ['controller-left', 'controller-right'], 'a headset tracks hands itself: no Hands section');
   assert.deepEqual(HEADSET_DECLARATION.capabilities, {}, 'no Debug overlay on Headset');
   const workspaceCopy = admitRunDeclaration(HEADSET_RUN, { pluginKey: 'workspace:platform-headset', platform: 'headset', where: 'workspace:platform-headset' });
   assert.equal(workspaceCopy.declaration, null);

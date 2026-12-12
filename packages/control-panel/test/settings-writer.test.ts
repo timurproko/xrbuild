@@ -114,3 +114,27 @@ test('a queued parent removal merged with a later child edit keeps the sibling c
   assert.deepEqual(current.manifest, { name: 'After', headset: { handRay: true } }, 'Controllers stay on');
   assert.equal(writer.entry('app').error, null);
 });
+
+test('a stale-manifest 409 is re-read and retried at most three times; a conflict names its field', async () => {
+  const stale = { status: 409, data: { details: { stale: 'manifest' } } };
+  let reads = 0, writes = 0;
+  const writer = new SettingsWriter({ read: async () => { reads++; return { manifest: { inputs: [] } }; }, write: async () => { writes++; throw stale; } });
+  await writer.enqueue('app', { inputs: [] }, { inputs: ['mouse'] });
+  assert.deepEqual({ reads, writes, error: writer.entry('app').error, size: writer.entry('app').edits.size }, { reads: 3, writes: 3, error: stale, size: 1 });
+  const conflicted = new SettingsWriter({ read: async () => ({ manifest: { inputs: ['keyboard'] } }), write: async () => { throw Error('not reached'); } });
+  await conflicted.enqueue('app', { inputs: [] }, { inputs: ['mouse'] });
+  const error = conflicted.entry('app').error;
+  assert.equal(error.field, 'inputs');
+  assert.equal(error.message, 'Not saved: inputs changed in another editor. Retry to apply your choice, or Reload to use saved settings.');
+});
+
+test('the entry object stays the same across transitions and running clears after the drain', async () => {
+  const changed: string[] = [];
+  const writer = new SettingsWriter({ read: async () => ({ manifest: { inputs: [] } }), write: async (_id: string, manifest: any) => ({ manifest }), changed: (id: string) => changed.push(id) });
+  const saving = writer.enqueue('app', { inputs: [] }, { inputs: ['mouse'] });
+  const entry = writer.entry('app');
+  assert.ok(entry.running); await saving;
+  assert.equal(writer.entry('app'), entry); assert.equal(entry.running, null); assert.equal(entry.edits.size, 0);
+  assert.deepEqual(entry.base, { inputs: ['mouse'] }); assert.deepEqual(changed, ['app', 'app']);
+  writer.discard('app'); assert.equal(writer.entry('app'), undefined); assert.deepEqual(changed, ['app', 'app', 'app']);
+});

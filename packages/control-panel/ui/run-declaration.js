@@ -8,7 +8,7 @@ export const RUN_PARAMETER_CONTROLS = Object.freeze(['dropdown', 'multi-select',
 /** Feature-owned settings sections a declaration may show; core registers their content. */
 export const RUN_FEATURE_TABS = Object.freeze(['mouse', 'hands', 'controller-left', 'controller-right', 'debug']);
 /** Facts core observes and supplies to conditions; a declaration cannot invent one. */
-export const RUN_CONTEXT_FACTS = Object.freeze(['surface', 'running', 'busy', 'handsAvailable', 'handsRun', 'externalDisplay', 'viewLocked', 'debugAvailable', 'buildsForHeadset']);
+export const RUN_CONTEXT_FACTS = Object.freeze(['surface', 'running', 'busy', 'runReady', 'viewSwitchable', 'handsAvailable', 'handsRun', 'externalDisplay', 'displayUnavailable', 'devAvailable', 'debugAvailable', 'buildsForHeadset']);
 /** Core-registered dynamic option lists and default sources. */
 export const RUN_OPTION_SOURCES = Object.freeze(['displays', 'monitors']);
 export const RUN_DEFAULT_SOURCES = Object.freeze(['runDefaults']);
@@ -162,7 +162,7 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
 
   const parameters = d.parameters.map(p => {
     const at = `parameter ${p.id}`;
-    for (const key of unknownKeys(p, ['id', 'label', 'control', 'options', 'optionSource', 'default', 'defaultSource', 'emptyLabel', 'tooltip', 'visibleWhen', 'disabledWhen', 'forced', 'preset', 'summary', 'placement', 'binding', 'record'])) fail(`unknown field ${at}.${key}`);
+    for (const key of unknownKeys(p, ['id', 'label', 'control', 'options', 'optionSource', 'default', 'defaultSource', 'emptyLabel', 'tooltip', 'tooltipWhen', 'live', 'visibleWhen', 'disabledWhen', 'forced', 'preset', 'summary', 'placement', 'binding', 'record'])) fail(`unknown field ${at}.${key}`);
     if (!label(p.label)) fail(`${at} needs a label of 1 to 80 printable characters`);
     if (!RUN_PARAMETER_CONTROLS.includes(p.control)) fail(`${at} control must be ${RUN_PARAMETER_CONTROLS.join(', ')}`);
     const choice = p.control === 'dropdown' || p.control === 'multi-select';
@@ -200,6 +200,14 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
     }
     if (p.emptyLabel !== undefined && (p.control !== 'multi-select' || !label(p.emptyLabel))) fail(`${at} emptyLabel is only a multi-select's label`);
     if (p.tooltip !== undefined && !text(p.tooltip)) fail(`${at} tooltip must be printable text`);
+    if (p.tooltipWhen !== undefined) {
+      if (!Array.isArray(p.tooltipWhen) || p.tooltipWhen.length > 8) fail(`${at} tooltipWhen must list at most 8 rules`);
+      else p.tooltipWhen.forEach((rule, i) => {
+        if (!object(rule) || !text(rule.text) || unknownKeys(rule, ['when', 'text']).length) { fail(`${at}.tooltipWhen[${i}] needs when and text`); return; }
+        condition(rule.when, `${at}.tooltipWhen[${i}].when`, p.id);
+      });
+    }
+    if (p.live !== undefined && (typeof p.live !== 'boolean' || p.control !== 'switch')) fail(`${at} live is only a switch's true or false`);
     if (p.visibleWhen !== undefined) condition(p.visibleWhen, `${at}.visibleWhen`, p.id);
     if (p.disabledWhen !== undefined) {
       if (!Array.isArray(p.disabledWhen) || p.disabledWhen.length > 8) fail(`${at} disabledWhen must list at most 8 rules`);
@@ -227,6 +235,7 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
       ...(p.options !== undefined ? { options: p.options } : {}), ...(p.optionSource !== undefined ? { optionSource: p.optionSource } : {}),
       default: fallback, ...(p.defaultSource !== undefined ? { defaultSource: p.defaultSource } : {}),
       ...(p.emptyLabel !== undefined ? { emptyLabel: p.emptyLabel } : {}), ...(p.tooltip !== undefined ? { tooltip: p.tooltip } : {}),
+      ...(p.tooltipWhen !== undefined ? { tooltipWhen: p.tooltipWhen } : {}), ...(p.live ? { live: true } : {}),
       ...(p.visibleWhen !== undefined ? { visibleWhen: p.visibleWhen } : {}), disabledWhen: p.disabledWhen ?? [],
       ...(p.forced !== undefined ? { forced: p.forced } : {}),
       preset: p.preset ?? true, summary: p.summary ?? true, placement: p.placement ?? 'fields',

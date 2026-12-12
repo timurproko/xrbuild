@@ -1,0 +1,99 @@
+// Pure Run preset model: lists, selection/Custom, Reset, Save, Duplicate, apply and the preset menu's decisions, for
+// every platform. Literal base answers (test/fixtures/run-model-baseline.ts and ui/app.js, ui/run-presets.js,
+// ui/preset-menu.js of the merged base); replaces the state cases of headset-inputs-, package-fullscreen-,
+// apps-hands-label-, preset-menu-instant- and preset-save-browser tests (design inventory).
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { runEntryFor, runSnapshot } from '../ui/run-model.js';
+import { CUSTOM_RUN, applyPresetValues, duplicateRecord, platformPresets, presetMenuView, presetOrigin, presetRecord, presetValues, readOutcome, reorderedPresetIds, resetValues, sameRunRecords, saveDecision, saveStart, selectedPresetKey, selectedRunPreset, uniquePresetName } from '../ui/run-preset-model.js';
+import { headsetRegistry } from './fixtures/headset-run-declaration.ts';
+import { BASELINE_KEYS, BASELINE_RECORDS, BASELINE_RESET, BASELINE_SAME } from './fixtures/run-model-baseline.ts';
+
+const freeze = <T>(v: T): T => { if (v && typeof v === 'object') { for (const k of Object.keys(v)) freeze((v as any)[k]); Object.freeze(v); } return v; };
+const registry = headsetRegistry();
+const entry = { desktop: runEntryFor(registry, { target: 'host' })!, browser: runEntryFor(registry, { target: 'webxr' })!, headset: runEntryFor(registry, { target: 'webxr', platform: 'headset' })! };
+const ALL = freeze([BASELINE_RECORDS.desktop, BASELINE_RECORDS.browser, BASELINE_RECORDS.headset, { id: 'r-plugin', name: 'Glasses', runPlatform: 'workspace:glasses/glasses', parameters: { tint: 'dark' } }]);
+
+test('selected-preset keys keep their base names: Desktop unsuffixed, Browser and Headset with their kind', () => {
+  for (const kind of ['desktop', 'browser', 'headset'] as const) assert.equal(selectedPresetKey('<pref>', entry[kind]), BASELINE_KEYS.selectedPreset[kind]);
+});
+
+test('each platform lists only its own presets; an unavailable owner\'s preset is listed nowhere', () => {
+  for (const kind of ['desktop', 'browser', 'headset'] as const) assert.deepEqual(platformPresets(registry, entry[kind], ALL).map(p => p.id), [BASELINE_RECORDS[kind].id], kind);
+});
+
+test('Custom comparison matches the base for every case', () => {
+  for (const c of BASELINE_SAME) assert.equal(sameRunRecords(registry, freeze(c.a), freeze(c.b)), c.same, c.name);
+  assert.equal(sameRunRecords(registry, BASELINE_RESET.desktop, null), false);
+});
+
+test('Reset puts back the declared defaults, switches from the app\'s run defaults', () => {
+  assert.deepEqual(presetRecord(entry.desktop, resetValues(entry.desktop)), BASELINE_RESET.desktop);
+  assert.deepEqual(presetRecord(entry.desktop, resetValues(entry.desktop, { runDefaults: { fullscreen: true, flat: true } })), BASELINE_RESET.desktopWithRunDefaults);
+  assert.deepEqual(presetRecord(entry.browser, resetValues(entry.browser)), BASELINE_RESET.browser);
+  assert.deepEqual(presetRecord(entry.headset, resetValues(entry.headset)), BASELINE_RESET.headset);
+  assert.deepEqual(Object.keys(resetValues(entry.desktop)), ['display', 'inputs', 'fullscreen', 'flat'], 'Dev server is never reset by a preset');
+});
+
+test('Save stores the current values in the platform\'s record shape; Duplicate copies a preset\'s values', () => {
+  const snap = runSnapshot(entry.desktop.declaration, { manifest: { display: 'sr-display', plugins: { desktop: { monitor: 1 } }, inputs: ['mouse', 'hand'] }, preferences: { fullscreen: false, flat: false, dev: true }, facts: { handsAvailable: true } });
+  const { id: _id, name: _name, ...desktop } = BASELINE_RECORDS.desktop;
+  assert.deepEqual(presetRecord(entry.desktop, snap.effective), desktop, 'a 3D display saves fullscreen; Dev server is not saved');
+  for (const kind of ['desktop', 'browser', 'headset'] as const) {
+    const { id: _i, name: _n, ...values } = BASELINE_RECORDS[kind];
+    assert.deepEqual(duplicateRecord(registry, entry[kind], BASELINE_RECORDS[kind]), values, kind);
+  }
+  assert.throws(() => presetValues(registry, entry.browser, BASELINE_RECORDS.desktop), /Choose a Run preset for the selected platform/);
+});
+
+test('the app uses its chosen preset while its values match it, else Custom', () => {
+  const values = presetValues(registry, entry.headset, BASELINE_RECORDS.headset);
+  assert.equal(selectedRunPreset({ registry, entry: entry.headset, presets: ALL, chosen: BASELINE_RECORDS.headset.id, values })?.id, BASELINE_RECORDS.headset.id);
+  assert.equal(selectedRunPreset({ registry, entry: entry.headset, presets: ALL, chosen: BASELINE_RECORDS.headset.id, values: { ...values, handRay: false } }), null, 'an edit makes it Custom');
+  assert.equal(selectedRunPreset({ registry, entry: entry.headset, presets: ALL, chosen: BASELINE_RECORDS.desktop.id, values }), null, 'another platform\'s preset is never selected');
+  assert.equal(selectedRunPreset({ registry, entry: entry.headset, presets: ALL, chosen: '', values }), null);
+  const view = presetMenuView({ registry, entry: entry.browser, store: { presets: ALL, revision: 'r7' }, chosen: 'gone', values: presetValues(registry, entry.browser, BASELINE_RECORDS.browser) });
+  assert.deepEqual({ ...view, presets: view.presets.map(p => p.id) }, { presets: [BASELINE_RECORDS.browser.id], revision: 'r7', selected: CUSTOM_RUN });
+});
+
+test('applying a preset writes every value, sets the browser preferences and keeps a saved Hands it cannot offer', () => {
+  const desktop = presetValues(registry, entry.desktop, BASELINE_RECORDS.desktop);
+  assert.deepEqual(applyPresetValues(entry.desktop, desktop, { manifest: freeze({ kind: 'app', input: 'leap', plugins: { desktop: { monitor: 0, title: 'T' } } }), facts: { handsAvailable: true } }),
+    { manifest: { kind: 'app', display: 'sr-display', plugins: { desktop: { monitor: 1, title: 'T' } }, inputs: ['mouse', 'hand'] }, preferences: { fullscreen: true, flat: false } });
+  const browser = presetValues(registry, entry.browser, BASELINE_RECORDS.browser);
+  assert.deepEqual(applyPresetValues(entry.browser, browser, { manifest: freeze({ display: 'sr-display', inputs: ['keyboard', 'hand'] }), facts: { handsAvailable: false } }),
+    { manifest: { display: 'sr-display', plugins: { desktop: { monitor: 1 } }, inputs: ['mouse', 'hand'] }, preferences: { fullscreen: true, flat: true } }, 'Browser never writes the host display; the unoffered Hands stays');
+  assert.deepEqual(applyPresetValues(entry.browser, { ...browser, inputs: ['hand'] }, { manifest: freeze({ inputs: ['hand'] }), facts: { handsAvailable: false } }).manifest.inputs, ['hand'], 'kept once');
+  assert.deepEqual(applyPresetValues(entry.headset, presetValues(registry, entry.headset, BASELINE_RECORDS.headset), { manifest: freeze({ name: 'A', headset: { controllerModels: 'off' } }) }),
+    { manifest: { name: 'A', headset: { controllerModels: 'realistic', hands: true, controllers: false, handRay: true } }, preferences: {} }, 'every Headset value is written');
+});
+
+test('reorder moves within the platform\'s list and keeps other platforms\' presets in place', () => {
+  assert.deepEqual(reorderedPresetIds([{ id: 'a' }, { id: 'x' }, { id: 'b' }, { id: 'c' }], ['a', 'b', 'c'], 'c', 0), ['c', 'x', 'a', 'b']);
+  assert.deepEqual(reorderedPresetIds([{ id: 'a' }, { id: 'b' }], ['a', 'b'], 'a', 1), ['b', 'a']);
+});
+
+test('Save preset: an empty new name keeps Save disabled; names are trimmed and unique', () => {
+  const presets = [{ id: 'p1', name: 'Wall' }];
+  assert.deepEqual(saveDecision({ target: '', name: '   ', presets, max: 40 }), { canSave: false, error: 'Enter a name.' });
+  assert.deepEqual(saveDecision({ target: '', name: ' Wall ', presets, max: 40 }), { canSave: true, error: 'A preset with this name already exists.' });
+  assert.deepEqual(saveDecision({ target: '', name: ' Desk ', presets, max: 4 }), { canSave: true, args: { name: 'Desk' } });
+  assert.deepEqual(saveDecision({ target: 'p1', name: '', presets, max: 40 }), { canSave: true, args: { id: 'p1' } });
+  assert.equal(uniquePresetName('Wall', [...presets, { id: 'p2', name: 'Wall 2' }], 40), 'Wall 3');
+  assert.equal(uniquePresetName('Wallpaper', presets, 6), 'Wallpa');
+  assert.equal(saveStart({ custom: true, origin: 'p1', selected: CUSTOM_RUN }), 'p1');
+  assert.equal(saveStart({ custom: false, origin: null, selected: 'p2' }), 'p2');
+  assert.equal(presetOrigin({ custom: false, origin: null, selected: 'p1', presets }), 'p1');
+  assert.equal(presetOrigin({ custom: true, origin: 'p1', selected: CUSTOM_RUN, presets }), 'p1');
+  assert.equal(presetOrigin({ custom: true, origin: 'gone', selected: CUSTOM_RUN, presets }), null);
+});
+
+test('only the latest background read applies, and it redraws an open idle menu only when data changed', () => {
+  const s = { presets: [], revision: 'a' }, t = { presets: [], revision: 'b' };
+  assert.deepEqual(readOutcome({ sequence: 1, latest: 2, current: s, next: t, open: true }), { apply: false, redraw: false });
+  assert.deepEqual(readOutcome({ sequence: 2, latest: 2, current: s, next: t, open: true }), { apply: true, redraw: true });
+  assert.deepEqual(readOutcome({ sequence: 2, latest: 2, current: s, next: s, open: true }), { apply: true, redraw: false });
+  assert.deepEqual(readOutcome({ sequence: 2, latest: 2, current: s, next: t, open: true, interacting: true }), { apply: true, redraw: false });
+  assert.deepEqual(readOutcome({ sequence: 2, latest: 2, current: s, next: t, open: false }), { apply: true, redraw: false });
+  assert.deepEqual(readOutcome({ sequence: 2, latest: 2, disposed: true, current: s, next: t, open: true }), { apply: false, redraw: false });
+});

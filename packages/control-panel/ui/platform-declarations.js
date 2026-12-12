@@ -27,7 +27,10 @@ export function platformCapabilities(manifest, plugins = {}) {
 // Built-in Run declarations: Desktop (the host) and Browser (the local WebXR preview). They use the public version-one
 // shape; their bindings are the reviewed compatibility forms that keep today's manifests, preferences and preset records.
 const STOPPED = 'Stop the app to change its Run values.';
-const notWhile = [{ when: { any: [{ equals: [{ fact: 'running' }, true] }, { equals: [{ fact: 'busy' }, true] }] }, reason: STOPPED }];
+const RUNNING = { equals: [{ fact: 'running' }, true] }, BUSY = { equals: [{ fact: 'busy' }, true] };
+const notWhile = [{ when: { any: [RUNNING, BUSY] }, reason: STOPPED }];
+// A display provider's choice (an external, e.g. 3D, display) while that provider is enabled; a disabled one runs as the desktop.
+const EXTERNAL = { all: [{ equals: [{ fact: 'externalDisplay' }, true] }, { not: { equals: [{ fact: 'displayUnavailable' }, true] } }] };
 const INPUTS = Object.freeze({
   id: 'inputs', label: 'Input', control: 'multi-select', emptyLabel: 'No input', default: ['mouse', 'keyboard'],
   // Hands is offered only where it runs; a saved Hands choice elsewhere stays saved for a platform that runs it.
@@ -35,10 +38,12 @@ const INPUTS = Object.freeze({
   binding: { projection: 'inputs' }, record: { path: 'inputs' },
 });
 const DEV = Object.freeze({ id: 'dev', label: 'Dev server', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Run from source with live reload instead of the last build.',
-  preset: false, summary: false, placement: 'platform-row', disabledWhen: notWhile, binding: { preference: 'dev' } });
+  // Shown where the app can run from source; while it runs, it shows how the run started.
+  preset: false, summary: false, placement: 'platform-row', live: true, visibleWhen: { equals: [{ fact: 'devAvailable' }, true] }, disabledWhen: notWhile, binding: { preference: 'dev' } });
 const TABS = [
   { feature: 'mouse', visibleWhen: { all: [{ includes: [{ param: 'inputs' }, 'mouse'] }, { not: { equals: [{ fact: 'buildsForHeadset' }, true] } }] } },
-  { feature: 'hands', visibleWhen: { equals: [{ fact: 'handsRun' }, true] } },
+  // Hands settings belong to an app that takes hand input, where the platform can run its preset's hands.
+  { feature: 'hands', visibleWhen: { all: [{ includes: [{ param: 'inputs' }, 'hand'] }, { equals: [{ fact: 'handsRun' }, true] }] } },
   { feature: 'debug', visibleWhen: { all: [{ equals: [{ capability: 'debugOverlay' }, true] }, { equals: [{ fact: 'debugAvailable' }, true] }] } },
 ];
 /** What the built-in declarations may bind beyond a plugin's own namespace. */
@@ -50,10 +55,13 @@ const DESKTOP_RUN = {
     { id: 'display', label: 'Display', control: 'dropdown', optionSource: 'displays', default: 'desktop:0', binding: { projection: 'display-monitor' }, record: { projection: 'display-monitor' } },
     INPUTS,
     { id: 'fullscreen', label: 'Fullscreen', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Run borderless on the selected display.',
-      forced: { when: { equals: [{ fact: 'externalDisplay' }, true] }, value: true, reason: '3D displays always run fullscreen.' },
+      forced: { when: EXTERNAL, value: true, reason: '3D displays always run fullscreen.' },
       disabledWhen: notWhile, binding: { preference: 'fullscreen' }, record: { path: 'fullscreen' } },
-    { id: 'flat', label: '2D', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Use an Orthographic camera in 2D; Perspective in 3D.',
-      disabledWhen: [{ when: { equals: [{ fact: 'viewLocked' }, true] }, reason: 'The view can change only while the app runs and can switch.' }], binding: { preference: 'flat' }, record: { path: 'flat' } },
+    // While the app runs, 2D shows (and switches) the running view, once the run can switch it.
+    { id: 'flat', label: '2D', control: 'switch', defaultSource: 'runDefaults', live: true, tooltip: 'Use an Orthographic camera in 2D; Perspective in 3D.',
+      tooltipWhen: [{ when: { all: [EXTERNAL, RUNNING] }, text: 'Switch the display and managed camera between 2D and 3D while the app runs.' }, { when: EXTERNAL, text: 'Start the display and managed camera in 2D.' }],
+      disabledWhen: [{ when: { any: [{ all: [RUNNING, { not: { equals: [{ fact: 'viewSwitchable' }, true] } }] }, { all: [{ not: RUNNING }, BUSY] }] }, reason: 'The view can change only while the app runs and can switch.' }],
+      binding: { preference: 'flat' }, record: { path: 'flat' } },
     DEV,
   ],
   tabs: TABS,
@@ -66,7 +74,7 @@ const BROWSER_RUN = {
     { id: 'fullscreen', label: 'Fullscreen', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Open the browser preview in fullscreen on the selected display.',
       disabledWhen: notWhile, binding: { preference: 'fullscreen' }, record: { path: 'fullscreen' } },
     { id: 'flat', label: '2D', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Use an Orthographic camera in the local preview; published WebXR stays Perspective.',
-      disabledWhen: [{ when: { equals: [{ fact: 'viewLocked' }, true] }, reason: 'The view can change only while the app runs.' }], binding: { preference: 'flat' }, record: { path: 'flat' } },
+      live: true, disabledWhen: [{ when: { all: [RUNNING, { not: { equals: [{ fact: 'runReady' }, true] } }] }, reason: 'The view can change only while the app runs.' }], binding: { preference: 'flat' }, record: { path: 'flat' } },
     DEV,
   ],
   tabs: TABS,

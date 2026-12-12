@@ -11,15 +11,16 @@ import {createPackager} from '../src/packager.mjs';
 
 const api=await import(pathToFileURL(process.env.XRB_PLUGIN_API??path.join(process.env.XRB_CORE??path.resolve(import.meta.dirname,'../../../../..'),'packages/plugin-api/index.ts')).href);
 
-test('Headset declares Input, Controller models and Hand ray with its conditions, through the public contract',async()=>{
+test('Headset declares Input, Hand ray and Controller models (summary order) with its conditions, through the public contract',async()=>{
  const checked=api.validateRunDeclaration(RUN_DECLARATION,{admitted:{paths:['headset'],legacyRecords:true}});
  assert.equal(checked.ok,true,JSON.stringify(checked.problems));
  const d=checked.declaration;
- assert.deepEqual(d.parameters.map(p=>[p.id,p.label,p.control,p.default]),[['inputs','Input','multi-select',['hand','controller']],['controllerModels','Controller models','dropdown','realistic'],['handRay','Hand ray','switch',false]]);
- assert.deepEqual(d.parameters[1].options.map(o=>o.value),['off','realistic','simple']);
- assert.deepEqual(d.parameters[1].visibleWhen,{includes:[{param:'inputs'},'controller']});
- assert.deepEqual(d.parameters[2].visibleWhen,{includes:[{param:'inputs'},'hand']});
- assert.deepEqual(d.tabs.map(t=>t.feature),['hands','controller-left','controller-right']);
+ assert.deepEqual(d.parameters.map(p=>[p.id,p.label,p.control,p.default]),[['inputs','Input','multi-select',['hand','controller']],['handRay','Hand ray','switch',false],['controllerModels','Controller models','dropdown','realistic']]);
+ assert.deepEqual(d.parameters[2].options.map(o=>o.value),['off','realistic','simple']);
+ assert.deepEqual(d.parameters[2].visibleWhen,{includes:[{param:'inputs'},'controller']});
+ assert.deepEqual(d.parameters[1].visibleWhen,{includes:[{param:'inputs'},'hand']});
+ // A headset tracks hands itself: the panel's Hands section is not one of its tabs.
+ assert.deepEqual(d.tabs.map(t=>t.feature),['controller-left','controller-right']);
  assert.equal(api.validateRunDeclaration(RUN_DECLARATION).ok,false,'its compatibility bindings need core review');
  assert.ok(Object.isFrozen(RUN_DECLARATION));
 });
