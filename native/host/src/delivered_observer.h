@@ -14,12 +14,12 @@ const pointerId=getter(PointerEvent.prototype,'pointerId'),wheel={};for(const k 
 const keyMod=KeyboardEvent.prototype.getModifierState,mouseMod=MouseEvent.prototype.getModifierState;
 const windowValue=k=>{const d=desc(window,k);if(!d||!d.get)throw Error('Missing native viewport accessor');return()=>apply(d.get,window,[]);};
 const width=windowValue('innerWidth'),height=windowValue('innerHeight'),scale=windowValue('devicePixelRatio');
-let active=false,stopped=false,focused=false,sequence=0,transaction=0,tx=null,inComposition=false,generation=0,held=create(null),heldCount=0,allowed=create(null),cancelTimer=null;
+let active=false,stopped=false,focused=false,sequence=0,transaction=0,tx=null,inComposition=false,generation=0,held=create(null),heldCount=0,allowed=create(null),cancelTimer=null,endTimer=null;
 const counts={mouse:0,keyboard:0},listeners=[];
 const p=apply(perfNow,perf,[]),h0=hostNow(),p1=apply(perfNow,perf,[]),h1=hostNow();
 const clock={offsetMs:(h0+h1-p-p1)/2,uncertaintyMs:Math.max((h1-h0)/2,Math.abs(p1-p)/2)};
 function clean(v){if(v&&typeof v==='object'){setProto(v,null);const list=keys(v);for(let i=0;i<list.length;i++)clean(v[list[i]]);}return v;}
-function stop(){if(stopped)return;active=false;stopped=true;for(let i=0;i<listeners.length;i++)apply(remove,window,[listeners[i][0],listeners[i][1],true]);held=create(null);tx=null;if(cancelTimer!==null)cancelLater(cancelTimer);}
+function stop(){if(stopped)return;active=false;stopped=true;for(let i=0;i<listeners.length;i++)apply(remove,window,[listeners[i][0],listeners[i][1],true]);held=create(null);tx=null;if(cancelTimer!==null)cancelLater(cancelTimer);if(endTimer!==null)cancelLater(endTimer);}
 function fail(reason){if(stopped)return;fault(reason);stop();}
 function trusted(e){return e&&e.isTrusted===true;}
 function mods(e,read,method){return (read.shiftKey(e)?1:0)|(read.ctrlKey(e)?2:0)|(read.altKey(e)?4:0)|(read.metaKey(e)?8:0)|(apply(method,e,['CapsLock'])?16:0);}
@@ -33,7 +33,15 @@ function emit(kind,data,e,boundary=false){
  const text=stringify(value);if(text.length>122000||publish(text)!==true)stop();
 }
 function listen(name,fn){apply(add,window,[name,fn,true]);apply(push,listeners,[[name,fn]]);}
-function newTransaction(route='native-default'){if(transaction>=Number.MAX_SAFE_INTEGER){fail('producer-overflow');return null;}return {id:++transaction,route,pending:false,paste:null};}
+function newTransaction(route='native-default'){if(transaction>=Number.MAX_SAFE_INTEGER){fail('producer-overflow');return null;}return {id:++transaction,route,pending:false,paste:null,composed:''};}
+// Chromium dispatches the IME compositionend as an untrusted event. It may only settle a composition begun by trusted
+// events, after the current task, and the result text comes from trusted updates alone: script cannot inject text.
+function settle(){
+ const current=tx;if(!current||!inComposition)return;
+ if(endTimer!==null)cancelLater(endTimer);
+ endTimer=later(()=>{endTimer=null;if(tx!==current||!inComposition)return;inComposition=false;const value=current.composed;
+  emit('keyboard',{type:'text',transactionId:current.id,transactionSequence:current.id,phase:value?'commit':'cancel',route:current.route,text:value,inputType:'compositionend',isComposing:false},null);tx=null;},0);
+}
 function keyboard(e){
  if(!trusted(e)||!focused||!apply(hasFocus,document,[]))return;
  const down=type(e)==='keydown',code=key.code(e),location=key.location(e),identity=code+':'+location;
@@ -53,8 +61,10 @@ function pointer(e){
  emit('mouse',data,e,boundary);
 }
 function text(e){
- if(!trusted(e)||!focused||!apply(hasFocus,document,[]))return;
+ if(!e||!focused||!apply(hasFocus,document,[]))return;
  const t=type(e);
+ if(!trusted(e)){if(t==='compositionend')settle();return;}
+ if(endTimer!==null&&t!=='compositionend'){cancelLater(endTimer);endTimer=null;}
  if(t==='paste'){
   if(!tx)tx=newTransaction('committed-edit');if(!tx)return;tx.route='committed-edit';
   const data=clipboard(e);tx.paste=data?apply(transfer,data,['text/plain']):null;
@@ -62,12 +72,13 @@ function text(e){
   return;
  }
  if(t==='compositionstart'){inComposition=true;tx=newTransaction();}
- if(t==='compositionend')inComposition=false;
+ if(t==='compositionend'){inComposition=false;if(endTimer!==null){cancelLater(endTimer);endTimer=null;}}
  if(t==='beforeinput'&&!tx)tx=newTransaction('committed-edit');
  if(!tx)return;
  const current=tx,isEdit=t==='beforeinput'||t==='input',it=isEdit?inputType(e):t;
  if(it==='insertFromPaste')current.route='committed-edit';
  let value=isEdit?inputData(e):compositionData(e);if(value===null)value=current.paste===null?'':current.paste;
+ if(t==='compositionupdate'||isEdit&&composing(e))current.composed=value;
  const data={type:'text',transactionId:current.id,transactionSequence:current.id,phase:t==='input'?(composing(e)?'composition':'commit'):t==='compositionend'?(value?'commit':'cancel'):t==='beforeinput'?'intent':'composition',route:current.route,text:value,inputType:it,isComposing:isEdit?composing(e):t!=='compositionend'};
  // A resulting edit is evidence only for a preceding browser intent/composition, not script-only mutation.
  if(t==='input'&&!current.pending&&!inComposition)return;

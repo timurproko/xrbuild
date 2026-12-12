@@ -2,8 +2,10 @@
 #include <windows.h>
 #include <filesystem>
 #include <iostream>
+#include <span>
 #include "cef_client.h"
 #include "app_scheme.h"
+#include "native_input.h"
 
 class FixtureApp : public CefApp {
  public:
@@ -73,6 +75,21 @@ int main(int argc, char** argv) {
       if (command == "stale") client->stale();
       else if (command == "forged") client->forged();
       else if (command == "key") { client->key(WM_KEYDOWN, 'A', 0x001e0001); client->key(WM_CHAR, 'a', 0x001e0001); client->key(WM_KEYUP, 'A', 0xc01e0001); }
+      else if (command == "mouse" || command == "wheel") {
+        // Synthetic window-message values through the production translator and client; no OS input.
+        struct Message { UINT m; WPARAM w; int x, y; };
+        static const Message trace[] = {
+          {WM_MOUSEMOVE, 0, 300, 200}, {WM_LBUTTONDOWN, MK_LBUTTON, 300, 200}, {WM_MOUSEMOVE, MK_LBUTTON, 320, 210}, {WM_LBUTTONUP, 0, 320, 210},
+          {WM_RBUTTONDOWN, MK_RBUTTON | MK_SHIFT, 330, 220}, {WM_RBUTTONUP, MK_SHIFT, 330, 220}, {WM_MBUTTONDOWN, MK_MBUTTON, 340, 230}, {WM_MBUTTONUP, 0, 340, 230}};
+        static const Message wheel[] = {{WM_MOUSEWHEEL, MAKEWPARAM(0, WORD(-WHEEL_DELTA)), 300, 200}, {WM_MOUSEHWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 300, 200}};
+        const bool moves = command == "mouse";
+        for (const auto& t : moves ? std::span<const Message>(trace) : std::span<const Message>(wheel))
+          if (const auto in = nativeinput::translate(t.m, t.w, MAKELPARAM(t.x, t.y), false)) client->mouse(*in);
+      }
+      else if (command == "ime") { client->imeCompose(L"\x306b", 1); client->imeCompose(L"\x306b\x307b", 2); client->imeCommit(L"\x65e5\x672c"); }
+      else if (command == "ime-cancel") { client->imeCompose(L"\x304b", 1); client->imeCancel(); }
+      else if (command == "value") client->browser()->GetMainFrame()->ExecuteJavaScript("console.log('fixture:value:'+JSON.stringify(document.getElementById('edit').value))", "https://app.local/fixture", 0);
+      else if (command == "block" || command == "unblock") client->browser()->GetMainFrame()->ExecuteJavaScript(command == "block" ? "window.blockEdit=true;console.log('fixture:blocked')" : "window.blockEdit=false", "https://app.local/fixture", 0);
       else if (command == "blur") client->focus(false);
       else if (command == "focus") client->focus(true);
       else if (command == "child") client->browser()->GetMainFrame()->LoadURL("https://app.local/child.html");

@@ -5,7 +5,7 @@ import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
-import { DeliveredAppInputBroker } from '../src/delivered-app-input.ts';
+import { DeliveredAppInputBroker, type DeliveredPublication } from '../src/delivered-app-input.ts';
 import { LineSplitter } from '../src/jobs.ts';
 import { connectRawObserver } from '../src/raw-hand-socket.ts';
 const exe = process.env.XRB_DELIVERED_INPUT_FIXTURE;
@@ -13,7 +13,7 @@ const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/delivered-inp
 async function wait<T>(read: () => T | undefined | false, message: string, ms = 15000): Promise<T> { const end = performance.now() + ms; for (;;) { const value = read(); if (value) return value; if (performance.now() > end) throw new Error(message); await new Promise(r => setTimeout(r, 10)); } }
 test('real native document registers, delivers typing and fences document replacement', { skip: !exe ? 'Set XRB_DELIVERED_INPUT_FIXTURE to the built native executable' : false }, async () => {
   await fs.mkdir(root, { recursive: true }); const home = await fs.mkdtemp(path.join(root, 'case-')), app = path.join(home, 'app'); await fs.mkdir(app);
-  const html = '<!doctype html><meta charset="utf-8"><textarea id="edit"></textarea><script>if(window===top)document.getElementById("edit").focus();document.addEventListener("contextmenu",e=>e.preventDefault());</script>';
+  const html = '<!doctype html><meta charset="utf-8"><textarea id="edit"></textarea><script>if(window===top)document.getElementById("edit").focus();document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("beforeinput",e=>{if(window.blockEdit)e.preventDefault()});</script>';
   await fs.writeFile(path.join(app, 'index.html'), html + '<iframe name="fixture-child" src="child.html"></iframe>');
   for (const file of ['child.html', 'foreign.html']) await fs.writeFile(path.join(app, file), html);
   const trace: string[] = [];
@@ -30,16 +30,51 @@ test('real native document registers, delivers typing and fences document replac
     await wait(() => loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + output);
     const source = api.sources().sources[0]; assert.equal(source.runEpoch, 'native-run'); assert.equal(source.captureReady, false); assert.deepEqual(source.control, { supported: false }); assert.equal(source.focused, true);
     assert.equal(api.sources().sources.length, 1); send('forged'); await wait(() => output.includes('@forged-done'), 'No wrong-frame receipt'); assert.equal(api.sources().sources[0].sourceId, source.sourceId);
-    const handle = api.observe(source); send('key');
-    const observed = [];
-    for (let i = 0; i < 5; i++) {
-      const event = await Promise.race([handle.read(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('No real delivered key/text: ' + output)), 5000))]);
-      assert.equal(event?.kind, 'publication', JSON.stringify(event) + '\n' + trace.join('\n') + '\n' + output); if (event?.kind === 'publication') observed.push(event);
-      if (observed.some(e => e.data.type === 'up') && observed.some(e => e.data.type === 'text' && e.data.phase === 'commit')) break;
-    }
+    const handle = api.observe(source);
+    type Seen = DeliveredPublication & { data: Record<string, any> };
+    const collect = async (what: string, done: (seen: Seen[]) => boolean, limit = 32) => {
+      const seen: Seen[] = [];
+      while (!done(seen)) {
+        if (seen.length >= limit) throw new Error(`Too many events before ${what}: ` + JSON.stringify(seen.map(e => e.data)));
+        const event = await Promise.race([handle.read(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`No real delivered ${what}: ` + JSON.stringify(seen.map(e => e.data)) + '\n' + output)), 5000))]);
+        assert.equal(event?.kind, 'publication', JSON.stringify(event) + '\n' + trace.join('\n') + '\n' + output); seen.push(event as Seen);
+      }
+      return seen;
+    };
+    send('key');
+    const observed = await collect('key/text', seen => seen.some(e => e.data.type === 'up') && seen.some(e => e.data.type === 'text' && e.data.phase === 'commit'), 8);
     assert.ok(observed.some(e => e.data.type === 'down' && e.data.code === 'KeyA'));
     assert.equal(observed.filter(e => e.data.type === 'text' && e.data.phase === 'commit' && e.data.text === 'a').length, 1);
     send('check'); await wait(() => output.includes('fixture:edit-ok') || output.includes('fixture:edit-failed'), 'No document result: ' + output); assert.ok(output.includes('fixture:edit-ok'), output);
+    send('ime');
+    const composed = await collect('IME commit', seen => seen.some(e => e.data.type === 'text' && e.data.phase === 'commit' && e.data.text === '\u65e5\u672c'));
+    assert.ok(composed.some(e => e.data.type === 'text' && e.data.phase === 'composition' && e.data.isComposing), JSON.stringify(composed.map(e => e.data)));
+    assert.equal(new Set(composed.filter(e => e.data.type === 'text').map(e => e.data.transactionId)).size, 1);
+    send('ime-cancel');
+    const cancelled = await collect('IME cancel', seen => seen.some(e => e.data.type === 'text' && e.data.phase === 'cancel'));
+    assert.ok(cancelled.every(e => !(e.data.type === 'text' && e.data.phase === 'commit')), JSON.stringify(cancelled.map(e => e.data)));
+    send('block'); await wait(() => output.includes('fixture:blocked'), 'Edit block not installed'); send('key');
+    const prevented = await collect('prevented edit', seen => seen.some(e => e.data.type === 'up') && seen.some(e => e.data.type === 'text' && e.data.phase === 'cancel'));
+    assert.ok(prevented.some(e => e.data.type === 'text' && e.data.phase === 'intent') && !prevented.some(e => e.data.type === 'text' && e.data.phase === 'commit'), JSON.stringify(prevented.map(e => e.data)));
+    send('unblock');
+    send('value'); const value = await wait(() => /fixture:value:("[^"]*")/.exec(output)?.[1], 'No document value: ' + output); assert.equal(JSON.parse(value), 'a\u65e5\u672c');
+    send('mouse');
+    const pointer = await collect('mouse buttons', seen => seen.filter(e => e.data.type === 'up').length >= 3);
+    assert.ok(pointer.every(e => e.inputKind === 'mouse' && e.data.mode === 'absolute'));
+    assert.deepEqual(pointer.filter(e => e.data.type === 'down').map(e => e.data.button), [0, 2, 1]);
+    assert.deepEqual(pointer.filter(e => e.data.type === 'up').map(e => e.data.button), [0, 2, 1]);
+    const drag = pointer.find(e => e.data.type === 'move' && e.data.buttons === 1); assert.ok(drag, JSON.stringify(pointer.map(e => e.data)));
+    assert.ok(Math.abs(drag.data.x - 320 / 640) < 0.01 && Math.abs(drag.data.y - 210 / 480) < 0.01, JSON.stringify(drag.data));
+    assert.equal(pointer.find(e => e.data.type === 'down' && e.data.button === 2)?.data.modifiers & 1, 1);
+    send('wheel');
+    const wheels = (await collect('wheel', seen => seen.filter(e => e.data.type === 'wheel').length >= 2)).filter(e => e.data.type === 'wheel');
+    assert.ok(wheels[0].data.wheel.y > 0 && wheels[0].data.wheel.x === 0, JSON.stringify(wheels[0].data)); assert.ok(wheels[1].data.wheel.x > 0, JSON.stringify(wheels[1].data));
+    send('blur'); await collect('blur boundary', seen => seen.some(e => e.data.type === 'focus' && e.data.focused === false && e.inputKind === 'keyboard'));
+    assert.equal(api.sources().sources[0].focused, false);
+    const blurred = api.sources().sources[0].lastSequence; send('key'); await new Promise(r => setTimeout(r, 200));
+    assert.equal(api.sources().sources[0].lastSequence, blurred, 'Unfocused app input was recorded');
+    send('focus'); await collect('focus boundary', seen => seen.some(e => e.data.type === 'focus' && e.data.focused === true && e.inputKind === 'keyboard'));
+    assert.equal(api.sources().sources[0].focused, true);
     send('untrusted'); await wait(() => output.includes('fixture:untrusted-done'), 'No untrusted dispatch result'); const before = api.sources().sources[0].lastSequence;
     await new Promise(r => setTimeout(r, 100)); assert.equal(api.sources().sources[0].lastSequence, before);
     const terminal = handle.read(); const previous = loaded; send('child');
