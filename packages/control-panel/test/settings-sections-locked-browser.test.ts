@@ -83,7 +83,7 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     assert.deepEqual(await show('build', true), ['controllers', 'ui kit'], 'locked Build on a Browser app keeps Build and its Headset sections');
     assert.deepEqual(await show('build', true), ['controllers', 'ui kit'], 'and pressing Build again changes nothing');
-    assert.equal(await evaluate(`localStorage.getItem([...Object.keys(localStorage)].find(k => k.startsWith('panel.surfaceChoice.build.')))`), 'webxr:headset', 'Build keeps its saved Headset choice');
+    assert.equal(await evaluate(`localStorage.getItem([...Object.keys(localStorage)].find(k => k.startsWith('panel.platformSlot.')))`), 'headset', 'Build keeps the saved Headset slot');
 
     // The open section stays when switching tabs where the other tab has it too.
     panel.servicesPending = false; f.server.panel.packagers = packagers; f.server.panel.publishers = publishers;

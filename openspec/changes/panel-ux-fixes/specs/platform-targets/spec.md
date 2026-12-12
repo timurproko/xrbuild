@@ -117,3 +117,19 @@ Settings tabs SHALL exist only while their owning input or feature is selected i
 #### Scenario: Other platforms use the same feature rule
 - **WHEN** Mouse or Hands is not selected in a platform's effective inputs
 - **THEN** its MOUSE or HANDS settings tab is absent through the same declaration mechanism
+
+### Requirement: Run and Build share the selected platform slot
+Run and Build SHALL show one selected platform per project, matched by slot of the shared slot table: Desktop with Desktop, Headset with Headset, Browser on Run with Station on Build. The selection SHALL apply when switching surface without showing the old one, persist across reloads, and be stored once in place of the per-surface choices, read from the Run choice first until first set.
+
+#### Scenario: Switch surface after choosing a platform
+- **WHEN** the person selects Headset on Run, or Station on Build, and switches surface
+- **THEN** the other surface shows Headset, or Browser, from its first frame, with its fields, tabs, chips and presets
+- **AND** the selection is the same after a reload
+
+#### Scenario: A surface does not offer the slot's platform
+- **WHEN** the selected slot's platform is not offered on a surface for this project
+- **THEN** that surface shows its first platform without changing the shared selection, and going back restores the slot's platform
+
+#### Scenario: Saving the platform fails
+- **WHEN** a platform save fails or is refused
+- **THEN** both surfaces show the previous platform again

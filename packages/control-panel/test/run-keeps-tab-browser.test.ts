@@ -143,8 +143,10 @@ test('job and run events during the Run platform save do not move the run to the
     const station = await press('host:station', job, 1);
     assert.deepEqual([station.platform, station.target], [runPlatform, ''], 'a job event mid-save: the run still uses the Run platform');
     await until(`!!document.querySelector('[data-choice="host:station"][aria-pressed="true"]')`, 'Build gets Station back after the run');
-    const headset = await press('webxr:headset', `${job}; ${idle}`, 2);
-    assert.deepEqual([headset.platform, headset.target], [runPlatform, ''], 'job and run events mid-save: a Headset Build still runs the Run platform, not a preview');
-    assert.match(headset.url, /\/run$/);
+    // Run and Build share the selected slot (Headset on Build is Headset on Run, which does not run here); Station's
+    // slot runs the Run tab's own platform, so the events must not move that run to Station either.
+    const again = await press('host:station', `${job}; ${idle}`, 2);
+    assert.deepEqual([again.platform, again.target], [runPlatform, ''], 'job and run events mid-save: a Station Build still runs the Run platform, not a preview');
+    assert.match(again.url, /\/run$/);
   });
 });

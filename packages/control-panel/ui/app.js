@@ -2927,7 +2927,48 @@ function packageAction(p) {
 
 const preferenceId = (p) => p?.preferenceKey ?? p?.id;
 const surfaceKey = () => 'panel.surface';
-const surfaceChoiceKey = (p, surface) => `panel.surfaceChoice.${surface}.${preferenceId(p)}`;
+const legacySurfaceChoiceKey = (p, surface) => `panel.surfaceChoice.${surface}.${preferenceId(p)}`;
+/**
+ * Run and Build share one selected platform per project, by slot of the shared slot table (platform-declarations.js):
+ * each surface shows the slot's own platform. It replaces the two per-surface choices, which are only read (the Run
+ * tab's first) until the slot is first chosen; old data is never rewritten.
+ */
+const platformSlotKey = (p) => `panel.platformSlot.${preferenceId(p)}`;
+const slotSurface = (surface) => surface === 'display' ? 'run' : surface;
+const slotOfChoice = (choice, surface) => Object.entries(platformSlotMapping()).find(([, slot]) => slot[slotSurface(surface)] === choice)?.[0] ?? null;
+function sharedPlatformSlot(p) {
+  const stored = localStorage.getItem(platformSlotKey(p));
+  if (stored && platformSlotMapping()[stored]) return stored;
+  for (const surface of ['display', 'build']) {
+    const legacy = localStorage.getItem(legacySurfaceChoiceKey(p, surface)), slot = legacy && slotOfChoice(legacy, surface);
+    if (slot) return slot;
+  }
+  return null;
+}
+/** The platform the shared slot selects on this surface, or null when no slot is chosen yet. */
+const slotChoice = (p, surface) => { const slot = sharedPlatformSlot(p); return slot ? platformSlotMapping()[slot]?.[slotSurface(surface)] ?? null : null; };
+/** Counts platform intents (a platform press or a surface switch): only the latest one may roll the shared slot back. */
+let platformIntent = 0;
+/**
+ * Choose a platform on a surface: the shared slot follows at once (both surfaces show it). When its save settles without
+ * that platform saved (failed or refused) and nothing was chosen since, the slot goes back too, so both surfaces do.
+ */
+async function choosePlatform(p, surface, choice) {
+  const key = platformSlotKey(p), previous = localStorage.getItem(key), slot = slotOfChoice(choice, surface), intent = ++platformIntent;
+  if (slot) localStorage.setItem(key, slot);
+  try {
+    await savePlatformChoice(p, choice);
+    // Queued behind an earlier save: settle with it (it saves this choice last).
+    if (state.savingPlatform === p.id) await state.platformSaveDone;
+  } finally {
+    const saved = allProjects().find((project) => project.id === p.id)?.manifest;
+    if (intent === platformIntent && (!saved || platformChoiceOf(saved) !== choice)) {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+      if (selected()?.id === p.id) renderDetail(true);
+    }
+  }
+}
 const choicesForSurface = (p, surface) => platformChoices(p.manifest, pluginsView(), surface).options;
 /** Publish stays a tab while a component rebuild is pending: its publishers load only after the rebuild, so the tab shows locked instead of vanishing. */
 const publishTabShown = p => hasProjectPublishers(p) || !!componentsPending(p);
@@ -2980,11 +3021,12 @@ function projectSurface(p) {
 async function useRunPlatform(p) {
   const options = choicesForSurface(p, 'display').filter(choice => projectSurface(p) !== 'publish' || !headsetChoice(choice)), current = platformChoiceOf(p.manifest);
   if (!options.length || options.includes(current) && !isPackagedHeadset(p.manifest)) return;
-  const remembered = localStorage.getItem(surfaceChoiceKey(p, 'display'));
+  const remembered = slotChoice(p, 'display');
   await savePlatformChoice(p, remembered && options.includes(remembered) ? remembered : options[0]);
 }
 async function selectProjectSurface(p, surface) {
   runSurfacePins.delete(p.id);
+  platformIntent++;
   if (surface === 'publish') {
     if (!publishTabShown(p)) return;
     localStorage.setItem(surfaceKey(), surface);
@@ -3010,14 +3052,14 @@ async function selectProjectSurface(p, surface) {
   const options = choicesForSurface(p, surface);
   if (!options.length) return;
   const previous = localStorage.getItem(surfaceKey());
-  const remembered = localStorage.getItem(surfaceChoiceKey(p, surface))
-    ?? (surface === 'build' ? localStorage.getItem(surfaceChoiceKey(p, 'publish')) : null);
+  // The shared slot's platform on this surface; a surface that does not offer it shows its first platform without
+  // changing the slot, so the other surface still shows the slot's own.
+  const remembered = slotChoice(p, surface);
   const current = platformChoiceOf(p.manifest);
-  const choice = remembered && options.includes(remembered) ? remembered : options.includes(current) ? current : options[0];
+  const choice = remembered ? (options.includes(remembered) ? remembered : options[0]) : options.includes(current) ? current : options[0];
   localStorage.setItem(surfaceKey(), surface);
   try {
     if (choice !== platformChoiceOf(p.manifest)) await savePlatformChoice(p, choice);
-    localStorage.setItem(surfaceChoiceKey(p, surface), choice);
     animateDetailHeights(() => renderDetail(true));
   } catch (error) {
     if (previous === null) localStorage.removeItem(surfaceKey());
@@ -3418,7 +3460,7 @@ function renderDetail(force = false) {
   // Until a pending rebuild loads the packagers, Build cannot switch the app to its platform. Its Settings card still
   // shows the sections Build shows unlocked: those of the saved Build choice (else Desktop, Build's first platform).
   const buildLockedByRebuild = !!m && m.kind === 'app' && !(state.run && state.run.phase !== 'idle') && !!componentsPending(p) && projectSurface(p) === 'build';
-  const sm = buildLockedByRebuild ? settingsManifestFor(m, localStorage.getItem(surfaceChoiceKey(p, 'build')) ?? 'host:') : m;
+  const sm = buildLockedByRebuild ? settingsManifestFor(m, slotChoice(p, 'build') ?? 'host:') : m;
   const sp = sm === m ? p : { ...p, manifest: sm };
   // A run started from Build uses the Run tab's platform; Build's own platform stays selected on its tab meanwhile.
   const buildPin = surface === 'build' && runSurfacePins.get(p.id)?.surface === 'build' ? runSurfacePins.get(p.id) : null;
@@ -3441,9 +3483,6 @@ function renderDetail(force = false) {
   const projectActions = manifestButton;
   if (m) {
     localStorage.setItem(surfaceKey(), surface);
-    // A pinned tab shows the Run tab's platform for the run; its own remembered choice stays.
-    // A Build tab locked until rebuild cannot switch to its platform, so the app's platform is not Build's choice then.
-    if (!runSurfacePins.has(p.id) && !buildLockedByRebuild) localStorage.setItem(surfaceChoiceKey(p, surface), platformChoiceOf(m));
   }
   // The app's icon, name and Run live in the header (#run-dock); the card starts at its workflow tabs,
   // which also carry the Folder/JSON actions. A manifest with errors has no tabs, so its actions stand alone.
@@ -3729,8 +3768,7 @@ function renderDetail(force = false) {
     if (!button || button.disabled) return;
     const input = $('#settings [name="platform-choice"]');
     if (input.value === button.dataset.choice) return;
-    await savePlatformChoice(p, button.dataset.choice);
-    localStorage.setItem(surfaceChoiceKey(p, surface), button.dataset.choice);
+    await choosePlatform(p, surface, button.dataset.choice);
   }));
   if (platformGroup) {
     wirePlatformDrag(platformGroup); syncPlatformSlotWidths();
@@ -5906,7 +5944,7 @@ function syncRunDock(p) {
   // Non-apps have no Run; the header still names the selected app. A Build/Publish platform (a packaged headset) does
   // not hide it: Start runs the Run tab's own choice.
   const onRunChoice = choicesForSurface(p, 'display').includes(platformChoiceOf(m)) && !isPackagedHeadset(m);
-  const runChoice = projectSurface(p) === 'display' ? platformChoiceOf(m) : localStorage.getItem(surfaceChoiceKey(p, 'display')) ?? (isPackagedHeadset(m) ? 'host:' : platformChoiceOf(m));
+  const runChoice = projectSurface(p) === 'display' ? platformChoiceOf(m) : (slotChoice(p, 'display') && choicesForSurface(p, 'display').includes(slotChoice(p, 'display')) ? slotChoice(p, 'display') : null) ?? (isPackagedHeadset(m) ? 'host:' : platformChoiceOf(m));
   const unsupported = headsetChoice(runChoice);
   const runnable = !!m && m.kind === 'app' && choicesForSurface(p, 'display').length > 0;
   const available = !onRunChoice || !isHeadset(m) || p.entryExists || !!m?.scripts?.build || (p.canDev && (!p.entryExists || devMode(p)));

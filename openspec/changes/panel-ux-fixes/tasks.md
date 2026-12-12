@@ -119,3 +119,7 @@ Task groups match PR outcome order; master item numbers remain explicit. A PR ti
 ## 28. Instant run switches (master 29)
 - [x] 28.1 Save manifest-backed Run switches through the shared queued writer with immediate redraw, every press counted and rollback on failure.
 - [x] 28.2 Cover quick presses with held saves, the final state after reload and a failed save in a browser test.
+
+## 29. Shared platform selection (master 30)
+- [x] 29.1 Store one selected platform slot per project for Run and Build from the shared slot table, read from the old Run choice first, with fallback that keeps the slot and rollback after a failed save.
+- [x] 29.2 Cover Run/Build sync, reload, fallback, failed save and migration in a browser test.

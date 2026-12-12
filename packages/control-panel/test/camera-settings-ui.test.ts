@@ -37,7 +37,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /function runOptionFields\(p, dialog = false\) \{\n  if \(isPackagedHeadset\(p\.manifest\) \|\| dialog\) return '';[\s\S]*?\)\.dev;/, 'only Dev server stays on the Platform row, never in the dialog');
   assert.match(app, /const buildSettings = !displaySurface[\s\S]*id="build-settings" class="xrb-stack/);
   assert.match(app, /const surfaceKey = \(\) => 'panel\.surface'/);
-  assert.match(app, /surfaceChoiceKey[\s\S]*selectProjectSurface[\s\S]*options\.includes\(current\) \? current[\s\S]*savePlatformChoice[\s\S]*animateDetailHeights\(\(\) => renderDetail\(true\)\)/);
+  assert.match(app, /platformSlotKey[\s\S]*selectProjectSurface[\s\S]*options\.includes\(current\) \? current[\s\S]*savePlatformChoice[\s\S]*animateDetailHeights\(\(\) => renderDetail\(true\)\)/);
   assert.match(style, /\.project-workflow-tabs \{ margin-bottom: 4px; \}/);
   assert.doesNotMatch(style, /\.project-hero-top \{/, 'the app icon and name live in the header, not a title row in the card');
   assert.match(design, /\.xrb-tabs\.xrb-tabs-compact/);

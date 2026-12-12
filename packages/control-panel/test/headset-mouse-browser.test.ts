@@ -26,7 +26,7 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };
     const open = async (surface: 'build' | 'display') => {
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
-      await evaluate(`localStorage.setItem('panel.surface', '${surface}'); Object.keys(localStorage).filter(k => k.startsWith('panel.surfaceChoice.')).forEach(k => localStorage.removeItem(k))`);
+      await evaluate(`localStorage.setItem('panel.surface', '${surface}'); Object.keys(localStorage).filter(k => (k.startsWith('panel.surfaceChoice.') || k.startsWith('panel.platformSlot.'))).forEach(k => localStorage.removeItem(k))`);
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
       await until(`!!document.querySelector('.settings-section-tabs [role="tab"]') && !!document.querySelector('[data-settings-section="ui kit"]')`);

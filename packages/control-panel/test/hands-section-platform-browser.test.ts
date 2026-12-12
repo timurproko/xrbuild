@@ -40,7 +40,7 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };
     const open = async (surface: 'build' | 'display' | 'publish', openTab?: string) => {
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
-      await evaluate(`localStorage.setItem('panel.surface', '${surface}'); Object.keys(localStorage).filter(k => k.startsWith('panel.surfaceChoice.')).forEach(k => localStorage.removeItem(k))`);
+      await evaluate(`localStorage.setItem('panel.surface', '${surface}'); Object.keys(localStorage).filter(k => (k.startsWith('panel.surfaceChoice.') || k.startsWith('panel.platformSlot.'))).forEach(k => localStorage.removeItem(k))`);
       if (openTab) await evaluate(`localStorage.setItem('panel.appSettingsTab', '${openTab}'); localStorage.setItem('panel.appSettingsCollapsed', '1')`);
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
