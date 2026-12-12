@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 export const runtimeEntry = (): string => fileURLToPath(import.meta.resolve('@app/runtime'));
 export const PLUGIN_API_VERSION = 1;
 export { DELIVERED_INPUT_LIMITS } from '@xr-build/control-panel/delivered-app-input';
-export type { DeliveredAppInputV1, DeliveredIdentity, DeliveredSource, DeliveredControl, DeliveredPublication, DeliveredTerminal, DeliveredEvent, DeliveredHandle } from './delivered-input.ts';
+export type { DeliveredAppInputV1, DeliveredIdentity, DeliveredSource, DeliveredControl, DeliveredPublication, DeliveredTerminal, DeliveredEvent, DeliveredHandle, DeliveredControlEvent, DeliveredControlApplied, DeliveredControlIntent, DeliveredControlRefused } from './delivered-input.ts';
 export type { InputCaptureTargetsV1, InputCaptureTarget, InputCaptureTargetState, InputCaptureSnapshot } from '@xr-build/control-panel/capture-targets';
 // Replay foundation: keep independent of capture-format exports for additive merges.
 export * from './recorded-input.ts';
