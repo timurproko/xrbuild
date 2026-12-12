@@ -45,7 +45,11 @@ function fixture(policy: 'native' | 'off' | 'webxr' = 'native') {
   };
 }
 test('native policy only; adoption reuses ingress and gates live synchronously before ACK', async () => {
-  for (const policy of ['off','webxr'] as const) { const f = fixture(policy); assert.equal(f.driver.supported()[0].available, false); f.driver.dispose(); }
+  for (const policy of ['off','webxr'] as const) {
+    const f = fixture(policy); assert.equal(f.driver.supported()[0].available, false);
+    const refused = await f.request('adopt', { trackDescriptors: [track] }); assert.equal(refused.error, 'kind-unavailable');
+    assert.equal(f.adapter.active, false); assert.equal(f.reset, 0, 'preflight refusal cannot acquire/reset'); f.driver.dispose(); f.adapter.dispose();
+  }
   const f = fixture(); await f.adopt(); assert.ok(f.adapter.active); assert.ok(f.reset > 0);
   assert.equal(f.adapter.live(1,1000,0), false); assert.deepEqual(f.adapter.sample(), []); f.driver.dispose(); f.adapter.dispose();
 });
@@ -104,6 +108,23 @@ for (const timing of ['before-native-receipt', 'after-receipt-before-cleanup', '
   if (timing === 'after-release-ack') { live(); assert.equal(f.sent.at(-1).type, 'resync'); }
   f.timeline(); await f.adopt(); // cleanup returned ownership; another replay is admitted
   assert.equal(f.adapter.active, true); f.driver.dispose(); f.adapter.dispose();
+});
+for (const offset of [999, 2000]) test(`managed seek rejects history outside its half-open causal prefix: ${offset}`, async () => {
+  const f = fixture(); await f.adopt(2000);
+  const result = await f.request('consume', { positionMs: 2000, event: f.event(offset), silent: true });
+  assert.equal(result.error, 'event-frontier'); assert.equal(f.adapter.source.visibleCapture, null); f.driver.dispose(); f.adapter.dispose();
+});
+test('managed seek enforces the shared observation count and wall deadline without rendering', async () => {
+  const f = fixture(); await f.adopt(1000);
+  for (let n = 0; n < 2000; n++) {
+    const e = f.event(n / 4); (e.data as any).frame.hands = [];
+    assert.ok((await f.request('consume', { positionMs: 1000, event: e, silent: true })).ack);
+  }
+  assert.equal((await f.request('consume', { positionMs: 1000, event: f.event(501), silent: true })).error, 'reconstruction-bound');
+  assert.equal(f.adapter.source.visibleCapture, null); f.driver.dispose(); f.adapter.dispose();
+  const g = fixture(); await g.adopt(2000); g.advance(5001);
+  assert.equal((await g.request('control', { action: 'reconstructionComplete', positionMs: 2000 })).error, 'reconstruction-timeout');
+  g.driver.dispose(); g.adapter.dispose();
 });
 test('Pause can freeze the acknowledged position ahead of the last render sample', async () => {
   const f = fixture(); await f.adopt(); await f.complete();
