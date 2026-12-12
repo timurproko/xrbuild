@@ -18,16 +18,16 @@ const skip = !exe ? 'Set XRB_TEST_NATIVE_WORKSPACE or XRB_DELIVERED_INPUT_FIXTUR
 // One real fixture process: production renderer/client/transport and the ordinary authenticated broker.
 async function launch() {
   await fs.mkdir(root, { recursive: true }); const home = await fs.mkdtemp(path.join(root, 'case-')), app = path.join(home, 'app'); await fs.mkdir(app);
-  const html = '<!doctype html><meta charset="utf-8"><textarea id="edit"></textarea><script>if(window===top)document.getElementById("edit").focus();document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("beforeinput",e=>{if(window.blockEdit)e.preventDefault()});document.addEventListener("compositionstart",()=>{if(window.forgeOnStart){window.forgeOnStart=false;document.getElementById("edit").dispatchEvent(new CompositionEvent("compositionend",{data:"",bubbles:true}))}});</script>';
+  const html = '<!doctype html><meta charset="utf-8"><textarea id="edit"></textarea><script>if(window===top)document.getElementById("edit").focus();document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("beforeinput",e=>{if(window.blockEdit)e.preventDefault()});window.frameCount=0;(function f(){window.frameCount++;requestAnimationFrame(f)})();document.addEventListener("compositionstart",()=>{if(window.forgeOnStart){window.forgeOnStart=false;document.getElementById("edit").dispatchEvent(new CompositionEvent("compositionend",{data:"",bubbles:true}))}});</script>';
   await fs.writeFile(path.join(app, 'index.html'), html + '<iframe name="fixture-child" src="child.html"></iframe>');
   for (const file of ['child.html', 'foreign.html']) await fs.writeFile(path.join(app, file), html);
   const trace: string[] = [];
-  const broker = new DeliveredAppInputBroker(undefined, (url, boot, callbacks, now) => connectRawObserver(url, boot, { ...callbacks, packet(bytes) { if (trace.length < 32) trace.push(bytes.subarray(80).toString()); callbacks.packet(bytes); } }, now)), owner = new AbortController(), api = broker.capability({ signal: owner.signal });
+  const broker = new DeliveredAppInputBroker(undefined, (url, boot, callbacks, now) => connectRawObserver(url, boot, { ...callbacks, packet(bytes) { const text = bytes.subarray(80).toString(); if (trace.length < 32 || text.includes('"kind":"register"') && trace.length < 64) trace.push(text); callbacks.packet(bytes); } }, now)), owner = new AbortController(), api = broker.capability({ signal: owner.signal });
   const producer = broker.createProducer({ targetId: 'fixture', runEpoch: 'native-run', surfaceId: 'root', url: 'https://app.local/index.html', enabledKinds: ['mouse', 'keyboard'], origin: 'http://127.0.0.1:5180', routes: [{ surfaceId: 'root', url: 'https://app.local/index.html', enabledKinds: ['mouse', 'keyboard'] }, { surfaceId: 'child', url: 'https://app.local/child.html', enabledKinds: ['keyboard'] }] });
   const child = spawn(exe!, [app, path.join(home, 'cache')], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, APP_DELIVERED_INPUT: JSON.stringify(producer.bootstrap) } });
-  let loaded = 0, output = '', ended = false;
+  let loaded = 0, output = '', ended = false; const controls: any[] = [];
   const closed = once(child, 'close'); child.once('close', () => { ended = true; });
-  const split = new LineSplitter(line => { if (line.startsWith('@delivered ')) producer.attach(JSON.parse(line.slice(11))); else if (line === '@loaded') loaded++; else output += line + '\n'; });
+  const split = new LineSplitter(line => { if (line.startsWith('@delivered ')) producer.attach(JSON.parse(line.slice(11))); else if (line === '@loaded') loaded++; else if (line.startsWith('@control ')) controls.push(JSON.parse(line.slice(9))); else output += line + '\n'; });
   child.stdout.setEncoding('utf8').on('data', data => split.push(data)); child.stderr.setEncoding('utf8').on('data', data => { output += data; });
   child.on('error', error => { output += error.message; });
   const send = (command: string) => child.stdin.write(command + '\n');
@@ -37,7 +37,7 @@ async function launch() {
     owner.abort(); broker.close(); split.flush();
     assert.equal(ended, true, output); assert.equal(child.exitCode, 0, output);
   };
-  return { api, send, trace, finish, get output() { return output; }, get loaded() { return loaded; }, get ended() { return ended; } };
+  return { api, send, trace, finish, controls, get output() { return output; }, get loaded() { return loaded; }, get ended() { return ended; } };
 }
 test('real native document registers, delivers typing and fences document replacement', { skip }, async () => {
   const f = await launch(), { api, send, trace } = f;
@@ -180,5 +180,48 @@ test('a capture-loss cancel never precedes a down delayed past the deadline: the
     const end = seen.at(-1) as DeliveredEvent; assert.equal(end.kind, 'terminal'); assert.equal(end.kind === 'terminal' && end.reason, 'capture-order-lost');
     assert.ok(!seen.some(e => e.kind === 'publication' && e.data.type === 'cancel'), JSON.stringify(seen));
     await wait(() => api.sources().sources.length === 0, 'Faulted source remained available'); assert.equal(f.ended, false);
+  } finally { await f.finish(); }
+});
+
+test('the document frame hook applies Pause/Resume with in-band frontiers, fences stale commands and re-applies after navigation', { skip }, async () => {
+  const f = await launch(), { api, send, controls } = f;
+  const frames = async () => { const mark = f.output.length; send('frames'); return Number(await wait(() => /fixture:frames:(\d+)/.exec(f.output.slice(mark))?.[1], 'No frame count: ' + f.output)); };
+  const settle = () => new Promise(r => setTimeout(r, 300));
+  const result = (commandId: string, phase?: string) => wait(() => controls.find(c => c.commandId === commandId && (!phase || c.phase === phase)), `No ${commandId} result: ` + JSON.stringify(controls));
+  try {
+    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    const source = api.sources().sources[0], handle = api.observe(source);
+    const command = (commandId: string, revision: number, paused: boolean, extra = {}) => send('pause ' + JSON.stringify({ version: 1, runEpoch: 'native-run', documentEpoch: source.documentEpoch, sourceEpoch: source.sourceEpoch, commandId, revision, baseRevision: revision - 1, paused, ...extra }));
+    assert.ok(f.trace.some(t => t.includes('"kind":"register"') && t.includes('"control":{"commandId":null,"paused":false,"revision":0}')), f.trace.join('\n'));
+    const before = await frames(); await settle(); assert.ok(await frames() > before, 'Frames are not running before Pause');
+    send('key'); const typed = await readUntil(handle, 'key before pause', seen => seen.some(e => e.kind === 'publication' && e.data.type === 'up'), () => f.output);
+    command('p1', 1, true);
+    const paused = await readUntil(handle, 'applied pause', seen => seen.some(e => e.kind === 'control'), () => f.output);
+    const edge = paused.at(-1) as any; assert.equal(edge.kind, 'control'); assert.equal(edge.paused, true); assert.equal(edge.revision, 1);
+    const lastKey = [...typed, ...paused].filter(e => e.kind === 'publication' && e.inputKind === 'keyboard').at(-1)!;
+    assert.equal(edge.sourceSequences.keyboard, lastKey.sourceSequence); assert.ok(lastKey.sequence < edge.sequence);
+    const receipt = await result('p1', 'applied'); assert.equal(receipt.sequence, edge.sequence); assert.equal(receipt.paused, true);
+    // Held frames: the count is frozen, yet input and controls are still serviced and published after the frontier.
+    const frozen = await frames(); await settle(); assert.equal(await frames(), frozen, 'Frames advanced while paused');
+    send('key'); const during = await readUntil(handle, 'key while paused', seen => seen.some(e => e.kind === 'publication' && e.data.type === 'down'), () => f.output);
+    assert.ok(during.every(e => e.kind !== 'publication' || e.sequence > edge.sequence));
+    // Fences: other document, revision gap, conflicting reuse; an identical duplicate gets the cached receipt.
+    command('x1', 2, false, { documentEpoch: 'other' }); assert.equal((await result('x1')).reason, 'stale-document');
+    command('x2', 5, false, { baseRevision: 1 }); assert.equal((await result('x2')).reason, 'revision');
+    command('p1', 1, false); assert.equal((await result('p1', 'refused')).reason, 'conflict');
+    const count = controls.length; command('p1', 1, true); await wait(() => controls.length > count, 'No duplicate answer'); assert.deepEqual(controls.at(-1), receipt);
+    send('status ' + JSON.stringify({ commandId: 'p1' })); await wait(() => controls.length > count + 1, 'No status answer'); assert.deepEqual(controls.at(-1), receipt);
+    command('p2', 2, false);
+    const resumed = await readUntil(handle, 'applied resume', seen => seen.some(e => e.kind === 'control'), () => f.output);
+    const resume = resumed.at(-1) as any; assert.equal(resume.paused, false); assert.ok(resume.sequence > edge.sequence); assert.equal((await result('p2', 'applied')).sequence, resume.sequence);
+    const running = await frames(); await settle(); assert.ok(await frames() > running, 'Frames did not resume');
+    // Navigation while paused: the new document gets the applied state before it registers, as its only initial receipt.
+    command('p3', 3, true); await result('p3', 'applied'); const previous = f.loaded; send('root');
+    await wait(() => f.loaded > previous && api.sources().sources[0]?.available && api.sources().sources[0].documentEpoch !== source.documentEpoch, 'No re-registration: ' + f.output);
+    assert.ok(f.trace.some(t => t.includes('"kind":"register"') && t.includes('"control":{"commandId":"p3","paused":true,"revision":3}')), f.trace.join('\n'));
+    const held = await frames(); await settle(); assert.equal(await frames(), held, 'A new document ran frames while the run was paused');
+    command('p4', 4, false); assert.equal((await result('p4')).reason, 'stale-document');
+    const next = api.sources().sources[0]; send('pause ' + JSON.stringify({ version: 1, runEpoch: 'native-run', documentEpoch: next.documentEpoch, sourceEpoch: next.sourceEpoch, commandId: 'p5', revision: 4, baseRevision: 3, paused: false }));
+    assert.equal((await result('p5', 'applied')).paused, false); const after = await frames(); await settle(); assert.ok(await frames() > after, 'Frames did not resume in the new document');
   } finally { await f.finish(); }
 });

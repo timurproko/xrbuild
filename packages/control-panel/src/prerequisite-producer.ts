@@ -96,7 +96,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // cef_client.h, main.cpp, observer), explicit overflow faults, the recorded-input CEF target link and fixture commands.
 // Re-reviewed after the PR 189 follow-ups: private native composition start, renderer-ordered capture loss with its
 // deadline fault, new terminal reasons and fixture-only hold/delay commands. No consumer, resource, pin or recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '44b6671f56423af71c3c7b641bdb7929640132b43d0dbec80904568c142cca6c';
+// Re-reviewed after applied Desktop Pause: the observer's document frame hook, kSetAppliedPause/kAppliedPauseStatus/
+// kPauseApplied host channel ids and decoders, main.cpp routing (no kPause=1 for hooked runs) and fixture commands.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'eda52ec46bd96d95e84122f4f348bebdb744a61f7b638dae647f0155233050f0';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

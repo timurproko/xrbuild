@@ -45,11 +45,15 @@ enum MessageType : uint8_t {
   kDebugImage = 10,  // 10..17: streams 0..7
   kDebugOverlay = 18, // u8 visible: host-owned overlay state, starts hidden; retained for reconnects
   kPause = 19,        // u8 paused: the page holds its frame loop while 1; starts 0, retained for reconnects
+                      // (never 1 for a run whose delivered-input observer applies Pause itself)
+  kPauseApplied = 20, // utf8 JSON: an applied/refused/status result of kSetAppliedPause (see deliveredinput::Browser)
   kPageFrame = 100,  // page -> host: f64 pageTimeMs, f32 fps
   kSetView = 101,    // page -> host: u8 stereo  asks for 3D (1) or 2D (0); the host answers with kView
   kSetCameras = 102, // control panel -> host: u8 enabled; stream input debug images without restarting
   kSetProjection = 103, // control panel -> host: u8 orthographic; the host answers with kProjection
   kSetPause = 107,      // control panel -> host: u8 paused; the host answers with kPause
+  kSetAppliedPause = 108,    // control panel -> host: utf8 JSON command bound to run/document/source/id/revision
+  kAppliedPauseStatus = 109, // control panel -> host: utf8 JSON {commandId}; answered with kPauseApplied
   kDebugControl = 106,  // client -> host: utf8 JSON, "watch" (replaces this client's watch list) or a page's
                         // own "declare" / "data" (app.* and core.* topics); handled by the Server itself
 };

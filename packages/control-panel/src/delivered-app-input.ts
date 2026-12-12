@@ -7,7 +7,11 @@ export interface DeliveredSource extends DeliveredIdentity { captureReady: false
 export interface DeliveredControl { supported: false }
 export interface DeliveredPublication extends DeliveredIdentity { kind: 'publication'; sequence: number; sourceSequence: number; inputKind: 'mouse' | 'keyboard'; observedMs: number; arrivalMs: number; sourceTimeMs: number; eventTimeMs: number | null; uncertaintyMs: number; data: Readonly<Record<string, unknown>> }
 export interface DeliveredTerminal extends DeliveredIdentity { kind: 'terminal'; reason: string; lastAcceptedSequence: number; firstMissingSequence: number | null }
-export type DeliveredEvent = DeliveredPublication | DeliveredTerminal;
+/** An applied Pause/Resume edge in the document's own order: a half-open frontier. Publications with a lower sequence
+ * precede it, higher ones follow it; the record classifies no input. `sourceSequences` are the per-kind watermarks. */
+export interface DeliveredControlApplied extends DeliveredIdentity { kind: 'control'; phase: 'applied'; sequence: number; commandId: string; revision: number; paused: boolean; sourceSequences: { mouse: number; keyboard: number }; sourceTimeMs: number; observedMs: number; arrivalMs: number }
+export type DeliveredControlEvent = DeliveredControlApplied;
+export type DeliveredEvent = DeliveredPublication | DeliveredControlEvent | DeliveredTerminal;
 export interface DeliveredHandle { readonly startAfterSequence: number; read(): Promise<DeliveredEvent | null>; close(): void }
 export interface DeliveredAppInputV1 { readonly version: 1; readonly limits: typeof DELIVERED_INPUT_LIMITS; sources(): { revision: number; sources: DeliveredSource[] }; subscribeSources(listener: (state: { revision: number; sources: DeliveredSource[] }) => void): () => void; observe(identity: Pick<DeliveredIdentity, 'sourceId' | 'sourceEpoch' | 'documentEpoch'>, options?: { signal?: AbortSignal }): DeliveredHandle }
 const token = (s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f\x7f]/.test(s);
@@ -34,15 +38,16 @@ function validateData(kind: 'mouse' | 'keyboard', data: any) {
 }
 function own<T>(value: T): T { const copy = structuredClone(value); const freeze = (v: any) => { if (v && typeof v === 'object') { Object.values(v).forEach(freeze); Object.freeze(v); } }; freeze(copy); return copy; }
 const identity = (s: DeliveredIdentity): DeliveredIdentity => ({ sourceId: s.sourceId, sourceEpoch: s.sourceEpoch, runEpoch: s.runEpoch, documentEpoch: s.documentEpoch, targetId: s.targetId, surfaceId: s.surfaceId });
-interface RecordEntry { event: DeliveredPublication; size: number }
+// Handles follow an internal slot order, so events without a document sequence can keep their place in the stream.
+interface RecordEntry { event: DeliveredPublication | DeliveredControlEvent; size: number; slot: number }
 class Handle implements DeliveredHandle {
   readonly startAfterSequence: number;
-  private sequence: number; private end: DeliveredTerminal | null = null; private closed = false; private waiting: ((value: DeliveredEvent | null) => void) | null = null;
+  private sequence: number; private slot: number; private end: DeliveredTerminal | null = null; private closed = false; private waiting: ((value: DeliveredEvent | null) => void) | null = null;
   private stops: (() => void)[] = [];
   private producer: DeliveredProducer; private released: () => void;
   constructor(producer: DeliveredProducer, signals: (AbortSignal | undefined)[], released: () => void) {
     this.producer = producer; this.released = released;
-    this.startAfterSequence = this.sequence = producer.descriptor!.lastSequence;
+    this.startAfterSequence = this.sequence = producer.descriptor!.lastSequence; this.slot = producer.slot;
     for (const signal of signals) if (signal) { const abort = () => this.terminate('owner-retired'); signal.addEventListener('abort', abort, { once: true }); this.stops.push(() => signal.removeEventListener('abort', abort)); if (signal.aborted) abort(); }
   }
   read(): Promise<DeliveredEvent | null> { if (this.waiting) return Promise.reject(new Error('One observation read may be pending')); const value = this.next(); return value === undefined ? new Promise(resolve => { this.waiting = resolve; }) : Promise.resolve(value); }
@@ -50,10 +55,10 @@ class Handle implements DeliveredHandle {
     if (this.end) { const e = this.end; this.end = null; return e; }
     if (this.closed) return null;
     const p = this.producer;
-    if (p.records[0] && this.sequence + 1 < p.records[0].event.sequence) { this.terminate('subscriber-overflow'); return this.next(); }
-    const item = p.records.find(r => r.event.sequence === this.sequence + 1);
+    if (p.records[0] && this.slot + 1 < p.records[0].slot) { this.terminate('subscriber-overflow'); return this.next(); }
+    const item = p.records.find(r => r.slot === this.slot + 1);
     if (!item) return undefined;
-    this.sequence = item.event.sequence; return own(item.event);
+    this.slot = item.slot; if ('sequence' in item.event) this.sequence = item.event.sequence; return own(item.event);
   }
   notify() { if (!this.waiting) return; const value = this.next(); if (value === undefined) return; const resolve = this.waiting; this.waiting = null; resolve(value); }
   terminate(reason: string) { if (this.closed) return; this.end = own({ ...identity(this.producer.descriptor!), kind: 'terminal', reason, lastAcceptedSequence: this.sequence, firstMissingSequence: reason.includes('overflow') ? this.sequence + 1 : null }); this.closed = true; this.released(); for (const stop of this.stops.splice(0)) stop(); this.notify(); }
@@ -96,8 +101,8 @@ export class DeliveredAppInputBroker {
 export class DeliveredProducer {
   readonly bootstrap: RawObserverBootstrap & { runEpoch: string; routes: DeliveredRoute[] };
   descriptor: DeliveredSource | null = null;
-  readonly records: RecordEntry[] = []; readonly handles = new Set<Handle>();
-  private connection: ReturnType<typeof connectRawObserver> | null = null; private wire = 0; private offset: number | null = null; private uncertainty: number | null = null; private retired = false; private kindSequences = { mouse: 0, keyboard: 0 }; private sourceTimes = { mouse: -1, keyboard: -1 }; private observed = -1; private lastTransaction = 0; private openTransactions = new Map<number, string>(); private generation = 0;
+  readonly records: RecordEntry[] = []; readonly handles = new Set<Handle>(); slot = 0;
+  private connection: ReturnType<typeof connectRawObserver> | null = null; private wire = 0; private offset: number | null = null; private uncertainty: number | null = null; private retired = false; private kindSequences = { mouse: 0, keyboard: 0 }; private sourceTimes = { mouse: -1, keyboard: -1 }; private observed = -1; private lastTransaction = 0; private openTransactions = new Map<number, string>(); private applied: { paused: boolean; revision: number; commandId: string | null } | null = null; private generation = 0;
   private broker: DeliveredAppInputBroker; readonly info: DeliveredLaunch;
   constructor(broker: DeliveredAppInputBroker, info: DeliveredLaunch) { this.broker = broker; this.info = info; this.bootstrap = { version: 1, token: randomBytes(32).toString('hex'), epoch: randomBytes(32).toString('hex'), origin: info.origin, runEpoch: info.runEpoch, routes: info.routes! }; }
   attach(receipt: unknown) {
@@ -117,14 +122,16 @@ export class DeliveredProducer {
       check(bytes.length >= 80 && bytes.length <= 128 * 1024 && bytes[0] === 25 && bytes[1] === 1 && bytes[2] === 0 && bytes[3] === 0 && time(bytes.readDoubleLE(8)) && bytes.subarray(16, 80).toString() === this.bootstrap.epoch && bytes.readUInt32LE(4) === this.wire + 1); this.wire++;
       const m = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(80))); check(m && typeof m === 'object');
       if (m.kind === 'register') {
-        fields(m, ['kind', 'documentEpoch', 'documentGeneration', 'sourceEpoch', 'runEpoch', 'surfaceId', 'url', 'clock', 'focused']); fields(m.clock, ['offsetMs', 'uncertaintyMs']);
+        fields(m, ['kind', 'documentEpoch', 'documentGeneration', 'sourceEpoch', 'runEpoch', 'surfaceId', 'url', 'clock', 'focused', 'control']); fields(m.clock, ['offsetMs', 'uncertaintyMs']); fields(m.control, ['paused', 'revision', 'commandId']);
+        check(typeof m.control.paused === 'boolean' && integer(m.control.revision) && (m.control.commandId === null ? m.control.revision === 0 : token(m.control.commandId) && m.control.commandId.length <= 80));
         const route = this.info.routes!.find(r => r.url === m.url && r.surfaceId === m.surfaceId);
         check(route && integer(m.documentGeneration) && m.documentGeneration > this.generation && typeof m.focused === 'boolean' && token(m.documentEpoch) && token(m.sourceEpoch) && m.runEpoch === this.info.runEpoch && [m.sourceEpoch, m.documentEpoch].every(v => v !== this.bootstrap.token && v !== this.bootstrap.epoch) && Number.isFinite(m.clock.offsetMs) && time(m.clock.uncertaintyMs) && m.clock.uncertaintyMs <= 50);
-        this.generation = m.documentGeneration; this.retireDocument('document-replaced'); this.kindSequences = { mouse: 0, keyboard: 0 }; this.sourceTimes = { mouse: -1, keyboard: -1 }; this.observed = -1; this.lastTransaction = 0; this.openTransactions.clear();
+        this.generation = m.documentGeneration; this.retireDocument('document-replaced'); this.kindSequences = { mouse: 0, keyboard: 0 }; this.sourceTimes = { mouse: -1, keyboard: -1 }; this.observed = -1; this.lastTransaction = 0; this.openTransactions.clear(); this.applied = { ...m.control };
         this.descriptor = { ...identity({ sourceId: randomUUID(), sourceEpoch: m.sourceEpoch, runEpoch: this.info.runEpoch, documentEpoch: m.documentEpoch, targetId: this.info.targetId, surfaceId: route.surfaceId }), captureReady: false, captureStage: 'document-dispatch', supportedKinds: route.enabledKinds.filter((k): k is 'mouse' | 'keyboard' => k === 'mouse' || k === 'keyboard'), documentGeneration: m.documentGeneration, initialState: { known: false }, documentClock: { ...m.clock }, enabledKinds: [...route.enabledKinds], available: false, reason: 'clock-unavailable', focused: m.focused, lastSequence: 0, clockMapping: null, control: { supported: false } }; this.refresh(); return;
       }
       const d = this.descriptor; check(d && m.documentEpoch === d.documentEpoch);
       if (m.kind === 'terminal') { check(token(m.reason)); if (m.reason === 'document-retired') { this.retireDocument(m.reason); this.descriptor = null; this.broker.changed(); } else this.close(m.reason); return; }
+      if (m.kind === 'control') { this.control(m, d, bytes.length); return; }
       fields(m, ['kind', 'documentEpoch', 'sequence', 'sourceSequence', 'inputKind', 'observedMs', 'sourceTimeMs', 'uncertaintyMs', 'data'], ['boundary', 'eventTimeMs']);
       check((m.boundary === undefined || typeof m.boundary === 'boolean') && m.kind === 'publication' && integer(m.sequence) && m.sequence === d.lastSequence + 1 && ['mouse', 'keyboard'].includes(m.inputKind) && d.enabledKinds.includes(m.inputKind));
       const kind = m.inputKind as 'mouse' | 'keyboard'; check(m.sourceSequence === this.kindSequences[kind] + 1 && time(m.observedMs) && time(m.sourceTimeMs) && time(m.uncertaintyMs) && m.uncertaintyMs <= 50);
@@ -144,13 +151,29 @@ export class DeliveredProducer {
         }
       }
       const size = bytes.length; check(size <= (kind === 'mouse' ? 16 * 1024 : DELIVERED_INPUT_LIMITS.eventBytes));
-      while (this.records.length >= DELIVERED_INPUT_LIMITS.records || this.records.reduce((n, r) => n + r.size, 0) + size > DELIVERED_INPUT_LIMITS.bytes) { const old = this.records.shift()!; this.broker.free(old.size); }
-      if (!this.broker.reserve(size)) { this.close('producer-overflow'); return; }
+      if (!this.store(size)) return;
       const event: DeliveredPublication = own({ ...identity(d), kind: 'publication', sequence: m.sequence, sourceSequence: m.sourceSequence, inputKind: kind, observedMs: m.observedMs, sourceTimeMs: m.sourceTimeMs, eventTimeMs: m.eventTimeMs ?? null, uncertaintyMs: m.uncertaintyMs, arrivalMs: this.broker.now(), data: m.data });
-      this.sourceTimes[kind] = m.sourceTimeMs; this.observed = m.observedMs; this.kindSequences[kind] = m.sourceSequence; d.lastSequence = m.sequence; if (m.data.type === 'focus') d.focused = m.data.focused; this.records.push({ event, size });
+      this.sourceTimes[kind] = m.sourceTimeMs; this.observed = m.observedMs; this.kindSequences[kind] = m.sourceSequence; d.lastSequence = m.sequence; if (m.data.type === 'focus') d.focused = m.data.focused; this.records.push({ event, size, slot: ++this.slot });
       // Every accepted publication changes the published descriptor (sequence, maybe focus): one coherent revisioned snapshot.
       this.broker.changed(); for (const h of this.handles) h.notify();
     } catch { this.close('invalid-input'); }
+  }
+  private store(size: number) {
+    while (this.records.length >= DELIVERED_INPUT_LIMITS.records || this.records.reduce((n, r) => n + r.size, 0) + size > DELIVERED_INPUT_LIMITS.bytes) { const old = this.records.shift()!; this.broker.free(old.size); }
+    if (!this.broker.reserve(size)) { this.close('producer-overflow'); return false; }
+    return true;
+  }
+  // In-band control: an applied edge takes the next document sequence and must carry the exact per-kind watermarks seen
+  // so far; a native refusal consumes no sequence or state.
+  private control(m: any, d: DeliveredSource, size: number) {
+    if (m.phase === 'refused') { fields(m, ['kind', 'documentEpoch', 'phase', 'commandId', 'revision', 'reason']); check(token(m.reason)); return; }
+    fields(m, ['kind', 'documentEpoch', 'sourceEpoch', 'phase', 'sequence', 'commandId', 'revision', 'paused', 'sourceSequences', 'sourceTimeMs', 'observedMs']); fields(m.sourceSequences, ['mouse', 'keyboard']);
+    check(m.phase === 'applied' && m.sourceEpoch === d.sourceEpoch && m.sequence === d.lastSequence + 1 && token(m.commandId) && m.commandId.length <= 80 && typeof m.paused === 'boolean' && this.applied && m.revision === this.applied.revision + 1);
+    check(m.sourceSequences.mouse === this.kindSequences.mouse && m.sourceSequences.keyboard === this.kindSequences.keyboard && time(m.sourceTimeMs) && time(m.observedMs) && m.observedMs >= this.observed && size <= 16 * 1024);
+    if (!this.store(size)) return;
+    const event: DeliveredControlApplied = own({ ...identity(d), kind: 'control', phase: 'applied', sequence: m.sequence, commandId: m.commandId, revision: m.revision, paused: m.paused, sourceSequences: { ...m.sourceSequences }, sourceTimeMs: m.sourceTimeMs, observedMs: m.observedMs, arrivalMs: this.broker.now() });
+    this.observed = m.observedMs; d.lastSequence = m.sequence; this.applied = { paused: m.paused, revision: m.revision, commandId: m.commandId }; this.records.push({ event, size, slot: ++this.slot });
+    this.broker.changed(); for (const h of this.handles) h.notify();
   }
   private retireDocument(reason: string) { for (const h of [...this.handles]) h.terminate(reason); for (const r of this.records.splice(0)) this.broker.free(r.size); }
   close(reason = 'source-retired') { if (this.retired) return; this.retired = true; this.retireDocument(reason); this.connection?.close(); if (this.descriptor) { this.descriptor.reason = reason; this.descriptor.available = false; } this.broker.remove(this); }

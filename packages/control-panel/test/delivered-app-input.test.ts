@@ -14,12 +14,13 @@ function fixture(options: { clock?: boolean; kinds?: string[] } = {}) {
   const send = (value: object) => {
     const text = Buffer.from(JSON.stringify(value)), bytes = Buffer.alloc(80 + text.length); bytes[0] = 25; bytes[1] = 1; bytes.writeUInt32LE(++wire, 4); Buffer.from(producer.bootstrap.epoch).copy(bytes, 16); text.copy(bytes, 80); callbacks.packet(bytes);
   };
-  const register = (documentEpoch = 'doc') => send({ kind: 'register', documentEpoch, documentGeneration: ++generation, focused: true, sourceEpoch: 'source-' + documentEpoch, runEpoch: 'run', surfaceId: 'surface', url: 'https://app.local/index.html', clock: { offsetMs: 5000, uncertaintyMs: 0 } });
+  const register = (documentEpoch = 'doc') => send({ kind: 'register', documentEpoch, documentGeneration: ++generation, focused: true, sourceEpoch: 'source-' + documentEpoch, runEpoch: 'run', surfaceId: 'surface', url: 'https://app.local/index.html', clock: { offsetMs: 5000, uncertaintyMs: 0 }, control: { paused: false, revision: 0, commandId: null } });
   const ready = () => send({ kind: 'ready', documentEpoch: 'doc', commandId: 0, revision: 0, paused: false, frontierMs: 5000, appliedMs: 5000, throughSequence: 0 });
   register(); if (options.clock !== false) callbacks.clock(1000, 5000, 5000, 1000);
   const open = () => api.observe(api.sources().sources[0]);
   const event = (sequence: number, data: object = { type: 'focus', focused: true }, inputKind = 'keyboard', sourceSequence = sequence, extra = {}) => send({ kind: 'publication', documentEpoch: 'doc', sequence, sourceSequence, inputKind, observedMs: 5001, sourceTimeMs: 1, uncertaintyMs: 0, data, ...extra });
-  return { broker, producer, owner, api, open, send, event, ready, register, get callbacks() { return callbacks; }, get closed() { return closed; }, close() { broker.close(); } };
+  const applied = (sequence: number, revision: number, paused: boolean, sourceSequences = { mouse: 0, keyboard: 0 }, extra = {}) => send({ kind: 'control', phase: 'applied', documentEpoch: 'doc', sourceEpoch: 'source-doc', sequence, commandId: 'c' + revision, revision, paused, sourceSequences, sourceTimeMs: 1, observedMs: 5001, ...extra });
+  return { broker, producer, owner, api, open, send, event, ready, register, applied, get callbacks() { return callbacks; }, get closed() { return closed; }, close() { broker.close(); } };
 }
 const text = (transactionId: number, phase = 'commit', value = 'fixture text') => ({ type: 'text', transactionId, transactionSequence: transactionId, phase, route: 'native-default', text: value, inputType: 'insertText', isComposing: false });
 const mouse = () => ({ type: 'move', pointerId: 1, button: -1, buttons: 0, modifiers: 0, mode: 'absolute', x: .25, y: .5, viewport: { width: 640, height: 480, scale: 1, generation: 0 } });
@@ -114,6 +115,22 @@ test('an older open composition may only close after the next starts, once', asy
   } finally { f.close(); }
   const g = fixture(), k = g.open();
   try { g.event(1, composing(1, 'a')); g.event(2, composing(2, 'b')); await k.read(); await k.read(); g.event(3, composing(1, 'c')); assert.equal((await k.read())?.kind, 'terminal'); } finally { g.close(); }
+});
+test('an in-band applied control record is a half-open frontier with exact per-kind watermarks', async () => {
+  const f = fixture(), h = f.open();
+  try {
+    f.event(1, text(1)); f.event(2, mouse(), 'mouse', 1); f.applied(3, 1, true, { mouse: 1, keyboard: 1 }); f.event(4, text(2), 'keyboard', 2);
+    f.send({ kind: 'control', phase: 'refused', documentEpoch: 'doc', commandId: 'late', revision: 9, reason: 'revision' });
+    const events: DeliveredEvent[] = []; for (let i = 0; i < 4; i++) events.push((await h.read())!);
+    assert.deepEqual(events.map(e => e.kind), ['publication', 'publication', 'control', 'publication']);
+    const edge = events[2]; assert.ok(edge.kind === 'control' && edge.phase === 'applied' && edge.paused && edge.revision === 1 && edge.sequence === 3);
+    // Half-open: lower sequences precede the edge, higher follow it; the record itself carries no input.
+    assert.ok(events.every(e => e.kind !== 'publication' || e.sequence !== 3)); assert.equal(f.api.sources().sources[0].lastSequence, 4);
+  } finally { f.close(); }
+  for (const [name, bad] of [['wrong watermark', (f: ReturnType<typeof fixture>) => f.applied(2, 1, true, { mouse: 0, keyboard: 0 })], ['revision gap', (f: ReturnType<typeof fixture>) => f.applied(2, 2, true, { mouse: 0, keyboard: 1 })], ['sequence gap', (f: ReturnType<typeof fixture>) => f.applied(3, 1, true, { mouse: 0, keyboard: 1 })], ['other source', (f: ReturnType<typeof fixture>) => f.applied(2, 1, true, { mouse: 0, keyboard: 1 }, { sourceEpoch: 'other' })]] as const) {
+    const f = fixture(), h = f.open();
+    try { f.event(1, text(1)); await h.read(); bad(f); assert.equal((await h.read())?.kind, 'terminal', name); } finally { f.close(); }
+  }
 });
 test('clock discontinuity retires observation independently of input traffic', async () => {
   const f = fixture(), h = f.open(); try { const pending = h.read(); f.callbacks.clock(1000, 6000, 6000, 1000); assert.equal((await pending)?.kind, 'terminal'); assert.equal(f.api.sources().sources.length, 0); } finally { f.close(); }

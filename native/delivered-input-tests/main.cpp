@@ -52,6 +52,8 @@ int main(int argc, char** argv) {
   client->onConsole = [](const std::string& line) { std::cerr << "[fixture page] " << line << '\n'; };
   client->onLoadError = [](const std::string& line) { std::cerr << "[fixture load] " << line << '\n'; };
   client->deliveredInput = std::make_shared<deliveredinput::Browser>(bootstrap);
+  // The fixture's stand-in for the host channel: the same results the host publishes as kPauseApplied.
+  client->deliveredInput->onControl = [](const nlohmann::json& result) { std::cout << "@control " << result.dump() << '\n'; };
   if (!client->deliveredInput->start()) return 5;
   client->focus(true); // Virtual browser focus only: no foreground activation or OS input injection.
   std::cout << "@delivered " << client->deliveredInput->receipt().dump() << '\n';
@@ -72,7 +74,12 @@ int main(int argc, char** argv) {
       const auto command = pending.substr(0, at); pending.erase(0, at + 1);
       if (command == "quit") { done = true; break; }
       if (!client->browser()) continue;
-      if (command == "stale") client->stale();
+      if (command.starts_with("pause ") || command.starts_with("status ")) {
+        const bool pause = command.starts_with("pause "); const auto json = nlohmann::json::parse(command.substr(pause ? 6 : 7), nullptr, false);
+        if (pause) client->deliveredInput->setAppliedPause(json); else client->deliveredInput->appliedPauseStatus(json);
+      }
+      else if (command == "frames") client->browser()->GetMainFrame()->ExecuteJavaScript("console.log('fixture:frames:'+window.frameCount)", "https://app.local/fixture", 0);
+      else if (command == "stale") client->stale();
       else if (command == "forged") client->forged();
       else if (command == "key") { client->key(WM_KEYDOWN, 'A', 0x001e0001); client->key(WM_CHAR, 'a', 0x001e0001); client->key(WM_KEYUP, 'A', 0xc01e0001); }
       else if (command == "mouse" || command == "wheel") {

@@ -1,5 +1,5 @@
 #pragma once
-// Read-only managed-document observation. No capture files, replay or applied-control grant.
+// Managed-document observation plus applied Pause/Resume receipts. No capture files or replay.
 #include "host_channel.h"
 #include "recorded_input_authority.h"
 #include "include/cef_browser.h"
@@ -7,6 +7,8 @@
 #include "include/cef_v8.h"
 #include <nlohmann/json.hpp>
 #include <deque>
+#include <functional>
+#include <optional>
 #include <memory>
 #include <mutex>
 
@@ -32,7 +34,16 @@ class Browser : public std::enable_shared_from_this<Browser> {
   // A button transition the native client sent to the page (capture-loss ordering evidence).
   void mouseTransitionSent() { ++sentTransitions_; }
   bool message(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefProcessId, CefRefPtr<CefProcessMessage>);
+  // Applied Pause/Resume (UI thread). The document's private frame hook applies the edge; only its own report is a
+  // receipt. Results (applied/refused/status) go to onControl, which the host publishes as kPauseApplied.
+  void setAppliedPause(const Json& command);
+  void appliedPauseStatus(const Json& query);
+  std::function<void(const Json&)> onControl;
  private:
+  struct Applied { bool paused = false; uint64_t revision = 0; std::string commandId; };
+  void refuse(const Json& command, const char* reason, bool inBand);
+  void reply(Json);
+  Json appliedJson() const;
   bool append(Json, bool control = false);
   std::vector<uint8_t> next();
   void grant();
@@ -60,6 +71,10 @@ class Browser : public std::enable_shared_from_this<Browser> {
   void captureDeadline(uint64_t serial);
   std::atomic<int> fault_{0};
   bool terminalSent_ = false;
+  Applied applied_;
+  std::optional<Json> command_;     // the one edge sent to the document and not yet applied
+  uint64_t controlSequence_ = 0;    // sequence of the in-band applied record of command_, 0 when none yet
+  std::deque<std::pair<std::string, Json>> receipts_;  // commandId -> {command, receipt}; bounded
 };
 class Renderer : public CefV8Handler {
  public:
@@ -72,7 +87,7 @@ class Renderer : public CefV8Handler {
   bool Execute(const CefString&, CefRefPtr<CefV8Value>, const CefV8ValueList&, CefRefPtr<CefV8Value>&, CefString&) override;
   IMPLEMENT_REFCOUNTING(Renderer);
  private:
-  void invoke(const char*, const CefV8ValueList&);
+  CefRefPtr<CefV8Value> invoke(const char*, const CefV8ValueList&);
   void send(const std::string&);
   CefRefPtr<CefFrame> frame_;
   CefRefPtr<CefV8Context> context_;

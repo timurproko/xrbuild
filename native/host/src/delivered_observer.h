@@ -16,6 +16,15 @@ const windowValue=k=>{const d=desc(window,k);if(!d||!d.get)throw Error('Missing 
 const width=windowValue('innerWidth'),height=windowValue('innerHeight'),scale=windowValue('devicePixelRatio');
 let active=false,stopped=false,focused=false,sequence=0,transaction=0,tx=null,inComposition=false,generation=0,held=create(null),heldCount=0,allowed=create(null),cancelTimer=null,nativeEnds=[],domEnded=false,pendingEnds=[],transitions=0,losses=[],nativeStarts=0;
 const counts={mouse:0,keyboard:0},listeners=[];
+// Private document frame hold for Pause: installed before app scripts and kept for the document's lifetime (observation
+// retirement neither releases nor freezes frames). Same semantics as the runtime's frame pause: held callbacks are
+// requested again on Resume and the last frame stays on screen. Native never sends this document the runtime Pause.
+const frameRequest=window.requestAnimationFrame,frameCancel=window.cancelAnimationFrame;
+let framePaused=false,frameNext=-1,frameHeld=create(null),frameScheduled=create(null),applied={paused:false,revision:0,commandId:null};
+function requestFrame(callback){const id=frameNext--;frameScheduled[id]=apply(frameRequest,window,[t=>{delete frameScheduled[id];if(framePaused)frameHeld[id]=callback;else callback(t);}]);return id;}
+function cancelFrame(id){if(hasOwn(frameScheduled,id)){apply(frameCancel,window,[frameScheduled[id]]);delete frameScheduled[id];return;}if(hasOwn(frameHeld,id)){delete frameHeld[id];return;}apply(frameCancel,window,[id]);}
+function holdFrames(value){if(value===framePaused)return;framePaused=value;if(value)return;const list=frameHeld,ids=keys(list);frameHeld=create(null);for(let i=0;i<ids.length;i++)requestFrame(list[ids[i]]);}
+window.requestAnimationFrame=requestFrame;window.cancelAnimationFrame=cancelFrame;
 const p=apply(perfNow,perf,[]),h0=hostNow(),p1=apply(perfNow,perf,[]),h1=hostNow();
 const clock={offsetMs:(h0+h1-p-p1)/2,uncertaintyMs:Math.max((h1-h0)/2,Math.abs(p1-p)/2)};
 function clean(v){if(v&&typeof v==='object'){setProto(v,null);const list=keys(v);for(let i=0;i<list.length;i++)clean(v[list[i]]);}return v;}
@@ -34,6 +43,14 @@ function emit(kind,data,e,boundary=false){
  // Escaping can grow bounded text past the envelope: retire explicitly, never as a silently dead source.
  if(text.length>122000||apply(encode,encoder,[text]).length>122000){fail('producer-overflow');return;}
  if(publish(text)!==true)fail('producer-overflow');
+}
+// An applied Pause/Resume edge: the next document sequence with per-kind watermarks, so the frontier is half-open.
+function controlRecord(){
+ if(!active||stopped)return 0;
+ if(sequence>=Number.MAX_SAFE_INTEGER){fail('producer-overflow');return 0;}
+ const value=clean({kind:'control',phase:'applied',sequence:++sequence,commandId:applied.commandId,revision:applied.revision,paused:applied.paused,sourceSequences:{mouse:counts.mouse,keyboard:counts.keyboard},sourceTimeMs:apply(perfNow,perf,[]),observedMs:hostNow()});
+ if(publish(stringify(value))!==true){fail('producer-overflow');return 0;}
+ return value.sequence;
 }
 function listen(name,fn){apply(add,window,[name,fn,true]);apply(push,listeners,[[name,fn]]);}
 function newTransaction(route='native-default'){if(transaction>=Number.MAX_SAFE_INTEGER){fail('producer-overflow');return null;}return {id:++transaction,route,pending:false,paste:null,composed:''};}
@@ -129,7 +146,13 @@ for(const name of ['beforeinput','input','compositionstart','compositionupdate',
 listen('resize',e=>{if(trusted(e)){if(generation>=Number.MAX_SAFE_INTEGER)fail('producer-overflow');else generation++;}});
 listen('pointerlockchange',e=>{if(trusted(e)&&locked(document))fail('unsupported-pointer-mode');});
 return {
- start(kinds,value){if(active||stopped)return;const list=parse(kinds);for(let i=0;i<list.length;i++)allowed[list[i]]=true;active=true;focused=value;publish(stringify(clean({kind:'register',clock})));},
+ // The grant carries the run's current applied state: applied here, before registration, it is the genuine initial receipt.
+ start(kinds,value,initial){if(active||stopped)return;const list=parse(kinds),state=parse(initial);for(let i=0;i<list.length;i++)allowed[list[i]]=true;
+  applied={paused:state.paused===true,revision:state.revision,commandId:state.commandId};holdFrames(applied.paused);active=true;focused=value;
+  publish(stringify(clean({kind:'register',clock,control:{paused:applied.paused,revision:applied.revision,commandId:applied.commandId}})));},
+ // Private native command: applied in this renderer task, after every event already dispatched; works while frames are held
+ // and after observation stopped (then without an in-band record). Returns the record's sequence, or 0 when none.
+ pause(commandId,revision,paused){if(typeof commandId!=='string'||typeof paused!=='boolean'||!finite(revision))return -1;holdFrames(paused);applied={paused,revision,commandId};return controlRecord();},
  // Private native lifecycle evidence, never reachable from the page global.
  compositionStart(){if(stopped)return;if(nativeStarts>=Number.MAX_SAFE_INTEGER){fail('producer-overflow');return;}nativeStarts++;},
  compositionEnd(value){if(stopped||typeof value!=='string')return;if(nativeEnds.length>=8)nativeEnds=apply(slice,nativeEnds,[1]);apply(push,nativeEnds,[{text:value,epoch:nativeStarts}]);settle();},

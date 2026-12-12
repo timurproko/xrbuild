@@ -46,11 +46,16 @@ Json environment() {
   auto boot = Json::parse(text, nullptr, false); try { return validBootstrap(boot) ? boot : Json(nullptr); } catch (...) { return nullptr; }
 }
 Browser::Browser(Json bootstrap) : boot_(std::move(bootstrap)), authority_(boot_.at("runEpoch"), routes(boot_), randomId) {
-  authority_.onGrant = [this](const auto&) { document_ = randomId(); source_ = randomId(); ipc_ = sequence_ = 0; registered_ = false; grantTransitions_ = sentTransitions_; losses_.clear(); };
+  authority_.onGrant = [this](const auto&) {
+    document_ = randomId(); source_ = randomId(); ipc_ = sequence_ = 0; registered_ = false; grantTransitions_ = sentTransitions_; losses_.clear();
+    // An edge sent to a replaced document is never applied here; the new document starts from the applied state.
+    if (command_) { const auto old = *command_; command_.reset(); controlSequence_ = 0; refuse(old, "document-replaced", false); }
+  };
   authority_.onRetire = [this](const auto&) {
     if (registered_) append({{"kind", "terminal"}, {"documentEpoch", document_}, {"reason", "document-retired"}}, true);
     if (frame_ && !binding_.empty()) { auto m = CefProcessMessage::Create("app-delivered-revoke"); m->GetArgumentList()->SetString(0, binding_); frame_->SendProcessMessage(PID_RENDERER, m); }
     binding_.clear(); registered_ = false;
+    if (command_) { const auto old = *command_; command_.reset(); controlSequence_ = 0; refuse(old, "document-retired", false); }
     std::lock_guard lock(mutex_); data_.clear(); bytes_ = 0;
   };
 }
@@ -69,10 +74,13 @@ bool Browser::start() {
 Json Browser::receipt() const { return {{"version", 1}, {"url", socket_.url()}}; }
 void Browser::fault(const char* reason) { int expected = 0; const std::string r(reason); fault_.compare_exchange_strong(expected, r == "transport-lost" ? 2 : r == "invalid-input" ? 3 : r == "unsupported-pointer-mode" ? 4 : r == "clock-discontinuity" ? 5 : r == "ime-end-lost" ? 6 : r == "capture-order-lost" ? 7 : 1); }
 bool Browser::append(Json record, bool control) {
+  // An in-band applied record keeps its order among publications, so it shares the data queue, but only from the
+  // reserved metadata capacity: it never displaces or waits behind the movement backlog's own budget.
+  const bool frontier = !control && record.value("kind", "") == "control";
   const auto text = record.dump(); std::unique_lock lock(mutex_, std::try_to_lock);
   if (!lock.owns_lock()) { fault("producer-overflow"); return false; }
   if (fault_) return false;
-  if (text.size() > (control ? 16384 : kEvent) || (control ? controls_.size() >= 4 : data_.size() >= 64 || bytes_ + text.size() > kBytes - 65536)) { fault("producer-overflow"); return false; }
+  if (text.size() > (control || frontier ? 16384 : kEvent) || (control ? controls_.size() >= 4 : frontier ? data_.size() >= 68 || bytes_ + text.size() > kBytes : data_.size() >= 64 || bytes_ + text.size() > kBytes - 65536)) { fault("producer-overflow"); return false; }
   if (control) { if (record.value("kind", "") == "register") queueDocument_ = record.at("documentEpoch"); controls_.push_back(text); } else { bytes_ += text.size(); data_.push_back(text); }
   return true;
 }
@@ -130,10 +138,48 @@ void Browser::captureDeadline(uint64_t serial) {
 void Browser::grant() {
   const auto& g = authority_.current(); if (!g || !frame_ || binding_.empty()) return;
   auto m = CefProcessMessage::Create("app-delivered-grant"); auto v = m->GetArgumentList();
-  v->SetString(0, binding_); v->SetString(1, g->nonce); v->SetString(2, document_); v->SetString(3, source_); v->SetString(4, std::to_string(g->generation)); v->SetString(5, Json(g->route.enabledKinds).dump()); v->SetBool(6, focused_); documentFocused_ = focused_; frame_->SendProcessMessage(PID_RENDERER, m);
+  v->SetString(0, binding_); v->SetString(1, g->nonce); v->SetString(2, document_); v->SetString(3, source_); v->SetString(4, std::to_string(g->generation)); v->SetString(5, Json(g->route.enabledKinds).dump()); v->SetBool(6, focused_); v->SetString(7, appliedJson().dump()); documentFocused_ = focused_; frame_->SendProcessMessage(PID_RENDERER, m);
+}
+Json Browser::appliedJson() const { return {{"paused", applied_.paused}, {"revision", applied_.revision}, {"commandId", applied_.commandId.empty() ? Json(nullptr) : Json(applied_.commandId)}}; }
+void Browser::reply(Json value) {
+  value["kind"] = "control"; value["runEpoch"] = boot_.at("runEpoch");
+  if (onControl) onControl(value);
+}
+void Browser::refuse(const Json& command, const char* reason, bool inBand) {
+  Json r{{"phase", "refused"}, {"reason", reason}, {"commandId", command.value("commandId", Json(nullptr))}, {"revision", command.value("revision", Json(nullptr))}, {"documentEpoch", command.value("documentEpoch", Json(nullptr))}, {"applied", appliedJson()}};
+  // In-band refusals consume no sequence or state; they ride the reserved control queue of the named live document.
+  if (inBand && registered_ && !fault_) append({{"kind", "control"}, {"phase", "refused"}, {"documentEpoch", document_}, {"commandId", r["commandId"]}, {"revision", r["revision"]}, {"reason", reason}}, true);
+  reply(std::move(r));
+}
+namespace {
+bool commandToken(const Json& j) { return j.is_string() && !j.get_ref<const std::string&>().empty() && j.get_ref<const std::string&>().size() <= 80 && j.get_ref<const std::string&>().find_first_of(std::string("\0\r\n", 3)) == std::string::npos; }
+bool validCommand(const Json& c) {
+  if (!c.is_object() || c.size() != 8 || c.value("version", 0) != 1) return false;
+  for (const auto* key : {"runEpoch", "documentEpoch", "sourceEpoch"}) if (!c.contains(key) || !token(c[key])) return false;
+  return c.contains("commandId") && commandToken(c["commandId"]) && c.contains("revision") && c["revision"].is_number_unsigned() && c.contains("baseRevision") && c["baseRevision"].is_number_unsigned() && c.contains("paused") && c["paused"].is_boolean();
+}
+}
+void Browser::setAppliedPause(const Json& command) {
+  if (!validCommand(command) || command["runEpoch"] != boot_.at("runEpoch")) { refuse(command.is_object() ? command : Json::object(), "invalid", false); return; }
+  const auto id = command["commandId"].get<std::string>();
+  // Duplicate id: identical content gets the cached receipt, anything else is a conflict (never re-applied).
+  for (const auto& [known, entry] : receipts_) if (known == id) { if (entry.at("command") == command) reply(entry.at("receipt")); else refuse(command, "conflict", false); return; }
+  if (command_) { if (*command_ != command) refuse(command, (*command_)["commandId"] == command["commandId"] ? "conflict" : "pending", false); return; }
+  const bool live = registered_ && command["documentEpoch"] == document_ && command["sourceEpoch"] == source_;
+  if (!live || !frame_ || binding_.empty()) { refuse(command, "stale-document", false); return; }
+  if (command["baseRevision"].get<uint64_t>() != applied_.revision || command["revision"].get<uint64_t>() != applied_.revision + 1) { refuse(command, "revision", true); return; }
+  command_ = command; controlSequence_ = 0;
+  auto m = CefProcessMessage::Create("app-delivered-pause"); auto v = m->GetArgumentList();
+  v->SetString(0, binding_); v->SetString(1, id); v->SetString(2, std::to_string(command["revision"].get<uint64_t>())); v->SetBool(3, command["paused"].get<bool>()); frame_->SendProcessMessage(PID_RENDERER, m);
+}
+void Browser::appliedPauseStatus(const Json& query) {
+  if (!query.is_object() || !query.contains("commandId") || !commandToken(query["commandId"])) { reply({{"phase", "status"}, {"status", "invalid"}, {"applied", appliedJson()}}); return; }
+  for (const auto& [known, entry] : receipts_) if (Json(known) == query["commandId"]) { reply(entry.at("receipt")); return; }
+  const bool pending = command_ && (*command_)["commandId"] == query["commandId"];
+  reply({{"phase", "status"}, {"status", pending ? "pending" : "unknown"}, {"commandId", query["commandId"]}, {"applied", appliedJson()}});
 }
 bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) {
-  const auto name = message->GetName().ToString(); if (name != "app-delivered-hello" && name != "app-delivered-data" && name != "app-delivered-release") return false;
+  const auto name = message->GetName().ToString(); if (name != "app-delivered-hello" && name != "app-delivered-data" && name != "app-delivered-release" && name != "app-delivered-applied") return false;
   if (source != PID_RENDERER || !browser_ || !frame || !frame->IsMain() || browser->GetIdentifier() != browser_->GetIdentifier() || !browser->GetMainFrame() || id(frame) != id(browser->GetMainFrame())) return true;
   auto args = message->GetArgumentList(); if (args->GetSize() < 2 || args->GetType(0) != VTYPE_STRING || args->GetType(1) != VTYPE_STRING) return true;
   const auto run = args->GetString(0).ToString(), binding = args->GetString(1).ToString(); if (run != boot_.at("runEpoch").get<std::string>() || binding.size() != 64) return true;
@@ -145,6 +191,17 @@ bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, 
   const auto& g = authority_.current();
   if (!g || binding != binding_ || args->GetSize() != 6 || args->GetType(2) != VTYPE_STRING || args->GetType(3) != VTYPE_STRING || args->GetType(4) != VTYPE_STRING || args->GetType(5) != VTYPE_STRING || args->GetString(3).ToString() != document_ || !authority_.accepts(browser->GetIdentifier(), id(frame), true, frame->GetURL().ToString(), run, g->generation, args->GetString(2).ToString())) return true;
   if (name == "app-delivered-release") { retire(); return true; }
+  if (name == "app-delivered-applied") {
+    // The hook's own report. Valid only for the edge sent to this document; with an in-band record it must name it.
+    const auto report = Json::parse(args->GetString(4).ToString(), nullptr, false);
+    if (!command_ || !report.is_object() || Json(report.value("commandId", "")) != command_->at("commandId") || report.value("revision", Json()) != (*command_)["revision"] || report.value("paused", Json()) != (*command_)["paused"] || !report.contains("sequence") || !report["sequence"].is_number_unsigned()) return true;
+    const auto sequence = report["sequence"].get<uint64_t>(); if (sequence != controlSequence_) { fault("invalid-input"); return true; }
+    const auto command = *command_; command_.reset(); controlSequence_ = 0;
+    applied_ = {command["paused"].get<bool>(), command["revision"].get<uint64_t>(), command["commandId"].get<std::string>()};
+    Json receipt{{"phase", "applied"}, {"commandId", command["commandId"]}, {"revision", command["revision"]}, {"paused", command["paused"]}, {"documentEpoch", document_}, {"sourceEpoch", source_}, {"sequence", sequence ? Json(sequence) : Json(nullptr)}, {"kind", "control"}, {"runEpoch", boot_.at("runEpoch")}};
+    if (receipts_.size() >= 16) receipts_.pop_front();
+    receipts_.emplace_back(command["commandId"].get<std::string>(), Json{{"command", command}, {"receipt", receipt}}); reply(receipt); return true;
+  }
   bool accepted = false; const auto wire = args->GetString(5).ToString();
   try {
     if (std::to_string(ipc_ + 1) != wire) throw std::runtime_error("sequence"); ++ipc_;
@@ -154,8 +211,13 @@ bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, 
     const auto kind = m.value("kind", "");
     if (kind == "fault") { fault(m.value("reason", "producer-overflow").c_str()); }
     else if (kind == "register" && !registered_) {
+      // The initial applied state must be exactly what this grant carried: the hook applied it before registering.
+      if (!m.contains("control") || m["control"] != appliedJson()) throw std::runtime_error("control");
       m["documentEpoch"] = document_; m["sourceEpoch"] = source_; m["documentGeneration"] = g->generation; m["runEpoch"] = g->runEpoch; m["surfaceId"] = g->route.surfaceId; m["url"] = g->route.url; m["focused"] = documentFocused_;
       accepted = append(std::move(m), true); registered_ = accepted;
+    } else if (kind == "control" && registered_ && command_ && !controlSequence_ && m.value("phase", "") == "applied" && m.contains("sequence") && m["sequence"].is_number_unsigned() && m["sequence"].get<uint64_t>() == sequence_ + 1
+               && Json(m.value("commandId", "")) == command_->at("commandId") && m.value("revision", Json()) == (*command_)["revision"] && m.value("paused", Json()) == (*command_)["paused"]) {
+      m["documentEpoch"] = document_; m["sourceEpoch"] = source_; ++sequence_; accepted = append(std::move(m)); if (accepted) controlSequence_ = sequence_;
     } else if (kind == "publication" && registered_ && m.contains("sequence") && m["sequence"].is_number_unsigned() && m["sequence"].get<uint64_t>() == sequence_ + 1) {
       const bool boundary = m.value("boundary", false);
       // After its own blur boundary a document may publish only boundaries until it declares focus again.
@@ -179,18 +241,28 @@ bool Renderer::install() {
   if (!observer_ || !observer_->IsObject()) return false;
   auto message = CefProcessMessage::Create("app-delivered-hello"); auto args = message->GetArgumentList(); args->SetString(0, run_); args->SetString(1, binding_); frame_->SendProcessMessage(PID_BROWSER, message); return true;
 }
-void Renderer::invoke(const char* method, const CefV8ValueList& args) {
-  if (released_ || !context_ || !context_->IsValid() || !observer_ || !context_->Enter()) return;
-  auto function = observer_->GetValue(method); if (function && function->IsFunction()) function->ExecuteFunction(observer_, args); context_->Exit();
+CefRefPtr<CefV8Value> Renderer::invoke(const char* method, const CefV8ValueList& args) {
+  if (released_ || !context_ || !context_->IsValid() || !observer_ || !context_->Enter()) return nullptr;
+  CefRefPtr<CefV8Value> result; auto function = observer_->GetValue(method); if (function && function->IsFunction()) result = function->ExecuteFunction(observer_, args); context_->Exit(); return result;
 }
 void Renderer::send(const std::string& text) {
   auto message = CefProcessMessage::Create("app-delivered-data"); auto v = message->GetArgumentList(); v->SetString(0, run_); v->SetString(1, binding_); v->SetString(2, nonce_); v->SetString(3, document_); v->SetString(4, text); v->SetString(5, std::to_string(++ipc_)); frame_->SendProcessMessage(PID_BROWSER, message);
 }
 bool Renderer::message(CefRefPtr<CefProcessMessage> message) {
-  const auto name = message->GetName().ToString(); if (name != "app-delivered-grant" && name != "app-delivered-focus" && name != "app-delivered-ack" && name != "app-delivered-revoke" && name != "app-delivered-ime-end" && name != "app-delivered-ime-start" && name != "app-delivered-capture-lost" && name != "app-delivered-capture-deadline") return false;
+  const auto name = message->GetName().ToString(); if (name != "app-delivered-grant" && name != "app-delivered-focus" && name != "app-delivered-ack" && name != "app-delivered-revoke" && name != "app-delivered-ime-end" && name != "app-delivered-ime-start" && name != "app-delivered-pause" && name != "app-delivered-capture-lost" && name != "app-delivered-capture-deadline") return false;
   auto a = message->GetArgumentList(); if (released_ || a->GetType(0) != VTYPE_STRING || a->GetString(0).ToString() != binding_) return true;
   if (name == "app-delivered-revoke") { invoke("stop", {}); failed_ = true; return true; }
   if (name == "app-delivered-ime-start") { invoke("compositionStart", {}); return true; }
+  if (name == "app-delivered-pause") {
+    // Serviced in this renderer task even while frames are held or after observation stopped.
+    if (a->GetSize() != 4 || a->GetType(1) != VTYPE_STRING || a->GetType(2) != VTYPE_STRING || a->GetType(3) != VTYPE_BOOL || nonce_.empty()) return true;
+    const auto commandId = a->GetString(1).ToString(); const auto revision = std::stod(a->GetString(2).ToString()); const bool paused = a->GetBool(3);
+    auto result = invoke("pause", {CefV8Value::CreateString(commandId), CefV8Value::CreateDouble(revision), CefV8Value::CreateBool(paused)});
+    if (!result || !(result->IsDouble() || result->IsInt() || result->IsUInt()) || result->GetDoubleValue() < 0) return true;
+    const Json report{{"commandId", commandId}, {"revision", uint64_t(revision)}, {"paused", paused}, {"sequence", uint64_t(result->GetDoubleValue())}};
+    auto m = CefProcessMessage::Create("app-delivered-applied"); auto v = m->GetArgumentList(); v->SetString(0, run_); v->SetString(1, binding_); v->SetString(2, nonce_); v->SetString(3, document_); v->SetString(4, report.dump()); v->SetString(5, ""); frame_->SendProcessMessage(PID_BROWSER, m);
+    return true;
+  }
   if (name == "app-delivered-ime-end") { if (a->GetSize() == 2 && a->GetType(1) == VTYPE_STRING) invoke("compositionEnd", {CefV8Value::CreateString(a->GetString(1))}); return true; }
   if (name == "app-delivered-capture-lost") { if (a->GetSize() == 3 && a->GetType(1) == VTYPE_STRING && a->GetType(2) == VTYPE_STRING) invoke("captureLost", {CefV8Value::CreateString(a->GetString(1)), CefV8Value::CreateDouble(std::stod(a->GetString(2).ToString()))}); return true; }
   if (name == "app-delivered-capture-deadline") { if (a->GetSize() == 2 && a->GetType(1) == VTYPE_STRING) invoke("captureDeadline", {CefV8Value::CreateString(a->GetString(1))}); return true; }
@@ -202,10 +274,10 @@ bool Renderer::message(CefRefPtr<CefProcessMessage> message) {
     }
     pendingBytes_ -= pending_.front().second; pending_.pop_front(); return true;
   }
-  if (!nonce_.empty() || a->GetSize() != 7 || a->GetType(6) != VTYPE_BOOL) return true;
+  if (!nonce_.empty() || a->GetSize() != 8 || a->GetType(6) != VTYPE_BOOL || a->GetType(7) != VTYPE_STRING) return true;
   for (int i = 1; i < 6; ++i) if (a->GetType(i) != VTYPE_STRING) return true;
   nonce_ = a->GetString(1).ToString(); document_ = a->GetString(2).ToString();
-  invoke("start", {CefV8Value::CreateString(a->GetString(5)), CefV8Value::CreateBool(a->GetBool(6))}); return true;
+  invoke("start", {CefV8Value::CreateString(a->GetString(5)), CefV8Value::CreateBool(a->GetBool(6)), CefV8Value::CreateString(a->GetString(7))}); return true;
 }
 bool Renderer::Execute(const CefString& name, CefRefPtr<CefV8Value>, const CefV8ValueList& args, CefRefPtr<CefV8Value>& result, CefString&) {
   result = CefV8Value::CreateUndefined(); const auto current = CefV8Context::GetCurrentContext();

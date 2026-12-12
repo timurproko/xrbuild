@@ -47,6 +47,9 @@
 #include "host_config.h"
 #include "hand_profile.h"
 #include "cef_client.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
+#include "include/base/cef_callback.h"
 #include "log.h"
 #include "plugins.h"
 #include "presenter.h"
@@ -488,6 +491,8 @@ int main() {
     // 2D/3D and managed-camera projection changes asked by channel clients: -1 none.
     std::atomic<int> viewRequest{-1};
     std::atomic<int> projectionRequest{-1};
+    // Set once a delivered-input observer is live: its private document hook then owns Pause (kSetAppliedPause).
+    std::atomic<bool> hookOwnsPause{false};
     chan.onMessage = [&](const uint8_t* d, size_t n) {
       if (n >= 16 && (d[0] == handprofile::kSetProfile || d[0] == handprofile::kAckProfile)) {
         const auto j = handprofile::decode(d, n, d[0]);
@@ -519,9 +524,21 @@ int main() {
       }
       if (bool want = false; decodeSetPause(d, n, &want)) {
         // Forwarded at once (this runs on the client's reader thread, which holds no channel lock), so the page
-        // holds its frame loop on its next frame instead of after the host's next main-loop pass.
-        const uint8_t value = want ? 1 : 0;
-        chan.publish(channel::kPause, &value, 1);
+        // holds its frame loop on its next frame instead of after the host's next main-loop pass. A run whose
+        // observer hook owns Pause never gets kPause=1: the runtime's hold would be a second, unwitnessed hold.
+        if (const int value = legacyPauseValue(want, hookOwnsPause); value >= 0) { const uint8_t byte = uint8_t(value); chan.publish(channel::kPause, &byte, 1); }
+        return;
+      }
+      for (const uint8_t type : {uint8_t(channel::kSetAppliedPause), uint8_t(channel::kAppliedPauseStatus)}) {
+        std::string text;
+        if (!decodeAppliedPause(d, n, type, &text)) continue;
+        if (!hookOwnsPause) return;
+        // The observer lives on the UI thread; the command is applied there, never on this reader thread.
+        CefPostTask(TID_UI, CefCreateClosureTask(base::BindOnce([](CefRefPtr<HostClient> client, uint8_t type, std::string text) {
+          if (!client->deliveredInput) return;
+          const auto json = nlohmann::json::parse(text, nullptr, false);
+          if (type == channel::kSetAppliedPause) client->deliveredInput->setAppliedPause(json); else client->deliveredInput->appliedPauseStatus(json);
+        }, client, type, std::move(text))));
         return;
       }
       PageReport r;
@@ -592,8 +609,9 @@ int main() {
       if (admitted && supported) {
         try {
           auto observer = std::make_shared<deliveredinput::Browser>(deliveredBootstrap);
+          observer->onControl = [&chan](const nlohmann::json& result) { const auto text = result.dump(); chan.publish(channel::kPauseApplied, text.data(), text.size()); };
           if (observer->start()) {
-            client->deliveredInput = observer; client->focus(GetFocus() == presenter.hwnd());
+            client->deliveredInput = observer; hookOwnsPause = true; client->focus(GetFocus() == presenter.hwnd());
             info->SetString("deliveredInputRun", deliveredBootstrap.at("runEpoch").get<std::string>());
             printf("@delivered %s\n", observer->receipt().dump().c_str()); fflush(stdout);
           }

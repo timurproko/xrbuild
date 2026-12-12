@@ -59,6 +59,15 @@ bool decodeSetPause(const uint8_t* d, size_t n, bool* paused) {
   return true;
 }
 
+bool decodeAppliedPause(const uint8_t* d, size_t n, uint8_t type, std::string* json) {
+  const size_t p = sizeof(channel::Header);
+  if (!d || n <= p || n > p + 4096 || d[0] != type || (type != channel::kSetAppliedPause && type != channel::kAppliedPauseStatus)) return false;
+  json->assign(reinterpret_cast<const char*>(d + p), n - p);
+  return true;
+}
+
+int legacyPauseValue(bool paused, bool hookOwnsPause) { return hookOwnsPause ? -1 : paused ? 1 : 0; }
+
 static std::string num(double v, int decimals) {
   if (!std::isfinite(v)) return "null";
   char b[64];

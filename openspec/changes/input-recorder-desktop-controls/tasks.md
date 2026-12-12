@@ -9,9 +9,9 @@ Read design.md "Start here" first. Synthetic events only; no clip writing, recor
 
 ## 2. The private document frame hook applies Pause/Resume and publishes in-band applied frontiers
 
-- [ ] 2.1 Install the observer's own rAF/cAF hold before app scripts for bootstrapped runs, with document lifetime independent of observation authority; stop publishing `kPause=1` to such pages; leave other runs on `kSetPause`/`kPause`.
-- [ ] 2.2 Add the `kSetAppliedPause` command and status query with run/document/source/command/revision validation, the `app-delivered-pause` private message, in-band `control` applied/refused records consuming document sequence with per-kind watermarks, `kPauseApplied` echo after native acceptance, and the genuine initial applied state in grant/register.
-- [ ] 2.3 Extend `delivered-input-tests` and its Node fixture: both edges with events around them, frontier equality, control serviced while frames are held, navigation re-registration with applied state, refused stale/other-document commands, no page `kPause=1`.
+- [x] 2.1 Install the observer's own rAF/cAF hold before app scripts for bootstrapped runs, with document lifetime independent of observation authority; stop publishing `kPause=1` to such pages; leave other runs on `kSetPause`/`kPause`.
+- [x] 2.2 Add the `kSetAppliedPause` command and status query with run/document/source/command/revision validation, the `app-delivered-pause` private message, in-band `control` applied/refused records consuming document sequence with per-kind watermarks, `kPauseApplied` echo after native acceptance, and the genuine initial applied state in grant/register.
+- [x] 2.3 Extend `delivered-input-tests` and its Node fixture: both edges with events around them, frontier equality, control serviced while frames are held, navigation re-registration with applied state, refused stale/other-document commands, no page `kPause=1`.
 
 ## 3. The panel publishes uncertainty at intent, reconciles lost or held results and retires unconfirmed authority after five seconds
 
