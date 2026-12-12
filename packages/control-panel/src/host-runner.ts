@@ -19,6 +19,7 @@ import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
 import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionReservation } from './hand-acquisition.ts';
 import type { RawHandPublicationBroker, RawProducer, RawSource } from './raw-hand-publications.ts';
 import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
+import type { DeliveredAppInputBroker, DeliveredProducer, DeliveredRoute } from './delivered-app-input.ts';
 import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorded-input-native.ts';
 import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
@@ -114,6 +115,8 @@ export interface RunRequest {
   handProfileRunId?: string;
   /** Core-resolved provider identities, never inferred from a page/channel or run caption. */
   rawSources?: RawSource[];
+  /** Optional core-approved document routes; never supplied by a page or extension. */
+  deliveredInputRoutes?: DeliveredRoute[];
   /** Trusted Panel policy only; never inferred from host info or page launch flags. */
   recordedInput?: Pick<ManagedNativeInputOptions, 'approveDocument'> & { enabledKinds: string[] };
   /** Required by managed native Hand launches; never passed to browser previews or Hand-off runs. */
@@ -341,6 +344,8 @@ export class HostRunner extends EventEmitter {
   private startEpoch = 0;
   private pauseWork: Promise<void> = Promise.resolve();
   rawPublications: RawHandPublicationBroker | null = null;
+  deliveredInputs: DeliveredAppInputBroker | null = null;
+  private deliveredObserver: DeliveredProducer | null = null;
   recordedInputs: RecordedInputBroker | null = null;
   private nativeInput: ManagedNativeInputRun | null = null;
   private rawObserver: RawProducer | null = null;
@@ -532,6 +537,11 @@ export class HostRunner extends EventEmitter {
         try { this.rawObserver = this.rawPublications.createProducer({ targetId: req.projectId, sessionId: this.s.capture!.epoch, kind: 'app', origin: new URL(req.panelUrl!).origin, sources: req.rawSources! }); }
         catch { /* Optional observation cannot prevent ordinary acquisition. */ }
       }
+      if (this.deliveredInputs && req.panelUrl && req.projectId !== DEBUG_SESSION_ID && req.hostArgs.includes('--display=desktop') && req.captureInputKinds?.some(k => k === 'mouse' || k === 'keyboard')) {
+        const url = args.filter(a => a.startsWith('--url=')).at(-1)?.slice(6) ?? 'https://app.local/index.html';
+        try { this.deliveredObserver = this.deliveredInputs.createProducer({ targetId: req.projectId, runEpoch: this.s.capture!.epoch, surfaceId: req.projectId, url, enabledKinds: req.captureInputKinds, origin: new URL(req.panelUrl).origin, routes: req.deliveredInputRoutes }); }
+        catch { this.addLog('[panel] Optional delivered-input observation unavailable'); }
+      }
       if (this.recordedInputs && req.recordedInput && req.panelUrl && req.projectId !== DEBUG_SESSION_ID) {
         const url = args.filter(a => a.startsWith('--url=')).at(-1)?.slice(6) ?? 'https://app.local/index.html';
         const label = (req.projectName ?? req.projectId).replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 160).trim() || 'App';
@@ -539,10 +549,17 @@ export class HostRunner extends EventEmitter {
           root: { url, appId: req.projectId, surfaceId: 'native-main', label, enabledKinds: req.recordedInput.enabledKinds }, approveDocument: req.recordedInput.approveDocument });
       }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
-      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}) } });
+      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
       this.host = host;
-      const observation = this.rawObserver, input = this.nativeInput;
+      const observation = this.rawObserver, input = this.nativeInput, delivered = this.deliveredObserver;
       const out = new LineSplitter(line => {
+        const marker = line.indexOf('@delivered ');
+        if (marker >= 0) {
+          if (marker > 0) this.onHostLine(line.slice(0, marker));
+          try { if (line.length - marker > 4096) throw new Error(); delivered?.attach(JSON.parse(line.slice(marker + 11))); }
+          catch { delivered?.close('runtime-unsupported'); }
+          return;
+        }
         const inputAt = line.indexOf('@recorded-input ');
         if (inputAt >= 0) {
           if (inputAt > 0) this.onHostLine(line.slice(0, inputAt));
@@ -569,6 +586,7 @@ export class HostRunner extends EventEmitter {
       current();
       if (this.host === host && host.exitCode === null) { this.set({ phase: 'running' }); this.rawObserver?.running(); }
     } catch (e) {
+      this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null;
       this.nativeInput?.close(); this.nativeInput = null;
       this.rawObserver?.close('source-retired'); this.rawObserver = null;
       // Join this launch's child, not whatever a later launch may have installed. A kill
@@ -613,6 +631,7 @@ export class HostRunner extends EventEmitter {
     out.flush();
     if (this.host !== host) return;
     this.host = null;
+    this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null;
     this.nativeInput?.close(); this.nativeInput = null;
     this.rawObserver?.close('source-retired'); this.rawObserver = null;
     this.stopDev();
@@ -644,6 +663,7 @@ export class HostRunner extends EventEmitter {
     const input = this.nativeInput, observation = this.rawObserver, reservation = this.handReservation;
     const preview = this.preview, host = this.host, closed = this.hostClosed, dev = this.dev, projectId = this.s.projectId!;
     this.nativeInput = null; this.rawObserver = null; this.handReservation = null;
+    this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null;
     await input?.stop(); // actual cleanup while the old document and live producer still exist
     observation?.close('source-retired');
     await reservation?.close();

@@ -96,6 +96,9 @@
       "kind": "function",
       "length": 0
     },
+    "DELIVERED_INPUT_LIMITS": {
+      "kind": "object"
+    },
     "DELIVERY_MANIFEST": {
       "kind": "string"
     },
