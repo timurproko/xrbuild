@@ -17,7 +17,7 @@ The four task groups match the four PR Implementation outcomes one-for-one, in t
 
 ## 3. Native keyboard delivery, cancellation and live fence
 
-- [ ] 3.1 Refactor the bridge's mouse-only transaction machinery into one per-kind lane: Tx kinds, one data plus one reserved cancel slot, per-kind guard arming, and the `inputFocusLost` replacement. Mouse behaviour must not change, and every existing mouse policy and CEF case must pass before any keyboard sink is added.
+- [x] 3.1 Refactor the bridge's mouse-only transaction machinery into one per-kind lane: Tx kinds, one data plus one reserved cancel slot, per-kind guard arming, and the `inputFocusLost` replacement. Mouse behaviour must not change, and every existing mouse policy and CEF case must pass before any keyboard sink is added.
 - [ ] 3.2 Run the route probe in the pinned CEF and record the trusted DOM traces for RAWKEYDOWN, KEYUP, CHAR, CHAR after a prevented keydown, the IME set/commit/cancel calls and SetFocus. Fix the guard expectations from those traces, and list every route that has no trusted observable together with how it is handled.
 - [ ] 3.3 Add the CEF-free `recorded_keyboard.{h,cpp}` policy and the `recorded-keyboard-tests` target: the scan-code and virtual-key table, flags (modifiers, CapsLock, left/right/keypad, repeat, system key), acquire, action, cancel, takeover, release, live tracking, and bounds. Pass the focused native tests.
 - [ ] 3.4 Route planned keyboard input through real CEF `SendKeyEvent` and the Ime calls under guard receipts that carry observed key facts. Fail with `keyboard-layout-mismatch` on a mismatch. Extend the CEF executable and page with fixture-only live key, IME and focus commands, and editable, textarea, contenteditable and password fields.

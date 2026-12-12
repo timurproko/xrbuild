@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
     if (line == "guard-hold" || line == "guard-release") { client->holdGuard = line == "guard-hold"; std::cout << "@fixture " << line << std::endl; return; }
     if (line == "guard-flush") { client->holdGuard = false; std::cout << "@fixture guard-flush " << client->flush() << std::endl; return; }
     if (int ms = 0; sscanf_s(line.c_str(), "takeover-deadline %d", &ms) == 1) { client->recordedInputLane->setTakeoverDeadline(ms); std::cout << "@fixture takeover-deadline" << std::endl; return; }
-    if (line == "focus-lost") { client->recordedInputLane->mouseFocusLost(); std::cout << "@fixture focus-lost" << std::endl; return; }
+    if (line == "focus-lost") { client->recordedInputLane->inputFocusLost(); std::cout << "@fixture focus-lost" << std::endl; return; }
     if (sscanf_s(line.c_str(), "live-%15s %d %d", kind, static_cast<unsigned>(sizeof(kind)), &x, &y) != 3) return;
     const std::string k = kind; const bool down = k == "down", up = k == "up";
     recordedinput::mouse::LiveInput live; live.action = down ? live.Down : up ? live.Up : live.Move; live.button = 0;

@@ -312,6 +312,20 @@ test('real CEF mouse: core lane loss neutralizes a replayed hold natively and re
   await wait(() => trusted(f, 'click').some(e => e.x === 200));
 });
 
+test('real CEF mouse: unconfirmed native cleanup after core lane loss ends at the shared deadline, never quarantining live input', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await f.host('takeover-deadline 800', '@fixture takeover-deadline');
+  await send('down', .25, .5, 0, 1); await f.command('clear-dom');
+  await f.host('guard-hold', '@fixture guard-hold');
+  f.run.close();
+  // The Lost cleanup is never confirmed: at its deadline ownership ends instead of muting live input forever.
+  await new Promise(r => setTimeout(r, 1500));
+  await f.host('guard-flush', '@fixture guard-flush'); await new Promise(r => setTimeout(r, 300));
+  assert.deepEqual(domOf(f).filter(e => ['pointercancel', 'pointerup', 'mouseup', 'click'].includes(e.type)).map(e => e.type), [], 'the late receipt is ignored');
+  await f.host('live-down 200 200', '@fixture live down delivered'); await f.host('live-up 200 200', '@fixture live up delivered');
+  await wait(() => trusted(f, 'click').some(e => e.x === 200));
+});
+
 test('real CEF mouse: back/forward stay held through moves and button chords', { skip: !enabled, timeout: 30000 }, async t => {
   const { f, send } = await mouseLane(t);
   await send('down', .25, .5, 3, 8); await send('move', .3, .5, -1, 8);
