@@ -2,7 +2,7 @@
 
 ### Requirement: Shared platform Run declaration
 
-Each supported platform SHALL have one ordered, checked Run declaration covering parameters, controls, options, defaults, conditions, preset participation, summaries, safe bindings, capabilities and feature tabs in an owner-bound registry. Page fields, feature sections, preset lifecycle, defaults and summaries, and server preset processing SHALL consume that declaration without per-platform factories or parameter lists.
+Each supported platform SHALL have one ordered, checked Run declaration covering parameters, controls, options, defaults, conditions, preset participation, summaries, safe bindings, capabilities and feature tabs in an owner-bound registry. Page Run and dialog fields, feature settings sections, preset menu lifecycle decisions and server preset processing SHALL consume that declaration without per-platform factories or menu parameter lists.
 
 #### Scenario: Desktop and Browser use the public shape
 - **WHEN** either built-in platform's Run declaration is read from the registry
@@ -22,12 +22,7 @@ Each supported platform SHALL have one ordered, checked Run declaration covering
 - **THEN** the page follows the latest owned optimistic state and rolls back when that intent fails
 - **AND** older completions cannot settle a newer request or change another project's selection
 
-#### Scenario: Page preset lifecycle follows the declaration
-- **WHEN** the person saves, loads, overwrites, duplicates, renames, deletes, reorders or resets a Desktop, Browser or Headset Run preset
-- **THEN** the checked declaration determines values, defaults, platform list and selected-versus-Custom comparison
-- **AND** the existing record format, preference keys, revision checks and wording remain unchanged, deletion keeps current values as Custom, and development-only parameters never enter presets, reset or comparison
-
-#### Scenario: Page summary preserves verified selections
-- **WHEN** the page summarizes the current Run values or a restored preset
-- **THEN** chips use declaration order and selected labels, with a boolean label only while visible and on, and no chips from another platform or Dev server
-- **AND** selected-but-unavailable field wording, provider-label cache fallback and the disabled-provider Fullscreen difference remain unchanged
+#### Scenario: Preset menu lifecycle follows the declaration
+- **WHEN** the person selects, saves, overwrites, duplicates, renames, deletes, reorders or resets a Desktop, Browser or Headset Run preset through its menu
+- **THEN** the checked declaration determines the menu's platform list, selected-versus-Custom comparison, copied values and reset defaults
+- **AND** existing routes, captured revisions, record formats, refusal wording and choice timing remain unchanged, deletion keeps current values as Custom, and other platforms' records keep their positions during reorder

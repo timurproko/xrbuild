@@ -2,78 +2,75 @@
 
 ## Start here
 
-**Base:** main `6b821ccd` includes foundation PR 191, behavioral-test migration PR 196 and fields/tabs/adapters PR 197. This is only follow-up A from `../archive/2026-12-12-run-declaration-ui/design.md`, not its synthetic-packager/four-smoke follow-up B. See proposal.md for the person's goal.
+**Base:** main `6b821ccd` includes foundation PR 191, behavioral-test migration PR 196 and fields/tabs/adapters PR 197. **Person-approved delivery change:** PR 200 now delivers only outcome 1 (preset menu lifecycle), implemented at `77e7d1b3`; page values/defaults and chips become two follow-up PRs. No outcome-2 implementation was started before the split. See proposal.md for the person's goal.
 
-Read these exact seams before implementation (paths under `packages/control-panel/` unless stated):
+Read these exact seams (paths under `packages/control-panel/` unless stated):
 
 | Files | Functions / facts to read |
 | --- | --- |
-| `test/fixtures/run-model-baseline.ts`, `test/run-model-baseline.test.ts` | Literal fields, records, keys, resets, comparisons, chips and `BASELINE_DISABLED_PROVIDER`; legacy exports must remain importable or be coordinated without weakening coverage. |
-| `ui/run-presets.js`, `ui/preset-menu.js` | `sameRunValues`, `runPresetKind`, `runValues`, `runPresetStore`, `mountRunPresets`; `mountPresetMenu`, `openSave`, `refreshRead`, `perform`. |
-| `ui/run-preset-model.js`, adjacent `.d.ts` | `platformPresets`, `presetMenuView`, `selectedRunPreset`, `selectedPresetKey`, `presetRecord`, `presetValues`, `duplicateRecord`, `applyPresetValues`, `resetValues`, `reorderedPresetIds` and existing generic name/read decisions. |
-| `ui/app.js` | `currentRunValues`, `applyRunValues`, `runPresetOptions`, `runPlatformKind`, `runPresetKey`, `appRunPreset`, `chooseRunPreset`, `runSettingsField`, `openRunAdjust`, `runValueChips`, `runDisplayLabel`, `appRunOption`, `setAppRunOption` and every reset/default call site. |
-| `ui/run-page-model.js`, `ui/run-model.js`, `ui/run-parameter-summary.js` | `pageRunRegistry`, `runView`, `runOptionSources`; `runSnapshot`, `runChipObservations`, `displayChipLabel`; `runParameterTags`. Check page observations include `surface` and separate field-only facts. |
-| `ui/platform-adapters.js`, `ui/settings-writer.js` | `createPlatformAdapters`, generation-bound completion/rollback, `SettingsWriter.enqueue`/`overlay`; preserve existing queues rather than reimplementing them. |
-| `src/run-presets-state.ts`, `src/panel.ts`, `test/run-presets-state.test.ts` | Existing declaration-driven admission, preset routes, owner/revision/atomic-storage compatibility and Build/Export consumption. No new validator. |
-| `docs/development.md`, `docs/embedded-extensions.md`, `.github/workflows/ci.yml` | Module boundaries / Fast Run tests, Platform Run declarations, Node shards and prerequisite/public-build/embedded lanes. |
+| `test/fixtures/run-model-baseline.ts`, `test/run-model-baseline.test.ts` | Literal fields, records, keys, resets, comparisons, chips, `BASELINE_DISABLED_PROVIDER`, lifecycle rows and old Headset copy/order cases. |
+| `ui/run-presets.js`, `ui/preset-menu.js` | `runPresetStore`, `mountRunPresets`, compatibility exports; `mountPresetMenu`, `openSave`, `refreshRead`, `perform`. The shared DOM menu remains unchanged. |
+| `ui/run-preset-model.js`, adjacent `.d.ts` | `presetMenuView`, `runPresetOperation`, `runPresetCompletion`, `presetRecordContext`, `runRecordKind`, `runRecordValues`, `duplicateRecord`, `selectedPresetKey`, `applyPresetValues`, `resetValues`. |
+| `ui/app.js`, `ui/run-page-model.js` | `panelRunRegistry`, `projectRunView`, `runFacts`, `runPreferences`, `runPresetOptions`; `pageRunRegistry`, `runView`. Current page decisions remain as listed below. |
+| `src/run-presets-state.ts`, `src/panel.ts` | Existing declaration-driven admission, preset routes, owner/revision/atomic-storage compatibility and Build/Export consumption. No new validator. |
+| `docs/development.md`, `docs/embedded-extensions.md`, `.github/workflows/ci.yml` | Module boundaries / Fast Run tests, Platform Run declarations, unchanged Node shards and prerequisite/public-build/embedded lanes. |
 
-**Outcomes and done criteria (same order as tasks/PR):**
-1. Preset transport/menu uses pure lifecycle decisions for every operation; literal operation traces and adapter tests preserve endpoints, revisions, selected/Custom behavior and cross-platform order.
-2. Page snapshots, application, keys and reset/defaults use checked-owner models; exact aliases/suffixes, hidden Hands, effective equality and optimistic failure behavior remain green in pure, adapter, storage and page tests.
-3. Page chips use declaration observations; obsolete factories/lists/parameter and platform exceptions are gone from generic consumers, literal labels/order and Save preset focus/title remain green, and docs describe the actual wiring.
+**Done criterion:** the preset menu/transport adapter contains no platform classification, fixed parameter lists or reset defaults. Pure model effects determine every lifecycle operation; literal/adapter/storage/page tests preserve routes, revisions, selected/Custom behavior and cross-platform order.
 
-## Context
+## What this PR delivered / what remains
 
-The server already consumes checked declarations. `run-presets.js` still infers kinds from record shape, compares fixed keys and hand-builds operation payloads; `app.js` still copies platform values/defaults and chip arrays. Reuse the shipped models instead of adding a second schema or a stricter codec. Existing launch-only guards (unsupported Headset Run, runtime preset lock, pending-save error refusal) are not generic parameter logic and remain explicit.
+### Delivered here — outcome 1
 
-## Goals / Non-Goals
+- `run-presets.js` renders `presetMenuView` and executes choose/apply/request/cache effects from `run-preset-model.js`; the checked registry owns filtering, comparison, copies, reset and mixed-platform order. IDs/revisions and IO remain supplied by callers.
+- `sameRunValues`, `runPresetKind`, `runValues` remain importable as model-delegating wrappers requiring the checked registry. Their page/test callers now supply it; the page also supplies `runDefaults` to the menu. No new declaration or public API.
+- Handwritten lifecycle cases passed against the actual old adapter before production edits (`c743bad9`). The same cases pass against the new consumer. `run-preset-adapters.test.ts` replaces only the menu import boundary, keeping real adapter callbacks; it reads files outside the pure timed set. Pure effects live in `run-preset-model.test.ts`.
+- New `run-preset-wiring-browser.test.ts` checks actual Desktop menu select/delete-to-Custom/reset. Existing Browser, Headset and Save preset title/focus cases remain intact. Development docs describe the actual, still-partial page migration.
 
-**Goal:** move decisions, not behavior. Desktop, Browser and Headset retain exactly main's wording, formatting, storage and menu interactions; renderer/transport only observe, draw and execute effects.
+**Traps found; carry them forward:**
+- Duplicate must preserve ignored host constants of an old-valid Headset record. Reading/comparing them is not permission to normalize them away when copying. Literal `BASELINE_HEADSET_COPY` pins this.
+- A stale menu can select the previous platform's record: keep choose-before-apply timing, then let the existing page application boundary refuse a different selected owner. Save chooses only after a successful request; failed requests do not update the cache.
+- Real browser tests must select the intended user project explicitly and wait for menu-operation completion, not just optimistic DOM values, before another click or a server assertion. A disabled button is not a completed click.
+- `runPresetOptions` still contains old `compatible`/`defaults` callbacks, now unused by the adapter. Remove these with outcome 2, along with the page's actual snapshot/application/key decisions. `mountRunPresets` accepts direct model `context()` as well as a record-shaped compatibility bridge.
+- Do not shadow adapter names. Pass `surface` explicitly, render model-computed labels, and retain queued press/rebase rollback ownership in the existing platform adapter.
+- Keep `displayUnavailable` field-only: fields show saved Fullscreen false for an unavailable external provider; snapshots/chips/Custom still count fullscreen. Missing Fullscreen preference falls back to `plugins.desktop.fullscreen`; explicit false wins. Preserve exact suffixes/legacy aliases, hidden Hands, set equality, unavailable wording and Dev server exclusion.
 
-**Non-goals:** new production fields, public API/dependency changes, synthetic-packager extensibility/removal-sensitivity tests, four-smoke command/CI additions, browser-suite retirement, Headset packaging, recorder, private plugins, devices or native build proof. Existing browser migration is already on main; do not claim new migration coverage or delete its assertions.
+### Follow-up PR A — outcome 2: page snapshots, application, keys and defaults
 
-## Decisions
+Remaining tasks verbatim from the approved original plan:
 
-1. **Model-owned lifecycle, thin adapters.** `mountRunPresets` supplies a checked registry/entry and current snapshot to `presetMenuView`; pure operations determine select/apply, save/overwrite/duplicate values, reset and platform-local reorder. Add missing operation-to-effect decisions to `run-preset-model.js` with accurate types and fast tests, not to the menu. Preserve transport routes/revisions/error strings and existing choice timing on failure. Generic name/read decisions may be reused narrowly by the shared menu; no unrelated menu redesign. Keep `sameRunValues`, `runPresetKind`, `runValues` importable as model-delegating compatibility wrappers where existing tests/callers need them; no built-in shape/key logic in those wrappers. Reject retaining the old callbacks as disguised per-platform adapters.
-2. **One observed owner-bound view.** Use `pageRunRegistry`/`runView` to observe manifest, existing preference adapter, run defaults, availability and surface once. Derive records, selected keys, application patches and reset values from the entry; callbacks may handle IO only. Replace the named page helpers or leave only decision-free adapter wrappers, updating all callers including Build/Export and dialog. Apply manifest patches through existing SettingsWriter and preference results through existing immediate preference IO, preserving render/no-render/focus semantics and rollback. Preserve missing/unavailable-owner behavior; never invent an owner or write `plugins.undefined`.
-3. **Declared observations for chips.** Pass `runChipObservations` into `runParameterTags`; use registered label sources and `displayChipLabel` cache read/remember effects rather than a copied display/inputs/switch array. Render the model's label instead of dropping it. No parameter-ID or platform-name checks in generic summary/default/preset consumers. Compatibility metadata remains in declarations/model bindings; actual backend dispatch guards stay at their boundary.
-4. **Literal before/after coverage.** Before each consumer edit, append handwritten cases captured from main's actual functions to `test/fixtures/run-model-baseline.ts` and assert them against that consumer, then against its replacement. Never compute expected answers from the declaration/model under test. Extend focused model/parity tests and add proposed `test/run-preset-adapters.test.ts` for effect traces and `test/run-preset-wiring-browser.test.ts` for actual page seams; reuse existing platform smokes and `preset-save-browser.test.ts` without retiring coverage. The new wiring regression uses existing platform declarations, not the next PR's synthetic platform.
+- [ ] 2.1 Before replacing page consumers, add literal baselines for exact suffixes/legacy aliases, hidden Hands, absent/default/forced-fullscreen equality, resets and failure timing; keep `BASELINE_DISABLED_PROVIDER` green without snapshot/chip/Custom access to `displayUnavailable`.
+- [ ] 2.2 Replace `currentRunValues`, `applyRunValues`, `runPresetOptions`, `runPlatformKind`, `runPresetKey`, `appRunPreset` and copied reset/default branches with model snapshots/patches and IO-only adapters, updating Run/dialog/Build/Export callers; pass focused page-model, preset-model, storage, package-parity and SettingsWriter tests.
+- [ ] 2.3 Add actual page-wiring regressions in proposed `run-preset-wiring-browser.test.ts` for list separation, apply/reset/Custom, supplied surface facts and optimistic failure/queued-press rollback; pass them with an installed browser plus adapter traces, check adapter-name shadowing, and document the new page consumer in development docs.
 
-### Compatibility and review invariants
+The proposed browser file now exists from outcome 1; extend it rather than creating a duplicate. Read the actual remaining `ui/app.js` seams by the names above, plus `chooseRunPreset`, `runSettingsField`, `openRunAdjust`, `appRunOption`, `setAppRunOption`, and `SettingsWriter.enqueue`/`overlay`. Reuse `selectedPresetKey`, `selectedRunPreset`, `presetRecord`, `presetValues`, `applyPresetValues`, `resetValues` and owner-bound `runView`; do not recreate a platform codec. Keep exact preference alias behavior and per-consumer field/value facts. Reuse existing generation-bound save/platform effects rather than inventing another queue.
 
-- Separate Desktop/Browser/Headset lists and exact selected-preset suffixes; retain legacy preference aliases and no-write-on-read. Old-valid Headset host fields and unavailable-owner records must still survive real storage operations, with identical refusal text/revisions.
-- Multi-select equality is set-based; absent/default/forced-fullscreen equivalence stays intact. Hidden unavailable Hands remains saved but is absent from offered inputs, chips, run payload and presets. Browser never overwrites the retained host display.
-- `displayUnavailable` reaches field evaluation only, never snapshot/chip/Custom facts: with an unavailable external provider and saved Fullscreen false the switch stays false, while the snapshot/chips count fullscreen. Missing Fullscreen preference still falls back to `plugins.desktop.fullscreen`; explicit false wins. Reset uses declared reset defaults/runDefaults, not arbitrary manifest fallbacks.
-- Chips retain exact text/order, selected label/cache fallback and per-consumer `(unavailable)` wording; switches emit only their label while visible and on. Dev server is absent from save/load/compare/reset/chips and never makes Custom.
-- Preserve Save preset title, empty new name, initial focus, trimmed-name guard, and Rename/Duplicate initial values. Deleting the selected or last preset keeps current values as Custom; mixed-platform reorder leaves other records in place.
-- Add adapter/page regressions for save failure, optimistic rollback and cross-surface queued platform presses; a press during rebase cannot lose rollback or settle under an older receipt. Avoid adapter-name shadowing, explicitly supply `surface`, and assert model labels in actual DOM, not merely in pure outputs.
+### Follow-up PR B — outcome 3: declaration-driven chips and obsolete-branch removal
+
+Remaining tasks verbatim from the approved original plan:
+
+- [ ] 3.1 Before replacing summary consumers, extend literal chip baselines for all platforms, selected-but-unavailable wording, cached/loading labels, boolean visibility/order and Dev server exclusion; pass summary/parity tests against old and new consumers.
+- [ ] 3.2 Render model observations through `run-parameter-summary.js`, remove obsolete factories, chip arrays and parameter-key/platform-name exceptions from generic consumers, and assert actual model labels in the page; pass fast summary/parity/model/API sets and targeted platform/Save preset title/focus browser cases without retiring existing coverage.
+- [ ] 3.3 Update extension/development docs to describe actual preset/default/chip wiring and remaining launch guards; execute the design's applicable types, names, module-boundary, prerequisite-producer-pin, public-build and short-root embedded-boundary checks, preserve Node/shard lanes, record results/gaps, pass pinned OpenSpec/body validation, and stop all owned disposable processes. Synthetic extensibility and the four-smoke lane remain outside this change.
+
+Read `runValueChips`, `runDisplayLabel`, `runSettingsField` in `ui/app.js`; use `runChipObservations`/`displayChipLabel` in `ui/run-model.js` through `runParameterTags` in `ui/run-parameter-summary.js`. Keep provider-name cache/loading fallback, literal chip text/order and visible-true-only switch labels. No generic parameter-ID/platform-name checks or fixed chip arrays. Backend launch guards stay explicit. Synthetic-packager extensibility and the four-smoke lane remain a later separate slice, not either follow-up's implementation here.
+
+## Decisions and boundaries
+
+Reuse shipped checked declarations and pure codecs, not a second schema or stricter validator. Transport routes/revisions/errors and shared menu DOM/focus behavior remain unchanged. Preserve current choice timing and no destructive writes on read. Old-valid/unavailable records remain governed by existing real-store admission and ownership.
+
+This PR does not migrate page snapshots, application, preset keys or summary chips. It changes no production field, packaging policy, recorder, private plugin, dependency, public API or CI lane. Unsupported Headset Run, runtime preset locking and pending-save refusal remain existing launch guards.
 
 ## Targeted verification
 
-Planning runs only pinned OpenSpec/body validation, name guard and diff checks; no implementation acceptance is claimed. After approval, run only relevant targeted commands below, recording results/gaps rather than running the full local suite:
+- `pnpm --filter @xr-build/control-panel test:run-model` — seven-file pure set, 205 cases at outcome-1 handoff; no server/file IO. New effect tests are inside the existing model suite.
+- `node --test packages/control-panel/test/run-preset-adapters.test.ts packages/control-panel/test/run-preset-model.test.ts packages/control-panel/test/run-model-baseline.test.ts packages/control-panel/test/run-model-boundary.test.ts` — 54 passed at handoff.
+- `node --test packages/control-panel/test/run-presets-state.test.ts packages/control-panel/test/headset-run-presets.test.ts packages/control-panel/test/run-declarations.test.ts` — 17 passed at handoff, including real storage/revision/HTTP compatibility.
+- With explicit installed `XRB_TEST_BROWSER`, `node --test --test-concurrency=1 packages/control-panel/test/run-preset-wiring-browser.test.ts packages/control-panel/test/browser-run-presets-browser.test.ts packages/control-panel/test/headset-run-presets-browser.test.ts packages/control-panel/test/preset-save-browser.test.ts` — 5 passed, no skips. Extend page/context/rollback tests in the relevant follow-up; do not retire existing coverage.
+- `pnpm check:types`; `pnpm check:names`; `node --test tools/module-boundaries/entries.test.mjs tools/module-boundaries/scan.test.mjs packages/control-panel/test/prerequisite-producer.test.ts`. No producer-pin refresh or boundary exceptions.
+- `delivery openspec validate run-declaration-presets --type change --strict --no-interactive`; `delivery check-body --body-file .artifacts/pr-body.md --final`; `git diff --check`.
 
-| Area | Commands / scope |
-| --- | --- |
-| Fast models | `pnpm --filter @xr-build/control-panel test:run-model` (keep the seven-file pure set; the extension suite belongs to the next PR). |
-| Baseline/page/adapter | `node --test packages/control-panel/test/run-model-baseline.test.ts packages/control-panel/test/run-model-boundary.test.ts packages/control-panel/test/run-page-model.test.ts packages/control-panel/test/run-preset-adapters.test.ts packages/control-panel/test/platform-adapters.test.ts` (new adapter file is proposed, not already present). |
-| Storage/launch/save seams | `node --test packages/control-panel/test/run-presets-state.test.ts packages/control-panel/test/headset-run-presets.test.ts packages/control-panel/test/run-declarations.test.ts packages/control-panel/test/package-run-parity.test.ts packages/control-panel/test/settings-writer.test.ts packages/control-panel/test/settings-writer-rollback.test.ts`; add affected owner/API cases only. |
-| Page wiring | With explicit installed `XRB_TEST_BROWSER`, `node --test --test-concurrency=1 packages/control-panel/test/run-preset-wiring-browser.test.ts packages/control-panel/test/browser-run-presets-browser.test.ts packages/control-panel/test/headset-run-presets-browser.test.ts packages/control-panel/test/preset-save-browser.test.ts packages/control-panel/test/run-declaration-context-browser.test.ts`. Cover Run/dialog/list/chips, surface and rollback; skips are not passes. |
-| Public API/types | `pnpm check:types`; `node --test packages/plugin-api/test/surface.test.ts packages/plugin-api/test/browser.test.ts packages/plugin-api/test/run-declaration.test.ts`. |
-| CI-critical names/boundaries/pin | `pnpm check:names`; `node --test tools/module-boundaries/entries.test.mjs tools/module-boundaries/scan.test.mjs packages/control-panel/test/prerequisite-producer.test.ts`. Do not refresh producer pins or add boundary exceptions. |
-| Public-build fixtures | `node --test --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts`, with owned `XRB_TEST_ROOT` and `XRB_BUILD_GATE_REPORTS`. Fixture payloads do not establish native build success. |
-| Embedded boundaries | `node --test --test-concurrency=1 packages/control-panel/test/native-build.fixture.ts packages/control-panel/test/embedded-workflows.fixture.ts packages/control-panel/test/service-artifacts.test.ts packages/control-panel/test/package-staging.test.ts packages/control-panel/test/project-provider-settings.test.ts packages/control-panel/test/cache-maintenance.test.ts`, with a short owned `XRB_TEST_ROOT` to avoid deep spawned-tool paths. |
-| Node job | Preserve `.github/workflows/ci.yml` Node tests job, four control-panel shards, embedded boundaries and prerequisite/public-build lanes unchanged; affected tests run locally, full recursive integration stays in CI. |
-| Plan/final validation | `delivery openspec validate run-declaration-presets --type change --strict --no-interactive`; `delivery check-body --body-file .artifacts/pr-body.md` (final mode at implementation completion); `git diff --check`. |
+Broader public-build fixtures, embedded-boundary fixtures and Node shards remain unchanged CI coverage, not native/device evidence or a full local-suite requirement for this narrowed adapter change. Their applicable focused commands remain in `docs/ci-build-gates.md` and the preceding `../archive/2026-12-12-run-declaration-ui/design.md` verification table for follow-up 3.3. Use short owned `XRB_TEST_ROOT` for spawned-tool fixtures. Disposable browser/storage scratch stays in the assigned crew task output folder outside the checkout; bind disposable loopback ports (prefer 0), never dev-panel ports 5192–5195, and stop all owned processes before reporting.
 
-Disposable fixture/browser scratch and proof go in the assigned crew task output folder outside the checkout; if a short path is needed, use a task-owned short alias of that folder and record it. Bind disposable loopback ports (prefer 0), never dev-panel ports 5192–5195. Start no development panel; stop every owned browser/server before reporting.
+## Risks / Migration
 
-## Risks / Trade-offs
-
-- [Fast models green but page still branches] → baseline-before-consumer tests, explicit seam removal and real page assertions for context/labels/focus/rollback.
-- [Compatibility wrappers retain hardcoding] → wrappers delegate only; compare old-valid records and real store revisions without weakening validation.
-- [Async completions restore the wrong surface/project] → reuse generation-bound adapters and test queued press/rebase/failure traces and page rollback.
-- [Windows path length or absent browser obscures acceptance] → short owned scratch, installed-browser opt-in, honest failures/skips; no pin/fixture weakening.
-
-## Migration Plan
-
-No data migration or writes on read. Publish only this plan now; implementation starts after approval and replaces consumers outcome by outcome with literal regressions first. Rollback reverts code, never presets/preferences. The synthetic extensibility and bounded four-smoke work remains a separate next PR.
+Literal-before-consumer tests, explicit adapter traces and real page checks mitigate pure-tests-green/page-wiring-wrong regressions. Registry-required compatibility wrappers prevent inventing owners. No data migration: rollback reverts code, never presets/preferences. Page-default/chip duplication is explicitly retained only for the two scoped follow-ups above, not claimed solved by this PR.
