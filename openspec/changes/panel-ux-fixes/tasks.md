@@ -115,3 +115,7 @@ Task groups match PR outcome order; master item numbers remain explicit. A PR ti
 - [ ] 27.1 Reuse the existing feature-owned MOUSE/HANDS tab mechanism through declared effective-input conditions for every platform, including LEFT/RIGHT.
 - [x] 27.2 Hide/reappear immediately on Input or Build-preset changes, persist RUN fallback when an active mapping tab is hidden, and roll visibility back with failed saves.
 - [ ] 27.3 Cover all five requested cases in browser tests and live, identifying which previously failed and any other tab exposed without its feature.
+
+## 28. Instant run switches (master 29)
+- [x] 28.1 Save manifest-backed Run switches through the shared queued writer with immediate redraw, every press counted and rollback on failure.
+- [x] 28.2 Cover quick presses with held saves, the final state after reload and a failed save in a browser test.

@@ -80,8 +80,10 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     }
     assert.equal(await evaluate(`document.querySelector('#run-dock button').disabled`), true);
     assert.match(await evaluate(`document.querySelector('#run-dock button').dataset.tooltip || document.querySelector('#run-dock button').title`), /not supported yet/);
+    const beforeClick = (await f.get()).manifest.headset;
     await evaluate(`document.querySelector('#run-dock button').dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
-    assert.deepEqual((await f.get()).manifest.headset, legacy);
+    assert.deepEqual((await f.get()).manifest.headset, beforeClick, 'the refused Play changes no headset setting');
+    assert.deepEqual(headsetRunValues((await f.get()).manifest).headset, headsetRunValues({ headset: legacy }).headset, 'the edits above leave the legacy choices in effect');
     assert.equal(panel.jobs.list().some((job: any) => ['run', 'preview-run'].includes(job.kind)), false);
     const platformGeometry = () => evaluate(`(()=>{const e=document.querySelector('#settings .platform-options'),r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,segments:[...e.children].map(c=>c.getBoundingClientRect().width)};})()`);
     const runGeometry = await platformGeometry();

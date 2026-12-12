@@ -3292,8 +3292,8 @@ function openRunAdjust(projectId) {
     const option = event.target.dataset?.runOption;
     if (option) { setAppRunOption(option, p, event.target.checked); renderDetail(true); render(); return; }
     if (event.target.dataset.headsetInput) {
-      const saving = savePackageChoice(p, manifest => withHeadsetInput(manifest, event.target.dataset.headsetInput, event.target.checked));
-      render(); await saving; render(); return;
+      const key = event.target.dataset.headsetInput, checked = event.target.checked;
+      saveRunSwitch(p, manifest => withHeadsetInput(manifest, key, checked)); render(); return;
     }
     if (!['display', 'inputs', 'headsetDialogInputs', 'headsetDialogControllerModels'].includes(event.target.name)) return;
     const saving = saveSettings(p, new FormData(form), event.target.name);
@@ -3693,14 +3693,10 @@ function renderDetail(force = false) {
     try { await saveEmbed(p, platform, checked); }
     finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }));
-  for (const toggle of document.querySelectorAll('#settings [data-headset-input]')) toggle.addEventListener('change', action(async (event) => {
+  for (const toggle of document.querySelectorAll('#settings [data-headset-input]')) toggle.addEventListener('change', (event) => {
     const key = event.target.dataset.headsetInput, checked = event.target.checked;
-    // One press, one save, as Embed: a press while a package choice saves is undone.
-    if (state.embedSaving) { event.target.checked = !checked; return; }
-    const busy = state.embedSaving = { projectId: p.id, platform: p.packaging?.platform ?? p.manifest.platform, key };
-    try { await savePackageChoice(p, (manifest) => withHeadsetInput(manifest, key, checked)); }
-    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
-  }));
+    saveRunSwitch(p, (manifest) => withHeadsetInput(manifest, key, checked));
+  });
   $('#act-dev')?.addEventListener('change', (e) => setDevMode(p, e.target.checked));
   $('#act-fullscreen')?.addEventListener('change', (e) => {
     setAppRunOption('fullscreen', p, e.target.checked);
@@ -3861,6 +3857,18 @@ async function saveEmbed(p, platform, checked) {
   await loadProjects();
 }
 
+/**
+ * A Run switch saved to the manifest behaves like every other switch (Debug Overlay, Fullscreen, 2D): it shows its new
+ * state and summary chips at once, stays usable, and every press counts. The shared writer queues the saves in order and
+ * a failed one rolls back with Not saved; no press waits for, or is undone by, an earlier save.
+ */
+function saveRunSwitch(p, change) {
+  const project = allProjects().find((candidate) => candidate.id === p.id) ?? p;
+  const previous = project.manifest;
+  settingsWriter.enqueue(project.id, previous, change(previous), { rollbackOnError: true }).catch(() => { /* rolled back with Not saved */ });
+  for (const list of [state.projects, state.archived]) for (const copy of list) if (copy.id === project.id) copy.manifest = settingsWriter.overlay(project.id, copy.manifest);
+  renderDetail(true);
+}
 const embedSaving = (p, key = 'embed') => state.embedSaving?.projectId === p.id && state.embedSaving.platform === p.packaging?.platform && state.embedSaving.key === key;
 
 /** Save one package choice for the platform after any platform save of the same app, onto every copy the page holds. */
