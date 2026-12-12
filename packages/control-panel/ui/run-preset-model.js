@@ -60,8 +60,58 @@ export function presetValues(registry, entry, record) {
   if (ownerOf(registry, record) !== entry) throw new RunValueError('Choose a Run preset for the selected platform');
   return valuesOfRecord(entry, record);
 }
-/** A copy of a preset's values for Duplicate (the same platform's record shape). */
-export const duplicateRecord = (registry, entry, record) => recordOf(entry, presetValues(registry, entry, record));
+/** A copy of a preset's values for Duplicate; ignored legacy constants stay exactly as stored. */
+export const duplicateRecord = (registry, entry, record) => recordOf(entry, presetValues(registry, entry, record), { keep: record });
+
+/** A record's list identity, including an unavailable owner-qualified record's identity (never another list). */
+export function runRecordKind(registry, record) {
+  const classified = classifyRecord(registry, record);
+  return 'entry' in classified ? (classified.entry.declaration.presets.legacy ? classified.entry.declaration.presets.kind : classified.entry.runPlatform)
+    : record?.runPlatform ?? null;
+}
+
+/** Compatibility callers supply records; declaration consumers supply this same entry/values context directly. */
+export function presetRecordContext(registry, record) {
+  const classified = classifyRecord(registry, record);
+  if (!('entry' in classified)) throw new RunValueError('Choose a Run preset for the selected platform');
+  return { registry, entry: classified.entry, values: valuesOfRecord(classified.entry, record, { lenient: true }) };
+}
+
+/** Strip record identity without a second platform codec; preserve ignored legacy host constants. */
+export function runRecordValues(registry, record) {
+  const { entry, values } = presetRecordContext(registry, record);
+  return recordOf(entry, values, { keep: record });
+}
+
+/**
+ * One menu operation as ordered effects. Request revision is the menu's captured revision, not the cached store's.
+ * Choosing before applying, but only after a successful save request, is the existing menu's failure behavior.
+ * Values crossing the page adapter are records for compatibility with its apply boundary; codecs stay model-owned.
+ */
+export function runPresetOperation({ registry, entry, store, values, runDefaults }, operation, args = {}, revision = store.revision) {
+  const current = () => presetRecord(entry, values);
+  const request = (method, suffix, body, selection = null) => [{ type: 'request', method, suffix, body: { ...body, revision }, selection }];
+  if (operation === 'reset') return [{ type: 'choose', id: '' }, { type: 'apply', values: presetRecord(entry, resetValues(entry, { runDefaults })) }];
+  if (operation === 'select') {
+    const preset = store.presets.find(p => p.id === args.id);
+    if (!preset) throw new Error('Run preset is missing');
+    // A menu opened before a platform change can select an older list's record. Keep the existing choose-before-apply
+    // timing; the page's application boundary still refuses values for a different selected owner.
+    return [{ type: 'choose', id: preset.id }, { type: 'apply', values: runRecordValues(registry, preset) }];
+  }
+  if (operation === 'reorder') return request('PUT', '/order', { order: reorderedPresetIds(store.presets, platformPresets(registry, entry, store.presets).map(p => p.id), args.id, args.index) });
+  if (operation === 'rename') return request('PATCH', `/${args.id}`, { name: args.name });
+  if (operation === 'delete') return request('DELETE', `/${args.id}`, {});
+  if (operation === 'save' && args.id) return request('PUT', `/${args.id}/values`, { values: current() }, { id: args.id });
+  const source = operation === 'duplicate' ? store.presets.find(p => p.id === args.id) : null;
+  return request('POST', '', { name: args.name, values: source ? runRecordValues(registry, source) : current() }, operation === 'save' ? { created: true } : null);
+}
+
+/** Successful request completion: save chooses its record before caching; other mutations only update the store. */
+export function runPresetCompletion(effect, next) {
+  const id = effect.selection?.created ? next.id : effect.selection?.id;
+  return [...(id ? [{ type: 'choose', id }] : []), { type: 'store', store: next }];
+}
 
 /**
  * Apply preset values to an app: a new manifest (every value written, defaults included) and the browser preferences to

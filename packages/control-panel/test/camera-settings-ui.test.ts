@@ -13,6 +13,8 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
     fs.readFile(path.join(ui, 'fullscreen-preview.html'), 'utf8'),
     fs.readFile(path.join(ui, 'fullscreen-preview.js'), 'utf8'),
   ]);
+  // Run's own fields (Display, Input, Fullscreen, 2D, Dev server) are declared data drawn by one renderer.
+  const [declarations, page] = await Promise.all(['platform-declarations.js', 'run-page-model.js'].map((file) => fs.readFile(path.join(ui, file), 'utf8')));
   assert.match(html, /id="global-settings"/);
   assert.match(navigation, /id:'settings',label:'Settings'/);
   assert.doesNotMatch(app, /camera-channel-options|camera-projection-options|Camera projection|saveCameraProjection|globalSettings/);
@@ -25,25 +27,28 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(panel, /async preview\(p: Project, mode: RunMode[\s\S]*runner\.startPreview[\s\S]*case 'preview'/);
 
   assert.match(app, /const appRunOption = \(name, p\) => \{[\s\S]*const key = `panel\.\$\{name\}\.\$\{preferenceId\(p\)\}`[\s\S]*legacyRunOptionKey\(name, p\)[\s\S]*localStorage\.setItem\(key, legacy\)/);
-  assert.match(app, /const devMode = \(p\) => appRunOption\('dev', p\)/);
-  assert.match(app, /const flatMode = \(p\) => appRunOption\('flat', p\)/);
-  assert.match(app, /const fullscreenMode = \(p\) => appRunOption\('fullscreen', p\)/);
+  assert.match(app, /const devMode = \(p\) => runPreference\('dev', p\)/);
+  assert.match(app, /const flatMode = \(p\) => runPreference\('flat', p\)/);
+  assert.match(app, /const fullscreenMode = \(p\) => runPreference\('fullscreen', p\)/);
+  assert.match(app, /return legacy === null \? undefined : legacy === '1';/, 'an unsaved preference reads its declared default');
   assert.match(style, /\.run-dot\.running \{ background: var\(--ok\); box-shadow: 0 0 0 3px var\(--ok-soft\); \}/);
   assert.match(app, /return tone === 'live' \? 'running' : tone === 'paused' \? 'paused' : tone === 'stopping' \? 'stopping' : 'launching';/, 'the list bulb follows the header status tone');
   assert.doesNotMatch(html, /id="project-heading"|>Activity<\/h2>/);
   assert.match(app, /const workflowTabs = m \? `<div class="project-workflow-tabs xrb-tabs"[\s\S]*data-surface="display"[\s\S]*>Run<[\s\S]*data-surface="build"[\s\S]*>Build</);
   assert.match(app, /platformField\(buildPin \? settingsManifestFor\(m, buildPin\.choice\) : m, surface\)/);
-  assert.match(app, /const displayOptions = displaySurface \? runOptionFields\(p\)/);
-  assert.match(app, /function runOptionFields\(p, dialog = false\) \{\n  if \(isPackagedHeadset\(p\.manifest\) \|\| dialog\) return '';[\s\S]*?\)\.dev;/, 'only Dev server stays on the Platform row, never in the dialog');
+  assert.match(app, /const displayOptions = displaySurface \? runParameters\.row/);
+  assert.match(declarations, /const DEV = Object\.freeze\(\{ id: 'dev', label: 'Dev server'[\s\S]*?preset: false, summary: false, placement: 'platform-row'/, 'only Dev server stays on the Platform row, never in the dialog');
+  assert.match(app, /runParameterHtml\(p, \{ dialog: true \}\)\.fields/);
   assert.match(app, /const buildSettings = !displaySurface[\s\S]*id="build-settings" class="xrb-stack/);
   assert.match(app, /const surfaceKey = \(\) => 'panel\.surface'/);
-  assert.match(app, /platformSlotKey[\s\S]*selectProjectSurface[\s\S]*options\.includes\(current\) \? current[\s\S]*savePlatformChoice[\s\S]*animateDetailHeights\(\(\) => renderDetail\(true\)\)/);
+  // The surface switch's platform is platform-state.js's decision; the page animates the render it asks for.
+  assert.match(app, /async function selectProjectSurface\(p, surface\) \{\s*await platformFlow\.switchSurface\(p, surface\);/);
+  assert.match(app, /const renderPlatformChange = \(id, animate\) => \{[^\n]*animateDetailHeights\(\(\) => renderDetail\(true\)\)/);
   assert.match(style, /\.project-workflow-tabs \{ margin-bottom: 4px; \}/);
   assert.doesNotMatch(style, /\.project-hero-top \{/, 'the app icon and name live in the header, not a title row in the card');
   assert.match(design, /\.xrb-tabs\.xrb-tabs-compact/);
-  assert.match(app, /const setDevMode = \(p, on\) => setAppRunOption\('dev', p, on\)/);
-  assert.match(app, /setAppRunOption\('fullscreen', p, e\.target\.checked\)/);
-  assert.match(app, /setAppRunOption\('flat', p, e\.target\.checked\)/);
+  assert.match(app, /setAppRunOption\(edit\.preference\.name, p, edit\.preference\.value\)/);
+  assert.match(app, /setAppRunOption\('flat', p, !preference\.value\)/);
   assert.doesNotMatch(app, /removeItem\(legacyRunOptionKey\('flat'/);
   assert.match(app, /displayOptions \? `<div class="settings-tools"><span class="display-options">\$\{displayOptions\}/);
   assert.match(app, /const manifestButton = `[\s\S]*id="project-tools"[\s\S]*aria-label="Project tools"[\s\S]*iconSvg\('more-vertical'\)/);
@@ -58,34 +63,35 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const surfaceBody = lockedByRebuild \? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild\.<\/p>'\s*: lock \? `<fieldset class="xrb-locked-group" disabled>\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}<\/fieldset>` : `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}`;/,
     'surface controls remain explicit and become disabled during a run, or replaced by the pending-rebuild notice');
   assert.match(app, /renderProjectHero\(el, `<section class="card hero project-hero">\$\{top\}<div class="project-surface-content" \$\{lock\}>\$\{surfaceBody\}<\/div><\/section>`, p\.id\)/);
-  assert.match(app, /runParameterRows\(`\$\{displayField\(m, \{ monitorsOnly: isHeadset\(m\) \}\)\}\$\{inputField\(p, m\)\}`, runSwitchFields\(p, dialog\)\)/, 'Fullscreen and 2D are field switches under Display and Input');
-  assert.doesNotMatch(app, /function runSwitchFields[^}]*debugSelect/, 'the Debug profile belongs to its own card header');
-  assert.match(app, /\{ checked: true, disabled: true, forced: true, tip: '3D displays always run fullscreen\.' \}/);
+  assert.match(app, /fields: dropdowns \+ \(switches \? `<div class="xrb-field-switches">\$\{switches\}<\/div>` : ''\)/, 'Fullscreen and 2D are field switches under Display and Input');
+  assert.doesNotMatch(app, /function runSwitch[^}]*debugSelect/, 'the Debug profile belongs to its own card header');
+  assert.match(declarations, /forced: \{ when: EXTERNAL, value: true, reason: '3D displays always run fullscreen\.' \}/);
   assert.match(html, /id="display-menu"[\s\S]*data-act="refresh-displays"[^>]*>Refresh displays/);
   assert.match(app, /name="display"[\s\S]*closest\('\.dropdown'\)[\s\S]*contextmenu/);
-  assert.match(app, /dataset\.act !== 'refresh-displays'[\s\S]*await loadMonitors\(\);[\s\S]*refreshedDesktopDisplay\(p\.manifest, state\.monitors\)[\s\S]*saveSettings\(p, form, 'display'\)/);
-  assert.match(app, /flatLocked = running \? state\.run\?\.phase !== 'running' \|\| !state\.run\?\.channelUrl/);
-  assert.match(app, /Use an Orthographic camera in 2D; Perspective in 3D/);
+  assert.match(app, /dataset\.act !== 'refresh-displays'[\s\S]*await loadMonitors\(\);[\s\S]*refreshedDesktopDisplay\(p\.manifest, state\.monitors\)[\s\S]*editRunParameter\(p, \{ type: 'hidden', name: menu\.dataset\.field, value: fallback/);
+  assert.match(app, /viewSwitchable: started && !!run\.channelUrl && \(!run\.switchView \|\| !!run\.switchable\)/);
+  assert.match(declarations, /Use an Orthographic camera in 2D; Perspective in 3D/);
   assert.match(app, /previewPath[\s\S]*app-preview-projection/);
   assert.match(panel, /const projection = flat \? 'orthographic' : 'perspective'[\s\S]*url\.searchParams\.set\('app-camera', projection\)[\s\S]*url\.searchParams\.set\('app-preview-route', route\)/);
-  assert.match(app, /signalPreviewProjection\(p, e\.target\.checked\)/);
+  assert.match(app, /signalPreviewProjection\(p, preference\.value\)/);
   assert.match(app, /sessionStorage\.getItem\(previewTokenKey\(p\)\)[\s\S]*api\('POST', '\/api\/preview\/projection', \{ route, token, projection \}\)/);
-  assert.match(app, /function headsetButtons\(p, busy\)[\s\S]*id="act-dev"/);
-  assert.match(app, /function runSwitchFields\(p, dialog = false\)[\s\S]*\['fullscreen', 'Fullscreen'\], \['flat', '2D'\][\s\S]*`id="act-\$\{name\}"`/);
-  assert.match(app, /const runtimeSettings = displaySurface\s*\? runFields\(p, m\)/);
-  assert.match(app, /function runFields[\s\S]*displayField\(m, \{ monitorsOnly: isHeadset\(m\) \}\)[\s\S]*inputField\(p, m\)/);
+  assert.match(page, /if \(field\.group === 'platform-row'\) return \{ id: `act-\$\{field\.id\}`/, 'Dev server keeps its act-dev id');
+  assert.match(page, /\{ labelId, id: `act-\$\{field\.id\}`, attributes: \{\} \}/, 'Fullscreen and 2D keep their act- ids on Run');
+  assert.match(app, /const runtimeSettings = runParameters\.fields;/);
+  assert.match(declarations, /id: 'display', label: 'Display', control: 'dropdown', optionSource: 'displays'[\s\S]*id: 'display', label: 'Display', control: 'dropdown', optionSource: 'monitors'/);
   assert.match(app, /runtimeSettings \? `<div class="settings-grid xrb-field-grid inline runtime-settings">/);
   assert.doesNotMatch(app, /openPreviewTarget|window\.open/);
   assert.match(app, /function startManagedRun\(p, mode, flat, request\)[\s\S]*phase: 'starting'[\s\S]*await request\(\)[\s\S]*await loadRun\(\)/);
   assert.match(app, /function stopManagedRun\(\)[\s\S]*phase: 'stopping'[\s\S]*api\('POST', '\/api\/run\/stop'\)[\s\S]*await loadRun\(\)/);
-  assert.match(app, /function runButtons\(p, busy\)[\s\S]*phase === 'starting'[\s\S]*launching \|\| stopping \? 'disabled'[\s\S]*'Launching'[\s\S]*'Stopping'/);
+  // Run's one Start/Stop is the header's: disabled while the run starts or stops.
+  assert.match(app, /const pending = running && \(state\.run\?\.phase === 'starting' \|\| state\.run\?\.phase === 'stopping'\);[\s\S]*btn\.disabled = pending \|\|/);
   assert.match(app, /startManagedRun\(p, mode, flat[\s\S]*projectUrl\(p\.id\)\}\/preview`[\s\S]*startManagedRun\(p, mode, flat[\s\S]*projectUrl\(p\.id\)\}\/run`/);
   assert.doesNotMatch(app, /Enter fullscreen|requestFullscreen/);
   assert.match(app, /const monitor = Math\.max[\s\S]*projectUrl\(p\.id\)\}\/preview`[\s\S]*mode, flat, fullscreen, monitor/);
   assert.match(panel, /Get-NetTCPConnection[\s\S]*--window-position[\s\S]*--kiosk/);
   assert.match(fullscreenHtml, /iframe[^>]+xr-spatial-tracking/);
   assert.match(fullscreenApp, /BroadcastChannel\('app-preview-projection'\)[\s\S]*postMessage\(\{ \.\.\.event\.data, token \}/);
-  assert.match(app, /api\('POST', '\/api\/run\/view', \{ flat: e\.target\.checked \}\)/);
+  assert.match(app, /api\('POST', '\/api\/run\/view', \{ flat: preference\.value \}\)/);
 
   assert.match(app, /const filters = new Set\(\[\.\.\.\(plugins\.length \? \['all'\] : \[\]\), 'control-panel', \.\.\.plugins\.map/);
   assert.match(app, /\{ id: 'all', name: 'All', meta: 'settings'/);

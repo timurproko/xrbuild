@@ -25,7 +25,7 @@ static_assert(mouse::kShift == flagOf(EVENTFLAG_SHIFT_DOWN) && mouse::kControl =
   && mouse::kMiddle == flagOf(EVENTFLAG_MIDDLE_MOUSE_BUTTON) && mouse::kRight == flagOf(EVENTFLAG_RIGHT_MOUSE_BUTTON), "CEF event flags");
 // Real native CEF input for the leased app surface. Back/forward use the CEF DevTools input
 // dispatcher (five-button support); never an untrusted DOM dispatchEvent fallback or OS injection.
-void injectMouse(CefRefPtr<CefBrowser> browser, const mouse::NativeEvent& e) {
+void injectMouse(CefRefPtr<CefBrowser> browser, const mouse::NativeEvent& e, const std::function<void()>& transition) {
   auto host = browser ? browser->GetHost() : nullptr; if (!host) throw std::invalid_argument("consumer-retired");
   const bool press = e.type == mouse::NativeEvent::Down || e.type == mouse::NativeEvent::Up;
   if (e.devtools && e.type != mouse::NativeEvent::CaptureLost) {
@@ -40,6 +40,7 @@ void injectMouse(CefRefPtr<CefBrowser> browser, const mouse::NativeEvent& e) {
     params->SetInt("modifiers", (e.flags & mouse::kAlt ? 1 : 0) | (e.flags & mouse::kControl ? 2 : 0) | (e.flags & mouse::kCommand ? 4 : 0) | (e.flags & mouse::kShift ? 8 : 0));
     if (e.type == mouse::NativeEvent::Wheel) { params->SetDouble("deltaX", e.dx); params->SetDouble("deltaY", e.dy); } // DOM sign convention
     if (!host->ExecuteDevToolsMethod(0, "Input.dispatchMouseEvent", params)) throw std::invalid_argument("mouse-sink-unavailable");
+    if (press && transition) transition();
     return;
   }
   CefMouseEvent m; m.x = e.x; m.y = e.y; m.modifiers = e.flags;
@@ -52,6 +53,7 @@ void injectMouse(CefRefPtr<CefBrowser> browser, const mouse::NativeEvent& e) {
   }
   if (e.button < 0 || e.button > 2) throw std::invalid_argument("mouse-sink-unavailable"); // back/forward are always DevTools
   host->SendMouseClickEvent(m, e.button == 0 ? MBT_LEFT : e.button == 1 ? MBT_MIDDLE : MBT_RIGHT, e.type == mouse::NativeEvent::Up, 1);
+  if (transition) transition();
 }
 // Managed native kinds in lane order (renderer side: the same names as the browser's lanes).
 constexpr const char* kKinds[] = {"mouse"};
@@ -104,8 +106,10 @@ constexpr char kInputGuard[] = R"JS((function (receipt) {
     armed[kind] = { token, expect, suppress, index: 0, events: [], posted: false }; settle(kind, armed[kind]); return true;
   };
 }))JS";
+void injectReplayMouse(CefRefPtr<CefBrowser> browser, const mouse::NativeEvent& e, const std::function<void()>& transition) { injectMouse(browser, e, transition); }
 struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
   enum Index { kMouse = 0, kKinds = 1 };
+  std::function<void()> mouseTransition;
   struct Scope {
     CefRefPtr<CefFrame> frame;
     std::string key, url;
@@ -186,7 +190,7 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     out = packet.contains("effect") ? lane.policy.action(recorded, packet.at("effect"), w, h) : lane.policy.cancel();
     return nullptr;
   }
-  void inject(MouseLane&, const mouse::Plan& plan) { for (const auto& e : plan.events) injectMouse(browser, e); }
+  void inject(MouseLane&, const mouse::Plan& plan) { for (const auto& e : plan.events) injectMouse(browser, e, mouseTransition); }
   // ---- The shared per-kind lane. ----
   template <class L> void reply(L& lane, const std::string& id, uint64_t seq, const char* slot, const Json& fields) {
     auto found = scopes.find(id); if (found == scopes.end()) return;
@@ -465,6 +469,7 @@ bool BrowserBridge::liveMouse(const mouse::LiveInput& input) {
   if (neutral) p_->liveNeutral(p_->mouse);
   return deliver;
 }
+void BrowserBridge::onMouseTransition(std::function<void()> transition) { p_->mouseTransition = std::move(transition); }
 void BrowserBridge::setTakeoverDeadline(int64_t ms) { p_->takeoverDeadlineMs = ms; }
 void BrowserBridge::inputFocusLost() { p_->eachLane([&](auto& lane) { p_->focusLost(lane); }); }
 bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) {

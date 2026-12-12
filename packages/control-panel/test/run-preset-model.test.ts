@@ -5,9 +5,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runEntryFor, runSnapshot } from '../ui/run-model.js';
-import { CUSTOM_RUN, applyPresetValues, duplicateRecord, platformPresets, presetMenuView, presetOrigin, presetRecord, presetValues, readOutcome, reorderedPresetIds, resetValues, sameRunRecords, saveDecision, saveStart, selectedPresetKey, selectedRunPreset, uniquePresetName } from '../ui/run-preset-model.js';
+import { CUSTOM_RUN, applyPresetValues, duplicateRecord, platformPresets, presetMenuView, presetOrigin, presetRecord, presetValues, readOutcome, reorderedPresetIds, resetValues, sameRunRecords, saveDecision, saveStart, selectedPresetKey, selectedRunPreset, uniquePresetName, presetRecordContext, runPresetOperation, runPresetCompletion, runRecordValues, runRecordKind } from '../ui/run-preset-model.js';
 import { headsetRegistry } from './fixtures/headset-run-declaration.ts';
-import { BASELINE_KEYS, BASELINE_RECORDS, BASELINE_RESET, BASELINE_SAME } from './fixtures/run-model-baseline.ts';
+import { BASELINE_KEYS, BASELINE_RECORDS, BASELINE_RESET, BASELINE_SAME, BASELINE_PRESET_LIFECYCLE, BASELINE_HEADSET_COPY, BASELINE_PRESET_ORDER } from './fixtures/run-model-baseline.ts';
 
 const freeze = <T>(v: T): T => { if (v && typeof v === 'object') { for (const k of Object.keys(v)) freeze((v as any)[k]); Object.freeze(v); } return v; };
 const registry = headsetRegistry();
@@ -96,6 +96,46 @@ test('only the latest background read applies, and it redraws an open idle menu 
   assert.deepEqual(readOutcome({ sequence: 2, latest: 2, current: s, next: t, open: true, interacting: true }), { apply: true, redraw: false });
   assert.deepEqual(readOutcome({ sequence: 2, latest: 2, current: s, next: t, open: false }), { apply: true, redraw: false });
   assert.deepEqual(readOutcome({ sequence: 2, latest: 2, disposed: true, current: s, next: t, open: true }), { apply: false, redraw: false });
+});
+
+// Literal menu traces first passed against main's mountRunPresets (run-preset-adapters.test.ts); no DOM/IO here.
+for (const row of BASELINE_PRESET_LIFECYCLE) test(`declared menu effects: ${row.kind}`, () => {
+  const context = freeze({ ...presetRecordContext(registry, row.values), store: { presets: [row.record], revision: 'store' } });
+  const before = JSON.stringify(context.store);
+  assert.deepEqual(runPresetOperation(context, 'select', { id: row.chosen }), [{ type: 'choose', id: row.chosen }, { type: 'apply', values: row.values }]);
+  assert.deepEqual(runPresetOperation(context, 'reset'), [{ type: 'choose', id: '' }, { type: 'apply', values: row.defaults }]);
+  const request = (method: string, suffix: string, body: object, selection: any = null) => [{ type: 'request', method, suffix, body: { ...body, revision: 'menu' }, selection }];
+  for (const [operation, args, expected] of [
+    ['save', { name: 'New' }, request('POST', '', { name: 'New', values: row.values }, { created: true })],
+    ['save', { id: row.chosen }, request('PUT', `/${row.chosen}/values`, { values: row.values }, { id: row.chosen })],
+    ['duplicate', { id: row.chosen, name: 'Copy' }, request('POST', '', { name: 'Copy', values: row.values })],
+    ['rename', { id: row.chosen, name: 'Renamed' }, request('PATCH', `/${row.chosen}`, { name: 'Renamed' })],
+    ['delete', { id: row.chosen }, request('DELETE', `/${row.chosen}`, {})],
+  ] as const) assert.deepEqual(runPresetOperation(context, operation, args, 'menu'), expected);
+  assert.deepEqual(context.store, { presets: [row.record], revision: 'store' });
+  assert.equal(JSON.stringify(context.store), before);
+});
+
+test('declared menu defaults observe app runDefaults and request completion preserves selection timing', () => {
+  const context = { registry, entry: entry.desktop, store: { presets: [], revision: 'r' }, values: {}, runDefaults: { fullscreen: true, flat: true } };
+  assert.deepEqual(runPresetOperation(context, 'reset'), [{ type: 'choose', id: '' }, { type: 'apply', values: BASELINE_RESET.desktopWithRunDefaults }]);
+  const next = freeze({ presets: [], revision: 'next', id: 'new' });
+  for (const [selection, expected] of [[null, []], [{ created: true }, [{ type: 'choose', id: 'new' }]], [{ id: 'old' }, [{ type: 'choose', id: 'old' }]]] as const) {
+    assert.deepEqual(runPresetCompletion({ type: 'request', method: 'POST', suffix: '', body: {}, selection }, next), [...expected, { type: 'store', store: next }]);
+  }
+  assert.deepEqual(runPresetCompletion({ type: 'request', method: 'POST', suffix: '', body: {}, selection: { created: true } }, { presets: [], revision: 'next' }), [{ type: 'store', store: { presets: [], revision: 'next' } }], 'no returned id never changes the chosen preset');
+});
+
+test('declared record copying keeps legacy host constants and only declared values, without writes', () => {
+  const record = freeze(structuredClone(BASELINE_HEADSET_COPY.record));
+  assert.deepEqual(duplicateRecord(registry, entry.headset, record), BASELINE_HEADSET_COPY.values);
+  assert.deepEqual(runRecordValues(registry, { ...record, dev: true }), BASELINE_HEADSET_COPY.values);
+  assert.equal(runRecordKind(registry, record), 'headset');
+  assert.equal(runRecordKind(registry, { runPlatform: 'workspace:missing/missing' }), 'workspace:missing/missing');
+  const context = { ...presetRecordContext(registry, BASELINE_RESET.desktop), store: { presets: BASELINE_PRESET_ORDER.records, revision: 'r' } };
+  assert.deepEqual(runPresetOperation(context, 'reorder', { id: 'd3', index: 0 }), [{ type: 'request', method: 'PUT', suffix: '/order', body: { order: BASELINE_PRESET_ORDER.moved, revision: 'r' }, selection: null }]);
+  assert.throws(() => runPresetOperation(context, 'select', { id: 'missing' }), /^Error: Run preset is missing$/);
+  assert.deepEqual(runPresetOperation(context, 'select', { id: 'b1' }), [{ type: 'choose', id: 'b1' }, { type: 'apply', values: BASELINE_RESET.browser }], 'a stale menu keeps choose-before-apply timing; application still checks the selected owner');
 });
 
 // ---- Migration audit (task 3.6): run-effective-inputs- and package-fullscreen-browser ----

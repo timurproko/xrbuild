@@ -210,6 +210,16 @@ static void testStatusReport() {
   setView[p] = 2;
   EXPECT(!decodeSetProjection(setView.data(), setView.size(), &want));
   EXPECT(!decodeSetProjection(setView.data(), p, &want));
+  // Legacy Pause stays byte-identical for ordinary runs; a run whose observer hook owns Pause never gets kPause=1.
+  EXPECT(legacyPauseValue(true, false) == 1 && legacyPauseValue(false, false) == 0);
+  EXPECT(legacyPauseValue(true, true) == -1 && legacyPauseValue(false, true) == -1);
+  std::vector<uint8_t> applied = frame(2); applied[0] = channel::kSetAppliedPause; applied[p] = '{'; applied[p + 1] = '}';
+  std::string json;
+  EXPECT(decodeAppliedPause(applied.data(), applied.size(), channel::kSetAppliedPause, &json) && json == "{}");
+  EXPECT(!decodeAppliedPause(applied.data(), applied.size(), channel::kAppliedPauseStatus, &json));
+  EXPECT(!decodeAppliedPause(applied.data(), p, channel::kSetAppliedPause, &json));
+  EXPECT(!decodeAppliedPause(setView.data(), setView.size(), channel::kSetProjection, &json));
+  applied.resize(p + 4097); EXPECT(!decodeAppliedPause(applied.data(), applied.size(), channel::kSetAppliedPause, &json));
 
   HostStatus s;
   s.uptimeS = 3.25;

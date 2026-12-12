@@ -39,6 +39,8 @@ const PROJECTIONS = {
   'display-monitor': {
     read: m => ({ display: typeof m.display === 'string' && m.display ? m.display : 'desktop', monitor: monitorOf(m.plugins?.desktop?.monitor) }),
     write: (m, v) => ({ ...setPath(m, 'plugins.desktop.monitor', v.monitor), display: v.display }),
+    // One field choice writes only what it chose: a monitor sets the desktop and its monitor, a provider only the display.
+    edit: (m, v) => v.display === 'desktop' ? setPath({ ...m, display: 'desktop' }, 'plugins.desktop.monitor', v.monitor) : { ...m, display: v.display },
     readRecord: r => ({ display: r.display, monitor: r.monitor }),
     writeRecord: (r, v) => ({ ...r, display: v.display, monitor: v.monitor }),
     recordFields: ['display', 'monitor'],
@@ -53,6 +55,8 @@ const PROJECTIONS = {
   monitor: {
     read: m => ({ display: 'desktop', monitor: monitorOf(m.plugins?.desktop?.monitor) }),
     write: (m, v) => setPath(m, 'plugins.desktop.monitor', v.monitor),
+    // A monitor chosen in the field puts the app on the desktop with that monitor, as the shared Display field always has.
+    edit: (m, v) => setPath({ ...m, display: 'desktop' }, 'plugins.desktop.monitor', v.monitor),
     readRecord: r => ({ display: 'desktop', monitor: r.monitor }),
     writeRecord: (r, v) => ({ ...r, monitor: v.monitor }),
     recordFields: ['monitor'],
@@ -127,14 +131,15 @@ export function readParameter(param, { manifest = {}, preferences = {}, runDefau
 /**
  * Write one parameter's value: a new manifest, or the browser preference to set. Declared defaults are elided where the
  * binding says so, removing objects they leave empty; `elide: false` writes every value (a whole preset applied at once).
+ * `edit: true` is one field choice: a compound projection writes only the stored fields that choice sets.
  * @returns {{ manifest: object, preference: { name: string, value: boolean } | null }}
  */
-export function writeParameter(param, value, manifest, { ownerKey, runDefaults, elide = true } = {}) {
+export function writeParameter(param, value, manifest, { ownerKey, runDefaults, elide = true, edit = false } = {}) {
   const problem = parameterProblem(param, value);
   if (problem) throw new RunValueError(`Run value ${problem}`);
   const b = param.binding;
   if (b && 'preference' in b) return { manifest, preference: { name: b.preference, value } };
-  if (b && 'projection' in b) return { manifest: PROJECTIONS[b.projection].write(manifest, value), preference: null };
+  if (b && 'projection' in b) { const p = PROJECTIONS[b.projection]; return { manifest: (edit && p.edit ? p.edit : p.write)(manifest, value), preference: null }; }
   if (b && 'membership' in b) {
     const defaults = membershipDefaults(param, runDefaults);
     let next = manifest;
@@ -424,6 +429,8 @@ export function runFields(declaration, { values, facts = {}, sources = {}, live 
       field.options = source ? source.options.map(o => ({ value: o.value, label: o.label })) : (p.options ?? []).filter(o => offered(o, context)).map(o => ({ value: o.value, label: o.label }));
       field.value = forced ? clone(forced.value) : source?.value ?? (projection && p.control === 'dropdown' ? projection.optionOf(values[p.id]) : clone(values[p.id]));
       field.refreshing = source ? !!source.refreshing : factsPending && !!p.options?.some(o => o.availableWhen);
+      // A selected value no offered option carries (a missing display provider) keeps its own label, outside the menu.
+      if (source?.valueLabel !== undefined) field.valueLabel = source.valueLabel;
     }
     fields.push(field);
   }
@@ -479,7 +486,7 @@ export function settingsTabSelection(tabs, remembered) {
  * follow. A saved choice that is not offered stays readable: a disconnected monitor is kept as a choice, a missing
  * provider shows its id as unavailable. `monitorsOnly` (Browser) offers monitors only.
  * @param {{ value: { display: string, monitor: number }, monitors?: Array<{ index: number, name: string, primary?: boolean }>, providers?: Array<{ name: string, role?: string, builtin?: boolean, screenName?: string, displayMode?: string }>, disabled?: string[], monitorsOnly?: boolean, loaded?: boolean }} input
- * @returns {{ options: Array<{ value: string, label: string }>, value: string, refreshing: boolean }}
+ * @returns {{ options: Array<{ value: string, label: string }>, value: string, refreshing: boolean, valueLabel?: string }}
  */
 export function displayOptions({ value, monitors = [], providers = [], disabled = [], monitorsOnly = false, loaded = true }) {
   const screens = monitors.length ? monitors : [{ index: 0, name: 'Primary monitor', primary: true }];
@@ -510,7 +517,9 @@ export function displayOptions({ value, monitors = [], providers = [], disabled 
     labels[current] = current.startsWith('desktop:') ? `${screens.find(screen => `desktop:${screen.index}` === current)?.name ?? 'Missing monitor'} (desktop)` : `${current} (unavailable)`;
     if (current.startsWith('desktop:')) values.push(current);
   }
-  return { options: values.map(v => ({ value: v, label: labels[v] })), value: current, refreshing: !loaded };
+  const options = values.map(v => ({ value: v, label: labels[v] }));
+  // A missing provider is shown by its label but never offered: `valueLabel` carries it beside the options.
+  return { options, value: current, refreshing: !loaded, ...(values.includes(current) ? {} : { valueLabel: labels[current] }) };
 }
 
 /**

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const packager = { name: 'headset', label: 'Headset', target: 'webxr', needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('no build'); } };
 const SLOT: Record<string, string> = { 'host:': 'desktop', 'webxr:': 'alt', 'webxr:headset': 'headset' };
@@ -20,7 +21,7 @@ const CASES = PRESSES.flatMap(presses => [false, true].flatMap(switched => (pres
 // refused leaves the shared slot on the last confirmed platform, and returning to Run never saves the rejected one.
 test('failed or refused platform presses roll the shared slot back to the last confirmed platform', { skip: !process.env.XRB_TEST_BROWSER, timeout: 900000 }, async t => {
   const f = await componentSettingsFixture(t);
-  f.server.panel.packagers = { found: [{ dir: f.core, packager }], problems: [] } as any;
+  f.server.panel.packagers = { found: [{ dir: f.core, packager, run: HEADSET_DECLARATION }], problems: [] } as any;
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] }) as any;
   const original = (await f.get()).manifest;
   await withBrowser(async ({ navigate, evaluate, send }) => {

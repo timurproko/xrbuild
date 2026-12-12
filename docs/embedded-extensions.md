@@ -268,7 +268,8 @@ run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: 
   while its condition holds; a `live` switch shows the running app's reported value while it runs.
 - Conditions (`visibleWhen`, `disabledWhen`, `forced`, `tooltipWhen`, option `availableWhen`, tab `visibleWhen`) are data only:
   `equals`, `includes`, `all`, `any`, `not` over declared parameters, core-registered facts and declared capabilities.
-  References must exist and must not form a cycle.
+  References must exist and must not form a cycle. The `surface` fact is the tab the app's settings are shown on:
+  `run`, `build` or `publish`.
 - A plugin's values are stored in its own namespace; bindings into other manifest paths, browser preferences or
   existing preset record shapes are reviewed compatibility data that core admits per owner (today the bundled Headset
   keeps its `headset` settings). A workspace plugin cannot claim them.
@@ -833,8 +834,8 @@ its direct compatibility API also enters the pipeline, never using compiled-in d
 The fixed archive capability accepts checked paths, not commands. Optional trusted `prepare` hooks can bind reviewed,
 zero-argument external-tool operations with explicit read resources and exact lock-file grants. Only those operations
 may start native tools; they do not grant ordinary build code subprocess or machine-file access. The bundled headset
-operation embeds the built app and the shared staged source into generated assets before signing, without reading
-plugin folders or include files. See the [target and capability contract](packager-setup.md#pipeline-target-contract).
+operation embeds only the shared staged source into generated assets before signing (never built-app files: the package
+opens the published page), without reading plugin folders or include files. See the [target and capability contract](packager-setup.md#pipeline-target-contract).
 Preparation/tool libraries/native processes are trusted installed code, not a hostile-code or OS filesystem sandbox;
 reviewed operations must bind commands, output paths and credentials, preserve user state and never activate devices
 implicitly.

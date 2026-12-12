@@ -26,6 +26,9 @@ class BrowserBridge {
   bool liveMouse(const mouse::LiveInput& input);
   /** App-scoped focus/capture loss: cancels replay-owned state of every gated kind immediately, outside rendering. */
   void inputFocusLost();
+  /** Called after every replayed button transition (down or up, CEF and DevTools routes alike) reaches the browser:
+   * the same document's delivered-input observer counts them, so native must too (capture-loss ordering). */
+  void onMouseTransition(std::function<void()>);
   /** Test seam: the native takeover confirmation deadline (production keeps 5000 ms; fixtures shorten it to reach it first). */
   void setTakeoverDeadline(int64_t ms);
  private:
@@ -33,6 +36,8 @@ class BrowserBridge {
   explicit BrowserBridge(std::shared_ptr<Impl> p) : p_(std::move(p)) {}
   std::shared_ptr<Impl> p_;
 };
+/** The replay sink itself: real native CEF/DevTools input for the app surface; `transition` follows each press/release. */
+void injectReplayMouse(CefRefPtr<CefBrowser>, const mouse::NativeEvent&, const std::function<void()>& transition);
 class RendererBridge : public CefV8Handler {
  public:
   RendererBridge(CefRefPtr<CefFrame>, CefRefPtr<CefV8Context>, uint64_t serial);

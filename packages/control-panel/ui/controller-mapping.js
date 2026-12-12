@@ -68,16 +68,19 @@ function hint(m) {
   return '';
 }
 
-/** The section's markup, drawn from the schemas already read (a short loading line before the first read). */
-export function controllerSettingsHtml(p, { running = false, divider = false } = {}) {
-  const m = p.manifest;
-  const head = (hand) => `<div class="xrb-stack component-settings-group controller-settings-group${divider || hand === 'right' ? ' xrb-section-divider' : ''}" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}"><h2>${hand === 'left' ? 'Left' : 'Right'}</h2><p>Controller mapping</p>`;
-  if (!store) return ['left', 'right'].map(hand => `${head(hand)}${hand === 'left' ? `<p class="xrb-help" data-controller-loading>${problem ? `Could not read controller schemas: ${esc(problem)}` : 'Reading controller schemas…'}</p>` : ''}</div>`).join('');
+/**
+ * The sections' markup, drawn from the schemas already read (a short loading line before the first read): one section
+ * per hand in `hands` (the sides the platform declares), the first carrying the app's schema choice and its notes.
+ */
+export function controllerSettingsHtml(p, { running = false, divider = false, hands = ['left', 'right'] } = {}) {
+  const m = p.manifest, first = hands[0];
+  const head = (hand) => `<div class="xrb-stack component-settings-group controller-settings-group${divider || hand !== first ? ' xrb-section-divider' : ''}" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}"><h2>${hand === 'left' ? 'Left' : 'Right'}</h2><p>Controller mapping</p>`;
+  if (!store) return hands.map(hand => `${head(hand)}${hand === first ? `<p class="xrb-help" data-controller-loading>${problem ? `Could not read controller schemas: ${esc(problem)}` : 'Reading controller schemas…'}</p>` : ''}</div>`).join('');
   const { id, schema } = chosen(m), readOnly = running || !store.revision;
   const note = hint(m);
   const storeProblem = store.problem ? `<p class="xrb-help field-error" role="alert">${esc(store.problem)}</p>` : '';
   const bindings = schema?.bindings ?? store.defaultBindings ?? schemasOf(store).find(s => s.id === store.defaultId)?.bindings ?? { left: {}, right: {} };
-  return ['left', 'right'].map(hand => `${head(hand)}${hand === 'left' ? `<input type="hidden" name="controllerMapping" value="${esc(id)}">${note ? `<p class="xrb-help">${esc(note)}</p>` : ''}${storeProblem}` : ''}
+  return hands.map(hand => `${head(hand)}${hand === first ? `<input type="hidden" name="controllerMapping" value="${esc(id)}">${note ? `<p class="xrb-help">${esc(note)}</p>` : ''}${storeProblem}` : ''}
     ${map.controllerMapHtml({ slots: store.slots, bindings, actions: appActionsOf(m), readOnly, hand, showHeading: false, fieldGrid: true })}
     <p class="xrb-help field-error" data-controller-error hidden></p></div>`).join('');
 }
@@ -111,7 +114,7 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
     if (!section.isConnected) return;
     dispose();
     const fresh = document.createElement('div');
-    fresh.innerHTML = controllerSettingsHtml(current, { running, divider: section.classList.contains('xrb-section-divider') });
+    fresh.innerHTML = controllerSettingsHtml(current, { running, divider: section.classList.contains('xrb-section-divider'), hands: sections.map(part => part.dataset.controllerHand) });
     // Section elements stay because Settings tabs point at them; only their contents are redrawn.
     for (const part of sections) {
       const next = fresh.querySelector(`[data-controller-hand="${part.dataset.controllerHand}"]`);

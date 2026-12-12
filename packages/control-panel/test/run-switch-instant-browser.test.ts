@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const packager = (name: string, label: string, webxr = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone: false,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in UI fixture'); } });
@@ -9,7 +10,7 @@ const packager = (name: string, label: string, webxr = false) => ({ name, label,
 // Hand ray is a normal switch: every press flips it and its chip at once while the saves run in order in the background.
 test('Hand ray flips instantly on every quick press while saves are held, and a failed save rolls back', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t);
-  f.server.panel.packagers = { found: [packager('headset', 'Headset', true)].map(p => ({ dir: f.core, packager: p as any })), problems: [] };
+  f.server.panel.packagers = { found: [packager('headset', 'Headset', true)].map(p => ({ dir: f.core, packager: p as any, run: HEADSET_DECLARATION })), problems: [] };
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const p = await f.get();
   assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', headset: undefined }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);

@@ -59,7 +59,7 @@ export function packagerHandUse(options: PackagerBuildOptions): DeliveryUse {
   const hand = !!options.runtimeDir && (options.handPolicy === 'native' || options.handPolicy === undefined && (options.selection.inputs ?? [options.selection.input]).some(id => !['', 'none', 'mouse', 'keyboard'].includes(id)));
   const selectedMesh = meshChoice(hand ? options.mesh?.choice : undefined);
   const use: DeliveryUse = { hand, mesh: hand && !!selectedMesh.selected && selectedMesh.enabled !== false,
-    context: options.deliveryContext ?? (options.embed === false ? 'online' : 'embedded'), settings: {}, correctionWarning: hand ? portableCorrectionWarning(options.handCorrection) : null };
+    context: options.deliveryContext ?? (options.embed === false || options.content === 'published' ? 'online' : 'embedded'), settings: {}, correctionWarning: hand ? portableCorrectionWarning(options.handCorrection) : null };
   if (use.hand && options.mesh) {
     const support = handPackageSupport(options.mesh.choice, options.mesh.catalog.selected.flatMap(p => p.meta.handMesh ? [{ owner: p.key, id: p.meta.handMesh.id, declaration: p.meta.handMesh }] : []));
     if (support.reason) throw new Error(support.reason);
@@ -276,6 +276,6 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   const files = Object.freeze(inventory);
   return { stagedTree: Object.freeze({ root: folder, fingerprint: '', files }), app: path.join(folder, 'app'), runtimeDir: hosted ? path.join(folder, 'runtime') : '',
     ...(hosted ? { pluginDirs } : {}), plugins: [...options.plugins], selection: { input: options.selection.input, ...(options.selection.inputs ? { inputs: [...options.selection.inputs] } : {}), display: options.selection.display, platform: options.selection.platform },
-    handPolicy: options.handPolicy, handProfile: snapshot, ...(options.headsetInputs ? { headsetInputs: { ...options.headsetInputs } } : {}), ...(options.controllerMapping ? { controllerMapping: structuredClone(options.controllerMapping) } : {}), projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig && frozenHostConfig(stagedConfig), embed: options.embed !== false, launchUrl: options.launchUrl,
+    handPolicy: options.handPolicy, handProfile: snapshot, ...(options.headsetInputs ? { headsetInputs: { ...options.headsetInputs } } : {}), ...(options.controllerMapping ? { controllerMapping: structuredClone(options.controllerMapping) } : {}), projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig && frozenHostConfig(stagedConfig), ...(options.content === 'published' ? { content: 'published' as const } : { embed: options.embed !== false }), launchUrl: options.launchUrl,
     icon, iconColor: options.iconColor, out: options.out, workDir: options.workDir, log: options.log };
 }

@@ -35,8 +35,8 @@ app/xr-controllers/
   dist/profiles/<id>/...   profile.json, left.glb, right.glb, byte for byte
 ```
 
-The files join the package inventory, so the Embed APK carries them and works offline, and a published headset site
-serves them from its own origin. An app that has its own `xr-controllers/` folder cannot be packaged with `realistic`.
+The files join the built app, so the published headset site that every Headset package opens serves them from its own
+origin. An app that has its own `xr-controllers/` folder cannot be packaged with `realistic`.
 
 ## In the session
 

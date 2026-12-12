@@ -6,6 +6,10 @@
 #include "cef_client.h"
 #include "app_scheme.h"
 #include "native_input.h"
+#include "status_report.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
+#include "include/base/cef_callback.h"
 
 class FixtureApp : public CefApp {
  public:
@@ -52,6 +56,21 @@ int main(int argc, char** argv) {
   client->onConsole = [](const std::string& line) { std::cerr << "[fixture page] " << line << '\n'; };
   client->onLoadError = [](const std::string& line) { std::cerr << "[fixture load] " << line << '\n'; };
   client->deliveredInput = std::make_shared<deliveredinput::Browser>(bootstrap);
+  // A real loopback host channel carrying the production command/result messages, routed as main.cpp routes them, so
+  // the panel's own exchange reaches the observer hook. Results are also printed for direct fixture commands.
+  channel::Server hostChannel;
+  hostChannel.onMessage = [&client, &hostChannel](const uint8_t* d, size_t n) {
+    for (const uint8_t type : {uint8_t(channel::kSetAppliedPause), uint8_t(channel::kAppliedPauseStatus)}) {
+      std::string text; if (!decodeAppliedPause(d, n, type, &text)) continue;
+      CefPostTask(TID_UI, CefCreateClosureTask(base::BindOnce([](CefRefPtr<FixtureClient> client, uint8_t type, std::string text, std::weak_ptr<void> from) {
+        if (!client->deliveredInput) return; const auto json = nlohmann::json::parse(text, nullptr, false);
+        if (type == channel::kSetAppliedPause) client->deliveredInput->setAppliedPause(json, from); else client->deliveredInput->appliedPauseStatus(json, from);
+      }, client, type, std::move(text), hostChannel.sender()))); return;
+    }
+  };
+  if (!hostChannel.start()) return 7;
+  client->deliveredInput->onControl = [&hostChannel](const nlohmann::json& result, const std::weak_ptr<void>& to) { const auto text = result.dump(); std::cout << "@control " << text << '\n'; hostChannel.sendTo(to, channel::kPauseApplied, text.data(), text.size()); };
+  std::cout << "@channel " << hostChannel.url() << '\n';
   if (!client->deliveredInput->start()) return 5;
   client->focus(true); // Virtual browser focus only: no foreground activation or OS input injection.
   std::cout << "@delivered " << client->deliveredInput->receipt().dump() << '\n';
@@ -72,7 +91,12 @@ int main(int argc, char** argv) {
       const auto command = pending.substr(0, at); pending.erase(0, at + 1);
       if (command == "quit") { done = true; break; }
       if (!client->browser()) continue;
-      if (command == "stale") client->stale();
+      if (command.starts_with("pause ") || command.starts_with("status ")) {
+        const bool pause = command.starts_with("pause "); const auto json = nlohmann::json::parse(command.substr(pause ? 6 : 7), nullptr, false);
+        if (pause) client->deliveredInput->setAppliedPause(json); else client->deliveredInput->appliedPauseStatus(json);
+      }
+      else if (command == "frames") client->browser()->GetMainFrame()->ExecuteJavaScript("console.log('fixture:frames:'+window.frameCount)", "https://app.local/fixture", 0);
+      else if (command == "stale") client->stale();
       else if (command == "forged") client->forged();
       else if (command == "key") { client->key(WM_KEYDOWN, 'A', 0x001e0001); client->key(WM_CHAR, 'a', 0x001e0001); client->key(WM_KEYUP, 'A', 0xc01e0001); }
       else if (command == "mouse" || command == "wheel") {
@@ -96,6 +120,30 @@ int main(int argc, char** argv) {
           if (const auto in = nativeinput::translate(m, w, MAKELPARAM(310, 205), false)) client->mouse(*in);
         client->captureLost();
       }
+      else if (command == "capture-lost-late") {
+        // Fixture-only delay: the down is counted as sent before the loss but delivered after the 250 ms deadline.
+        client->deliveredInput->mouseTransitionSent(); client->captureLost();
+      }
+      else if (command == "replay-press" || command == "replay-press-devtools") {
+        // The production replay sink, wired to the delivered source exactly as main.cpp wires the replay lane.
+        const bool devtools = command == "replay-press-devtools"; const auto count = [&client] { if (client->deliveredInput) client->deliveredInput->mouseTransitionSent(); };
+        for (const auto type : {recordedinput::mouse::NativeEvent::Down, recordedinput::mouse::NativeEvent::Up}) {
+          recordedinput::mouse::NativeEvent e; e.type = type; e.button = 0; e.x = 310; e.y = 205; e.devtools = devtools;
+          e.flags = type == recordedinput::mouse::NativeEvent::Down ? EVENTFLAG_LEFT_MOUSE_BUTTON : 0; e.buttons = type == recordedinput::mouse::NativeEvent::Down ? 1 : 0;
+          recordedinput::injectReplayMouse(client->browser(), e, count);
+        }
+      }
+      else if (command == "late-down") { CefMouseEvent e; e.x = 310; e.y = 205; e.modifiers = EVENTFLAG_LEFT_MOUSE_BUTTON; client->browser()->GetHost()->SendMouseClickEvent(e, MBT_LEFT, false, 1); }
+      // Fixture-only hold: the native end of a committed composition is withheld until after the next one starts.
+      else if (command == "ime-held") { client->imeCompose(L"held", 4); const auto saved = client->deliveredInput; client->deliveredInput = nullptr; client->imeCommit(L"held"); client->deliveredInput = saved; }
+      else if (command == "ime-start") client->imeCompose(L"\x306b", 1);
+      // Fixture-only delay: a composition whose private native start is withheld until `native-start` (after its DOM start).
+      else if (command == "ime-start-late") { const auto saved = client->deliveredInput; client->deliveredInput = nullptr; client->imeCompose(L"\x306b", 1); client->deliveredInput = saved; }
+      else if (command == "native-start") client->deliveredInput->compositionStarted();
+      else if (command == "release-held") client->deliveredInput->compositionEnded(L"held");
+      else if (command == "ime-finish") { client->imeCompose(L"\x306b\x307b", 2); client->imeCommit(L"\x65e5\x672c"); }
+      else if (command == "stale-end") client->deliveredInput->compositionEnded(L"");
+      else if (command == "forge-on-start") client->browser()->GetMainFrame()->ExecuteJavaScript("window.forgeOnStart=true;console.log('fixture:forge-armed')", "https://app.local/fixture", 0);
       else if (command == "release") { if (const auto in = nativeinput::translate(WM_LBUTTONUP, 0, MAKELPARAM(310, 205), false)) client->mouse(*in); }
       else if (command == "escaped") client->imeCommit(std::wstring(64000, L'"'));
       else if (command == "large") client->imeCommit(std::wstring(60000, L'x'));
@@ -114,6 +162,6 @@ int main(int argc, char** argv) {
     Sleep(2);
   }
   client->close(); for (int i = 0; i < 500 && !client->closed(); ++i) { CefDoMessageLoopWork(); Sleep(2); }
-  client->clearTrace(); client->deliveredInput.reset(); client = nullptr; app = nullptr; CefShutdown();
+  hostChannel.stop(); client->clearTrace(); client->deliveredInput.reset(); client = nullptr; app = nullptr; CefShutdown();
   return done ? 0 : 6;
 }
