@@ -20,6 +20,7 @@ import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionR
 import type { RawHandPublicationBroker, RawProducer, RawSource } from './raw-hand-publications.ts';
 import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
 import type { AppliedPauseCommand, AppliedPauseResult, DeliveredAppInputBroker, DeliveredProducer, DeliveredRoute } from './delivered-app-input.ts';
+import { DELIVERED_CONTROL_DEADLINE_MS } from './delivered-app-input.ts';
 import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorded-input-native.ts';
 import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
@@ -837,6 +838,12 @@ export class HostRunner extends EventEmitter {
     if (!current()) throw new Error('Pause target retired');
     if (result) this.settleAppliedPause(run, result);
     if (run.pending === command) throw new Error('Pause application was not confirmed');
+    // The host result can overtake the document's own in-band record, which the live producer still waits for. Wait for
+    // it (bounded by the producer's deadline, which retires the source), so an immediate opposite edge is not refused.
+    if (result?.phase === 'applied' && result.sequence !== null && result.sequence !== undefined) {
+      const until = performance.now() + DELIVERED_CONTROL_DEADLINE_MS + 100;
+      while (run.producer.uncertain && current() && performance.now() < until) await new Promise(r => setTimeout(r, 5));
+    }
     if (result?.phase === 'refused') throw new Error(`Pause refused: ${result.reason ?? 'refused'}`);
   }
 

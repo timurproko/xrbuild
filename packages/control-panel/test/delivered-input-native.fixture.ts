@@ -334,3 +334,13 @@ test('a retired source still commands the current document: before the first com
     assert.equal(runner.state().paused, false); assert.equal(runner.captureState().pauseKnown, true);
   } finally { await f.finish(); }
 });
+test('an immediate opposite edge after a confirmed one is accepted, repeatedly', { skip }, async () => {
+  const f = await launch();
+  try {
+    await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+    const runner = runnerFor(f), results: string[] = [];
+    for (let i = 0; i < 5; i++) { results.push(await outcome(runner.setPaused(true))); results.push(await outcome(runner.setPaused(false))); }
+    assert.deepEqual(results, Array(10).fill('resolved'));
+    assert.equal(f.api.sources().sources[0].control.revision, 10); assert.equal(f.api.sources().sources[0].captureReady, true); assert.equal(await f.running(), true);
+  } finally { await f.finish(); }
+});
