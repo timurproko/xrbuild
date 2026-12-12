@@ -344,3 +344,21 @@ test('an immediate opposite edge after a confirmed one is accepted, repeatedly',
     assert.equal(f.api.sources().sources[0].control.revision, 10); assert.equal(f.api.sources().sources[0].captureReady, true); assert.equal(await f.running(), true);
   } finally { await f.finish(); }
 });
+for (const route of ['replay-press', 'replay-press-devtools'])
+  test(`replay and observation in one document (${route}): replayed presses count, so a capture-loss cancel still never precedes its down`, { skip }, async () => {
+    const f = await launch(), { api, send } = f;
+    try {
+      await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+      const handle = api.observe(api.sources().sources[0]); const kinds = (s: (Seen | DeliveredEvent)[]) => s.map(e => e.kind === 'publication' ? (e as any).data.type : 'terminal:' + (e as any).reason);
+      send(route); const replayed = await readUntil(handle, 'replayed release', s => s.some(e => e.kind === 'publication' && (e as any).data.type === 'up'), () => f.output);
+      assert.deepEqual(kinds(replayed).filter(k => k === 'down' || k === 'up'), ['down', 'up'], 'Replayed trusted presses are published as delivered input');
+      // A live press, then the window loses capture: the cancel follows that down.
+      send('capture-lost'); const live = await readUntil(handle, 'capture-loss cancel', s => s.some(e => e.kind === 'terminal' || e.kind === 'publication' && (e as any).data.type === 'cancel'), () => f.output);
+      const order = kinds(live); assert.ok(order.indexOf('down') >= 0 && order.indexOf('down') < order.indexOf('cancel'), JSON.stringify(order));
+      send('release'); await readUntil(handle, 'live release', s => s.some(e => e.kind === 'publication' && (e as any).data.type === 'up'), () => f.output);
+      // A counted live down that is not delivered before the deadline still faults: replay did not inflate the count.
+      send(route); await readUntil(handle, 'second replay', s => s.some(e => e.kind === 'publication' && (e as any).data.type === 'up'), () => f.output);
+      send('capture-lost-late'); const late = await readUntil(handle, 'fault', s => s.some(e => e.kind === 'terminal' || e.kind === 'publication' && (e as any).data.type === 'cancel'), () => f.output);
+      assert.equal(late.at(-1)!.kind, 'terminal', JSON.stringify(kinds(late))); assert.equal((late.at(-1) as any).reason, 'capture-order-lost');
+    } finally { await f.finish(); }
+  });

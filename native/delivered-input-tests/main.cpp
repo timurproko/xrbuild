@@ -124,6 +124,15 @@ int main(int argc, char** argv) {
         // Fixture-only delay: the down is counted as sent before the loss but delivered after the 250 ms deadline.
         client->deliveredInput->mouseTransitionSent(); client->captureLost();
       }
+      else if (command == "replay-press" || command == "replay-press-devtools") {
+        // The production replay sink, wired to the delivered source exactly as main.cpp wires the replay lane.
+        const bool devtools = command == "replay-press-devtools"; const auto count = [&client] { if (client->deliveredInput) client->deliveredInput->mouseTransitionSent(); };
+        for (const auto type : {recordedinput::mouse::NativeEvent::Down, recordedinput::mouse::NativeEvent::Up}) {
+          recordedinput::mouse::NativeEvent e; e.type = type; e.button = 0; e.x = 310; e.y = 205; e.devtools = devtools;
+          e.flags = type == recordedinput::mouse::NativeEvent::Down ? EVENTFLAG_LEFT_MOUSE_BUTTON : 0; e.buttons = type == recordedinput::mouse::NativeEvent::Down ? 1 : 0;
+          recordedinput::injectReplayMouse(client->browser(), e, count);
+        }
+      }
       else if (command == "late-down") { CefMouseEvent e; e.x = 310; e.y = 205; e.modifiers = EVENTFLAG_LEFT_MOUSE_BUTTON; client->browser()->GetHost()->SendMouseClickEvent(e, MBT_LEFT, false, 1); }
       // Fixture-only hold: the native end of a committed composition is withheld until after the next one starts.
       else if (command == "ime-held") { client->imeCompose(L"held", 4); const auto saved = client->deliveredInput; client->deliveredInput = nullptr; client->imeCommit(L"held"); client->deliveredInput = saved; }

@@ -119,7 +119,8 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Re-reviewed for review finding 1: delivered_input.{cpp,h} always answer an applied edge (no frontier once observation faulted) and accept edges while the document hook lives. No consumer, resource, pin or recipe change.
 // Re-reviewed for review finding 2: applied-Pause commands need the panel's token-derived authority and results go only to the sender (host_channel sender/sendTo, delivered_input, main.cpp, fixture). No consumer, resource, pin or recipe change.
 // Re-reviewed for review finding 3: delivered_input.cpp answers an authorized status query without a command id with the hook's current document and applied state. No consumer, resource, pin or recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'caef3aa38e507736fe2510cac1f7152c070fce2cb34ba7acb221e1196632de1e';
+// Re-reviewed for second-review finding 1: recorded_input_bridge.{cpp,h} report every replayed press/release (CEF and DevTools routes) and main.cpp counts them for the delivered source; fixture replay-press commands. No consumer, resource, pin or recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '905e06d1fa0a0a19385b2bfa0090aa2fdb92336522ea0485fc1ab14596fd31fd';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

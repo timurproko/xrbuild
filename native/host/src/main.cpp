@@ -427,6 +427,9 @@ int main() {
         [&](int& w, int& h) { return sel.mouse && !stereo && client->viewSize(w, h); });
       if (client->recordedInputLane) {
         client->recordedInput = client->recordedInputLane->authority();
+        // Replay and observation drive the same document: replayed presses count toward capture-loss ordering too.
+        // The lane is owned by the client, so the raw pointer never outlives it.
+        client->recordedInputLane->onMouseTransition([c = client.get()] { if (c->deliveredInput) c->deliveredInput->mouseTransitionSent(); });
         const auto receipt = nlohmann::json{{"version", 1}, {"url", client->recordedInputLane->url()}}.dump();
         printf("@recorded-input %s\n", receipt.c_str()); fflush(stdout);
       }
