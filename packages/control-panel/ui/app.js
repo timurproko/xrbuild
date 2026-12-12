@@ -18,7 +18,7 @@ import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './p
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
 import { CONTROLLER_MODEL_LABELS, CONTROLLER_MODEL_MODES, headsetInputs, headsetRunValues, withControllerModels, withHeadsetInput } from './headset-inputs.js';
-import { runPresetStore, mountRunPresets, runValues, sameRunValues } from './run-presets.js';
+import { runPresetStore, mountRunPresets, runValues, sameRunValues, runPresetKind } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
@@ -1997,9 +1997,12 @@ function appHandAvailability(p, m) {
  */
 const handsRunOnPlatform = (p, m) => !state.pluginsLoaded || !appHandAvailability(p, m).mismatch;
 /** Hands is offered only where it runs: elsewhere it is not listed at all, and a saved choice stays for the platform that runs it. */
+const handsOffered = (p, m) => !state.pluginsLoaded || appHandAvailability(p, m).available;
+/** The inputs the platform's Input field shows: a saved Hands choice the platform cannot run is not one of them. */
+const offeredInputs = (p, m) => { const offered = handsOffered(p, m); return appInputs(m).filter(v => offered || v !== 'hand'); };
 function inputField(p, m) {
-  const offered = !state.pluginsLoaded || appHandAvailability(p, m).available;
-  const values = appInputs(m).filter(v => offered || v !== 'hand');
+  const offered = handsOffered(p, m);
+  const values = offeredInputs(p, m);
   return field('Input', 'inputs', values, { options: ['mouse', 'keyboard', ...(offered ? ['hand'] : [])],
     optionLabels: { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands' }, multiple: true, raw: true,
     busyLabel: state.pluginsLoaded ? null : 'Refreshing' });
@@ -3025,12 +3028,16 @@ const fullscreenMode = (p) => appRunOption('fullscreen', p);
 // Run presets (workspace-wide): Display with its monitor, Input, Fullscreen and 2D. The Run tab applies and saves them;
 // Build packages from one, or from the current Run values.
 const runPresets = runPresetStore();
-const runPresetKey = (p) => `panel.runPreset.${preferenceId(p)}${isPackagedHeadset(p?.manifest) ? '.headset' : ''}`;
+/** The app's Run platform: Desktop (the host), Browser (the local WebXR preview) or Headset (a packaged WebXR build). */
+const runPlatformKind = (m) => isPackagedHeadset(m) ? 'headset' : isHeadset(m) ? 'browser' : 'desktop';
+const runPresetKey = (p) => { const kind = runPlatformKind(p?.manifest); return `panel.runPreset.${preferenceId(p)}${kind === 'desktop' ? '' : `.${kind}`}`; };
 let runPresetMenu = null, runPresetSlot = null, runPresetFor = null;
 /** What Run starts the app with now; a 3D display always runs fullscreen. */
 function currentRunValues(p) {
   const m = p.manifest ?? {}, display = m.display ?? 'desktop';
   if (isPackagedHeadset(m)) return headsetRunValues(m);
+  // Browser: exactly what its fields show, the monitor and the inputs it offers, never the host's display choice.
+  if (isHeadset(m)) return { platform: 'browser', display: 'desktop', monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: offeredInputs(p, m), fullscreen: fullscreenMode(p), flat: flatMode(p) };
   return { display, monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: appInputs(m), fullscreen: display === 'desktop' ? fullscreenMode(p) : true, flat: flatMode(p) };
 }
 /** Write Run values to the app: Display, monitor and Input to its manifest, Fullscreen and 2D to this browser. */
@@ -3038,15 +3045,17 @@ async function applyRunValues(id, values) {
   const p = allProjects().find((project) => project.id === id);
   if (!p?.manifest) throw new Error('The app is no longer listed');
   if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
-  const headset = isPackagedHeadset(p.manifest);
-  if (headset !== !!values.headset) throw new Error('Choose a Run preset for the selected platform');
+  const kind = runPlatformKind(p.manifest);
+  if (kind !== runPresetKind(values)) throw new Error('Choose a Run preset for the selected platform');
   const previousManifest = p.manifest, m = structuredClone(previousManifest);
-  if (headset) m.headset = { ...m.headset, ...values.headset };
+  if (kind === 'headset') m.headset = { ...m.headset, ...values.headset };
   else {
     setAppRunOption('fullscreen', p, values.fullscreen); setAppRunOption('flat', p, values.flat);
-    m.display = values.display;
+    // Browser shares the app's monitor and inputs with Desktop but never its display; a Hands choice Browser cannot run stays for Desktop.
+    if (kind === 'desktop') m.display = values.display;
+    const kept = kind === 'browser' && !handsOffered(p, previousManifest) && appInputs(previousManifest).includes('hand') && !values.inputs.includes('hand') ? ['hand'] : [];
     m.plugins = { ...m.plugins, desktop: { ...m.plugins?.desktop, monitor: values.monitor } };
-    m.inputs = [...values.inputs]; delete m.input;
+    m.inputs = [...values.inputs, ...kept]; delete m.input;
   }
   const saving = settingsWriter.enqueue(p.id, previousManifest, m);
   for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id) project.manifest = settingsWriter.overlay(p.id, project.manifest);
@@ -3079,8 +3088,8 @@ function runPresetOptions(projectId, after = () => {}) {
     chosen: () => localStorage.getItem(runPresetKey(project())) ?? '',
     choose: (id) => { if (id) localStorage.setItem(runPresetKey(project()), id); else localStorage.removeItem(runPresetKey(project())); queueMicrotask(() => { renderDetail(true); after(); }); },
     apply: (values) => applyRunValues(projectId, values).then(after),
-    compatible: preset => !!preset.headset === isPackagedHeadset(project()?.manifest),
-    defaults: () => isPackagedHeadset(project()?.manifest) ? headsetRunValues({}) : ({ display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: project().runDefaults?.fullscreen === true, flat: project().runDefaults?.flat === true }),
+    compatible: preset => runPresetKind(preset) === runPlatformKind(project()?.manifest),
+    defaults: () => isPackagedHeadset(project()?.manifest) ? headsetRunValues({}) : ({ ...(isHeadset(project()?.manifest) ? { platform: 'browser' } : {}), display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: project().runDefaults?.fullscreen === true, flat: project().runDefaults?.flat === true }),
   };
 }
 /** Choose a Run preset for the app (applies its values) or Custom (keeps the values, drops the preset). */
@@ -3125,7 +3134,7 @@ function runDisplayLabel(values) {
 function runSettingsField(p) {
   const store = runPresets.get();
   if (!store) runPresets.ensure().then(() => { if (selected()?.id === p.id) renderDetail(true); }).catch(report);
-  const preset = appRunPreset(p), presets = (store?.presets ?? []).filter(candidate => !!candidate.headset === isPackagedHeadset(p.manifest));
+  const preset = appRunPreset(p), presets = (store?.presets ?? []).filter(candidate => runPresetKind(candidate) === runPlatformKind(p.manifest));
   const chips = `<span class="status-chips run-chips" aria-label="Run values">${runValueChips(currentRunValues(p)).map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}${moreChipHtml()}</span>`;
   const choice = field('Preset', 'runPreset', preset?.id ?? 'custom', { options: ['custom', ...presets.map((item) => item.id)], optionLabels: { custom: 'Custom', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, busyLabel: store ? null : 'Loading', disabled: projectRunning(p), after: chips });
   const heading = `<div class="component-settings-heading"><h2>Run</h2><button type="button" class="xrb-icon-button" data-run-adjust="${esc(p.id)}" aria-label="Adjust Run" data-tooltip="Adjust Run">${iconSvg('settings')}</button></div>`;
@@ -3471,8 +3480,8 @@ function renderDetail(force = false) {
   // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
   const debugApplies = m.kind === 'app' && !isHeadset(sm) && activity.debug.available;
   const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}</div></div>` : '';
-  // RUN leads Headset Build too, selecting the same preset/Custom choices configured on Run.
-  const runField = m.kind === 'app' && (!isHeadset(sm) || !!sm.platform) ? runSettingsField(sp) : '';
+  // RUN leads every platform's settings (Desktop, Browser, Headset) and Headset Build, with that platform's own presets.
+  const runField = m.kind === 'app' ? runSettingsField(sp) : '';
   // CURSOR follows RUN (Mouse is one of RUN's inputs); together they lead the card.
   const cursorField = buildLockedByRebuild ? cursorSettingsField(sp, isHeadset(sm) && !!sm.platform) : cursorSettingsField(p);
   const leadField = runField + (runField ? cursorField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : cursorField);
@@ -3521,7 +3530,7 @@ function renderDetail(force = false) {
   el.querySelector(':scope > .component-settings-card')?.remove();
   if (settingsCard) { el.insertAdjacentHTML('beforeend', settingsCard); mountSettingsTabs(el.querySelector(':scope > .component-settings-card')); }
   void mountControllerSettings(el.querySelector('[data-controller-settings]'), sp, { api, report, running: projectRunning(p), selectSchema: (id) => selectControllerSchema(p, id) });
-  syncRunPresets(el, p, displaySurface && (!headset || isPackagedHeadset(m)));
+  syncRunPresets(el, p, displaySurface);
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   resumeAnimations(el);
   for (const block of el.querySelectorAll('[data-publication-effect]')) {

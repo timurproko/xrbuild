@@ -5,12 +5,14 @@ export const CUSTOM_RUN = '~custom';
 const sorted = list => [...list].sort().join(',');
 /** Whether two Run value sets start the app the same way; a 3D display always runs fullscreen, so its flag does not count. */
 export function sameRunValues(a, b) {
-  if (!a || !b || !!a.headset !== !!b.headset) return false;
+  if (!a || !b || runPresetKind(a) !== runPresetKind(b)) return false;
   if (a.headset) return ['hands', 'controllers', 'handRay', 'controllerModels'].every(key => a.headset[key] === b.headset[key]);
   return a.display === b.display && Number(a.monitor) === Number(b.monitor) && a.flat === b.flat
     && sorted(a.inputs) === sorted(b.inputs) && (a.display !== 'desktop' || a.fullscreen === b.fullscreen);
 }
-export const runValues = p => ({ display: p.display, monitor: p.monitor, inputs: [...p.inputs], fullscreen: p.fullscreen, flat: p.flat, ...(p.headset ? { headset: { ...p.headset } } : {}) });
+/** Which Run platform a preset or a set of Run values belongs to: every platform lists only its own presets. */
+export const runPresetKind = values => values?.headset ? 'headset' : values?.platform === 'browser' ? 'browser' : 'desktop';
+export const runValues = p => ({ ...(p.platform ? { platform: p.platform } : {}), display: p.display, monitor: p.monitor, inputs: [...p.inputs], fullscreen: p.fullscreen, flat: p.flat, ...(p.headset ? { headset: { ...p.headset } } : {}) });
 
 async function request(method, suffix = '', body) {
   const res = await fetch(`/api/run/presets${suffix}`, { method, cache: 'no-store', headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
