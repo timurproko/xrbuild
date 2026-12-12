@@ -59,13 +59,21 @@ supplied data and return data and effects. The page consumes them through thin a
 - `run-page-model.js` turns the platform's Run declaration (its registry owner comes from the served
   `platformRunOwners`) into Run and Run dialog fields, edits and their effects, and the settings sections (MOUSE,
   HANDS, DEBUG, LEFT/RIGHT controllers) its tab conditions show; `ui/app.js` only draws them and supplies facts.
+  It also resolves Run preference keys and legacy-copy decisions from supplied storage data. Page snapshots use the
+  owner-bound view; preset application, selected/Custom state, list keys and reset defaults use `run-preset-model.js`.
+  The Run menu receives that checked entry directly, not a platform guessed from record shape. Page IO retains
+  synchronous preference writes, legacy alias copying and SettingsWriter enqueue/overlay/render/await timing.
+  `test/run-page-adapters.test.ts` executes the actual page seams against literal pre-migration answers; browser
+  wiring also covers a plugin owner's namespace, surface/label propagation and queued-press rollback.
 - `platform-adapters.js` performs the platform selection, save, Run pin and slot-order reducers' effects through
   page IO, binding each completion to the write that started it (`test/platform-adapters.test.ts` traces them).
 
 Launch-only guards stay in the page: a Headset choice that cannot run here, the app kind a section needs, and the
-Debug module being installed (a fact the declaration reads). The page still supplies record-shaped current values
-and owns its selected-preset keys, application and chips until the next outcome; the preset menu already delegates
-its decisions to the model. Compatibility exports in `run-presets.js` require the caller's checked registry rather
+Debug module being installed (a fact the declaration reads). Existing record-shaped callers (including Build and
+Export) receive model-projected values. The disabled-provider Fullscreen fact remains field-only, deliberately
+excluded from snapshots/chips/Custom. The legacy chip renderer and arrays remain for the separate summary slice;
+owner-qualified parameter records bypass that renderer until then. No declaration means no unchecked preset list
+or application. Compatibility exports in `run-presets.js` require the caller's checked registry rather
 than inventing a platform owner. Their table tests run in about a second with no browser, server or files (the
 HTTP slot-order store case is in `test/platform-order-store.test.ts`):
 
