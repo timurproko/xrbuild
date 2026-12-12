@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 test('Build preserves Embed across overlapping platform/settings writes, blocks unpublished packages and offers no Headset Embed', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
@@ -20,7 +21,7 @@ test('Build preserves Embed across overlapping platform/settings writes, blocks 
   const server = createServer({ repo, workspace, port });
   server.panel.packagers = { found: [{ dir: repo, packager }, ...(['station', 'headset'] as const).map(name => ({ dir: repo, packager: {
     ...packager, name, label: name === 'station' ? 'Station' : 'Headset', target: name === 'headset' ? 'webxr' as const : 'host' as const, standalone: false, validate: () => [], ...(name === 'headset' ? { content: 'published' as const } : {}),
-  } }))], problems: [] };
+  }, ...(name === 'headset' ? { run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' } } : {}) }))], problems: [] } as any;
   server.panel.publishers = { found: [], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   try {
@@ -72,7 +73,7 @@ test('Build preserves Embed across overlapping platform/settings writes, blocks 
       // Headset is published-only: no Embedded pill, Build waits for a publication, and the platform save (an explicit
       // save) drops only the obsolete stored Headset choice while every other platform keeps its own.
       await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
-      await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]') && !!document.querySelector('[data-package-publication]')`);
+      await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]') && document.querySelector('[data-package-publication]')?.dataset.packagePublication !== 'pending'`);
       assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), false, 'Headset offers no Embedded choice');
       assert.equal(await evaluate(`document.querySelector('[data-package-publication]').dataset.tooltip`), 'Publish this app before building for Headset.');
       assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true);

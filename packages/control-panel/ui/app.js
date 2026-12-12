@@ -2868,6 +2868,43 @@ function syncBuildButton() {
   const disabled = /\sdisabled[\s>]/.test(packageAction(p).button);
   if (button.disabled !== disabled) button.disabled = disabled;
 }
+/**
+ * Headset Build's publication status for the Run choice Build would package (the app's Run preset, else Custom), read
+ * from the server, which resolves that choice itself. Keyed by app, manifest and choice: a late answer for an earlier
+ * choice is kept for that choice but never shown for the current one. While Build is not available it asks again every
+ * few seconds as long as that Build tab is shown; nothing here writes.
+ */
+const packagePublicationStatus = new Map();
+const packagePublicationBody = (p) => { const runPreset = appRunPreset(p); return { ...(runPreset ? { runPreset: runPreset.id } : {}), run: currentRunValues(p) }; };
+// The app as the page knows it (any saved change, a platform switch included) and the Run choice: a new key asks again.
+const packagePublicationKey = (p, body = packagePublicationBody(p)) => `${p.id}\n${JSON.stringify(p.manifest ?? null)}\n${JSON.stringify(body)}`;
+function refreshPackagePublication(p) {
+  // While this app's platform save is on its way the server still has the earlier platform: ask once it is saved.
+  if (state.savingPlatform === p.id) return undefined;
+  const body = packagePublicationBody(p), key = packagePublicationKey(p, body), entry = packagePublicationStatus.get(key);
+  if (entry?.pending || entry && Date.now() - entry.at < 4000) return entry?.value;
+  const request = { ...entry, pending: true };
+  packagePublicationStatus.set(key, request);
+  void api('POST', `${projectUrl(p.id)}/package-publication-status`, body)
+    .catch(error => ({ state: 'unavailable', reason: `${error.message} Open Publish to check the publication.` }))
+    .then(value => {
+      if (packagePublicationStatus.get(key) !== request) return;
+      packagePublicationStatus.set(key, { value, at: Date.now(), pending: false });
+      const shown = () => { const current = selected(); return current?.id === p.id && projectSurface(current) === 'build' && packagePublicationKey(current) === key; };
+      if (!shown()) return;
+      if (JSON.stringify(value) !== JSON.stringify(entry?.value)) renderDetail(true);
+      // While Build waits, look again: a deploying release goes live and edits land without any action on this page.
+      if (value.state !== 'current') setTimeout(() => {
+        if (packagePublicationStatus.get(key)?.value !== value || !shown()) return;
+        packagePublicationStatus.delete(key);
+        renderDetail(true);
+      }, ['pending', 'unavailable'].includes(value.state) ? 4000 : 10000);
+    });
+  return entry?.value;
+}
+/** After a publish, package, build or project change the next render asks again. */
+function forgetPackagePublication() { packagePublicationStatus.clear(); }
+
 /** This app's package build is queued or running (Build stays disabled until it ends). */
 const PUBLICATION_NEEDED = 'Publish the app first, or check Embedded to include it in the package.';
 const packageBuildActive = (projectId) => [...state.jobs.values()].some((j) => j.kind === 'package' && j.projectId === projectId && (j.state === 'queued' || j.state === 'running'));
@@ -2884,10 +2921,22 @@ function packageAction(p) {
     button: `<span data-build-hand-guard data-tooltip="${esc(handReason)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${handReason}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${handReason}`)}">Build</button></span>`, details: '',
   };
   // Not an error: the disabled Build says on hover what makes it available (a disabled button gets no hover itself).
-  // A published-only platform (Headset) has no Embed choice: it always needs the app's live publication.
-  const publicationNeeded = pk.publishedOnly ? `Publish this app before building for ${state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager}.` : PUBLICATION_NEEDED;
-  if ((pk.publishedOnly || !packageEmbedded(p.manifest, pk.platform)) && !packagePublicationReady(p)) return {
-    button: `<span data-package-publication data-tooltip="${esc(publicationNeeded)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${publicationNeeded}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${publicationNeeded}`)}">Build</button></span>`, details: '',
+  // A published-only platform (Headset) has no Embed choice: Build needs the live page to be the app as it is now, with
+  // the Run values Build packages. Until the server says so, Build stays disabled and the text says what to do.
+  if (pk.publishedOnly) {
+    const status = refreshPackagePublication(p);
+    if (status?.state !== 'current') {
+      const label = state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager;
+      const text = status?.reason ?? `Checking the app's publication…`;
+      const recover = status && status.state !== 'pending' ? ` <button type="button" class="ghost" data-go-publish>Go to Publish</button>` : '';
+      return {
+        button: `<span data-package-publication="${esc(status?.state ?? 'pending')}" data-tooltip="${esc(text)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${text}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build for ${label}: ${text}`)}">Build</button></span>`,
+        details: `<span class="xrb-help" data-package-publication-text>${esc(text)}</span>${recover}`,
+      };
+    }
+  }
+  if (!pk.publishedOnly && !packageEmbedded(p.manifest, pk.platform) && !packagePublicationReady(p)) return {
+    button: `<span data-package-publication data-tooltip="${esc(PUBLICATION_NEEDED)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${PUBLICATION_NEEDED}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${PUBLICATION_NEEDED}`)}">Build</button></span>`, details: '',
   };
   const setup = packageSetupStatus(p);
   const setupNeeded = setup.state === 'setup-required' || setup.state === 'unavailable';
@@ -3631,6 +3680,8 @@ function renderDetail(force = false) {
   });
   wireVersionField($('#act-version'));
   renderPackages();
+  // The publication guidance's action opens this app's Publish tab, as its tab does; it starts nothing.
+  $('[data-go-publish]')?.addEventListener('click', () => document.querySelector('#detail [data-surface="publish"]')?.click());
   $('#act-package')?.addEventListener('click', action(async (event) => {
     // The press always answers at once: Build disables and the progress dialog opens; what the build has to wait for
     // (a platform save, a typed title, the packager check) happens behind it.
@@ -5866,6 +5917,11 @@ function connect() {
   });
   es.addEventListener('job', () => { renderJobsSoon(); if (runSurfacePins.size && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
   es.addEventListener('job-line', () => renderJobsSoon());
+  on('job', (job) => {
+    if (!['publication', 'package', 'web-build', 'project-refresh'].includes(job?.kind) || ['queued', 'running'].includes(job.state)) return;
+    forgetPackagePublication();
+    if (selected()?.packaging?.publishedOnly) renderDetail();
+  });
   on('packages-changed', () => loadPackages().catch(report));
   on('platform-slots-changed', saved => {
     if (platformOrderPending) { deferredPlatformOrder = saved; return; }
@@ -5891,7 +5947,7 @@ function connect() {
     loadPlugins().catch(report);
     if (state.page === 'plugins' || state.page === 'settings') loadManagedPlugins().catch(report);
   });
-  on('project', () => loadProjects().catch(report));
+  on('project', () => { forgetPackagePublication(); loadProjects().catch(report); });
   // A publisher's status arrives after the list (it may read remote state): reload the list, served from the cache.
   on('publication-status', () => loadProjects().catch(report));
   es.onerror = () => { /* EventSource reconnects by itself */ };
