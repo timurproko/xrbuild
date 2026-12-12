@@ -34,7 +34,10 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const workflowTabs = m \? `<div class="project-workflow-tabs xrb-tabs"[\s\S]*data-surface="display"[\s\S]*>Run<[\s\S]*data-surface="build"[\s\S]*>Build</);
   assert.match(app, /platformField\(buildPin \? settingsManifestFor\(m, buildPin\.choice\) : m, surface\)/);
   assert.match(app, /const displayOptions = displaySurface \? runOptionFields\(p\)/);
-  assert.match(app, /function runOptionFields\(p, dialog = false\) \{\n  if \(isPackagedHeadset\(p\.manifest\) \|\| dialog\) return '';[\s\S]*?\)\.dev;/, 'only Dev server stays on the Platform row, never in the dialog');
+  // Windows checkouts may use CRLF; keep the same source contract for either line ending.
+  for (const newline of ['\n', '\r\n']) {
+    assert.match(app.replace(/\r?\n/g, newline), /function runOptionFields\(p, dialog = false\) \{\r?\n  if \(isPackagedHeadset\(p\.manifest\) \|\| dialog\) return '';[\s\S]*?\)\.dev;/, 'only Dev server stays on the Platform row, never in the dialog');
+  }
   assert.match(app, /const buildSettings = !displaySurface[\s\S]*id="build-settings" class="xrb-stack/);
   assert.match(app, /const surfaceKey = \(\) => 'panel\.surface'/);
   assert.match(app, /platformSlotKey[\s\S]*selectProjectSurface[\s\S]*options\.includes\(current\) \? current[\s\S]*savePlatformChoice[\s\S]*animateDetailHeights\(\(\) => renderDetail\(true\)\)/);
