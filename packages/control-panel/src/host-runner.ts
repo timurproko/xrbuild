@@ -252,7 +252,7 @@ export function sendSetPause(channelUrl: string, paused: boolean, Socket: typeof
 export const SET_APPLIED_PAUSE = 108, APPLIED_PAUSE_STATUS = 109, PAUSE_APPLIED = 20;
 /** The panel's applied-Pause authority: derived from the observation bootstrap token, which the app page never sees.
  * The host drops commands and status queries without it, unanswered, and answers only the sending connection. */
-export function appliedPauseAuthority(token: string): string { return createHash('sha256').update('xrbuild.applied-pause.v1:' + token).digest('hex'); }
+export function appliedPauseAuthority(token: string): string { return createHash('sha256').update('app.applied-pause.v1:' + token).digest('hex'); }
 export function encodeAppliedPause(type: typeof SET_APPLIED_PAUSE | typeof APPLIED_PAUSE_STATUS, value: object): Uint8Array {
   const text = Buffer.from(JSON.stringify(value)); if (text.length > 4096) throw new Error('Pause command too large');
   const b = new Uint8Array(16 + text.length); b[0] = type; b[1] = 2; b.set(text, 16); return b;

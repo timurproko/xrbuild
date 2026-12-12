@@ -38,7 +38,7 @@ std::vector<recordedinput::Route> routes(const Json& b) {
 std::string id(CefRefPtr<CefFrame> frame) { return frame ? frame->GetIdentifier().ToString() : ""; }
 // The panel's applied-Pause authority: only a holder of the bootstrap token (never given to the page) can derive it.
 std::string pauseAuthority(const std::string& token) {
-  const std::string input = "xrbuild.applied-pause.v1:" + token; unsigned char digest[32];
+  const std::string input = "app.applied-pause.v1:" + token; unsigned char digest[32];
   if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, (PUCHAR)input.data(), ULONG(input.size()), digest, sizeof(digest))) throw std::runtime_error("Pause authority unavailable");
   std::string out; for (auto v : digest) { out += "0123456789abcdef"[v >> 4]; out += "0123456789abcdef"[v & 15]; } return out;
 }

@@ -13,7 +13,7 @@ This is observation plus applied Pause/Resume, not clip capture or playback. The
 - The new document of a paused run renders frames until its grant applies the hold.
 
 **Commands.** The panel sends `kSetAppliedPause` (108) on the host channel: `{version:1, runEpoch, documentEpoch, sourceEpoch, commandId, revision, baseRevision, paused, authority}`.
-- `authority` is the hex SHA-256 of `xrbuild.applied-pause.v1:` and the observation bootstrap token. Only the panel holds that token; the app page is an ordinary host-channel client and never sees it. A command or status query without the right authority has no effect and gets no answer.
+- `authority` is the hex SHA-256 of `app.applied-pause.v1:` and the observation bootstrap token. Only the panel holds that token; the app page is an ordinary host-channel client and never sees it. A command or status query without the right authority has no effect and gets no answer.
 - The host requires the current document and source, `revision == applied + 1` and `baseRevision == applied`, with one pending command at a time.
 - A duplicate id with identical content returns the cached receipt. A reused id with different content is refused as `conflict`.
 - Other refusals are `stale-document`, `revision`, `pending`, `document-replaced` and `document-retired`. A refusal consumes no state.
