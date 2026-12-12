@@ -80,7 +80,11 @@ export function createNativeHandsAdapter(lane: NativeHandsLane, ingress: HandFra
     },
     live(sequence, capturePageMs, uncertaintyMs) {
       const returning = fence.awaiting, admitted = fence.admit(sequence, capturePageMs, uncertaintyMs);
-      if (admitted && returning && awaiting) { const id = awaiting; awaiting = null; try { lane.acknowledgeLiveResync(id); } catch { /* old lease/document already retired */ } }
+      if (admitted && returning && awaiting) {
+        // The native binding retains early proof until cleanup has installed awaiting-resync.
+        // A genuine mismatch is an error, not permission to discard the only fresh observation.
+        lane.acknowledgeLiveResync(awaiting); awaiting = null;
+      }
       return admitted;
     },
     dispose() { off(); clear(true); awaiting = null; },

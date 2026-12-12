@@ -14,11 +14,15 @@ const identity = { targetId: 'target', targetEpoch: 'run', consumerEpoch: 'docum
 const flush = async () => { for (let n = 0; n < 80; n++) await Promise.resolve(); };
 function fixture(policy: 'native' | 'off' | 'webxr' = 'native') {
   let wall = 1000, receive!: (s: string) => void, reset = 0, paused = false, cleanup: (() => void) | null = null;
+  let holdRelease = false, nativeReceipt: object | null = null;
   const input = new HandInput(), ingress = new HandFrameIngress(input, policy, () => wall), sent: any[] = [];
   let adapter!: ReturnType<typeof createNativeHandsAdapter>;
   const driver = connectNativeRecordedInput({ recordedInputListen(cb) { receive = cb; return true; }, recordedInputSend(text) {
     const p = JSON.parse(text); sent.push(p);
-    if (p.type === 'hands' && p.release) queueMicrotask(() => receive(JSON.stringify({ version: 1, type: 'hands', seq: p.seq, slot: 'cancel', ok: true, resynced: false })));
+    if (p.type === 'hands' && p.release) {
+      const receipt = { version: 1, type: 'hands', seq: p.seq, slot: 'cancel', ok: true, resynced: false };
+      if (holdRelease) nativeReceipt = receipt; else queueMicrotask(() => receive(JSON.stringify(receipt)));
+    }
     return true;
   } }, (_mouse, lane) => [adapter = createNativeHandsAdapter(lane, ingress, { wallNow: () => wall, paused: () => paused, resetInteraction() { reset++; }, scheduleCleanup(fn) { cleanup = fn; return () => { cleanup = null; }; } })])!;
   const deliver = (p: object) => receive(JSON.stringify({ version: 1, ...p })); deliver({ type: 'bind', permit });
@@ -32,7 +36,9 @@ function fixture(policy: 'native' | 'off' | 'webxr' = 'native') {
   const event = (offsetMs: number, pinch = false): RecordedInputEvent => ({ trackId: track.trackId, trackSequence: seq + 1, clipSequence: seq + 1, offsetMs,
     sourceSequence: seq + 1, originalCaptureMs: offsetMs, originalPublishMs: offsetMs + 5, arrivalMs: null, uncertaintyMs: 0, origin: 'source',
     data: { type: 'hands', frame: decodeMessage(handsMessage([{ id: 1, pinch }], offsetMs, seq + 1)) as HandsMessage } });
-  return { adapter, driver, input, ingress, sent, deliver, request, event, expireCleanup() { assert.ok(cleanup); cleanup(); }, get reset() { return reset; }, now: () => wall, advance(ms: number) { wall += ms; },
+  return { adapter, driver, input, ingress, sent, deliver, request, event,
+    holdRelease() { holdRelease = true; }, receipt() { assert.ok(nativeReceipt); receive(JSON.stringify(nativeReceipt)); nativeReceipt = null; },
+    expireCleanup() { assert.ok(cleanup); cleanup(); }, get reset() { return reset; }, now: () => wall, advance(ms: number) { wall += ms; },
     pause(v: boolean) { paused = v; adapter.setPaused(v); }, timeline() { timeline++; seq = 0; },
     async adopt(positionMs = 0) { const result = await request('adopt', { positionMs, trackDescriptors: [track], nextInputOffsets: { hands: positionMs } }); assert.ok(result.ack, JSON.stringify(result)); },
     async complete(positionMs = 0, next: number | undefined = positionMs) { const result = await request('control', { action: 'reconstructionComplete', positionMs, nextInputOffsets: next === undefined ? {} : { hands: next } }); assert.ok(result.ack, JSON.stringify(result)); },
@@ -80,6 +86,24 @@ for (const ending of ['cleanup-unverified', 'retire-without-receipt']) test(`unv
   assert.equal(f.adapter.active, false); assert.deepEqual(f.input.sample(f.now()), []);
   assert.equal(f.adapter.live(11, f.now(), 0), true, 'no replay-owned barrier survives fail-open');
   f.driver.dispose(); f.adapter.dispose();
+});
+// Runtime binding of the shared lane table's live-up/receipt ordering: proof must survive
+// both the native cancellation wait and the consumer's cleanup continuation, never only its last frame.
+for (const timing of ['before-native-receipt', 'after-receipt-before-cleanup', 'after-release-ack']) test(`hands lane release/live receipt table: ${timing}`, async () => {
+  const f = fixture(); await f.adopt(); await f.complete();
+  f.holdRelease(); f.timeline();
+  await f.request('control', { action: 'release' }); // still waiting on the delayed native receipt
+  assert.equal(f.adapter.active, false);
+  const live = () => { f.advance(1); assert.equal(f.adapter.live(1, f.now(), 0), true); };
+  if (timing === 'before-native-receipt') live();
+  f.receipt();
+  if (timing === 'after-receipt-before-cleanup') live();
+  await flush();
+  const ack = f.sent.filter(p => p.type === 'reply').at(-1).ack;
+  assert.equal(ack.resynced, timing !== 'after-release-ack');
+  if (timing === 'after-release-ack') { live(); assert.equal(f.sent.at(-1).type, 'resync'); }
+  f.timeline(); await f.adopt(); // cleanup returned ownership; another replay is admitted
+  assert.equal(f.adapter.active, true); f.driver.dispose(); f.adapter.dispose();
 });
 test('Pause can freeze the acknowledged position ahead of the last render sample', async () => {
   const f = fixture(); await f.adopt(); await f.complete();
