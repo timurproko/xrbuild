@@ -6,7 +6,7 @@ const apply=Reflect.apply,desc=Object.getOwnPropertyDescriptor,keys=Object.keys,
  stringify=JSON.stringify,parse=JSON.parse,finite=Number.isFinite,add=EventTarget.prototype.addEventListener,remove=EventTarget.prototype.removeEventListener,
  push=Array.prototype.push,hasOwn=Object.hasOwn,later=setTimeout.bind(window),cancelLater=clearTimeout.bind(window),perf=performance,perfNow=performance.now,encoder=new TextEncoder(),encode=TextEncoder.prototype.encode,slice=Array.prototype.slice;
 const getter=(p,k)=>{const d=desc(p,k);if(!d||!d.get)throw Error('Missing native event accessor');return e=>apply(d.get,e,[]);};
-const type=getter(Event.prototype,'type'),target=getter(Event.prototype,'target'),localName=getter(Element.prototype,'localName'),stamp=getter(Event.prototype,'timeStamp'),prevented=getter(Event.prototype,'defaultPrevented'),hasFocus=Document.prototype.hasFocus,
+const type=getter(Event.prototype,'type'),stamp=getter(Event.prototype,'timeStamp'),prevented=getter(Event.prototype,'defaultPrevented'),hasFocus=Document.prototype.hasFocus,
  locked=getter(Document.prototype,'pointerLockElement'),compositionData=getter(CompositionEvent.prototype,'data'),inputData=getter(InputEvent.prototype,'data'),inputType=getter(InputEvent.prototype,'inputType'),composing=getter(InputEvent.prototype,'isComposing'),clipboard=getter(ClipboardEvent.prototype,'clipboardData'),transfer=DataTransfer.prototype.getData;
 const key={},mouse={};for(const k of ['code','key','location','repeat','shiftKey','ctrlKey','altKey','metaKey'])key[k]=getter(KeyboardEvent.prototype,k);
 for(const k of ['clientX','clientY','button','buttons','shiftKey','ctrlKey','altKey','metaKey'])mouse[k]=getter(MouseEvent.prototype,k);
@@ -14,7 +14,7 @@ const pointerId=getter(PointerEvent.prototype,'pointerId'),wheel={};for(const k 
 const keyMod=KeyboardEvent.prototype.getModifierState,mouseMod=MouseEvent.prototype.getModifierState;
 const windowValue=k=>{const d=desc(window,k);if(!d||!d.get)throw Error('Missing native viewport accessor');return()=>apply(d.get,window,[]);};
 const width=windowValue('innerWidth'),height=windowValue('innerHeight'),scale=windowValue('devicePixelRatio');
-let active=false,stopped=false,focused=false,sequence=0,transaction=0,tx=null,inComposition=false,generation=0,held=create(null),heldCount=0,allowed=create(null),cancelTimer=null,nativeEnds=[],domEnded=false,pendingEnds=[],transitions=0,losses=[],nativeStarts=0,claimedStarts=0,inFrame=false;
+let active=false,stopped=false,focused=false,sequence=0,transaction=0,tx=null,inComposition=false,generation=0,held=create(null),heldCount=0,allowed=create(null),cancelTimer=null,nativeEnds=[],domEnded=false,pendingEnds=[],transitions=0,losses=[],nativeStarts=0,claimedStarts=0;
 const counts={mouse:0,keyboard:0},listeners=[];
 // Private document frame hold for Pause: installed before app scripts and kept for the document's lifetime (observation
 // retirement neither releases nor freezes frames). Same semantics as the runtime's frame pause: held callbacks are
@@ -88,13 +88,9 @@ function compositionBoundary(){
 // to this document before the loss; the cancel waits until this document has dispatched that many trusted transitions
 // (published or filtered), so it can never precede the down it ends. If native's deadline passes first, the source
 // faults (capture-order-lost) instead of publishing the cancel early.
-// Native counts every transition it sends to the browser, but one aimed at a child frame is dispatched in that frame,
-// never in this window. Pointer boundaries in this document still show when the pointer entered a child frame element.
-const frameElements={iframe:1,frame:1,object:1,embed:1,fencedframe:1};
-function frameBoundary(e){
- if(!trusted(e))return;let name='';try{name=localName(target(e));}catch(_){name='';}
- const frame=hasOwn(frameElements,name);if(type(e)==='pointerover')inFrame=frame;else if(frame)inFrame=false;
-}
+// A transition aimed at a child frame is dispatched in that frame, never here, so it also ends in that fault: the
+// windowless browser does not tell native which frame received a transition, and page-controlled DOM (element names,
+// a frame element's padding or border) is no evidence of where the pointer is, so no shortfall is ever explained away.
 function flushLosses(){while(losses.length&&transitions>=losses[0].after){losses=apply(slice,losses,[1]);emit('mouse',{type:'cancel',reason:'capture-lost'},null,true);if(stopped)return;}}
 function keyboard(e){
  if(!trusted(e)||!focused||!apply(hasFocus,document,[]))return;
@@ -153,7 +149,6 @@ function text(e){
 for(const name of ['keydown','keyup'])listen(name,keyboard);
 for(const name of ['pointermove','pointerdown','pointerup','pointercancel','lostpointercapture','wheel'])listen(name,pointer);
 for(const name of ['beforeinput','input','compositionstart','compositionupdate','compositionend','paste'])listen(name,text);
-listen('pointerover',frameBoundary);listen('pointerout',frameBoundary);
 listen('resize',e=>{if(trusted(e)){if(generation>=Number.MAX_SAFE_INTEGER)fail('producer-overflow');else generation++;}});
 listen('pointerlockchange',e=>{if(trusted(e)&&locked(document))fail('unsupported-pointer-mode');});
 return {
@@ -172,9 +167,8 @@ return {
   nativeEnds=keep;settle();},
  compositionEnd(value){if(stopped||typeof value!=='string')return;if(nativeEnds.length>=8)nativeEnds=apply(slice,nativeEnds,[1]);apply(push,nativeEnds,[{text:value,epoch:nativeStarts}]);settle();},
  captureLost(serial,after){if(stopped)return;if(losses.length>=4||!finite(after)||after<0){fail('capture-order-lost');return;}apply(push,losses,[{serial,after}]);flushLosses();},
- // At native's deadline a shortfall is explained only if the pointer is inside a child frame: those transitions went
- // to the child document, so the count is rebased to native's and the cancel published. Otherwise the source faults.
- captureDeadline(serial){if(stopped)return;for(let i=0;i<losses.length;i++)if(losses[i].serial===serial){if(inFrame){if(transitions<losses[i].after)transitions=losses[i].after;flushLosses();return;}fail('capture-order-lost');return;}},
+ // At native's deadline any shortfall faults: the count is never rebased, so a cancel never precedes its down.
+ captureDeadline(serial){if(stopped)return;for(let i=0;i<losses.length;i++)if(losses[i].serial===serial){fail('capture-order-lost');return;}},
  focus(value){if(stopped)return;focused=value;emit('mouse',{type:'focus',focused:value},null,true);emit('keyboard',{type:'focus',focused:value},null,true);if(!value){held=create(null);heldCount=0;tx=null;inComposition=false;nativeEnds=[];domEnded=false;pendingEnds=[];}},
  stop
 };

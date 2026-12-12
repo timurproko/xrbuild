@@ -362,15 +362,42 @@ for (const route of ['replay-press', 'replay-press-devtools'])
       assert.equal(late.at(-1)!.kind, 'terminal', JSON.stringify(kinds(late))); assert.equal((late.at(-1) as any).reason, 'capture-order-lost');
     } finally { await f.finish(); }
   });
-test('a capture loss after a press inside a child frame publishes its cancel instead of faulting, and later losses still work', { skip }, async () => {
-  const f = await launch('<iframe name="fixture-child" src="child.html" style="position:fixed;left:0;top:0;width:640px;height:480px;border:0"></iframe>'), { api, send } = f;
+// The page controls its DOM, so nothing it shows can explain a shortfall: a press in a genuine child frame, and one on a
+// fake or real frame element that is still dispatched in this document, both end in capture-order-lost, never a cancel
+// published before the down it ends (review N1: a fake namespaced "iframe", a real iframe's padding, an image object).
+const fill = 'position:fixed;left:0;top:0;width:640px;height:480px;border:0';
+const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4e/cuAAUyApjDDfqPAAAAAElFTkSuQmCC';
+for (const [name, html] of [
+  ['an ordinary element', `<div style="${fill};background:#ddd"></div>`],
+  ['a fake namespaced "iframe" element', `<style>@namespace f url(urn:fake);f|iframe{display:block;${fill};background:#ddd}</style><script>document.documentElement.appendChild(document.createElementNS("urn:fake","iframe"))</script>`],
+  ['a real iframe\'s padding', '<iframe src="about:blank" style="position:fixed;left:0;top:0;width:10px;height:10px;border:0;padding:0 0 470px 630px;background:#ddd"></iframe>'],
+  ['an object showing an image', `<object type="image/png" data="${pixel}" style="${fill}"></object>`],
+  ['an embed showing an image', `<embed type="image/png" src="${pixel}" style="${fill}">`],
+] as const)
+  test(`a down delivered after the capture-loss deadline over ${name} faults the source, never following its cancel`, { skip }, async () => {
+    const f = await launch(html), { api, send } = f;
+    try {
+      await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output); await new Promise(r => setTimeout(r, 300));
+      const handle = api.observe(api.sources().sources[0]); const kinds = (s: (Seen | DeliveredEvent)[]) => s.map(e => e.kind === 'publication' ? (e as any).data.type : 'terminal:' + (e as any).reason);
+      // A delivered press with a capture loss: the cancel follows its down, as over any element of this document.
+      send('capture-lost'); const first = kinds(await readUntil(handle, 'cancel', s => s.some(e => e.kind === 'terminal' || e.kind === 'publication' && (e as any).data.type === 'cancel'), () => f.output));
+      assert.ok(first.indexOf('down') >= 0 && first.indexOf('down') < first.indexOf('cancel'), JSON.stringify(first));
+      send('release'); await readUntil(handle, 'release', s => s.some(e => e.kind === 'publication' && (e as any).data.type === 'up'), () => f.output);
+      // A down counted before the next loss but delivered after the deadline: the source faults instead.
+      send('capture-lost-late'); await new Promise(r => setTimeout(r, 450)); send('late-down');
+      const late = kinds(await readUntil(handle, 'capture-order fault', s => s.some(e => e.kind === 'terminal'), () => f.output));
+      assert.ok(!late.includes('cancel'), 'Cancel published before its down: ' + JSON.stringify(late));
+      assert.equal(late.at(-1), 'terminal:capture-order-lost', JSON.stringify(late));
+    } finally { await f.finish(); }
+  });
+test('a capture loss after a press inside a genuine child frame faults the source instead of publishing a cancel', { skip }, async () => {
+  const f = await launch(`<iframe name="fixture-child" src="child.html" style="${fill}"></iframe>`), { api, send } = f;
   try {
     await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output); await new Promise(r => setTimeout(r, 300));
     const handle = api.observe(api.sources().sources[0]); const kinds = (s: (Seen | DeliveredEvent)[]) => s.map(e => e.kind === 'publication' ? (e as any).data.type : 'terminal:' + (e as any).reason);
-    send('capture-lost'); const first = await readUntil(handle, 'cancel', s => s.some(e => e.kind === 'terminal' || e.kind === 'publication' && (e as any).data.type === 'cancel'), () => f.output);
-    assert.equal(kinds(first).at(-1), 'cancel', JSON.stringify(kinds(first))); assert.ok(!kinds(first).includes('down'), 'The press went to the child frame');
-    send('release'); send('capture-lost'); const second = await readUntil(handle, 'second cancel', s => s.some(e => e.kind === 'terminal' || e.kind === 'publication' && (e as any).data.type === 'cancel'), () => f.output);
-    assert.equal(kinds(second).at(-1), 'cancel', JSON.stringify(kinds(second)));
+    send('capture-lost'); const seen = kinds(await readUntil(handle, 'capture-order fault', s => s.some(e => e.kind === 'terminal' || e.kind === 'publication' && (e as any).data.type === 'cancel'), () => f.output));
+    assert.ok(!seen.includes('down'), 'The press went to the child frame: ' + JSON.stringify(seen));
+    assert.equal(seen.at(-1), 'terminal:capture-order-lost', JSON.stringify(seen));
   } finally { await f.finish(); }
 });
 test('a native composition start arriving after its DOM start: a stale end plus a forged end cannot settle the composition', { skip }, async () => {
