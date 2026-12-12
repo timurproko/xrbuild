@@ -127,3 +127,53 @@ test('a plugin preset saves, loads, applies and reads back under its checked own
   assert.deepEqual(runSnapshot(visor.declaration, { manifest: applied.manifest }).values, { lowPower: true, quality: 'low' });
   assert.equal(selectedRunPreset({ registry: reg, entry: visor, presets: [{ id: 'r-v', name: 'Saver', ...saved }], chosen: 'r-v', values: runSnapshot(visor.declaration, { manifest: applied.manifest }).values })?.id, 'r-v');
 });
+
+// Browser/headset preset and package-fullscreen state assertions, without their dialog/transport orchestration.
+const ROUND_TRIPS: Array<{ name: string; kind: keyof typeof entry; manifest: any; preferences?: any; record: any; changed: any }> = [
+  { name: 'Desktop windowed', kind: 'desktop', manifest: { inputs: [] },
+    record: { display: 'desktop', monitor: 0, inputs: [], fullscreen: false, flat: false }, changed: { fullscreen: true } },
+  { name: 'Desktop fullscreen 2D monitor', kind: 'desktop', manifest: { inputs: ['keyboard', 'mouse'], plugins: { desktop: { monitor: 1 } } }, preferences: { fullscreen: true, flat: true, dev: true },
+    record: { display: 'desktop', monitor: 1, inputs: ['keyboard', 'mouse'], fullscreen: true, flat: true }, changed: { flat: false } },
+  { name: 'Desktop forced fullscreen', kind: 'desktop', manifest: { display: 'sr-display', inputs: ['mouse'] }, preferences: { fullscreen: false },
+    record: { display: 'sr-display', monitor: 0, inputs: ['mouse'], fullscreen: true, flat: false }, changed: { inputs: [] } },
+  { name: 'Browser retains host display', kind: 'browser', manifest: { display: 'sr-display', inputs: ['mouse'], plugins: { desktop: { monitor: 1 } } }, preferences: { flat: true, dev: true },
+    record: { platform: 'browser', display: 'desktop', monitor: 1, inputs: ['mouse'], fullscreen: false, flat: true }, changed: { fullscreen: true } },
+  { name: 'Headset defaults', kind: 'headset', manifest: {},
+    record: { display: 'desktop', monitor: 0, inputs: ['hand', 'controller'], fullscreen: false, flat: false, headset: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' } }, changed: { handRay: true } },
+  { name: 'Headset hands ray', kind: 'headset', manifest: { headset: { controllers: false, handRay: true, controllerModels: 'off' } },
+    record: { display: 'desktop', monitor: 0, inputs: ['hand'], fullscreen: false, flat: false, headset: { hands: true, controllers: false, handRay: true, controllerModels: 'off' } }, changed: { handRay: false } },
+  { name: 'Headset controllers ray models', kind: 'headset', manifest: { headset: { hands: false, controllerModels: 'simple' } },
+    record: { display: 'desktop', monitor: 0, inputs: ['controller'], fullscreen: false, flat: false, headset: { hands: false, controllers: true, handRay: false, controllerModels: 'simple' } }, changed: { controllerModels: 'off' } },
+  { name: 'Headset neither retains hidden settings', kind: 'headset', manifest: { headset: { hands: false, controllers: false, handRay: true, controllerModels: 'off' } },
+    record: { display: 'desktop', monitor: 0, inputs: [], fullscreen: false, flat: false, headset: { hands: false, controllers: false, handRay: true, controllerModels: 'off' } }, changed: { inputs: ['hand'] } },
+];
+for (const row of ROUND_TRIPS) test(`migration preset lifecycle: ${row.name}`, () => {
+  const e = entry[row.kind], manifest = freeze({ ...row.manifest, plugins: { ...row.manifest.plugins, spare: { keep: 'yes' } } });
+  const preferences = freeze(row.preferences ?? {}), before = JSON.stringify([manifest, preferences]);
+  const snap = runSnapshot(e.declaration, { manifest, preferences, facts: { handsAvailable: true } });
+  assert.deepEqual(presetRecord(e, snap.effective), row.record, 'Save has the exact legacy shape, excluding Dev server');
+  const saved = freeze({ id: 'saved', name: 'Saved', ...row.record });
+  const loaded = presetValues(registry, e, saved);
+  assert.deepEqual(duplicateRecord(registry, e, saved), row.record, 'Duplicate copies the complete value set');
+  assert.equal(selectedRunPreset({ registry, entry: e, presets: [saved], chosen: 'saved', values: snap.effective })?.id, 'saved');
+  const edited = { ...snap.effective, ...row.changed };
+  assert.equal(selectedRunPreset({ registry, entry: e, presets: [saved], chosen: 'saved', values: edited }), null, 'edit makes Custom');
+  assert.equal(selectedRunPreset({ registry, entry: e, presets: [saved], chosen: '', values: loaded }), null, 'matching values alone do not choose a preset');
+  const applied = applyPresetValues(e, loaded, { manifest, facts: { handsAvailable: true } });
+  assert.deepEqual(applied.manifest.plugins?.spare, { keep: 'yes' }, 'applying never drops another owner');
+  if (row.kind === 'browser') assert.equal(applied.manifest.display, 'sr-display', 'preview does not overwrite the host display');
+  const restored = runSnapshot(e.declaration, { manifest: applied.manifest, preferences: applied.preferences, facts: { handsAvailable: true } });
+  assert.deepEqual(presetRecord(e, restored.effective), row.record);
+  assert.equal(selectedRunPreset({ registry, entry: e, presets: [saved], chosen: 'saved', values: restored.effective })?.id, 'saved', 'load/apply leaves Custom');
+  assert.deepEqual(presetRecord(e, resetValues(e)), BASELINE_RESET[row.kind], 'Reset is platform-local');
+  assert.equal(JSON.stringify([manifest, preferences]), before);
+});
+
+for (const kind of ['desktop', 'browser'] as const) test(`migration preset equivalence: ${kind} input sets, defaults and Dev server`, () => {
+  const e = entry[kind], values = resetValues(e);
+  const record = freeze({ id: 'same', name: 'Same', ...presetRecord(e, values) });
+  assert.equal(selectedRunPreset({ registry, entry: e, presets: [record], chosen: 'same', values: { ...values, inputs: ['keyboard', 'mouse'], dev: true } })?.id, 'same');
+  assert.equal(sameRunRecords(registry, record, { ...record, fullscreen: undefined, flat: undefined }), true, 'absent switches equal defaults');
+  assert.equal(sameRunRecords(registry, record, { ...record, inputs: ['mouse'] }), false, 'different membership is Custom');
+  if (kind === 'desktop') assert.equal(sameRunRecords(registry, { ...record, display: 'sr-display', fullscreen: false }, { ...record, display: 'sr-display', fullscreen: true }), true, 'forced fullscreen ignores its saved flag');
+});

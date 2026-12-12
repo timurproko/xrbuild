@@ -115,6 +115,38 @@ test('a queued parent removal merged with a later child edit keeps the sibling c
   assert.equal(writer.entry('app').error, null);
 });
 
+// Migrated verbatim case name from settings-writer-cross-field-browser.test.ts. The real writer consumes
+// settings-save-state.js; run-switch-instant-browser retains the page-to-writer wiring smoke.
+test('changing Controllers while a Hand ray write is held keeps both last choices', async () => {
+  let current = { manifest: { name: 'Demo', headset: { controllers: false } } as any, manifestRevision: '0' };
+  let release!: () => void, entered!: () => void, writes = 0;
+  const started = new Promise<void>(resolve => entered = resolve), held = new Promise<void>(resolve => release = resolve);
+  const writer = new SettingsWriter({ read: async () => clone(current), write: async (_id: string, manifest: any) => {
+    if (++writes === 1) { entered(); await held; }
+    current = { manifest: clone(manifest), manifestRevision: String(writes) };
+    return clone(current);
+  } });
+  const base = clone(current.manifest);
+  const first = writer.enqueue('app', base, { name: 'Demo', headset: { controllers: false, handRay: true } });
+  await started;
+  let shown = writer.overlay('app', current.manifest);
+  writer.enqueue('app', shown, { name: 'Demo', headset: { controllers: false } }); // Hand ray off
+  shown = writer.overlay('app', current.manifest);
+  writer.enqueue('app', shown, { name: 'Demo' }); // Controllers on removes the last nondefault flag
+  shown = writer.overlay('app', current.manifest);
+  writer.enqueue('app', shown, { name: 'Demo', headset: { handRay: true } });
+  assert.deepEqual(writer.overlay('app', current.manifest), { name: 'Demo', headset: { handRay: true } }, 'both choices are visible while the first write is held');
+  assert.deepEqual(current.manifest, base, 'nothing is confirmed until the held write completes');
+  release(); await first;
+  assert.notEqual(current.manifest.headset?.controllers, false, 'the last Controllers choice (on) is saved');
+  assert.equal(current.manifest.headset?.handRay, true, 'the last Hand ray choice (on) is saved');
+  assert.deepEqual(current.manifest, { name: 'Demo', headset: { handRay: true } });
+  assert.equal(writes, 2, 'one held write and one coalesced final write');
+  assert.equal(writer.entry('app').edits.size, 0);
+  assert.equal(writer.entry('app').running, null);
+  assert.equal(writer.entry('app').error, null);
+});
+
 test('a stale-manifest 409 is re-read and retried at most three times; a conflict names its field', async () => {
   const stale = { status: 409, data: { details: { stale: 'manifest' } } };
   let reads = 0, writes = 0;
