@@ -45,6 +45,16 @@ function setup(t: any, options: { first?: number | null; duration?: number; supp
     send(e: RecordedInputEvent, nextOffsetMs: number | null = null) { const s = cap.state(state.leaseId); return cap.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: s.consumedSequence + 1, event: e, phase: 'play', nextOffsetMs }); },
   };
 }
+test('input-frontier revision is additive and carries first, next and empty-tail offsets only when negotiated', async t => {
+  const legacy = setup(t, { supported: ['hands'] }); await legacy.adopt();
+  assert.equal(legacy.requests[0].nextInputOffsets, undefined);
+  const f = setup(t, { supported: ['hands'] }); f.registration.update({ ...f.descriptor, inputFrontiers: 1 });
+  await f.adopt(); assert.deepEqual(f.requests[0].nextInputOffsets, { hands: 0 });
+  await f.control('reconstructionComplete'); await f.send(events[2], 16);
+  assert.deepEqual(f.requests.at(-1)!.nextInputOffsets, { hands: 16 });
+  f.advance(32); const next = { ...events[2], trackSequence: 2, clipSequence: 4, offsetMs: 16 };
+  await f.send(next, null); assert.deepEqual(f.requests.at(-1)!.nextInputOffsets, {});
+});
 test('current consumer support ACK is required before credit and Playing', async t => {
   const f = setup(t), unblock = f.setBarrier('adopt'); let done = false;
   const adoption = f.adopt().then(s => { done = true; return s; }); await flush(); assert.equal(done, false);

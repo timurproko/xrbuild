@@ -11,8 +11,8 @@
 
 - [ ] 2.1 Add CEF-free `native/host/src/recorded_hands.{h,cpp}` policy (acquire, gated, release, awaiting-resync) with native tests; register it as the hands lane (admit hands track descriptors, empty takeover, no blur, `hands-lost` Lost plan answered by the runtime).
 - [ ] 2.2 Advertise `hands/provider-hands-v1/raw` in `main.cpp` `modes()` when the app's hand input is selected; the CEF fixture executable reads it from its modes file.
-- [ ] 2.3 Generalise the runtime native lane in `recorded-input-native.ts` per kind (mouse unchanged) and add the hands lane messages (`hands` slots, `hands-lost`).
-- [ ] 2.4 Add pure `packages/runtime/src/live-hand-fence.ts` with tests: sequence and capture-time floors, 250 ms age, post-Resume capture, reconnect seeds refused.
+- [x] 2.3 Generalise the runtime native lane in `recorded-input-native.ts` per kind (mouse unchanged) and add the hands lane messages (`hands` slots, `hands-lost`).
+- [x] 2.4 Add pure `packages/runtime/src/live-hand-fence.ts` with tests: sequence and capture-time floors, 250 ms age, post-Resume capture, reconnect seeds refused.
 - [ ] 2.5 Add `packages/runtime/src/recorded-hands-native.ts` (`createNativeHandsAdapter`) over `RecordedHandSource` with tests: adopt, consume, Pause freeze, seek warm-up without historical gestures, release, lane loss, H4 contact case.
 - [ ] 2.6 Wire `index.ts`: bind the hands adapter, mute `channel.onHands` while owned and feed the fence, sample replay hands in the render path with visible-capture evidence.
 - [ ] 2.7 `playback-normalize.mjs`: one representable hands track for any target admitting hands; mixed kinds still refused; owner tests.

@@ -37,6 +37,12 @@ A managed app whose hand input is selected SHALL advertise `hands/provider-hands
 - **WHEN** playback seeks or changes range inside a recorded pinch or grab
 - **THEN** the app's hand state is reconstructed from the bounded one-second causal warm-up without emitting historical gestures, and a held pinch or grab needs visible neutral before a later activation
 
+#### Scenario: Delayed next hand observation clamps sampling
+- **GIVEN** a managed consumer negotiates the additive inputFrontiers version 1 feature
+- **WHEN** offset 0 is consumed with the next hands offset 16 known and wall time advances to 32 before offset 16 arrives
+- **THEN** hand sampling stays at 16 until that observation is consumed, without weakening the shared source's event-frontier check
+- **AND** an absent frontier still permits ordinary gap aging, while older consumers retain their existing request shape
+
 #### Scenario: Mixed clip
 - **WHEN** a clip has both a supported mouse track and a supported hands track for the target
 - **THEN** playback refuses before adoption

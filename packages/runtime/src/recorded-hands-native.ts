@@ -1,0 +1,71 @@
+// Managed hands use the app's own ingress/source/contact barrier, never a second hand pipeline.
+import type { ManagedInputBoundary, ManagedInputKindAdapter } from './managed-recorded-input.ts';
+import type { NativeHandsLane } from './recorded-input-native.ts';
+import type { HandFrameIngress } from './hand-source.ts';
+import { RecordedHandSource } from './recorded-hand-source.ts';
+import { LiveHandFence } from './live-hand-fence.ts';
+import { recordedInputAssert as check, type RecordedInputIdentity } from './recorded-input.ts';
+
+export function createNativeHandsAdapter(lane: NativeHandsLane, ingress: HandFrameIngress, hooks: {
+  wallNow?: () => number; resetInteraction(): void; paused?(): boolean; observed?(ids: number[]): void;
+}): ManagedInputKindAdapter & {
+  readonly source: RecordedHandSource; readonly active: boolean;
+  sample(): ReturnType<RecordedHandSource['sample']>; live(sequence: number, capturePageMs: number, uncertaintyMs: number): boolean;
+  setPaused(paused: boolean): void; dispose(): void;
+} {
+  const now = hooks.wallNow ?? (() => performance.now()), fence = new LiveHandFence(now);
+  const source = new RecordedHandSource(ingress, { wallNow: now, resetInteraction: hooks.resetInteraction });
+  let warming = false, paused = hooks.paused?.() ?? false, anchor = 0, wall = now(), position = 0, out = Infinity, frontier: number | undefined;
+  let awaiting: RecordedInputIdentity | null = null;
+  const clock = () => Math.max(position, Math.min(out, frontier ?? Infinity, anchor + (!paused && !warming ? Math.max(0, now() - wall) : 0)));
+  const sample = () => { if (!source.active || warming) return []; position = clock(); return source.sample(position); };
+  const updateClock = (b: ManagedInputBoundary) => {
+    const r = b.request, next = r.nextInputOffsets?.hands;
+    check(Number.isFinite(r.positionMs) && Number.isFinite(r.outMs) && (next === undefined || Number.isFinite(next) && next >= r.positionMs && next < r.outMs), 'event-frontier');
+    anchor = Math.max(position, r.positionMs); wall = now(); out = r.outMs; frontier = next;
+  };
+  const setPaused = (value: boolean) => {
+    if (source.active && !warming && !paused) sample();
+    paused = value; anchor = position; wall = now(); source.setPaused(value && !warming); fence.setPaused(value);
+  };
+  const clear = () => { source.release(); warming = false; fence.release(hooks.paused?.() ?? paused); };
+  const off = lane.onEvent(event => {
+    if (event.type !== 'hands-lost') return;
+    clear(); awaiting = null; lane.completeLost(event.token); // applied runtime cleanup, independent of render ticks
+  });
+  return {
+    kind: 'hands', stateRecords: 1, source,
+    get active() { return source.active; }, sample, setPaused,
+    support: () => [{ schema: 'provider-hands-v1', mode: 'raw', available: ingress.policy === 'native', reason: ingress.policy === 'native' ? '' : 'hands-disabled' }],
+    prepare(b) { b.assertCurrent(); check(b.tracks.length === 1, 'hands-tracks-unrepresentable'); const t = b.tracks[0];
+      check(ingress.policy === 'native' && t.schema === 'provider-hands-v1' && t.mode === 'raw' && t.units === 'panel-metres' && t.stage === 'provider-publication', 'unsupported-mode'); },
+    gate(b) { b.assertCurrent(); awaiting = null; fence.mute(); paused = hooks.paused?.() ?? paused;
+      warming = true; position = b.request.positionMs; updateClock(b); source.reset(position, String(b.request.timelineEpoch)); },
+    async adopt(b) { b.assertCurrent(); },
+    async consume(b) {
+      b.assertCurrent(); const event = b.request.event!, silent = b.request.silent === true;
+      source.consume(event, b.tracks[0], silent);
+      if (!silent) { position = Math.max(position, event.offsetMs); updateClock(b); if (event.data.type === 'hands') hooks.observed?.(event.data.frame.hands.map(h => h.id)); }
+      return event.data.type === 'gap' ? 'gap' : 'ready';
+    },
+    async control(b) {
+      b.assertCurrent(); const action = b.request.action;
+      if (action === 'seek' || action === 'range') { warming = true; position = b.request.positionMs; source.reset(position, String(b.request.timelineEpoch)); updateClock(b); }
+      else if (action === 'reconstructionComplete') { source.reconstructionComplete(); warming = false; updateClock(b); sample(); source.setPaused(paused); }
+      else { if (action === 'pause') setPaused(true); if (action === 'resume') setPaused(false); updateClock(b); }
+      return 'ready';
+    },
+    async release(b) {
+      b.assertCurrent(); clear();
+      const r = b.request; awaiting = { targetId: r.targetId, targetEpoch: r.targetEpoch, consumerEpoch: r.consumerEpoch, leaseId: r.leaseId, timelineEpoch: r.timelineEpoch };
+      await lane.dispatch({ slot: 'cancel', release: true }, b.signal); b.assertCurrent();
+      return { resynced: false }; // the first fresh post-release/post-Resume live observation completes this
+    },
+    live(sequence, capturePageMs, uncertaintyMs) {
+      const returning = fence.awaiting, admitted = fence.admit(sequence, capturePageMs, uncertaintyMs);
+      if (admitted && returning && awaiting) { const id = awaiting; awaiting = null; try { lane.acknowledgeLiveResync(id); } catch { /* old lease/document already retired */ } }
+      return admitted;
+    },
+    dispose() { off(); source.release(); awaiting = null; },
+  };
+}
