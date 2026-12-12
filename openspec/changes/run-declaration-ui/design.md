@@ -8,7 +8,41 @@
 
 **Branch reconciliation.** The parked `1d731a1f` was inspected and main merged in `05130c23`. Its partial runtime migration is preserved in history, not enabled in this plan: production files match main. Reuse its generic widget mapping, supplied option sources, built-in entry sharing and server-owned registry identity ideas only after checking them against final models. Do not replay the whole commit: it leaves legacy preset/chip branches, reconstructs capabilities in the page, manually retains unavailable multi-select values and lacks adapter regressions. It also predates the rebase receipt/owner fixes. Finish the type correction before page wiring, not as a later cleanup.
 
-**Read next:** proposal/tasks and the delta here; the foundation archive `openspec/changes/archive/2026-12-12-run-parameter-declaration/design.md` Start here/review lessons and tasks; `docs/development.md` Module boundaries/Fast Run tests; `docs/embedded-extensions.md` Published API/Platform Run declarations. This plan is self-sufficient for the implementation decisions below.
+**Scope now:** outcome 1 only; see "What this PR delivered / what remains" below. **Read next:** proposal/tasks and the delta here; the foundation archive `openspec/changes/archive/2026-12-12-run-parameter-declaration/design.md` Start here/review lessons and tasks; `docs/development.md` Module boundaries/Fast Run tests; `docs/embedded-extensions.md` Published API/Platform Run declarations. This plan is self-sufficient for the implementation decisions below.
+
+## What this PR delivered / what remains
+
+**Delivery change by the person:** merge per outcome. This pull request (197) delivers outcome 1 only; outcomes 2 and 3 move to two follow-up pull requests, one each, written as their own OpenSpec changes. The hard rule carries over unchanged: nothing the person verified in PR 182 may change, including wording.
+
+**Delivered here (outcome 1):**
+- `ui/platform-state.d.ts`: `PlatformWrite` is a discriminated normal/rebase union carrying `carried` receipts, with a strict type fixture (`test/fixtures/platform-write-types.ts`, `test/platform-state-types.test.ts`).
+- `ui/run-page-model.js` (pure): the page's registry from served owners (`platformRunOwners` from `src/panel.ts`), the view (entry, facts, stored/values/effective snapshot), option sources, DOM naming per field, field views, parameter edits (manifest patch or preference) and their effects, and feature sections (`runSettingsFeatures`). `ui/app.js` draws Run and Run dialog fields with one renderer (`runParameterHtml`) and routes edits through `editRunParameter`; the old Display, Input, Headset and switch factories are removed. Desktop/Browser Display and Input declare the running lock ("Stop the app to change this"); MOUSE and DEBUG declare the app-only (`testProject`) condition.
+- `ui/platform-adapters.js`: `createPlatformAdapters(io)` performs the selection, save and order reducers' effects through page IO, with completions bound to the generation that started them. `ui/app.js` no longer owns press/queue/pin/order state.
+- Settings feature sections (MOUSE, HANDS, DEBUG, LEFT/RIGHT controllers) come from `runSettingsFeatures` with the platform's served capabilities; the remembered tab follows `settingsTabSelection`.
+
+**Lessons so far (for the follow-ups):**
+- A forced re-render loses focus (`renderProjectHero` replaces the DOM); keep each consumer's render/no-render effect exactly (`runEditEffects` encodes it).
+- Browser fixtures that fake a Headset packager must pass the public Headset declaration (`test/fixtures/headset-run-declaration.ts`): the page draws Headset fields and tabs only from a declaration. A missing Headset plugin shows none (accepted "missing owner").
+- Many non-browser tests pin `ui/app.js` source text. Repoint them to where the same decision now lives (declaration, model, adapter) and keep their messages; never drop them.
+- `headset-inputs-browser.test.ts` waits for `#act-headset-hands`, which main does not render either; it belongs to the browser-migration owner.
+- `platform-switch-browser.test.ts` failed once in a five-file sequential run and passed 3/3 alone; watch it.
+- `test/run-model-baseline.test.ts` imports `runPresetKind`, `runValues`, `sameRunValues` (`ui/run-presets.js`) and `headsetRunValues`, `CONTROLLER_MODEL_LABELS` (`ui/headset-inputs.js`): follow-up A must keep them importable or coordinate.
+- Still in `ui/app.js` for follow-up A: `currentRunValues`, `applyRunValues`, `runPresetOptions`, `runPlatformKind`, `runPresetKey`, `appRunPreset`, `runValueChips`, `runDisplayLabel` and the reset branches.
+
+**Remaining tasks, verbatim from the original plan:**
+
+#### Follow-up PR A — 2. Generic preset lifecycle, defaults and summary chips
+
+- [ ] 2.1 Replace `ui/run-presets.js` shape-derived kinds/fixed comparisons with model-driven filtering, selected/Custom, save/overwrite/duplicate/rename/delete/reorder/reset decisions while retaining transport/menu behavior; pass focused lifecycle models and real `run-presets-state.test.ts` storage/revision compatibility cases.
+- [ ] 2.2 Replace `ui/app.js` current/apply/preset-option/key/default decisions with owner-bound snapshots and preset model patches; pass exact preference suffix/legacy alias, hidden unavailable Hands, set equality, default/forced-fullscreen and optimistic failure cases, keeping `displayUnavailable` out of snapshot/chip/Custom facts as pinned by the baseline.
+- [ ] 2.3 Replace chip/reset lists with declaration observations through `run-parameter-summary.js` and remove obsolete factories, key arrays and generic parameter/platform-name exceptions; pass summary/parity/model/API sets and Save preset title/focus wiring, and update extension/development docs to describe actual consumers without claiming the separately owned browser migration is done.
+
+#### Follow-up PR B — 3. Declaration-only extensibility and bounded four-smoke wiring
+
+- [ ] 3.1 Add `run-declaration-extension.test.ts` for a synthetic public packager's new switch/dropdown with fields, save/load/apply, Custom after either edit, reset, chips, tab conditions and removal sensitivity, with no fixture-ID consumer edits; append only this suite to `test:run-model`, pass the boundary check and report actual cold/five-warm counts/timings.
+- [ ] 3.2 Add one `run-declaration-extension-browser.test.ts` real discovery/server-backed persistence smoke for both non-default values in Run/Save preset, reload/restore, Custom and chips; coordinate availability of the three platform smokes with the test-only owner and execute all four explicitly with installed-browser env, without retiring or migrating old browser assertions here.
+- [ ] 3.3 Add the exact four-file `test:run-wiring` command and a bounded step in the existing Windows `public-build` job with required installed-browser selection and short scratch; preserve prerequisite/public-build/leak and Node/embedded lanes, execute the command with zero browser skips and document usage/results.
+- [ ] 3.4 Run design's applicable types, names, module-boundary, prerequisite-pin, public-build and embedded-boundary checks with short owned scratch plus affected Node/API/owner tests; record results/gaps and preserved baseline behavior, pass strict OpenSpec/body validation, and stop all owned disposable browsers/servers without running the full local suite or touching ports 5192–5195.
 
 ## Context and scope boundaries
 
