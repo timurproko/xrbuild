@@ -63,6 +63,17 @@ const loneSurrogate = (text: string) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<!
 export function recordedKeyboardCharText(text: string): boolean {
   return text.length > 0 && text.length <= RECORDED_KEYBOARD_LIMITS.charUnits && !/[\u0000-\u001f\u007f-\u009f]/.test(text) && !loneSurrogate(text);
 }
+/**
+ * The keypress a delivered keydown produces by itself when no text transaction was recorded for it (Enter on a button,
+ * implicit form submit, Space scrolling): '\r' for Enter, else the key's single printable code point. Ctrl alone, Alt
+ * alone and Meta produce none; Ctrl+Alt is AltGr typing. Kept equal to the native `Policy::keyChar`.
+ */
+export function recordedKeyboardKeyChar(code: string, key: string, m: RecordedModifiers): string {
+  if (m.ctrl !== m.alt || m.meta) return '';
+  if (code === 'Enter' || code === 'NumpadEnter') return '\r';
+  const points = [...key];
+  return points.length === 1 && !/[\u0000-\u001f\u007f-\u009f]/.test(key) && !loneSurrogate(key) ? key : '';
+}
 const clipboard = (d: KeyRecord) => {
   const m = d.modifiers;
   // Ctrl+Alt is AltGr (ordinary typing), never a clipboard shortcut.
@@ -104,6 +115,8 @@ export class RecordedKeyboardState {
   private digital = new RecordedDigitalState(); private codecs = new RecordedInputCodecs();
   private current = 0; private started = false; private textDone = false; private composing = false;
   private keydown = false; private prevented = false; private mods = neutral();
+  /** The delivered keydown's own keypress, sent before the next key record unless a text record claims the keydown. */
+  private fallback: { text: string; modifiers: RecordedModifiers; transactionId: number } | null = null;
   /** The restored checkpoint had an open composition: it is history, so no transaction may open until a fresh start. */
   private historicalComposition = false;
   snapshot() { return { ...this.digital.snapshot(), transaction: this.current, started: this.started, composing: this.composing }; }
@@ -130,13 +143,20 @@ export class RecordedKeyboardState {
     check(this.codecs.get('keyboard', 'app-keyboard-v1')!.validate(d), 'invalid-input');
     if (d.type === 'boundary') { const effects = this.digital.apply(d, silent); if (d.action !== 'focus') this.reset(); return effects as RecordedKeyboardEffect[]; }
     if (d.type === 'key') {
+      const out: RecordedKeyboardEffect[] = [];
+      // The previous keydown had no text record: its own keypress precedes this key record, as live CHAR would.
+      if (this.fallback && !silent) out.push({ type: 'char', ...this.fallback, suppressed: this.prevented });
+      this.fallback = null;
       const effects = this.digital.apply(d, silent);
       if (d.action === 'down') { this.keydown = effects.length > 0; this.prevented = false; }
       if (d.transactionId !== null) this.open(d.transactionId, d.action === 'down' && effects.length > 0);
-      const out: RecordedKeyboardEffect[] = [];
-      for (const e of effects) if (e.type === 'key') { this.mods = e.modifiers; out.push({ type: 'key', input: e.input as KeyRecord, modifiers: e.modifiers, allowDefault: e.allowDefault }); }
+      for (const e of effects) if (e.type === 'key') {
+        this.mods = e.modifiers; out.push({ type: 'key', input: e.input as KeyRecord, modifiers: e.modifiers, allowDefault: e.allowDefault });
+        if (d.action === 'down') { const text = recordedKeyboardKeyChar(d.code, d.key, e.modifiers); if (text) this.fallback = { text, modifiers: e.modifiers, transactionId: d.transactionId ?? 0 }; }
+      }
       return out;
     }
+    this.fallback = null; // any text record after the keydown is authoritative: the text route decides its CHAR
     const before = this.digital.snapshot();
     this.digital.apply(d, silent); // route-conflict and commit bookkeeping; its text effects are superseded by the table below
     const closesComposition = d.compositionId !== null && (d.phase === 'commit' || d.phase === 'cancel');
@@ -164,5 +184,5 @@ export class RecordedKeyboardState {
     if (id < this.current) return;
     if (id > this.current) { this.current = id; this.started = deliverable; this.textDone = false; this.composing = false; }
   }
-  private reset() { this.historicalComposition = false; this.started = false; this.textDone = false; this.composing = false; this.keydown = false; this.prevented = false; this.mods = neutral(); }
+  private reset() { this.fallback = null; this.historicalComposition = false; this.started = false; this.textDone = false; this.composing = false; this.keydown = false; this.prevented = false; this.mods = neutral(); }
 }

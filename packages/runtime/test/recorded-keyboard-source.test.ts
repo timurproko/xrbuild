@@ -177,3 +177,34 @@ for (const trace of recordedInputConformanceV1.cases.filter(c => c.subset === 'k
     await harness.run(trace);
   });
 }
+
+test('keypress fallback: a delivered keydown without a text record gets its own CHAR before the next key record', () => {
+  const s = fresh();
+  // Enter on a button / implicit submit and Space scrolling: no beforeinput was recorded.
+  assert.deepEqual(kinds([...s.apply(key('down', 'Enter', { key: 'Enter' })), ...s.apply(key('up', 'Enter', { key: 'Enter' }))]), ['down:Enter', 'char:\r', 'up:Enter']);
+  assert.deepEqual(kinds([...s.apply(key('down', 'Space', { key: ' ' })), ...s.apply(key('up', 'Space', { key: ' ' }))]), ['down:Space', 'char: ', 'up:Space']);
+  assert.deepEqual(kinds([...s.apply(key('down', 'NumpadEnter', { key: 'Enter', location: 3 })), ...s.apply(key('down', 'KeyQ', { key: 'q' }))]), ['down:NumpadEnter', 'char:\r', 'down:KeyQ']);
+  s.apply(key('up', 'NumpadEnter', { key: 'Enter', location: 3 }));
+  // Any text record claims the keydown: the text route stays authoritative and nothing is typed twice.
+  assert.deepEqual(kinds([...s.apply(text('start', 1, 'insertText', { text: 'q' })), ...s.apply(text('commit', 1, 'insertText', { text: 'q' })), ...s.apply(key('up', 'KeyQ', { key: 'q' }))]), ['char:q', 'up:KeyQ']);
+  // Ctrl+A, Alt+F and Meta produce no keypress; AltGr (Ctrl+Alt) does; non-printable keys never do.
+  const ctrl = { ...mods, ctrl: true }, alt = { ...mods, alt: true }, altGr = { ...mods, ctrl: true, alt: true }, meta = { ...mods, meta: true };
+  assert.deepEqual(kinds([...s.apply(key('down', 'KeyA', { modifiers: ctrl })), ...s.apply(key('up', 'KeyA', { modifiers: ctrl }))]), ['down:KeyA', 'up:KeyA']);
+  assert.deepEqual(kinds([...s.apply(key('down', 'KeyF', { key: 'f', modifiers: alt })), ...s.apply(key('up', 'KeyF', { key: 'f', modifiers: alt }))]), ['down:KeyF', 'up:KeyF']);
+  assert.deepEqual(kinds([...s.apply(key('down', 'KeyS', { key: 's', modifiers: meta })), ...s.apply(key('up', 'KeyS', { key: 's', modifiers: meta }))]), ['down:KeyS', 'up:KeyS']);
+  assert.deepEqual(kinds([...s.apply(key('down', 'KeyE', { key: '€', modifiers: altGr })), ...s.apply(key('up', 'KeyE', { key: '€', modifiers: altGr }))]), ['down:KeyE', 'char:€', 'up:KeyE']);
+  for (const [code, value] of [['Tab', 'Tab'], ['Escape', 'Escape'], ['ArrowLeft', 'ArrowLeft'], ['KeyA', 'Process'], ['KeyA', 'Dead']])
+    assert.deepEqual(kinds([...s.apply(key('down', code, { key: value })), ...s.apply(key('up', code, { key: value }))]), [`down:${code}`, `up:${code}`], `${code}/${value}`);
+});
+
+test('keypress fallback: prevented keydown suppresses it; silent, blocked or neutralized keydowns never get one', () => {
+  const s = fresh();
+  s.apply(key('down', 'Enter', { key: 'Enter' })); s.keyPrevented();
+  assert.deepEqual(kinds(s.apply(key('up', 'Enter', { key: 'Enter' }))), ['char:\r:suppressed', 'up:Enter']);
+  s.apply(key('down', 'Space', { key: ' ' }), true);
+  assert.deepEqual(kinds(s.apply(key('up', 'Space', { key: ' ' }))), [], 'a historical (silent) keydown is never completed');
+  s.apply(key('down', 'Enter', { key: 'Enter' })); s.neutralize('pause');
+  assert.deepEqual(kinds(s.apply(key('up', 'Enter', { key: 'Enter' }))), [], 'cancellation drops the pending keypress');
+  s.apply(key('down', 'Enter', { key: 'Enter' })); s.apply({ type: 'boundary', action: 'blur' });
+  assert.deepEqual(kinds(s.apply(key('up', 'Enter', { key: 'Enter' }))), [], 'a recorded blur drops it too');
+});
