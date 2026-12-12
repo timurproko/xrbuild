@@ -3651,6 +3651,10 @@ ${target.identity.slug}`;
           })),
           // Checked Run declarations only: never the packager's own object, so nothing unchecked reaches the panel.
           platformRuns: Object.fromEntries(this.packagers.found.flatMap(({ packager, run }) => run ? [[packager.name, run]] : [])),
+          // Each declared platform's owner identity and the builds its values apply to, from the server's own registry: the
+          // panel builds the same registry from these and the declarations above, never choosing an owner itself.
+          platformRunOwners: Object.fromEntries(this.runRegistry().entries.filter((entry) => !entry.runPlatform.startsWith('core:'))
+            .map((entry) => [entry.ownerKey, { runPlatform: entry.runPlatform, builds: entry.builds ?? null }])),
           packagerProblems: this.packagers.problems, pluginProblems: catalog.problems });
         return true;
       }

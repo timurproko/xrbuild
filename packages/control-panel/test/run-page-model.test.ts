@@ -1,0 +1,148 @@
+// The Run page's pure decisions: registry identity, fields with their DOM names, field edits and what follows them, and
+// the feature sections a platform owns. Expected answers are literal page behavior (the merged-base baseline where it
+// pins one), never computed by the model under test. Pure: no DOM, server or browser.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { BASELINE_DISABLED_PROVIDER } from './fixtures/run-model-baseline.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
+import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceNames, runSettingsFeatures, runView } from '../ui/run-page-model.js';
+import { BUILTIN_RUN_DECLARATIONS, RESERVED_RUN_MARKERS } from '../ui/platform-declarations.js';
+import { RESERVED_RUN_MARKERS as SERVER_MARKERS, runRegistryOf } from '../src/run-declarations.ts';
+
+const plugins = { platformRuns: { headset: HEADSET_DECLARATION }, platformRunOwners: { headset: { runPlatform: 'bundled:platform-headset/headset', builds: { target: 'webxr', platform: 'headset' } } } };
+const registry = pageRunRegistry(plugins);
+const DESKTOP = { kind: 'app', display: 'desktop' }, BROWSER = { kind: 'app', target: 'webxr' }, HEADSET = { kind: 'app', target: 'webxr', platform: 'headset' };
+const view = (manifest: object, over: any = {}) => runView(registry, { manifest, preferences: {}, runDefaults: null, facts: { handsAvailable: true, devAvailable: true }, ...over })!;
+const shape = (fields: any[]) => fields.map(f => [f.id, f.group, f.value, f.disabled, f.tooltip, f.dom]);
+
+test('the page registry resolves the server-served owners, never another schema, and reserves reviewed markers', () => {
+  const server = runRegistryOf([{ packager: { name: 'headset', target: 'webxr' }, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' } }]);
+  assert.deepEqual(registry.entries.map(e => [e.runPlatform, e.ownerKey, e.builds]), server.entries.map(e => [e.runPlatform, e.ownerKey, e.builds]));
+  assert.deepEqual([...RESERVED_RUN_MARKERS], [...SERVER_MARKERS]);
+  // An unserved owner, or a served declaration claiming a built-in platform, is not registered.
+  assert.deepEqual(pageRunRegistry({ platformRuns: { headset: HEADSET_DECLARATION } }).entries.map(e => e.runPlatform), ['core:desktop', 'core:browser']);
+  assert.deepEqual(pageRunRegistry({ platformRuns: { desktop: HEADSET_DECLARATION }, platformRunOwners: { desktop: { runPlatform: 'x/desktop' } } }).entries.map(e => e.runPlatform), ['core:desktop', 'core:browser']);
+  // Before plugins load a Headset app runs with no declaration (no fields), and a Headset record is not a Desktop one.
+  assert.equal(runView(pageRunRegistry(null), { manifest: HEADSET }), null);
+  assert.deepEqual(pageRunRegistry(null).reservedMarkers, ['headset']);
+  assert.deepEqual(runPreferenceNames(BUILTIN_RUN_DECLARATIONS.desktop), ['fullscreen', 'flat', 'dev']);
+  assert.deepEqual(runPreferenceNames(HEADSET_DECLARATION), []);
+});
+
+test('Desktop Run fields: Display, Input, Fullscreen and 2D with their DOM names; Dev server only on the Platform row', () => {
+  const v = view(DESKTOP, { preferences: { fullscreen: true, flat: false, dev: true } });
+  const sources = runOptionSources(v, { monitors: [{ index: 0, name: 'Main', primary: true }], providers: [], disabled: [], loaded: true });
+  assert.deepEqual(shape(runFieldViews(v, { sources })), [
+    ['display', 'dropdowns', 'desktop:0', false, null, { name: 'display', attributes: {} }],
+    ['inputs', 'dropdowns', ['mouse', 'keyboard'], false, null, { name: 'inputs', attributes: {} }],
+    ['fullscreen', 'switches', true, false, 'Run borderless on the selected display.', { labelId: 'settings-run-fullscreen-label', id: 'act-fullscreen', attributes: {} }],
+    ['flat', 'switches', false, false, 'Use an Orthographic camera in 2D; Perspective in 3D.', { labelId: 'settings-run-flat-label', id: 'act-flat', attributes: {} }],
+    ['dev', 'platform-row', true, false, 'Run from source with live reload instead of the last build.', { id: 'act-dev', attributes: {} }],
+  ]);
+  assert.deepEqual(shape(runFieldViews(v, { sources, dialog: true })).map(([id, , , , , dom]) => [id, dom]), [
+    ['display', { name: 'display', attributes: {} }], ['inputs', { name: 'inputs', attributes: {} }],
+    ['fullscreen', { labelId: 'dialog-settings-run-fullscreen-label', attributes: { 'data-run-option': 'fullscreen' } }],
+    ['flat', { labelId: 'dialog-settings-run-flat-label', attributes: { 'data-run-option': 'flat' } }],
+  ]);
+});
+
+test('Desktop locks: Display and Input while it runs, the switches while any app runs; 2D follows the running view', () => {
+  const field = (facts: object, live: object = {}) => Object.fromEntries(runFieldViews(view(DESKTOP, { facts: { devAvailable: true, ...facts } }), { live }).map(f => [f.id, [f.value, f.disabled]]));
+  assert.deepEqual(field({ busy: true }), { display: ['desktop:0', false], inputs: [['mouse', 'keyboard'], false], fullscreen: [false, true], flat: [false, true], dev: [false, true] });
+  assert.deepEqual(field({ running: true, busy: true }, { flat: true, dev: true }), { display: ['desktop:0', true], inputs: [['mouse', 'keyboard'], true], fullscreen: [false, true], flat: [true, true], dev: [true, true] });
+  assert.deepEqual(field({ running: true, busy: true, viewSwitchable: true }, { flat: false }).flat, [false, false]);
+  const reason = runFieldViews(view(DESKTOP, { facts: { running: true } })).find(f => f.id === 'display')!.reason;
+  assert.equal(reason, 'Stop the app to change this');
+});
+
+test('a 3D display forces Fullscreen with no DOM target; a disabled provider shows the saved switch (baseline)', () => {
+  const external = runFieldViews(view({ kind: 'app', display: 'sr-display' }, { preferences: { fullscreen: false } })).find(f => f.id === 'fullscreen')!;
+  assert.deepEqual([external.value, external.disabled, external.forced, external.tooltip, external.dom], [true, true, true, '3D displays always run fullscreen.', { labelId: 'settings-run-fullscreen-label', attributes: {} }]);
+  const b = BASELINE_DISABLED_PROVIDER;
+  const v = view(b.manifest, { preferences: b.preferences, facts: { displayUnavailable: true } });
+  const fullscreen = runFieldViews(v).find(f => f.id === 'fullscreen')!;
+  assert.deepEqual({ value: fullscreen.value, forced: fullscreen.forced, disabled: fullscreen.disabled, tooltip: fullscreen.tooltip }, b.switch);
+  // The values Run starts, summarizes and compares with still count the saved external display as fullscreen.
+  assert.equal(v.snapshot.effective.fullscreen, b.current.fullscreen);
+  assert.equal('displayUnavailable' in v.valueFacts, false);
+  assert.equal(runOptionSources(v, { disabled: ['sr-display'], loaded: true }).displays.value, 'desktop:0');
+});
+
+test('Browser fields read monitors only and keep Desktop wording-free names', () => {
+  const v = view({ ...BROWSER, display: 'sr-display', plugins: { desktop: { monitor: 1 } } });
+  const sources = runOptionSources(v, { monitors: [{ index: 0, name: 'A', primary: true }, { index: 1, name: 'B' }], providers: [{ name: 'sr-display', role: 'display' }], loaded: true });
+  assert.deepEqual(sources.monitors.options.map((o: any) => o.value), ['desktop:0', 'desktop:1']);
+  assert.deepEqual(runFieldViews(v, { sources }).map(f => [f.id, f.value, f.tooltip]), [
+    ['display', 'desktop:1', null], ['inputs', ['mouse', 'keyboard'], null],
+    ['fullscreen', false, 'Open the browser preview in fullscreen on the selected display.'],
+    ['flat', false, 'Use an Orthographic camera in the local preview; published WebXR stays Perspective.'], ['dev', false, 'Run from source with live reload instead of the last build.'],
+  ]);
+});
+
+test('Headset fields come from its declaration in its own namespace: Input and Controller models, then Hand ray', () => {
+  const names = (manifest: object, dialog = false) => runFieldViews(view(manifest), { dialog }).map(f => [f.id, f.group, f.value, f.tooltip !== null, f.dom]);
+  assert.deepEqual(names(HEADSET), [
+    ['inputs', 'dropdowns', ['hand', 'controller'], false, { name: 'headsetInputs', attributes: {} }],
+    ['handRay', 'switches', false, false, { labelId: 'settings-headset-hand-ray-label', id: 'act-headset-handRay', attributes: { 'data-headset-input': 'handRay' } }],
+    ['controllerModels', 'dropdowns', 'realistic', true, { name: 'headsetControllerModels', attributes: {} }],
+  ]);
+  assert.deepEqual(names({ ...HEADSET, headset: { hands: false } }, true), [
+    ['inputs', 'dropdowns', ['controller'], false, { name: 'headsetDialogInputs', attributes: {} }],
+    ['controllerModels', 'dropdowns', 'realistic', true, { name: 'headsetDialogControllerModels', attributes: {} }],
+  ]);
+  assert.deepEqual(names({ ...HEADSET, headset: { controllers: false, handRay: true } }, true).map(([id, , value, , dom]) => [id, value, dom]), [
+    ['inputs', ['hand'], { name: 'headsetDialogInputs', attributes: {} }],
+    ['handRay', true, { labelId: 'dialog-settings-headset-hand-ray-label', id: 'dialog-act-headset-handRay', attributes: { 'data-headset-input': 'handRay' } }],
+  ]);
+  assert.ok(runFieldViews(view(HEADSET, { facts: { running: true } })).every(f => f.disabled));
+});
+
+test('field edits write exactly what the Display, Input and Headset fields always wrote', () => {
+  const edit = (manifest: any, id: string, input: object, over: any = {}) => runParameterEdit(view(manifest, over), id, input, { manifest });
+  // A monitor sets the desktop and its monitor; a provider sets only the display (no monitor appears).
+  assert.deepEqual(edit({ kind: 'app', display: 'sr-display' }, 'display', { value: 'desktop:2' })!.manifest, { kind: 'app', display: 'desktop', plugins: { desktop: { monitor: 2 } } });
+  assert.deepEqual(edit({ kind: 'app' }, 'display', { value: 'sr-display' })!.manifest, { kind: 'app', display: 'sr-display' });
+  // Browser's monitor puts the app on the desktop, as the shared Display field has.
+  assert.deepEqual(edit({ ...BROWSER, display: 'sr-display' }, 'display', { value: 'desktop:1' })!.manifest, { ...BROWSER, display: 'desktop', plugins: { desktop: { monitor: 1 } } });
+  // Input: the chosen list replaces the legacy single input; a hidden Hands choice stays saved for where it runs.
+  assert.deepEqual(edit({ kind: 'app', input: 'none' }, 'inputs', { value: '["keyboard"]' })!.manifest, { kind: 'app', inputs: ['keyboard'] });
+  assert.deepEqual(edit({ kind: 'app', inputs: ['mouse', 'hand'] }, 'inputs', { value: '["keyboard"]' }, { facts: { handsAvailable: false } })!.manifest, { kind: 'app', inputs: ['keyboard', 'hand'] });
+  assert.deepEqual(edit({ kind: 'app', inputs: ['mouse', 'hand'] }, 'inputs', { value: '["keyboard"]' }, { facts: { handsAvailable: true } })!.manifest, { kind: 'app', inputs: ['keyboard'] });
+  // Headset: defaults elided, the object removed when empty (withHeadsetInput / withControllerModels).
+  assert.deepEqual(edit({ ...HEADSET }, 'inputs', { value: '["controller"]' })!.manifest, { ...HEADSET, headset: { hands: false } });
+  assert.deepEqual(edit({ ...HEADSET, headset: { hands: false } }, 'inputs', { value: '["hand","controller"]' })!.manifest, HEADSET);
+  assert.deepEqual(edit({ ...HEADSET }, 'handRay', { checked: true })!.manifest, { ...HEADSET, headset: { handRay: true } });
+  assert.deepEqual(edit({ ...HEADSET, headset: { controllerModels: 'off' } }, 'controllerModels', { value: 'realistic' })!.manifest, HEADSET);
+  // A preference is set in this browser and leaves the manifest alone.
+  const pref = edit(DESKTOP, 'flat', { checked: true })!;
+  assert.deepEqual([pref.manifest, pref.preference], [DESKTOP, { name: 'flat', value: true }]);
+  assert.equal(edit(DESKTOP, 'missing', { checked: true }), null);
+});
+
+test('what follows an edit: redraws, the live view channel, and how a manifest value saves', () => {
+  const param = (manifest: object, id: string) => view(manifest).entry.declaration.parameters.find((p: any) => p.id === id);
+  const pref = (manifest: object, id: string) => ({ param: param(manifest, id), preference: { name: id, value: true } });
+  assert.deepEqual(runEditEffects(pref(DESKTOP, 'fullscreen')), { kind: 'preference', live: false, render: true });
+  assert.deepEqual(runEditEffects(pref(DESKTOP, 'dev')), { kind: 'preference', live: false, render: false });
+  assert.deepEqual(runEditEffects(pref(DESKTOP, 'flat')), { kind: 'preference', live: false, render: true });
+  assert.deepEqual(runEditEffects(pref(DESKTOP, 'flat'), { liveChannel: true }), { kind: 'preference', live: true, render: false });
+  assert.deepEqual(runEditEffects(pref(DESKTOP, 'flat'), { dialog: true, liveChannel: true }), { kind: 'preference', live: false, render: true });
+  const manifest = (id: string) => ({ param: param(HEADSET, id), preference: null });
+  assert.deepEqual(runEditEffects(manifest('handRay')), { kind: 'manifest', await: false, rollback: true });
+  assert.deepEqual(runEditEffects(manifest('inputs')), { kind: 'manifest', await: true, rollback: true });
+  assert.deepEqual(runEditEffects(manifest('controllerModels')), { kind: 'manifest', await: true, rollback: false });
+});
+
+test('feature sections follow the declarations: Mouse, Hands, Debug, Left/Right controllers', () => {
+  const features = (manifest: object, facts: object, capabilities: any = null) => runSettingsFeatures(runView(registry, { manifest, facts }), { capabilities });
+  assert.deepEqual(features(DESKTOP, { debugAvailable: true, handsRun: true }), ['mouse', 'debug']);
+  assert.deepEqual(features({ ...DESKTOP, inputs: ['hand'] }, { debugAvailable: true, handsRun: true, handsAvailable: false }), ['hands', 'debug']);
+  // A test project keeps its Hands section but has no cursor or Debug overlay settings.
+  assert.deepEqual(features({ kind: 'test', inputs: ['mouse', 'hand'] }, { debugAvailable: true, handsRun: true, testProject: true }), ['hands']);
+  // A host platform's served capabilities answer for it (Station declaring no Debug overlay).
+  assert.deepEqual(features({ ...DESKTOP, platform: 'station' }, { debugAvailable: true }, {}), ['mouse']);
+  assert.deepEqual(features(BROWSER, { debugAvailable: true }), ['mouse']);
+  assert.deepEqual(features(HEADSET, { debugAvailable: true, handsRun: true }), ['controller-left', 'controller-right']);
+  assert.deepEqual(features({ ...HEADSET, headset: { controllers: false } }, {}), []);
+  assert.deepEqual(runSettingsFeatures(null), []);
+});

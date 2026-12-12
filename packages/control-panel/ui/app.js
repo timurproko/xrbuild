@@ -6,6 +6,7 @@ import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.j
 import { platformOrderSurface, platformSlotFor, platformSlotsFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
 import { runParameterTags } from './run-parameter-summary.js';
+import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceNames, runView } from './run-page-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
@@ -17,7 +18,7 @@ import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithS
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
-import { CONTROLLER_MODEL_LABELS, CONTROLLER_MODEL_MODES, headsetInputs, headsetRunValues, withControllerModels, withHeadsetInput } from './headset-inputs.js';
+import { CONTROLLER_MODEL_LABELS, headsetInputs, headsetRunValues } from './headset-inputs.js';
 import { runPresetStore, mountRunPresets, runValues, sameRunValues, runPresetKind } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
@@ -1131,12 +1132,8 @@ $('#display-menu').addEventListener('click', action(async (e) => {
   await loadMonitors();
   if (!p || selected()?.id !== p.id) return renderDetail(false);
   const fallback = refreshedDesktopDisplay(p.manifest, state.monitors);
-  if (fallback) {
-    const form = new FormData();
-    form.set('display', fallback);
-    await saveSettings(p, form, 'display');
-    return;
-  }
+  // The Display field's choice of the connected primary monitor, saved as choosing it in the field saves it.
+  if (fallback) { await editRunParameter(p, { type: 'hidden', name: menu.dataset.field, value: fallback, dataset: { runParam: menu.dataset.param } }); return; }
   renderDetail(false);
 }));
 
@@ -1280,7 +1277,7 @@ function field(label, name, value, opts = {}) {
   const owner = { dataset: { default: opts.defaultLabel ?? '', raw: opts.raw ? '1' : '', labels: JSON.stringify(labels) } };
   const input = opts.options
     ? `<div class="dropdown"${fieldBusy(name)} data-options="${esc(opts.options.join('|'))}" ${opts.disabledOptions?.length ? `data-disabled="${esc(opts.disabledOptions.join('|'))}"` : ''} data-default="${esc(opts.defaultLabel ?? '')}" data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1" data-live="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
-        <input type="hidden" name="${name}" value="${esc(opts.multiple ? JSON.stringify(value) : value ?? '')}" ${err ? 'aria-invalid="true"' : ''}>
+        <input type="hidden" name="${name}" value="${esc(opts.multiple ? JSON.stringify(value) : value ?? '')}"${opts.inputAttributes ? ` ${opts.inputAttributes}` : ''} ${err ? 'aria-invalid="true"' : ''}>
         <button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''}>${!opts.multiple && opts.marks?.[value] ? `<span class="xrb-status-dot ${esc(opts.marks[value])}" aria-hidden="true"></span>` : ''}<span class="xrb-option-label">${esc(opts.multiple ? ((chosen) => { const off = chosen.filter((l) => /\(unavailable\)$/.test(l)); return chosen.length > 1 ? `${chosen.length} selected${off.length ? ` · ${off.join(', ')}` : ''}` : chosen[0] ?? 'None'; })(value.filter((v) => opts.options.includes(v)).map((v) => optionLabel(v, owner))) : optionLabel(value ?? '', owner))}</span>${!opts.multiple && opts.optionDetails?.[value] ? `<span class="xrb-option-detail">${esc(opts.optionDetails[value])}</span>` : ''}</button>
       </div>`
     : `<input name="${name}" ${opts.className ? `class="${esc(opts.className)}"` : ''} value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''} ${opts.readonly ? 'readonly aria-disabled="true"' : ''} ${opts.autocomplete ? `autocomplete="${esc(opts.autocomplete)}"` : ''} title="${esc(opts.title ?? '')}" placeholder="${esc(opts.placeholder ?? '')}">`;
@@ -1406,79 +1403,6 @@ function lockSavedSettingsWhileRunning(p) {
 const queuedRunJob = (p) => [...state.jobs.values()].find(job => ['run', 'preview-run'].includes(job.kind) && job.projectId === p.id && job.state === 'queued') ?? null;
 /** The Run button while this app's Run waits in the queue: Queued, naming the job it waits for (Cancel is in its dialog and in Jobs). */
 const queuedRunButton = (job) => `<button id="act-run" class="action-button primary" data-run-queued="${job.id}" disabled data-tooltip="${esc(queuedJobText(job))}">Queued</button>`;
-
-function runButtons(p, busy) {
-  const running = projectRunning(p);
-  const stopping = running && state.run?.phase === 'stopping';
-  const launching = running && state.run?.phase === 'starting';
-  const queuedRun = running ? null : queuedRunJob(p);
-  const button = running
-    ? `<button id="act-stop" class="action-button${launching ? ' launching' : stopping ? '' : ' danger'}" ${launching || stopping ? 'disabled' : ''}>${launching ? 'Launching' : stopping ? 'Stopping' : 'Stop'}</button>`
-    : queuedRun ? queuedRunButton(queuedRun)
-    : `<button id="act-run" class="action-button primary" ${busy ? 'disabled' : ''}>Run</button>`;
-  // A fresh template has no dist/ yet, so run it from source on the first click instead of
-  // failing with "run Build first". Once built, use the developer's remembered app-level choice.
-  const dev = running ? state.run?.mode === 'dev' : (!p.entryExists || devMode(p));
-  const box = p.canDev
-    ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact dev-server-toggle" data-tooltip="Run from source with live reload instead of the last build.">
-        <input type="checkbox" id="act-dev" ${dev ? 'checked' : ''} ${running || busy ? 'disabled' : ''}> Dev server</label>`
-    : '';
-  return { button, dev: box };
-}
-/** Desktop's Fullscreen and 2D: a 3D display always runs fullscreen, and 2D switches live only once the run can switch. */
-function desktopRunSwitches(p, busy) {
-  const running = projectRunning(p);
-  const displayDisabled = (state.plugins?.disabled ?? []).some((plugin) => plugin.role === 'display' && plugin.name === p.manifest?.display);
-  const desktop = displayDisabled || (p.manifest?.display ?? 'desktop') === 'desktop';
-  const flatLocked = running ? state.run?.phase !== 'running' || !state.run?.channelUrl || (!!state.run?.switchView && !state.run?.switchable) : busy;
-  return {
-    fullscreen: desktop ? { checked: fullscreenMode(p), disabled: running || busy, tip: 'Run borderless on the selected display.' }
-      : { checked: true, disabled: true, forced: true, tip: '3D displays always run fullscreen.' },
-    flat: { checked: running ? !!state.run?.flat : flatMode(p), disabled: flatLocked,
-      tip: desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : running ? 'Switch the display and managed camera between 2D and 3D while the app runs.' : 'Start the display and managed camera in 2D.' },
-  };
-}
-/** Browser's Fullscreen and 2D for the local preview. */
-function browserRunSwitches(p, busy) {
-  const running = projectRunning(p);
-  return {
-    fullscreen: { checked: fullscreenMode(p), disabled: running || busy, tip: 'Open the browser preview in fullscreen on the selected display.' },
-    flat: { checked: running ? !!state.run?.flat : flatMode(p), disabled: running && state.run?.phase !== 'running', tip: 'Use an Orthographic camera in the local preview; published WebXR stays Perspective.' },
-  };
-}
-/**
- * What a Run preset holds is a field, what it does not is a chip: Fullscreen and 2D are labelled switches (as Hand ray) on
- * the line under Display and Input, on Run and in the Run dialog. A forced value shows checked and disabled with its reason.
- */
-function runSwitchFields(p, dialog = false) {
-  if (isPackagedHeadset(p.manifest)) return '';
-  const busy = !!state.run && state.run.phase !== 'idle';
-  const values = isHeadset(p.manifest) ? browserRunSwitches(p, busy) : desktopRunSwitches(p, busy);
-  return [['fullscreen', 'Fullscreen'], ['flat', '2D']].map(([name, label]) => {
-    const value = values[name], labelId = `${dialog ? 'dialog-' : ''}settings-run-${name}-label`;
-    // The Run tab's switches keep their ids (Run reads them); the dialog's carry data-run-option; a forced one neither.
-    const target = value.forced ? '' : dialog ? `data-run-option="${name}"` : `id="act-${name}"`;
-    return renderField(`<span id="${labelId}">${label}</span>`, `<span class="settings-debug-switch run-option-switch" data-tooltip="${esc(value.tip)}"><span class="xrb-switch"><input type="checkbox" role="switch" ${target} aria-labelledby="${labelId}" data-no-tooltip ${value.checked ? 'checked' : ''} ${value.disabled ? 'disabled' : ''}></span></span>`, { tag: 'div' });
-  }).join('');
-}
-
-/** Standalone WebXR runs in a managed browser preview; packaged headset tabs remain build-only. */
-function headsetButtons(p, busy) {
-  const available = p.entryExists || p.manifest?.scripts?.build;
-  const running = projectRunning(p);
-  const useDev = running ? state.run?.mode === 'dev' : !p.entryExists || devMode(p);
-  const launching = running && state.run?.phase === 'starting';
-  const stopping = running && state.run?.phase === 'stopping';
-  const button = running
-    ? `<button id="act-stop" class="action-button${launching ? ' launching' : stopping ? '' : ' danger'}" ${launching || stopping ? 'disabled' : ''}>${launching ? 'Launching' : stopping ? 'Stopping' : 'Stop'}</button>`
-    : queuedRunJob(p) ? queuedRunButton(queuedRunJob(p))
-    : `<button id="act-run" class="action-button primary" ${busy || !(available || (p.canDev && useDev)) ? 'disabled' : ''}>Run</button>`;
-  const dev = p.canDev
-    ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact dev-server-toggle" data-tooltip="Run from source with live reload instead of the last build.">
-        <input type="checkbox" id="act-dev" ${useDev ? 'checked' : ''} ${running || busy ? 'disabled' : ''}> Dev server</label>`
-    : '';
-  return { button, dev };
-}
 
 /**
  * Starts an app with its Develop choices: the Develop controls when they are on screen, otherwise the same
@@ -2016,14 +1940,6 @@ const handsRunOnPlatform = (p, m) => !state.pluginsLoaded || !appHandAvailabilit
 const handsOffered = (p, m) => !state.pluginsLoaded || appHandAvailability(p, m).available;
 /** The inputs the platform's Input field shows: a saved Hands choice the platform cannot run is not one of them. */
 const offeredInputs = (p, m) => { const offered = handsOffered(p, m); return appInputs(m).filter(v => offered || v !== 'hand'); };
-function inputField(p, m) {
-  const offered = handsOffered(p, m);
-  const values = offeredInputs(p, m);
-  return field('Input', 'inputs', values, { options: ['mouse', 'keyboard', ...(offered ? ['hand'] : [])],
-    optionLabels: { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands' }, multiple: true, raw: true,
-    busyLabel: state.pluginsLoaded ? null : 'Refreshing' });
-}
-
 let platformOrderQueue = Promise.resolve(), platformOrderPending = 0, deferredPlatformOrder = null, platformOrderSequence = 0, platformOrderEpoch = 0;
 let confirmedPlatformSlots = [];
 const platformOrderReceipts = new Set();
@@ -2164,51 +2080,6 @@ function platformField(m, surface) {
     <div class="platform-options xrb-segmented" role="group" aria-label="Platform">${options.map((value) => `<button type="button" data-choice="${esc(value)}" draggable="true"
       aria-pressed="${value === selected}" ${warning && value === selected ? `disabled data-tooltip="${esc(warning)}"` : ''}>${esc(tabLabel(value))}</button>`).join('')}</div>
   </div>`;
-}
-
-/** Each physical screen can be a desktop display; external display providers optionally
- * identify their screen by its friendly name (or the start of it, as models add a suffix), so a second mode
- * appears next to that screen, both named as the system names it. */
-function displayField(m, { monitorsOnly = false } = {}) {
-  const screens = state.monitors.length ? state.monitors : [{ index: 0, name: 'Primary monitor', primary: true }];
-  const secondary = screens.filter((screen) => !screen.primary);
-  const disabled = new Set((state.plugins?.disabled ?? []).filter((p) => p.role === 'display').map((p) => p.name));
-  const providers = monitorsOnly ? [] : (state.plugins?.providers ?? []).filter((p) => p.role === 'display' && !p.builtin && !disabled.has(p.name));
-  const matches = (provider, screen) => provider.screenName
-    ? screen.name.toLowerCase().startsWith(provider.screenName.toLowerCase())
-    : providers.length === 1 && secondary.length === 1 && secondary[0].index === screen.index;
-  const current = monitorsOnly
-    ? `desktop:${Math.max(0, Number(m.plugins?.desktop?.monitor) || 0)}`
-    : m.display && m.display !== 'desktop'
-      ? disabled.has(m.display) ? 'desktop:0' : m.display
-      : `desktop:${Math.max(0, Number(m.plugins?.desktop?.monitor) || 0)}`;
-  const options = [];
-  const labels = {};
-  for (const screen of screens) {
-    const paired = providers.filter((provider) => matches(provider, screen));
-    const value = `desktop:${screen.index}`;
-    options.push(value);
-    labels[value] = paired.some((provider) => provider.displayMode === '3D') ? `${screen.name} (2D)` : screen.name;
-    for (const provider of paired) {
-      if (options.includes(provider.name)) continue;
-      options.push(provider.name);
-      labels[provider.name] = `${screen.name}${provider.displayMode ? ` (${provider.displayMode})` : ` (${provider.name})`}`;
-    }
-  }
-  for (const provider of providers) {
-    if (options.includes(provider.name)) continue;
-    options.push(provider.name);
-    labels[provider.name] = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
-  }
-  // Keep disconnected monitors and missing providers readable without offering disabled plugins.
-  if (!options.includes(current)) {
-    labels[current] = current.startsWith('desktop:')
-      ? `${screens.find((screen) => `desktop:${screen.index}` === current)?.name ?? 'Missing monitor'} (desktop)`
-      : `${current} (unavailable)`;
-    if (current.startsWith('desktop:')) options.push(current);
-  }
-  return field('Display', 'display', current, { options, optionLabels: labels, raw: true,
-    busyLabel: state.pluginsLoaded && state.monitorsLoaded ? null : 'Refreshing' });
 }
 
 /** The identity fields the platform's packager declares (version excepted: it sits next to Build package). */
@@ -3086,18 +2957,141 @@ async function selectProjectSurface(p, surface) {
 }
 /** Run toggles are app-level so Desktop and standalone WebXR never disagree. */
 const legacyRunOptionKey = (name, p) => `panel.${name}.${p.id}.${platformChoiceOf(p.manifest)}`;
+/**
+ * A Run preference saved in this browser (true/false), or undefined when none is: the app's Run declaration then gives
+ * its default. An older per-app or per-platform key is read once and kept under the app-level key.
+ */
 const appRunOption = (name, p) => {
   const key = `panel.${name}.${preferenceId(p)}`, saved = localStorage.getItem(key);
   if (saved !== null) return saved === '1';
   const legacy = localStorage.getItem(`panel.${name}.${p.id}`) ?? localStorage.getItem(legacyRunOptionKey(name, p));
   if (legacy !== null) localStorage.setItem(key, legacy);
-  return legacy === null ? p.runDefaults?.[name] === true || name === 'fullscreen' && p.manifest?.plugins?.desktop?.fullscreen === true : legacy === '1';
+  return legacy === null ? undefined : legacy === '1';
 };
 const setAppRunOption = (name, p, on) => localStorage.setItem(`panel.${name}.${preferenceId(p)}`, on ? '1' : '0');
-const devMode = (p) => appRunOption('dev', p);
-const setDevMode = (p, on) => setAppRunOption('dev', p, on);
-const flatMode = (p) => appRunOption('flat', p);
-const fullscreenMode = (p) => appRunOption('fullscreen', p);
+/** A Run preference as the app's Run declaration reads it: the saved choice, else its declared default. */
+const runPreference = (name, p) => {
+  const view = projectRunView(p), param = view?.entry.declaration.parameters.find((candidate) => candidate.binding?.preference === name);
+  return param ? view.snapshot.stored[param.id] === true : false;
+};
+const devMode = (p) => runPreference('dev', p);
+const flatMode = (p) => runPreference('flat', p);
+const fullscreenMode = (p) => runPreference('fullscreen', p);
+
+// ---- Run parameters: one renderer for every platform's declaration (run-page-model.js decides, this draws) ----
+
+/** The panel's Run registry, built from the declarations and owner identities the server serves. */
+let pageRunRegistryCache = { key: null, registry: null };
+function panelRunRegistry() {
+  const plugins = pluginsView(), key = JSON.stringify([plugins?.platformRuns ?? null, plugins?.platformRunOwners ?? null]);
+  if (pageRunRegistryCache.key !== key) pageRunRegistryCache = { key, registry: pageRunRegistry(plugins) };
+  return pageRunRegistryCache.registry;
+}
+const displayProviderOff = (m) => (state.plugins?.disabled ?? []).some((plugin) => plugin.role === 'display' && plugin.name === m?.display);
+/** What the Run declarations' conditions read, observed once for every platform. */
+function runFacts(p, m = p.manifest) {
+  const run = state.run, running = projectRunning(p), started = running && run.phase === 'running';
+  return {
+    running, busy: !!run && run.phase !== 'idle', runReady: started,
+    viewSwitchable: started && !!run.channelUrl && (!run.switchView || !!run.switchable),
+    handsAvailable: handsOffered(p, m), handsRun: handsRunOnPlatform(p, m), displayUnavailable: displayProviderOff(m),
+    devAvailable: !!p.canDev, debugAvailable: !!activity.debug.available, buildsForHeadset: buildsForHeadset({ ...p, manifest: m }),
+    testProject: m?.kind !== 'app',
+  };
+}
+/** The app's Run preferences saved in this browser, for each preference its declaration binds. */
+function runPreferences(p, declaration) {
+  const preferences = Object.fromEntries(runPreferenceNames(declaration).map((name) => [name, appRunOption(name, p)]));
+  // Launch: an app with no build yet runs from source on the first click instead of failing with "run Build first".
+  if ('dev' in preferences && !p.entryExists) preferences.dev = true;
+  return preferences;
+}
+/** The app's Run declaration, the facts it judges and its values (stored, as run, effective), or null. */
+function projectRunView(p, m = p?.manifest) {
+  if (!p || !m) return null;
+  const registry = panelRunRegistry(), facts = runFacts(p, m);
+  const probe = runView(registry, { manifest: m, facts });
+  if (!probe) return null;
+  return runView(registry, { manifest: m, preferences: runPreferences(p, probe.entry.declaration), runDefaults: p.runDefaults ?? null, facts });
+}
+/** Launch backend: what the running app reports, by the parameter that shows it (its view, and how it was started). */
+const runningValues = () => ({ flat: !!state.run?.flat, dev: state.run?.mode === 'dev' });
+const runDropdown = (f) => field(esc(f.label), f.dom.name, f.value, { options: f.options.map((option) => option.value),
+  optionLabels: Object.fromEntries(f.options.map((option) => [option.value, option.label])), raw: true, multiple: f.control === 'multi-select',
+  disabled: f.disabled, title: f.tooltip ?? undefined, busyLabel: f.refreshing ? 'Refreshing' : null, inputAttributes: `data-run-param="${esc(f.id)}"` });
+const domAttributes = (dom) => Object.entries(dom.attributes).map(([name, value]) => ` ${name}="${esc(value)}"`).join('');
+/** A labelled switch on the line under the dropdowns; a forced one shows checked and disabled with its reason. */
+function runSwitch(f) {
+  const target = `${f.dom.id ? ` id="${esc(f.dom.id)}"` : ''}${domAttributes(f.dom)}${f.forced ? '' : ` data-run-param="${esc(f.id)}"`}`;
+  return renderField(`<span id="${esc(f.dom.labelId)}">${esc(f.label)}</span>`, `<span class="settings-debug-switch run-option-switch"${f.tooltip ? ` data-tooltip="${esc(f.tooltip)}"` : ''}><span class="xrb-switch"><input type="checkbox" role="switch"${target} aria-labelledby="${esc(f.dom.labelId)}" data-no-tooltip ${f.value ? 'checked' : ''} ${f.disabled ? 'disabled' : ''}></span></span>`, { tag: 'div' });
+}
+/** A switch placed on the Platform row (Dev server): a compact pill beside the platform choice, never in the Run dialog. */
+const runRowToggle = (f) => `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact platform-row-toggle"${f.tooltip ? ` data-tooltip="${esc(f.tooltip)}"` : ''}>
+        <input type="checkbox" id="${esc(f.dom.id)}" data-run-param="${esc(f.id)}" ${f.value ? 'checked' : ''} ${f.disabled ? 'disabled' : ''}> ${esc(f.label)}</label>`;
+/**
+ * The app's Run fields from its declaration: dropdowns two to a row, then the switches on a line below them; `row` is
+ * what sits on the Platform row. The Run dialog (`dialog`) leaves the Platform row out.
+ */
+function runParameterHtml(p, { dialog = false } = {}) {
+  const view = projectRunView(p);
+  if (!view) return { row: '', fields: '' };
+  const disabled = (state.plugins?.disabled ?? []).filter((plugin) => plugin.role === 'display').map((plugin) => plugin.name);
+  const sources = runOptionSources(view, { monitors: state.monitors, providers: state.plugins?.providers ?? [], disabled, loaded: state.pluginsLoaded && state.monitorsLoaded });
+  const fields = runFieldViews(view, { sources, live: runningValues(), dialog, factsPending: !state.pluginsLoaded });
+  const dropdowns = fields.filter((f) => f.group === 'dropdowns').map(runDropdown).join('');
+  const switches = fields.filter((f) => f.group === 'switches').map(runSwitch).join('');
+  return { row: fields.filter((f) => f.group === 'platform-row').map(runRowToggle).join(''), fields: dropdowns + (switches ? `<div class="xrb-field-switches">${switches}</div>` : '') };
+}
+/** Launch backend: whether the running view channel takes a live value now (the host's while this app runs; the browser preview's always). */
+const runLiveChannel = (p) => isHeadset(p.manifest) || projectRunning(p);
+/** Launch backend: the running app follows its view switch (the browser preview page, or the host's view channel). */
+function followRunningView(p, preference, input) {
+  if (preference.name !== 'flat') return;
+  if (isHeadset(p.manifest)) { signalPreviewProjection(p, preference.value); return; }
+  // The state event re-renders the switch once the host confirms; a refused switch puts it back now.
+  api('POST', '/api/run/view', { flat: preference.value }).catch((error) => {
+    input.checked = !preference.value;
+    setAppRunOption('flat', p, !preference.value);
+    report(error);
+  });
+}
+/**
+ * One Run field edit, on Run or in the Run dialog (`after` redraws the dialog): written through the app's declaration
+ * (run-page-model.js), then kept as every setting is. A browser preference is stored at once; a manifest value is shown
+ * at once and saved by the shared writer (a switch in the background; a dropdown with its spinner).
+ */
+async function editRunParameter(project, input, { dialog = false, after = () => {} } = {}) {
+  const p = allProjects().find((candidate) => candidate.id === project.id) ?? project, view = projectRunView(p);
+  if (!view) return;
+  const edit = runParameterEdit(view, input.dataset.runParam, input.type === 'checkbox' ? { checked: input.checked } : { value: input.value }, { manifest: p.manifest, runDefaults: p.runDefaults ?? null });
+  if (!edit) return;
+  const effects = runEditEffects(edit, { dialog, liveChannel: runLiveChannel(p) });
+  if (effects.kind === 'preference') {
+    setAppRunOption(edit.preference.name, p, edit.preference.value);
+    if (effects.render) renderDetail(true);
+    if (effects.live) followRunningView(p, edit.preference, input);
+    after();
+    return;
+  }
+  if (projectRunning(p)) return;
+  if (!effects.await) { saveRunSwitch(p, () => edit.manifest); after(); return; }
+  const previous = p.manifest, name = input.name;
+  const saving = settingsWriter.enqueue(p.id, previous, edit.manifest, { rollbackOnError: effects.rollback });
+  p.manifest = settingsWriter.overlay(p.id, previous);
+  // Every copy of the project the page holds shows the value at once, so no redraw while it saves shows the earlier one.
+  for (const list of [state.projects, state.archived]) for (const copy of list) if (copy.id === p.id && copy !== p) copy.manifest = settingsWriter.overlay(p.id, copy.manifest);
+  state.dirty = false;
+  // Show the choice at once (conditional fields and sections follow it); the saved manifest refreshes it after the write.
+  renderDetailAfterPress(true);
+  after();
+  // The spinner represents this write only, not subsequent project-catalogue refreshes.
+  const owner = () => document.querySelector(`#detail .dropdown:has(input[name="${CSS.escape(name)}"])`);
+  const busy = setTimeout(() => { busyFields.add(name); owner()?.setAttribute('aria-busy', 'true'); }, 150);
+  try { await saving; } finally { clearTimeout(busy); busyFields.delete(name); owner()?.removeAttribute('aria-busy'); }
+  await loadProjects();
+  renderSettingsStatus();
+  after();
+}
 
 // Run presets (workspace-wide): Display with its monitor, Input, Fullscreen and 2D. The Run tab applies and saves them;
 // Build packages from one, or from the current Run values.
@@ -3340,25 +3334,17 @@ function openRunAdjust(projectId) {
     const m = p.manifest, running = projectRunning(p);
     form.dataset.dropdownScope = `${p.id}:${platformChoiceOf(m)}`;
     subtitle.textContent = appRunPreset(p)?.name ?? 'Custom';
-    const options = runOptionFields(p, true);
-    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}>${options ? `<div class="row run-adjust-toggles">${options}</div>` : ''}<div class="settings-grid xrb-field-grid inline run-adjust-grid">${runFields(p, m, true)}</div></fieldset>`;
+    // The same fields as Run, from the same declaration; the Platform row's (Dev server) stay on Run.
+    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}><div class="settings-grid xrb-field-grid inline run-adjust-grid">${runParameterHtml(p, { dialog: true }).fields}</div></fieldset>`;
     menu?.refresh();
     const button = dialog.querySelector('[data-presets-button]');
     if (button) button.disabled = running;
   };
   form.addEventListener('submit', (event) => event.preventDefault());
   form.addEventListener('change', action(async (event) => {
-    const p = project(); if (!p || projectRunning(p)) return;
-    const option = event.target.dataset?.runOption;
-    if (option) { setAppRunOption(option, p, event.target.checked); renderDetail(true); render(); return; }
-    if (event.target.dataset.headsetInput) {
-      const key = event.target.dataset.headsetInput, checked = event.target.checked;
-      saveRunSwitch(p, manifest => withHeadsetInput(manifest, key, checked)); render(); return;
-    }
-    if (!['display', 'inputs', 'headsetDialogInputs', 'headsetDialogControllerModels'].includes(event.target.name)) return;
-    const saving = saveSettings(p, new FormData(form), event.target.name);
-    render(); // Conditional fields follow the same optimistic snapshot as Run, not the completed HTTP write.
-    await saving; render();
+    const p = project(); if (!p || projectRunning(p) || !event.target.dataset?.runParam) return;
+    // Conditional fields follow the same optimistic snapshot as Run, then the completed write.
+    await editRunParameter(p, event.target, { dialog: true, after: render });
   }));
   menu = mountRunPresets(dialog.querySelector('.run-adjust-presets'), runPresetOptions(projectId, render));
   const rolledBack = event => { if (event.detail.id === projectId) { render(); for (const owner of form.querySelectorAll('.dropdown')) refreshDropdown(owner); } };
@@ -3474,7 +3460,6 @@ function renderDetail(force = false) {
   const surface = m ? projectSurface(p) : 'display';
   const displaySurface = surface === 'display';
   const publishSurface = surface === 'publish';
-  const headset = isHeadset(m);
   // Until a pending rebuild loads the packagers, Build cannot switch the app to its platform. Its Settings card still
   // shows the sections Build shows unlocked: those of the saved Build choice (else Desktop, Build's first platform).
   const buildLockedByRebuild = !!m && m.kind === 'app' && !(state.run && state.run.phase !== 'idle') && !!componentsPending(p) && projectSurface(p) === 'build';
@@ -3516,9 +3501,9 @@ function renderDetail(force = false) {
     return;
   }
   const pkg = bp.packaging?.available ? (m.plugins?.[bp.packaging.platform] ?? {}) : identity(m);
-  const runtimeSettings = displaySurface
-    ? runFields(p, m)
-    : '';
+  // Run's fields and its Platform row's switches (Dev server), from the app's Run declaration.
+  const runParameters = displaySurface ? runParameterHtml(p) : { row: '', fields: '' };
+  const runtimeSettings = runParameters.fields;
   // App settings (Hands, component groups) are their own card below the workflow card, visible on every tab.
   const live = runOverrides(p)?.componentSettings;
   const componentFields = (p.componentGroups ?? []).map(group => {
@@ -3531,7 +3516,7 @@ function renderDetail(force = false) {
       : field(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`;
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
-  const displayOptions = displaySurface ? runOptionFields(p)
+  const displayOptions = displaySurface ? runParameters.row
     : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
@@ -3621,10 +3606,11 @@ function renderDetail(force = false) {
   cursorScaleNumber?.addEventListener('input', () => { const value = Number(cursorScaleNumber.value); if (Number.isFinite(value)) { cursorScaleSlider.value = String(value); showCursorPreviewScale(value); } });
   mountProjectTools(p, toolsHadFocus);
   // The app icon's actions live under Favicon in the project row's context menu.
-  $('#settings [name="display"]')?.closest('.dropdown')?.addEventListener('contextmenu', (e) => {
+  const displayInput = $('#settings [name="display"]');
+  displayInput?.closest('.dropdown')?.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     closeMenu();
-    $('#display-menu').dataset.project = p.id;
+    Object.assign($('#display-menu').dataset, { project: p.id, param: displayInput.dataset.runParam, field: displayInput.name });
     placeMenu($('#display-menu'), e.clientX, e.clientY);
   });
   wireVersionField($('#act-version'));
@@ -3750,31 +3736,6 @@ function renderDetail(force = false) {
     try { await saveEmbed(p, platform, checked); }
     finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }));
-  for (const toggle of document.querySelectorAll('#settings [data-headset-input]')) toggle.addEventListener('change', (event) => {
-    const key = event.target.dataset.headsetInput, checked = event.target.checked;
-    saveRunSwitch(p, (manifest) => withHeadsetInput(manifest, key, checked));
-  });
-  $('#act-dev')?.addEventListener('change', (e) => setDevMode(p, e.target.checked));
-  $('#act-fullscreen')?.addEventListener('change', (e) => {
-    setAppRunOption('fullscreen', p, e.target.checked);
-    renderDetail(true);
-  });
-  $('#act-flat')?.addEventListener('change', (e) => {
-    setAppRunOption('flat', p, e.target.checked);
-    if (!headset && !projectRunning(p)) renderDetail(true);
-    if (headset) {
-      signalPreviewProjection(p, e.target.checked);
-      return;
-    }
-    if (projectRunning(p)) {
-      // The state event re-renders the box once the host confirms; a refused switch puts it back now.
-      api('POST', '/api/run/view', { flat: e.target.checked }).catch((err) => {
-        e.target.checked = !e.target.checked;
-        setAppRunOption('flat', p, e.target.checked);
-        report(err);
-      });
-    }
-  });
   $('#act-stop')?.addEventListener('click', action(stopManagedRun));
   for (const tab of el.querySelectorAll('[data-surface]')) tab.addEventListener('click', action(async () => {
     if (tab.disabled || tab.dataset.surface === surface) return;
@@ -3803,6 +3764,8 @@ function renderDetail(force = false) {
     form.addEventListener('input', (event) => { if (event.target.name) state.dirty = true; });
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
     form.addEventListener('change', action(async (event) => {
+      // Run's switches (Fullscreen, 2D, Dev server, a platform's own) carry no form name: they save through the declaration.
+      if (event.target.type === 'checkbox' && event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
       if (!event.target.name) return;
       // A locked field never saves (its value would be missing from the form): put the shown choice back instead.
       if (event.target.disabled) { renderDetail(false); return; }
@@ -3812,6 +3775,7 @@ function renderDetail(force = false) {
       // one back; one the shared rule refuses is not saved, and the sentence shows under the field.
       const versionProblem = versionInputProblem(p, event.target);
       if (versionProblem) return showFieldErrors({ [event.target.name]: versionProblem });
+      if (event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
       await saveSettings(p, new FormData(form), event.target.name);
     }));
   }
@@ -3938,42 +3902,6 @@ async function savePackageChoice(p, change) {
   renderDetail(true);
   await saving;
   await loadProjects();
-}
-/** A headset build's Hands and Controllers inputs, both on by default (a Meta Quest uses both), and the hand ray, off by default. */
-function headsetHandRay(p, m, dialog = false) {
-  const on = headsetInputs(m);
-  if (!on.hands) return '';
-  const label = `${dialog ? 'dialog-' : ''}settings-headset-hand-ray-label`;
-  return renderField(`<span id="${label}">Hand ray</span>`, `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="${dialog ? 'dialog-' : ''}act-headset-handRay" aria-labelledby="${label}" data-headset-input="handRay" data-no-tooltip ${on.handRay ? 'checked' : ''} ${projectRunning(p) ? 'disabled' : ''}></span></span>`, { tag: 'div' });
-}
-function runParameterRows(dropdowns, switches = '') {
-  return dropdowns + (switches ? `<div class="xrb-field-switches">${switches}</div>` : '');
-}
-function runFields(p, m, dialog = false) {
-  return isPackagedHeadset(m) ? headsetRunFields(p, m, dialog) : runParameterRows(`${displayField(m, { monitorsOnly: isHeadset(m) })}${inputField(p, m)}`, runSwitchFields(p, dialog));
-}
-/** The Platform row's chips: only what no preset holds, Dev server, and only on Run, never in the preset editor. */
-function runOptionFields(p, dialog = false) {
-  if (isPackagedHeadset(p.manifest) || dialog) return '';
-  const busy = !!state.run && state.run.phase !== 'idle';
-  return (isHeadset(p.manifest) ? headsetButtons(p, busy) : runButtons(p, busy)).dev;
-}
-function headsetRunFields(p, m, dialog = false) {
-  return runParameterRows(`${headsetInputField(p, m, dialog)}${controllerModelsField(p, m, dialog)}`, headsetHandRay(p, m, dialog));
-}
-function headsetInputField(p, m, dialog = false) {
-  const on = headsetInputs(m), name = dialog ? 'headsetDialogInputs' : 'headsetInputs';
-  const values = [...(on.hands ? ['hand'] : []), ...(on.controllers ? ['controller'] : [])];
-  return field('Input', name, values, { options: ['hand', 'controller'], optionLabels: { hand: 'Hands', controller: 'Controllers' },
-    multiple: true, raw: true, disabled: projectRunning(p) });
-}
-const CONTROLLER_MODELS_TIP = 'How controllers look in the headset: realistic models with their buttons moving, a simple ray, or no ray (only the cursor where it points).';
-/** Controller models: Realistic (default), Simple ray or Off; only while Controllers is checked. */
-function controllerModelsField(p, m, dialog = false) {
-  const on = headsetInputs(m), name = dialog ? 'headsetDialogControllerModels' : 'headsetControllerModels';
-  if (!on.controllers) return '';
-  return field('Controller models', name, on.controllerModels, { options: CONTROLLER_MODEL_MODES,
-    optionLabels: CONTROLLER_MODEL_LABELS, raw: true, disabled: projectRunning(p), title: CONTROLLER_MODELS_TIP });
 }
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
   ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);
@@ -4176,13 +4104,6 @@ async function saveSettings(p, form, changedName) {
     m.componentSettings = { ...m.componentSettings, [group.id]: { ...m.componentSettings?.[group.id], [name]: get(changedName) } };
   }
   if (changedName === 'platform-choice') m = selectPlatform(m, get('platform-choice'));
-  if (changedName === 'display') {
-    const display = get('display');
-    if (display.startsWith('desktop:')) {
-      m.display = 'desktop';
-      m.plugins = { ...m.plugins, desktop: { ...m.plugins?.desktop, monitor: Number(display.slice('desktop:'.length)) } };
-    } else m.display = display;
-  }
   // Live version is a deployment decision handled by its own confirmed flow, never a manifest save.
   if (changedName === 'publication.live') return;
   if (changedName === 'publication.version') {
@@ -4212,22 +4133,6 @@ async function saveSettings(p, form, changedName) {
       routes,
       ...(previous?.versions ? { versions: { ...previous.versions } } : {}),
     };
-  }
-  if (changedName === 'headsetControllerModels' || changedName === 'headsetDialogControllerModels') {
-    if (projectRunning(p)) return;
-    m = withControllerModels(m, get(changedName));
-  }
-  if (changedName === 'headsetInputs' || changedName === 'headsetDialogInputs') {
-    if (projectRunning(p)) return;
-    const chosen = JSON.parse(get(changedName));
-    m = withHeadsetInput(withHeadsetInput(m, 'hands', chosen.includes('hand')), 'controllers', chosen.includes('controller'));
-  }
-  if (changedName === 'inputs') {
-    const chosen = logicalInputNames(JSON.parse(get('inputs')));
-    // A Hand input hidden on this platform stays saved for the platform where it runs.
-    const keepHand = appInputs(previousManifest).includes('hand') && state.pluginsLoaded && !appHandAvailability(p, m).available && !chosen.includes('hand');
-    m.inputs = keepHand ? [...chosen, 'hand'] : chosen;
-    delete m.input;  // Migrate the legacy single provider on the first settings edit.
   }
   for (const [k, v] of form.entries()) {
     const at = /^plugins\.([^.]+)\.(.+)$/.exec(k);

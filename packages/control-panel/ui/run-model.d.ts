@@ -25,7 +25,7 @@ export function defaultValue(param: CheckedRunParameterV1, options?: { runDefaul
 export function parameterProblem(param: CheckedRunParameterV1, value: RunValue): string | null;
 export function sameParameterValue(param: CheckedRunParameterV1, a: RunValue, b: RunValue): boolean;
 export function readParameter(param: CheckedRunParameterV1, source?: RunValueSource): RunValue;
-export function writeParameter<T extends object>(param: CheckedRunParameterV1, value: RunValue, manifest: T, options?: { ownerKey?: string; runDefaults?: Record<string, boolean> | null; elide?: boolean }):
+export function writeParameter<T extends object>(param: CheckedRunParameterV1, value: RunValue, manifest: T, options?: { ownerKey?: string; runDefaults?: Record<string, boolean> | null; elide?: boolean; edit?: boolean }):
   { manifest: T; preference: { name: string; value: boolean } | null };
 export function runRegistry(entries: RunRegistryEntry[], options?: { reservedMarkers?: string[] }): RunRegistry;
 export function classifyRecord(registry: RunRegistry, record: unknown): { entry: Readonly<RunRegistryEntry>; problem?: string } | { unavailable: true; reason: string };

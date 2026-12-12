@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 // Review of PR 182: a queued Headset removal (Controllers on) merged with a later Hand ray edit must keep Controllers on.
 test('changing Controllers while a Hand ray write is held keeps both last choices', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t), p = await f.get();
-  f.server.panel.packagers = { found: [{ dir: f.core, packager: { name: 'headset', label: 'Headset', target: 'webxr', needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('no build'); } } }], problems: [] } as any;
+  f.server.panel.packagers = { found: [{ dir: f.core, packager: { name: 'headset', label: 'Headset', target: 'webxr', needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('no build'); } }, run: HEADSET_DECLARATION }], problems: [] } as any;
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] }) as any;
   assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', headset: { controllers: false } }, revision: p.manifestRevision, mtimeMs: p.manifestMtimeMs })).status, 200);
   await withBrowser(async ({ navigate, evaluate }) => {
