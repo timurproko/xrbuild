@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process';
 import {redacting} from './signing.mjs';
 import {plain,read} from './ownership.mjs';
 import {createHash} from 'node:crypto';
-import {verifyApkAssets} from './apk-assets.mjs';
+import {sourceAssets,verifyApkAssets} from './apk-assets.mjs';
 import {signApk} from './apk-signing.mjs';
 import {stopChild} from './private-process.mjs';
 
@@ -18,22 +18,17 @@ export async function configureAssetPackaging(projectDir){
   try{await read(file,1024*1024);candidates.push(file);}catch(e){if(e.code!=='ENOENT')throw e;}
  }
  if(candidates.length!==1)throw Error('Headset generated project needs exactly one app Gradle build file');
- await fs.appendFile(candidates[0],`\n// Preserve the complete verified app/source inventories, including dot and underscore paths.\nandroid {\n    aaptOptions {\n        ignoreAssetsPattern = "${ASSET_IGNORE_PATTERN}"\n    }\n}\n`);
+ await fs.appendFile(candidates[0],`\n// Preserve the complete verified source inventory, including dot and underscore paths.\nandroid {\n    aaptOptions {\n        ignoreAssetsPattern = "${ASSET_IGNORE_PATTERN}"\n    }\n}\n`);
 }
 
-/** Copy exactly the verified inventories before native signing; never scan author/plugin folders. */
+/** Copy exactly the verified source inventory before native signing; never scan author/plugin folders. */
 export async function embedAssets(projectDir,assets){
- if(!assets?.built||!assets.source)throw Error('Headset build requires verified built and source assets');
- const root=path.join(projectDir,'app/src/main/assets');
- for(const [tree,prefix,base] of [[assets.built,'app/','app'],[assets.source,'','source']]){
-  for(const [relative,hash] of Object.entries(tree.files)){
-   if(!relative.startsWith(prefix))continue;
-   const name=relative.slice(prefix.length);
-   if(!name||path.isAbsolute(name)||name.includes('\\')||name.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('Invalid verified asset path');
-   const bytes=await read(path.join(tree.root,relative),256*1024*1024);
-   if(createHash('sha256').update(bytes).digest('hex')!==hash)throw Error('Verified headset asset changed');
-   const target=path.join(root,base,name);await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,bytes,{flag:'wx'});
-  }
+ const tree=sourceAssets(assets),root=path.join(projectDir,'app/src/main/assets/source');
+ for(const [relative,hash] of Object.entries(tree.files)){
+  if(!relative||path.isAbsolute(relative)||relative.includes('\\')||relative.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('Invalid verified asset path');
+  const bytes=await read(path.join(tree.root,relative),256*1024*1024);
+  if(createHash('sha256').update(bytes).digest('hex')!==hash)throw Error('Verified headset asset changed');
+  const target=path.join(root,relative);await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,bytes,{flag:'wx'});
  }
 }
 export function jobLog(log,secret){const scrub=m=>String(m).split(secret).join('***');return{verbose:false,debug(){},info:m=>log(scrub(m)),warn:m=>log('warning: '+scrub(m)),error:m=>log('error: '+scrub(m)),setVerbose(){}};}

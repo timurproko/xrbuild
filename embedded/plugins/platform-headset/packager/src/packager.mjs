@@ -52,7 +52,7 @@ export async function createPackager(context,dependencies={}){
    const {identity,launchUrl,iconColor}=o.project;
    // Always the published HTTPS page in the browser's immersive launcher: the APK carries the verified source
    // archive, never executable app assets.
-   const assets={built:{...o.built,files:{}},source:o.source};
+   const assets={source:o.source};
    const errors=identityErrors(identity);if(errors.length)throw Error(errors.map(e=>e.message).join('; '));
    const launch=launcherRoute(launchUrl),toolchain=await load(context),id=identity.id,version=identity.version??'0.1.0';
    const out=await writable(paths,o.out);

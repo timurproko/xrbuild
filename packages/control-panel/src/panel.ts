@@ -182,10 +182,15 @@ function publicationTargetOf(m: Manifest): boolean {
   return m.kind === 'app';
 }
 
-function packageIdentityOf(m: Manifest, platform: string, fields: readonly IdentityField[], version?: string): Record<string, string> {
-  const identity = Object.fromEntries(Object.entries(m.plugins?.[platform] ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+/**
+ * The package identity a packager validates and builds with: the platform's string plugin settings plus derived
+ * defaults. For a published-only packager (Headset) the obsolete stored Embed choice is not part of it: an old
+ * `plugins.<platform>.embed` stays in storage until the next explicit save, but never reaches the target.
+ */
+function packageIdentityOf(m: Manifest, platform: string, fields: readonly IdentityField[], publishedOnlyPackager = false): Record<string, string> {
+  const identity = Object.fromEntries(Object.entries(m.plugins?.[platform] ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !(publishedOnlyPackager && entry[0] === 'embed')));
   if (fields.some((field) => field.key === 'title') && !identity.title) identity.title = m.name;
-  if (fields.some((field) => field.key === 'version') && !identity.version) identity.version = version ?? '0.1.0';
+  if (fields.some((field) => field.key === 'version') && !identity.version) identity.version = '0.1.0';
   const idField = fields.find((field) => field.key === 'id' && field.deriveStyle);
   if (idField && (!identity.id || idField.followsTitle)) {
     const title = identity.title ?? m.name;
@@ -1408,7 +1413,7 @@ export class Panel {
     // platform, else the version the Build tab shows for it (the packager's default). None when nothing is packaged.
     const versionFrom = this.runVersionFrom.get(p.id);
     const packaging = (versionFrom ? this.packagingChoicesOf(m)[versionFrom] : undefined) ?? this.packagingOf(m);
-    const appVersion = packaging.available ? packageIdentityOf(m, packaging.platform, packaging.fields).version
+    const appVersion = packaging.available ? packageIdentityOf(m, packaging.platform, packaging.fields, packaging.publishedOnly).version
       : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.version;
     await fs.writeFile(config, JSON.stringify({ ...await this.runtimeConfig(m, selection, desktop), ...(isAppVersion(appVersion) ? { appVersion } : {}) }, null, 2));
     const providers = await this.nativeProviders(this.repo, this.workspace);
@@ -2067,7 +2072,7 @@ ${target.identity.slug}`;
     const channel = selectedPlatform || (target === 'host' && found?.packager.standalone ? 'desktop' : found?.packager.name ?? '');
     if (!found) return none(platform, selectedPlatform ? `no packager plugin for platform "${selectedPlatform}"` : 'the app has no standalone packager');
     if (targetOf(found.packager) !== target) return none(platform, `the "${platform}" packager builds for the ${TARGET_LABEL[targetOf(found.packager)]} target, the app is set to ${TARGET_LABEL[target]}`);
-    const effectiveIdentity = packageIdentityOf(m, platform, found.packager.identityFields);
+    const effectiveIdentity = packageIdentityOf(m, platform, found.packager.identityFields, publishedOnly(found.packager));
     const errors = found.packager.validate(effectiveIdentity).map((e) => ({ field: `plugins.${platform}.${e.field}`, message: e.message }));
     return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup, fields: found.packager.identityFields, fullscreen: found.packager.fullscreen === true, ...(publishedOnly(found.packager) ? { publishedOnly: true } : {}), errors, reason: null };
   }
@@ -2105,7 +2110,7 @@ ${target.identity.slug}`;
     const packager = packagerFor(this.packagers, packaging.platform)!.packager;
     if (!packager.setupStatus) return { state: 'ready' };
     let status: unknown;
-    try { status = await packager.setupStatus({ identity: Object.freeze(packageIdentityOf(this.manifestOf(p), packaging.platform, packager.identityFields)) }); }
+    try { status = await packager.setupStatus({ identity: Object.freeze(packageIdentityOf(this.manifestOf(p), packaging.platform, packager.identityFields, publishedOnly(packager))) }); }
     catch { return { state: 'unavailable', reason: 'Could not check packaging prerequisites. Try again later.' }; }
     if (!validSetupStatus(status)) return { state: 'unavailable', reason: 'Packager returned an invalid prerequisite status.' };
     // Only the documented fields reach the browser.
@@ -2317,7 +2322,7 @@ ${target.identity.slug}`;
     const packager = packagerFor(this.packagers, packaging.platform)!.packager;
     const setup = await this.packageSetupStatus(p);
     if (setup.state !== 'ready') throw new HttpError(409, setup.reason ?? 'package tools are not ready: run Setup before building', { needsSetup: setup.state });
-    const baseIdentity = packageIdentityOf(m, packaging.platform, packager.identityFields);
+    const baseIdentity = packageIdentityOf(m, packaging.platform, packager.identityFields, publishedOnly(packager));
     const str = (k: string) => baseIdentity[k];
     const entry = this.entryOf(p, m);
     const version = body.version ?? str('version') ?? '0.1.0';

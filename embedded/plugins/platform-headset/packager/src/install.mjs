@@ -430,7 +430,7 @@ export async function installLibrary(context, {log, buildApk, serveIcon, npm = r
     // A plain marker error: the build wrapper rewrites thrown values into Errors, keeping only their message.
     const WARMED = 'headset warm-up build complete', stop = Error(WARMED);
     await buildApk({projectDir: path.join(warm, 'mobile'), cacheDir: userHome, packageId: 'com.xrbuild.warmup', title: 'Warmup', host: 'example.com', scopePath: '/',
-      iconUrl: icon.url, version: '0.1.0', versionCode: 1, assets: {built: {root: warm, files: {}}, source: {root: warm, files: {}}},
+      iconUrl: icon.url, version: '0.1.0', versionCode: 1, assets: {source: {root: warm, files: {}}},
       keystore: path.join(warm, 'unused.keystore'), alias: 'unused', password: 'unused-warmup', log}, toolchain,
       async (command, dir, env) => { await gradle(command, dir, env, log, signal); throw stop; }).catch(error => { if (error?.message !== WARMED) throw error; });
   } finally {
