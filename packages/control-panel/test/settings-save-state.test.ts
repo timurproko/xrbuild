@@ -166,3 +166,48 @@ test('Hand ray on (held), off, Controllers on, Hand ray on keeps both last choic
   assert.notEqual(final?.headset?.controllers, false, 'the last Controllers choice (on) is saved');
   assert.equal(final?.headset?.handRay, true, 'the last Hand ray choice (on) is saved');
 });
+
+// settings-writer-cross-field-browser: "changing Controllers while a Hand ray write is held keeps both last choices".
+// Move the ACK through every edit boundary; assert the entire final subtree, not just two booleans.
+for (const ackAfter of [1, 2, 3, 4]) test(`migration overlapping edits: first ACK after edit ${ackAfter}`, () => {
+  const base = freeze({ name: 'Demo', headset: { controllers: false } });
+  const firstSaved = freeze({ name: 'Demo', headset: { controllers: false, handRay: true } });
+  const steps = [firstSaved, base, freeze({ name: 'Demo' }), freeze({ name: 'Demo', headset: { handRay: true } })];
+  let s: any, batch: ReturnType<typeof writeBatch>, confirmed: any = base, shown: any = base;
+  for (const [index, next] of steps.entries()) {
+    const check = s && unchanged(s);
+    s = freeze(enqueueEdits(s, shown, next));
+    check?.();
+    if (index === 0) batch = writeBatch(s);
+    shown = overlayManifest(s, confirmed);
+    assert.deepEqual(shown, next, `edit ${index + 1} is visible before a write completes`);
+    if (index + 1 === ackAfter) {
+      s = freeze(acknowledge(s, batch!, firstSaved));
+      confirmed = firstSaved;
+      assert.deepEqual(overlayManifest(s, confirmed), next, 'older ACK cannot replace the last intent');
+    }
+  }
+  const finalBatch = writeBatch(s), prepared = prepareWrite(finalBatch, confirmed);
+  assert.deepEqual(prepared, { manifest: { name: 'Demo', headset: { handRay: true } } });
+  s = acknowledge(s, finalBatch, freeze(prepared.manifest!));
+  assert.deepEqual(plain(s), { base: { name: 'Demo', headset: { handRay: true } }, edits: [], error: null }, 'second ACK drains busy intent without another edit');
+  assert.deepEqual(overlayManifest(s, prepared.manifest!), { name: 'Demo', headset: { handRay: true } });
+});
+
+// settings-save-browser mixed case: external sibling changes rebase, overlapping changes conflict, Retry uses fresh base.
+const CONFLICT_ROWS = [
+  { name: 'external name', latest: { name: 'External name', inputs: ['mouse'] }, expected: { manifest: { name: 'External name', inputs: ['keyboard'] } } },
+  { name: 'already saved input', latest: { name: 'External name', inputs: ['keyboard'] }, expected: { manifest: { name: 'External name', inputs: ['keyboard'] } } },
+  { name: 'external input conflict', latest: { name: 'External name', inputs: [] }, expected: { conflict: { field: 'inputs', message: 'Not saved: inputs changed in another editor. Retry to apply your choice, or Reload to use saved settings.' } } },
+];
+for (const row of CONFLICT_ROWS) test(`migration queued input save: ${row.name}`, () => {
+  const before = freeze({ name: 'Original', inputs: ['mouse'] });
+  const pending = freeze(enqueueEdits(undefined, before, freeze({ name: 'Original', inputs: ['keyboard'] })));
+  const latest = freeze(row.latest), snapshot = JSON.stringify(latest);
+  assert.deepEqual(prepareWrite(writeBatch(pending), latest), row.expected);
+  const failed = failure(pending, new Error('conflict')).state;
+  assert.deepEqual(overlayManifest(failed, latest), { name: 'External name', inputs: ['keyboard'] }, 'recoverable intent stays visible');
+  const retried = retryBase(failed, latest);
+  assert.deepEqual(prepareWrite(writeBatch(retried), latest), { manifest: { name: 'External name', inputs: ['keyboard'] } });
+  assert.equal(JSON.stringify(latest), snapshot);
+});
