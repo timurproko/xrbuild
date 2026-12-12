@@ -9,9 +9,9 @@ Coordinator-approved split: real native observation and its fixture in this PR; 
 
 ## 2. Delivered mouse, keyboard and text reach the read-only producer through the real native input path
 
-- [ ] 2.1 Complete native absolute mouse/buttons/wheel, focus/capture-loss, key/character/IME forwarding with the actual app policy/geometry and synthetic native translator coverage, without OS hooks/injection or recording outside the focused app.
-- [ ] 2.2 Install the early private trusted document observer with original event accessors, bounded sequencing and physical-versus-text transaction evidence; cover ordinary typing, prevented edit, composition/cancel, delivered paste trace limits, unsupported modes and untrusted/derived exclusions.
-- [ ] 2.3 Implement and run the real software-rendered windowless CEF fixture using production classes and authenticated broker transport; assert actual delivered events/document edits and lifecycle fences, not native enqueue or an inert consumer.
+- [x] 2.1 Complete native absolute mouse/buttons/wheel, focus/capture-loss, key/character/IME forwarding with the actual app policy/geometry and synthetic native translator coverage, without OS hooks/injection or recording outside the focused app.
+- [x] 2.2 Install the early private trusted document observer with original event accessors, bounded sequencing and physical-versus-text transaction evidence; cover ordinary typing, prevented edit, composition/cancel, delivered paste trace limits, unsupported modes and untrusted/derived exclusions.
+- [x] 2.3 Implement and run the real software-rendered windowless CEF fixture using production classes and authenticated broker transport; assert actual delivered events/document edits and lifecycle fences, not native enqueue or an inert consumer.
 
 ## 3. Source discovery, loss and retirement stay bounded and explicitly unavailable for clip capture
 
