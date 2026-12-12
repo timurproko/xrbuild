@@ -29,7 +29,7 @@ import { activityText, displayJobLines, failureSummary, progressText, queuedJobT
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {busyAfter,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {busyAfter,refreshDropdown,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion, versionFieldProblem} from './package-version.js';
 import { publicationResultHtml, publisherAccessExplains, publisherAccessHtml } from './publisher-account.js';
@@ -131,6 +131,12 @@ const settingsWriter = new SettingsWriter({
       const index = list.findIndex((project) => project.id === id);
       if (index >= 0) list[index] = { ...result, manifest: settingsWriter.overlay(id, result.manifest) };
     }
+  },
+  rolledBack: (id, manifest, error) => {
+    for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === id) project.manifest = structuredClone(manifest);
+    if (selected()?.id === id) { renderDetail(true); for (const owner of document.querySelectorAll('#settings .dropdown')) refreshDropdown(owner); }
+    document.dispatchEvent(new CustomEvent('run-settings-rolled-back', { detail: { id } }));
+    toast({ id: `settings-input-rollback-${id}`, title: 'Not saved', message: error.message, tone: 'err' });
   },
   changed: (id) => { if (selected()?.id === id) renderSettingsStatus(); },
 });
@@ -1272,7 +1278,7 @@ function field(label, name, value, opts = {}) {
   const labels = { ...opts.labels, ...opts.optionLabels };
   const owner = { dataset: { default: opts.defaultLabel ?? '', raw: opts.raw ? '1' : '', labels: JSON.stringify(labels) } };
   const input = opts.options
-    ? `<div class="dropdown"${fieldBusy(name)} data-options="${esc(opts.options.join('|'))}" ${opts.disabledOptions?.length ? `data-disabled="${esc(opts.disabledOptions.join('|'))}"` : ''} data-default="${esc(opts.defaultLabel ?? '')}" data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
+    ? `<div class="dropdown"${fieldBusy(name)} data-options="${esc(opts.options.join('|'))}" ${opts.disabledOptions?.length ? `data-disabled="${esc(opts.disabledOptions.join('|'))}"` : ''} data-default="${esc(opts.defaultLabel ?? '')}" data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1" data-live="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
         <input type="hidden" name="${name}" value="${esc(opts.multiple ? JSON.stringify(value) : value ?? '')}" ${err ? 'aria-invalid="true"' : ''}>
         <button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''}>${!opts.multiple && opts.marks?.[value] ? `<span class="xrb-status-dot ${esc(opts.marks[value])}" aria-hidden="true"></span>` : ''}<span class="xrb-option-label">${esc(opts.multiple ? ((chosen) => { const off = chosen.filter((l) => /\(unavailable\)$/.test(l)); return chosen.length > 1 ? `${chosen.length} selected${off.length ? ` · ${off.join(', ')}` : ''}` : chosen[0] ?? 'None'; })(value.filter((v) => opts.options.includes(v)).map((v) => optionLabel(v, owner))) : optionLabel(value ?? '', owner))}</span>${!opts.multiple && opts.optionDetails?.[value] ? `<span class="xrb-option-detail">${esc(opts.optionDetails[value])}</span>` : ''}</button>
       </div>`
@@ -1617,6 +1623,8 @@ function applySettingsView(card) {
   const list = card.querySelector('.settings-section-tabs'), tabs = [...list.querySelectorAll('[role="tab"]')];
   let stored = null; try { stored = localStorage.getItem(SETTINGS_TAB_KEY); } catch { /* storage unavailable */ }
   const current = tabs.find(tab => tab.dataset.tab === stored) ?? tabs[0];
+  // A feature that disappears must not leave a remembered hidden selection that returns on the next redraw.
+  if (stored && current && current.dataset.tab !== stored) try { localStorage.setItem(SETTINGS_TAB_KEY, current.dataset.tab); } catch { /* storage unavailable */ }
   list.hidden = !compact;
   // Compact, the tabs take the title's place on the header row; the title still names the card for assistive tech.
   card.querySelector('#component-settings-title').classList.toggle('xrb-visually-hidden', compact);
@@ -3263,7 +3271,9 @@ function openRunAdjust(projectId) {
     await saving; render();
   }));
   menu = mountRunPresets(dialog.querySelector('.run-adjust-presets'), runPresetOptions(projectId, render));
-  const close = () => { menu?.dispose(); dialog.remove(); };
+  const rolledBack = event => { if (event.detail.id === projectId) { render(); for (const owner of form.querySelectorAll('.dropdown')) refreshDropdown(owner); } };
+  document.addEventListener('run-settings-rolled-back', rolledBack);
+  const close = () => { document.removeEventListener('run-settings-rolled-back', rolledBack); menu?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
   render();
@@ -4115,7 +4125,8 @@ async function saveSettings(p, form, changedName) {
   if (changedName?.startsWith('publication.') || changedName === 'platform-choice') syncPackageId(m, p.manifest, p.packaging);
   for (const k of Object.keys(m)) if (m[k] === undefined) delete m[k];
   if (!changedName?.startsWith('publication.') && changedName !== 'platform-choice') {
-    const saving = settingsWriter.enqueue(p.id, previousManifest, m);
+    const liveInput = !!document.querySelector(`.dropdown[data-live="1"] [name="${CSS.escape(changedName ?? '')}"]`);
+    const saving = settingsWriter.enqueue(p.id, previousManifest, m, { rollbackOnError: liveInput });
     p.manifest = settingsWriter.overlay(p.id, previousManifest);
     // The page may hold a newer copy of this project than the one this form was drawn from: it shows the value just
     // set too, or the next redraw would put the earlier one back until the save lands.

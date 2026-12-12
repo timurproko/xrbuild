@@ -15,8 +15,8 @@ function changes(before, after, path = [], out = []) {
 
 /** One queue per logical project. Only explicit field intent is replayed, never a stale whole form. */
 export class SettingsWriter {
-  constructor({ read, write, saved = () => {}, changed = () => {} }) {
-    this.read = read; this.write = write; this.saved = saved; this.changed = changed; this.entries = new Map();
+  constructor({ read, write, saved = () => {}, changed = () => {}, rolledBack = () => {} }) {
+    this.read = read; this.write = write; this.saved = saved; this.changed = changed; this.rolledBack = rolledBack; this.entries = new Map();
   }
   entry(id) { return this.entries.get(id); }
   overlay(id, manifest) {
@@ -24,12 +24,12 @@ export class SettingsWriter {
     for (const edit of this.entry(id)?.edits.values() ?? []) put(next, edit.path, edit.after);
     return next;
   }
-  enqueue(id, before, after) {
+  enqueue(id, before, after, { rollbackOnError = false } = {}) {
     let entry = this.entry(id);
-    if (!entry) { entry = { edits: new Map(), error: null, running: null }; this.entries.set(id, entry); }
+    if (!entry) { entry = { edits: new Map(), error: null, running: null, base: structuredClone(before) }; this.entries.set(id, entry); }
     for (const edit of changes(before, after)) {
       const key = JSON.stringify(edit.path), pending = entry.edits.get(key);
-      entry.edits.set(key, { ...edit, before: pending ? pending.before : edit.before });
+      entry.edits.set(key, { ...edit, before: pending ? pending.before : edit.before, rollbackOnError });
     }
     entry.error = null;
     return this.drain(id, entry);
@@ -44,6 +44,7 @@ export class SettingsWriter {
           let result;
           for (let attempt = 0; attempt < 3; attempt++) {
             const latest = await this.read(id), next = structuredClone(latest.manifest);
+            entry.base = structuredClone(latest.manifest);
             for (const [, edit] of batch) {
               const current = get(next, edit.path);
               if (!equal(current, edit.before) && !equal(current, edit.after)) {
@@ -60,9 +61,15 @@ export class SettingsWriter {
             if (equal(pending?.after, edit.after)) entry.edits.delete(key);
             else if (pending) pending.before = structuredClone(get(result.manifest, pending.path));
           }
+          entry.base = structuredClone(result.manifest);
           this.saved(id, result);
         }
-      } catch (error) { entry.error = error; }
+      } catch (error) {
+        let reverted = false;
+        for (const [key, edit] of entry.edits) if (edit.rollbackOnError) { entry.edits.delete(key); reverted = true; }
+        entry.error = !reverted || entry.edits.size ? error : null;
+        if (reverted) this.rolledBack(id, this.overlay(id, entry.base), error);
+      }
       finally { entry.running = null; this.changed(id); }
     });
     this.changed(id);
