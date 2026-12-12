@@ -2,27 +2,26 @@
 
 ## Why
 
-Mouse replay into running managed Desktop apps is on main (PR 193, hardened by PR 198), and standalone Hands replay is on main (PR 185). The person's 2026-12-12 scope is mouse and hands now, keyboard later, with a shared per-kind native lane so any kind can be added without redesign. The native transaction machinery is still mouse-only, and a running managed app cannot yet receive a recorded hands track as its hand input.
+Native mouse replay is implemented, but its transaction machinery is mouse-specific and an unconfirmed cleanup can quarantine live input indefinitely. This change extracts a shared per-kind native lane while preserving mouse delivery and bounds every native-owned cleanup after core-lane loss.
 
 ## What Changes
 
-- Turn the mouse-only transaction machinery in `recorded_input_bridge.cpp` into one shared per-kind lane (takeover, guard/receipt, data and reserved cancel slots, focus loss, lost-lane cleanup and deadlines parameterised by kind). Mouse behaviour is unchanged.
-- Decide review item D1 on purpose: a native cleanup that is in flight (or newly started) when the core lane is lost is bounded by the same token-bound deadline as a takeover; on expiry the lane ends ownership and live input returns only after neutral evidence. No unbounded quarantine remains.
-- Make the adopt-cancel takeover fixture deterministic (native deadline 20000 ms in that case).
-- Register the `hands` kind (`provider-hands-v1`, mode `raw`) on the managed lane: native advertises it when the app has hand input, the runtime binds a managed hands adapter that reuses PR 185's `RecordedHandSource`, `HandFrameIngress` input clock/reset and `Interactor.resetRecordedInput` contact barrier. Live native hand frames are fenced while replay owns hands and return only through a fresh-live watermark. Pause, seek/range, Stop/Out and core-lane loss release without stuck pinch or grab; seek reconstructs from the accepted one-second causal warm-up without replaying historical gestures.
-- Let the recorder's existing normalizer admit a single hands track for a managed app target. Mixed mouse+hands clips stay refused (next PR).
+- Extract CEF-free per-kind ownership, data/reserved-cancel slots, tokens and Consumer/Blur/Takeover/Lost bookkeeping into `recorded_lane.h`; route mouse through the shared bridge machinery.
+- Keep mouse packets, refusal codes, dispatch/default behavior and the production 5000 ms deadline unchanged.
+- Bound new and in-flight Lost cleanup, including release cancellation after policy ownership already ended; expiry disarms its exact guard token, frees ownership and preserves neutral live-resync requirements.
+- Make the adopt-cancel regression deterministic with native deadline 20000 ms and cover unconfirmed takeover, Pause and release on core-lane loss through real CEF.
+- Retain the approved managed-hands follow-up tasks and clock decision in design.md as a handoff, not delivered capability. Hands replay, frontier negotiation and runtime/recorder changes are outside this PR.
 
 ## Capabilities
 
 ### New Capabilities
 
-None; extend the existing recorded-input boundary.
+None.
 
 ### Modified Capabilities
 
-- `recorded-input`: shared per-kind native lane with bounded lost-lane cleanup; managed app hands delivery, fresh-live fence and release.
-- `app-runtime`: automatic binding of the managed hands adapter to the current native consumer and the app's own hand ingress.
+- `recorded-input`: shared per-kind native lane and bounded cleanup after core-lane loss, with unchanged mouse behavior.
 
 ## Impact
 
-Native host bridge (`recorded_input_bridge.{h,cpp}`), a new CEF-free lane header and hands policy with native unit tests, `main.cpp` mode advertisement, the CEF fixture executable; runtime managed native lane, a new managed hands adapter and pure live-hand fence, `index.ts` wiring; recorder `playback-normalize.mjs`; synthetic v3 reader-to-CEF tests; `docs/recorded-input.md` and the contract progress line. Native source changes need a new reviewed prerequisite-producer pin. No device, no keyboard, no mixed mouse+hands transport, no new UI, no file-format change, no provider start/stop, no app-state rewind.
+Native host bridge and focus hooks, the CEF-free lane header/test target, real-CEF regressions, prerequisite-producer enrollment and recorded-input documentation. No runtime, recorder, file-format, UI, keyboard or managed-hands implementation is delivered here. No provider or device is started or reconfigured.
