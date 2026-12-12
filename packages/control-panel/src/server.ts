@@ -64,6 +64,15 @@ export const APP_NAME = 'xrb-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
 const RESTART_SILENT = path.join(PANEL_DIR, 'src', 'restart-silent.vbs');
 /** Exact SDK closure for core viewers and the empty diagnostic renderer; the only external import is three. */
+/**
+ * The browser module the panel serves at /sdk/<module>: one of the exact core dependency closure (SDK_MODULES), its types
+ * stripped and relative .ts imports pointed at .js. No arbitrary source/package serving or build on navigation.
+ */
+export async function sdkModuleSource(core: string, sdkModule: string): Promise<string> {
+  if (!SDK_MODULES.has(sdkModule)) throw new Error(`not an sdk module: ${sdkModule}`);
+  const source = await fs.readFile(path.join(core, 'packages', 'runtime', 'src', sdkModule.replace(/\.js$/, '.ts')), 'utf8');
+  return stripTypeScriptTypes(source).replace(/((?:from\s*|import\(\s*)['"]\.[^'"]*)\.ts(['"])/g, '$1.js$2');
+}
 const SDK_MODULES = new Set(['host.js', 'channel.js', 'native-channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'hand-correction.js', 'hand-correction-stage.js', 'hand-correction-loader.js', 'hand-correction-modules.js', 'hand-correction-refiner.js', 'hand-refiner.js', 'hand-calibration.js', 'hand-refiner-math.js', 'launch-parameters.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'hand-mesh-retention.js', 'hand-mesh-diagnostics.js', 'one-euro.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'interaction/core/targets.js', 'interaction/core/tuning.js', 'interaction/core/cursor-drawing.js', 'controller-mapping.js', 'controller-schemas.js']);
 
 export type WorkspaceKind = 'user' | 'repository' | 'explicit';
@@ -536,10 +545,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
     const sdkModule = parts.slice(1).join('/');
     if (method === 'GET' && parts[0] === 'sdk' && SDK_MODULES.has(sdkModule)) {
-      // Exact core dependency closure only; no arbitrary source/package serving or build on navigation.
-      const source = await fs.readFile(path.join(core, 'packages', 'runtime', 'src', sdkModule.replace(/\.js$/, '.ts')), 'utf8');
+      const body = await sdkModuleSource(core, sdkModule);
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
-      res.end(stripTypeScriptTypes(source).replace(/((?:from\s*|import\(\s*)['"]\.[^'"]*)\.ts(['"])/g, '$1.js$2'));
+      res.end(body);
       return;
     }
     if (parts[0] !== 'api') {

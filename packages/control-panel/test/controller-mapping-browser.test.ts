@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
-import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
-import { createServer } from '../src/server.ts';
+import { createServer, sdkModuleSource } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
@@ -231,10 +230,8 @@ test('controller illustration toggles menus and tints linked controls while hove
       ).join('')+'</svg>';
     }
   ` });
-  for (const name of ['controller-schemas', 'controller-mapping']) {
-    const source = await fs.readFile(path.join(repo, 'packages/runtime/src', `${name}.ts`), 'utf8');
-    files.set(`/sdk/${name}.${name === 'controller-schemas' ? 'js' : 'ts'}`, { bytes: stripTypeScriptTypes(source), type: 'text/javascript' });
-  }
+  // The runtime modules exactly as the panel serves them at /sdk/.
+  for (const name of ['controller-schemas.js', 'controller-mapping.js']) files.set(`/sdk/${name}`, { bytes: await sdkModuleSource(repo, name), type: 'text/javascript' });
   const html = `<!doctype html><link rel="stylesheet" href="/design-system.css"><main id="map"></main><button id="outside">Outside</button><script type="module">
     import {controllerMapHtml,mountControllerMap} from '/controller-map.js';
     import {installDropdowns,closeDropdown} from '/design-system.js';
