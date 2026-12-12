@@ -60,6 +60,27 @@ for (const boundary of ['open', 'scan', 'adopt']) for (const action of ['seek', 
     await player.dispatch('stop'); assert.equal(player.state().busy, false); assert.equal(closes, 2);
   });
 }
+test('settled playback stays busy until deferred range metadata is committed', async t => {
+  const home = await scratch(t), h = rawTrack(), writer = await createCaptureWriter(home, { tracks: [h] });
+  writer.enqueue(candidate(event(h)), 1); await writer.finish(100);
+  const entered = defer(), resume = defer(); let player;
+  const library = new RecordingLibrary(home, { active: () => player?.activeId ?? null }), entry = (await library.list())[0];
+  const writeMeta = library.writeMeta.bind(library);
+  library.writeMeta = async (...args) => { entered.resolve(); await resume.promise; return writeMeta(...args); };
+  const completed = { leaseId: 'settled', revision: 1, phase: 'realtime', positionMs: 40, inMs: 20, outMs: 40, paused: true };
+  player = new RecordingPlayback({ library, capability: { state: () => completed }, currentTarget: () => ({ ...target, paused: true }) });
+  clearInterval(player.timer);
+  t.after(async () => { resume.resolve(); await player.close(); });
+  player.selected = { ...entry, in: .02, out: .04 }; player.rangeDraft = { in: .02, out: .04 }; player.lease = completed;
+  player.observe(); await entered.promise;
+  assert.equal(player.state().metrics.readerOpen, false);
+  assert.equal(player.state().busy, true, 'verified input cleanup is not completion of the metadata write');
+  assert.equal((await library.entry(entry.id)).in, 0, 'write is deliberately blocked, without a timing assumption');
+  resume.resolve(); await player.commands;
+  assert.equal(player.state().busy, false); assert.equal(player.state().positionMs, 40);
+  const saved = await library.entry(entry.id);
+  assert.equal(saved.in, .02); assert.equal(saved.out, .04); assert.equal(player.state().selected.revision, saved.revision);
+});
 test('actual capture writer and sole reader bridge full 255-hand signed-zero publication and ordered state without rewriting', { skip: !apiFile }, async t => {
   const api = await import(pathToFileURL(apiFile).href), home = await scratch(t), h = rawTrack(), writer = await createCaptureWriter(home, { tracks: [h] });
   const first = event(h), vector = [-0,.125,-.25];

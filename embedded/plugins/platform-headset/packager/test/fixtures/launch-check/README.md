@@ -5,8 +5,10 @@ actual XR frame/presenting status and a per-build bundled asset marker inside th
 assets and uses no tracker. Its explicit Enter button is diagnostic only: clicking it is not a successful automatic
 cold-launch check.
 
-Materialize this source in a disposable user project, supply the current real app runtime as `runtime/` through the
-normal app-runtime copy producer, then install its two-package workspace with pinned pnpm 9 and hooks disabled.
+Materialize this source in a disposable user project and rename `pnpm-workspace.yaml.in` to `pnpm-workspace.yaml`
+only in that copy. The descriptor stays inert in product source so it cannot create a nested embedded workspace.
+Supply the current real app runtime as `runtime/` through the normal app-runtime copy producer, then install the
+copy's two-package workspace with pinned pnpm 9 and hooks disabled.
 Keep the generated exact lockfile with that user project. The local workspace runtime is genuine, not a stub used
 to bypass source-export checks. `node build.mjs` creates the offline output and fresh marker. The main panel can
 build Custom `headset.startMode` directly; no Run dropdown is required for this fixture.
