@@ -51,6 +51,11 @@ for(const delta of [-1,0,1])test(`mapped publication at pause frontier ${delta} 
 test('event uncertainty overlapping either edge is excluded and state remains honest',async t=>{
   const f=await captureFixture(t);await f.start();f.advance(1);f.emit(pointer(),{uncertaintyMs:2});await flush();f.advance(9);f.emit();await flush();f.advance(10);f.intent(true);f.applied(true);f.advance(100);f.intent(false);f.applied(false);f.advance(1);f.emit(pointer(),{uncertaintyMs:2});await flush();f.advance(10);await f.capture.finish();const s=await saved(t,f);assert.deepEqual(pointers(s).map(e=>e.sourceSequence),[2]);
 });
+test('a mixed take excludes the document Resume clock uncertainty from Hands and active time too',async t=>{
+  const f=await captureFixture(t,{kinds:['hands','mouse']});f.source.documentClock.uncertaintyMs=2;f.broadcast();await f.start();f.advance(10);f.handEvent();await flush();f.advance(10);f.intent(true);f.applied(true);f.advance(100);f.intent(false);f.applied(false);
+  f.advance(1);f.handEvent();await flush();f.advance(4);f.handEvent();await flush();f.advance(5);await f.capture.finish();const s=await saved(t,f);
+  assert.equal(s.header.durationMs,28);assert.deepEqual(s.events.filter(e=>e.data.type==='publication').map(e=>[e.sourceSequence,e.offsetMs]),[[1,10],[3,23]]);
+});
 test('idle Mouse reaches active Max once and has no fabricated physical input',async t=>{
   const f=await captureFixture(t);await f.start();f.advance(5000);const a=f.capture.finish(),b=f.capture.finish();assert.equal(a,b);await a;
   const s=await saved(t,f);assert.equal(s.header.durationMs,5000);assert.equal(pointers(s).length,0);assert.equal(f.finishes,1);assert.equal(f.reservations,1);assert.equal(f.releases,1);

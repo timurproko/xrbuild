@@ -2,7 +2,7 @@
 
 A managed **Desktop** run with enabled mouse or keyboard input provisions a separate authenticated read-only native source. The current main document must match the core launch's exact root/approved-child route. Its source appears in `deliveredAppInputV1.sources()` after the private renderer handshake; valid clock mapping makes it observable even when input is idle. Ordinary browsers, packages, foreign frames/routes and retired documents cannot register it.
 
-This is observation plus applied Pause/Resume, not clip capture or playback. The recorder still refuses enabled digital capture: writing mouse and keyboard tracks into clips is a separate follow-up. No visible per-kind UI is added.
+This source supplies observation plus applied Pause/Resume, not file or playback authority. The Input recorder's Mouse adapter now writes capture-ready delivered Mouse into separate v3 tracks alongside independently provided Hands. Keyboard/text is still deferred and dropped at the adapter seam, not persisted. A validated kind summary uses the existing recording row detail; no per-kind controls are added.
 
 ## Applied Pause and Resume
 
@@ -39,6 +39,8 @@ This is observation plus applied Pause/Resume, not clip capture or playback. The
 - the source is not retired.
 
 Legacy echoes and host results never grant readiness, and readiness does not enable clip capture by itself.
+
+A source's optional `captureBoundary` publishes the latest intent/applied/refused boundary with its panel-monotonic `atMs` and total-document `afterSequence`. An intent excludes sequences greater than that watermark; an applied edge's own sequence is an exclusive frontier. Applied time is mapped from original document dispatch through document-to-host and host-to-panel mappings, not guessed from receipt. This bounded metadata lets capture freeze/rebase its active clock even before the asynchronous reader reaches that control record; it grants no new command authority.
 
 The selected extension's optional Node capability exposes `sources()`, `subscribeSources(listener)` and `observe({sourceId,sourceEpoch,documentEpoch},{signal?})`. A handle has `startAfterSequence`, one pending asynchronous `read()` and `close()`. Snapshots/events are immutable owned copies. The browser-safe type-only `@xr-build/plugin-api/delivered-input` entry exports no runtime or registration/injection functions. Discovery/observation opens no device, starts no app and acquires no capture/replay reservation.
 

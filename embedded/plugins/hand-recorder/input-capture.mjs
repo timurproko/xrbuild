@@ -77,7 +77,7 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
       const wall=Math.min(now(),Math.max(t.intervals.at(-1).start,current.changedAtMs));
       if(!current.paused&&t.intervals.length>=128){void finish('pause-boundary-limit',wall,true);return;}
       if(current.paused){if(!t.paused){t.intervals.at(-1).end=wall;t.intervals.at(-1).ends=frontiers(current);}invalidate(t);}
-      else {invalidate(t);t.intervals.push({start:wall,end:null,activeStart:elapsed(t,wall),index:t.intervals.length,starts:frontiers(current)});}
+      else {invalidate(t);t.intervals.push({start:Math.max(wall,current.resumeNotBeforeMs??wall),end:null,activeStart:elapsed(t,wall),index:t.intervals.length,starts:frontiers(current)});}
       t.paused=current.paused;t.pauseUncertain=false;clearUncertainty(t);
       if(!t.paused)for(const r of t.readers)r.resumeAfter=sources(current).find(s=>match(r,s))?.source.lastSequence??r.lastRead;
       armDeadline(t);

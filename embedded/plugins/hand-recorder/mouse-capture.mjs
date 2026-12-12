@@ -16,7 +16,8 @@ export function mouseCaptureAdapter(capabilities={}) {
       if(!t.enabledKinds?.includes('mouse'))return t;
       const s=candidates(t);if(s.length!==1||!s[0].control.supported)return t;
       const c=s[0].control,b=s[0].captureBoundary;
-      return {...t,paused:c.paused,pauseKnown:c.known,changedAtMs:b?.atMs??t.changedAtMs};
+      return {...t,paused:c.paused,pauseKnown:c.known,changedAtMs:b?.atMs??t.changedAtMs,
+        resumeNotBeforeMs:b?.phase==='applied'&&!c.paused?b.atMs+s[0].documentClock.uncertaintyMs+(s[0].clockMapping?.uncertaintyMs??0):undefined};
     },
     frontier:s=>s.captureBoundary?{exclusive:s.captureBoundary.afterSequence+(s.captureBoundary.phase==='applied'?0:1)}:null,
     eligible:s=>s.captureReady&&s.available&&s.clockMapping&&s.control.supported&&s.control.known,

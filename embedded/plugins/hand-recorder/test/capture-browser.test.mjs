@@ -112,6 +112,7 @@ test('synthetic published host: Record/Pause/Max/Saving, new selection and retir
       assert.equal(await evaluate('document.querySelector(".recorder-row[data-selected=true] .detail").textContent.includes("Hands · Mouse")'),true);
       assert.equal(await evaluate('document.querySelectorAll(".recorder-row[data-selected=true]").length'),1);assert.equal(await evaluate('document.querySelectorAll(".recorder-row .detail").length'),3);
       const mixedReader=await openRecording(path.join(home,'recordings',mixed.id+'.json'));assert.deepEqual(mixedReader.tracks.map(t=>t.kind),['hands','mouse']);assert.equal(mixedReader.stats.events,4);await mixedReader.close();
+      await fs.writeFile(path.join(base,'recorder-mouse-tracks.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
       await evaluate('window.replaceHeader();window.oldRecord.click()');update({headerId:'new-header',targetEpoch:'new-run'});await pause(600);
       assert.equal(starts,4);assert.equal(await evaluate('document.querySelector(".xrb-run-status").textContent'),'Ready');assert.equal(await evaluate('document.querySelector(".recorder-record").disabled'),true);
     });
