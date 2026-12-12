@@ -126,11 +126,17 @@ target_compile_definitions(recorded-mouse-tests PRIVATE JSON_DIAGNOSTICS=1)
 target_include_directories(recorded-mouse-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
 
 # Shared per-kind transaction bookkeeping, including bounded cleanup after core-lane loss (CEF-free).
-add_executable(recorded-lane-tests tests/recorded_lane_tests.cpp src/recorded_mouse.cpp)
+add_executable(recorded-lane-tests tests/recorded_lane_tests.cpp src/recorded_mouse.cpp src/recorded_hands.cpp)
 target_compile_features(recorded-lane-tests PRIVATE cxx_std_20)
 target_compile_options(recorded-lane-tests PRIVATE /EHsc)
 target_compile_definitions(recorded-lane-tests PRIVATE JSON_DIAGNOSTICS=1)
 target_include_directories(recorded-lane-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
+
+add_executable(recorded-hands-tests tests/recorded_hands_tests.cpp src/recorded_hands.cpp)
+target_compile_features(recorded-hands-tests PRIVATE cxx_std_20)
+target_compile_options(recorded-hands-tests PRIVATE /EHsc)
+target_compile_definitions(recorded-hands-tests PRIVATE JSON_DIAGNOSTICS=1)
+target_include_directories(recorded-hands-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
 
 add_executable(mesh-admission-tests ../mesh-admission-tests/main.cpp)
 target_compile_features(mesh-admission-tests PRIVATE cxx_std_20)
@@ -178,6 +184,11 @@ target_include_directories(delivered-input-tests PRIVATE src "${THIRD_PARTY}/nlo
 target_link_libraries(delivered-input-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt ole32 comdlg32 userenv advapi32 imm32)
 add_dependencies(delivered-input-tests app-host)
 set_target_properties(delivered-input-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
+
+# Both compiled native kinds share the same bridge in production and every CEF fixture.
+foreach(recorded_target app-host mesh-page-tests recorded-input-cef-tests delivered-input-tests)
+  target_sources(${recorded_target} PRIVATE src/recorded_hands.cpp)
+endforeach()
 
 # Real CEF/native-picker harness; test authority is compiled out of the host.
 add_executable(prerequisite-dialog-tests ../prerequisite-tests/dialog.cpp src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)

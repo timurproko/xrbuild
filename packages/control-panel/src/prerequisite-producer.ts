@@ -158,7 +158,14 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // its caller and reports cleanup-unverified independently of that caller's lifetime. recorded_lane_tests.cpp
 // asserts the invariant over 108 cleanup/interrupt/receipt rows. Prerequisite consumers, audited resources,
 // dependency pins and portable recipes remain unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'd1e51156d23d4e5157f8f627dddd1b67e2081c98a61f953b3350434979d0cf3e';
+// Reviewed for CEF-free hands ownership policy and dual-kind lane matrix (189 rows per kind).
+// CMake adds the focused hands policy test; production registration and consumers are unchanged here.
+// Reviewed for compiled hands lane/advertisement, token-bound runtime cleanup and request-owned
+// reserved hand control deadlines. The same terminal function handles failure, loss and abort;
+// CMake links the policy into each existing bridge target. Prerequisite resources/recipes stay unchanged.
+// Reviewed fixture-only live HANDS channel and stereo metadata in recorded_input_cef_main.cpp:
+// synthetic stdin publications, no provider, unchanged production bridge/resources/recipes.
+export const REVIEWED_PREREQUISITE_PRODUCER = '710c235daa7a73696919f14bdc31a52cbb1b18f158b0521a74ab75ff2b727a54';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

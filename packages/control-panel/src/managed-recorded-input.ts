@@ -57,7 +57,7 @@ export class ManagedRecordedInputAuthority {
     this.current = { permit, route, generation: o.documentGeneration }; return permit;
   }
   /** The permit is an object-identity capability minted by this core instance, never deserialized. */
-  async registerConsumer(permit: ManagedInputPermit, support: RecordedInputTarget['supported'], consumer: RecordedInputConsumer, stateRecords?: 1) {
+  async registerConsumer(permit: ManagedInputPermit, support: RecordedInputTarget['supported'], consumer: RecordedInputConsumer, stateRecords?: 1, inputFrontiers?: 1) {
     check(await this.cleanup, 'cleanup-unverified');
     const current = this.owned(permit); check(!current.registration, 'consumer-conflict');
     const declared = recordedInputCopy(support, 32768);
@@ -65,7 +65,7 @@ export class ManagedRecordedInputAuthority {
     // Ignore reported enabled flags: the current core launch policy is the only input-policy authority.
     const supported = declared.map(s => ({ ...s, enabled: current.route.enabledKinds.includes(s.kind) }));
     const descriptor: RecordedInputTarget = { targetId: permit.targetId, targetEpoch: permit.targetEpoch, consumerEpoch: permit.consumerEpoch, surfaceId: permit.surfaceId,
-      label: current.route.label, kind: 'managed-app', running: true, paused: this.paused, supported, ...(stateRecords === 1 ? { stateRecords } : {}) };
+      label: current.route.label, kind: 'managed-app', running: true, paused: this.paused, supported, ...(stateRecords === 1 ? { stateRecords } : {}), ...(inputFrontiers === 1 ? { inputFrontiers } : {}) };
     current.registration = this.broker.registerTarget(descriptor, consumer); current.descriptor = descriptor;
   }
   setPaused(paused: boolean) {
@@ -73,10 +73,10 @@ export class ManagedRecordedInputAuthority {
     const c = this.current; if (c?.registration && c.descriptor) { c.descriptor = { ...c.descriptor, paused }; c.registration.update(c.descriptor); }
   }
   /** Only the exact native consumer may update its adapter availability. Policy remains pinned. */
-  updateSupport(permit: ManagedInputPermit, support: RecordedInputTarget['supported'], stateRecords?: 1) {
+  updateSupport(permit: ManagedInputPermit, support: RecordedInputTarget['supported'], stateRecords?: 1, inputFrontiers?: 1) {
     const c = this.owned(permit); check(c.registration && c.descriptor, 'consumer-retired');
-    const { stateRecords: _old, ...base } = c.descriptor;
-    const next: RecordedInputTarget = { ...base, supported: recordedInputCopy(support, 32768).map(s => ({ ...s, enabled: c.route.enabledKinds.includes(s.kind) })), ...(stateRecords === 1 ? { stateRecords } : {}) };
+    const { stateRecords: _old, inputFrontiers: _frontiers, ...base } = c.descriptor;
+    const next: RecordedInputTarget = { ...base, supported: recordedInputCopy(support, 32768).map(s => ({ ...s, enabled: c.route.enabledKinds.includes(s.kind) })), ...(stateRecords === 1 ? { stateRecords } : {}), ...(inputFrontiers === 1 ? { inputFrontiers } : {}) };
     c.registration.update(next); c.descriptor = next;
   }
   loseDocument(generation: number) { if (this.current?.generation === generation) { this.retireCurrent(); return this.cleanup; } }

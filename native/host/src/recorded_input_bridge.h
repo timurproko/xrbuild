@@ -64,6 +64,7 @@ class RendererBridge : public CefV8Handler {
   std::string frameId_;
   std::set<uint64_t> pending_;
   bool released_ = false, bound_ = false, readySent_ = false, supportPending_ = false, resyncAllowed_ = false, faultSent_ = false;
-  bool slots_[1][2] = {}; // per managed kind: one data and one reserved cancellation association
+  uint64_t handsToken_ = 0; // the one exact runtime-owned cancellation guard
+  bool slots_[2][2] = {}; // per managed kind: one data and one reserved cancellation association
 };
 } // namespace recordedinput
