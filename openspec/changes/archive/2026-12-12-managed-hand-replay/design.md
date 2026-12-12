@@ -2,7 +2,7 @@
 
 ## Start here
 
-**This PR's goal:** one shared per-kind native lane, unchanged mouse delivery, and bounded cleanup after core-lane loss. Managed hands replay is explicitly a separate follow-up; its approved tasks and clock decision are retained below for a fresh implementer.
+**This PR's goal:** one shared per-kind native lane, unchanged ordinary mouse delivery, and bounded cleanup with fail-open return of the owner's live input on every unverified end. Managed hands replay is explicitly a separate follow-up; its approved tasks and clock decision are retained below for a fresh implementer.
 
 **Read first:** `native/host/src/recorded_lane.h` (`LaneTransaction`, `Lane::store/slotOf/convertLost/takeNative/abandon`); `recorded_input_bridge.cpp` (`eachLane`, `laneAt`, `start`, `request`, `done`, `nativeAbandon`, `deadlineExpired`, `laneLost`, `focusLost`, `kInputGuard`); `recorded_mouse.{h,cpp}` (unchanged policy); `main.cpp` focus/capture-loss forwarding; `native/host/tests/recorded_lane_tests.cpp`; `packages/control-panel/test/recorded-input-cef.fixture.ts` (unconfirmed takeover/Pause/release cases).
 
@@ -20,15 +20,19 @@ The parked keyboard branch's commit `08826788` was reference only. Its sound lan
 
 ## Bounded Lost cleanup
 
-Every cleanup transaction owns its original document address, token and absolute deadline from creation (5000 ms in production), including Pause, blur, release, takeover, new Lost cleanup and cancellation using the data association. The bridge schedules its timer before publishing the guard. Core-lane loss changes receipt ownership to Lost without extending the deadline. `Lane::finish` is the sole transaction-ending function and disarms that exact document/token on confirmation, failure, expiry, cancellation, abandon, slot replacement and document loss. Live-resync state does not own cleanup lifetime. Expiry ends ownership and preserves app-scoped neutral/live-resync evidence; late receipts miss by token. Unverified cleanup does not claim the app's old press was successfully cancelled.
+Every cleanup owns its original document, token and absolute deadline from creation (5000 ms in production), including Pause, blur, release, takeover, new Lost cleanup and data-association cancellation. The timer is scheduled before publishing its guard; Lost conversion preserves that deadline. `Lane::finish` is the sole terminal function for confirmation, failure, expiry, caller abort, abandon, replacement and document loss.
 
-**Release edge case and model fix:** `request()` can call `policy.release()` before its cancellation guard confirms; a physical up can then clear the separate `lane.scope` live-resync address. Looking up cleanup through `lane.scope` or returning on `policy.gated()` loses a still-live transaction. Cleanup instead retains its own `tx.scope`, token and timer regardless of later live events. The pure and real-CEF tables cover Pause/blur/release/takeover crossed with none, live move, live up, live down and focus loss before lane loss. After its deadline and withheld receipts, every row proves an ordinary fresh live down/up click without an intervening move that could hide a stale guard.
+**Coordinator decision superseding the earlier neutral-fenced failure policy:** expiry or any unverified cleanup end unconditionally disarms exact guard tokens, frees both slots, releases replay policy ownership and clears live-muting state. Live input returns fail-open, independent of caller/consumer state, lane loss, live neutral evidence or another release attempt. A fresh physical down/up must click normally. The app may still hold an old unverified replay press; record `cleanup-unverified` rather than claiming neutralization. Replay authority/activity may stay unavailable, but the owner's own live mouse cannot stay muted. No OS input, synthetic activating up or app-state rollback is added. Successful Pause/blur still owns its ongoing replay; a normal verified Stop retains its existing neutral/live-resync barrier.
 
-The adopt-cancel CEF case sets native deadline 20000 ms so the core's 5000 ms adoption timeout wins deterministically. The native-deadline case remains shortened to 1500 ms. Core loss during an unconfirmed takeover also proves bounded ownership, ignored late receipts and neutral-fenced return.
+**Failure sequences and direct invariant coverage:** release can end ownership before its guard confirms; a live up can then clear `lane.scope`. A hash change during pending Pause can abort that caller and fail its release behind an occupied slot while the core remains connected. Merely disarming a transaction is insufficient: ownership itself must end in the same terminal function. Cleanup remains addressed by `tx.scope`, but failure recovery never depends on that separate live-resync address or a later caller.
+
+The pure table covers 4 cleanup kinds × 9 interruptions (none, live move/up/down, focus loss, hash, navigation, core-lane loss, caller abort) × 3 receipts (on-time, late, never): 108 rows. Every unverified end directly asserts both slots free, policy not gated/not awaiting resync, an explicit cleanup-unverified diagnostic and successful fresh live down/up without a preliminary neutral up. On-time successful Pause/blur is followed by normal verified Stop, not treated as a failed replay. Real-CEF cases cover all three review sequences, the 20 live/focus/lane-loss rows without neutral preconditioning, Pause hash/navigation/caller-abort with all three receipt timings, and missing receipts beyond the production deadline.
+
+The adopt-cancel CEF case sets native deadline 20000 ms so the core's 5000 ms adoption timeout wins deterministically. The native-deadline case remains shortened to 1500 ms. Unconfirmed takeover proves bounded ownership, ignored late receipts and fail-open return; successful subsequent explicit replay still uses ordinary verified release/resync.
 
 ## Done criteria and targeted commands
 
-Mouse uses the shared lane; pure lane, mouse and authority tests pass; both 20-row cleanup/interleaving matrices and the real-CEF mouse/reader/backend regressions pass. Every native target is freshly rebuilt after native changes. Integration with main retains both the lane and delivered-input fixes; the reviewed prerequisite-producer fingerprint is recomputed from that combined source.
+Mouse uses the shared lane; pure lane, mouse and authority tests pass; the 108-row pure fail-open table, real-CEF interruption regressions and mouse/reader/backend regressions pass. Every native target is freshly rebuilt after native changes. Integration with main retains both the lane and delivered-input fixes; the reviewed prerequisite-producer fingerprint is recomputed from that combined source.
 
 ```text
 cmake -S native/host -B C:/x/rhb -G "Visual Studio 18 2026" -A x64 -DXRB_THIRD_PARTY=D:/Git/xrbuild/.cache/native-deps
@@ -49,7 +53,7 @@ Embedded owner/fixture checks use a short `XRB_TEST_ROOT`, explicit existing `XR
 
 ## What must not change
 
-Mouse policy/packets/refusals/native default behavior and the 5000 ms production deadline; standalone Hands processing, source/clock/contact seams and acquisition; file format/storage, recorder transport/UI and provider lifecycle. No keyboard, mixed transport, managed hands registration, OS injection or app-state rewind is delivered here.
+Ordinary mouse mapping/packets/refusals/native default behavior and the 5000 ms production deadline (the explicit unverified-cleanup fail-open policy is the approved exception); standalone Hands processing, source/clock/contact seams and acquisition; file format/storage, recorder transport/UI and provider lifecycle. No keyboard, mixed transport, managed hands registration, OS injection or app-state rewind is delivered here.
 
 ## What this PR delivered / what remains
 

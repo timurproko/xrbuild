@@ -7,8 +7,8 @@ Native mouse replay is implemented, but its transaction machinery is mouse-speci
 ## What Changes
 
 - Extract CEF-free per-kind ownership, data/reserved-cancel slots, tokens and Consumer/Blur/Takeover/Lost bookkeeping into `recorded_lane.h`; route mouse through the shared bridge machinery.
-- Keep mouse packets, refusal codes, dispatch/default behavior and the production 5000 ms deadline unchanged.
-- Bound new and in-flight Lost cleanup, including release cancellation after policy ownership already ended; expiry disarms its exact guard token, frees ownership and preserves neutral live-resync requirements.
+- Keep ordinary mouse packets, refusal codes, dispatch/default behavior and the production 5000 ms deadline unchanged.
+- Bound cleanup with one terminal invariant: expiry or any unverified end disarms exact tokens, frees both slots, releases ownership and returns the owner's live input fail-open. Report cleanup-unverified instead of claiming the app's old press was released; replay admission may remain unavailable without muting live input.
 - Make the adopt-cancel regression deterministic with native deadline 20000 ms and cover unconfirmed takeover, Pause and release on core-lane loss through real CEF.
 - Retain the approved managed-hands follow-up tasks and clock decision in design.md as a handoff, not delivered capability. Hands replay, frontier negotiation and runtime/recorder changes are outside this PR.
 
