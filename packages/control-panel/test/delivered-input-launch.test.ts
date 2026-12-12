@@ -23,3 +23,9 @@ test('managed Desktop provisions a fresh private observer and consumes its recei
 test('ambient observer credentials are removed case-insensitively from child environment templates', () => {
   assert.deepEqual(withoutRawObserverEnvironment({ App_Delivered_Input: 'ambient', APP_RAW_HAND_OBSERVER: 'ambient', KEEP: 'value' }), { KEEP: 'value' });
 });
+test('every native target with the host renderer/client links the delivered-input observer', async () => {
+  const cmake = await fs.readFile(path.resolve(import.meta.dirname, '../../../native/host/CMakeLists.txt'), 'utf8');
+  const blocks = [...cmake.matchAll(/(?:add_executable|set)\(([\w-]+)([^)]*)\)/g)].filter(m => /src\/host_info\.cpp|\bsrc\/main\.cpp/.test(m[2]));
+  assert.ok(blocks.length >= 4, blocks.map(m => m[1]).join());
+  for (const [, name, body] of blocks) assert.match(body, /src\/delivered_input\.cpp/, `${name} compiles the host renderer/client without the observer it references`);
+});

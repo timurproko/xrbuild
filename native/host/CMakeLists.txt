@@ -133,7 +133,7 @@ target_link_libraries(mesh-page-tests PRIVATE libcef_lib libcef_dll_wrapper ${CE
 add_dependencies(mesh-page-tests app-host)
 set_target_properties(mesh-page-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 # Focused recorded-input CEF fixture: no app-host/provider dependency and no production test flags.
-add_executable(recorded-input-cef-tests tests/recorded_input_cef_main.cpp src/recorded_input_bridge.cpp src/recorded_input_session.cpp
+add_executable(recorded-input-cef-tests tests/recorded_input_cef_main.cpp src/delivered_input.cpp src/recorded_input_bridge.cpp src/recorded_input_session.cpp
   src/mesh_page_bridge.cpp src/host_info.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp
   src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)
 SET_EXECUTABLE_TARGET_PROPERTIES(recorded-input-cef-tests)
