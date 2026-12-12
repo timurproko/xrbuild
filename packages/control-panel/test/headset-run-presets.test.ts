@@ -4,7 +4,15 @@ import path from 'node:path';
 import test from 'node:test';
 import { headsetRunValues } from '../ui/headset-inputs.js';
 import { runValues, sameRunValues } from '../ui/run-presets.js';
-import { mutateRunPresets, readRunPresets, runPresetValues, withRunPresetValues } from '../src/run-presets-state.ts';
+import { mutateRunPresets as mutate, readRunPresets as read, runPresetValues as check, withRunPresetValues as apply } from '../src/run-presets-state.ts';
+import { headsetRegistry } from './fixtures/headset-run-declaration.ts';
+
+// The bundled Headset owner is discovered, so its declaration checks and applies its presets.
+const registry = headsetRegistry();
+const readRunPresets = (core: string, workspace: string) => read(core, workspace, registry);
+const mutateRunPresets = (...args: [string, string, Parameters<typeof mutate>[2], string | undefined, Record<string, unknown>]) => mutate(...args, registry);
+const runPresetValues = (value: unknown) => check(value, registry);
+const withRunPresetValues = (m: Parameters<typeof apply>[0], run: Parameters<typeof apply>[1]) => apply(m, run, registry);
 
 const legacy = { name: 'Sample', kind: 'app' as const, target: 'webxr' as const, platform: 'headset', display: 'desktop', inputs: ['mouse'],
   headset: { hands: false, controllers: true, handRay: true, controllerModels: 'simple' as const } };
@@ -72,4 +80,60 @@ test('headset run presets reject invalid settings and mismatched input declarati
     { ...values, headset: { ...values.headset, controllerModels: ['simple'] } },
     { ...values, headset: { ...values.headset, extra: true } },
   ]) assert.throws(() => runPresetValues(bad), /Run preset headset/);
+});
+
+test('over HTTP, the discovered Headset owner supplies its declaration, and its presets drive Build values', async t => {
+  const { REPO } = await import('../src/env.ts');
+  const { createServer } = await import('../src/server.ts');
+  const { freePort } = await import('../src/host-runner.ts');
+  const { HEADSET_DECLARATION } = await import('./fixtures/headset-run-declaration.ts');
+  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts')); await fs.mkdir(parent, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(parent, 'headset-run-http-'));
+  const server = createServer({ repo: REPO, workspace, port: await freePort() });
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+  t.after(async () => { await server.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5 }); });
+  const panel = server.panel as any;
+  await panel.loadPackagers();
+  const base = `http://127.0.0.1:${server.port}/api`;
+  const call = async (method: string, url: string, body?: unknown) => { const res = await fetch(base + url, { method, headers: { origin: new URL(base).origin, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: res.status, body: await res.json() }; };
+  const plugins = (await call('GET', '/plugins')).body;
+  assert.deepEqual(plugins.platformRuns.headset, JSON.parse(JSON.stringify(HEADSET_DECLARATION)), 'the bundled packager publishes exactly the fixture declaration');
+  assert.equal(plugins.packagerProblems.filter((p: string) => /Run declaration/.test(p)).length, 0);
+  const values = headsetRunValues(legacy);
+  let state = (await call('GET', '/run/presets')).body;
+  const added = await call('POST', '/run/presets', { name: 'Controllers', values, revision: state.revision });
+  assert.equal(added.status, 200);
+  assert.deepEqual(added.body.presets[0], { id: added.body.id, name: 'Controllers', ...values });
+  const refused = await call('POST', '/run/presets', { name: 'Bad', values: { ...values, headset: { ...values.headset, startMode: 'framed' } }, revision: added.body.revision });
+  assert.deepEqual([refused.status, refused.body.error], [400, 'Run preset headset settings are invalid']);
+  // Build: the selected preset is authoritative; a missing one falls back to the current values only when they are sent.
+  assert.deepEqual(await panel.packageRun({ runPreset: added.body.id, run: desktop }), { values, source: 'Run preset "Controllers"' });
+  const missing = 'r-00000000-0000-4000-8000-0000000000ff';
+  assert.deepEqual(await panel.packageRun({ runPreset: missing, run: values }), { values, source: 'current Run values', warning: 'The chosen Run preset no longer exists; packaging the current Run values instead.' });
+  await assert.rejects(panel.packageRun({ runPreset: missing }), /no longer exists; choose another one/);
+  assert.deepEqual(await panel.packageRun({ run: values }), { values, source: 'current Run values' }, 'Custom values are checked by their owner');
+  await assert.rejects(panel.packageRun({ run: { ...values, inputs: ['mouse'] } }), /Run preset headset inputs do not match its settings/);
+  assert.equal(await panel.packageRun({}), null);
+  state = (await call('GET', '/run/presets')).body;
+  assert.equal(state.presets.length, 1);
+});
+
+// Moved from headset-mouse-browser (migration audit, task 3.6): what a Headset build packages carries no host
+// configuration, so no cursor or cursor scale; a host build carries both (Settings > Mouse).
+test('a Headset build packages no cursor; a host build carries cursor and scale', async t => {
+  const { REPO } = await import('../src/env.ts');
+  const { createServer } = await import('../src/server.ts');
+  const { freePort } = await import('../src/host-runner.ts');
+  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts')); await fs.mkdir(parent, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(parent, 'headset-cursor-'));
+  const server = createServer({ repo: REPO, workspace, port: await freePort() });
+  t.after(async () => { await server.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5 }); });
+  const panel = server.panel as any;
+  panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  await panel.loadPackagers();
+  const own = { name: 'Sample', kind: 'app', entry: 'dist', cursor: 'arrow', cursorScale: 3 };
+  const inputs = (manifest: object) => panel.packageRunInputs(manifest, {}, { cursor: 'arrow', cursorScale: 3 });
+  assert.equal((await inputs({ ...own, target: 'webxr', platform: 'headset' })).config, undefined, 'a Headset package gets no host config, so no cursor');
+  const host = await inputs({ ...own, display: 'desktop', inputs: ['mouse', 'keyboard'] });
+  assert.deepEqual([host.config?.cursor, host.config?.cursorScale], ['arrow', 3]);
 });

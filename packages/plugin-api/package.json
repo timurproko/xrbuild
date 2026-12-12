@@ -1,10 +1,10 @@
 {
   "name": "@xr-build/plugin-api",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "exports": { ".": "./index.ts", "./testing": "./testing.ts", "./browser": "./browser.js", "./recorded-input": "./recorded-input.ts", "./delivered-input": "./delivered-input.ts" },
-  "scripts": { "test": "node --test test/*.test.ts" },
+  "scripts": { "test": "node --test test/*.test.ts && node ../../node_modules/typescript/bin/tsc -p test/tsconfig.run-declaration.json" },
   "devDependencies": { "@xr-build/react": "workspace:*" },
   "dependencies": {
     "@app/runtime": "workspace:*",

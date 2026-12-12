@@ -29,6 +29,8 @@ class BrowserBridge {
   /** Called after every replayed button transition (down or up, CEF and DevTools routes alike) reaches the browser:
    * the same document's delivered-input observer counts them, so native must too (capture-loss ordering). */
   void onMouseTransition(std::function<void()>);
+  /** Test seam: the native takeover confirmation deadline (production keeps 5000 ms; fixtures shorten it to reach it first). */
+  void setTakeoverDeadline(int64_t ms);
  private:
   struct Impl;
   explicit BrowserBridge(std::shared_ptr<Impl> p) : p_(std::move(p)) {}

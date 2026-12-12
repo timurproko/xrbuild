@@ -347,6 +347,56 @@ test('real CEF mouse: a same-position move with changed modifiers is a delivered
   await send('up', .25, .5, 0, 0, shift); await f.control('release');
 });
 
+// ---- Review follow-ups (managed-native-mouse-replay review 2), each on the real CEF sink. ----
+// Each abandonment path in its own case: the core's adopt deadline (5 s, started first) and the native confirmation
+// deadline, shortened here so it fires first. Withheld guard receipts are then replayed late and must change nothing.
+async function unconfirmedTakeover(t: any, nativeDeadlineMs: number | null, reason: RegExp) {
+  const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true);
+  if (nativeDeadlineMs !== null) await f.host(`takeover-deadline ${nativeDeadlineMs}`, '@fixture takeover-deadline');
+  await f.host('live-down 160 240', '@fixture live down delivered'); await wait(() => trusted(f, 'pointerdown').length === 1);
+  await f.command('clear-dom');
+  await f.host('guard-hold', '@fixture guard-hold');
+  const started = Date.now();
+  await assert.rejects(f.adopt(), reason);
+  const elapsed = Date.now() - started;
+  // The late confirmation misses by token: no native up, no cancel, no capture loss.
+  await f.host('guard-flush', '@fixture guard-flush'); await new Promise(r => setTimeout(r, 400));
+  assert.ok(Number(/@fixture guard-flush (\d+)/.exec(f.output())?.[1]) >= 1, 'a withheld receipt was replayed late');
+  assert.deepEqual(domOf(f).filter(e => ['pointercancel', 'pointerup', 'mouseup', 'click', 'lostpointercapture'].includes(e.type)).map(e => e.type), [], 'the late receipt is ignored');
+  // The gate is free: the next adoption is not source-busy (the abandoned takeover already consumed the live hold).
+  await f.adopt(); await f.control('reconstructionComplete');
+  await f.host('live-move 170 240', '@fixture live move muted');
+  await f.host('live-up 160 240', '@fixture live up muted');
+  await f.control('release'); assert.equal(f.state.phase, 'realtime', 'the muted physical up was the neutral evidence');
+  await f.host('live-down 200 200', '@fixture live down delivered'); await f.host('live-up 200 200', '@fixture live up delivered');
+  await wait(() => trusted(f, 'click').some(e => e.x === 200));
+  return elapsed;
+}
+
+test('real CEF mouse: an unconfirmed takeover is abandoned when its adopt is cancelled; a late confirmation is ignored', { skip: !enabled, timeout: 40000 }, async t => {
+  await unconfirmedTakeover(t, null, /adopt-timeout/);
+});
+
+test('real CEF mouse: an unconfirmed takeover is abandoned at its native deadline, frees the gate and keeps live resync honest', { skip: !enabled, timeout: 40000 }, async t => {
+  const elapsed = await unconfirmedTakeover(t, 1500, /cleanup-unverified/);
+  assert.ok(elapsed < 4500, `the native deadline fired before the core's adopt deadline (${elapsed} ms)`);
+});
+
+test('real CEF mouse: Stop during a back+left chord shows only the tagged cancel, never an untagged cleanup move', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await send('down', .25, .5, 3, 8); await send('down', .25, .5, 0, 9); await f.command('clear-dom');
+  await f.control('release'); await wait(() => domOf(f).some(e => e.type === 'lostpointercapture'));
+  const dom = domOf(f);
+  assert.deepEqual(dom.filter(e => e.type === 'pointercancel').map(e => e.tagged), [true], 'exactly one tagged pointercancel');
+  assert.deepEqual(dom.filter(e => ['pointermove', 'mousemove', 'pointerup', 'mouseup', 'click', 'auxclick'].includes(e.type)).map(e => e.type), [], `no cleanup move or activation: ${JSON.stringify(dom.map(e => e.type))}`);
+  assert.equal(f.state.phase, 'realtime');
+  // The page does observe mousemove: a live move after release reaches it, so the empty list above is meaningful.
+  // Moves do not report on their own; the click after them flushes the page's event list.
+  await f.host('live-move 170 240', '@fixture live move delivered');
+  await f.host('live-down 170 240', '@fixture live down delivered'); await f.host('live-up 170 240', '@fixture live up delivered');
+  await wait(() => trusted(f, 'click').length > 0); assert.ok(trusted(f, 'mousemove').length > 0, 'the page sees live mousemove');
+});
+
 // ---- Sole reader -> existing recorder backend -> real broker -> actual CEF mouse sink. ----
 // Synthetic v3 clips in the writer's storage format (core never imports recorder internals; the owner test covers the
 // writer -> reader identity). The fixture owns the recordedInputV1 capability it gives the unchanged plugin, and presents

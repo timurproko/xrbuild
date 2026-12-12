@@ -20,3 +20,12 @@ test('failed live changes discard queued live intent but retain unrelated recove
   assert.deepEqual(reverted,{name:'Edited',inputs:[]});assert.equal(writer.entry('app').edits.size,1);assert.match(writer.entry('app').error.message,/refused/);
   refuse=false;await writer.retry('app');assert.deepEqual(current,{name:'Edited',inputs:[]},'retry cannot resurrect failed input choices');
 });
+
+test('a failed read before a retry keeps the queued intent and reports the read error',async()=>{
+  let fail=false;const failure=Error('offline');
+  const writer=new SettingsWriter({read:async()=>{if(fail)throw failure;return{manifest:{inputs:['keyboard']}};},write:async()=>{throw Error('unused');}});
+  await writer.enqueue('app',{inputs:[]},{inputs:['mouse']});
+  assert.match(writer.entry('app').error.message,/inputs changed in another editor/);
+  fail=true;await writer.retry('app');
+  assert.equal(writer.entry('app').error,failure);assert.deepEqual(writer.overlay('app',{inputs:['keyboard']}),{inputs:['mouse']});
+});

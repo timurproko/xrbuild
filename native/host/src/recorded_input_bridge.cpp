@@ -89,7 +89,11 @@ constexpr char kMouseGuard[] = R"JS((function (receipt) {
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mousemove', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu', 'drop', 'dragend'])
     add.call(window, type, observe, { capture: true });
   add.call(window, 'wheel', observe, { capture: true, passive: true });
-  return function arm(token, expect, suppress) { armed = { token, expect, suppress, index: 0, events: [], posted: false }; settle(armed); };
+  return function arm(token, expect, suppress) {
+    // An abandoned plan disarms only its own token: a stale guard must never suppress later live input.
+    if (expect === null) { if (armed && armed.token === token) armed = null; return; }
+    armed = { token, expect, suppress, index: 0, events: [], posted: false }; settle(armed);
+  };
 }))JS";
 void injectReplayMouse(CefRefPtr<CefBrowser> browser, const mouse::NativeEvent& e, const std::function<void()>& transition) { injectMouse(browser, e, transition); }
 struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
@@ -206,8 +210,25 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     // Arm the private document guard first; native input is sent only after it confirms (no IPC ordering guess).
     auto message = CefProcessMessage::Create("recorded-input-mouse"); message->GetArgumentList()->SetString(0, id);
     message->GetArgumentList()->SetString(1, tx.plan.guard(tx.token).dump());
+    const bool takeover = tx.kind == MouseTx::Takeover; const uint64_t token = tx.token;
     mouseTx[slot] = std::move(tx);
     if (s.frame && s.frame->IsValid()) s.frame->SendProcessMessage(PID_RENDERER, message);
+    // A takeover has its own deadline: an unconfirmed guard must not keep the gate (and live input muted) forever.
+    if (takeover) CefPostDelayedTask(TID_UI, new Task([weak = weak_from_this(), id, token] { if (const auto p = weak.lock()) p->mouseTakeoverExpired(id, token); }), takeoverDeadlineMs);
+  }
+  int64_t takeoverDeadlineMs = 5000;
+  /** The takeover's adopt operation was cancelled or timed out: abandon it, keep live resync. Late receipts miss by token. */
+  void mouseTakeoverAbandon(const std::string& id, bool expired) {
+    if (!mouseTx[1] || mouseTx[1]->scope != id || mouseTx[1]->kind != MouseTx::Takeover) return;
+    auto tx = std::move(*mouseTx[1]); mouseTx[1].reset();
+    if (auto found = scopes.find(id); found != scopes.end() && found->second.frame && found->second.frame->IsValid()) {
+      auto message = CefProcessMessage::Create("recorded-input-mouse"); message->GetArgumentList()->SetString(0, id);
+      message->GetArgumentList()->SetString(1, Json{{"token", tx.token}, {"disarm", true}}.dump()); found->second.frame->SendProcessMessage(PID_RENDERER, message);
+    }
+    if (expired) mouseFailed(id, 1, tx, "cleanup-unverified"); else mouseAbandon(id, true);
+  }
+  void mouseTakeoverExpired(const std::string& id, uint64_t token) {
+    if (!closed && mouseTx[1] && mouseTx[1]->scope == id && mouseTx[1]->token == token) mouseTakeoverAbandon(id, true);
   }
   void mouseRequest(const std::string& id, Scope& s, const Json& packet) {
     const std::string slotName = packet.at("slot"); const uint64_t seq = packet.at("seq");
@@ -299,6 +320,7 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
       if (type == "cancel") {
         const auto operation = packet.at("id").get<uint64_t>(); s.operations.erase(operation); s.mouseEvents.erase(operation);
         if (mouseTx[0] && mouseTx[0]->scope == id && mouseTx[0]->op == operation) mouseTx[0].reset();
+        if (mouseTx[1] && mouseTx[1]->scope == id && mouseTx[1]->kind == MouseTx::Takeover && mouseTx[1]->op == operation) mouseTakeoverAbandon(id, false);
         post(s.frame, id, {{"version", 1}, {"type", "cancel"}, {"id", operation}}); return;
       }
       const auto operation = packet.at("id").get<uint64_t>();
@@ -388,6 +410,7 @@ bool BrowserBridge::liveMouse(const mouse::LiveInput& input) {
   return deliver;
 }
 void BrowserBridge::onMouseTransition(std::function<void()> transition) { p_->mouseTransition = std::move(transition); }
+void BrowserBridge::setTakeoverDeadline(int64_t ms) { p_->takeoverDeadlineMs = ms; }
 void BrowserBridge::mouseFocusLost() {
   if (!p_->mouse.gated()) return;
   auto found = p_->scopes.find(p_->mouseScope); if (found == p_->scopes.end()) return;
@@ -511,6 +534,10 @@ bool RendererBridge::message(CefRefPtr<CefProcessMessage> message) {
       const auto text = args->GetString(1).ToString(); if (text.size() > kResponseBytes) throw std::invalid_argument("native-bound");
       const auto guard = parseLaneJson(text); const auto token = guard.at("token").get<uint64_t>();
       if (released_ || !guardArm_ || !context_ || !context_->IsValid() || !context_->Enter()) return true; // never confirms: input is not sent
+      if (guard.value("disarm", false)) { // token-bound, no receipt
+        guardArm_->ExecuteFunctionWithContext(context_, nullptr, {CefV8Value::CreateDouble(static_cast<double>(token)), CefV8Value::CreateNull(), CefV8Value::CreateNull()});
+        context_->Exit(); return true;
+      }
       CefRefPtr<CefV8Value> expect = CefV8Value::CreateArray(static_cast<int>(guard.at("expect").size())), suppress = CefV8Value::CreateArray(static_cast<int>(guard.at("suppress").size()));
       int i = 0; for (const auto& types : guard.at("expect")) {
         auto list = CefV8Value::CreateArray(static_cast<int>(types.size())); int j = 0;

@@ -11,6 +11,7 @@ import { containedModule, containedPath, pluginPackageDirs, resolvePluginCatalog
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
 import { loadedFrom, type LoadedFrom } from './plugin-reload.ts';
+import { admitRunDeclaration, type CheckedRunDeclarationV1, type PlatformRunDeclarationV1 } from './run-declarations.ts';
 
 /** One identity field the packager needs per project (stored in the manifest's `plugins.<platform>` section). */
 export interface IdentityField {
@@ -232,6 +233,11 @@ export interface PackagerMetadata {
    * (host: the in-app Debug overlay; webxr: none). `debugOverlay`: the app's Debug overlay takes effect on this platform.
    */
   capabilities?: { debugOverlay?: boolean };
+  /**
+   * Optional version-one Run declaration: the platform's Run parameters, capabilities and feature tabs as passive data.
+   * Checked at discovery; an invalid one is reported and ignored, and absence keeps the target's behavior.
+   */
+  run?: PlatformRunDeclarationV1;
   identityFields: IdentityField[];
   validate(identity: Record<string, unknown>): IdentityError[];
   /** Job-only machine preparation before content staging. Never runs from status/discovery or accepts target paths. */
@@ -255,6 +261,8 @@ export interface FoundPackager {
   plugin?: ResolvedPlugin;
   /** Where it was loaded from: the plugin folder inside an application component generation, or null from source. */
   loaded?: LoadedFrom;
+  /** Its checked Run declaration; absent when it declares none or its declaration was refused. */
+  run?: Readonly<CheckedRunDeclarationV1>;
 }
 
 export interface PackagerDiscovery {
@@ -326,7 +334,9 @@ export async function discoverPackagers(repo: string, workspace: string): Promis
       const p = useFactory && typeof mod.createPackager === 'function' ? await mod.createPackager(await pluginServiceContext(plugin!, workspace, repo, resolved.runtimeRoot)) : legacy;
       if (!isPackager(p)) throw new Error(`the module does not export a packager (name, identityFields, validate, build; target ${BUILD_TARGETS.join(' or ')} when set)`);
       if (!useFactory && plugin) p.context = await pluginServiceContext(plugin, workspace, repo, resolved.runtimeRoot);
-      found.push({ packager: p, dir, ...(plugin ? { plugin, loaded: loadedFrom(plugin, dir, resolved.runtimeRoot, xrBuild) } : {}) });
+      const run = admitRunDeclaration(p.run, { pluginKey: plugin?.key ?? null, platform: p.name, where }, p);
+      if (run.problem) problems.push(run.problem);
+      found.push({ packager: p, dir, ...(run.declaration ? { run: run.declaration } : {}), ...(plugin ? { plugin, loaded: loadedFrom(plugin, dir, resolved.runtimeRoot, xrBuild) } : {}) });
     } catch (e) {
       problems.push(`${where}: ${(e as Error).message}`);
     }

@@ -4,7 +4,7 @@
   "private": true,
   "description": "Local developer control panel: projects, builds, packages, runs on the display, debug views",
   "type": "module",
-  "exports": { "./packaging": "./src/packaging.ts", "./testing": "./src/testing.ts", "./dev": "./src/dev.ts", "./extensions": "./src/panel-extensions.ts", "./raw-hand-publications": "./src/raw-hand-publications.ts", "./recorded-input": "./src/recorded-input.ts", "./capture-targets": "./src/capture-targets.ts", "./delivered-app-input": "./src/delivered-app-input.ts", "./managed-recorded-input": "./src/managed-recorded-input.ts" },
+  "exports": { "./packaging": "./src/packaging.ts", "./testing": "./src/testing.ts", "./dev": "./src/dev.ts", "./extensions": "./src/panel-extensions.ts", "./raw-hand-publications": "./src/raw-hand-publications.ts", "./recorded-input": "./src/recorded-input.ts", "./capture-targets": "./src/capture-targets.ts", "./delivered-app-input": "./src/delivered-app-input.ts", "./run-declarations": "./ui/run-declaration.js", "./managed-recorded-input": "./src/managed-recorded-input.ts" },
   "dependencies": {
     "@app/runtime": "workspace:*",
     "@xr-build/app-icon": "workspace:*",
@@ -28,6 +28,7 @@
   "scripts": {
     "start": "node src/server.ts --open",
     "test:serve": "node test/http-server.fixture.ts",
-    "test": "node --test --test-concurrency=2 \"test/**/*.test.ts\""
+    "test": "node --test --test-concurrency=2 \"test/**/*.test.ts\"",
+    "test:run-model": "node --test --test-concurrency=2 test/run-model.test.ts test/run-preset-model.test.ts test/platform-state.test.ts test/settings-save-state.test.ts test/run-declaration-parity.test.ts test/run-parameter-summary.test.ts test/platform-order.test.ts"
   }
 }
