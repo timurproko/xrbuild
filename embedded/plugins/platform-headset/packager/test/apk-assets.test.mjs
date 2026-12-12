@@ -12,9 +12,9 @@ async function fixture(t){
  const scratch=process.env.XRB_TEST_ROOT??path.resolve('.artifacts');await fs.mkdir(scratch,{recursive:true});
  const root=await fs.mkdtemp(path.join(scratch,'apk-assets-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  const tree=async(name,files)=>{const dir=path.join(root,name),inventory={};for(const[relative,value]of Object.entries(files)){const file=path.join(dir,relative);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,value);inventory[relative]=createHash('sha256').update(value).digest('hex');}return{root:dir,files:inventory};};
- const built=await tree('built',{'app/index.html':'<html>test</html>','app/_chunks/data.js':'export const chunk=1;'});
+ const built=await tree('built',{'app/index.html':'<html>test</html>'});
  const source=await tree('source',{'package.json':JSON.stringify({imports:{'#hidden':'./.hidden/required.js'}}),'.hidden/required.js':'export const hidden=true;','_parts/helper.js':'export const part=1;','vendor/runtime/.compiled/index.js':'export const compiled=1;'});
- return{root,assets:{built,source}};
+ return{root,built,assets:{source}};
 }
 
 test('final APK verifier requires exact stored or deflated inventory bytes, including hidden/underscore assets',async t=>{
@@ -23,11 +23,19 @@ test('final APK verifier requires exact stored or deflated inventory bytes, incl
  const zip=zipFixture(entries,{deflate:true}),offset=zip.readUInt32LE(zip.length-22+16),block=Buffer.from('test-only APK signing block');
  const signed=Buffer.concat([zip.subarray(0,offset),block,zip.subarray(offset)]);signed.writeUInt32LE(offset+block.length,signed.length-22+16);
  assert.equal(verifyApkAssets(signed,f.assets),true,'a signing block before the central directory does not change entry hashes');
- for(const name of['assets/source/.hidden/required.js','assets/source/_parts/helper.js','assets/app/_chunks/data.js']){
+ for(const name of['assets/source/.hidden/required.js','assets/source/_parts/helper.js','assets/source/vendor/runtime/.compiled/index.js']){
   assert.throws(()=>verifyApkAssets(zipFixture(entries.filter(([entry])=>entry!==name)),f.assets),new RegExp('missing verified asset '+name.replaceAll('.','\\.')));
   assert.throws(()=>verifyApkAssets(zipFixture(entries.map(([entry,bytes])=>[entry,entry===name?Buffer.from('changed'):bytes])),f.assets),/hash mismatch/);
  }
  assert.throws(()=>verifyApkAssets(zipFixture([...entries,['assets/source/extra.js','unexpected']]),f.assets),/unexpected verified-tree asset/);
+ // The app runs from its published page: executable app assets in the APK are rejected, and an inventory carrying
+ // them is refused before anything is written or checked.
+ for(const name of['assets/app/index.html','assets/app/_chunks/data.js'])assert.throws(()=>verifyApkAssets(zipFixture([...entries,[name,'<html>local</html>']]),f.assets),/unexpected verified-tree asset/);
+ assert.throws(()=>verifyApkAssets(zipFixture(entries),{built:f.built,source:f.assets.source}),/no local app files/);
+ await assert.rejects(embedAssets(path.join(f.root,'refused'),{built:f.built,source:f.assets.source}),/no local app files/);
+ await assert.rejects(fs.access(path.join(f.root,'refused')));
+ const written=path.join(f.root,'written');await embedAssets(written,{built:{root:f.built.root,files:{}},source:f.assets.source});
+ assert.deepEqual(await fs.readdir(path.join(written,'app/src/main/assets')),['source'],'only the source archive is written');
  assert.throws(()=>verifyApkAssets(zipFixture([...entries,entries[0]]),f.assets),/ambiguous ZIP member/);
 });
 

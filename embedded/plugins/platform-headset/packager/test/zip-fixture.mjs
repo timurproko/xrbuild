@@ -17,7 +17,7 @@ export function zipFixture(entries,{deflate=false}={}){
 }
 export async function assetEntries(assets){
  const entries=[];
- for(const[tree,prefix,base]of[[assets.built,'app/','app'],[assets.source,'','source']])for(const name of Object.keys(tree.files))if(name.startsWith(prefix))entries.push([`assets/${base}/${name.slice(prefix.length)}`,await fs.readFile(path.join(tree.root,name))]);
+ for(const name of Object.keys(assets.source.files))entries.push([`assets/source/${name}`,await fs.readFile(path.join(assets.source.root,name))]);
  return entries;
 }
 export async function apkFixture(assets,options){return zipFixture([['AndroidManifest.xml','test-only manifest'],...await assetEntries(assets)],options);}

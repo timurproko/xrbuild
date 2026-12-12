@@ -24,16 +24,14 @@ A target SHALL be able to request the staged source tree as a second read-only i
 
 ### Requirement: Embed option per platform
 
-Every package platform SHALL offer an Embed setting, checked by default. When checked, the package SHALL contain the built app and run it locally. When unchecked, the package SHALL open the app's published address, and Build SHALL be refused before a job starts while the app has no published address.
+Every package platform except Headset SHALL offer an Embed setting, checked by default. When checked, the package SHALL contain the built app and run it locally. When unchecked, the package SHALL open the app's published address, and Build SHALL be refused before a job starts while the app has no published address. Headset SHALL instead use its fixed published immersive launch policy.
 
 #### Scenario: Default package
-
-- **WHEN** an app is packaged for any platform without changing Embed
+- **WHEN** an app is packaged for a non-Headset platform without changing Embed
 - **THEN** the package contains the built app and runs without network access
 
 #### Scenario: Unembedded package of an unpublished app
-
-- **WHEN** Embed is unchecked and the app has no published address
+- **WHEN** Embed is unchecked on a non-Headset platform and the app has no published address
 - **THEN** Build is disabled and its tooltip says to publish the app first or check Embedded, with no error shown
 
 ### Requirement: Hosted hand targets expose reconstructable output
@@ -305,7 +303,7 @@ Run and Build SHALL show one selected platform per project, matched by slot of t
 
 ### Requirement: Shared platform Run declaration
 
-Each supported platform SHALL have one ordered, checked Run declaration of parameter identity, label, control, options, default, conditions, preset participation, summary policy, admitted bindings, capabilities and feature-owned tabs. Desktop, Browser and declaring plugins SHALL use the same contract, gathered in one owner-bound registry. Server-side Run preset processing SHALL derive parameters and keys from it.
+Each supported platform SHALL have one ordered, checked Run declaration covering parameters, controls, options, defaults, conditions, presets, summaries, safe bindings, capabilities and feature tabs in an owner-bound registry. Page fields, snapshots, preset application, selected-preset and preference keys, defaults, summaries, feature sections, preset lifecycle and server presets SHALL consume that declaration without per-platform factories or copied parameter lists.
 
 #### Scenario: Desktop and Browser use the public shape
 - **WHEN** either built-in platform's Run declaration is read from the registry
@@ -314,6 +312,51 @@ Each supported platform SHALL have one ordered, checked Run declaration of param
 #### Scenario: Server presets follow the declaration
 - **WHEN** a Run preset is saved, validated, classified or used by Build or Export
 - **THEN** its parameters and stored keys come from the owning platform's checked declaration and bindings, without a fixed per-platform key list
+
+#### Scenario: Page fields and feature sections share declared behavior
+- **WHEN** a platform's Run fields, Run dialog fields or feature settings sections are rendered
+- **THEN** their parameters, defaults, labels, locks and conditions come from the checked declaration of the platform's registry owner
+- **AND** existing per-consumer behavior, presentation, wording and storage compatibility remain unchanged, including the disabled-provider Fullscreen difference
+
+#### Scenario: Optimistic platform saves
+- **WHEN** platform presses, surface switches, Run pins or slot-order drops overlap with save acknowledgements, failures or project refreshes
+- **THEN** the page follows the latest owned optimistic state and rolls back when that intent fails
+- **AND** older completions cannot settle a newer request or change another project's selection
+
+#### Scenario: Preset menu lifecycle follows the declaration
+- **WHEN** the person selects, saves, overwrites, duplicates, renames, deletes, reorders or resets a Desktop, Browser or Headset Run preset through its menu
+- **THEN** the checked declaration determines the menu's platform list, selected-versus-Custom comparison, copied values and reset defaults
+- **AND** existing routes, captured revisions, record formats, refusal wording and choice timing remain unchanged, deletion keeps current values as Custom, and other platforms' records keep their positions during reorder
+
+#### Scenario: Page values and preset application use the checked owner
+- **WHEN** Run, its dialog, Build or Export reads current values, applies a preset or resets Desktop, Browser or Headset values
+- **THEN** the checked owner's model determines snapshots, application patches, selected-versus-Custom state and defaults
+- **AND** another owner's preset is refused with existing wording, unavailable Hands stays saved but excluded from current offered values, Dev server stays outside presets, and supplied surface facts retain their meaning
+
+#### Scenario: Preference identity and fallback remain compatible
+- **WHEN** the page resolves a selected-preset key or a Run preference with current, legacy or absent saved values
+- **THEN** selected-preset suffixes and preference keys remain exact, current values take precedence over legacy aliases, and legacy preference copying keeps main's existing timing
+- **AND** missing Fullscreen preferences fall back to run defaults and the manifest as before, while explicit false wins and ordinary default resolution does not rewrite user state
+
+#### Scenario: Page summary consumes declared observations
+- **WHEN** Desktop, Browser or Headset Run values are summarized
+- **THEN** the checked owner's effective values and declaration determine chip text, order and visibility without per-platform chip lists
+- **AND** true visible switches emit only their label, false or hidden switches emit nothing, selected choice labels and empty-input wording remain exact, and Dev server never emits a chip
+
+#### Scenario: Summary and field availability remain consumer-specific
+- **WHEN** a saved display is unavailable, providers are loading or unavailable Hands is retained in the manifest
+- **THEN** main's per-consumer wording remains unchanged, including unavailable field suffixes and cached provider names or existing raw-ID and monitor fallbacks in chips
+- **AND** unavailable Hands remains excluded from chips, while a disabled external display with Fullscreen saved off still contributes Fullscreen to chips without changing its saved-false field
+
+#### Scenario: Auto cursor preview does not depend on preset record shape
+- **WHEN** a declared host platform uses owner-qualified parameter records and the cursor style is Auto
+- **THEN** the preview follows the model-resolved backend display and 2D state, showing the system pointer except for a 3D external display's arrow
+- **AND** an absent legacy record field does not force the arrow
+
+#### Scenario: Wrong-owner refusal precedes preference effects
+- **WHEN** a preset for another platform is applied while only legacy Run preference keys exist
+- **THEN** application refuses with "Choose a Run preset for the selected platform" before copying preferences or writing any manifest or settings
+- **AND** the refusal causes no render or reload effects
 
 ### Requirement: Headless deterministic Run behavior
 
@@ -383,3 +426,82 @@ The headless models SHALL reproduce main's Desktop, Browser and Headset field or
 #### Scenario: A disabled external display provider
 - **WHEN** a saved external display's provider is disabled and Fullscreen is saved off
 - **THEN** the Fullscreen field shows the saved value as main's switch does, while chips and Custom comparison count the display as fullscreen as main's current values do
+
+### Requirement: Headset has one published immersive launch policy
+
+Headset SHALL package only the app's canonical published HTTPS page using the existing Online immersive browser launcher and XR-entry request. It SHALL expose no Embedded, Framed or startup choice in UI, presets, saved output or packager input. No local WebView or bundled-content execution path SHALL remain. The verified source archive, signing identity and final-artifact integrity checks SHALL remain supported.
+
+#### Scenario: Ordinary Headset package
+- **WHEN** the person builds a current published app for Headset
+- **THEN** the APK opens that HTTPS app directly in immersive XR using the existing Online launch path
+- **AND** no executable built-app assets or local-content server are included, while the verified source inventory remains included
+
+#### Scenario: Legacy Embedded setting
+- **WHEN** a Headset project or preset contains an old Embedded value, including an explicit enabled value or the old implicit default
+- **THEN** reading it neither rewrites storage nor reports an error, and its effective policy is Online plus Immersive
+- **AND** an explicit settings or preset save omits that obsolete Headset choice without dropping other settings, and no Embedded input reaches the Headset target
+
+### Requirement: Headset Build requires a live publication
+
+Headset Build SHALL require a live canonical HTTPS publication of the app, read from the publication status the panel already shows for Publish. Without one, Build SHALL be disabled with a short message and an existing-style Go to Publish action, and the server SHALL refuse a direct Build request before any job starts, without publishing automatically or accepting a caller-provided launch URL. With one, Build SHALL package the launcher for that URL.
+
+#### Scenario: Not published
+- **WHEN** the app has no live publication at its selected route
+- **THEN** Build is disabled and shows "Publish this app before building for Headset." with Go to Publish, which opens the app's Publish tab and starts no job
+
+#### Scenario: Published
+- **WHEN** the app's selected HTTPS route is live
+- **THEN** no publication warning is shown and Build is available subject to existing toolchain, signing and job checks
+- **AND** the package opens whatever is live at that URL, with no check that it matches the local source
+
+#### Scenario: Request bypasses the page
+- **WHEN** a Build request for an unpublished app reaches the server directly
+- **THEN** it is refused with 409 before any job starts and the project is not rewritten
+
+#### Scenario: Other platforms
+- **WHEN** an app is built for Desktop, Browser or Station
+- **THEN** their Embed choice and publication behavior are unchanged
+
+### Requirement: Headset publication uses the selected Run choice
+
+Publishing or updating an app for its selected Headset Build slot SHALL stamp the effective saved Run preset or checked Custom values and the app's resolved LEFT/RIGHT controller mappings into the actual published page. Switching to Publish SHALL NOT substitute another platform's input settings. Realistic controller models SHALL include their required same-origin assets.
+
+#### Scenario: Custom values survive the Publish platform switch
+- **WHEN** the person chooses Hands, Controllers, Controller models and Hand ray in Headset Build and publishes after switching to Publish
+- **THEN** the published page declares those exact normalized values even though the app's current Run platform is not Headset
+- **AND** opening that page applies them at runtime without fetching panel settings
+
+#### Scenario: Selected saved Run preset
+- **WHEN** a Headset Run preset is selected for Build and the app is published or updated
+- **THEN** the server resolves that preset through its checked platform declaration and stamps its effective values, not the current non-Headset platform's values
+- **AND** declaration-owned preset equivalence matches the Run menu, including omitted versus explicit defaults, without changing its lifecycle, record format or other platforms' behavior
+
+#### Scenario: Missing or unavailable preset
+- **WHEN** a selected Headset Run preset has disappeared or its declaration is unavailable
+- **THEN** a missing preset uses the supplied checked Custom snapshot with a notice, or is refused when none is supplied, and an unavailable declaration cannot apply unchecked settings
+
+#### Scenario: Resolved controller bindings
+- **WHEN** the app's mapping preset or Custom bindings are changed for either controller and the app is published
+- **THEN** the published page contains both controllers' resolved bindings and the mapping identity and revision, including edits that retain the same mapping ID
+
+#### Scenario: Realistic controller assets
+- **WHEN** Controllers is enabled with Realistic models at publication
+- **THEN** the published output includes the required model files, manifest, licence and notice at the runtime's same-origin paths
+- **AND** Off or Simple ray does not add those model assets
+
+### Requirement: Headset Build explains publication-owned input settings
+
+Headset Build SHALL show one existing-style help line stating that changing its input settings or controller mappings requires re-publishing and that rebuilding the launcher alone does not apply them. This SHALL NOT introduce freshness detection, an extra publication state, automatic publishing or another Publish settings card.
+
+#### Scenario: Changed settings on an already published app
+- **WHEN** the person changes a Headset input option, Run preset or controller binding after publishing
+- **THEN** Build explains that the settings require re-publishing while remaining available under the existing live-publication guard
+- **AND** building alone leaves the live page unchanged
+
+#### Scenario: Publication updates an existing launcher
+- **WHEN** the person re-publishes changed input settings or mappings at the same canonical route
+- **THEN** the already installed launcher uses those published settings on its next page load without an APK rebuild solely for those settings
+
+#### Scenario: Unrelated platforms
+- **WHEN** the selected Build slot is not Headset
+- **THEN** its publication and input behavior is unchanged and no Headset re-publish hint is shown

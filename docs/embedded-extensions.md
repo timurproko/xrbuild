@@ -268,7 +268,8 @@ run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: 
   while its condition holds; a `live` switch shows the running app's reported value while it runs.
 - Conditions (`visibleWhen`, `disabledWhen`, `forced`, `tooltipWhen`, option `availableWhen`, tab `visibleWhen`) are data only:
   `equals`, `includes`, `all`, `any`, `not` over declared parameters, core-registered facts and declared capabilities.
-  References must exist and must not form a cycle.
+  References must exist and must not form a cycle. The `surface` fact is the tab the app's settings are shown on:
+  `run`, `build` or `publish`.
 - A plugin's values are stored in its own namespace; bindings into other manifest paths, browser preferences or
   existing preset record shapes are reviewed compatibility data that core admits per owner (today the bundled Headset
   keeps its `headset` settings). A workspace plugin cannot claim them.
@@ -289,6 +290,15 @@ and reading never rewrites the file. A preset whose platform is not available no
 exactly as stored through rename, reorder and delete of presets, but cannot be overwritten or used to build until its
 owner is back. Owner-qualified records are new: an older XR Build reports a store holding one as invalid, so downgrading
 after saving a plugin platform preset is not supported (delete that preset first).
+
+The page now consumes that same checked declaration for fields, feature tabs, preset lifecycle, current values,
+application, defaults, selected/Custom state and summary chips. Summaries use effective values in declaration order:
+visible true switches show their label, false or hidden switches show nothing, choices use their selected labels,
+and `summary: false` excludes a parameter (Dev server stays outside presets and chips). A plugin's owner-qualified
+record does not need a separate chip renderer. Display source chips retain existing monitor/provider names and cached
+loading fallbacks; unavailable field wording and the disabled-provider Fullscreen difference remain per-consumer
+compatibility behavior. Actual launch guards and backend dispatch remain explicit; this does not add Headset Run
+support or change packaging/publication policy. The declaration-only extensibility acceptance suite is separate work.
 
 ## Raw hand publications (optional server capability version 1)
 
@@ -833,8 +843,8 @@ its direct compatibility API also enters the pipeline, never using compiled-in d
 The fixed archive capability accepts checked paths, not commands. Optional trusted `prepare` hooks can bind reviewed,
 zero-argument external-tool operations with explicit read resources and exact lock-file grants. Only those operations
 may start native tools; they do not grant ordinary build code subprocess or machine-file access. The bundled headset
-operation embeds the built app and the shared staged source into generated assets before signing, without reading
-plugin folders or include files. See the [target and capability contract](packager-setup.md#pipeline-target-contract).
+operation embeds only the shared staged source into generated assets before signing (never built-app files: the package
+opens the published page), without reading plugin folders or include files. See the [target and capability contract](packager-setup.md#pipeline-target-contract).
 Preparation/tool libraries/native processes are trusted installed code, not a hostile-code or OS filesystem sandbox;
 reviewed operations must bind commands, output paths and credentials, preserve user state and never activate devices
 implicitly.

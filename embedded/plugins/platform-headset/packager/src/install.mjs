@@ -429,8 +429,8 @@ export async function installLibrary(context, {log, buildApk, serveIcon, npm = r
     const toolchain = {library, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, manifestOptions: {...LIBRARY.manifestOptions}};
     // A plain marker error: the build wrapper rewrites thrown values into Errors, keeping only their message.
     const WARMED = 'headset warm-up build complete', stop = Error(WARMED);
-    for (const embed of [false, true]) await buildApk({embed, projectDir: path.join(warm, embed ? 'embedded' : 'mobile'), cacheDir: userHome, packageId: 'com.xrbuild.warmup', title: 'Warmup', host: 'example.com', scopePath: '/',
-      iconUrl: icon.url, version: '0.1.0', versionCode: 1, assets: {built: {root: warm, files: {}}, source: {root: warm, files: {}}},
+    await buildApk({projectDir: path.join(warm, 'mobile'), cacheDir: userHome, packageId: 'com.xrbuild.warmup', title: 'Warmup', host: 'example.com', scopePath: '/',
+      iconUrl: icon.url, version: '0.1.0', versionCode: 1, assets: {source: {root: warm, files: {}}},
       keystore: path.join(warm, 'unused.keystore'), alias: 'unused', password: 'unused-warmup', log}, toolchain,
       async (command, dir, env) => { await gradle(command, dir, env, log, signal); throw stop; }).catch(error => { if (error?.message !== WARMED) throw error; });
   } finally {
@@ -450,7 +450,7 @@ export async function installLibrary(context, {log, buildApk, serveIcon, npm = r
   const files = await inventory(root);
   const descriptor = {version: 1, reviewed: true,
     source: {url: LIBRARY.url, version: LIBRARY.version, sha256: LIBRARY.sha256, license: 'Apache-2.0', notice: LIBRARY.notice},
-    module: LIBRARY.module, files, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, gradleReadOnlyCache: readOnly, embeddedWebViewVersion: 1, manifestOptions: {...LIBRARY.manifestOptions}};
+    module: LIBRARY.module, files, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, gradleReadOnlyCache: readOnly, manifestOptions: {...LIBRARY.manifestOptions}};
   await fs.writeFile(path.join(config, 'toolchain.json'), JSON.stringify(descriptor, null, 1) + '\n');
   await saveConfig({toolchainConfigured: true, toolchainFile: 'toolchain.json'});
   await record(config, {library: {version: LIBRARY.version, path: root, files: files.length}});

@@ -97,6 +97,27 @@ export const BASELINE_CHIPS: Array<{ platform: BaselinePlatform; values: Record<
   { platform: 'headset', values: { inputs: [], headset: { hands: false, controllers: false, handRay: false, controllerModels: 'realistic' } }, chips: ['No input'] },
 ];
 
+/** Page summary cases captured against main 92eb7ffd's actual renderer BEFORE replacing chip consumers. */
+export const BASELINE_PAGE_CHIPS = [
+  { name: 'Desktop named monitor', manifest: { display: 'desktop', plugins: { desktop: { monitor: 2 } }, inputs: ['keyboard', 'mouse'] }, monitors: [{ index: 2, name: 'Work screen' }], chips: ['Work screen', 'Keyboard, Mouse'] },
+  { name: 'Desktop missing monitor fallback', manifest: { plugins: { desktop: { monitor: 3 } }, inputs: [] }, monitors: [{ index: 0, name: 'Main' }], chips: ['Monitor 4', 'No input'] },
+  { name: 'Desktop known provider with mode', manifest: { display: 'stereo-panel', inputs: ['mouse'] }, providers: [{ role: 'display', name: 'stereo-panel', screenName: 'Wall', displayMode: '3D' }], chips: ['Wall (3D)', 'Mouse', 'Fullscreen'] },
+  { name: 'Desktop provider name without screen or mode', manifest: { display: 'stereo-panel', inputs: [] }, providers: [{ role: 'display', name: 'stereo-panel' }], chips: ['stereo-panel', 'No input', 'Fullscreen'] },
+  { name: 'Desktop provider screen without mode', manifest: { display: 'stereo-panel' }, providers: [{ role: 'display', name: 'stereo-panel', screenName: 'Wall' }], chips: ['Wall', 'Mouse, Keyboard', 'Fullscreen'] },
+  { name: 'Desktop cached provider while loading', manifest: { display: 'stereo-panel' }, loaded: false, prefs: { 'panel.displayLabel.stereo-panel': 'Wall (3D)' }, chips: ['Wall (3D)', 'Mouse, Keyboard', 'Fullscreen'] },
+  { name: 'Desktop unavailable provider raw ID', manifest: { display: 'missing-display' }, chips: ['missing-display', 'Mouse, Keyboard', 'Fullscreen'] },
+  { name: 'Desktop disabled provider keeps Fullscreen chip', manifest: { display: 'stereo-panel' }, disabled: [{ role: 'display', name: 'stereo-panel' }], prefs: { 'panel.fullscreen.pref-id': '0' }, chips: ['stereo-panel', 'Mouse, Keyboard', 'Fullscreen'] },
+  { name: 'Desktop unavailable Hands and Dev server excluded', manifest: { inputs: ['hand', 'mouse'] }, hands: false, prefs: { 'panel.dev.pref-id': '1' }, chips: ['Primary monitor', 'Mouse'] },
+  { name: 'Desktop all switches on and no input', manifest: { inputs: [] }, prefs: { 'panel.fullscreen.pref-id': '1', 'panel.flat.pref-id': '1', 'panel.dev.pref-id': '1' }, chips: ['Primary monitor', 'No input', 'Fullscreen', '2D'] },
+  { name: 'Browser ignores host provider and unavailable Hands', manifest: { target: 'webxr', display: 'stereo-panel', inputs: ['hand', 'keyboard'] }, hands: false, prefs: { 'panel.dev.pref-id': '1' }, chips: ['Primary monitor', 'Keyboard'] },
+  { name: 'Browser named monitor and switches', manifest: { target: 'webxr', plugins: { desktop: { monitor: 1 } }, inputs: ['mouse', 'keyboard'] }, monitors: [{ index: 1, name: 'Side' }], prefs: { 'panel.fullscreen.pref-id': '1', 'panel.flat.pref-id': '1' }, chips: ['Side', 'Mouse, Keyboard', 'Fullscreen', '2D'] },
+  { name: 'Browser missing monitor while loading', manifest: { target: 'webxr', plugins: { desktop: { monitor: 4 } }, inputs: [] }, loaded: false, chips: ['Monitor 5', 'No input'] },
+  { name: 'Headset defaults ignore host switches and Dev server', manifest: { target: 'webxr', platform: 'headset', display: 'stereo-panel' }, prefs: { 'panel.fullscreen.pref-id': '1', 'panel.flat.pref-id': '1', 'panel.dev.pref-id': '1' }, chips: ['Hands, Controllers', 'Realistic'] },
+  { name: 'Headset Hands without local provider still offered', manifest: { target: 'webxr', platform: 'headset', headset: { controllers: false, handRay: true, controllerModels: 'simple' } }, hands: false, chips: ['Hands', 'Hand ray'] },
+  { name: 'Headset hidden true ray and selected Off model', manifest: { target: 'webxr', platform: 'headset', headset: { hands: false, handRay: true, controllerModels: 'off' } }, chips: ['Controllers', 'Off'] },
+  { name: 'Headset all conditional values hidden', manifest: { target: 'webxr', platform: 'headset', headset: { hands: false, controllers: false, handRay: true, controllerModels: 'simple' } }, chips: ['No input'] },
+];
+
 /** Custom comparison (sameRunValues): whether two value sets start the app the same way. */
 export const BASELINE_SAME: Array<{ name: string; a: Record<string, unknown>; b: Record<string, unknown>; same: boolean }> = [
   { name: 'inputs compare as sets', a: { display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: false, flat: false }, b: { display: 'desktop', monitor: 0, inputs: ['keyboard', 'mouse'], fullscreen: false, flat: false }, same: true },
@@ -119,6 +140,36 @@ export const BASELINE_REFUSED_VALUES: Array<{ name: string; values: unknown; err
   { name: 'unknown headset key', values: { ...BASELINE_RESET.headset, headset: { startMode: 'framed' } }, error: /headset settings are invalid/ },
   { name: 'headset inputs disagree', values: { ...BASELINE_RESET.headset, inputs: ['hand'] }, error: /headset inputs do not match/ },
 ];
+
+/** Menu lifecycle captured from main's mountRunPresets before replacing that consumer. No model-derived answers. */
+export const BASELINE_PRESET_LIFECYCLE = [
+  { kind: 'desktop', chosen: 'desk', record: { id: 'desk', name: 'Desk', display: 'desktop', monitor: 1, inputs: ['mouse'], fullscreen: true, flat: true },
+    values: { display: 'desktop', monitor: 1, inputs: ['mouse'], fullscreen: true, flat: true }, defaults: BASELINE_RESET.desktop },
+  { kind: 'browser', chosen: 'web', record: { id: 'web', name: 'Web', platform: 'browser', display: 'desktop', monitor: 1, inputs: [], fullscreen: false, flat: true },
+    values: { platform: 'browser', display: 'desktop', monitor: 1, inputs: [], fullscreen: false, flat: true }, defaults: BASELINE_RESET.browser },
+  { kind: 'headset', chosen: 'vr', record: { id: 'vr', name: 'VR', display: 'desktop', monitor: 0, inputs: ['hand'], fullscreen: false, flat: false, headset: { hands: true, controllers: false, handRay: true, controllerModels: 'off' } },
+    values: { display: 'desktop', monitor: 0, inputs: ['hand'], fullscreen: false, flat: false, headset: { hands: true, controllers: false, handRay: true, controllerModels: 'off' } }, defaults: BASELINE_RESET.headset },
+] as const;
+
+// A legal old Headset record's constant host fields are ignored in comparison, but Duplicate still copies them.
+export const BASELINE_HEADSET_COPY = {
+  record: { id: 'old-vr', name: 'Old VR', display: 'stereo-panel', monitor: 3, inputs: ['hand', 'controller'], fullscreen: true, flat: true,
+    headset: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' } },
+  values: { display: 'stereo-panel', monitor: 3, inputs: ['hand', 'controller'], fullscreen: true, flat: true,
+    headset: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' } },
+} as const;
+
+export const BASELINE_PRESET_ORDER = {
+  records: [
+    { id: 'd1', name: 'One', ...BASELINE_RESET.desktop },
+    { id: 'b1', name: 'Web', ...BASELINE_RESET.browser },
+    { id: 'h1', name: 'VR', ...BASELINE_RESET.headset },
+    { id: 'd2', name: 'Two', ...BASELINE_RESET.desktop },
+    { id: 'gone', name: 'Unavailable', runPlatform: 'workspace:missing/missing', parameters: { enabled: true } },
+    { id: 'd3', name: 'Three', ...BASELINE_RESET.desktop },
+  ],
+  moved: ['d3', 'b1', 'h1', 'd1', 'gone', 'd2'],
+} as const;
 
 /**
  * Known baseline facts for the browser fixtures run against the merged base before consumers were replaced:

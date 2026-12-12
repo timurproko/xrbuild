@@ -8,7 +8,7 @@ export const RUN_PARAMETER_CONTROLS = Object.freeze(['dropdown', 'multi-select',
 /** Feature-owned settings sections a declaration may show; core registers their content. */
 export const RUN_FEATURE_TABS = Object.freeze(['mouse', 'hands', 'controller-left', 'controller-right', 'debug']);
 /** Facts core observes and supplies to conditions; a declaration cannot invent one. */
-export const RUN_CONTEXT_FACTS = Object.freeze(['surface', 'running', 'busy', 'runReady', 'viewSwitchable', 'handsAvailable', 'handsRun', 'externalDisplay', 'displayUnavailable', 'devAvailable', 'debugAvailable', 'buildsForHeadset']);
+export const RUN_CONTEXT_FACTS = Object.freeze(['surface', 'running', 'busy', 'runReady', 'viewSwitchable', 'handsAvailable', 'handsRun', 'externalDisplay', 'displayUnavailable', 'devAvailable', 'debugAvailable', 'buildsForHeadset', 'testProject']);
 /** Core-registered dynamic option lists and default sources. */
 export const RUN_OPTION_SOURCES = Object.freeze(['displays', 'monitors']);
 export const RUN_DEFAULT_SOURCES = Object.freeze(['runDefaults']);

@@ -38,10 +38,50 @@ async function fixture(t,options={}){
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 
+// Literal baselines intentionally precede the extraction. Expected bytes/fields must not
+// be derived from the adapter, descriptor builder or coordinator under test.
+test('literal baseline: hand track and ordered records across an applied Pause retain their exact shape',async t=>{
+  const f=await fixture(t);await f.start();f.advance(10);f.emit(2,110);await flush();
+  f.advance(10);f.target={...f.target,paused:true,changedAtMs:1020};
+  f.advance(60000);f.emit(3,60120);await flush();
+  f.target={...f.target,paused:false,changedAtMs:61020};
+  f.advance(10);f.emit(4,60130);await flush();f.advance(10);await f.capture.finish();
+  const saved=await f.read();
+  assert.deepEqual(saved.tracks,[{
+    trackId:'hands-0',kind:'hands',schema:{id:'provider-hands-v1',version:1},
+    source:{owner:'workspace:example',id:'native',sourceEpoch:'source-epoch',trackEpoch:'observation-epoch',sessionId:'session',providerVersion:'1.2.3'},
+    capture:{stage:'provider-publication',fidelity:'original-provider-published'},units:'panel-metres:x-right,y-up,z-viewer',
+    clock:{domain:'windows-qpc-ms',mappings:[{segment:0,sourceOriginMs:0,offsetOriginMs:0,scale:1,uncertaintyMs:null}]},
+    initialState:{known:false},bounds:{eventBytes:2097152,stateItems:255,textBytes:0},
+  }]);
+  assert.deepEqual(saved.events,[
+    {trackId:'hands-0',trackSequence:1,clipSequence:1,offsetMs:10,sourceSequence:null,clocks:{captureMs:null,publishMs:null,arrivalMs:null},uncertaintyMs:null,origin:'boundary',data:{type:'clock-segment',mapping:{segment:1,sourceOriginMs:110,offsetOriginMs:10,scale:1,uncertaintyMs:0}}},
+    {trackId:'hands-0',trackSequence:2,clipSequence:2,offsetMs:10,sourceSequence:2,clocks:{captureMs:110,publishMs:111,arrivalMs:null},uncertaintyMs:0,origin:'physical',data:{type:'publication',sample:{sequence:2,captureTimeMs:110,publishTimeMs:111,frame:{type:2,version:2,seq:2,hostTimeMs:111,captureTimeMs:110,trackingHz:60,capabilities:{pinch:true,grab:true,palm:true},hands:[]}}}},
+    {trackId:'hands-0',trackSequence:3,clipSequence:3,offsetMs:30,sourceSequence:null,clocks:{captureMs:null,publishMs:null,arrivalMs:null},uncertaintyMs:null,origin:'boundary',data:{type:'clock-segment',mapping:{segment:2,sourceOriginMs:60130,offsetOriginMs:30,scale:1,uncertaintyMs:0}}},
+    {trackId:'hands-0',trackSequence:4,clipSequence:4,offsetMs:30,sourceSequence:4,clocks:{captureMs:60130,publishMs:60131,arrivalMs:null},uncertaintyMs:0,origin:'physical',data:{type:'publication',sample:{sequence:4,captureTimeMs:60130,publishTimeMs:60131,frame:{type:2,version:2,seq:4,hostTimeMs:60131,captureTimeMs:60130,trackingHz:60,capabilities:{pinch:true,grab:true,palm:true},hands:[]}}}},
+  ]);
+  assert.deepEqual({durationMs:saved.header.durationMs,complete:saved.header.complete,stopReason:saved.header.stopReason,integrity:saved.header.integrity,timeline:saved.header.timeline},
+    {durationMs:40,complete:false,stopReason:'user-prefix',integrity:{endMs:40,reason:'user-prefix'},timeline:{clock:'active-monotonic',pausedTime:'excluded',latenessMs:500}});
+  const s=f.capture.status();assert.deepEqual({phase:s.phase,error:s.error,reason:s.latestSavedPartialReason,saveSerial:s.saveSerial,reservations:f.reservations,releases:f.releases,finishes:f.finishes,handles:f.handleCount},
+    {phase:'saved',error:'',reason:'user-prefix',saveSerial:1,reservations:1,releases:1,finishes:1,handles:0});
+});
+test('literal baseline: eligibility guidance and no-raw capability behavior remain stable',async t=>{
+  const f=await fixture(t);
+  assert.deepEqual(f.capture.status().targets,[{targetId:'app',targetEpoch:'run',headerId:'header',eligible:true,reason:''}]);
+  f.target={...f.target,enabledKinds:['hands','mouse']};
+  assert.equal(f.capture.status().targets[0].reason,'Digital clip integration unavailable: this app enables mouse or keyboard input, which recordings cannot hold yet.');
+  f.target={...f.target,enabledKinds:['hands'],pauseKnown:false};
+  assert.equal(f.capture.status().targets[0].reason,'The target Pause application is unverified.');
+  const missing=createHandsCapture({workspace:f.home,capabilities:{}},{setInterval:()=>null,clearInterval:()=>{}});
+  t.after(()=>missing.close());assert.deepEqual(missing.status().targets,[]);
+  await assert.rejects(missing.start({commandId:'missing',headerId:'header',targetEpoch:'run'}),{message:'Capture requires compatible target, raw-hand and activity capabilities.'});
+  assert.equal(f.reservations,0);
+});
+
 test('discovery is inert; stale, unsupported and shared-busy targets cannot reserve or create files',async t=>{
   const f=await fixture(t);assert.equal(f.capture.status().targets[0].eligible,true);await assert.rejects(fs.stat(path.join(f.home,'recordings')),{code:'ENOENT'});
   f.source.eligible=false;await assert.rejects(f.start(),/fresh/);f.source.eligible=true;
-  f.target={...f.target,enabledKinds:['hands','keyboard']};await assert.rejects(f.start(),/input kinds/);
+  f.target={...f.target,enabledKinds:['hands','keyboard']};await assert.rejects(f.start(),/Digital clip integration unavailable/);
   f.target={...f.target,enabledKinds:['hands']};f.externalBusy=true;await assert.rejects(f.start(),/playback/);f.externalBusy=false;
   assert.equal(f.reservations,0);await assert.rejects(fs.stat(path.join(f.home,'recordings')),{code:'ENOENT'});
 });

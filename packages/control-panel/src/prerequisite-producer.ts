@@ -109,6 +109,20 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Re-reviewed for the mouse review fixes: recorded_mouse.{cpp,h}, recorded_input_bridge.{cpp,h}, main.cpp and the
 // recorded-input CEF fixture add five-button/fractional DevTools routing, live-hold takeover at adoption and native
 // cleanup after core-lane loss. Restoring these inputs alone reproduces 18631d64df5d213a6f7e7cb27d72c59614bff1f87a3a78a126549122267e15a8.
+// Re-reviewed after the PR 189 follow-ups: private native composition start, renderer-ordered capture loss with its
+// deadline fault, new terminal reasons and fixture-only hold/delay commands. No consumer, resource, pin or recipe change.
+// Re-reviewed after applied Desktop Pause: the observer's document frame hook, kSetAppliedPause/kAppliedPauseStatus/
+// kPauseApplied host channel ids and decoders, main.cpp routing (no kPause=1 for hooked runs) and fixture commands.
+// Re-reviewed after the applied-Pause panel fixture: the delivered-input-tests target links status_report.cpp and runs a
+// loopback host channel stand-in. Production consumers, resources, pins and recipes are unchanged.
+// Re-reviewed after merging managed-native-mouse-replay into applied Desktop Pause: both sides kept unchanged.
+// Re-reviewed for review finding 1: delivered_input.{cpp,h} always answer an applied edge (no frontier once observation faulted) and accept edges while the document hook lives. No consumer, resource, pin or recipe change.
+// Re-reviewed for review finding 2: applied-Pause commands need the panel's token-derived authority and results go only to the sender (host_channel sender/sendTo, delivered_input, main.cpp, fixture). No consumer, resource, pin or recipe change.
+// Re-reviewed for review finding 3: delivered_input.cpp answers an authorized status query without a command id with the hook's current document and applied state. No consumer, resource, pin or recipe change.
+// Re-reviewed for second-review finding 1: recorded_input_bridge.{cpp,h} report every replayed press/release (CEF and DevTools routes) and main.cpp counts them for the delivered source; fixture replay-press commands. No consumer, resource, pin or recipe change.
+// Re-reviewed for review finding 5: the observer (delivered_observer.h) tracks pointer boundaries into child frame elements and rebases capture-loss counting at the deadline. No consumer, resource, pin or recipe change.
+// Re-reviewed for review finding 6: the observer pairs each trusted composition start with a native start and holds settlement until a late native start arrives; fixture ime-start-late/native-start commands. No consumer, resource, pin or recipe change.
+// Re-reviewed for the capture-loss rebase removal and orphan composition start drop in delivered_observer.h and the applied-Pause status comment in host_channel.h. No consumer, resource, pin or recipe change.
 // Re-reviewed for the mouse replay hardening (PR 193 review follow-ups F1-F3 and their strengthened tests):
 // recorded_mouse.cpp refuses CapsLock on the DevTools route and suppresses chorded cleanup moves;
 // recorded_input_bridge.{h,cpp} give a takeover its own token-bound deadline (production 5000 ms, with a fixture test
@@ -123,7 +137,28 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Re-reviewed for outcome-1 blocking release cleanup: recorded_input_bridge.cpp bounds an occupied
 // reserved cancel slot after core-lane loss even when release() has already ended policy ownership.
 // This closes the stale-guard path that could cancel a later live press. No other native input changed.
-export const REVIEWED_PREREQUISITE_PRODUCER = '0829e3d601d11afd7103c452ca6a57be12109446343c555d6969062466679e6d';
+// Re-reviewed after document-bound Pause liveness (cef_client.h, delivered_input.{cpp,h}) and merging PR 198:
+// keep replay transition counting alongside the token-bound takeover deadline, guard disarm, CapsLock refusal and
+// chorded cleanup suppression. Restoring those eight native inputs to 13b71ade reproduces 0131d98a195ba193bec5708ce33c7dca3fab39bd899c89b35c4797ade6198762;
+// restoring this slice's native inputs to main (63c77dc5) reproduces 33f3612e1a628f04cb2a90062cfed4eb6e312d4646c6fef9c97927ee121b6b3d.
+// Prerequisite consumers, audited setup resources, dependency pins and portable recipes remain unchanged.
+// Re-reviewed after integrating origin/main 587cc337 (Desktop applied Pause and recorder/native observation):
+// recorded_input_bridge.{cpp,h} retain the per-kind lane and bounded release cleanup while forwarding
+// mouseTransition through the mouse sink on both CEF and DevTools routes. main.cpp keeps the delivered-input
+// transition counter and applied-Pause control path; neither side's ordering or cancellation is dropped.
+// This combined source changes no prerequisite consumer, audited setup resource, dependency pin or portable recipe.
+// Re-reviewed for transaction-owned cleanup lifetime: recorded_lane.h gives cleanup its document/token/deadline
+// at creation and one finish/disarm function for every ending path. recorded_input_bridge.cpp schedules that
+// deadline before publishing a guard and uses transaction addresses after live resync. The pure and real-CEF
+// cleanup matrices cover pause/blur/release/takeover against live/focus interleavings. Mouse injection, the
+// delivered-source transition counter, prerequisite consumers, resources, dependencies and recipes are unchanged.
+// Re-reviewed for the coordinator's fail-open invariant: recorded_lane.h centralizes unverified cleanup
+// termination (disarm all exact tokens, free both slots, release ownership); recorded_mouse.{cpp,h} add
+// failOpen without injecting a release or claiming resync. recorded_input_bridge.cpp binds cancellation to
+// its caller and reports cleanup-unverified independently of that caller's lifetime. recorded_lane_tests.cpp
+// asserts the invariant over 108 cleanup/interrupt/receipt rows. Prerequisite consumers, audited resources,
+// dependency pins and portable recipes remain unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'd1e51156d23d4e5157f8f627dddd1b67e2081c98a61f953b3350434979d0cf3e';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

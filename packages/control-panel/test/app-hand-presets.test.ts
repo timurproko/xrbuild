@@ -106,7 +106,11 @@ test('Apps lists exactly the Hands presets, resolves legacy defaults without wri
 test('Settings shows Hands only for hand input, with the preset readiness beside its choice', async () => {
   const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
   // Settings reads the manifest and platform the tab shows (sm, sp: the saved Build choice while Build is locked).
-  assert.match(app, /const usesHands = appInputs\(sm\)\.includes\('hand'\) && handsRunOnPlatform\(sp, sm\) && !\(isHeadset\(sm\) && !!sm\.platform\);/, 'a Headset (packaged WebXR) tracks hands itself: no Hands group; nor where the platform cannot run the hands');
+  // The Hands section is the declaration's `hands` feature (Desktop/Browser: hand input that runs here; the Headset
+  // declaration has none, as a Headset tracks hands itself); run-declaration-parity.test.ts pins those answers.
+  const declarations = await fs.readFile(new URL('../ui/platform-declarations.js', import.meta.url), 'utf8');
+  assert.match(app, /const features = runSettingsFeatures\(projectRunView\(sp, sm\)[\s\S]*?const usesHands = features\.includes\('hands'\);/, 'a Headset (packaged WebXR) tracks hands itself: no Hands group; nor where the platform cannot run the hands');
+  assert.match(declarations, /\{ feature: 'hands', visibleWhen: \{ all: \[\{ includes: \[\{ param: 'inputs' \}, 'hand'\] \}, \{ equals: \[\{ fact: 'handsRun' \}, true\] \}\] \} \}/);
   assert.match(app, /const handsField = usesHands \?/);
   assert.match(app, /after: presetId \? `<span class=\"status-chips\">\$\{presetStatusHtml\(presetId\)\}\$\{moreChipHtml\(\)\}\$\{handsInUseHtml\(\)\}<\/span>` : ''/);
   assert.match(app, /\/api\/hands\/postprocessing\?presetId=\$\{encodeURIComponent\(id\)\}/);

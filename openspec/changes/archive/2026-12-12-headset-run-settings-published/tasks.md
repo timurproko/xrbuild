@@ -1,0 +1,9 @@
+# Tasks
+
+## 1. Headset Run presets, inputs and controller mappings reach the published page with re-publish guidance
+
+- [x] 1.1 Carry Headset's projected saved preset ID and checked Custom snapshot through `publishFromPage`/`startPublicationJob`, including Update/retry after pending writes settle; extend `headset-publication-browser.test.ts` to assert request values across the Publish platform switch, reload and preset changes without changing conditional fields/tabs or rollback.
+- [x] 1.2 Extend Publish admission and `preparePublish` to resolve the in-memory Headset projection through `packageRun`/`withRunPresetValues` and the discovered declaration; add `headset-publication.test.ts` coverage for saved/Custom values, mismatched and unavailable owners, missing preset fallback/refusal, notices, both publisher kinds and unchanged legacy requests, with no store writes.
+- [x] 1.3 Feed effective inputs and resolved app LEFT/RIGHT mappings into `publicationApp` on both publication branches; inspect actual publisher input HTML and Realistic model assets against literal expected values and Build's effective resolver, including Off/Simple ray, hand ray with Hands off and a binding edit under the same mapping ID/revision change.
+- [x] 1.4 Add the single existing-style Headset Build re-publish help line and update README, `docs/controller-mappings.md` and `docs/controller-models.md`; browser assertions must retain the two publication states, show the hint for live apps, and omit it for other platforms, with no new Publish settings card or freshness logic.
+- [x] 1.5 Run the targeted commands and CI-critical checks in design.md using short task-owned output, retain native producer/resource pins unless exact audited resource changes justify updates, and report results/skips honestly; strict OpenSpec validation and delivery body checks must pass, with only the final person-only real-app device acceptance remaining.

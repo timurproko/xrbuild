@@ -3,9 +3,12 @@
 import { pageLoading } from './page-loading.js';
 import { applyTabOrder } from './tab-reorder.js';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
-import { platformOrderSurface, platformSlotFor, platformSlotsFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
+import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
-import { runParameterTags } from './run-parameter-summary.js';
+import { createPlatformAdapters } from './platform-adapters.js';
+import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runSummary, runSummaryDisplays, runView } from './run-page-model.js';
+import { runEntryFor, settingsTabSelection } from './run-model.js';
+import { applyPresetValues, platformPresets, presetRecord, presetValues, selectedPresetKey, selectedRunPreset } from './run-preset-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
@@ -17,8 +20,7 @@ import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithS
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
-import { CONTROLLER_MODEL_LABELS, CONTROLLER_MODEL_MODES, headsetInputs, headsetRunValues, withControllerModels, withHeadsetInput } from './headset-inputs.js';
-import { runPresetStore, mountRunPresets, runValues, sameRunValues, runPresetKind } from './run-presets.js';
+import { runPresetStore, mountRunPresets, runValues } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
@@ -88,13 +90,9 @@ const state = {
   page: ['plugins', 'settings'].includes(initialNavigationRequest.page) ? initialNavigationRequest.page : 'projects',
   dashboardScroll: 0,
   fieldErrors: {},
-  savingPlatform: null,
-  savingPlatformChoice: null,
-  queuedPlatform: null,
   queuedEmbed: null,
   /** The Embed choice being saved ({ projectId, platform }): its pill spins and takes no other press until it is saved. */
   embedSaving: null,
-  platformSaveDone: null,
 };
 
 // ---- API ----------------------------------------------------------------------------------
@@ -459,7 +457,7 @@ async function firstProjectsAnswer() {
   }
 }
 async function loadProjectsOnce() {
-  const sequence = ++projectsLoadSequence, slotEpoch = platformOrderEpoch;
+  const sequence = ++projectsLoadSequence, slotEpoch = platformFlow.orderEpoch();
   const previousSelection = selected()?.id ?? null;
   // A failed first load must still reveal the dashboard and its recovery messages.
   let r;
@@ -503,13 +501,8 @@ async function loadProjectsOnce() {
   state.projects = r.projects.map(retainPublicationEdit);
   state.archived = (r.archived ?? []).map(retainPublicationEdit);
   state.projectProblems = r.problems ?? [];
-  const retainSlots = platformOrderPending || slotEpoch !== platformOrderEpoch;
-  const savedSlots = retainSlots ? { platformSlots: platformSlotsFor(state.layout, platformSlotMapping()), revision: state.layout.revision } : null;
-  state.layout = r.layout ?? { sections: [] };
-  if (savedSlots) {
-    Object.assign(state.layout, savedSlots); delete state.layout.platformOrder; delete state.layout.platformOrders;
-    for (const project of allProjects()) if (project.organizationRevision) project.organizationRevision = savedSlots.revision;
-  }
+  // An order saved or dropped since this load began keeps its slots and revision (platform-state.js).
+  platformFlow.reorder({ type: 'projects-loaded', layout: r.layout ?? { sections: [] }, epoch: slotEpoch });
   state.unregistered = r.unregistered;
   if (emptyUserProjectWorkspace()) {
     state.view = 'projects';
@@ -1131,12 +1124,8 @@ $('#display-menu').addEventListener('click', action(async (e) => {
   await loadMonitors();
   if (!p || selected()?.id !== p.id) return renderDetail(false);
   const fallback = refreshedDesktopDisplay(p.manifest, state.monitors);
-  if (fallback) {
-    const form = new FormData();
-    form.set('display', fallback);
-    await saveSettings(p, form, 'display');
-    return;
-  }
+  // The Display field's choice of the connected primary monitor, saved as choosing it in the field saves it.
+  if (fallback) { await editRunParameter(p, { type: 'hidden', name: menu.dataset.field, value: fallback, dataset: { runParam: menu.dataset.param } }); return; }
   renderDetail(false);
 }));
 
@@ -1280,7 +1269,7 @@ function field(label, name, value, opts = {}) {
   const owner = { dataset: { default: opts.defaultLabel ?? '', raw: opts.raw ? '1' : '', labels: JSON.stringify(labels) } };
   const input = opts.options
     ? `<div class="dropdown"${fieldBusy(name)} data-options="${esc(opts.options.join('|'))}" ${opts.disabledOptions?.length ? `data-disabled="${esc(opts.disabledOptions.join('|'))}"` : ''} data-default="${esc(opts.defaultLabel ?? '')}" data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1" data-live="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
-        <input type="hidden" name="${name}" value="${esc(opts.multiple ? JSON.stringify(value) : value ?? '')}" ${err ? 'aria-invalid="true"' : ''}>
+        <input type="hidden" name="${name}" value="${esc(opts.multiple ? JSON.stringify(value) : value ?? '')}"${opts.inputAttributes ? ` ${opts.inputAttributes}` : ''} ${err ? 'aria-invalid="true"' : ''}>
         <button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''}>${!opts.multiple && opts.marks?.[value] ? `<span class="xrb-status-dot ${esc(opts.marks[value])}" aria-hidden="true"></span>` : ''}<span class="xrb-option-label">${esc(opts.multiple ? ((chosen) => { const off = chosen.filter((l) => /\(unavailable\)$/.test(l)); return chosen.length > 1 ? `${chosen.length} selected${off.length ? ` · ${off.join(', ')}` : ''}` : chosen[0] ?? 'None'; })(value.filter((v) => opts.options.includes(v)).map((v) => optionLabel(v, owner))) : optionLabel(value ?? '', owner))}</span>${!opts.multiple && opts.optionDetails?.[value] ? `<span class="xrb-option-detail">${esc(opts.optionDetails[value])}</span>` : ''}</button>
       </div>`
     : `<input name="${name}" ${opts.className ? `class="${esc(opts.className)}"` : ''} value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''} ${opts.readonly ? 'readonly aria-disabled="true"' : ''} ${opts.autocomplete ? `autocomplete="${esc(opts.autocomplete)}"` : ''} title="${esc(opts.title ?? '')}" placeholder="${esc(opts.placeholder ?? '')}">`;
@@ -1407,79 +1396,6 @@ const queuedRunJob = (p) => [...state.jobs.values()].find(job => ['run', 'previe
 /** The Run button while this app's Run waits in the queue: Queued, naming the job it waits for (Cancel is in its dialog and in Jobs). */
 const queuedRunButton = (job) => `<button id="act-run" class="action-button primary" data-run-queued="${job.id}" disabled data-tooltip="${esc(queuedJobText(job))}">Queued</button>`;
 
-function runButtons(p, busy) {
-  const running = projectRunning(p);
-  const stopping = running && state.run?.phase === 'stopping';
-  const launching = running && state.run?.phase === 'starting';
-  const queuedRun = running ? null : queuedRunJob(p);
-  const button = running
-    ? `<button id="act-stop" class="action-button${launching ? ' launching' : stopping ? '' : ' danger'}" ${launching || stopping ? 'disabled' : ''}>${launching ? 'Launching' : stopping ? 'Stopping' : 'Stop'}</button>`
-    : queuedRun ? queuedRunButton(queuedRun)
-    : `<button id="act-run" class="action-button primary" ${busy ? 'disabled' : ''}>Run</button>`;
-  // A fresh template has no dist/ yet, so run it from source on the first click instead of
-  // failing with "run Build first". Once built, use the developer's remembered app-level choice.
-  const dev = running ? state.run?.mode === 'dev' : (!p.entryExists || devMode(p));
-  const box = p.canDev
-    ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact dev-server-toggle" data-tooltip="Run from source with live reload instead of the last build.">
-        <input type="checkbox" id="act-dev" ${dev ? 'checked' : ''} ${running || busy ? 'disabled' : ''}> Dev server</label>`
-    : '';
-  return { button, dev: box };
-}
-/** Desktop's Fullscreen and 2D: a 3D display always runs fullscreen, and 2D switches live only once the run can switch. */
-function desktopRunSwitches(p, busy) {
-  const running = projectRunning(p);
-  const displayDisabled = (state.plugins?.disabled ?? []).some((plugin) => plugin.role === 'display' && plugin.name === p.manifest?.display);
-  const desktop = displayDisabled || (p.manifest?.display ?? 'desktop') === 'desktop';
-  const flatLocked = running ? state.run?.phase !== 'running' || !state.run?.channelUrl || (!!state.run?.switchView && !state.run?.switchable) : busy;
-  return {
-    fullscreen: desktop ? { checked: fullscreenMode(p), disabled: running || busy, tip: 'Run borderless on the selected display.' }
-      : { checked: true, disabled: true, forced: true, tip: '3D displays always run fullscreen.' },
-    flat: { checked: running ? !!state.run?.flat : flatMode(p), disabled: flatLocked,
-      tip: desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : running ? 'Switch the display and managed camera between 2D and 3D while the app runs.' : 'Start the display and managed camera in 2D.' },
-  };
-}
-/** Browser's Fullscreen and 2D for the local preview. */
-function browserRunSwitches(p, busy) {
-  const running = projectRunning(p);
-  return {
-    fullscreen: { checked: fullscreenMode(p), disabled: running || busy, tip: 'Open the browser preview in fullscreen on the selected display.' },
-    flat: { checked: running ? !!state.run?.flat : flatMode(p), disabled: running && state.run?.phase !== 'running', tip: 'Use an Orthographic camera in the local preview; published WebXR stays Perspective.' },
-  };
-}
-/**
- * What a Run preset holds is a field, what it does not is a chip: Fullscreen and 2D are labelled switches (as Hand ray) on
- * the line under Display and Input, on Run and in the Run dialog. A forced value shows checked and disabled with its reason.
- */
-function runSwitchFields(p, dialog = false) {
-  if (isPackagedHeadset(p.manifest)) return '';
-  const busy = !!state.run && state.run.phase !== 'idle';
-  const values = isHeadset(p.manifest) ? browserRunSwitches(p, busy) : desktopRunSwitches(p, busy);
-  return [['fullscreen', 'Fullscreen'], ['flat', '2D']].map(([name, label]) => {
-    const value = values[name], labelId = `${dialog ? 'dialog-' : ''}settings-run-${name}-label`;
-    // The Run tab's switches keep their ids (Run reads them); the dialog's carry data-run-option; a forced one neither.
-    const target = value.forced ? '' : dialog ? `data-run-option="${name}"` : `id="act-${name}"`;
-    return renderField(`<span id="${labelId}">${label}</span>`, `<span class="settings-debug-switch run-option-switch" data-tooltip="${esc(value.tip)}"><span class="xrb-switch"><input type="checkbox" role="switch" ${target} aria-labelledby="${labelId}" data-no-tooltip ${value.checked ? 'checked' : ''} ${value.disabled ? 'disabled' : ''}></span></span>`, { tag: 'div' });
-  }).join('');
-}
-
-/** Standalone WebXR runs in a managed browser preview; packaged headset tabs remain build-only. */
-function headsetButtons(p, busy) {
-  const available = p.entryExists || p.manifest?.scripts?.build;
-  const running = projectRunning(p);
-  const useDev = running ? state.run?.mode === 'dev' : !p.entryExists || devMode(p);
-  const launching = running && state.run?.phase === 'starting';
-  const stopping = running && state.run?.phase === 'stopping';
-  const button = running
-    ? `<button id="act-stop" class="action-button${launching ? ' launching' : stopping ? '' : ' danger'}" ${launching || stopping ? 'disabled' : ''}>${launching ? 'Launching' : stopping ? 'Stopping' : 'Stop'}</button>`
-    : queuedRunJob(p) ? queuedRunButton(queuedRunJob(p))
-    : `<button id="act-run" class="action-button primary" ${busy || !(available || (p.canDev && useDev)) ? 'disabled' : ''}>Run</button>`;
-  const dev = p.canDev
-    ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact dev-server-toggle" data-tooltip="Run from source with live reload instead of the last build.">
-        <input type="checkbox" id="act-dev" ${useDev ? 'checked' : ''} ${running || busy ? 'disabled' : ''}> Dev server</label>`
-    : '';
-  return { button, dev };
-}
-
 /**
  * Starts an app with its Develop choices: the Develop controls when they are on screen, otherwise the same
  * remembered choices they would show, so the header Run works from every tab.
@@ -1508,7 +1424,7 @@ function startProjectRun(p) {
   return startManagedRun(p, mode, flat, () => api('POST', `${projectUrl(p.id)}/run`, {
     mode, flat, fullscreen, monitor, ...(debugPreset ? { debugPreset } : {}),
     // From Build, the app shows the version Build shows for its own platform.
-    ...(runSurfacePins.get(p.id)?.surface === 'build' ? { versionFrom: runSurfacePins.get(p.id).choice } : {}),
+    ...(runPin(p.id)?.surface === 'build' ? { versionFrom: runPin(p.id).choice } : {}),
   }));
 }
 
@@ -1639,9 +1555,10 @@ function applySettingsView(card) {
   const compact = card.hasAttribute('data-collapsed');
   const list = card.querySelector('.settings-section-tabs'), tabs = [...list.querySelectorAll('[role="tab"]')];
   let stored = null; try { stored = localStorage.getItem(SETTINGS_TAB_KEY); } catch { /* storage unavailable */ }
-  const current = tabs.find(tab => tab.dataset.tab === stored) ?? tabs[0];
   // A feature that disappears must not leave a remembered hidden selection that returns on the next redraw.
-  if (stored && current && current.dataset.tab !== stored) try { localStorage.setItem(SETTINGS_TAB_KEY, current.dataset.tab); } catch { /* storage unavailable */ }
+  const selection = settingsTabSelection(tabs.map(tab => tab.dataset.tab), stored);
+  const current = tabs.find(tab => tab.dataset.tab === selection.active);
+  if (selection.remember) try { localStorage.setItem(SETTINGS_TAB_KEY, selection.remember); } catch { /* storage unavailable */ }
   list.hidden = !compact;
   // Compact, the tabs take the title's place on the header row; the title still names the card for assistive tech.
   card.querySelector('#component-settings-title').classList.toggle('xrb-visually-hidden', compact);
@@ -2016,17 +1933,6 @@ const handsRunOnPlatform = (p, m) => !state.pluginsLoaded || !appHandAvailabilit
 const handsOffered = (p, m) => !state.pluginsLoaded || appHandAvailability(p, m).available;
 /** The inputs the platform's Input field shows: a saved Hands choice the platform cannot run is not one of them. */
 const offeredInputs = (p, m) => { const offered = handsOffered(p, m); return appInputs(m).filter(v => offered || v !== 'hand'); };
-function inputField(p, m) {
-  const offered = handsOffered(p, m);
-  const values = offeredInputs(p, m);
-  return field('Input', 'inputs', values, { options: ['mouse', 'keyboard', ...(offered ? ['hand'] : [])],
-    optionLabels: { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands' }, multiple: true, raw: true,
-    busyLabel: state.pluginsLoaded ? null : 'Refreshing' });
-}
-
-let platformOrderQueue = Promise.resolve(), platformOrderPending = 0, deferredPlatformOrder = null, platformOrderSequence = 0, platformOrderEpoch = 0;
-let confirmedPlatformSlots = [];
-const platformOrderReceipts = new Set();
 const platformSlotMapping = () => pluginsView()?.platformSlotMapping ?? PLATFORM_SLOT_MAPPING;
 let platformWidthWatch = null;
 function syncPlatformSlotWidths() {
@@ -2046,46 +1952,6 @@ function syncPlatformOrderDOM() {
   if (buttons.every((button, index) => button.dataset.choice === wanted[index])) return;
   for (const choice of wanted) group.append(byChoice.get(choice));
   if (group.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
-}
-function acceptPlatformOrder(saved) {
-  platformOrderEpoch++;
-  state.layout.revision = saved.revision;
-  confirmedPlatformSlots = [...saved.platformSlots];
-  if (!platformOrderPending) state.layout.platformSlots = [...confirmedPlatformSlots];
-  delete state.layout.platformOrder; delete state.layout.platformOrders;
-  for (const p of allProjects()) if (p.organizationRevision) p.organizationRevision = saved.revision;
-}
-/** One revisioned slot order, shared across surfaces; never rediscover projects or replace Run fields. */
-function persistPlatformOrder(slots) {
-  const previous = platformSlotsFor(state.layout, platformSlotMapping());
-  if (slots.length === previous.length && slots.every((slot, index) => slot === previous[index])) { syncPlatformOrderDOM(); return; }
-  if (!platformOrderPending) confirmedPlatformSlots = [...previous];
-  const sequence = ++platformOrderSequence; platformOrderEpoch++;
-  state.layout.platformSlots = slots; syncPlatformOrderDOM();
-  platformOrderPending++;
-  platformOrderQueue = platformOrderQueue.catch(() => {}).then(async () => {
-    try {
-      const saved = await api('PATCH', '/api/layout/platform-slots', { revision: state.layout.revision, platformSlots: slots });
-      platformOrderReceipts.add(saved.revision);
-      if (platformOrderReceipts.size > 64) platformOrderReceipts.delete(platformOrderReceipts.values().next().value);
-      acceptPlatformOrder(saved);
-      if (sequence === platformOrderSequence) state.layout.platformSlots = [...confirmedPlatformSlots];
-    } catch (error) {
-      // A stale/failed write must recover the actual saved order, not another unconfirmed drag.
-      try { acceptPlatformOrder(await api('GET', '/api/layout/platform-slots')); } catch { /* offline: keep last confirmed order */ }
-      if (sequence === platformOrderSequence) {
-        state.layout.platformSlots = [...confirmedPlatformSlots];
-        syncPlatformOrderDOM();
-      }
-      toast({ id: 'platform-order-save', title: 'Not saved', message: error.message, tone: 'err' });
-    } finally {
-      platformOrderPending--;
-      if (!platformOrderPending && deferredPlatformOrder) {
-        const saved = deferredPlatformOrder; deferredPlatformOrder = null;
-        if (!platformOrderReceipts.has(saved.revision)) { acceptPlatformOrder(saved); syncPlatformOrderDOM(); }
-      }
-    }
-  });
 }
 /** Native platform drag visuals, shared horizontal geometry, and an immediate anywhere drop. */
 function wirePlatformDrag(group) {
@@ -2128,7 +1994,7 @@ function wirePlatformDrag(group) {
     if (!changed) return;
     if (group.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
     const order = buttons().map(button => button.dataset.choice);
-    persistPlatformOrder(platformSlotsAfterDrop(state.layout, order, surface, platformSlotMapping()));
+    platformFlow.reorder({ type: 'order-drop', slots: platformSlotsAfterDrop(state.layout, order, surface, platformSlotMapping()) });
   };
   const cancel = event => { if (event.key === 'Escape') end(); };
   for (const button of buttons()) {
@@ -2164,51 +2030,6 @@ function platformField(m, surface) {
     <div class="platform-options xrb-segmented" role="group" aria-label="Platform">${options.map((value) => `<button type="button" data-choice="${esc(value)}" draggable="true"
       aria-pressed="${value === selected}" ${warning && value === selected ? `disabled data-tooltip="${esc(warning)}"` : ''}>${esc(tabLabel(value))}</button>`).join('')}</div>
   </div>`;
-}
-
-/** Each physical screen can be a desktop display; external display providers optionally
- * identify their screen by its friendly name (or the start of it, as models add a suffix), so a second mode
- * appears next to that screen, both named as the system names it. */
-function displayField(m, { monitorsOnly = false } = {}) {
-  const screens = state.monitors.length ? state.monitors : [{ index: 0, name: 'Primary monitor', primary: true }];
-  const secondary = screens.filter((screen) => !screen.primary);
-  const disabled = new Set((state.plugins?.disabled ?? []).filter((p) => p.role === 'display').map((p) => p.name));
-  const providers = monitorsOnly ? [] : (state.plugins?.providers ?? []).filter((p) => p.role === 'display' && !p.builtin && !disabled.has(p.name));
-  const matches = (provider, screen) => provider.screenName
-    ? screen.name.toLowerCase().startsWith(provider.screenName.toLowerCase())
-    : providers.length === 1 && secondary.length === 1 && secondary[0].index === screen.index;
-  const current = monitorsOnly
-    ? `desktop:${Math.max(0, Number(m.plugins?.desktop?.monitor) || 0)}`
-    : m.display && m.display !== 'desktop'
-      ? disabled.has(m.display) ? 'desktop:0' : m.display
-      : `desktop:${Math.max(0, Number(m.plugins?.desktop?.monitor) || 0)}`;
-  const options = [];
-  const labels = {};
-  for (const screen of screens) {
-    const paired = providers.filter((provider) => matches(provider, screen));
-    const value = `desktop:${screen.index}`;
-    options.push(value);
-    labels[value] = paired.some((provider) => provider.displayMode === '3D') ? `${screen.name} (2D)` : screen.name;
-    for (const provider of paired) {
-      if (options.includes(provider.name)) continue;
-      options.push(provider.name);
-      labels[provider.name] = `${screen.name}${provider.displayMode ? ` (${provider.displayMode})` : ` (${provider.name})`}`;
-    }
-  }
-  for (const provider of providers) {
-    if (options.includes(provider.name)) continue;
-    options.push(provider.name);
-    labels[provider.name] = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
-  }
-  // Keep disconnected monitors and missing providers readable without offering disabled plugins.
-  if (!options.includes(current)) {
-    labels[current] = current.startsWith('desktop:')
-      ? `${screens.find((screen) => `desktop:${screen.index}` === current)?.name ?? 'Missing monitor'} (desktop)`
-      : `${current} (unavailable)`;
-    if (current.startsWith('desktop:')) options.push(current);
-  }
-  return field('Display', 'display', current, { options, optionLabels: labels, raw: true,
-    busyLabel: state.pluginsLoaded && state.monitorsLoaded ? null : 'Refreshing' });
 }
 
 /** The identity fields the platform's packager declares (version excepted: it sits next to Build package). */
@@ -2385,6 +2206,21 @@ function reportPublicationFailure(job) {
   toast({ id: `publication-failure-${job.projectId}`, title, message: failureSummary(job.error, 'See the job output in Logs.'), tone: 'err' });
 }
 
+/** Publish's Run platform is not its Build slot: snapshot that slot without changing the saved platform. */
+async function publicationRunRequest(p) {
+  const choice = slotChoice(p, 'build') ?? (isPackagedHeadset(p.manifest) ? platformChoiceOf(p.manifest) : null);
+  if (!choice) return {};
+  const manifest = settingsManifestFor(p.manifest, choice);
+  if (!isPackagedHeadset(manifest)) return {};
+  const projected = { ...p, manifest }, view = projectRunView(projected);
+  if (!view) throw new Error('Headset Run settings are unavailable; enable its platform before publishing.');
+  const run = presetRecord(view.entry, view.snapshot.effective);
+  const key = runPresetKey(projected);
+  if (key && localStorage.getItem(key)) await runPresets.ensure();
+  const preset = appRunPreset(projected);
+  return { ...(preset ? { runPreset: preset.id } : {}), run };
+}
+
 async function startPublicationJob(p, operation, body) {
   closeToast(`publication-failure-${p.id}`);
   const publication = structuredClone(p.manifest.publication);
@@ -2394,6 +2230,12 @@ async function startPublicationJob(p, operation, body) {
   state.publicationJobViews.set(p.id, view);
   const route = operation === 'update' ? 'publish' : operation;
   try {
+    if (operation === 'publish' || operation === 'update') {
+      await platformFlow.settled(p.id);
+      p = await freshProject(p);
+      if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
+      body = { ...body, ...await publicationRunRequest(p) };
+    }
     const job = await api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true, publisher: target } : body);
     view.jobId = job.id;
     const shown = state.publicationJobViews.get(p.id);
@@ -2802,7 +2644,7 @@ const packageSetupSettled = new Map((() => { try { return Object.entries(JSON.pa
 const packageSetupSettledStatus = new Map();
 function packageSetupStatus(p) {
   if (!p.packaging?.setupSupported) return { state: 'ready' };
-  if (state.savingPlatform === p.id) return { state: 'checking' };
+  if (platformFlow.saving(p.id)) return { state: 'checking' };
   const key = setupKey(p);
   if (!state.packageSetup.has(key)) void refreshPackageSetup(p).catch(report);
   return state.packageSetup.get(key);
@@ -2884,8 +2726,12 @@ function packageAction(p) {
     button: `<span data-build-hand-guard data-tooltip="${esc(handReason)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${handReason}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${handReason}`)}">Build</button></span>`, details: '',
   };
   // Not an error: the disabled Build says on hover what makes it available (a disabled button gets no hover itself).
-  if (!packageEmbedded(p.manifest, pk.platform) && !packagePublicationReady(p)) return {
-    button: `<span data-package-publication data-tooltip="${esc(PUBLICATION_NEEDED)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${PUBLICATION_NEEDED}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${PUBLICATION_NEEDED}`)}">Build</button></span>`, details: '',
+  // A published-only platform (Headset) has no Embed choice: it always needs the app's live publication.
+  const publicationNeeded = pk.publishedOnly ? `Publish this app before building for ${state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager}.` : PUBLICATION_NEEDED;
+  if ((pk.publishedOnly || !packageEmbedded(p.manifest, pk.platform)) && !packagePublicationReady(p)) return {
+    button: `<span data-package-publication data-tooltip="${esc(publicationNeeded)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${publicationNeeded}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${publicationNeeded}`)}">Build</button></span>`,
+    // Published-only: the same line in the existing help style, with the way to publish (it starts nothing).
+    details: pk.publishedOnly ? `<span class="xrb-help" data-package-publication-text>${esc(publicationNeeded)}</span> <button type="button" class="ghost" data-go-publish>Go to Publish</button>` : '',
   };
   const setup = packageSetupStatus(p);
   const setupNeeded = setup.state === 'setup-required' || setup.state === 'unavailable';
@@ -2927,64 +2773,73 @@ function packageAction(p) {
 
 const preferenceId = (p) => p?.preferenceKey ?? p?.id;
 const surfaceKey = () => 'panel.surface';
-const legacySurfaceChoiceKey = (p, surface) => `panel.surfaceChoice.${surface}.${preferenceId(p)}`;
 /**
  * Run and Build share one selected platform per project, by slot of the shared slot table (platform-declarations.js):
  * each surface shows the slot's own platform. It replaces the two per-surface choices, which are only read (the Run
- * tab's first) until the slot is first chosen; old data is never rewritten.
+ * tab's first) until the slot is first chosen; old data is never rewritten. Selection, saves, Run pins and the slot
+ * order are decided by platform-state.js; platform-adapters.js performs their effects through this page's IO.
  */
-const platformSlotKey = (p) => `panel.platformSlot.${preferenceId(p)}`;
-const slotSurface = (surface) => surface === 'display' ? 'run' : surface;
-const slotOfChoice = (choice, surface) => Object.entries(platformSlotMapping()).find(([, slot]) => slot[slotSurface(surface)] === choice)?.[0] ?? null;
-function sharedPlatformSlot(p) {
-  const stored = localStorage.getItem(platformSlotKey(p));
-  if (stored && platformSlotMapping()[stored]) return stored;
-  for (const surface of ['display', 'build']) {
-    const legacy = localStorage.getItem(legacySurfaceChoiceKey(p, surface)), slot = legacy && slotOfChoice(legacy, surface);
-    if (slot) return slot;
-  }
-  return null;
+const projectById = (id) => allProjects().find((project) => project.id === id) ?? null;
+/** What the selection decisions know of a project: its platform, each surface's offered platforms and tab facts. */
+function platformFacts(p) {
+  const m = p.manifest, display = choicesForSurface(p, 'display');
+  return { id: p.id, preferenceId: preferenceId(p), kind: m?.kind, current: platformChoiceOf(m), options: { display, build: choicesForSurface(p, 'build') },
+    publishShown: publishTabShown(p), componentsPending: !!componentsPending(p),
+    // Launch only: a packaged WebXR platform does not run here, and Publish never takes one (it shows the app as it runs).
+    packagedHeadset: isPackagedHeadset(m), headsetChoices: display.filter(headsetChoice) };
 }
+const platformFailure = (error) => error instanceof ApiError
+  ? { status: error.status, needsConfirm: !!error.data?.details?.needsConfirm, ...(error.status === 400 && error.data?.fields ? { fields: error.data.fields } : {}) } : {};
+/** One platform write: after any field write of the app, onto the saved manifest; the projects reload before it settles. */
+async function writePlatformChoice(projectId, choice) {
+  // Embed cannot start while this platform save is pending. Conversely, an earlier Embed
+  // write must finish before this whole-manifest write reads its base and starts.
+  while (settingsWriter.entry(projectId)?.running) await settingsWriter.entry(projectId).running;
+  if (settingsWriter.entry(projectId)?.error) throw settingsWriter.entry(projectId).error;
+  const current = await api('GET', projectUrl(projectId));
+  const { next } = platformChoiceManifest(projectById(projectId) ?? current, current.manifest, choice);
+  await api('PUT', `${projectUrl(projectId)}/manifest`, { manifest: next, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision });
+  state.fieldErrors = {};
+  await loadProjects();
+}
+/** A write refused as stale (409): the choice is written again onto the latest manifest. */
+async function rebasePlatformWrite(projectId, choice) {
+  await rebasePlatformChoice(projectById(projectId) ?? { id: projectId }, choice);
+  state.fieldErrors = {};
+  state.dirty = false;
+  await loadProjects();
+}
+const renderPlatformChange = (id, animate) => { if (selected()?.id !== id) return; if (animate) animateDetailHeights(() => renderDetail(true)); else renderDetail(true); };
+const platformFlow = createPlatformAdapters({
+  storage: { get: (key) => localStorage.getItem(key), set: (key, value) => localStorage.setItem(key, value), remove: (key) => localStorage.removeItem(key) },
+  mapping: () => platformSlotMapping(), project: projectById, preferenceId, facts: platformFacts,
+  run: () => state.run, jobs: () => [...state.jobs.values()],
+  render: renderPlatformChange,
+  preview: (p, choice) => previewPlatformChoice(p, choice),
+  snapshot: (p) => ({ project: p, manifest: p.manifest, packaging: p.packaging, publication: p.publication }),
+  restore: (base) => {
+    if (selected() !== base.project) return;
+    Object.assign(base.project, { manifest: base.manifest, packaging: base.packaging, publication: base.publication });
+    renderDetail(true);
+  },
+  writeChoice: writePlatformChoice, rebaseChoice: rebasePlatformWrite, failure: platformFailure,
+  reloadProjects: async () => { state.dirty = false; await loadProjects(); },
+  fieldErrors: (fields) => { state.fieldErrors = Object.fromEntries(fields.map((field) => [field.field, field.message])); showFieldErrors(); },
+  refreshPackageSetup: (id) => { if (selected()?.id === id && selected()?.packaging?.setupSupported) void refreshPackageSetup(selected()).catch(report); },
+  layout: () => state.layout, setLayout: (layout) => { state.layout = layout; },
+  syncOrder: () => syncPlatformOrderDOM(),
+  organizationRevision: (revision) => { for (const p of allProjects()) if (p.organizationRevision) p.organizationRevision = revision; },
+  toast: (t) => toast(t),
+  writeOrder: ({ slots, revision }) => api('PATCH', '/api/layout/platform-slots', { revision, platformSlots: slots }),
+  readOrder: () => api('GET', '/api/layout/platform-slots'),
+});
 /** The platform the shared slot selects on this surface, or null when no slot is chosen yet. */
-const slotChoice = (p, surface) => { const slot = sharedPlatformSlot(p); return slot ? platformSlotMapping()[slot]?.[slotSurface(surface)] ?? null : null; };
-/** Counts platform intents (a platform press or a surface switch): only the latest one may roll the shared slot back. */
-/**
- * Per project: the latest platform press, surface switches since then, and the slot last confirmed before the pending
- * presses. Only the latest press rolls the shared slot back; a surface switch that follows it keeps that ownership
- * for a failed save, but a platform the switch itself saved is not a reason to roll back.
- */
-const platformPresses = new Map(), platformSwitches = new Map(), pressConfirmedSlots = new Map();
+const slotChoice = (p, surface) => platformFlow.slotChoice(p, surface);
 /**
  * Choose a platform on a surface: the shared slot follows at once (both surfaces show it). When its save settles without
  * that platform saved (failed or refused) and nothing was chosen since, the slot goes back too, so both surfaces do.
  */
-async function choosePlatform(p, surface, choice) {
-  const key = platformSlotKey(p), slot = slotOfChoice(choice, surface);
-  const press = (platformPresses.get(p.id) ?? 0) + 1, switches = platformSwitches.get(p.id) ?? 0;
-  platformPresses.set(p.id, press);
-  if (!pressConfirmedSlots.has(p.id)) pressConfirmedSlots.set(p.id, localStorage.getItem(key));
-  if (slot) localStorage.setItem(key, slot);
-  // The settlement of the write that carried this press (queued presses included): the choice saved, or false.
-  let saved = false;
-  try {
-    saved = await savePlatformChoice(p, choice);
-  } finally {
-    if (platformPresses.get(p.id) !== press) {
-      // An earlier press whose own choice was saved is the slot a later failure goes back to.
-      if (saved === choice && pressConfirmedSlots.has(p.id) && slot) pressConfirmedSlots.set(p.id, slot);
-    } else {
-      const switched = (platformSwitches.get(p.id) ?? 0) !== switches, confirmed = pressConfirmedSlots.get(p.id);
-      pressConfirmedSlots.delete(p.id);
-      // Failed or refused: back to the last confirmed slot, whatever surface switches came between. A different saved
-      // choice without a switch (the press was replaced) does not keep its slot either.
-      if (saved === false || (!switched && saved !== choice)) {
-        if (confirmed === null || confirmed === undefined) localStorage.removeItem(key);
-        else localStorage.setItem(key, confirmed);
-        if (selected()?.id === p.id) renderDetail(true);
-      }
-    }
-  }
-}
+const choosePlatform = (p, surface, choice) => platformFlow.press(p, surface, choice);
 const choicesForSurface = (p, surface) => platformChoices(p.manifest, pluginsView(), surface).options;
 /** Publish stays a tab while a component rebuild is pending: its publishers load only after the rebuild, so the tab shows locked instead of vanishing. */
 const publishTabShown = p => hasProjectPublishers(p) || !!componentsPending(p);
@@ -2993,154 +2848,198 @@ const publishTabShown = p => hasProjectPublishers(p) || !!componentsPending(p);
  * while the tab the person is on stays selected for the length of the run. Choosing a tab ends the pin; when the run
  * ends, Build gets its own platform back.
  */
-const runSurfacePins = new Map();
-async function releaseRunSurfacePins() {
-  for (const [id, pin] of [...runSurfacePins]) {
-    // A Run press still saving the Run platform and starting holds its pin: job and run events from elsewhere (another
-    // job's progress, a panel tab connecting) must not give Build its platform back under it.
-    if (pin.starting) continue;
-    if (state.run && state.run.phase !== 'idle' && state.run.projectId === id) continue;
-    // A run waiting in the job queue (or starting from it) reads the platform when it starts: the pin holds until then.
-    if ([...state.jobs.values()].some((job) => ['run', 'preview-run'].includes(job.kind) && job.projectId === id && ['queued', 'running'].includes(job.state))) continue;
-    if (pin.releasing) continue;
-    pin.releasing = true;
-    // Build gets its platform back while the tab is still pinned, so no render in between reads the Run platform
-    // as Build's (or the Build platform as Run's) remembered choice.
-    try {
-      const p = allProjects().find((project) => project.id === id);
-      if (p?.manifest && pin.surface === 'build' && platformChoiceOf(p.manifest) !== pin.choice && choicesForSurface(p, 'build').includes(pin.choice)) await savePlatformChoice(p, pin.choice);
-    } finally {
-      if (runSurfacePins.get(id) === pin) runSurfacePins.delete(id);
-      if (selected()?.id === id) renderDetail(true);
-    }
-  }
-}
-function projectSurface(p) {
-  const pinned = runSurfacePins.get(p.id);
-  if (pinned) return pinned.surface;
-  const current = platformChoiceOf(p.manifest);
-  const stored = localStorage.getItem(surfaceKey()) ?? localStorage.getItem(`panel.surface.${p.id}`);
-  if (stored === 'publish' && p.manifest?.kind === 'app' && publishTabShown(p)) return 'publish';
-  const saved = stored;
-  // A Build tab locked until rebuild stays Build whatever the app's platform is meanwhile (Browser has no Build).
-  if (saved === 'build' && componentsPending(p)) return 'build';
-  if ((saved === 'display' || saved === 'build') && choicesForSurface(p, saved).includes(current)) return saved;
-  if (choicesForSurface(p, 'display').includes(current)) return 'display';
-  if (choicesForSurface(p, 'build').includes(current)) return 'build';
-  return 'display';
-}
-/**
- * Publish shows the app as it runs: the Run tab's platform with its settings, never a Build-only platform's (Headset,
- * Station). Coming from Build, the app goes back to the Run tab's last choice (else the first one, Desktop), as the
- * Run tab itself does; Build gets its own platform back when it is selected again.
- */
-async function useRunPlatform(p) {
-  const options = choicesForSurface(p, 'display').filter(choice => projectSurface(p) !== 'publish' || !headsetChoice(choice)), current = platformChoiceOf(p.manifest);
-  if (!options.length || options.includes(current) && !isPackagedHeadset(p.manifest)) return;
-  const remembered = slotChoice(p, 'display');
-  await savePlatformChoice(p, remembered && options.includes(remembered) ? remembered : options[0]);
-}
+const runPin = (id) => platformFlow.runPin(id);
+const releaseRunSurfacePins = () => platformFlow.releasePins();
+/** The surface shown: a Run pin's, else the stored tab where it still fits the app's platform, else the platform's own. */
+const projectSurface = (p) => platformFlow.surface(p);
 async function selectProjectSurface(p, surface) {
-  runSurfacePins.delete(p.id);
-  platformSwitches.set(p.id, (platformSwitches.get(p.id) ?? 0) + 1);
-  if (surface === 'publish') {
-    if (!publishTabShown(p)) return;
-    localStorage.setItem(surfaceKey(), surface);
-    animateDetailHeights(() => renderDetail(true));
-    await useRunPlatform(p);
-    // Persist an unambiguous default only on this explicit action, never on startup/re-render.
-    if (state.savingPlatform !== p.id && !p.manifest.publication?.publisher && p.publication?.publishers.length === 1) {
-      const publisher = $('#build-settings [name="publication.publisher"]');
-      if (publisher) {
-        publisher.value = p.publication.publishers[0].name;
-        publisher.dispatchEvent(new Event('change', { bubbles: true }));
-      }
+  // An untouched Headset app can be the default Build choice without a stored slot yet. Remember that existing
+  // choice before Publish moves its manifest to the Run platform, so reload/publication cannot lose it.
+  if (surface === 'publish' && isPackagedHeadset(p.manifest) && !slotChoice(p, 'build'))
+    await choosePlatform(p, 'build', platformChoiceOf(p.manifest));
+  await platformFlow.switchSurface(p, surface);
+  // Publish: persist an unambiguous default publisher only on this explicit action, never on startup/re-render.
+  if (surface === 'publish' && projectSurface(p) === 'publish' && !platformFlow.saving(p.id) && !p.manifest.publication?.publisher && p.publication?.publishers.length === 1) {
+    const publisher = $('#build-settings [name="publication.publisher"]');
+    if (publisher) {
+      publisher.value = p.publication.publishers[0].name;
+      publisher.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    return;
-  }
-  // Until a pending rebuild loads the packagers, Build's platforms are not known: the tab shows locked, and neither the
-  // app's platform nor Build's saved choice changes (it would fall back to Desktop and forget a Headset or Station).
-  if (surface === 'build' && componentsPending(p)) {
-    localStorage.setItem(surfaceKey(), surface);
-    animateDetailHeights(() => renderDetail(true));
-    return;
-  }
-  const options = choicesForSurface(p, surface);
-  if (!options.length) return;
-  const previous = localStorage.getItem(surfaceKey());
-  // The shared slot's platform on this surface; a surface that does not offer it shows its first platform without
-  // changing the slot, so the other surface still shows the slot's own.
-  const remembered = slotChoice(p, surface);
-  const current = platformChoiceOf(p.manifest);
-  const choice = remembered ? (options.includes(remembered) ? remembered : options[0]) : options.includes(current) ? current : options[0];
-  localStorage.setItem(surfaceKey(), surface);
-  try {
-    if (choice !== platformChoiceOf(p.manifest)) await savePlatformChoice(p, choice);
-    animateDetailHeights(() => renderDetail(true));
-  } catch (error) {
-    if (previous === null) localStorage.removeItem(surfaceKey());
-    else localStorage.setItem(surfaceKey(), previous);
-    renderDetail(true);
-    throw error;
   }
 }
 /** Run toggles are app-level so Desktop and standalone WebXR never disagree. */
-const legacyRunOptionKey = (name, p) => `panel.${name}.${p.id}.${platformChoiceOf(p.manifest)}`;
+const appRunPreferenceKeys = (name, p) => runPreferenceKeys(name, { preferenceId: preferenceId(p), projectId: p.id, platformChoice: platformChoiceOf(p.manifest) });
+/**
+ * A Run preference saved in this browser (true/false), or undefined when none is: the app's Run declaration then gives
+ * its default. An older per-app or per-platform key is read once and kept under the app-level key.
+ */
 const appRunOption = (name, p) => {
-  const key = `panel.${name}.${preferenceId(p)}`, saved = localStorage.getItem(key);
-  if (saved !== null) return saved === '1';
-  const legacy = localStorage.getItem(`panel.${name}.${p.id}`) ?? localStorage.getItem(legacyRunOptionKey(name, p));
-  if (legacy !== null) localStorage.setItem(key, legacy);
-  return legacy === null ? p.runDefaults?.[name] === true || name === 'fullscreen' && p.manifest?.plugins?.desktop?.fullscreen === true : legacy === '1';
+  const keys = appRunPreferenceKeys(name, p), resolved = runPreferenceRead(keys, keys.map(key => localStorage.getItem(key)));
+  if (resolved.copy) localStorage.setItem(resolved.copy.key, resolved.copy.value);
+  return resolved.value;
 };
-const setAppRunOption = (name, p, on) => localStorage.setItem(`panel.${name}.${preferenceId(p)}`, on ? '1' : '0');
-const devMode = (p) => appRunOption('dev', p);
-const setDevMode = (p, on) => setAppRunOption('dev', p, on);
-const flatMode = (p) => appRunOption('flat', p);
-const fullscreenMode = (p) => appRunOption('fullscreen', p);
+const setAppRunOption = (name, p, on) => localStorage.setItem(appRunPreferenceKeys(name, p)[0], on ? '1' : '0');
+/** A Run preference as the app's Run declaration reads it: the saved choice, else its declared default. */
+const runPreference = (name, p) => {
+  const view = projectRunView(p), param = view?.entry.declaration.parameters.find((candidate) => candidate.binding?.preference === name);
+  return param ? view.snapshot.stored[param.id] === true : false;
+};
+const devMode = (p) => runPreference('dev', p);
+const flatMode = (p) => runPreference('flat', p);
+const fullscreenMode = (p) => runPreference('fullscreen', p);
+
+// ---- Run parameters: one renderer for every platform's declaration (run-page-model.js decides, this draws) ----
+
+/** The panel's Run registry, built from the declarations and owner identities the server serves. */
+let pageRunRegistryCache = { key: null, registry: null };
+function panelRunRegistry() {
+  const plugins = pluginsView(), key = JSON.stringify([plugins?.platformRuns ?? null, plugins?.platformRunOwners ?? null]);
+  if (pageRunRegistryCache.key !== key) pageRunRegistryCache = { key, registry: pageRunRegistry(plugins) };
+  return pageRunRegistryCache.registry;
+}
+const displayProviderOff = (m) => (state.plugins?.disabled ?? []).some((plugin) => plugin.role === 'display' && plugin.name === m?.display);
+/** What the Run declarations' conditions read, observed once for every platform. */
+function runFacts(p, m = p.manifest) {
+  const run = state.run, running = projectRunning(p), started = running && run.phase === 'running';
+  return {
+    running, busy: !!run && run.phase !== 'idle', runReady: started,
+    viewSwitchable: started && !!run.channelUrl && (!run.switchView || !!run.switchable),
+    handsAvailable: handsOffered(p, m), handsRun: handsRunOnPlatform(p, m), displayUnavailable: displayProviderOff(m),
+    devAvailable: !!p.canDev, debugAvailable: !!activity.debug.available, buildsForHeadset: buildsForHeadset({ ...p, manifest: m }),
+    testProject: m?.kind !== 'app',
+    // The tab the settings are drawn on, named as the slot table names it (Run's internal surface is 'display').
+    surface: { display: 'run', build: 'build', publish: 'publish' }[projectSurface(p)] ?? 'run',
+  };
+}
+/** The app's Run preferences saved in this browser, for each preference its declaration binds. */
+function runPreferences(p, declaration) {
+  const preferences = Object.fromEntries(runPreferenceNames(declaration).map((name) => [name, appRunOption(name, p)]));
+  // Launch: an app with no build yet runs from source on the first click instead of failing with "run Build first".
+  if ('dev' in preferences && !p.entryExists) preferences.dev = true;
+  return preferences;
+}
+/** The app's Run declaration, the facts it judges and its values (stored, as run, effective), or null. */
+function projectRunView(p, m = p?.manifest) {
+  if (!p || !m) return null;
+  const registry = panelRunRegistry(), facts = runFacts(p, m);
+  const probe = runView(registry, { manifest: m, facts });
+  if (!probe) return null;
+  return runView(registry, { manifest: m, preferences: runPreferences(p, probe.entry.declaration), runDefaults: p.runDefaults ?? null, facts });
+}
+/** Launch backend: what the running app reports, by the parameter that shows it (its view, and how it was started). */
+const runningValues = () => ({ flat: !!state.run?.flat, dev: state.run?.mode === 'dev' });
+const runDropdown = (f) => field(esc(f.label), f.dom.name, f.value, { options: f.options.map((option) => option.value),
+  optionLabels: { ...Object.fromEntries(f.options.map((option) => [option.value, option.label])), ...(f.valueLabel !== undefined ? { [f.value]: f.valueLabel } : {}) }, raw: true, multiple: f.control === 'multi-select',
+  disabled: f.disabled, title: f.tooltip ?? undefined, busyLabel: f.refreshing ? 'Refreshing' : null, inputAttributes: `data-run-param="${esc(f.id)}"` });
+const domAttributes = (dom) => Object.entries(dom.attributes).map(([name, value]) => ` ${name}="${esc(value)}"`).join('');
+/** A labelled switch on the line under the dropdowns; a forced one shows checked and disabled with its reason. */
+function runSwitch(f) {
+  const target = `${f.dom.id ? ` id="${esc(f.dom.id)}"` : ''}${domAttributes(f.dom)}${f.forced ? '' : ` data-run-param="${esc(f.id)}"`}`;
+  return renderField(`<span id="${esc(f.dom.labelId)}">${esc(f.label)}</span>`, `<span class="settings-debug-switch run-option-switch"${f.tooltip ? ` data-tooltip="${esc(f.tooltip)}"` : ''}><span class="xrb-switch"><input type="checkbox" role="switch"${target} aria-labelledby="${esc(f.dom.labelId)}" data-no-tooltip ${f.value ? 'checked' : ''} ${f.disabled ? 'disabled' : ''}></span></span>`, { tag: 'div' });
+}
+/** A switch placed on the Platform row (Dev server): a compact pill beside the platform choice, never in the Run dialog. Its
+ * class keeps the stylesheet the prerequisite installer pins by exact bytes (src/prerequisite-resources.ts). */
+const runRowToggle = (f) => `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact dev-server-toggle"${f.tooltip ? ` data-tooltip="${esc(f.tooltip)}"` : ''}>
+        <input type="checkbox" id="${esc(f.dom.id)}" data-run-param="${esc(f.id)}" ${f.value ? 'checked' : ''} ${f.disabled ? 'disabled' : ''}> ${esc(f.label)}</label>`;
+/**
+ * The app's Run fields from its declaration: dropdowns two to a row, then the switches on a line below them; `row` is
+ * what sits on the Platform row. The Run dialog (`dialog`) leaves the Platform row out.
+ */
+function runParameterHtml(p, { dialog = false } = {}) {
+  const view = projectRunView(p);
+  if (!view) return { row: '', fields: '' };
+  const disabled = (state.plugins?.disabled ?? []).filter((plugin) => plugin.role === 'display').map((plugin) => plugin.name);
+  const sources = runOptionSources(view, { monitors: state.monitors, providers: state.plugins?.providers ?? [], disabled, loaded: state.pluginsLoaded && state.monitorsLoaded });
+  const fields = runFieldViews(view, { sources, live: runningValues(), dialog, factsPending: !state.pluginsLoaded });
+  const dropdowns = fields.filter((f) => f.group === 'dropdowns').map(runDropdown).join('');
+  const switches = fields.filter((f) => f.group === 'switches').map(runSwitch).join('');
+  return { row: fields.filter((f) => f.group === 'platform-row').map(runRowToggle).join(''), fields: dropdowns + (switches ? `<div class="xrb-field-switches">${switches}</div>` : '') };
+}
+/** Launch backend: whether the running view channel takes a live value now (the host's while this app runs; the browser preview's always). */
+const runLiveChannel = (p) => isHeadset(p.manifest) || projectRunning(p);
+/** Launch backend: the running app follows its view switch (the browser preview page, or the host's view channel). */
+function followRunningView(p, preference, input) {
+  if (preference.name !== 'flat') return;
+  if (isHeadset(p.manifest)) { signalPreviewProjection(p, preference.value); return; }
+  // The state event re-renders the switch once the host confirms; a refused switch puts it back now.
+  api('POST', '/api/run/view', { flat: preference.value }).catch((error) => {
+    input.checked = !preference.value;
+    setAppRunOption('flat', p, !preference.value);
+    report(error);
+  });
+}
+/**
+ * One Run field edit, on Run or in the Run dialog (`after` redraws the dialog): written through the app's declaration
+ * (run-page-model.js), then kept as every setting is. A browser preference is stored at once; a manifest value is shown
+ * at once and saved by the shared writer (a switch in the background; a dropdown with its spinner).
+ */
+async function editRunParameter(project, input, { dialog = false, after = () => {} } = {}) {
+  const p = allProjects().find((candidate) => candidate.id === project.id) ?? project, view = projectRunView(p);
+  if (!view) return;
+  const edit = runParameterEdit(view, input.dataset.runParam, input.type === 'checkbox' ? { checked: input.checked } : { value: input.value }, { manifest: p.manifest, runDefaults: p.runDefaults ?? null });
+  if (!edit) return;
+  const effects = runEditEffects(edit, { dialog, liveChannel: runLiveChannel(p) });
+  if (effects.kind === 'preference') {
+    setAppRunOption(edit.preference.name, p, edit.preference.value);
+    if (effects.render) renderDetail(true);
+    if (effects.live) followRunningView(p, edit.preference, input);
+    after();
+    return;
+  }
+  if (projectRunning(p)) return;
+  if (!effects.await) { saveRunSwitch(p, () => edit.manifest); after(); return; }
+  const previous = p.manifest, name = input.name;
+  const saving = settingsWriter.enqueue(p.id, previous, edit.manifest, { rollbackOnError: effects.rollback });
+  p.manifest = settingsWriter.overlay(p.id, previous);
+  // Every copy of the project the page holds shows the value at once, so no redraw while it saves shows the earlier one.
+  for (const list of [state.projects, state.archived]) for (const copy of list) if (copy.id === p.id && copy !== p) copy.manifest = settingsWriter.overlay(p.id, copy.manifest);
+  state.dirty = false;
+  // Show the choice at once (conditional fields and sections follow it); the saved manifest refreshes it after the write.
+  renderDetailAfterPress(true);
+  after();
+  // The spinner represents this write only, not subsequent project-catalogue refreshes.
+  const owner = () => document.querySelector(`#detail .dropdown:has(input[name="${CSS.escape(name)}"])`);
+  const busy = setTimeout(() => { busyFields.add(name); owner()?.setAttribute('aria-busy', 'true'); }, 150);
+  try { await saving; } finally { clearTimeout(busy); busyFields.delete(name); owner()?.removeAttribute('aria-busy'); }
+  await loadProjects();
+  renderSettingsStatus();
+  after();
+}
 
 // Run presets (workspace-wide): Display with its monitor, Input, Fullscreen and 2D. The Run tab applies and saves them;
 // Build packages from one, or from the current Run values.
 const runPresets = runPresetStore();
-/** The app's Run platform: Desktop (the host), Browser (the local WebXR preview) or Headset (a packaged WebXR build). */
-const runPlatformKind = (m) => isPackagedHeadset(m) ? 'headset' : isHeadset(m) ? 'browser' : 'desktop';
-const runPresetKey = (p) => { const kind = runPlatformKind(p?.manifest); return `panel.runPreset.${preferenceId(p)}${kind === 'desktop' ? '' : `.${kind}`}`; };
+/** The selected platform's checked owner supplies its preset-list identity. No declaration means no list. */
+const runPresetKey = (p) => { const entry = runEntryFor(panelRunRegistry(), p?.manifest); return entry ? selectedPresetKey(preferenceId(p), entry) : null; };
 let runPresetMenu = null, runPresetSlot = null, runPresetFor = null;
 /** What Run starts the app with now; a 3D display always runs fullscreen. */
 function currentRunValues(p) {
-  const m = p.manifest ?? {}, display = m.display ?? 'desktop';
-  if (isPackagedHeadset(m)) return headsetRunValues(m);
-  // Browser: exactly what its fields show, the monitor and the inputs it offers, never the host's display choice.
-  if (isHeadset(m)) return { platform: 'browser', display: 'desktop', monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: offeredInputs(p, m), fullscreen: fullscreenMode(p), flat: flatMode(p) };
-  // The inputs its Input field offers (a saved Hands with no hand provider stays saved, not shown, run or put in presets).
-  return { display, monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: offeredInputs(p, m), fullscreen: display === 'desktop' ? fullscreenMode(p) : true, flat: flatMode(p) };
+  const view = projectRunView(p);
+  return view ? presetRecord(view.entry, view.snapshot.effective) : null;
 }
 /** Write Run values to the app: Display, monitor and Input to its manifest, Fullscreen and 2D to this browser. */
 async function applyRunValues(id, values) {
   const p = allProjects().find((project) => project.id === id);
   if (!p?.manifest) throw new Error('The app is no longer listed');
   if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
-  const kind = runPlatformKind(p.manifest);
-  if (kind !== runPresetKind(values)) throw new Error('Choose a Run preset for the selected platform');
-  const previousManifest = p.manifest, m = structuredClone(previousManifest);
-  if (kind === 'headset') m.headset = { ...m.headset, ...values.headset };
-  else {
-    setAppRunOption('fullscreen', p, values.fullscreen); setAppRunOption('flat', p, values.flat);
-    // Browser shares the app's monitor and inputs with Desktop but never its display; a saved Hands choice this platform
-    // cannot run (no hand provider here) stays saved for where it can.
-    if (kind === 'desktop') m.display = values.display;
-    const kept = !handsOffered(p, previousManifest) && appInputs(previousManifest).includes('hand') && !values.inputs.includes('hand') ? ['hand'] : [];
-    m.plugins = { ...m.plugins, desktop: { ...m.plugins?.desktop, monitor: values.monitor } };
-    m.inputs = [...values.inputs, ...kept]; delete m.input;
-  }
-  const saving = settingsWriter.enqueue(p.id, previousManifest, m);
+  const registry = panelRunRegistry(), entry = runEntryFor(registry, p.manifest);
+  if (!entry) throw new Error('Choose a Run preset for the selected platform');
+  const previousManifest = p.manifest;
+  let patch;
+  try {
+    // Ownership refusal precedes projectRunView's preference reads (which may copy a legacy alias).
+    const preset = presetValues(registry, entry, values), view = projectRunView(p);
+    patch = applyPresetValues(entry, preset, { manifest: previousManifest, facts: view.valueFacts, runDefaults: p.runDefaults });
+  } catch (error) { throw new Error(error.message); }
+  for (const [name, on] of Object.entries(patch.preferences)) setAppRunOption(name, p, on);
+  const saving = settingsWriter.enqueue(p.id, previousManifest, patch.manifest);
   for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id) project.manifest = settingsWriter.overlay(p.id, project.manifest);
   renderDetail(true);
   await saving; await loadProjects();
 }
 /** The presets icon sits before the folder button while the Run tab shows; it is mounted once per app. */
 function syncRunPresets(el, p, shown) {
-  if (!shown) { runPresetMenu?.close(); return; }
+  if (!shown || !projectRunView(p)) { runPresetMenu?.close(); return; }
   runPresetSlot ??= Object.assign(document.createElement('div'), { className: 'run-presets' });
   if (runPresetFor !== p.id) {
     runPresetMenu?.dispose(); runPresetFor = p.id;
@@ -3151,67 +3050,61 @@ function syncRunPresets(el, p, shown) {
 /** One Run preset state per app, shown by the Run tab's icon, the RUN section and the Run dialog: the preset last chosen while
  * the app's values still match it, else null (Custom: the current values). Build packages exactly this. */
 function appRunPreset(p) {
-  const id = localStorage.getItem(runPresetKey(p)) ?? '', store = runPresets.get();
-  const preset = id && store ? store.presets.find((candidate) => candidate.id === id) ?? null : null;
-  return preset && sameRunValues(preset, currentRunValues(p)) ? preset : null;
+  const context = runPresetContext(p), key = runPresetKey(p);
+  return context && key ? selectedRunPreset({ ...context, presets: runPresets.get()?.presets ?? [], chosen: localStorage.getItem(key) ?? '' }) : null;
+}
+/** The preset model receives the actual owner and values, never a shape-derived platform guess. */
+function runPresetContext(p) {
+  const view = projectRunView(p);
+  return view ? { registry: panelRunRegistry(), entry: view.entry, values: view.snapshot.effective, facts: view.valueFacts } : null;
 }
 /** What every Run presets menu of one app reads and writes; `after` runs once a change landed. */
 function runPresetOptions(projectId, after = () => {}) {
   const project = () => allProjects().find((candidate) => candidate.id === projectId);
   return {
-    store: runPresets, onError: report,
-    current: () => currentRunValues(project()),
-    chosen: () => localStorage.getItem(runPresetKey(project())) ?? '',
-    choose: (id) => { if (id) localStorage.setItem(runPresetKey(project()), id); else localStorage.removeItem(runPresetKey(project())); queueMicrotask(() => { renderDetail(true); after(); }); },
+    store: runPresets, onError: report, registry: panelRunRegistry, runDefaults: () => project()?.runDefaults,
+    context: () => runPresetContext(project()),
+    chosen: () => { const key = runPresetKey(project()); return key ? localStorage.getItem(key) ?? '' : ''; },
+    choose: (id) => { const key = runPresetKey(project()); if (key) { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } queueMicrotask(() => { renderDetail(true); after(); }); },
     apply: (values) => applyRunValues(projectId, values).then(after),
-    compatible: preset => runPresetKind(preset) === runPlatformKind(project()?.manifest),
-    defaults: () => isPackagedHeadset(project()?.manifest) ? headsetRunValues({}) : ({ ...(isHeadset(project()?.manifest) ? { platform: 'browser' } : {}), display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: project().runDefaults?.fullscreen === true, flat: project().runDefaults?.flat === true }),
   };
 }
 /** Choose a Run preset for the app (applies its values) or Custom (keeps the values, drops the preset). */
 async function chooseRunPreset(projectId, id) {
   const p = allProjects().find((candidate) => candidate.id === projectId);
   if (!p) return;
-  if (!id || id === 'custom') { localStorage.removeItem(runPresetKey(p)); renderDetail(true); return; }
+  const key = runPresetKey(p);
+  if (!key) throw new Error('Choose a Run preset for the selected platform');
+  if (!id || id === 'custom') { localStorage.removeItem(key); renderDetail(true); return; }
   const preset = runPresets.get()?.presets.find((candidate) => candidate.id === id);
   if (!preset) throw new Error('Run preset is missing');
-  localStorage.setItem(runPresetKey(p), id);
-  await applyRunValues(projectId, runValues(preset));
+  localStorage.setItem(key, id);
+  await applyRunValues(projectId, runValues(preset, panelRunRegistry()));
 }
-const runValueChips = (values) => {
-  const inputs = { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands', controller: 'Controllers' };
-  const input = { control: 'multi', value: values.inputs, optionLabels: inputs, emptyLabel: 'No input' };
-  if (values.headset) {
-    const h = values.headset;
-    return runParameterTags([input,
-      { control: 'switch', label: 'Hand ray', value: h.handRay, visible: h.hands },
-      { control: 'select', value: h.controllerModels, optionLabels: CONTROLLER_MODEL_LABELS, visible: h.controllers }]);
+/** Summary policy is model-owned; this adapter only reads cached provider names and keeps returned names for later. */
+function runSummaryChips(p) {
+  const view = projectRunView(p);
+  if (!view) return [];
+  const known = {};
+  for (const display of runSummaryDisplays(view)) {
+    try { const label = localStorage.getItem(`panel.displayLabel.${display}`); if (label !== null) known[display] = label; } catch { /* this view only */ }
   }
-  // Desktop and Browser: their fields in field order, Display, Input, then the Fullscreen and 2D switches.
-  return runParameterTags([{ control: 'select', value: runDisplayLabel(values) }, input,
-    { control: 'switch', label: 'Fullscreen', value: values.fullscreen },
-    { control: 'switch', label: '2D', value: values.flat }]);
-};
-function runDisplayLabel(values) {
-  if (values.display === 'desktop') return state.monitors.find((screen) => screen.index === values.monitor)?.name ?? (values.monitor ? `Monitor ${values.monitor + 1}` : 'Primary monitor');
-  const provider = (state.plugins?.providers ?? []).find((candidate) => candidate.role === 'display' && candidate.name === values.display);
-  // The host's provider list is not loaded before a rebuild (or for a moment after the page opens): the display's
-  // last known name stands in, so the chip never falls back to its id once it has been seen.
-  const key = `panel.displayLabel.${values.display}`;
-  if (provider) {
-    const label = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
-    try { localStorage.setItem(key, label); } catch { /* this view only */ }
-    return label;
+  const summary = runSummary(view, { monitors: state.monitors, providers: state.plugins?.providers ?? [], known });
+  for (const { display, label } of summary.remember) {
+    try { localStorage.setItem(`panel.displayLabel.${display}`, label); } catch { /* this view only */ }
   }
-  try { return localStorage.getItem(key) ?? values.display; } catch { return values.display; }
+  return summary.tags;
 }
 /** Settings' RUN section, first on every tab: the app's Run preset (or Custom) with its values as chips beside it, like
  * the Hands preset's Ready chip; the gear opens the Run dialog. */
 function runSettingsField(p) {
   const store = runPresets.get();
   if (!store) runPresets.ensure().then(() => { if (selected()?.id === p.id) renderDetail(true); }).catch(report);
-  const preset = appRunPreset(p), presets = (store?.presets ?? []).filter(candidate => runPresetKind(candidate) === runPlatformKind(p.manifest));
-  const chips = `<span class="status-chips run-chips" aria-label="Run values">${runValueChips(currentRunValues(p)).map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}${moreChipHtml()}</span>`;
+  const context = runPresetContext(p);
+  if (!context) return '';
+  const preset = appRunPreset(p), presets = platformPresets(context.registry, context.entry, store?.presets ?? []);
+  const tags = runSummaryChips(p);
+  const chips = `<span class="status-chips run-chips" aria-label="Run values">${tags.map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}${moreChipHtml()}</span>`;
   const choice = field('Preset', 'runPreset', preset?.id ?? 'custom', { options: ['custom', ...presets.map((item) => item.id)], optionLabels: { custom: 'Custom', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, busyLabel: store ? null : 'Loading', disabled: projectRunning(p), after: chips });
   const heading = `<div class="component-settings-heading"><h2>Run</h2><button type="button" class="xrb-icon-button" data-run-adjust="${esc(p.id)}" aria-label="Adjust Run" data-tooltip="Adjust Run">${iconSvg('settings')}</button></div>`;
   return `<div class="xrb-stack component-settings-group run-settings-group">${heading}<div class="settings-grid">${choice}</div></div>`;
@@ -3228,7 +3121,11 @@ const loadCursorDrawing = () => cursorDrawingLoad ??= import('/sdk/interaction/c
   .then((module) => { cursorDrawing = module; if (selected()) renderDetail(true); })
   .catch(() => { /* no preview; the choice still works */ });
 /** Auto as the run will resolve it: the scene arrow in 3D on a panel display, the system pointer otherwise. */
-const autoCursorFor = (p) => { const run = currentRunValues(p); return !run.flat && run.display !== 'desktop' ? 'arrow' : 'system'; };
+const autoCursorFor = (p) => {
+  // Cursor is a backend setting: observe the host/Browser declaration, not a plugin's own parameter record.
+  const run = projectRunView(p, { ...p.manifest, platform: undefined })?.snapshot.effective;
+  return run && !run.flat && run.display.display !== 'desktop' ? 'arrow' : 'system';
+};
 /**
  * The cursor itself, whole, as the runtime draws it: the scene arrow, the drawn system pointer (System, and Auto where it
  * resolves to the system pointer), or the ring. A data URL and its width-to-height ratio, made once per style; null before
@@ -3296,9 +3193,10 @@ function settingsManifestFor(m, choice) {
   if (choice === platformChoiceOf(m)) return m;
   try { return switchRunSettings(m, selectPlatform(m, choice), choice); } catch { return m; }
 }
-function cursorSettingsField(p, headsetBuild = buildsForHeadset(p)) {
+/** The MOUSE section; shown only where the platform's Run declaration shows the `mouse` feature (renderDetail). */
+function cursorSettingsField(p) {
   const m = p.manifest;
-  if (m?.kind !== 'app' || !currentRunValues(p).inputs.includes('mouse') || headsetBuild) return '';
+  if (m?.kind !== 'app') return '';
   if (!cursorChoices) void loadCursorChoices();
   const styles = (cursorChoices?.styles ?? []).filter((style) => style.value !== 'ring-dot');
   const label = (value) => cursorChoices?.styles.find((style) => style.value === value)?.label ?? value;
@@ -3340,25 +3238,17 @@ function openRunAdjust(projectId) {
     const m = p.manifest, running = projectRunning(p);
     form.dataset.dropdownScope = `${p.id}:${platformChoiceOf(m)}`;
     subtitle.textContent = appRunPreset(p)?.name ?? 'Custom';
-    const options = runOptionFields(p, true);
-    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}>${options ? `<div class="row run-adjust-toggles">${options}</div>` : ''}<div class="settings-grid xrb-field-grid inline run-adjust-grid">${runFields(p, m, true)}</div></fieldset>`;
+    // The same fields as Run, from the same declaration; the Platform row's (Dev server) stay on Run.
+    form.innerHTML = `<fieldset class="xrb-stack run-adjust-fields" ${running ? 'disabled title="Stop the app to change this"' : ''}><div class="settings-grid xrb-field-grid inline run-adjust-grid">${runParameterHtml(p, { dialog: true }).fields}</div></fieldset>`;
     menu?.refresh();
     const button = dialog.querySelector('[data-presets-button]');
     if (button) button.disabled = running;
   };
   form.addEventListener('submit', (event) => event.preventDefault());
   form.addEventListener('change', action(async (event) => {
-    const p = project(); if (!p || projectRunning(p)) return;
-    const option = event.target.dataset?.runOption;
-    if (option) { setAppRunOption(option, p, event.target.checked); renderDetail(true); render(); return; }
-    if (event.target.dataset.headsetInput) {
-      const key = event.target.dataset.headsetInput, checked = event.target.checked;
-      saveRunSwitch(p, manifest => withHeadsetInput(manifest, key, checked)); render(); return;
-    }
-    if (!['display', 'inputs', 'headsetDialogInputs', 'headsetDialogControllerModels'].includes(event.target.name)) return;
-    const saving = saveSettings(p, new FormData(form), event.target.name);
-    render(); // Conditional fields follow the same optimistic snapshot as Run, not the completed HTTP write.
-    await saving; render();
+    const p = project(); if (!p || projectRunning(p) || !event.target.dataset?.runParam) return;
+    // Conditional fields follow the same optimistic snapshot as Run, then the completed write.
+    await editRunParameter(p, event.target, { dialog: true, after: render });
   }));
   menu = mountRunPresets(dialog.querySelector('.run-adjust-presets'), runPresetOptions(projectId, render));
   const rolledBack = event => { if (event.detail.id === projectId) { render(); for (const owner of form.querySelectorAll('.dropdown')) refreshDropdown(owner); } };
@@ -3474,14 +3364,13 @@ function renderDetail(force = false) {
   const surface = m ? projectSurface(p) : 'display';
   const displaySurface = surface === 'display';
   const publishSurface = surface === 'publish';
-  const headset = isHeadset(m);
   // Until a pending rebuild loads the packagers, Build cannot switch the app to its platform. Its Settings card still
   // shows the sections Build shows unlocked: those of the saved Build choice (else Desktop, Build's first platform).
   const buildLockedByRebuild = !!m && m.kind === 'app' && !(state.run && state.run.phase !== 'idle') && !!componentsPending(p) && projectSurface(p) === 'build';
   const sm = buildLockedByRebuild ? settingsManifestFor(m, slotChoice(p, 'build') ?? 'host:') : m;
   const sp = sm === m ? p : { ...p, manifest: sm };
   // A run started from Build uses the Run tab's platform; Build's own platform stays selected on its tab meanwhile.
-  const buildPin = surface === 'build' && runSurfacePins.get(p.id)?.surface === 'build' ? runSurfacePins.get(p.id) : null;
+  const buildPin = surface === 'build' && runPin(p.id)?.surface === 'build' ? runPin(p.id) : null;
   // Its package fields too: the title and version of Build's own platform, never the Run platform's.
   const pinnedPackaging = buildPin ? p.packagingChoices?.[buildPin.choice] : null;
   const bp = pinnedPackaging ? { ...p, packaging: pinnedPackaging } : p;
@@ -3516,9 +3405,9 @@ function renderDetail(force = false) {
     return;
   }
   const pkg = bp.packaging?.available ? (m.plugins?.[bp.packaging.platform] ?? {}) : identity(m);
-  const runtimeSettings = displaySurface
-    ? runFields(p, m)
-    : '';
+  // Run's fields and its Platform row's switches (Dev server), from the app's Run declaration.
+  const runParameters = displaySurface ? runParameterHtml(p) : { row: '', fields: '' };
+  const runtimeSettings = runParameters.fields;
   // App settings (Hands, component groups) are their own card below the workflow card, visible on every tab.
   const live = runOverrides(p)?.componentSettings;
   const componentFields = (p.componentGroups ?? []).map(group => {
@@ -3531,8 +3420,8 @@ function renderDetail(force = false) {
       : field(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`;
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
-  const displayOptions = displaySurface ? runOptionFields(p)
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
+  const displayOptions = displaySurface ? runParameters.row
+    : surface === 'build' && p.packaging?.available && !p.packaging.publishedOnly ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
   // An app's own Custom values (`p.handCustomPreset`, made by an edit in its Hands dialog) show as Custom too.
@@ -3544,22 +3433,27 @@ function renderDetail(force = false) {
   // (a packaged WebXR platform) tracks hands itself, so the panel's Hands preset does not apply and is not offered.
   // Where the platform cannot run the preset's hands (Browser with a native-only preset), the Input list has no Hands
   // and this section is not present either; a compact view that had it open shows the first remaining tab.
-  const usesHands = appInputs(sm).includes('hand') && handsRunOnPlatform(sp, sm) && !(isHeadset(sm) && !!sm.platform);
+  // Which feature sections show (MOUSE, HANDS, DEBUG, LEFT/RIGHT controllers) is the platform's Run declaration's: its
+  // tab conditions over the app's stored Run values, the page's facts and the platform's declared capabilities.
+  const features = runSettingsFeatures(projectRunView(sp, sm), { capabilities: platformCapabilities(sm, state.plugins) });
+  const usesHands = features.includes('hands');
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
   const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId)}${moreChipHtml()}${handsInUseHtml()}</span>` : '' })}</div></div>` : '';
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). DEBUG shows where
   // the selected platform declares the overlay (platform-declarations.js) and the Debug module is installed.
-  const debugApplies = m.kind === 'app' && platformCapabilities(sm, state.plugins).debugOverlay === true && activity.debug.available;
+  const debugApplies = features.includes('debug');
   const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}</div></div>` : '';
   // RUN leads every platform's settings (Desktop, Browser, Headset) and Headset Build, with that platform's own presets.
   const runField = m.kind === 'app' ? runSettingsField(sp) : '';
   // CURSOR follows RUN (Mouse is one of RUN's inputs); together they lead the card.
-  const cursorField = buildLockedByRebuild ? cursorSettingsField(sp, isHeadset(sm) && !!sm.platform) : cursorSettingsField(p);
+  const cursorField = !features.includes('mouse') ? '' : buildLockedByRebuild ? cursorSettingsField(sp) : cursorSettingsField(p);
   const leadField = runField + (runField ? cursorField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : cursorField);
   // Controllers: a Headset app's controller mapping schema, drawn on both controllers; after the app's own sections.
-  const controllersField = m.kind === 'app' && isHeadset(sm) && !!sm.platform && headsetInputs(sm).controllers ? controllerSettingsHtml(sp, { running: projectRunning(p), divider: !!(leadField || handsField || debugField) }) : '';
+  // Each controller side shows where its own declared tab condition holds (LEFT and RIGHT are separate features).
+  const controllerHands = ['left', 'right'].filter((hand) => features.includes(`controller-${hand}`));
+  const controllersField = m.kind === 'app' && controllerHands.length ? controllerSettingsHtml(sp, { running: projectRunning(p), divider: !!(leadField || handsField || debugField), hands: controllerHands }) : '';
   const appSettings = leadField || handsField || debugField || controllersField || componentFields;
   const collapsed = settingsCollapsed();
   const settingsCard = !publishSurface && appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${controllersField ? '<span class="controller-presets" data-controller-presets></span>' : ''}${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${controllersField}${leadField || handsField || debugField || controllersField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
@@ -3573,7 +3467,7 @@ function renderDetail(force = false) {
     <div class="version-field"${fieldBusy(`plugins.${bp.packaging.platform}.version`)}><label>Package version
       <input class="version" id="act-version" name="plugins.${esc(bp.packaging.platform)}.version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version" autocomplete="off">
     </label></div>
-  </div><div class="package-extra-fields">${identityFields(bp)}</div>${packageControl.details ?? ''}` : '';
+  </div><div class="package-extra-fields">${identityFields(bp)}</div>${packageControl.details ?? ''}${bp.packaging.publishedOnly && isPackagedHeadset(bp.manifest) ? '<span class="xrb-help" data-headset-publication-hint>Input settings and controller mappings take effect after re-publishing; rebuilding the launcher alone does not apply them.</span>' : ''}` : '';
   const publication = publicationControl.fields ?? '';
   // The builds list folds under its BUILDS header, as Settings does; the header shows how many builds it holds.
   const buildsCollapsed = sectionCollapsed('builds');
@@ -3621,13 +3515,16 @@ function renderDetail(force = false) {
   cursorScaleNumber?.addEventListener('input', () => { const value = Number(cursorScaleNumber.value); if (Number.isFinite(value)) { cursorScaleSlider.value = String(value); showCursorPreviewScale(value); } });
   mountProjectTools(p, toolsHadFocus);
   // The app icon's actions live under Favicon in the project row's context menu.
-  $('#settings [name="display"]')?.closest('.dropdown')?.addEventListener('contextmenu', (e) => {
+  const displayInput = $('#settings [name="display"]');
+  displayInput?.closest('.dropdown')?.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     closeMenu();
-    $('#display-menu').dataset.project = p.id;
+    Object.assign($('#display-menu').dataset, { project: p.id, param: displayInput.dataset.runParam, field: displayInput.name });
     placeMenu($('#display-menu'), e.clientX, e.clientY);
   });
   wireVersionField($('#act-version'));
+  // The publication line's action opens this app's Publish tab, as its tab does.
+  $('[data-go-publish]')?.addEventListener('click', () => document.querySelector('#detail [data-surface="publish"]')?.click());
   renderPackages();
   $('#act-package')?.addEventListener('click', action(async (event) => {
     // The press always answers at once: Build disables and the progress dialog opens; what the build has to wait for
@@ -3636,7 +3533,7 @@ function renderDetail(force = false) {
     const version = $('#act-version')?.value.trim();
     showProgressDialog('package', null);
     try {
-      while (state.savingPlatform === p.id) await state.platformSaveDone;
+      await platformFlow.settled(p.id);
       // A title typed just before Build saves on its blur: the package is built with it, not the one saved before.
       while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
       if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
@@ -3750,31 +3647,6 @@ function renderDetail(force = false) {
     try { await saveEmbed(p, platform, checked); }
     finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }));
-  for (const toggle of document.querySelectorAll('#settings [data-headset-input]')) toggle.addEventListener('change', (event) => {
-    const key = event.target.dataset.headsetInput, checked = event.target.checked;
-    saveRunSwitch(p, (manifest) => withHeadsetInput(manifest, key, checked));
-  });
-  $('#act-dev')?.addEventListener('change', (e) => setDevMode(p, e.target.checked));
-  $('#act-fullscreen')?.addEventListener('change', (e) => {
-    setAppRunOption('fullscreen', p, e.target.checked);
-    renderDetail(true);
-  });
-  $('#act-flat')?.addEventListener('change', (e) => {
-    setAppRunOption('flat', p, e.target.checked);
-    if (!headset && !projectRunning(p)) renderDetail(true);
-    if (headset) {
-      signalPreviewProjection(p, e.target.checked);
-      return;
-    }
-    if (projectRunning(p)) {
-      // The state event re-renders the box once the host confirms; a refused switch puts it back now.
-      api('POST', '/api/run/view', { flat: e.target.checked }).catch((err) => {
-        e.target.checked = !e.target.checked;
-        setAppRunOption('flat', p, e.target.checked);
-        report(err);
-      });
-    }
-  });
   $('#act-stop')?.addEventListener('click', action(stopManagedRun));
   for (const tab of el.querySelectorAll('[data-surface]')) tab.addEventListener('click', action(async () => {
     if (tab.disabled || tab.dataset.surface === surface) return;
@@ -3803,6 +3675,8 @@ function renderDetail(force = false) {
     form.addEventListener('input', (event) => { if (event.target.name) state.dirty = true; });
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
     form.addEventListener('change', action(async (event) => {
+      // Run's switches (Fullscreen, 2D, Dev server, a platform's own) carry no form name: they save through the declaration.
+      if (event.target.type === 'checkbox' && event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
       if (!event.target.name) return;
       // A locked field never saves (its value would be missing from the form): put the shown choice back instead.
       if (event.target.disabled) { renderDetail(false); return; }
@@ -3812,6 +3686,7 @@ function renderDetail(force = false) {
       // one back; one the shared rule refuses is not saved, and the sentence shows under the field.
       const versionProblem = versionInputProblem(p, event.target);
       if (versionProblem) return showFieldErrors({ [event.target.name]: versionProblem });
+      if (event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
       await saveSettings(p, new FormData(form), event.target.name);
     }));
   }
@@ -3834,8 +3709,7 @@ function platformChoiceManifest(p, previous, choice) {
 }
 
 /** The platform a project is still saving (the newest click wins), or null. */
-const pendingPlatformChoice = (id) => state.savingPlatform !== id ? null
-  : state.queuedPlatform?.projectId === id ? state.queuedPlatform.choice : state.savingPlatformChoice;
+const pendingPlatformChoice = (id) => platformFlow.pendingChoice(id);
 
 /**
  * A project list read while a platform save is in flight still holds the old platform. Keep showing the chosen one,
@@ -3888,10 +3762,10 @@ async function rebasePlatformChoice(p, choice) {
 /** Save the Embed choice for a platform, after any platform save of the same app, onto its saved manifest. */
 async function saveEmbed(p, platform, checked) {
   let project = p;
-  if (state.savingPlatform === p.id) {
+  if (platformFlow.saving(p.id)) {
     // A platform save writes the whole manifest. Keep the choice shown, and write it onto the saved result.
     const queued = state.queuedEmbed = { projectId: p.id, platform, checked };
-    await state.platformSaveDone;
+    await platformFlow.settled(p.id);
     if (state.queuedEmbed !== queued) return;
     project = allProjects().find((candidate) => candidate.id === p.id);
     if (!project?.manifest || packageEmbedded(project.manifest, platform) === checked) {
@@ -3929,7 +3803,7 @@ const embedSaving = (p, key = 'embed') => state.embedSaving?.projectId === p.id 
 
 /** Save one package choice for the platform after any platform save of the same app, onto every copy the page holds. */
 async function savePackageChoice(p, change) {
-  if (state.savingPlatform === p.id) await state.platformSaveDone;
+  await platformFlow.settled(p.id);
   const project = allProjects().find((candidate) => candidate.id === p.id) ?? p;
   const previous = project.manifest, next = change(previous);
   const saving = settingsWriter.enqueue(project.id, previous, next);
@@ -3939,145 +3813,8 @@ async function savePackageChoice(p, change) {
   await saving;
   await loadProjects();
 }
-/** A headset build's Hands and Controllers inputs, both on by default (a Meta Quest uses both), and the hand ray, off by default. */
-function headsetHandRay(p, m, dialog = false) {
-  const on = headsetInputs(m);
-  if (!on.hands) return '';
-  const label = `${dialog ? 'dialog-' : ''}settings-headset-hand-ray-label`;
-  return renderField(`<span id="${label}">Hand ray</span>`, `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="${dialog ? 'dialog-' : ''}act-headset-handRay" aria-labelledby="${label}" data-headset-input="handRay" data-no-tooltip ${on.handRay ? 'checked' : ''} ${projectRunning(p) ? 'disabled' : ''}></span></span>`, { tag: 'div' });
-}
-function runParameterRows(dropdowns, switches = '') {
-  return dropdowns + (switches ? `<div class="xrb-field-switches">${switches}</div>` : '');
-}
-function runFields(p, m, dialog = false) {
-  return isPackagedHeadset(m) ? headsetRunFields(p, m, dialog) : runParameterRows(`${displayField(m, { monitorsOnly: isHeadset(m) })}${inputField(p, m)}`, runSwitchFields(p, dialog));
-}
-/** The Platform row's chips: only what no preset holds, Dev server, and only on Run, never in the preset editor. */
-function runOptionFields(p, dialog = false) {
-  if (isPackagedHeadset(p.manifest) || dialog) return '';
-  const busy = !!state.run && state.run.phase !== 'idle';
-  return (isHeadset(p.manifest) ? headsetButtons(p, busy) : runButtons(p, busy)).dev;
-}
-function headsetRunFields(p, m, dialog = false) {
-  return runParameterRows(`${headsetInputField(p, m, dialog)}${controllerModelsField(p, m, dialog)}`, headsetHandRay(p, m, dialog));
-}
-function headsetInputField(p, m, dialog = false) {
-  const on = headsetInputs(m), name = dialog ? 'headsetDialogInputs' : 'headsetInputs';
-  const values = [...(on.hands ? ['hand'] : []), ...(on.controllers ? ['controller'] : [])];
-  return field('Input', name, values, { options: ['hand', 'controller'], optionLabels: { hand: 'Hands', controller: 'Controllers' },
-    multiple: true, raw: true, disabled: projectRunning(p) });
-}
-const CONTROLLER_MODELS_TIP = 'How controllers look in the headset: realistic models with their buttons moving, a simple ray, or no ray (only the cursor where it points).';
-/** Controller models: Realistic (default), Simple ray or Off; only while Controllers is checked. */
-function controllerModelsField(p, m, dialog = false) {
-  const on = headsetInputs(m), name = dialog ? 'headsetDialogControllerModels' : 'headsetControllerModels';
-  if (!on.controllers) return '';
-  return field('Controller models', name, on.controllerModels, { options: CONTROLLER_MODEL_MODES,
-    optionLabels: CONTROLLER_MODEL_LABELS, raw: true, disabled: projectRunning(p), title: CONTROLLER_MODELS_TIP });
-}
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
   ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);
-
-/**
- * Save a platform choice; while another platform save of the app runs, it is queued (the latest queued choice wins).
- * Resolves with the choice the write that carried it saved (a later queued choice or a rebase can replace it), resolves
- * false when that write was refused (409/400) or dropped, and rejects with the error when its own write failed.
- */
-function savePlatformChoice(p, choice) {
-  return new Promise((resolve, reject) => {
-    const waiter = { resolve, reject };
-    if (state.savingPlatform === p.id) {
-      const waiters = state.queuedPlatform?.projectId === p.id ? state.queuedPlatform.waiters : [];
-      waiters.push(waiter);
-      state.queuedPlatform = { projectId: p.id, choice, waiters };
-      previewPlatformChoice(p, choice);
-      return;
-    }
-    state.platformSaveDone = runPlatformSave(p, choice, [waiter]);
-  });
-}
-/** Settle the presses a platform write carried: the saved choice, false when refused, or the write's error. */
-function settlePlatformWaiters(waiters, outcome, error = null) {
-  for (const waiter of waiters ?? []) { if (error) waiter.reject(error); else waiter.resolve(outcome); }
-}
-
-/** One platform write and any choice queued during it. Never rejects: every carried press is settled instead. */
-async function runPlatformSave(p, choice, waiters = []) {
-  const previous = p.manifest;
-  const previousPackaging = p.packaging;
-  const previousPublication = p.publication;
-  state.savingPlatform = p.id;
-  state.savingPlatformChoice = choice;
-  state.queuedPlatform = null;
-  previewPlatformChoice(p, choice);
-  try {
-    // Embed cannot start while this platform save is pending. Conversely, an earlier Embed
-    // write must finish before this whole-manifest write reads its base and starts.
-    while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
-    if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
-    const current = await api('GET', projectUrl(p.id));
-    const { next: savedNext } = platformChoiceManifest(p, current.manifest, choice);
-    await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: savedNext, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision });
-    state.fieldErrors = {};
-    await loadProjects();
-    const queued = state.queuedPlatform?.projectId === p.id ? state.queuedPlatform : null;
-    state.savingPlatform = null;
-    state.queuedPlatform = null;
-    settlePlatformWaiters(waiters, choice);
-    if (queued && queued.choice !== choice) {
-      const current = allProjects().find((project) => project.id === p.id);
-      if (current) await runPlatformSave(current, queued.choice, queued.waiters);
-      else settlePlatformWaiters(queued.waiters, false);
-      return;
-    }
-    settlePlatformWaiters(queued?.waiters, choice);
-    if (selected()?.id === p.id && selected()?.packaging?.setupSupported) void refreshPackageSetup(selected()).catch(report);
-    animateDetailHeights(() => renderDetail(true));
-  } catch (e) {
-    let error = e;
-    const queued = state.queuedPlatform?.projectId === p.id ? state.queuedPlatform : null;
-    if (error instanceof ApiError && error.status === 409 && !error.data?.details?.needsConfirm) {
-      try {
-        const rebased = queued?.choice ?? choice;
-        await rebasePlatformChoice(p, rebased);
-        state.fieldErrors = {};
-        state.dirty = false;
-        await loadProjects();
-        state.savingPlatform = null;
-        state.queuedPlatform = null;
-        settlePlatformWaiters(waiters, rebased); settlePlatformWaiters(queued?.waiters, rebased);
-        if (selected()?.id === p.id && selected()?.packaging?.setupSupported) void refreshPackageSetup(selected()).catch(report);
-        renderDetail(true);
-        return;
-      } catch (retryError) {
-        error = retryError;
-      }
-    }
-    state.savingPlatform = null;
-    if (state.queuedPlatform?.projectId === p.id) state.queuedPlatform = null;
-    // A queued choice is dropped with the failed write: its presses learn it was not saved (one error is shown).
-    settlePlatformWaiters(queued?.waiters, false);
-    if (error instanceof ApiError && error.status === 409) {
-      state.dirty = false;
-      await loadProjects();
-      settlePlatformWaiters(waiters, false);
-      return;
-    }
-    if (selected() === p) {
-      p.manifest = previous;
-      p.packaging = previousPackaging;
-      p.publication = previousPublication;
-      renderDetail(true);
-    }
-    if (error instanceof ApiError && error.status === 400 && error.data?.fields) {
-      state.fieldErrors = Object.fromEntries(error.data.fields.map((field) => [field.field, field.message]));
-      showFieldErrors();
-      settlePlatformWaiters(waiters, false);
-      return;
-    }
-    settlePlatformWaiters(waiters, false, error);
-  }
-}
 
 async function rebasePublicationSettings(p, desired, confirm = []) {
   let conflict = null;
@@ -4176,13 +3913,6 @@ async function saveSettings(p, form, changedName) {
     m.componentSettings = { ...m.componentSettings, [group.id]: { ...m.componentSettings?.[group.id], [name]: get(changedName) } };
   }
   if (changedName === 'platform-choice') m = selectPlatform(m, get('platform-choice'));
-  if (changedName === 'display') {
-    const display = get('display');
-    if (display.startsWith('desktop:')) {
-      m.display = 'desktop';
-      m.plugins = { ...m.plugins, desktop: { ...m.plugins?.desktop, monitor: Number(display.slice('desktop:'.length)) } };
-    } else m.display = display;
-  }
   // Live version is a deployment decision handled by its own confirmed flow, never a manifest save.
   if (changedName === 'publication.live') return;
   if (changedName === 'publication.version') {
@@ -4212,22 +3942,6 @@ async function saveSettings(p, form, changedName) {
       routes,
       ...(previous?.versions ? { versions: { ...previous.versions } } : {}),
     };
-  }
-  if (changedName === 'headsetControllerModels' || changedName === 'headsetDialogControllerModels') {
-    if (projectRunning(p)) return;
-    m = withControllerModels(m, get(changedName));
-  }
-  if (changedName === 'headsetInputs' || changedName === 'headsetDialogInputs') {
-    if (projectRunning(p)) return;
-    const chosen = JSON.parse(get(changedName));
-    m = withHeadsetInput(withHeadsetInput(m, 'hands', chosen.includes('hand')), 'controllers', chosen.includes('controller'));
-  }
-  if (changedName === 'inputs') {
-    const chosen = logicalInputNames(JSON.parse(get('inputs')));
-    // A Hand input hidden on this platform stays saved for the platform where it runs.
-    const keepHand = appInputs(previousManifest).includes('hand') && state.pluginsLoaded && !appHandAvailability(p, m).available && !chosen.includes('hand');
-    m.inputs = keepHand ? [...chosen, 'hand'] : chosen;
-    delete m.input;  // Migrate the legacy single provider on the first settings edit.
   }
   for (const [k, v] of form.entries()) {
     const at = /^plugins\.([^.]+)\.(.+)$/.exec(k);
@@ -5846,7 +5560,7 @@ function connect() {
     // Starting or stopping changes which settings are editable and drops a stopped run's temporary values.
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
-    if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (runSurfacePins.size) void releaseRunSurfacePins().catch(report); }
+    if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (platformFlow.pinned()) void releaseRunSurfacePins().catch(report); }
     renderRun();
     renderDetail(toggled);
     // Whatever the render kept, the saved-settings lock follows the run state.
@@ -5862,14 +5576,10 @@ function connect() {
     // launching -> running: the list and the project header show the run state too.
     if (!wasUp && s.pageFps != null) { renderProjects(); renderDetail(); }
   });
-  es.addEventListener('job', () => { renderJobsSoon(); if (runSurfacePins.size && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
+  es.addEventListener('job', () => { renderJobsSoon(); if (platformFlow.pinned() && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
   es.addEventListener('job-line', () => renderJobsSoon());
   on('packages-changed', () => loadPackages().catch(report));
-  on('platform-slots-changed', saved => {
-    if (platformOrderPending) { deferredPlatformOrder = saved; return; }
-    if (platformOrderReceipts.has(saved.revision)) return;
-    acceptPlatformOrder(saved); syncPlatformOrderDOM();
-  });
+  on('platform-slots-changed', saved => platformFlow.reorder({ type: 'order-incoming', saved }));
   on('projects-changed', () => {
     loadProjects().catch(report);
     loadPackages().catch(report);
@@ -6014,25 +5724,13 @@ $('#run-dock button:not([data-run-pause])').addEventListener('click', action(asy
   const p = selected();
   if (!p || $('#run-dock button').disabled) return;
   if (projectRunning(p)) return stopManagedRun();
-  // From Build or Publish the app runs what Run selects (its platform and preset), and the tab stays where it is.
-  if (!choicesForSurface(p, 'display').includes(platformChoiceOf(p.manifest)) || isPackagedHeadset(p.manifest)) {
-    const pin = { surface: projectSurface(p), choice: platformChoiceOf(p.manifest), starting: true };
-    runSurfacePins.set(p.id, pin);
-    try {
-      // A platform save still in progress (a choice just made) queues this one: the run reads the saved platform, so
-      // it starts only when every save has landed.
-      await useRunPlatform(p);
-      while (state.savingPlatform === p.id) await state.platformSaveDone;
-      const current = selected();
-      if (current?.id !== p.id) return;
-      return await startProjectRun(current);
-    } finally {
-      pin.starting = false;
-      if (!state.run || state.run.phase === 'idle' || state.run.projectId !== p.id) await releaseRunSurfacePins();
-    }
-  }
-  while (state.savingPlatform === p.id) await state.platformSaveDone;
-  const current = selected();
-  if (current?.id !== p.id) return;
-  return startProjectRun(current);
+  // From Build or Publish the app runs what Run selects (its platform and preset), and the tab stays where it is: a pin
+  // holds the tab while Run's platform saves and the run starts (platform-state.js decides whether one is needed). A
+  // platform save still in progress (a choice just made) queues this one: the run reads the saved platform, so it starts
+  // only when every save has landed.
+  return platformFlow.runPress(p, () => {
+    const current = selected();
+    if (current?.id !== p.id) return;
+    return startProjectRun(current);
+  });
 }));

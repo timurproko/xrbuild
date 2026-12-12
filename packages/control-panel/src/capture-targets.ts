@@ -1,10 +1,11 @@
 // Read-only capture discovery. No acquisition, replay registration or file knowledge.
 import type { RawHandPublicationBroker, RawSourceDescriptor } from './raw-hand-publications.ts';
+import type { DeliveredAppInputBroker, DeliveredSource } from './delivered-app-input.ts';
 export interface InputCaptureTargetState {
   targetId: string; targetEpoch: string; sessionId: string; headerId: string;
   kind: 'app' | 'hands'; running: boolean; paused: boolean; pauseKnown?: boolean; changedAtMs: number; enabledKinds: string[];
 }
-export interface InputCaptureTarget extends InputCaptureTargetState { sources: RawSourceDescriptor[] }
+export interface InputCaptureTarget extends InputCaptureTargetState { sources: RawSourceDescriptor[]; deliveredSources?: DeliveredSource[] }
 export interface InputCaptureSnapshot { version: 1; revision: number; nowMs: number; targets: InputCaptureTarget[] }
 export interface InputCaptureTargetsV1 {
   readonly version: 1;
@@ -14,16 +15,19 @@ export interface InputCaptureTargetsV1 {
 export class InputCaptureTargets {
   private revision = 0; private signature = ''; private closed = false;
   private listeners = new Set<(value: InputCaptureSnapshot) => void>();
-  private timer: ReturnType<typeof setInterval>; private stopRaw: () => void;
+  private timer: ReturnType<typeof setInterval>; private stopRaw: () => void; private stopDelivered: () => void = () => {};
+  private delivered?: Pick<DeliveredAppInputBroker,'sources'|'subscribeSources'>;
   private raw: Pick<RawHandPublicationBroker,'sources'|'subscribeSources'>; private read: () => InputCaptureTargetState[]; private now: () => number;
-  constructor(raw: Pick<RawHandPublicationBroker,'sources'|'subscribeSources'>, read: () => InputCaptureTargetState[], now = () => performance.now()) {
-    this.raw=raw;this.read=read;this.now=now;
+  constructor(raw: Pick<RawHandPublicationBroker,'sources'|'subscribeSources'>, read: () => InputCaptureTargetState[], now = () => performance.now(), delivered?: Pick<DeliveredAppInputBroker,'sources'|'subscribeSources'>) {
+    this.raw=raw;this.read=read;this.now=now;this.delivered=delivered;
     this.stopRaw = raw.subscribeSources(() => this.refresh());
+    if(delivered)this.stopDelivered=delivered.subscribeSources(() => this.refresh());
     this.timer = setInterval(() => this.refresh(), 25); this.timer.unref();
   }
   snapshot(): InputCaptureSnapshot {
-    const sources = this.raw.sources().sources;
-    return { version: 1, revision: this.revision, nowMs: this.now(), targets: this.read().slice(0,32).map(t => ({ ...structuredClone(t), sources: sources.filter(s => s.targetId === t.targetId && s.sessionId === t.sessionId && s.kind === t.kind) })) };
+    const sources = this.raw.sources().sources, digital = this.delivered?.sources().sources;
+    return { version: 1, revision: this.revision, nowMs: this.now(), targets: this.read().slice(0,32).map(t => ({ ...structuredClone(t), sources: sources.filter(s => s.targetId === t.targetId && s.sessionId === t.sessionId && s.kind === t.kind),
+      ...(digital ? { deliveredSources: structuredClone(digital.filter(s => t.kind === 'app' && s.targetId === t.targetId && s.runEpoch === t.targetEpoch && s.runEpoch === t.sessionId)) } : {}) })) };
   }
   changed() { this.refresh(); }
   private refresh() {
@@ -40,5 +44,5 @@ export class InputCaptureTargets {
       this.listeners.add(wrapped);scope.signal.addEventListener('abort',stop,{once:true});try{wrapped(this.snapshot());}catch{}return stop;
     }});
   }
-  close(){if(this.closed)return;this.closed=true;clearInterval(this.timer);this.stopRaw();this.listeners.clear();}
+  close(){if(this.closed)return;this.closed=true;clearInterval(this.timer);this.stopRaw();this.stopDelivered();this.listeners.clear();}
 }

@@ -49,9 +49,43 @@ browser tests still mount the real panel page. No module bridge, source-path imp
 Pure modules decide the panel's Run fields, preset choices, summary chips, feature tabs, shared platform slot/order
 and queued settings saves (`packages/control-panel/ui/run-model.js`, `run-preset-model.js`,
 `platform-state.js`, `settings-save-state.js`, with `run-parameter-summary.js` and `platform-order.js`). They take
-supplied data and return data and effects. Queued settings saves already run through them (`settings-writer.js` is a
-thin adapter); moving the rest of `ui/app.js` onto them follows in a separate change. Their table tests run in about a
-second with no browser, server or files (the HTTP slot-order store case is in `test/platform-order-store.test.ts`):
+supplied data and return data and effects. The page consumes them through thin adapters:
+
+- `settings-writer.js` performs queued settings saves.
+- `run-presets.js` executes `run-preset-model.js` menu effects (choose, apply, request and cache) and renders its
+  selected/Custom view. The checked registry owns filtering, comparisons, copies, reset defaults and mixed-platform
+  order; requests keep the menu's captured revision. `test/run-preset-adapters.test.ts` pins the real adapter's
+  lifecycle/failure timing against literal pre-refactor cases, outside the IO-free timed set.
+- `run-page-model.js` turns the platform's Run declaration (its registry owner comes from the served
+  `platformRunOwners`) into Run and Run dialog fields, edits and their effects, and the settings sections (MOUSE,
+  HANDS, DEBUG, LEFT/RIGHT controllers) its tab conditions show; `ui/app.js` only draws them and supplies facts.
+  It also resolves Run preference keys and legacy-copy decisions from supplied storage data. Page snapshots use the
+  owner-bound view; preset application, selected/Custom state, list keys and reset defaults use `run-preset-model.js`.
+  The Run menu receives that checked entry directly, not a platform guessed from record shape. Page IO retains
+  synchronous preference writes, legacy alias copying and SettingsWriter enqueue/overlay/render/await timing.
+  `test/run-page-adapters.test.ts` executes the actual page seams against literal pre-migration answers; browser
+  wiring also covers a plugin owner's namespace, surface/label propagation and queued-press rollback. Wrong-owner
+  preset application is refused before preference reads can copy a legacy alias. Auto cursor preview reads the
+  host/Browser backend's model values rather than assuming a plugin's preset record has legacy host fields.
+- `run-page-model.js` composes declaration observations through `run-parameter-summary.js` for summary chips.
+  `ui/app.js` supplies monitor/provider/cache data, executes returned provider-name remember effects and draws the
+  resulting labels. No per-platform chip arrays or legacy-record gate remain; visibility, boolean tags and order
+  come from the declaration. Source-specific chip labels remain distinct from selected-unavailable field labels.
+  Literal page chip cases passed against the actual old renderer before switching (`96c99dc8`); the same answers
+  now exercise the real page summary adapter and pure composition.
+- `platform-adapters.js` performs the platform selection, save, Run pin and slot-order reducers' effects through
+  page IO, binding each completion to the write that started it (`test/platform-adapters.test.ts` traces them).
+
+Launch-only guards stay in the page: a Headset choice that cannot run here, the app kind a section needs, and the
+Debug module being installed (a fact the declaration reads). Existing record-shaped callers (including Build and
+Export) receive model-projected values. The disabled-provider Fullscreen fact remains field-only, deliberately
+excluded from snapshots/chips/Custom. A missing provider's field keeps `(unavailable)` while its chip keeps the
+previously cached provider name or main's raw-ID fallback; disabled providers still count as fullscreen in chips.
+Visible true switches emit only their label; false/hidden switches and Dev server never emit chips.
+No declaration means no unchecked preset list or application. Declaration-only extensibility and its bounded
+four-smoke wiring remain a separate follow-up, not evidence supplied by this migration. Compatibility exports in `run-presets.js` require the caller's checked registry rather
+than inventing a platform owner. Their table tests run in about a second with no browser, server or files (the
+HTTP slot-order store case is in `test/platform-order-store.test.ts`):
 
 ```bash
 pnpm --filter @xr-build/control-panel test:run-model

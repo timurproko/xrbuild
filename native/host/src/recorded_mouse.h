@@ -70,6 +70,8 @@ class Policy {
   Plan takeover();
   /** End ownership; new live generation. Resynced only when app-scoped live state is known neutral. */
   ReleaseResult release();
+  /** Unverified cleanup is fail-open for the owner's live input; no synthetic release or resync claim. */
+  void failOpen();
   /** Live presenter input. False: muted (still tracked). Returns true for `neutral` when awaiting resync. */
   bool live(const LiveInput& input, bool* becameNeutral = nullptr);
   bool awaitingResync() const { return awaiting_; }

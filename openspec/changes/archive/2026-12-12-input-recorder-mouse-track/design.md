@@ -1,0 +1,53 @@
+# Design: Mouse track capture
+
+## Start here
+
+One outcome: **Capture-ready Desktop mouse takes, including mixed storage and existing-row presence.** Implementation starts only after plan approval.
+
+Read/modify these seams, not a second capture lifecycle:
+- `embedded/plugins/hand-recorder/input-capture.mjs`: `createInputCapture`, `unavailable`, `updateTarget`, `offset`, `arm`, `pump`, `tick`, `start`, `finish`, `close`; retain existing literal Hands baselines.
+- `hands-capture.mjs`: `handsCaptureAdapter` and the compatibility `createHandsCapture` entry; add `mouse-capture.mjs` with `mouseCaptureAdapter`, registered through a generic production factory used by `server.mjs:createPanelExtension`.
+- `packages/control-panel/src/capture-targets.ts`: target identity/snapshot; `host-runner.ts:captureState` and `panel.ts` hosting only if required to publish the authoritative run/document/surface join. `delivered-app-input.ts:DeliveredProducer.ready` scopes readiness to supported digital kinds; it does not supply Hands. Keep public types/entry inventory aligned.
+- `capture-writer.mjs:createCaptureWriter/enqueue/checkpoint/finish`, `capture-publish.mjs:assembleAndPublish`, `capture-recovery.mjs:prefix/recoverCapture`, `input-format.mjs:validateTrack/validateEvent`, `input-reader.mjs:openRecording/events/checkpoint`: reuse separate journals/track arrays, one watermark merge and sole reader.
+- `playback-normalize.mjs:playbackNormalizer/mouseEvent`, `packages/runtime/src/recorded-mouse-source.ts:recordedMouseRefusal/recordedMouseCheckpoint`: existing round-trip oracle, not permission to weaken replay refusals.
+- `library.mjs:metadata/checked/entry/list/writeMeta` and `browser.mjs:renderList`: optional validated publication summary and existing `.detail` text only. Update recorder README, `docs/desktop-delivered-input.md` and the current-scope note in `docs/recorded-input-contract.md`.
+
+Done when synthetic source-to-real-writer tests prove both-edge uncertainty/frontier exclusions, a 60-second Pause, idle Max, cancel/capture loss, dropped keyboard/text, honest initial/checkpoint state, deterministic cross-kind order, bounds, retirement, crash recovery and one save/reservation. A captured mouse track must pass the sole reader and existing normalizer/scheduler preflight; a mouse-only fixture may project a mixed stored take without claiming mixed-kind replay. Browser fixtures retain flat rows, selection, kind summary and Hands-only isolation.
+
+## Context and boundaries
+
+Base is coordinator extraction PR 201. The archived `input-recorder-mouse-capture` design's remaining outcome defines this slice. Follow the shared recorded-input contract and Desktop source's real applied-control frontier; keep its documented native capture-loss, frame and observation limits. No native edits, device/tracker starts, OS capture, app-state rewind, keyboard/text recording, managed Hands or mixed-kind replay, new components or per-track controls.
+
+## Decisions
+
+1. **One registration, separate authority.** Discover/subscribe to `deliveredAppInputV1` passively, joining target ID plus actual run epoch and current authorized document/surface. Pin identities and policy at start and recheck after asynchronous writer construction. Require `captureReady` and a valid dispatch mapping even for an idle source. Independently validate enabled Hands through its raw adapter; never interpret digital readiness as hand availability. Correct the existing readiness predicate that rejects any enabled Hands, without weakening digital/control checks. A second lifecycle or target-name-only association is rejected.
+2. **Deferred means dropped at the seam.** Record enabled Mouse/Hands only under the narrowed scope. The mouse adapter consumes control/keyboard/text records in source order but never creates keyboard tracks or writes their payloads. Distinguish a skipped record from end-of-stream, advance total-document progress even for dropped records, retain per-kind `sourceSequence` separately and require at least one enabled supported track. Unknown non-deferred kinds still refuse. Keep the registry input-agnostic so adding keyboard later is one adapter registration.
+3. **One clock, real frontiers.** Extend the coordinator's normalized adapter records for ordered skip/control/boundary processing, not mouse payload logic. Use original document dispatch mapping into the common panel monotonic clock, including document-to-host and host-to-panel mapping uncertainty. Intent closes active time immediately; exclude events after its document watermark and every uncertain interval on both edges. Applied records confirm half-open sequence frontiers; equality is excluded. Resume rebases only from verified application and never backfills. Combine sequence fencing with both-edge time uncertainty, including mixed Hands, rather than relying on host receipt timestamps. If already-admitted data cannot be reclassified, seal at the verified prefix. Unconfirmed edges have an independent five-second wall deadline; quiet Max and 250-ms durability cadence remain backend-owned.
+4. **Typed data and honest state.** Emit `accepted-app-input` / `app-delivered`, normalized-surface Mouse descriptors with a transport-compatible event budget (no more than the replay codec), original source/track epochs and explicit unknown initial state. Map original dispatch time to the stored publication clock, retaining available original event/arrival clocks without calling arrival dispatch; do not fabricate unknown clocks. Persist move/button/wheel/focus/cancel/lost-capture and clock segments losslessly within the existing v3 envelope. Track mouse state in a bounded adapter-owned accumulator; state checkpoints on new segments and each 250 ms of admitted state updates complement independent durable writer checkpoints, and remain unknown until sufficient admitted evidence establishes state. Excluded/uncertain transitions invalidate state rather than yielding invented neutral or held controls. Checkpoints never cause actions, synthesize releases or restore pointer capture. Keep one bounded writer order and one reader; no whole-take retention or new raw format version.
+5. **Replay-compatible admission.** Match the existing normalizer and runtime refusal rules with literal cross-owner fixtures: pointer 1, absolute whole-surface mapping, pixel wheel/Z=0, consistent button snapshots. Fractional wheel is allowed without CapsLock; CapsLock combined with fractional wheel or back/forward state refuses. Unsupported pointer/unit/mode/state terminates with a classified verified incomplete prefix before that event; never round, drop or silently claim replayability. Test the actual capture-created clip through `openRecording`, `playbackNormalizer` and scheduler preflight against a mouse-only target. Do not select managed app replay in the drawer or broaden replay scope.
+6. **Same storage and UI.** Keep separate recoverable per-track journals/arrays in one take, pinned Max/settings, finite admission, exactly-once save and activity release only after verified cleanup. Retirement/fault ends the frozen take with verified data, not a replacement source. Derive a bounded optional kinds summary from verified track descriptors during publication/recovery; library metadata validation and rename/range writes preserve it. Old metadata without summary remains unchanged. Append Mouse/Hands to the existing row time-range detail; no raw-file scan on every inventory, new chip, component or chooser.
+
+## Focused commands and CI-critical steps
+
+Implementation runs only these focused lanes, not the full root or embedded suites:
+
+```text
+node --test embedded/plugins/hand-recorder/test/mouse-capture.test.mjs embedded/plugins/hand-recorder/test/hands-capture.test.mjs embedded/plugins/hand-recorder/test/input-capture.test.mjs embedded/plugins/hand-recorder/test/input-format.test.mjs embedded/plugins/hand-recorder/test/input-reader.test.mjs embedded/plugins/hand-recorder/test/mouse-playback.test.mjs embedded/plugins/hand-recorder/test/capture-writer.test.mjs embedded/plugins/hand-recorder/test/capture-recovery.test.mjs embedded/plugins/hand-recorder/test/library.test.mjs
+node --test packages/control-panel/test/delivered-app-input.test.ts packages/control-panel/test/capture-targets.test.ts packages/control-panel/test/delivered-input-launch.test.ts packages/plugin-api/test/delivered-input.test.ts
+node --test embedded/plugins/hand-recorder/test/capture-browser.test.mjs embedded/plugins/hand-recorder/test/browser.test.mjs
+corepack pnpm check:types
+corepack pnpm check:names
+corepack pnpm --dir tools/module-boundaries test
+node --test packages/control-panel/test/prerequisite-producer.test.ts
+node --test --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
+node --test --test-concurrency=1 packages/control-panel/test/native-build.fixture.ts packages/control-panel/test/embedded-workflows.fixture.ts
+delivery openspec validate input-recorder-mouse-track --type change --strict --no-interactive
+```
+
+Set explicit `XRB_CORE`, `XRB_PLUGIN_API`, existing `XRB_TEST_BROWSER`, and a short task-owned **real** `XRB_TEST_ROOT` for fixture lanes; assert no environment-driven skips. Never use a drive-letter alias: it breaks public-build and embedded fixtures. Use a short `t` child of the externally assigned task output folder as the real test root, with browser proof and logs there too; keep disposable output outside the checkout. Fixtures use ephemeral ports, never 5192–5195. Stop every started child/server before handoff.
+
+No native source changes are planned. Keep prerequisite-producer/resource pins unchanged unless an actual reviewed producer change requires regeneration; a pin failure is not permission to refresh blindly. Unexpected native changes require scope approval, fresh builds of all affected targets and relevant native acceptance, not a skipped native job presented as evidence. Plan-only publication runs OpenSpec/body/name validation; implementation lanes above are prospective.
+
+## Risks / migration
+
+Sequence/control races or dropped-record handling could regress Hands: retain literal baselines and add adversarial mixed-source order cases. Mouse state may be unknowable after exclusion: preserve unknown/disarmed history, never invent it. Independent source clocks may exceed lateness/budget: terminate honestly and test bounds. Optional summary metadata may be lost on edits/recovery: regression-test both paths and old metadata. No file/settings migration; rollback disables new mouse capture without rewriting existing clips. Physical delivery and tracker acceptance remain separate from synthetic source/storage/UI evidence.

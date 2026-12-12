@@ -728,6 +728,13 @@
     "recordedInputConformanceV1": {
       "kind": "object"
     },
+    "recordedMouseRefusal": {
+      "kind": "function",
+      "length": 1
+    },
+    "RecordedMouseState": {
+      "kind": "class"
+    },
     "recordingDataRoot": {
       "kind": "object"
     },

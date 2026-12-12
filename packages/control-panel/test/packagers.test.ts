@@ -492,7 +492,7 @@ test('a packager with an unknown target is reported, not loaded', async () => {
   assert.ok(d.problems.some((p) => /odd/.test(p) && /target host or webxr/.test(p)));
 });
 
-test('a WebXR headset app embeds by default without a host or published route', async t => {
+test('a WebXR packager that declares no content policy keeps the selectable Embed default without a host or published route', async t => {
   const { repo, core, panel, projects } = await fixture(true, false);
   t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
   await fs.rm(path.join(core, 'native'), { recursive: true });  // no host built at all
@@ -530,6 +530,51 @@ test('an explicitly online Headset package requires publication and gets its can
   assert.equal(out.embed, false);
   assert.equal(out.launchUrl, 'https://example.test/apps/glasses/');
   assert.equal(out.runtimeDir, '');
+});
+
+test('a published-only packager is discovered with its policy, ignores stored Embed values and gets no embed member', async t => {
+  const { repo, core, panel, projects } = await fixture(true, false);
+  t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const found = panel.packagers.found.find(item => item.packager.name === 'headset')!;
+  assert.equal(found.packager.content, undefined, 'undeclared: Embed stays the person\'s choice');
+  assert.equal(panel.packagingOf(projects.glasses.manifest).publishedOnly, undefined);
+  found.packager.content = 'published';
+  assert.equal(panel.packagingOf(projects.glasses.manifest).publishedOnly, true, 'the project description carries the policy');
+  // The old implicit default (absent) and both old explicit spellings are ignored: Build always needs the publication.
+  for (const embed of [undefined, 'true', 'false']) {
+    const original = (await discoverAll(repo)).find(p => p.id === 'glasses')!;
+    const settings = { ...original.manifest!.plugins?.headset }; if (embed) settings.embed = embed; else delete settings.embed;
+    await saveManifest(original.dir, { ...original.manifest!, plugins: { headset: settings } }, original.manifestMtimeMs);
+    const project = (await discoverAll(repo)).find(p => p.id === 'glasses')!;
+    const stored = await fs.readFile(path.join(project.dir, 'xrb-project.json'), 'utf8');
+    await assert.rejects(panel.packageBuild(project, {}), /Publish the app first/);
+    assert.equal(await fs.readFile(path.join(project.dir, 'xrb-project.json'), 'utf8'), stored, 'refusal never rewrites the project');
+  }
+  panel.publishers.found[0]!.publisher.status = async () => ({ state: 'published', selectedUrl: 'https://example.test/apps/glasses/', deployedSlug: 'glasses' });
+  const project = (await discoverAll(repo)).find(p => p.id === 'glasses')!;
+  assert.equal(project.manifest!.plugins!.headset!.embed, 'false');
+  const done = await finished(panel, (await panel.packageBuild(project, { version: '0.3.0' })).id);
+  assert.equal(done.state, 'done', done.error ?? '');
+  const out = JSON.parse(await fs.readFile((done.result as { zip: string }).zip, 'utf8'));
+  assert.equal(Object.hasOwn(out, 'embed'), false, 'the legacy target input has no Embedded member');
+  assert.equal(out.launchUrl, 'https://example.test/apps/glasses/');
+  // An explicit save drops only the obsolete Headset choice; other platform settings stay.
+  const saved = panel.withoutObsoleteContentChoices({ ...project.manifest!, plugins: { headset: { id: 'glasses', version: '0.2.0', embed: 'false' }, fake: { embed: 'false' } } });
+  assert.deepEqual(saved.plugins, { headset: { id: 'glasses', version: '0.2.0' }, fake: { embed: 'false' } });
+});
+
+test('discovery admits only the published content policy', async () => {
+  const { repo, core } = await fixture(false);
+  for (const [name, content] of [['pub', "'published'"], ['bad', "'local'"]]) {
+    await fs.mkdir(path.join(repo, 'plugins', name), { recursive: true });
+    await fs.writeFile(path.join(repo, 'plugins', name, 'xrb-plugin.json'), JSON.stringify({ title: name, type: 'platform', version: '0.1.0' }));
+    await fs.writeFile(path.join(repo, 'plugins', name, 'package.json'), JSON.stringify({ xrBuild: { packager: './p.mjs' } }));
+    await fs.writeFile(path.join(repo, 'plugins', name, 'p.mjs'), `export const packager = { name: '${name}', target: 'webxr', content: ${content}, identityFields: [], validate: () => [], build: async () => ({}) };`);
+  }
+  const d = await discoverPackagers(core, repo);
+  assert.equal(d.found.find(f => f.packager.name === 'pub')?.packager.content, 'published');
+  assert.ok(!d.found.some(f => f.packager.name === 'bad'));
+  assert.ok(d.problems.some(p => /bad/.test(p)));
 });
 
 test('target and packager must match: a host app cannot use a headset packager', async () => {

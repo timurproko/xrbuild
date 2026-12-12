@@ -149,7 +149,7 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
   std::shared_ptr<recordedinput::BrowserBridge> recordedInputLane;
 
   bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest>, bool, bool) override {
-    if (frame && frame->IsMain() && deliveredInput) deliveredInput->retire();
+    if (deliveredInput) deliveredInput->beforeBrowse(frame);
     if (frame && frame->IsMain() && meshPage) meshPage->retire();
     if (recordedInputLane) recordedInputLane->beforeBrowse(browser, frame);
     else if (recordedInput && browser && frame) recordedInput->beforeBrowse(browser->GetIdentifier(), frame->IsMain());
@@ -162,14 +162,14 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     else if (recordedInput && browser && frame) recordedInput->address(browser->GetIdentifier(), frame->GetIdentifier().ToString(), frame->IsMain(), url.ToString());
   }
   void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser, TerminationStatus, int, const CefString&) override {
-    if (deliveredInput) deliveredInput->retire();
+    if (deliveredInput) deliveredInput->rendererLost();
     if (meshPage) meshPage->retire();
     if (recordedInputLane) recordedInputLane->rendererLost(browser);
     else if (recordedInput && browser) recordedInput->rendererLost(browser->GetIdentifier());
   }
   void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType) override {
     if (frame && frame->IsMain()) { shell_.reset(); if (meshPage) meshPage->loaded(browser, frame); if (onCursorStyle) onCursorStyle("ring-dot"); }
-    if (deliveredInput && browser && frame) deliveredInput->loaded(browser, frame);
+    if (deliveredInput && browser && frame) deliveredInput->loaded(browser, frame, true);
     if (recordedInputLane) recordedInputLane->loaded(browser, frame);
     else if (recordedInput && browser && frame) recordedInput->loaded(browser->GetIdentifier(), frame->GetIdentifier().ToString(), frame->IsMain(), frame->GetURL().ToString());
   }
@@ -301,6 +301,8 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     line.range = CefRange(0, static_cast<uint32_t>(text.size()));
     line.style = CEF_CUS_SOLID;
     const auto at = static_cast<uint32_t>(cursor < 0 ? text.size() : (std::min)(static_cast<size_t>(cursor), text.size()));
+    // Same private lane as the end, sent first: lets the observer tell a stale end from one overtaking its DOM start.
+    if (!composing_ && deliveredInput) deliveredInput->compositionStarted();
     browser_->GetHost()->ImeSetComposition(text, {line}, CefRange::InvalidRange(), CefRange(at, at));
     composing_ = true;
   }
