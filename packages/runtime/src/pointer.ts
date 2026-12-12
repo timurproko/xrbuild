@@ -76,6 +76,7 @@ export class PointerEmulation {
   private capturedGesture = false;
   private cancelling = false;
   private recordedBarrier = false;
+  private neutralEvidence: ((hand: Hand) => boolean) | undefined;
   private rearm = new Map<number, { sequence: number | null; neutral: boolean }>();
 
   constructor(options: PointerEmulationOptions) {
@@ -97,7 +98,7 @@ export class PointerEmulation {
           const o = h.observations;
           if (o && [KP.THUMB_TIP, KP.INDEX_TIP].every(i => o.supported[i] === true && o.ageMs[i] !== null && Number.isFinite(o.ageMs[i]) && o.ageMs[i]! >= 0 && o.ageMs[i]! <= 250)) {
             fresh.add(h.id);
-            if (!h.pinching) state.neutral = true;
+            if (this.neutralEvidence ? this.neutralEvidence(h) : !h.pinching) state.neutral = true;
           }
         }
       }
@@ -144,8 +145,8 @@ export class PointerEmulation {
   }
 
   /** Opt-in discontinuity barrier. Ordinary live callers keep their original pointer policy. */
-  resetRecordedInput(): void {
-    this.reset(); this.rearm.clear(); this.recordedBarrier = true;
+  resetRecordedInput(neutralEvidence?: (hand: Hand) => boolean): void {
+    this.reset(); this.rearm.clear(); this.recordedBarrier = true; this.neutralEvidence = neutralEvidence;
   }
 
   /** Cancel a retired hand source without synthesizing a click. */

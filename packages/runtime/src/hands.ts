@@ -145,6 +145,7 @@ interface Track {
   lastSeen: number;
   nativePinch: boolean;
   grab: boolean;
+  nativeGrab: boolean;
   distancePinch: boolean;
   pinchCount: number;
   curlGrab: boolean;
@@ -206,7 +207,7 @@ export class HandInput {
           id: wire.id, handedness: wire.handedness, filters: [], raw: [], smoothed: [],
           velocity: zeros(NUM_KEYPOINTS), windowVelocity: zeros(NUM_KEYPOINTS),
           captureTime: capturePageMs, confidence: Array(NUM_KEYPOINTS).fill(null), supportedAt: Array(NUM_KEYPOINTS).fill(null),
-          lastSeen: capturePageMs, nativePinch: false, grab: false,
+          lastSeen: capturePageMs, nativePinch: false, grab: false, nativeGrab: false,
           distancePinch: false, pinchCount: 0, curlGrab: false, grabCount: 0, pinching: false, grabbing: false,
         };
         if (this.opts.smoothing) for (let i = 0; i < NUM_KEYPOINTS * 3; i++) t.filters.push(new OneEuro(this.opts.smoothing));
@@ -237,7 +238,8 @@ export class HandInput {
       track.nativePinch = caps.pinch && wire.pinch[0];
       this.updateDistancePinch(track);
       this.updateCurlGrab(track);
-      track.grab = caps.grab && this.opts.nativeGrab ? wire.grabbing : track.curlGrab;
+      track.nativeGrab = caps.grab && this.opts.nativeGrab;
+      track.grab = track.nativeGrab ? wire.grabbing : track.curlGrab;
       if (isNew) this.emit({ type: 'appear', hand: this.view(track, capturePageMs) });
       this.updateGestures(track, capturePageMs);
     }
@@ -260,6 +262,17 @@ export class HandInput {
       out.push(this.view(t, displayPageMs));
     }
     return out;
+  }
+
+  /** Genuine neutral observation for an opt-in discontinuity barrier, not debounce's initial false.
+   * Reads the current raw pose and this input's configured release thresholds; it changes no gesture state.
+   * Callers must separately require a fresh, supported visible capture before using this evidence.
+   */
+  activationNeutral(hand: Hand): { pinch: boolean; grab: boolean } {
+    const t = this.tracks.get(hand.id);
+    if (!t || hand.coasting || t.raw.length !== NUM_KEYPOINTS) return { pinch: false, grab: false };
+    const pinch = !hand.pinching && dist(t.raw[KP.THUMB_TIP], t.raw[KP.INDEX_TIP]) > this.opts.pinchExitM && !(this.opts.nativePinch && t.nativePinch);
+    return { pinch, grab: pinch && !hand.grabbing && (t.nativeGrab ? !t.grab : fingerCurl(t.raw) > this.opts.grabExitCurl) };
   }
 
   get count(): number {

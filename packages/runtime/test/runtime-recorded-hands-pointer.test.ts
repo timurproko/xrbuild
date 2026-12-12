@@ -9,7 +9,8 @@ import { DEFAULT_DISPLAY } from '../src/host.ts';
 import { decodeMessage } from '../src/protocol.ts';
 import { PinchTarget, GrabTarget } from '../src/interaction/core/targets.ts';
 import { pointerProvenance } from '../src/pointer.ts';
-import { handsMessage } from './fixtures.ts';
+import { handsMessage, openHand } from './fixtures.ts';
+import type { Vec3 } from '../src/protocol.ts';
 import { recordedInputConformanceV1 } from './recorded-input-conformance.ts';
 const g = globalThis as any;
 g.innerWidth = 640; g.innerHeight = 480;
@@ -19,7 +20,7 @@ class Pointer extends Event {
 }
 g.PointerEvent = g.MouseEvent = Pointer;
 const flush = async () => { for (let i = 0; i < 80; i++) await Promise.resolve(); };
-function fixture(t: any) {
+function fixture(t: any, options: ConstructorParameters<typeof Runtime>[1] = { hands: { nativePinch: true } }, pose?: (closed: boolean) => Vec3[]) {
   let receive!: (s: string) => void, socket: any;
   g.WebSocket = class {
     readyState = 1; onmessage: any; onopen: any; onclose: any;
@@ -36,7 +37,7 @@ function fixture(t: any) {
     } };
   const renderer = { domElement: canvas, xr: { enabled: false }, setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setClearColor() {}, render() {},
     getDrawingBufferSize(v: any) { return v.set(640, 480); }, info: { render: { frame: 0, calls: 0, triangles: 0, points: 0, lines: 0 }, memory: { geometries: 0, textures: 0 }, programs: [] }, getClearAlpha() { return 1; }, setClearAlpha() {} };
-  const runtime = new Runtime(renderer as any, { hands: { nativePinch: true } });
+  const runtime = new Runtime(renderer as any, options);
   t.after(() => { runtime.dispose(); delete g.__APP_HOST__; });
   const track = { ...recordedInputConformanceV1.tracks.find(t => t.kind === 'hands')!, mode: 'raw', stage: 'provider-publication' };
   const permit = { targetId: 'target', targetEpoch: 'run', consumerEpoch: 'doc', surfaceId: 'main', enabledKinds: ['hands'] };
@@ -53,7 +54,7 @@ function fixture(t: any) {
   const consume = async (pinch: boolean, grabbing = false, offset = position, silent = false) => {
     const n = sequence + 1;
     const event = { trackId: track.trackId, trackSequence: n, clipSequence: n, offsetMs: offset, sourceSequence: n, originalCaptureMs: offset, originalPublishMs: offset + 5,
-      arrivalMs: null, uncertaintyMs: 0, origin: 'source', data: { type: 'hands', frame: decodeMessage(handsMessage([{ id: 1, pinch, grabbing }], offset, n)) } };
+      arrivalMs: null, uncertaintyMs: 0, origin: 'source', data: { type: 'hands', frame: decodeMessage(handsMessage([{ id: 1, pinch, grabbing, ...(pose ? { keypoints: pose(pinch) } : {}) }], offset, n, 60, pose ? { capabilities: 0 } : {})) } };
     if (!silent) position = offset;
     await request('consume', { event, silent }); if (!silent) draw();
   };
@@ -65,7 +66,7 @@ function fixture(t: any) {
       await request('control', { action });
     },
     async live(pinch: boolean, grab = false) {
-      socket.onmessage({ data: handsMessage([{ id: 1, pinch, grabbing: grab }], performance.now(), ++liveSequence) }); await flush(); draw();
+      socket.onmessage({ data: handsMessage([{ id: 1, pinch, grabbing: grab, ...(pose ? { keypoints: pose(pinch) } : {}) }], performance.now(), ++liveSequence, 60, pose ? { capabilities: 0 } : {}) }); await flush(); draw();
     },
   };
 }
@@ -106,6 +107,47 @@ test('Runtime Resume cannot use a repeated pre-Pause neutral pose to re-arm a po
   assert.deepEqual(f.dom, [], 'neutral evidence must be from after Resume');
   await f.consume(true, false, 48); await f.consume(false, false, 64);
   assert.deepEqual(f.dom.map(e => e.type), ['pointerdown','pointerup','click']);
+});
+function distancePose(closed: boolean): Vec3[] {
+  const points = openHand([0, 0, .2]);
+  if (closed) {
+    for (const i of [8,12,16,20]) points[i] = [0, .04, .2];
+    points[4] = [.005, .04, .2];
+  } else points[4] = [.1, points[8][1], .2];
+  return points;
+}
+for (const ending of ['adopt','seek','range','resume','release'] as const) for (const kind of ['pinch','grab'] as const) {
+  test(`default distance debounce is not neutral evidence: ${ending}/${kind}`, async t => {
+    const f = fixture(t, {}, distancePose), object = new THREE.Object3D();
+    const target = f.runtime.interaction.add(kind === 'pinch' ? new PinchTarget(object, { radius: 100 }) : new GrabTarget(object, { radius: 100 }));
+    let starts = 0; target.on(e => { if (e.type === 'start') starts++; }); await f.adopt();
+    if (ending !== 'adopt') {
+      await f.consume(false); await f.consume(false, false, 16); await f.consume(true, true, 32); await f.consume(true, true, 48);
+      assert.equal(target.state.held, true);
+      if (ending === 'resume') { await f.control('pause'); await f.control('resume'); }
+      else if (ending === 'release') await f.control('release');
+      else { await f.control(ending); await f.consume(false, false, 1990, true); await f.control('reconstructionComplete'); }
+      f.draw(); assert.equal(target.state.held, false);
+    }
+    f.dom.length = 0; const before = starts;
+    const input = ending === 'release' ? async (pinch: boolean, grab: boolean, _offset: number) => f.live(pinch, grab) : f.consume;
+    const at = ['seek','range'].includes(ending) ? 2000 : ending === 'resume' ? 64 : 0;
+    await input(true, true, at); await input(true, true, at + 16);
+    assert.equal(f.runtime.currentHands[0].pinching, true); assert.equal(f.runtime.currentHands[0].grabbing, true);
+    assert.equal(starts, before); assert.deepEqual(f.dom, [], 'debouncing the same initially closed pose must not create an edge');
+    await input(false, false, at + 32); await input(false, false, at + 48);
+    assert.equal(starts, before); assert.deepEqual(f.dom, [], 'opening the inherited pose is not a click');
+    await input(true, true, at + 64); await input(true, true, at + 80);
+    assert.equal(starts, before + 1); await input(false, false, at + 96); await input(false, false, at + 112);
+    assert.deepEqual(f.dom.map(e => e.type), ['pointerdown','pointerup','click']);
+  });
+}
+test('measured neutral uses configured release thresholds, not default constants', async t => {
+  const intermediate = (closed: boolean) => { const points = distancePose(closed); if (!closed) points[4] = [.05, points[8][1], .2]; return points; };
+  const f = fixture(t, { hands: { pinchEnterM: .02, pinchExitM: .07 } }, intermediate); await f.adopt();
+  await f.consume(false); await f.consume(false, false, 16); // 5 cm is not neutral at the configured 7 cm release threshold
+  await f.consume(true, false, 32); await f.consume(true, false, 48);
+  assert.deepEqual(f.dom, []);
 });
 test('ordinary live Runtime pointer behavior is unchanged before any managed discontinuity', async t => {
   const f = fixture(t); await f.live(true); await f.live(false);

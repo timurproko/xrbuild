@@ -416,7 +416,8 @@ export class Runtime {
       this.nativeHands = createNativeHandsAdapter(hands, this.handIngress, {
         paused: () => this.handPaused, resetInteraction: () => {
           this.handCaptureFloor = this.nativeHands?.source.visibleCapture ?? this.liveHandCapture;
-          this.interaction.resetRecordedInput(); this.pointer?.resetRecordedInput();
+          this.interaction.resetRecordedInput(hand => this.hands.activationNeutral(hand));
+          this.pointer?.resetRecordedInput(hand => this.hands.activationNeutral(hand).pinch);
         },
         observed: ids => this.meshClient?.observed(ids),
       }),
