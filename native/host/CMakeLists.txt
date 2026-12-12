@@ -126,11 +126,17 @@ target_compile_definitions(recorded-mouse-tests PRIVATE JSON_DIAGNOSTICS=1)
 target_include_directories(recorded-mouse-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
 
 # Shared per-kind transaction bookkeeping, including bounded cleanup after core-lane loss (CEF-free).
-add_executable(recorded-lane-tests tests/recorded_lane_tests.cpp src/recorded_mouse.cpp)
+add_executable(recorded-lane-tests tests/recorded_lane_tests.cpp src/recorded_mouse.cpp src/recorded_hands.cpp)
 target_compile_features(recorded-lane-tests PRIVATE cxx_std_20)
 target_compile_options(recorded-lane-tests PRIVATE /EHsc)
 target_compile_definitions(recorded-lane-tests PRIVATE JSON_DIAGNOSTICS=1)
 target_include_directories(recorded-lane-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
+
+add_executable(recorded-hands-tests tests/recorded_hands_tests.cpp src/recorded_hands.cpp)
+target_compile_features(recorded-hands-tests PRIVATE cxx_std_20)
+target_compile_options(recorded-hands-tests PRIVATE /EHsc)
+target_compile_definitions(recorded-hands-tests PRIVATE JSON_DIAGNOSTICS=1)
+target_include_directories(recorded-hands-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
 
 add_executable(mesh-admission-tests ../mesh-admission-tests/main.cpp)
 target_compile_features(mesh-admission-tests PRIVATE cxx_std_20)
