@@ -4,7 +4,7 @@ import { validateRunDeclaration, type CheckedRunDeclarationV1, type RunDeclarati
 
 export type { PlatformRunDeclarationV1, CheckedRunDeclarationV1, RunDeclarationAdmission } from '../ui/run-declaration.js';
 export { RUN_DECLARATION_VERSION, RUN_DECLARATION_LIMITS, validateRunDeclaration } from '../ui/run-declaration.js';
-import { BUILTIN_RUN_DECLARATIONS, TARGET_CAPABILITIES } from '../ui/platform-declarations.js';
+import { BUILTIN_RUN_DECLARATIONS, BUILTIN_RUN_ENTRIES, TARGET_CAPABILITIES } from '../ui/platform-declarations.js';
 import { runRegistry, type RunRegistry } from '../ui/run-model.js';
 export type { RunRegistry } from '../ui/run-model.js';
 
@@ -67,9 +67,7 @@ export function declaredCapabilities(packager: { capabilities?: unknown }, run: 
  */
 export function runRegistryOf(found: ReadonlyArray<{ packager: { name: string; target?: string }; run?: Readonly<CheckedRunDeclarationV1>; plugin?: { key: string } }> = []): RunRegistry {
   return runRegistry([
-    // Desktop's values package host builds; Browser's run the local preview only and never change a package.
-    { declaration: BUILTIN_RUN_DECLARATIONS.desktop, runPlatform: 'core:desktop', ownerKey: 'desktop', builds: { target: 'host' } },
-    { declaration: BUILTIN_RUN_DECLARATIONS.browser, runPlatform: 'core:browser', ownerKey: 'browser', builds: null },
+    ...BUILTIN_RUN_ENTRIES,
     ...found.flatMap(({ packager, run, plugin }) => run && !Object.hasOwn(BUILTIN_RUN_DECLARATIONS, packager.name)
       ? [{ declaration: run, runPlatform: `${plugin?.key ?? 'core'}/${packager.name}`, ownerKey: packager.name, builds: { target: packager.target ?? 'host', platform: packager.name } }] : []),
   ], { reservedMarkers: [...RESERVED_RUN_MARKERS] });
