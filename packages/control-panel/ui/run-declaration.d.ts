@@ -27,7 +27,7 @@ export interface RunOptionV1 { value: string; label: string; availableWhen?: Run
 export type RunStorageV1 =
   | { path: string; elideDefault?: boolean }
   | { membership: Record<string, string>; elideDefault?: boolean; list?: string }
-  | { preference: string }
+  | { preference: string; manifestDefault?: string }
   | { projection: RunProjectionV1 };
 
 interface RunParameterBaseV1 {

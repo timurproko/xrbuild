@@ -31,7 +31,8 @@ export function runRegistry(entries: RunRegistryEntry[], options?: { reservedMar
 export function classifyRecord(registry: RunRegistry, record: unknown): { entry: Readonly<RunRegistryEntry>; problem?: string } | { unavailable: true; reason: string };
 export function presetParameters(declaration: Readonly<CheckedRunDeclarationV1>): CheckedRunParameterV1[];
 export function valuesOfRecord(entry: Readonly<RunRegistryEntry>, record: RunRecord, options?: { lenient?: boolean }): RunValues;
-export function recordOf(entry: Readonly<RunRegistryEntry>, values: RunValues): RunRecord;
+export function recordOf(entry: Readonly<RunRegistryEntry>, values: RunValues, options?: { keep?: RunRecord }): RunRecord;
+export function legacyEnvelopeProblem(record: RunRecord): string | null;
 export interface RunConditionContext { values?: RunValues; facts?: Record<string, unknown>; capabilities?: Record<string, boolean | undefined> }
 export function evaluateCondition(condition: RunConditionV1, context: RunConditionContext): boolean;
 export function valueFacts(declaration: Readonly<CheckedRunDeclarationV1>, values: RunValues, facts?: Record<string, unknown>): Record<string, unknown>;

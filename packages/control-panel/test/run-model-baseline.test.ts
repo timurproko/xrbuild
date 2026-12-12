@@ -2,7 +2,7 @@
 // answers that were true before the refactor. Pure: no DOM, server, browser or filesystem.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BASELINE_CHIPS, BASELINE_RECORDS, BASELINE_REFUSED_VALUES, BASELINE_RESET, BASELINE_SAME } from './fixtures/run-model-baseline.ts';
+import { BASELINE_CHIPS, BASELINE_RECORDS, BASELINE_REFUSED_VALUES, BASELINE_SWITCH_FALLBACK, BASELINE_RESET, BASELINE_SAME } from './fixtures/run-model-baseline.ts';
 import { runPresetKind, runValues, sameRunValues } from '../ui/run-presets.js';
 import { CONTROLLER_MODEL_LABELS, headsetRunValues } from '../ui/headset-inputs.js';
 import { runParameterTags } from '../ui/run-parameter-summary.js';
@@ -38,4 +38,14 @@ test('baseline records keep their kinds, values and server validation', () => {
 });
 test('baseline refused preset values are refused by the base server', () => {
   for (const { name, values, error } of BASELINE_REFUSED_VALUES) assert.throws(() => runPresetValues(values), error, name);
+});
+
+test('switches without a saved preference read the base fallbacks (appRunOption)', async () => {
+  const { BUILTIN_RUN_DECLARATIONS } = await import('../ui/platform-declarations.js');
+  const { readParameter } = await import('../ui/run-model.js');
+  for (const d of Object.values(BUILTIN_RUN_DECLARATIONS)) for (const c of BASELINE_SWITCH_FALLBACK) {
+    const source = { manifest: c.manifestFullscreen ? { plugins: { desktop: { fullscreen: true } } } : {}, preferences: {}, runDefaults: c.runDefaults };
+    const read = (id: string) => readParameter(d.parameters.find((p: any) => p.id === id)!, source);
+    assert.deepEqual([read('fullscreen'), read('flat')], [c.fullscreen, c.flat], `${d.platform} ${JSON.stringify(c)}`);
+  }
 });

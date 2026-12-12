@@ -111,3 +111,18 @@ test('a declared plugin platform stores owner-qualified parameters and applies t
   assert.throws(() => withRunPresetValues({ ...app, platform: 'station' }, added.presets[0], registry), /A Visor run preset requires a Visor build/);
   assert.equal(withRunPresetValues(app, runPresetValues(BASELINE_RECORDS.browser, registry), registry), app, 'Browser preview values never change a package');
 });
+
+// Review B1: a Headset record the base admitted with host fields (ignored by Headset, never forbidden) keeps loading
+// and keeps its stored values; one such record never makes the whole store unreadable.
+test('a Headset record with host fields keeps loading beside other presets, unchanged', async t => {
+  const headset = { ...BASELINE_RECORDS.headset, id: 'r-00000000-0000-4000-8000-000000000009', name: 'Host fields', monitor: 3, fullscreen: true, flat: true };
+  const s = await store(t, [BASELINE_RECORDS.desktop, headset]);
+  const read = await readRunPresets(s.core, s.workspace, headsetRegistry());
+  assert.deepEqual(read.presets, [BASELINE_RECORDS.desktop, headset]);
+  assert.equal(await fs.readFile(s.file, 'utf8'), s.bytes);
+  const { id: _id, name: _name, ...values } = headset;
+  assert.deepEqual(runPresetValues(values, headsetRegistry()), values, 'the base accepted and preserved these values');
+  // The version-one envelope still refuses what it refused, with its exact words.
+  assert.throws(() => runPresetValues({ ...values, monitor: 256 }, headsetRegistry()), /^\w*Error: Run preset monitor is invalid$/);
+  assert.throws(() => runPresetValues({ ...values, platform: 'browser' }, headsetRegistry()), (e: Error) => e.message === 'A Browser run preset shows the app on a monitor');
+});

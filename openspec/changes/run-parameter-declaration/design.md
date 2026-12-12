@@ -198,6 +198,26 @@ Inspected PR #182 branch `fix/fixes-stream` at **`4b62793d74a6558a20b673abba3174
 
 Totals: **16 U + 2 S + 13 P + 3 M = 34**. Add one new `desktop-run-presets-browser.test.ts` S file and one `run-declaration-extension-browser.test.ts` fixture wiring smoke. Target after migration: **20 browser files** from this inventory plus those additions (3 platform smokes + 1 fixture wiring smoke + 13 page-only + 3 mixed/unrelated files), down from 34; no exhaustive replacement `run-declaration-parity-browser` file. This is a file budget, not permission to discard assertions. No need to migrate unrelated tests in M files. Any retained Run browser logic must have an explicit genuine-page reason; no sleeps as state-machine proof.
 
+### Review fixes of checkpoints 1–2 (review at 581e4708)
+
+- **B1:** Legacy records are admitted by the version-one envelope (`legacyEnvelopeProblem`, main's checks, messages
+  and order); declared `constants` are written, never stricter read rules. A Headset record's stored host fields
+  load and are kept unchanged (`recordOf` with `keep`). Tests: `run-presets-state.test.ts` (host fields beside a
+  Desktop preset) and the classification cases in `run-model.test.ts`.
+- **B2:** Admission refuses forced values outside the options, or not distinct, or of the wrong type; `defaultSource`
+  on a non-switch; and empty static option lists. Test: `run-model.test.ts` (B2 table).
+- **B3:** `effectiveValues` re-evaluates forced values over effective values until stable, so the result does not
+  depend on declaration order. `runFields` conditions read effective values. Test: `run-model.test.ts` (B3,
+  both orders).
+- **B4:** `admitRunDeclaration` fills omitted declaration capabilities from the packager's earlier metadata, else its
+  target's. Served `platformCapabilities`, `platformRuns` and the registry give one answer. Test:
+  `platform-capabilities.test.ts` (mixed, host and WebXR declared owners).
+- **F1:** A preference binding may name `manifestDefault`. Desktop and Browser Fullscreen read
+  `plugins.desktop.fullscreen: true` when no preference is saved, as `appRunOption` did. Tests:
+  `BASELINE_SWITCH_FALLBACK` in `run-model-baseline.test.ts` and `run-model.test.ts`.
+- **F2:** The refusal texts are main's exact texts again: "A Browser run preset shows the app on a monitor" and
+  "Run preset fullscreen and 2D must be true or false". The baseline holds them literally.
+
 ### Checkpoint 3 record (pure models landed)
 
 - **Contract additions (still unreleased plugin API 1.5.0):**

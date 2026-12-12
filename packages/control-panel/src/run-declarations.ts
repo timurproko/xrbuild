@@ -4,7 +4,7 @@ import { validateRunDeclaration, type CheckedRunDeclarationV1, type RunDeclarati
 
 export type { PlatformRunDeclarationV1, CheckedRunDeclarationV1, RunDeclarationAdmission } from '../ui/run-declaration.js';
 export { RUN_DECLARATION_VERSION, RUN_DECLARATION_LIMITS, validateRunDeclaration } from '../ui/run-declaration.js';
-import { BUILTIN_RUN_DECLARATIONS } from '../ui/platform-declarations.js';
+import { BUILTIN_RUN_DECLARATIONS, TARGET_CAPABILITIES } from '../ui/platform-declarations.js';
 import { runRegistry, type RunRegistry } from '../ui/run-model.js';
 export type { RunRegistry } from '../ui/run-model.js';
 
@@ -28,13 +28,24 @@ export function runDeclarationAdmission(owner: { pluginKey?: string | null; plat
 export interface RunDeclarationOwner { pluginKey?: string | null; platform: string; where: string }
 export type AdmittedRunDeclaration = { declaration: Readonly<CheckedRunDeclarationV1> | null; problem: string | null };
 
+/** The earlier top-level packager `capabilities` metadata, booleans only; null when absent or unusable. */
+function legacyCapabilities(value: unknown): { debugOverlay?: boolean } | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const debugOverlay = (value as { debugOverlay?: unknown }).debugOverlay;
+  return typeof debugOverlay === 'boolean' ? { debugOverlay } : {};
+}
+
 /**
  * Admit a packager's optional `run` declaration. Absent: null, no problem (the platform keeps its target's behavior).
  * Invalid, unsupported or naming another platform: null with one bounded owner-qualified problem; never another schema.
+ * A declaration that omits `capabilities` takes the packager's earlier top-level `capabilities`, else its target's, at
+ * admission: the checked declaration is the one capability answer for publication, registry and every evaluator.
  */
-export function admitRunDeclaration(run: unknown, owner: RunDeclarationOwner): AdmittedRunDeclaration {
+export function admitRunDeclaration(run: unknown, owner: RunDeclarationOwner, packager: { capabilities?: unknown; target?: string } = {}): AdmittedRunDeclaration {
   if (run === undefined) return { declaration: null, problem: null };
-  const result = validateRunDeclaration(run, { admitted: runDeclarationAdmission(owner) });
+  const omitted = !!run && typeof run === 'object' && !Array.isArray(run) && (run as { capabilities?: unknown }).capabilities === undefined;
+  const capabilities = omitted ? legacyCapabilities(packager.capabilities) ?? { ...TARGET_CAPABILITIES[packager.target === 'webxr' ? 'webxr' : 'host'] } : undefined;
+  const result = validateRunDeclaration(capabilities ? { ...(run as object), capabilities } : run, { admitted: runDeclarationAdmission(owner) });
   if (!result.ok) return { declaration: null, problem: `${owner.where}: Run declaration is unavailable: ${result.problems.slice(0, 5).join('; ')}`.slice(0, 1000) };
   if (result.declaration.platform !== owner.platform) return { declaration: null, problem: `${owner.where}: Run declaration names platform "${result.declaration.platform}", not its packager's "${owner.platform}"` };
   if (result.declaration.presets.kind !== owner.platform) return { declaration: null, problem: `${owner.where}: Run declaration's preset kind must be its platform "${owner.platform}"` };
@@ -46,11 +57,8 @@ export function admitRunDeclaration(run: unknown, owner: RunDeclarationOwner): A
  * metadata (booleans only), else none (the panel then uses its target's).
  */
 export function declaredCapabilities(packager: { capabilities?: unknown }, run: Readonly<CheckedRunDeclarationV1> | null): { debugOverlay?: boolean } | null {
-  if (run && Object.keys(run.capabilities).length) return { ...run.capabilities };
-  const legacy = packager.capabilities;
-  if (!legacy || typeof legacy !== 'object' || Array.isArray(legacy)) return null;
-  const debugOverlay = (legacy as { debugOverlay?: unknown }).debugOverlay;
-  return typeof debugOverlay === 'boolean' ? { debugOverlay } : {};
+  if (run) return { ...run.capabilities };
+  return legacyCapabilities(packager.capabilities);
 }
 
 /**

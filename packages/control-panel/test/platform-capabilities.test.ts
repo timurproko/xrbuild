@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { runRegistryOf } from '../src/run-declarations.ts';
 import { platformCapabilities } from '../ui/platform-declarations.js';
 
 test('Debug overlay support is declared data: a packager declaration wins, else its build target decides', () => {
@@ -34,14 +35,21 @@ test('the panel serves only checked Run declarations and one normalized capabili
   await platform('kiosk', `capabilities: { debugOverlay: false },`);
   await platform('mixed', `capabilities: { debugOverlay: true }, run: ${run('mixed', {})},`);
   await platform('broken', `run: { version: 2 },`);
+  await platform('hostrun', `run: ${run('hostrun', {})},`);
+  await platform('webrun', `target: 'webxr', run: ${run('webrun', {})},`);
   await platform('plain', '');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
   try {
     await app.panel.loadPackagers();
     const served = await fetch(`http://127.0.0.1:${port}/api/plugins`).then(r => r.json());
-    assert.deepEqual(served.platformCapabilities, { visor: { debugOverlay: true }, kiosk: { debugOverlay: false }, mixed: { debugOverlay: true } }, 'a declaration\'s capabilities, else the earlier metadata, else none');
-    assert.deepEqual(Object.keys(served.platformRuns).sort(), ['mixed', 'visor']);
+    assert.deepEqual(served.platformCapabilities, { visor: { debugOverlay: true }, kiosk: { debugOverlay: false }, mixed: { debugOverlay: true }, hostrun: { debugOverlay: true }, webrun: {} }, 'a declaration\'s capabilities, else the earlier metadata, else its target\'s');
+    assert.deepEqual(Object.keys(served.platformRuns).sort(), ['hostrun', 'mixed', 'visor', 'webrun']);
+    // Review B4: one answer. A declaration that omits capabilities takes the earlier metadata (else its target's) at
+    // admission, so the served declaration, the registry and platformCapabilities agree.
+    for (const name of ['mixed', 'hostrun', 'webrun', 'visor']) assert.deepEqual(served.platformRuns[name].capabilities, served.platformCapabilities[name], name);
+    const registry = runRegistryOf(app.panel.packagers.found);
+    for (const name of ['mixed', 'hostrun']) assert.deepEqual(registry.byPlatform(name)!.declaration.capabilities, { debugOverlay: true }, name);
     assert.deepEqual(served.platformRuns.visor.parameters[0], { id: 'quality', label: 'Quality', control: 'dropdown', options: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }], default: 'low', disabledWhen: [], preset: true, summary: true, placement: 'fields' });
     assert.ok(served.packagerProblems.some((p: string) => /broken/.test(p) && /version 2 is not supported/.test(p)));
     const debug = (manifest: object) => platformCapabilities(manifest, served).debugOverlay === true;

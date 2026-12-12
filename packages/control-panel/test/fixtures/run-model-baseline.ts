@@ -50,6 +50,13 @@ export const BASELINE_KEYS = {
   presetFile: 'config/run/presets.json',
 } as const;
 
+/** appRunOption fallbacks without a saved browser preference: [runDefaults, manifest plugins.desktop.fullscreen] -> [fullscreen, flat]. */
+export const BASELINE_SWITCH_FALLBACK: Array<{ runDefaults: Record<string, boolean> | null; manifestFullscreen: boolean; fullscreen: boolean; flat: boolean }> = [
+  { runDefaults: null, manifestFullscreen: false, fullscreen: false, flat: false },
+  { runDefaults: null, manifestFullscreen: true, fullscreen: true, flat: false },
+  { runDefaults: { fullscreen: true, flat: true }, manifestFullscreen: false, fullscreen: true, flat: true },
+];
+
 /** What Reset puts back (runPresetOptions().defaults), for an app without and with runDefaults. */
 export const BASELINE_RESET = {
   desktop: { display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: false, flat: false },
@@ -89,14 +96,14 @@ export const BASELINE_SAME: Array<{ name: string; a: Record<string, unknown>; b:
   { name: 'Headset ignores the constant host fields', a: BASELINE_RESET.headset, b: { ...BASELINE_RESET.headset, monitor: 3, flat: true }, same: true },
 ];
 
-/** Server validation of preset values (runPresetValues): refused shapes, with the base message (and its generic declared wording where it changed). */
+/** Server validation of preset values (runPresetValues): refused shapes with the base's exact messages. */
 export const BASELINE_REFUSED_VALUES: Array<{ name: string; values: unknown; error: RegExp }> = [
   { name: 'unknown platform marker', values: { ...BASELINE_RESET.desktop, platform: 'phone' }, error: /platform is invalid/ },
-  { name: 'Browser with a native display', values: { ...BASELINE_RESET.browser, display: 'sr-display' }, error: /Browser run preset shows the app on a monitor|Run preset display is invalid/ },
+  { name: 'Browser with a native display', values: { ...BASELINE_RESET.browser, display: 'sr-display' }, error: /^\w*Error: A Browser run preset shows the app on a monitor$/ },
   { name: 'monitor out of range', values: { ...BASELINE_RESET.desktop, monitor: 256 }, error: /monitor is invalid/ },
   { name: 'repeated input', values: { ...BASELINE_RESET.desktop, inputs: ['mouse', 'mouse'] }, error: /inputs are invalid/ },
   { name: 'none as an input', values: { ...BASELINE_RESET.desktop, inputs: ['none'] }, error: /inputs are invalid/ },
-  { name: 'non-boolean switch', values: { ...BASELINE_RESET.desktop, flat: 'yes' }, error: /fullscreen and 2D must be true or false|2D must be true or false/ },
+  { name: 'non-boolean switch', values: { ...BASELINE_RESET.desktop, flat: 'yes' }, error: /^\w*Error: Run preset fullscreen and 2D must be true or false$/ },
   { name: 'unknown headset key', values: { ...BASELINE_RESET.headset, headset: { startMode: 'framed' } }, error: /headset settings are invalid/ },
   { name: 'headset inputs disagree', values: { ...BASELINE_RESET.headset, inputs: ['hand'] }, error: /headset inputs do not match/ },
 ];

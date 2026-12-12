@@ -95,11 +95,12 @@ test('classification: marker, match, fallback, owner-qualified and unavailable o
   assert.equal(kind(builtins, BASELINE_RECORDS.browser), 'browser');
   assert.equal(kind(builtins, { ...BASELINE_RECORDS.desktop, dev: true }), 'desktop', 'stray development fields are ignored');
   assert.equal(kind(builtins, { ...BASELINE_RECORDS.desktop, platform: 'phone' }), 'desktop!Run preset platform is invalid');
-  assert.equal(kind(withHeadset, { ...BASELINE_RECORDS.headset, platform: 'browser' }), 'headset!Run preset platform is invalid');
+  assert.equal(kind(withHeadset, { ...BASELINE_RECORDS.headset, platform: 'browser' }), 'headset!A Browser run preset shows the app on a monitor', 'the base\'s envelope refusal comes first');
   assert.equal(kind(builtins, { runPlatform: 'workspace:visor/visor', parameters: {} }), 'unavailable:platform workspace:visor/visor is unavailable');
   assert.throws(() => valuesOfRecord(withHeadset.byKind('headset')!, { ...BASELINE_RECORDS.headset, headset: { startMode: 'framed' } }), /Run preset headset settings are invalid/);
   assert.throws(() => valuesOfRecord(withHeadset.byKind('headset')!, { ...BASELINE_RECORDS.headset, inputs: ['controller'] }), /Run preset headset inputs do not match its settings/);
-  assert.throws(() => valuesOfRecord(builtins.byKind('browser')!, { ...BASELINE_RECORDS.browser, display: 'sr-display' }), /Run preset display is invalid/);
+  assert.equal(kind(builtins, { ...BASELINE_RECORDS.browser, display: 'sr-display' }), 'browser!A Browser run preset shows the app on a monitor', 'the version-one envelope, as the base');
+  assert.equal(kind(withHeadset, { ...BASELINE_RECORDS.headset, monitor: 3, fullscreen: true, flat: true }), 'headset', 'host fields of a Headset record are not its to judge (review B1)');
 });
 
 test('Custom comparison follows each declaration and ignores development-only values', () => {
@@ -212,4 +213,46 @@ test('the settings tab shown: the remembered one while present, else RUN, rememb
   assert.deepEqual(settingsTabSelection(['run', 'cursor'], 'controllers'), { active: 'run', remember: 'run' });
   assert.deepEqual(settingsTabSelection(['run'], null), { active: 'run', remember: null });
   assert.deepEqual(settingsTabSelection([], 'run'), { active: null, remember: null });
+});
+
+// ---- Review fixes (B2, B3, F1) ----
+import { effectiveValues as effective, sameValues as same } from '../ui/run-model.js';
+const plugin = (parameters: unknown[]) => validateRunDeclaration({ version: 1, platform: 'visor', presets: { kind: 'visor' }, parameters });
+
+test('admission refuses forced values and default sources its own codec would refuse (B2)', () => {
+  const low = [{ value: 'low', label: 'Low' }], hand = [{ value: 'hand', label: 'Hands' }];
+  const when = { equals: [{ fact: 'running' }, true] };
+  for (const [name, p] of [
+    ['dropdown forced outside its options', { id: 'q', label: 'Q', control: 'dropdown', options: low, forced: { when, value: 'ultra', reason: 'r' } }],
+    ['multi-select forced with a non-string', { id: 'i', label: 'I', control: 'multi-select', options: hand, forced: { when, value: [42], reason: 'r' } }],
+    ['multi-select forced with an unknown option', { id: 'i', label: 'I', control: 'multi-select', options: hand, forced: { when, value: ['unknown'], reason: 'r' } }],
+    ['multi-select forced with a repeat', { id: 'i', label: 'I', control: 'multi-select', options: hand, forced: { when, value: ['hand', 'hand'], reason: 'r' } }],
+    ['dropdown default from the run defaults', { id: 'q', label: 'Q', control: 'dropdown', options: low, defaultSource: 'runDefaults' }],
+    ['dropdown without options', { id: 'q', label: 'Q', control: 'dropdown', options: [] }],
+  ] as const) assert.equal(plugin([p]).ok, false, name);
+  assert.equal(plugin([{ id: 'q', label: 'Q', control: 'dropdown', options: low, forced: { when, value: 'low', reason: 'r' } }]).ok, true);
+});
+
+test('a forced parameter depending on another forced one sees its effective value, in any declaration order (B3)', () => {
+  const a = { id: 'a', label: 'A', control: 'switch', forced: { when: { equals: [{ fact: 'running' }, true] }, value: true, reason: 'r' } };
+  const b = { id: 'b', label: 'B', control: 'switch', forced: { when: { equals: [{ param: 'a' }, true] }, value: true, reason: 'r' } };
+  for (const order of [[a, b], [b, a]]) {
+    const checked = plugin(order);
+    assert.ok(checked.ok);
+    const d = (checked as any).declaration;
+    assert.deepEqual(effective(d, freeze({ a: false, b: false }), { running: true }), { a: true, b: true });
+    assert.deepEqual(effective(d, { a: false, b: false }, {}), { a: false, b: false });
+    assert.equal(same(d, { a: false, b: false }, { a: true, b: true }, { running: true }), true);
+    assert.deepEqual(runFields(d, { values: { a: false, b: false }, facts: { running: true } }).map(f => [f.id, f.value, f.forced]), order.map(p => [p.id, true, true]));
+  }
+});
+
+test('Fullscreen without a saved preference follows the app\'s run defaults or its manifest fullscreen, as the base (F1)', () => {
+  for (const d of [desktop, browser]) {
+    const fullscreen = param(d, 'fullscreen');
+    assert.equal(readParameter(fullscreen, { manifest: { plugins: { desktop: { fullscreen: true } } }, preferences: {} }), true, d.platform);
+    assert.equal(readParameter(fullscreen, { manifest: { plugins: { desktop: { fullscreen: true } } }, preferences: { fullscreen: false } }), false, 'a saved choice wins');
+    assert.equal(readParameter(fullscreen, { manifest: {}, preferences: {} }), false);
+    assert.equal(readParameter(param(d, 'flat'), { manifest: { plugins: { desktop: { fullscreen: true } } }, preferences: {} }), false, 'only Fullscreen has the manifest fallback');
+  }
 });

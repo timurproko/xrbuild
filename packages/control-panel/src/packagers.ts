@@ -334,7 +334,7 @@ export async function discoverPackagers(repo: string, workspace: string): Promis
       const p = useFactory && typeof mod.createPackager === 'function' ? await mod.createPackager(await pluginServiceContext(plugin!, workspace, repo, resolved.runtimeRoot)) : legacy;
       if (!isPackager(p)) throw new Error(`the module does not export a packager (name, identityFields, validate, build; target ${BUILD_TARGETS.join(' or ')} when set)`);
       if (!useFactory && plugin) p.context = await pluginServiceContext(plugin, workspace, repo, resolved.runtimeRoot);
-      const run = admitRunDeclaration(p.run, { pluginKey: plugin?.key ?? null, platform: p.name, where });
+      const run = admitRunDeclaration(p.run, { pluginKey: plugin?.key ?? null, platform: p.name, where }, p);
       if (run.problem) problems.push(run.problem);
       found.push({ packager: p, dir, ...(run.declaration ? { run: run.declaration } : {}), ...(plugin ? { plugin, loaded: loadedFrom(plugin, dir, resolved.runtimeRoot, xrBuild) } : {}) });
     } catch (e) {

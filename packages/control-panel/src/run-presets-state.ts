@@ -44,7 +44,7 @@ export function runPresetValues(value: unknown, registry: RunRegistry = BUILTIN_
   if (!('entry' in found)) throw new HttpError(400, `Run preset ${found.reason}`);
   if (found.problem) throw new HttpError(400, found.problem);
   const { entry } = found;
-  try { return recordOf(entry, valuesOfRecord(entry, values)) as RunPresetValues; } catch (e) { return refused(e); }
+  try { return recordOf(entry, valuesOfRecord(entry, values), { keep: values }) as RunPresetValues; } catch (e) { return refused(e); }
 }
 /**
  * Apply a preset's values to the manifest a build packages: only the bindings of the declaration that owns the build
@@ -85,7 +85,7 @@ function validate(raw: unknown, registry: RunRegistry): Omit<RunPresetsState, 'r
     const found = classifyRecord(registry, values);
     if (!('entry' in found)) return { ...value, id, name } as RunPreset;
     if (found.problem) throw new Error(found.problem);
-    return { id, name, ...(recordOf(found.entry, valuesOfRecord(found.entry, values)) as RunPresetValues) };
+    return { id, name, ...(recordOf(found.entry, valuesOfRecord(found.entry, values), { keep: values }) as RunPresetValues) };
   });
   return { version: 1, presets };
 }

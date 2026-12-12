@@ -112,7 +112,10 @@ const membershipDefaults = (param, runDefaults) => new Set(defaultValue(param, {
  */
 export function readParameter(param, { manifest = {}, preferences = {}, runDefaults, ownerKey } = {}) {
   const b = param.binding, fallback = () => defaultValue(param, { runDefaults });
-  if (b && 'preference' in b) return typeof preferences[b.preference] === 'boolean' ? preferences[b.preference] : fallback();
+  if (b && 'preference' in b) {
+    if (typeof preferences[b.preference] === 'boolean') return preferences[b.preference];
+    return fallback() === true || (!!b.manifestDefault && getPath(manifest, b.manifestDefault) === true);
+  }
   if (b && 'projection' in b) return PROJECTIONS[b.projection].read(manifest);
   if (b && 'membership' in b) {
     const defaults = membershipDefaults(param, runDefaults);
@@ -176,6 +179,23 @@ export function runRegistry(entries, { reservedMarkers = [] } = {}) {
   });
 }
 
+const PROVIDER_NAME = PROVIDER;
+/**
+ * The version-one record envelope every legacy (core-reviewed) record shares, with its original refusals in their
+ * original order: a stored record that met it keeps loading. A record with `platform` is the Browser list's (the only
+ * value the format had); a Browser record shows the app on a monitor.
+ */
+export function legacyEnvelopeProblem(record) {
+  const { display, monitor, inputs, fullscreen, flat, platform } = record;
+  if (platform !== undefined && platform !== 'browser') return 'Run preset platform is invalid';
+  if (platform === 'browser' && (display !== 'desktop' || record.headset !== undefined)) return 'A Browser run preset shows the app on a monitor';
+  if (typeof display !== 'string' || !PROVIDER_NAME.test(display)) return 'Run preset display is invalid';
+  if (!Number.isInteger(monitor) || monitor < 0 || monitor > 255) return 'Run preset monitor is invalid';
+  if (PROJECTIONS.inputs.check(inputs)) return 'Run preset inputs are invalid';
+  if (typeof fullscreen !== 'boolean' || typeof flat !== 'boolean') return 'Run preset fullscreen and 2D must be true or false';
+  return null;
+}
+
 /**
  * Which registered declaration a stored record belongs to: an owner-qualified record by its `runPlatform`; a legacy one
  * by its marker field, else by its match fields, else the fallback kind. A record whose owner is unavailable is kept as
@@ -190,19 +210,21 @@ export function classifyRecord(registry, record) {
   }
   const legacy = registry.entries.filter(e => e.declaration.presets.legacy);
   const markers = new Set([...registry.reservedMarkers, ...legacy.map(e => e.declaration.presets.legacy.marker).filter(Boolean)]);
+  const envelope = legacyEnvelopeProblem(record);
+  const withEnvelope = found => envelope && 'entry' in found ? { entry: found.entry, problem: envelope } : found;
   const marker = [...markers].find(key => Object.hasOwn(record, key));
   const matchKeys = new Set(legacy.flatMap(e => Object.keys(e.declaration.presets.legacy.match ?? {})));
   const claimed = [...matchKeys].find(key => Object.hasOwn(record, key));
   if (marker !== undefined) {
     const entry = legacy.find(e => e.declaration.presets.legacy.marker === marker);
     if (!entry) return { unavailable: true, reason: `platform of ${marker} settings is unavailable` };
-    return claimed === undefined ? { entry } : { entry, problem: `Run preset ${claimed} is invalid` };
+    return withEnvelope(claimed === undefined ? { entry } : { entry, problem: `Run preset ${claimed} is invalid` });
   }
   const matched = legacy.find(e => { const match = e.declaration.presets.legacy.match; return match && Object.entries(match).every(([k, v]) => record[k] === v); });
-  if (matched) return { entry: matched };
+  if (matched) return withEnvelope({ entry: matched });
   const fallback = legacy.find(e => e.declaration.presets.legacy.fallback);
   if (!fallback) return { unavailable: true, reason: 'no platform claims it' };
-  return claimed === undefined ? { entry: fallback } : { entry: fallback, problem: `Run preset ${claimed} is invalid` };
+  return withEnvelope(claimed === undefined ? { entry: fallback } : { entry: fallback, problem: `Run preset ${claimed} is invalid` });
 }
 
 /** The preset parameters of a declaration: development-only ones (`preset: false`) never enter a record. */
@@ -218,8 +240,8 @@ export function valuesOfRecord(entry, record, { lenient = false } = {}) {
   const parameters = record.parameters === undefined ? {} : record.parameters;
   if (!object(parameters)) throw new RunValueError('Run preset parameters are invalid');
   if (lenient) { /* not judged */ } else if (legacy) {
-    // Other top-level fields are not this kind's: ignored here and dropped when the record is next written.
-    for (const [key, v] of Object.entries(legacy.constants ?? {})) if (Object.hasOwn(record, key) && record[key] !== v) throw new RunValueError(`Run preset ${key} is invalid`);
+    // Other top-level fields are not this kind's: ignored here. Its fixed fields (`constants`) are what it writes, not
+    // a stricter read: the version-one envelope (legacyEnvelopeProblem) is what a stored record had to satisfy.
     for (const [top, allowed] of legacyNested(d)) if (record[top] !== undefined && (!object(record[top]) || Object.keys(record[top]).some(key => !allowed.has(key)))) throw new RunValueError(`Run preset ${top} settings are invalid`);
   } else if (record.runPlatform !== entry.runPlatform) throw new RunValueError('Run preset platform is invalid');
   const declared = new Set(presetParameters(d).map(p => p.id));
@@ -249,10 +271,15 @@ export function valuesOfRecord(entry, record, { lenient = false } = {}) {
   return values;
 }
 
-/** The stored record for parameter values: a legacy kind keeps its shape (constants first), others are owner-qualified. */
-export function recordOf(entry, values) {
+/**
+ * The stored record for parameter values: a legacy kind keeps its shape (constants first), others are owner-qualified.
+ * `keep` is the stored record being re-read: its fixed fields keep their stored values (a Headset record's host fields
+ * were never this kind's to change), so reading never rewrites them.
+ */
+export function recordOf(entry, values, { keep } = {}) {
   const d = entry.declaration, legacy = d.presets.legacy;
-  let record = legacy ? { ...(legacy.constants ?? {}) } : { runPlatform: entry.runPlatform };
+  const constants = Object.fromEntries(Object.entries(legacy?.constants ?? {}).map(([key, v]) => [key, keep && Object.hasOwn(keep, key) ? keep[key] : v]));
+  let record = legacy ? constants : { runPlatform: entry.runPlatform };
   const parameters = {};
   for (const p of presetParameters(d)) {
     const value = values[p.id] === undefined ? defaultValue(p) : values[p.id];
@@ -298,11 +325,23 @@ export function valueFacts(declaration, values, facts = {}) {
   }
   return { ...facts, ...derived };
 }
-/** Values as they take effect: a parameter forced by its condition has its forced value (a 3D display is fullscreen). */
+/**
+ * Values as they take effect: a parameter forced by its condition has its forced value (a 3D display is fullscreen).
+ * Conditions read effective values, so a forced parameter that depends on another forced one sees its forced value,
+ * whatever the declaration order: re-evaluated from the stored values until stable (at most one pass per dependency
+ * level of the checked, acyclic declaration).
+ */
 export function effectiveValues(declaration, values, facts = {}) {
-  const context = { values, facts: valueFacts(declaration, values, facts), capabilities: declaration.capabilities };
-  const out = { ...values };
-  for (const p of declaration.parameters) if (p.forced && evaluateCondition(p.forced.when, context)) out[p.id] = clone(p.forced.value);
+  const forced = declaration.parameters.filter(p => p.forced);
+  let out = { ...values };
+  for (let pass = 0; pass <= forced.length; pass++) {
+    const context = { values: out, facts: valueFacts(declaration, out, facts), capabilities: declaration.capabilities };
+    const next = { ...values };
+    for (const p of forced) if (evaluateCondition(p.forced.when, context)) next[p.id] = clone(p.forced.value);
+    const stable = forced.every(p => JSON.stringify(next[p.id]) === JSON.stringify(out[p.id]));
+    out = next;
+    if (stable) break;
+  }
   return out;
 }
 /** Whether two value sets start the app the same way, by their declaration (Custom comparison): effective preset values only. */
@@ -362,7 +401,8 @@ const firstHolding = (rules, context, key) => rules?.find(rule => evaluateCondit
  * @param {{ values: Record<string, unknown>, facts?: Record<string, unknown>, sources?: Record<string, { options: Array<{ value: string, label: string }>, value?: string, refreshing?: boolean }>, live?: Record<string, unknown>, dialog?: boolean, factsPending?: boolean }} context
  */
 export function runFields(declaration, { values, facts = {}, sources = {}, live = {}, dialog = false, factsPending = false }) {
-  const context = { values, facts: valueFacts(declaration, values, facts), capabilities: declaration.capabilities };
+  const effective = effectiveValues(declaration, values, facts);
+  const context = { values: effective, facts: valueFacts(declaration, effective, facts), capabilities: declaration.capabilities };
   const fields = [];
   for (const p of declaration.parameters) {
     if (dialog && p.placement === 'platform-row') continue;

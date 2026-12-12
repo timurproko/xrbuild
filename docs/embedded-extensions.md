@@ -263,8 +263,10 @@ run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: 
 
 - `platform` must be the packager's own `name`. Parameters are ordered; `control` is `dropdown`, `multi-select` or
   `switch`, with ordered `{ value, label }` options (or a core option source) and a default of the control's type.
-  Undeclared policies default to: in presets, shown as a chip, in the Run fields.
-- Conditions (`visibleWhen`, `disabledWhen`, `forced`, option `availableWhen`, tab `visibleWhen`) are data only:
+  Undeclared policies default to: in presets, shown as a chip, in the Run fields. A forced value must be one the
+  parameter accepts (its options, distinct); `defaultSource` is only a switch's. `tooltipWhen` replaces the tooltip
+  while its condition holds; a `live` switch shows the running app's reported value while it runs.
+- Conditions (`visibleWhen`, `disabledWhen`, `forced`, `tooltipWhen`, option `availableWhen`, tab `visibleWhen`) are data only:
   `equals`, `includes`, `all`, `any`, `not` over declared parameters, core-registered facts and declared capabilities.
   References must exist and must not form a cycle.
 - A plugin's values are stored in its own namespace; bindings into other manifest paths, browser preferences or
@@ -275,8 +277,9 @@ run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: 
 Core checks the declaration at discovery and serves only the checked copy (`platformRuns` in `GET /api/plugins`).
 Discovery never starts devices, installs dependencies or writes settings. An invalid or unsupported declaration is
 reported as an owner-qualified packager problem; the packager stays available with its target's behavior, as does a
-packager that declares nothing. The earlier top-level `capabilities` metadata is still honored when a platform's
-declaration states no capabilities.
+packager that declares nothing. A declaration that omits `capabilities` takes the earlier top-level `capabilities`
+metadata, else its target's, when it is checked: the served declaration is the platform's one capability answer.
+Forced values see each other's forced values, whatever the parameter order.
 
 Values are stored by their owner. In an app manifest a plugin parameter lives under `plugins.<platform>.run.<id>`; in
 the workspace's `config/run/presets.json` (still version 1) a plugin platform's preset is

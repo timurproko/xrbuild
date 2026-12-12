@@ -152,8 +152,10 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
       if (s.list !== undefined && !admittedPath(s.list)) fail(`${where}.list is outside this owner's admitted bindings`);
       if (s.elideDefault !== undefined && typeof s.elideDefault !== 'boolean') fail(`${where}.elideDefault must be true or false`);
     } else if ('preference' in s) {
-      for (const key of unknownKeys(s, ['preference'])) fail(`unknown field ${where}.${key}`);
+      for (const key of unknownKeys(s, ['preference', 'manifestDefault'])) fail(`unknown field ${where}.${key}`);
       if (record || !(admitted.preferences ?? []).includes(s.preference)) fail(`${where}.preference is outside this owner's admitted bindings`);
+      // Without a saved preference, true at this manifest path also turns the switch on (an older manifest setting).
+      if (s.manifestDefault !== undefined && !pathAdmitted(s.manifestDefault)) fail(`${where}.manifestDefault is outside this owner's admitted bindings`);
     } else if ('projection' in s) {
       for (const key of unknownKeys(s, ['projection'])) fail(`unknown field ${where}.${key}`);
       if (!RUN_PROJECTIONS.includes(s.projection) || !(admitted.projections ?? []).includes(s.projection)) fail(`${where}.projection is outside this owner's admitted bindings`);
@@ -169,7 +171,7 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
     let values = null;
     if (p.options !== undefined) {
       if (!choice) fail(`${at}: a switch has no options`);
-      else if (!Array.isArray(p.options) || p.options.length > RUN_DECLARATION_LIMITS.options) fail(`${at} options must list at most ${RUN_DECLARATION_LIMITS.options} choices`);
+      else if (!Array.isArray(p.options) || !p.options.length || p.options.length > RUN_DECLARATION_LIMITS.options) fail(`${at} options must list at most ${RUN_DECLARATION_LIMITS.options} choices`);
       else {
         values = new Set();
         p.options.forEach((o, i) => {
@@ -186,6 +188,8 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
     if (choice && p.options === undefined && p.optionSource === undefined) fail(`${at} needs options or an optionSource`);
     if (p.options !== undefined && p.optionSource !== undefined) fail(`${at} has both options and an optionSource`);
     if (p.defaultSource !== undefined && !RUN_DEFAULT_SOURCES.includes(p.defaultSource)) fail(`${at} defaultSource must be one of ${RUN_DEFAULT_SOURCES.join(', ')}`);
+    // The run defaults are true/false switches: only a switch takes its default from them.
+    if (p.defaultSource !== undefined && p.control !== 'switch') fail(`${at} defaultSource ${p.defaultSource} is only a switch's`);
     let fallback;
     if (p.control === 'switch') {
       if (p.default !== undefined && typeof p.default !== 'boolean') fail(`${at} default must be true or false`);
@@ -220,7 +224,10 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
       if (!object(p.forced) || !text(p.forced.reason) || unknownKeys(p.forced, ['when', 'value', 'reason']).length) fail(`${at}.forced needs when, value and reason`);
       else {
         condition(p.forced.when, `${at}.forced.when`, p.id);
-        if (p.control === 'switch' ? typeof p.forced.value !== 'boolean' : p.control === 'dropdown' ? typeof p.forced.value !== 'string' : !Array.isArray(p.forced.value)) fail(`${at}.forced.value does not suit its control`);
+        // A forced value must be a value the parameter's own codec accepts: one of its options, distinct, of its type.
+        const v = p.forced.value, member = x => typeof x === 'string' && (values ? values.has(x) : VALUE.test(x));
+        if (p.control === 'switch' ? typeof v !== 'boolean' : p.control === 'dropdown' ? !member(v)
+          : !Array.isArray(v) || new Set(v).size !== v.length || !v.every(member)) fail(`${at}.forced.value does not suit its control and options`);
       }
     }
     if (p.preset !== undefined && typeof p.preset !== 'boolean') fail(`${at} preset must be true or false`);

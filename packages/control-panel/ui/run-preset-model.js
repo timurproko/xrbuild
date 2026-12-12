@@ -25,8 +25,10 @@ export const platformPresets = (registry, entry, presets) => presets.filter(reco
  * (multi-select as sets, a 3D display's ignored fullscreen flag, absent values as their defaults).
  */
 export function sameRunRecords(registry, a, b, facts = {}) {
-  const entry = a && b ? ownerOf(registry, a) : null;
-  if (!entry || ownerOf(registry, b) !== entry) return false;
+  // Comparison judges meaning, not admission: a record's kind is enough (stored shapes were checked when saved).
+  const kindOf = record => { const c = classifyRecord(registry, record); return 'entry' in c ? c.entry : null; };
+  const entry = a && b ? kindOf(a) : null;
+  if (!entry || kindOf(b) !== entry) return false;
   return sameValues(entry.declaration, valuesOfRecord(entry, a, { lenient: true }), valuesOfRecord(entry, b, { lenient: true }), facts);
 }
 

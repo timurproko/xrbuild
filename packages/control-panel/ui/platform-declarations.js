@@ -56,7 +56,7 @@ const DESKTOP_RUN = {
     INPUTS,
     { id: 'fullscreen', label: 'Fullscreen', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Run borderless on the selected display.',
       forced: { when: EXTERNAL, value: true, reason: '3D displays always run fullscreen.' },
-      disabledWhen: notWhile, binding: { preference: 'fullscreen' }, record: { path: 'fullscreen' } },
+      disabledWhen: notWhile, binding: { preference: 'fullscreen', manifestDefault: 'plugins.desktop.fullscreen' }, record: { path: 'fullscreen' } },
     // While the app runs, 2D shows (and switches) the running view, once the run can switch it.
     { id: 'flat', label: '2D', control: 'switch', defaultSource: 'runDefaults', live: true, tooltip: 'Use an Orthographic camera in 2D; Perspective in 3D.',
       tooltipWhen: [{ when: { all: [EXTERNAL, RUNNING] }, text: 'Switch the display and managed camera between 2D and 3D while the app runs.' }, { when: EXTERNAL, text: 'Start the display and managed camera in 2D.' }],
@@ -72,7 +72,7 @@ const BROWSER_RUN = {
     { id: 'display', label: 'Display', control: 'dropdown', optionSource: 'monitors', default: 'desktop:0', binding: { projection: 'monitor' }, record: { projection: 'monitor' } },
     INPUTS,
     { id: 'fullscreen', label: 'Fullscreen', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Open the browser preview in fullscreen on the selected display.',
-      disabledWhen: notWhile, binding: { preference: 'fullscreen' }, record: { path: 'fullscreen' } },
+      disabledWhen: notWhile, binding: { preference: 'fullscreen', manifestDefault: 'plugins.desktop.fullscreen' }, record: { path: 'fullscreen' } },
     { id: 'flat', label: '2D', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Use an Orthographic camera in the local preview; published WebXR stays Perspective.',
       live: true, disabledWhen: [{ when: { all: [RUNNING, { not: { equals: [{ fact: 'runReady' }, true] } }] }, reason: 'The view can change only while the app runs.' }], binding: { preference: 'flat' }, record: { path: 'flat' } },
     DEV,
