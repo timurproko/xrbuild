@@ -373,3 +373,21 @@ test('a capture loss after a press inside a child frame publishes its cancel ins
     assert.equal(kinds(second).at(-1), 'cancel', JSON.stringify(kinds(second)));
   } finally { await f.finish(); }
 });
+test('a native composition start arriving after its DOM start: a stale end plus a forged end cannot settle the composition', { skip }, async () => {
+  const f = await launch(), { api, send } = f;
+  try {
+    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    const handle = api.observe(api.sources().sources[0]), texts = (seen: Seen[]) => seen.filter(e => e.kind === 'publication' && e.data.type === 'text');
+    // One whole composition, so the latest native composition has ended; then a stale native cancel lingers.
+    send('ime'); await readUntil(handle, 'first commit', seen => seen.some(e => e.kind === 'publication' && e.data.type === 'text' && e.data.phase === 'commit'), () => f.output);
+    send('stale-end'); send('forge-on-start'); await wait(() => f.output.includes('fixture:forge-armed'), 'Forge not armed');
+    send('ime-start-late'); await new Promise(r => setTimeout(r, 200)); send('native-start'); await new Promise(r => setTimeout(r, 150)); send('ime-cancel');
+    const guarded = texts(await readUntil(handle, 'native cancel', seen => seen.some(e => e.kind === 'publication' && e.data.type === 'text' && e.data.phase === 'cancel'), () => f.output));
+    const cancelled = guarded.filter(e => e.data.phase === 'cancel');
+    assert.equal(cancelled.length, 1, JSON.stringify(guarded.map(e => e.data)));
+    // The native update reached the document before the composition settled: the stale end did not settle it at its start.
+    assert.ok(guarded.some(e => e.data.phase === 'composition' && e.data.text === '\u306b' && e.data.transactionId === cancelled[0].data.transactionId && e.sequence < cancelled[0].sequence), 'The stale end settled the forged composition: ' + JSON.stringify(guarded.map(e => e.data)));
+    send('ime'); const after = texts(await readUntil(handle, 'next commit', seen => seen.some(e => e.kind === 'publication' && e.data.type === 'text' && e.data.phase === 'commit'), () => f.output));
+    assert.equal(after.filter(e => e.data.phase === 'commit').length, 1); assert.equal(api.sources().sources[0]?.available, true);
+  } finally { await f.finish(); }
+});

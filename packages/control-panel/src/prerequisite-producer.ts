@@ -121,7 +121,8 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Re-reviewed for review finding 3: delivered_input.cpp answers an authorized status query without a command id with the hook's current document and applied state. No consumer, resource, pin or recipe change.
 // Re-reviewed for second-review finding 1: recorded_input_bridge.{cpp,h} report every replayed press/release (CEF and DevTools routes) and main.cpp counts them for the delivered source; fixture replay-press commands. No consumer, resource, pin or recipe change.
 // Re-reviewed for review finding 5: the observer (delivered_observer.h) tracks pointer boundaries into child frame elements and rebases capture-loss counting at the deadline. No consumer, resource, pin or recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '85400b5d20f1a0bb48fe5ac98b0a9b059352865c5130583bc2bf598f4342dbcc';
+// Re-reviewed for review finding 6: the observer pairs each trusted composition start with a native start and holds settlement until a late native start arrives; fixture ime-start-late/native-start commands. No consumer, resource, pin or recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'c4603641b4873b10b3d92dd03dd262c95f2a472dd8ad02e1629dccb79d4c2a73';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

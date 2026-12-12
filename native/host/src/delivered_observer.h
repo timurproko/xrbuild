@@ -14,7 +14,7 @@ const pointerId=getter(PointerEvent.prototype,'pointerId'),wheel={};for(const k 
 const keyMod=KeyboardEvent.prototype.getModifierState,mouseMod=MouseEvent.prototype.getModifierState;
 const windowValue=k=>{const d=desc(window,k);if(!d||!d.get)throw Error('Missing native viewport accessor');return()=>apply(d.get,window,[]);};
 const width=windowValue('innerWidth'),height=windowValue('innerHeight'),scale=windowValue('devicePixelRatio');
-let active=false,stopped=false,focused=false,sequence=0,transaction=0,tx=null,inComposition=false,generation=0,held=create(null),heldCount=0,allowed=create(null),cancelTimer=null,nativeEnds=[],domEnded=false,pendingEnds=[],transitions=0,losses=[],nativeStarts=0,inFrame=false;
+let active=false,stopped=false,focused=false,sequence=0,transaction=0,tx=null,inComposition=false,generation=0,held=create(null),heldCount=0,allowed=create(null),cancelTimer=null,nativeEnds=[],domEnded=false,pendingEnds=[],transitions=0,losses=[],nativeStarts=0,claimedStarts=0,inFrame=false;
 const counts={mouse:0,keyboard:0},listeners=[];
 // Private document frame hold for Pause: installed before app scripts and kept for the document's lifetime (observation
 // retirement neither releases nor freezes frames). Same semantics as the runtime's frame pause: held callbacks are
@@ -64,14 +64,17 @@ function newTransaction(route='native-default'){if(transaction>=Number.MAX_SAFE_
 // end received before the latest native start belongs to an older native composition: each trusted start discards
 // those unless the pending composition can use them, and a stale end cannot settle a newer (or page-forged) end.
 // An end received after the latest native start may be that composition's own end overtaking its DOM start.
+// The native start may also arrive after its DOM start. A trusted start claims the newest native start no earlier DOM
+// composition claimed; if every native start is already claimed, its own is still in flight: it waits (no end can
+// settle it) until that start arrives, which then discards every older end, so a stale end plus a page-forged end
+// cannot settle it meanwhile.
 function takeEnd(text){
  for(let i=0;i<nativeEnds.length;i++)if(nativeEnds[i].text===text){nativeEnds=apply(slice,nativeEnds,[i+1]);return text;}
  return null;
 }
 function ended(current,value){emit('keyboard',{type:'text',transactionId:current.id,transactionSequence:current.id,phase:value?'commit':'cancel',route:current.route,text:value,inputType:'compositionend',isComposing:false},null);}
-function settle(){
- while(pendingEnds.length){const first=pendingEnds[0],value=takeEnd(first.composed);if(value===null)return;pendingEnds=apply(slice,pendingEnds,[1]);ended(first,value);if(stopped)return;}
- const current=tx;if(!current||!inComposition||!domEnded)return;
+function settle(){ while(pendingEnds.length){const first=pendingEnds[0];if(first.awaiting)return;const value=takeEnd(first.composed);if(value===null)return;pendingEnds=apply(slice,pendingEnds,[1]);ended(first,value);if(stopped)return;}
+ const current=tx;if(!current||!inComposition||!domEnded||current.awaiting)return;
  const value=takeEnd(current.composed);if(value===null)return;
  inComposition=false;domEnded=false;tx=null;ended(current,value);
 }
@@ -127,7 +130,7 @@ function text(e){
   if(tx.paste!==null)emit('keyboard',{type:'text',transactionId:tx.id,transactionSequence:tx.id,phase:'intent',route:tx.route,text:tx.paste,inputType:'insertFromPaste',isComposing:false},e);
   return;
  }
- if(t==='compositionstart'){inComposition=true;domEnded=false;tx=newTransaction();}
+ if(t==='compositionstart'){inComposition=true;domEnded=false;tx=newTransaction();if(tx){tx.awaiting=claimedStarts>=nativeStarts;if(!tx.awaiting)claimedStarts=nativeStarts;}}
  if(t==='compositionend'){inComposition=false;domEnded=false;}
  if(t==='beforeinput'&&!tx)tx=newTransaction('committed-edit');
  if(!tx)return;
@@ -162,7 +165,11 @@ return {
  // and after observation stopped (then without an in-band record). Returns the record's sequence, or 0 when none.
  pause(commandId,revision,paused){if(typeof commandId!=='string'||typeof paused!=='boolean'||!finite(revision))return -1;holdFrames(paused);applied={paused,revision,commandId};return controlRecord();},
  // Private native lifecycle evidence, never reachable from the page global.
- compositionStart(){if(stopped)return;if(nativeStarts>=Number.MAX_SAFE_INTEGER){fail('producer-overflow');return;}nativeStarts++;},
+ compositionStart(){if(stopped)return;if(nativeStarts>=Number.MAX_SAFE_INTEGER){fail('producer-overflow');return;}nativeStarts++;
+  // A late start belongs to the oldest composition still waiting for one; every end before it is older.
+  const owner=pendingEnds.length&&pendingEnds[0].awaiting?pendingEnds[0]:tx&&inComposition&&tx.awaiting?tx:null;if(!owner)return;
+  owner.awaiting=false;claimedStarts=nativeStarts;const keep=[];for(let i=0;i<nativeEnds.length;i++){const end=nativeEnds[i];if(end.epoch===nativeStarts||owner===tx&&pendingEnds.length&&end.text===pendingEnds[0].composed)apply(push,keep,[end]);}
+  nativeEnds=keep;settle();},
  compositionEnd(value){if(stopped||typeof value!=='string')return;if(nativeEnds.length>=8)nativeEnds=apply(slice,nativeEnds,[1]);apply(push,nativeEnds,[{text:value,epoch:nativeStarts}]);settle();},
  captureLost(serial,after){if(stopped)return;if(losses.length>=4||!finite(after)||after<0){fail('capture-order-lost');return;}apply(push,losses,[{serial,after}]);flushLosses();},
  // At native's deadline a shortfall is explained only if the pointer is inside a child frame: those transitions went

@@ -137,6 +137,9 @@ int main(int argc, char** argv) {
       // Fixture-only hold: the native end of a committed composition is withheld until after the next one starts.
       else if (command == "ime-held") { client->imeCompose(L"held", 4); const auto saved = client->deliveredInput; client->deliveredInput = nullptr; client->imeCommit(L"held"); client->deliveredInput = saved; }
       else if (command == "ime-start") client->imeCompose(L"\x306b", 1);
+      // Fixture-only delay: a composition whose private native start is withheld until `native-start` (after its DOM start).
+      else if (command == "ime-start-late") { const auto saved = client->deliveredInput; client->deliveredInput = nullptr; client->imeCompose(L"\x306b", 1); client->deliveredInput = saved; }
+      else if (command == "native-start") client->deliveredInput->compositionStarted();
       else if (command == "release-held") client->deliveredInput->compositionEnded(L"held");
       else if (command == "ime-finish") { client->imeCompose(L"\x306b\x307b", 2); client->imeCommit(L"\x65e5\x672c"); }
       else if (command == "stale-end") client->deliveredInput->compositionEnded(L"");
