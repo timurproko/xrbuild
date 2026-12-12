@@ -27,6 +27,9 @@ export function createNativeHandsAdapter(lane: NativeHandsLane, ingress: HandFra
     anchor = Math.max(position, r.positionMs); wall = now(); out = r.outMs; frontier = next;
   };
   const setPaused = (value: boolean) => {
+    // Pause keeps continuous holds frozen. Resume cancels them without activation and requires
+    // later visible neutral evidence; the pre-Pause capture cannot re-arm a derived DOM press.
+    if (source.active && paused && !value) hooks.resetInteraction();
     if (source.active && !warming && !paused) sample();
     paused = value; anchor = position; wall = now(); source.setPaused(value && !warming); fence.setPaused(value);
   };

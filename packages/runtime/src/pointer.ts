@@ -75,18 +75,40 @@ export class PointerEmulation {
   private dragging = false;
   private capturedGesture = false;
   private cancelling = false;
+  private recordedBarrier = false;
+  private rearm = new Map<number, { sequence: number | null; neutral: boolean }>();
 
   constructor(options: PointerEmulationOptions) {
     this.opts = options;
   }
 
   /** Call once per frame with the current hands and the viewer's eye centre (panel frame). */
-  update(hands: Hand[], eye: Vec3, display: DisplayInfo): void {
+  update(hands: Hand[], eye: Vec3, display: DisplayInfo, capture?: { sequence: number; visible: boolean }): void {
     if (!this.enabled) return;
+    const fresh = new Set<number>();
+    if (this.recordedBarrier) {
+      const present = new Set(hands.map(h => h.id));
+      for (const id of this.rearm.keys()) if (!present.has(id)) this.rearm.delete(id);
+      for (const h of hands) {
+        let state = this.rearm.get(h.id);
+        if (!state) { state = { sequence: null, neutral: false }; this.rearm.set(h.id, state); }
+        if (!h.coasting && capture?.visible && Number.isSafeInteger(capture.sequence) && capture.sequence >= 0 && (state.sequence === null || capture.sequence > state.sequence)) {
+          state.sequence = capture.sequence;
+          const o = h.observations;
+          if (o && [KP.THUMB_TIP, KP.INDEX_TIP].every(i => o.supported[i] === true && o.ageMs[i] !== null && Number.isFinite(o.ageMs[i]) && o.ageMs[i]! >= 0 && o.ageMs[i]! <= 250)) {
+            fresh.add(h.id);
+            if (!h.pinching) state.neutral = true;
+          }
+        }
+      }
+    }
     const hand = choosePointerHand(hands, this.state.handId);
+    // A replacement identity cannot inherit the old hand's DOM hold.
+    if (this.recordedBarrier && this.state.down && hand?.id !== this.state.handId) this.release(false);
     const hit = hand ? projectToPanel(eye, hand.keypoints[KP.INDEX_TIP], display) : null;
     const inside = !!hit && hit.u >= 0 && hit.u <= 1 && hit.v >= 0 && hit.v <= 1;
-    const wantDown = !!hand && hand.pinching && (inside || this.state.down);
+    const armed = !this.recordedBarrier || !!hand && (this.state.down || this.rearm.get(hand.id)?.neutral === true && fresh.has(hand.id));
+    const wantDown = !!hand && hand.pinching && armed && (inside || this.state.down);
 
     if (!hand || !hit) {
       if (this.state.down) this.release(false);
@@ -119,6 +141,11 @@ export class PointerEmulation {
     } else if (!wantDown && this.state.down) {
       this.release(true);
     }
+  }
+
+  /** Opt-in discontinuity barrier. Ordinary live callers keep their original pointer policy. */
+  resetRecordedInput(): void {
+    this.reset(); this.rearm.clear(); this.recordedBarrier = true;
   }
 
   /** Cancel a retired hand source without synthesizing a click. */

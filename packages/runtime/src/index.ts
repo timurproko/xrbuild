@@ -263,6 +263,7 @@ export class Runtime {
   private nativeRecordedInput: ReturnType<typeof connectNativeRecordedInput> = null;
   private nativeMouse: ReturnType<typeof createNativeMouseAdapter> | null = null;
   private nativeHands: ReturnType<typeof createNativeHandsAdapter> | null = null;
+  private handCaptureFloor: number | null = null;
   private handPaused = false;
   private liveHandCapture: number | null = null;
   private readonly managedHandPolicy: boolean;
@@ -413,7 +414,10 @@ export class Runtime {
           : !this.unbindMouse ? { available: false, reason: 'mouse-unbound' } : { available: true, reason: '' },
       }),
       this.nativeHands = createNativeHandsAdapter(hands, this.handIngress, {
-        paused: () => this.handPaused, resetInteraction: () => { this.interaction.resetRecordedInput(); this.pointer?.reset(); },
+        paused: () => this.handPaused, resetInteraction: () => {
+          this.handCaptureFloor = this.nativeHands?.source.visibleCapture ?? this.liveHandCapture;
+          this.interaction.resetRecordedInput(); this.pointer?.resetRecordedInput();
+        },
         observed: ids => this.meshClient?.observed(ids),
       }),
     ]);
@@ -904,7 +908,8 @@ export class Runtime {
     // A tap counts once, even when the next frame has no new controller read.
     for (const c of this.xrControllerStates) { c.taps = {}; c.repressed = {}; }
     const capture = replayHands ? replayHands.source.visibleCapture : this.liveHandCapture;
-    this.interaction.update(this.sceneHands, this.metre, { sequence: capture ?? 0, visible: capture !== null });
+    const handEvidence = { sequence: capture ?? 0, visible: capture !== null && (this.handCaptureFloor === null || capture > this.handCaptureFloor) };
+    this.interaction.update(this.sceneHands, this.metre, handEvidence);
     // Controller models `off`: no beam for controllers, only the cursor where they point.
     const controllerRays = this.xrInputs.controllerModels === 'off' ? this.controllerFrameList.map((c) => ({ id: c.id, ray: c.ray, beam: false })) : this.controllerFrameList;
     this.controllersObject.update(handRayList.length ? [...controllerRays, ...handRayList] : controllerRays, this.interaction, this.metre);
@@ -923,7 +928,7 @@ export class Runtime {
     }
     this.handsObject.update(this.currentHands, this.view.panel);
     const l = this.currentEyes.left, r = this.currentEyes.right;
-    this.pointer?.update(this.currentHands, [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2], this.display);
+    this.pointer?.update(this.currentHands, [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2], this.display, handEvidence);
     // Optional mesh dispatch/upload is after every interaction and pointer update, never an input gate.
     if (this.meshClient) this.handsObject.updateMeshes(this.meshClient.update(this.currentHands, handSampleMs, this.handIngress.generation, this.handsObject.parent !== null && this.handsObject.visible), this.view.panel);
     const t0 = performance.now();
