@@ -3030,7 +3030,7 @@ async function applyRunValues(id, values) {
   if (!p?.manifest) throw new Error('The app is no longer listed');
   if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
   const kind = runPlatformKind(p.manifest);
-  if (kind !== runPresetKind(values)) throw new Error('Choose a Run preset for the selected platform');
+  if (kind !== runPresetKind(values, panelRunRegistry())) throw new Error('Choose a Run preset for the selected platform');
   const previousManifest = p.manifest, m = structuredClone(previousManifest);
   if (kind === 'headset') m.headset = { ...m.headset, ...values.headset };
   else {
@@ -3062,18 +3062,18 @@ function syncRunPresets(el, p, shown) {
 function appRunPreset(p) {
   const id = localStorage.getItem(runPresetKey(p)) ?? '', store = runPresets.get();
   const preset = id && store ? store.presets.find((candidate) => candidate.id === id) ?? null : null;
-  return preset && sameRunValues(preset, currentRunValues(p)) ? preset : null;
+  return preset && sameRunValues(preset, currentRunValues(p), panelRunRegistry()) ? preset : null;
 }
 /** What every Run presets menu of one app reads and writes; `after` runs once a change landed. */
 function runPresetOptions(projectId, after = () => {}) {
   const project = () => allProjects().find((candidate) => candidate.id === projectId);
   return {
-    store: runPresets, onError: report,
+    store: runPresets, onError: report, registry: panelRunRegistry, runDefaults: () => project()?.runDefaults,
     current: () => currentRunValues(project()),
     chosen: () => localStorage.getItem(runPresetKey(project())) ?? '',
     choose: (id) => { if (id) localStorage.setItem(runPresetKey(project()), id); else localStorage.removeItem(runPresetKey(project())); queueMicrotask(() => { renderDetail(true); after(); }); },
     apply: (values) => applyRunValues(projectId, values).then(after),
-    compatible: preset => runPresetKind(preset) === runPlatformKind(project()?.manifest),
+    compatible: preset => runPresetKind(preset, panelRunRegistry()) === runPlatformKind(project()?.manifest),
     defaults: () => isPackagedHeadset(project()?.manifest) ? headsetRunValues({}) : ({ ...(isHeadset(project()?.manifest) ? { platform: 'browser' } : {}), display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: project().runDefaults?.fullscreen === true, flat: project().runDefaults?.flat === true }),
   };
 }
@@ -3085,7 +3085,7 @@ async function chooseRunPreset(projectId, id) {
   const preset = runPresets.get()?.presets.find((candidate) => candidate.id === id);
   if (!preset) throw new Error('Run preset is missing');
   localStorage.setItem(runPresetKey(p), id);
-  await applyRunValues(projectId, runValues(preset));
+  await applyRunValues(projectId, runValues(preset, panelRunRegistry()));
 }
 const runValueChips = (values) => {
   const inputs = { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands', controller: 'Controllers' };
@@ -3119,7 +3119,7 @@ function runDisplayLabel(values) {
 function runSettingsField(p) {
   const store = runPresets.get();
   if (!store) runPresets.ensure().then(() => { if (selected()?.id === p.id) renderDetail(true); }).catch(report);
-  const preset = appRunPreset(p), presets = (store?.presets ?? []).filter(candidate => runPresetKind(candidate) === runPlatformKind(p.manifest));
+  const preset = appRunPreset(p), presets = (store?.presets ?? []).filter(candidate => runPresetKind(candidate, panelRunRegistry()) === runPlatformKind(p.manifest));
   const chips = `<span class="status-chips run-chips" aria-label="Run values">${runValueChips(currentRunValues(p)).map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}${moreChipHtml()}</span>`;
   const choice = field('Preset', 'runPreset', preset?.id ?? 'custom', { options: ['custom', ...presets.map((item) => item.id)], optionLabels: { custom: 'Custom', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, busyLabel: store ? null : 'Loading', disabled: projectRunning(p), after: chips });
   const heading = `<div class="component-settings-heading"><h2>Run</h2><button type="button" class="xrb-icon-button" data-run-adjust="${esc(p.id)}" aria-label="Adjust Run" data-tooltip="Adjust Run">${iconSvg('settings')}</button></div>`;
