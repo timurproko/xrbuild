@@ -47,7 +47,7 @@ test('mouse adapter negotiates state records and reports unbound surfaces as una
   assert.equal(ready.stateRecords, 1);
   assert.deepEqual(ready.supported, [{ kind: 'mouse', schema: 'app-mouse-v1', mode: 'default', enabled: true, available: false, reason: 'mouse-unbound' }]);
   f.setAvailable(true); f.driver.refreshSupport();
-  assert.deepEqual(f.sent.at(-1), { version: 1, type: 'support', inputFrontiers: 1, supported: [{ kind: 'mouse', schema: 'app-mouse-v1', mode: 'default', enabled: true, available: true, reason: '' }], stateRecords: 1 });
+  assert.deepEqual(f.sent.at(-1), { version: 1, type: 'support', supported: [{ kind: 'mouse', schema: 'app-mouse-v1', mode: 'default', enabled: true, available: true, reason: '' }], stateRecords: 1 });
 });
 
 test('adoption cancels first; recorded pointers dispatch on the data slot only after a native receipt', async () => {

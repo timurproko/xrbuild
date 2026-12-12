@@ -38,7 +38,7 @@ function fixture(kinds = tracks.map(t => t.kind)) {
 
 test('native binding has no default sinks and old/unbound host APIs remain unavailable', () => {
   assert.equal(connectNativeRecordedInput(null), null); assert.equal(connectNativeRecordedInput({}), null);
-  const f = fixture([]); assert.deepEqual(f.driver.supported(), []); assert.deepEqual(f.sent, [{ version: 1, type: 'ready', inputFrontiers: 1, supported: [] }]);
+  const f = fixture([]); assert.deepEqual(f.driver.supported(), []); assert.deepEqual(f.sent, [{ version: 1, type: 'ready', supported: [] }]);
 });
 test('native binding returns actual adoption only after the whole admitted kind set reset, without rendering', async () => {
   const f = fixture(), blocked = defer(); f.hooks.set('keyboard:adopt', () => blocked.promise);

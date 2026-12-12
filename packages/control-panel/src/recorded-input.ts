@@ -125,7 +125,7 @@ export class RecordedInputBroker {
   }
   private descriptor(value: RecordedInputTarget) {
     const d = recordedInputCopy(value, 32768);
-    check(d && Object.keys(d).every(k => ['targetId','targetEpoch','consumerEpoch','surfaceId','label','kind','running','paused','supported','stateRecords','inputFrontiers'].includes(k)) && (d.inputFrontiers === undefined || d.inputFrontiers === 1) && (d.stateRecords === undefined || d.stateRecords === 1) && [d.targetId,d.targetEpoch,d.consumerEpoch,d.surfaceId,d.label,d.kind].every(text) && typeof d.running === 'boolean' && typeof d.paused === 'boolean' && Array.isArray(d.supported) && d.supported.length > 0 && d.supported.length <= 32, 'invalid-target');
+    check(d && Object.keys(d).every(k => ['targetId','targetEpoch','consumerEpoch','surfaceId','label','kind','running','paused','supported','stateRecords'].includes(k)) && (d.stateRecords === undefined || d.stateRecords === 1) && [d.targetId,d.targetEpoch,d.consumerEpoch,d.surfaceId,d.label,d.kind].every(text) && typeof d.running === 'boolean' && typeof d.paused === 'boolean' && Array.isArray(d.supported) && d.supported.length > 0 && d.supported.length <= 32, 'invalid-target');
     const seen = new Set<string>();
     for (const s of d.supported) { const key = `${s.kind}/${s.schema}/${s.mode}`; check(!seen.has(key) && Object.keys(s).length === 6 && [s.kind,s.schema,s.mode].every(text) && typeof s.enabled === 'boolean' && typeof s.available === 'boolean' && typeof s.reason === 'string' && s.reason.length <= 160 && (!s.available || this.codecs.get(s.kind, s.schema)), 'invalid-target'); seen.add(key); }
     return d;
@@ -146,13 +146,7 @@ export class RecordedInputBroker {
   }
   private identity(l: Lease): RecordedInputIdentity { const d = l.target.descriptor; return { targetId: d.targetId, targetEpoch: d.targetEpoch, consumerEpoch: d.consumerEpoch, leaseId: l.id, timelineEpoch: l.timeline }; }
   private state(l: Lease): RecordedInputState { return recordedInputCopy({ ...this.identity(l), version: 1 as const, revision: l.revision, phase: l.phase, reason: l.reason, paused: l.paused, positionMs: l.clock.position(), inMs: l.inMs, outMs: l.outMs, durationMs: l.duration, integrity: l.integrity, admitted: l.admitted.map(t => t.trackId), unsupported: l.unsupported, consumedSequence: l.consumed, commandId: l.command, credit: !l.pending && !l.controlBusy && ['reconstructing','playing','paused','buffering'].includes(l.phase) ? 1 : 0, tracks: [...l.progress].map(([trackId,p]) => ({ trackId, ...p })) }); }
-  private frontiers(l: Lease, next: number | null): Pick<RecordedInputConsumerRequest, 'nextInputOffsets'> {
-    if (l.target.descriptor.inputFrontiers !== 1) return {};
-    // The scheduler currently admits one kind. A mixed global successor does not identify a kind's frontier.
-    const kinds = [...new Set(l.admitted.map(t => t.kind))];
-    return { nextInputOffsets: kinds.length === 1 && next !== null && Number.isFinite(next) && next < l.outMs ? { [kinds[0]]: next } : {} };
-  }
-  private transaction(l: Lease, role: RecordedInputConsumerRequest['role'], sequence: number): RecordedInputConsumerRequest { return { ...this.identity(l), role, sequence, tracks: l.admitted.map(t => t.trackId), positionMs: l.clock.position(), inMs: l.inMs, outMs: l.outMs, ...this.frontiers(l, l.clock.due) }; }
+  private transaction(l: Lease, role: RecordedInputConsumerRequest['role'], sequence: number): RecordedInputConsumerRequest { return { ...this.identity(l), role, sequence, tracks: l.admitted.map(t => t.trackId), positionMs: l.clock.position(), inMs: l.inMs, outMs: l.outMs }; }
   private async ask(l: Lease, tx: RecordedInputConsumerRequest, controller = new AbortController()) {
     const op = { abort: controller, deadline: this.now() + RECORDED_INPUT_LIMITS.deadlineMs }; l.operations.add(op);
     let timer: ReturnType<typeof setTimeout> | undefined, abort = () => {};
@@ -233,7 +227,7 @@ export class RecordedInputBroker {
     pending.work = (async () => {
       try {
         const r = pending.request, event = r.event;
-        const ack = await this.ask(l, { ...this.transaction(l, 'consume', r.deliverySequence), event, mappedTimeMs: l.clock.mapped(event.offsetMs), silent: r.phase === 'reconstruct', ...this.frontiers(l, r.phase === 'reconstruct' ? l.clock.due : r.nextOffsetMs) }, pending.abort);
+        const ack = await this.ask(l, { ...this.transaction(l, 'consume', r.deliverySequence), event, mappedTimeMs: l.clock.mapped(event.offsetMs), silent: r.phase === 'reconstruct' }, pending.abort);
         check(l.pending === pending && l.timeline === epoch, 'timeline-retired');
         l.progress.set(event.trackId, { sequence: event.data.type === 'gap' ? event.data.throughSequence : event.trackSequence, clipSequence: event.clipSequence, status: ack.trackState ?? (event.data.type === 'gap' ? 'gap' : l.progress.get(event.trackId)!.status) }); l.lastClip = event.clipSequence; l.lastOffset = event.offsetMs; l.consumed = r.deliverySequence; l.pending = undefined; l.dueSince = null;
         if (r.phase === 'play') { l.clock.next(r.nextOffsetMs); if (!l.paused && !l.controlBusy) l.clock.run(); l.phase = l.paused ? 'paused' : 'playing'; }

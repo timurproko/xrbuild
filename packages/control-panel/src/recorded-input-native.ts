@@ -97,10 +97,10 @@ export class ManagedNativeInputRun {
         check(Array.isArray(p.supported) && p.supported.length <= 32 && !scope.registered, 'native-support');
         if (!p.supported.length) return; // no native/SDK kind intersection, not a production target
         scope.registered = true;
-        void this.authority!.registerConsumer(scope.permit, p.supported, { request: (r, signal) => this.request(scope, r, signal) }, p.stateRecords === 1 ? 1 : undefined, p.inputFrontiers === 1 ? 1 : undefined).catch(() => this.retire(scope)); return;
+        void this.authority!.registerConsumer(scope.permit, p.supported, { request: (r, signal) => this.request(scope, r, signal) }, p.stateRecords === 1 ? 1 : undefined).catch(() => this.retire(scope)); return;
       }
       if (p.type === 'support') {
-        if (scope === this.current && !scope.retired && scope.alive && scope.permit && scope.registered && !this.stopping) this.authority!.updateSupport(scope.permit, p.supported as RecordedInputTarget['supported'], p.stateRecords === 1 ? 1 : undefined, p.inputFrontiers === 1 ? 1 : undefined); return;
+        if (scope === this.current && !scope.retired && scope.alive && scope.permit && scope.registered && !this.stopping) this.authority!.updateSupport(scope.permit, p.supported as RecordedInputTarget['supported'], p.stateRecords === 1 ? 1 : undefined); return;
       }
       if (p.type === 'resync') {
         check(scope.permit && scope.alive && p.identity && Object.keys(p.identity).length === 5, 'consumer-ack-invalid');
