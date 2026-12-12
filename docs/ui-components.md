@@ -51,20 +51,22 @@ Icon tabs use shared `xrb-tab-icon`, `xrb-tab-label`, `xrb-tab-action` and `data
 
 ## Controller map
 
-`ui/controller-map.js` draws both controllers as our own line art (`ui/controller-art.js`) with one callout per input,
-grouped by input colour (thumbstick axes/press, face buttons, system/menu, trigger, grip), then ordered by drawing
-height within a group, and joined to its input by a leader line of that colour. `controllerMapHtml({ slots, bindings, actions, readOnly, hand, showHeading })` renders it; omit `hand` for both
+`ui/controller-map.js` draws both controllers from an owner-approved adaptation of public controller reference art
+(`ui/controller-reference-derived.svg`, loaded by `ui/controller-art.js`; provenance and the source's restricted terms
+are in `ui/controller-reference-attribution.txt`). It is source-derived, not an independently drawn original. Each
+input has one field, grouped by input colour (thumbstick axes/press, face buttons, system/menu, trigger, grip) and
+ordered by drawing height within a group; there are no leader lines. `controllerMapHtml({ slots, bindings, actions, readOnly, hand, showHeading })` renders it; omit `hand` for both
 controllers or pass `left` / `right` for one, and use `showHeading: false` when the owning Settings section supplies
 its title. Each callout is a shared dropdown that
 offers only the choices that fit the input and the app's own actions under **App actions**, with a warning mark for an
-action the app does not declare or of the wrong kind. `mountControllerMap(root, { slots, onChange })` draws the lines,
-highlights on hover and focus, opens a menu when its input is clicked, and stacks the controllers below 720 px (no
-lines below 480 px). The system button is shown as reserved. It is used by Settings → Controllers
+action the app does not declare or of the wrong kind. `mountControllerMap(root, { slots, onChange })`
+highlights an input on hover and focus, opens its menu when the drawn input is clicked, and stacks the controllers below
+720 px. The right system button is a disabled field marked Reserved by the system. It is used by Settings → Controllers
 ([controller mappings](controller-mappings.md)) and shown in the design gallery's **Controller map** case.
 
 `mountPresetMenu()` also takes `readOnlyIds` (presets that cannot be renamed, deleted or moved), `customValues: false`
-(no Custom row, Save preset or Reset) and `confirmText(id)` for the delete confirmation; the controller schemas use all
-three.
+(no Custom row, Save preset or Reset) and `confirmText(id)` for the delete confirmation; the controller presets use only `confirmText`, since every preset is
+editable.
 
 ## Names, presets and portable controls
 
