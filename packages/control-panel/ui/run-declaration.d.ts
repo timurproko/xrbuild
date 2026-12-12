@@ -2,7 +2,7 @@
 
 export type RunParameterControlV1 = 'dropdown' | 'multi-select' | 'switch';
 export type RunFeatureTabV1 = 'mouse' | 'hands' | 'controller-left' | 'controller-right' | 'debug';
-export type RunContextFactV1 = 'surface' | 'running' | 'busy' | 'runReady' | 'viewSwitchable' | 'handsAvailable' | 'handsRun' | 'externalDisplay' | 'displayUnavailable' | 'devAvailable' | 'debugAvailable' | 'buildsForHeadset';
+export type RunContextFactV1 = 'surface' | 'running' | 'busy' | 'runReady' | 'viewSwitchable' | 'handsAvailable' | 'handsRun' | 'externalDisplay' | 'displayUnavailable' | 'devAvailable' | 'debugAvailable' | 'buildsForHeadset' | 'testProject';
 export type RunOptionSourceV1 = 'displays' | 'monitors';
 export type RunDefaultSourceV1 = 'runDefaults';
 export type RunProjectionV1 = 'display-monitor' | 'monitor' | 'inputs';

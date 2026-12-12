@@ -69,11 +69,18 @@ export type SaveEffect =
   | { type: 'field-errors'; fields: unknown }
   | { type: 'refresh-package-setup'; projectId: string }
   | { type: 'render'; projectId: string };
-export interface PlatformWrite {
+interface PlatformWriteFields {
   choice: string; requests: readonly RequestId[];
   queued: { choice: string; requests: readonly RequestId[] } | null;
-  rebasing: string | null;
 }
+/** A platform write in flight, not rebased. */
+export interface PlatformNormalWrite extends PlatformWriteFields { rebasing: null; carried?: undefined }
+/**
+ * A 409 rebase in flight: it writes `rebasing` and settles the write's own presses plus `carried`, those queued before
+ * the rebase began; presses arriving during it queue afresh in `queued`.
+ */
+export interface PlatformRebaseWrite extends PlatformWriteFields { rebasing: string; carried: readonly RequestId[] }
+export type PlatformWrite = PlatformNormalWrite | PlatformRebaseWrite;
 export interface PlatformSavesState { writes: Readonly<Record<string, Readonly<PlatformWrite>>> }
 export type SaveEvent =
   | { type: 'save-request'; projectId: string; choice: string; request: RequestId }
