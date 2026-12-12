@@ -558,12 +558,13 @@ int main() {
         std::string text;
         if (!decodeAppliedPause(d, n, type, &text)) continue;
         if (!hookOwnsPause) return;
-        // The observer lives on the UI thread; the command is applied there, never on this reader thread.
-        CefPostTask(TID_UI, CefCreateClosureTask(base::BindOnce([](CefRefPtr<HostClient> client, uint8_t type, std::string text) {
+        // The observer lives on the UI thread; the command is applied there, never on this reader thread. Its results
+        // go back to this sending connection only (never broadcast or retained for page clients).
+        CefPostTask(TID_UI, CefCreateClosureTask(base::BindOnce([](CefRefPtr<HostClient> client, uint8_t type, std::string text, std::weak_ptr<void> from) {
           if (!client->deliveredInput) return;
           const auto json = nlohmann::json::parse(text, nullptr, false);
-          if (type == channel::kSetAppliedPause) client->deliveredInput->setAppliedPause(json); else client->deliveredInput->appliedPauseStatus(json);
-        }, client, type, std::move(text))));
+          if (type == channel::kSetAppliedPause) client->deliveredInput->setAppliedPause(json, from); else client->deliveredInput->appliedPauseStatus(json, from);
+        }, client, type, std::move(text), chan.sender())));
         return;
       }
       PageReport r;
@@ -634,7 +635,7 @@ int main() {
       if (admitted && supported) {
         try {
           auto observer = std::make_shared<deliveredinput::Browser>(deliveredBootstrap);
-          observer->onControl = [&chan](const nlohmann::json& result) { const auto text = result.dump(); chan.publish(channel::kPauseApplied, text.data(), text.size()); };
+          observer->onControl = [&chan](const nlohmann::json& result, const std::weak_ptr<void>& to) { const auto text = result.dump(); chan.sendTo(to, channel::kPauseApplied, text.data(), text.size()); };
           if (observer->start()) {
             client->deliveredInput = observer; hookOwnsPause = true; client->focus(GetFocus() == presenter.hwnd());
             info->SetString("deliveredInputRun", deliveredBootstrap.at("runEpoch").get<std::string>());

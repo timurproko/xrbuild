@@ -10,7 +10,7 @@ import { LineSplitter } from '../src/jobs.ts';
 import { connectRawObserver } from '../src/raw-hand-socket.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
-import { HostRunner, exchangeAppliedPause } from '../src/host-runner.ts';
+import { HostRunner, exchangeAppliedPause, encodeAppliedPause, appliedPauseAuthority } from '../src/host-runner.ts';
 // The ordinary managed host build produces this harness next to the host; no second build recipe.
 const exe = process.env.XRB_DELIVERED_INPUT_FIXTURE ?? (process.platform === 'win32' && process.env.XRB_TEST_NATIVE_WORKSPACE ? path.join((await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE)).releaseDir, 'delivered-input-tests.exe') : undefined);
 const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/delivered-input-native');
@@ -193,11 +193,11 @@ test('the document frame hook applies Pause/Resume with in-band frontiers, fence
   const result = (commandId: string, phase?: string) => wait(() => controls.find(c => c.commandId === commandId && (!phase || c.phase === phase)), `No ${commandId} result: ` + JSON.stringify(controls));
   try {
     await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
-    const source = api.sources().sources[0], handle = api.observe(source);
+    const source = api.sources().sources[0], handle = api.observe(source), authority = appliedPauseAuthority(f.producer.bootstrap.token);
     // A real edge goes through the producer (intent first); fenced probes are crafted directly and must change nothing.
     const command = (commandId: string, revision: number, paused: boolean, extra?: object) => {
-      if (!extra) { const c = f.producer.command(paused, commandId); assert.equal(c.revision, revision); send('pause ' + JSON.stringify(c)); return; }
-      send('pause ' + JSON.stringify({ version: 1, runEpoch: 'native-run', documentEpoch: source.documentEpoch, sourceEpoch: source.sourceEpoch, commandId, revision, baseRevision: revision - 1, paused, ...extra }));
+      if (!extra) { const c = f.producer.command(paused, commandId); assert.equal(c.revision, revision); send('pause ' + JSON.stringify({ ...c, authority })); return; }
+      send('pause ' + JSON.stringify({ version: 1, runEpoch: 'native-run', documentEpoch: source.documentEpoch, sourceEpoch: source.sourceEpoch, commandId, revision, baseRevision: revision - 1, paused, authority, ...extra }));
     };
     assert.ok(f.trace.some(t => t.includes('"kind":"register"') && t.includes('"control":{"commandId":null,"paused":false,"revision":0}')), f.trace.join('\n'));
     const before = await frames(); await settle(); assert.ok(await frames() > before, 'Frames are not running before Pause');
@@ -217,7 +217,10 @@ test('the document frame hook applies Pause/Resume with in-band frontiers, fence
     command('x2', 5, false, { baseRevision: 1 }); assert.equal((await result('x2')).reason, 'revision');
     command('p1', 1, false, {}); assert.equal((await result('p1', 'refused')).reason, 'conflict');
     const count = controls.length; command('p1', 1, true, {}); await wait(() => controls.length > count, 'No duplicate answer'); assert.deepEqual(controls.at(-1), receipt);
-    send('status ' + JSON.stringify({ commandId: 'p1' })); await wait(() => controls.length > count + 1, 'No status answer'); assert.deepEqual(controls.at(-1), receipt);
+    send('status ' + JSON.stringify({ commandId: 'p1', authority })); await wait(() => controls.length > count + 1, 'No status answer'); assert.deepEqual(controls.at(-1), receipt);
+    // Without the panel's authority (missing or wrong) a valid next edge gets no effect and no answer at all.
+    command('u1', 2, false, { authority: undefined }); command('u2', 2, false, { authority: '0'.repeat(64) }); send('status ' + JSON.stringify({ commandId: 'p1' }));
+    await settle(); assert.equal(controls.length, count + 2, JSON.stringify(controls.slice(count))); assert.equal(await frames(), frozen, 'An unauthenticated command resumed frames');
     command('p2', 2, false);
     const resumed = await readUntil(handle, 'applied resume', seen => seen.some(e => e.kind === 'control' && (e as any).phase === 'applied'), () => f.output);
     const resume = resumed.at(-1) as any; assert.equal(resume.paused, false); assert.ok(resume.sequence > edge.sequence); assert.equal((await result('p2', 'applied')).sequence, resume.sequence);
@@ -294,5 +297,27 @@ test('control outlives observation: after any retirement Pause and then Resume a
     assert.equal(await outcome(runner.setPaused(false)), 'resolved'); assert.equal(await f.running(), true);
     assert.equal(runner.state().paused, false); assert.equal(runner.captureState().pauseKnown, true);
     assert.equal(f.controls.filter(c => c.phase === 'applied' && c.sequence === null).length, 2, 'Edges after retirement carry no frontier');
+  } finally { await f.finish(); }
+});
+test('an app page on the host channel sees no Pause results and cannot apply an edge', { skip }, async () => {
+  const f = await launch();
+  try {
+    await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+    const runner = runnerFor(f), source = f.api.sources().sources[0];
+    // The page joins the same channel first, so it would see broadcast and retained results alike.
+    const page = new WebSocket(f.channelUrl); page.binaryType = 'arraybuffer'; const seen: Uint8Array[] = [];
+    page.onmessage = e => { const b = new Uint8Array(e.data as ArrayBuffer); if (b[0] === 20) seen.push(b); };
+    await once(page as any, 'open');
+    assert.equal(await outcome(runner.setPaused(true)), 'resolved'); assert.equal(await f.running(), false);
+    const late = new WebSocket(f.channelUrl); late.binaryType = 'arraybuffer'; late.onmessage = e => { const b = new Uint8Array(e.data as ArrayBuffer); if (b[0] === 20) seen.push(b); };
+    await once(late as any, 'open'); await sleep(300); assert.equal(seen.length, 0, 'A page client received a Pause result');
+    // Even knowing every epoch and revision, a command without the authority does nothing and is not answered.
+    const count = f.controls.length;
+    page.send(encodeAppliedPause(108, { version: 1, runEpoch: 'native-run', documentEpoch: source.documentEpoch, sourceEpoch: source.sourceEpoch, commandId: 'page-forged', revision: 2, baseRevision: 1, paused: false }));
+    page.send(encodeAppliedPause(109, { commandId: 'page-forged' })); await sleep(800);
+    assert.equal(await f.running(), false, 'A page command resumed the app'); assert.equal(f.controls.length, count); assert.equal(seen.length, 0);
+    assert.equal(runner.state().paused, true); assert.equal(f.api.sources().sources[0]?.available, true);
+    assert.equal(await outcome(runner.setPaused(false)), 'resolved'); assert.equal(await f.running(), true); assert.equal(seen.length, 0);
+    page.close(); late.close();
   } finally { await f.finish(); }
 });

@@ -139,6 +139,17 @@ static std::string randomToken() {
 }
 
 Server::~Server() { stop(); }
+namespace { thread_local std::weak_ptr<void> tSender; }
+std::weak_ptr<void> Server::sender() const { return tSender; }
+bool Server::sendTo(const std::weak_ptr<void>& to, MessageType type, const void* payload, size_t size) {
+  const auto c = std::static_pointer_cast<Client>(to.lock()); if (!c || !sessionToken.empty()) return false;
+  std::vector<uint8_t> msg(sizeof(Header) + size); Header h{type, kVersion, 0, ++seq_, hostTimeMs()};
+  memcpy(msg.data(), &h, sizeof(h)); if (size) memcpy(msg.data() + sizeof(h), payload, size);
+  auto frame = encodeBinaryFrame(msg.data(), msg.size());
+  std::lock_guard<std::mutex> g(clientsMutex_); if (std::find(clients_.begin(), clients_.end(), c) == clients_.end()) return false;
+  std::lock_guard<std::mutex> cg(c->m); if (c->closed) return false;
+  c->pending[static_cast<uint8_t>(type)] = std::move(frame); c->cv.notify_one(); return true;
+}
 
 std::shared_ptr<Server::Client> Server::openPage() {
   if (!running_ || !sessionToken.empty()) return {};
@@ -456,7 +467,7 @@ void Server::serve(std::shared_ptr<Client> c) {
       acceptDebug(c, std::string(payload.begin() + sizeof(Header), payload.end()), &watchChanged);
       if (watchChanged) notifyDebugWatch();
     } else if (opcode == 0x2 && onMessage) {
-      onMessage(payload.data(), payload.size());
+      tSender = c; onMessage(payload.data(), payload.size()); tSender.reset();
     }
   }
   {

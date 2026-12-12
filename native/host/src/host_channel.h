@@ -168,6 +168,11 @@ class Server {
   std::string url() const;  // ws://127.0.0.1:<port>/?token=<token>
   int clientCount() const { return (int)clientCount_.load(); }
 
+  // The connection whose message onMessage is handling: valid only during that call on its reader thread, empty
+  // elsewhere. Lets a handler answer the sender alone (sendTo) instead of broadcasting.
+  std::weak_ptr<void> sender() const;
+  // Queues one message for one connection only: never retained, never shown to any other client. False when gone.
+  bool sendTo(const std::weak_ptr<void>& to, MessageType type, const void* payload, size_t size);
   // Queues `payload` (header excluded) as the newest message of `type` for all clients.
   // Returns the complete message (header + payload) as sent, e.g. for recording.
   std::vector<uint8_t> publish(MessageType type, const void* payload, size_t size);

@@ -117,7 +117,8 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // loopback host channel stand-in. Production consumers, resources, pins and recipes are unchanged.
 // Re-reviewed after merging managed-native-mouse-replay into applied Desktop Pause: both sides kept unchanged.
 // Re-reviewed for review finding 1: delivered_input.{cpp,h} always answer an applied edge (no frontier once observation faulted) and accept edges while the document hook lives. No consumer, resource, pin or recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'a8c5edfc4c0bc2b46bb95d14d5ef64d3e01dc1e7a942299504cb47fd2521d84a';
+// Re-reviewed for review finding 2: applied-Pause commands need the panel's token-derived authority and results go only to the sender (host_channel sender/sendTo, delivered_input, main.cpp, fixture). No consumer, resource, pin or recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '010481c2d47000c6b1ab37b32cef089168bdbef1a1415726dd05577824b92389';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

@@ -36,6 +36,12 @@ std::vector<recordedinput::Route> routes(const Json& b) {
   return result;
 }
 std::string id(CefRefPtr<CefFrame> frame) { return frame ? frame->GetIdentifier().ToString() : ""; }
+// The panel's applied-Pause authority: only a holder of the bootstrap token (never given to the page) can derive it.
+std::string pauseAuthority(const std::string& token) {
+  const std::string input = "xrbuild.applied-pause.v1:" + token; unsigned char digest[32];
+  if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, (PUCHAR)input.data(), ULONG(input.size()), digest, sizeof(digest))) throw std::runtime_error("Pause authority unavailable");
+  std::string out; for (auto v : digest) { out += "0123456789abcdef"[v >> 4]; out += "0123456789abcdef"[v & 15]; } return out;
+}
 }
 Json environment() {
   wchar_t value[32768]{}; const auto size = GetEnvironmentVariableW(L"APP_DELIVERED_INPUT", value, 32768); SetEnvironmentVariableW(L"APP_DELIVERED_INPUT", nullptr);
@@ -46,16 +52,17 @@ Json environment() {
   auto boot = Json::parse(text, nullptr, false); try { return validBootstrap(boot) ? boot : Json(nullptr); } catch (...) { return nullptr; }
 }
 Browser::Browser(Json bootstrap) : boot_(std::move(bootstrap)), authority_(boot_.at("runEpoch"), routes(boot_), randomId) {
+  pauseAuthority_ = pauseAuthority(boot_.at("token"));
   authority_.onGrant = [this](const auto&) {
     document_ = randomId(); source_ = randomId(); ipc_ = sequence_ = 0; registered_ = hooked_ = false; grantTransitions_ = sentTransitions_; losses_.clear();
     // An edge sent to a replaced document is never applied here; the new document starts from the applied state.
-    if (command_) { const auto old = *command_; command_.reset(); controlSequence_ = 0; refuse(old, "document-replaced", false); }
+    if (command_) { const auto old = *command_; command_.reset(); controlSequence_ = 0; refuse(old, "document-replaced", false, commandFrom_); }
   };
   authority_.onRetire = [this](const auto&) {
     if (registered_) append({{"kind", "terminal"}, {"documentEpoch", document_}, {"reason", "document-retired"}}, true);
     if (frame_ && !binding_.empty()) { auto m = CefProcessMessage::Create("app-delivered-revoke"); m->GetArgumentList()->SetString(0, binding_); frame_->SendProcessMessage(PID_RENDERER, m); }
     binding_.clear(); registered_ = hooked_ = false;
-    if (command_) { const auto old = *command_; command_.reset(); controlSequence_ = 0; refuse(old, "document-retired", false); }
+    if (command_) { const auto old = *command_; command_.reset(); controlSequence_ = 0; refuse(old, "document-retired", false, commandFrom_); }
     std::lock_guard lock(mutex_); data_.clear(); bytes_ = 0;
   };
 }
@@ -141,15 +148,21 @@ void Browser::grant() {
   v->SetString(0, binding_); v->SetString(1, g->nonce); v->SetString(2, document_); v->SetString(3, source_); v->SetString(4, std::to_string(g->generation)); v->SetString(5, Json(g->route.enabledKinds).dump()); v->SetBool(6, focused_); v->SetString(7, appliedJson().dump()); documentFocused_ = focused_; frame_->SendProcessMessage(PID_RENDERER, m);
 }
 Json Browser::appliedJson() const { return {{"paused", applied_.paused}, {"revision", applied_.revision}, {"commandId", applied_.commandId.empty() ? Json(nullptr) : Json(applied_.commandId)}}; }
-void Browser::reply(Json value) {
+void Browser::reply(Json value, const Requester& to) {
   value["kind"] = "control"; value["runEpoch"] = boot_.at("runEpoch");
-  if (onControl) onControl(value);
+  if (onControl) onControl(value, to);
 }
-void Browser::refuse(const Json& command, const char* reason, bool inBand) {
+bool Browser::authorized(Json& value) const {
+  if (!value.is_object() || !value.contains("authority") || !value["authority"].is_string()) return false;
+  const auto& given = value["authority"].get_ref<const std::string&>(); if (given.size() != pauseAuthority_.size()) return false;
+  unsigned char diff = 0; for (size_t i = 0; i < given.size(); ++i) diff |= static_cast<unsigned char>(given[i] ^ pauseAuthority_[i]);
+  if (diff) return false; value.erase("authority"); return true;
+}
+void Browser::refuse(const Json& command, const char* reason, bool inBand, const Requester& to) {
   Json r{{"phase", "refused"}, {"reason", reason}, {"commandId", command.value("commandId", Json(nullptr))}, {"revision", command.value("revision", Json(nullptr))}, {"documentEpoch", command.value("documentEpoch", Json(nullptr))}, {"applied", appliedJson()}};
   // In-band refusals consume no sequence or state; they ride the reserved control queue of the named live document.
   if (inBand && registered_ && !fault_) append({{"kind", "control"}, {"phase", "refused"}, {"documentEpoch", document_}, {"commandId", r["commandId"]}, {"revision", r["revision"]}, {"reason", reason}}, true);
-  reply(std::move(r));
+  reply(std::move(r), to);
 }
 namespace {
 bool commandToken(const Json& j) { return j.is_string() && !j.get_ref<const std::string&>().empty() && j.get_ref<const std::string&>().size() <= 80 && j.get_ref<const std::string&>().find_first_of(std::string("\0\r\n", 3)) == std::string::npos; }
@@ -159,26 +172,29 @@ bool validCommand(const Json& c) {
   return c.contains("commandId") && commandToken(c["commandId"]) && c.contains("revision") && c["revision"].is_number_unsigned() && c.contains("baseRevision") && c["baseRevision"].is_number_unsigned() && c.contains("paused") && c["paused"].is_boolean();
 }
 }
-void Browser::setAppliedPause(const Json& command) {
-  if (!validCommand(command) || command["runEpoch"] != boot_.at("runEpoch")) { refuse(command.is_object() ? command : Json::object(), "invalid", false); return; }
+void Browser::setAppliedPause(const Json& value, const Requester& from) {
+  // A page is an ordinary host-channel client: without the panel's authority a command gets no effect and no reply.
+  Json command = value; if (!authorized(command)) return;
+  if (!validCommand(command) || command["runEpoch"] != boot_.at("runEpoch")) { refuse(command, "invalid", false, from); return; }
   const auto id = command["commandId"].get<std::string>();
   // Duplicate id: identical content gets the cached receipt, anything else is a conflict (never re-applied).
-  for (const auto& [known, entry] : receipts_) if (known == id) { if (entry.at("command") == command) reply(entry.at("receipt")); else refuse(command, "conflict", false); return; }
-  if (command_) { if (*command_ != command) refuse(command, (*command_)["commandId"] == command["commandId"] ? "conflict" : "pending", false); return; }
+  for (const auto& [known, entry] : receipts_) if (known == id) { if (entry.at("command") == command) reply(entry.at("receipt"), from); else refuse(command, "conflict", false, from); return; }
+  if (command_) { if (*command_ != command) refuse(command, (*command_)["commandId"] == command["commandId"] ? "conflict" : "pending", false, from); else commandFrom_ = from; return; }
   // Control outlives observation: the document's hook (it registered with this run's applied state) is what applies the
   // edge, so a faulted or retired observation does not make the document unreachable for Pause.
   const bool live = hooked_ && command["documentEpoch"] == document_ && command["sourceEpoch"] == source_;
-  if (!live || !frame_ || binding_.empty()) { refuse(command, "stale-document", false); return; }
-  if (command["baseRevision"].get<uint64_t>() != applied_.revision || command["revision"].get<uint64_t>() != applied_.revision + 1) { refuse(command, "revision", true); return; }
-  command_ = command; controlSequence_ = 0;
+  if (!live || !frame_ || binding_.empty()) { refuse(command, "stale-document", false, from); return; }
+  if (command["baseRevision"].get<uint64_t>() != applied_.revision || command["revision"].get<uint64_t>() != applied_.revision + 1) { refuse(command, "revision", true, from); return; }
+  command_ = command; commandFrom_ = from; controlSequence_ = 0;
   auto m = CefProcessMessage::Create("app-delivered-pause"); auto v = m->GetArgumentList();
   v->SetString(0, binding_); v->SetString(1, id); v->SetString(2, std::to_string(command["revision"].get<uint64_t>())); v->SetBool(3, command["paused"].get<bool>()); frame_->SendProcessMessage(PID_RENDERER, m);
 }
-void Browser::appliedPauseStatus(const Json& query) {
-  if (!query.is_object() || !query.contains("commandId") || !commandToken(query["commandId"])) { reply({{"phase", "status"}, {"status", "invalid"}, {"applied", appliedJson()}}); return; }
-  for (const auto& [known, entry] : receipts_) if (Json(known) == query["commandId"]) { reply(entry.at("receipt")); return; }
+void Browser::appliedPauseStatus(const Json& value, const Requester& from) {
+  Json query = value; if (!authorized(query)) return;
+  if (!query.is_object() || !query.contains("commandId") || !commandToken(query["commandId"])) { reply({{"phase", "status"}, {"status", "invalid"}, {"applied", appliedJson()}}, from); return; }
+  for (const auto& [known, entry] : receipts_) if (Json(known) == query["commandId"]) { reply(entry.at("receipt"), from); return; }
   const bool pending = command_ && (*command_)["commandId"] == query["commandId"];
-  reply({{"phase", "status"}, {"status", pending ? "pending" : "unknown"}, {"commandId", query["commandId"]}, {"applied", appliedJson()}});
+  reply({{"phase", "status"}, {"status", pending ? "pending" : "unknown"}, {"commandId", query["commandId"]}, {"applied", appliedJson()}}, from);
 }
 bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) {
   const auto name = message->GetName().ToString(); if (name != "app-delivered-hello" && name != "app-delivered-data" && name != "app-delivered-release" && name != "app-delivered-applied") return false;
@@ -206,7 +222,7 @@ bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, 
     applied_ = {command["paused"].get<bool>(), command["revision"].get<uint64_t>(), command["commandId"].get<std::string>()};
     Json receipt{{"phase", "applied"}, {"commandId", command["commandId"]}, {"revision", command["revision"]}, {"paused", command["paused"]}, {"documentEpoch", document_}, {"sourceEpoch", source_}, {"sequence", frontier ? Json(sequence) : Json(nullptr)}, {"kind", "control"}, {"runEpoch", boot_.at("runEpoch")}};
     if (receipts_.size() >= 16) receipts_.pop_front();
-    receipts_.emplace_back(command["commandId"].get<std::string>(), Json{{"command", command}, {"receipt", receipt}}); reply(receipt); return true;
+    receipts_.emplace_back(command["commandId"].get<std::string>(), Json{{"command", command}, {"receipt", receipt}}); reply(receipt, commandFrom_); commandFrom_.reset(); return true;
   }
   bool accepted = false; const auto wire = args->GetString(5).ToString();
   try {

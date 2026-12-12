@@ -35,14 +35,17 @@ class Browser : public std::enable_shared_from_this<Browser> {
   void mouseTransitionSent() { ++sentTransitions_; }
   bool message(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefProcessId, CefRefPtr<CefProcessMessage>);
   // Applied Pause/Resume (UI thread). The document's private frame hook applies the edge; only its own report is a
-  // receipt. Results (applied/refused/status) go to onControl, which the host publishes as kPauseApplied.
-  void setAppliedPause(const Json& command);
-  void appliedPauseStatus(const Json& query);
-  std::function<void(const Json&)> onControl;
+  // receipt. Commands and queries must carry the panel's authority (derived from the bootstrap token the page never
+  // sees); anything else is dropped without a reply. Results go to onControl for the requesting connection only.
+  using Requester = std::weak_ptr<void>;
+  void setAppliedPause(const Json& command, const Requester& from = {});
+  void appliedPauseStatus(const Json& query, const Requester& from = {});
+  std::function<void(const Json&, const Requester&)> onControl;
  private:
   struct Applied { bool paused = false; uint64_t revision = 0; std::string commandId; };
-  void refuse(const Json& command, const char* reason, bool inBand);
-  void reply(Json);
+  void refuse(const Json& command, const char* reason, bool inBand, const Requester& to);
+  void reply(Json, const Requester& to);
+  bool authorized(Json& value) const;
   Json appliedJson() const;
   bool append(Json, bool control = false);
   std::vector<uint8_t> next();
@@ -75,6 +78,8 @@ class Browser : public std::enable_shared_from_this<Browser> {
   bool terminalSent_ = false;
   Applied applied_;
   std::optional<Json> command_;     // the one edge sent to the document and not yet applied
+  Requester commandFrom_;           // the connection that sent command_: its results go there only
+  std::string pauseAuthority_;      // hex SHA-256 of the applied-Pause label and the bootstrap token
   uint64_t controlSequence_ = 0;    // sequence of the in-band applied record of command_, 0 when none yet
   std::deque<std::pair<std::string, Json>> receipts_;  // commandId -> {command, receipt}; bounded
 };

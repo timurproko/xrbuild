@@ -59,17 +59,17 @@ int main(int argc, char** argv) {
   // A real loopback host channel carrying the production command/result messages, routed as main.cpp routes them, so
   // the panel's own exchange reaches the observer hook. Results are also printed for direct fixture commands.
   channel::Server hostChannel;
-  hostChannel.onMessage = [&client](const uint8_t* d, size_t n) {
+  hostChannel.onMessage = [&client, &hostChannel](const uint8_t* d, size_t n) {
     for (const uint8_t type : {uint8_t(channel::kSetAppliedPause), uint8_t(channel::kAppliedPauseStatus)}) {
       std::string text; if (!decodeAppliedPause(d, n, type, &text)) continue;
-      CefPostTask(TID_UI, CefCreateClosureTask(base::BindOnce([](CefRefPtr<FixtureClient> client, uint8_t type, std::string text) {
+      CefPostTask(TID_UI, CefCreateClosureTask(base::BindOnce([](CefRefPtr<FixtureClient> client, uint8_t type, std::string text, std::weak_ptr<void> from) {
         if (!client->deliveredInput) return; const auto json = nlohmann::json::parse(text, nullptr, false);
-        if (type == channel::kSetAppliedPause) client->deliveredInput->setAppliedPause(json); else client->deliveredInput->appliedPauseStatus(json);
-      }, client, type, std::move(text)))); return;
+        if (type == channel::kSetAppliedPause) client->deliveredInput->setAppliedPause(json, from); else client->deliveredInput->appliedPauseStatus(json, from);
+      }, client, type, std::move(text), hostChannel.sender()))); return;
     }
   };
   if (!hostChannel.start()) return 7;
-  client->deliveredInput->onControl = [&hostChannel](const nlohmann::json& result) { const auto text = result.dump(); std::cout << "@control " << text << '\n'; hostChannel.publish(channel::kPauseApplied, text.data(), text.size()); };
+  client->deliveredInput->onControl = [&hostChannel](const nlohmann::json& result, const std::weak_ptr<void>& to) { const auto text = result.dump(); std::cout << "@control " << text << '\n'; hostChannel.sendTo(to, channel::kPauseApplied, text.data(), text.size()); };
   std::cout << "@channel " << hostChannel.url() << '\n';
   if (!client->deliveredInput->start()) return 5;
   client->focus(true); // Virtual browser focus only: no foreground activation or OS input injection.

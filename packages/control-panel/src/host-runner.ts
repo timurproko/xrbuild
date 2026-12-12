@@ -6,7 +6,7 @@
 // its device in a bad state.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { compatibleLaunchUrl } from '@app/runtime/core';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { InputCaptureTargetState } from './capture-targets.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
@@ -249,6 +249,9 @@ export function sendSetPause(channelUrl: string, paused: boolean, Socket: typeof
 }
 
 export const SET_APPLIED_PAUSE = 108, APPLIED_PAUSE_STATUS = 109, PAUSE_APPLIED = 20;
+/** The panel's applied-Pause authority: derived from the observation bootstrap token, which the app page never sees.
+ * The host drops commands and status queries without it, unanswered, and answers only the sending connection. */
+export function appliedPauseAuthority(token: string): string { return createHash('sha256').update('xrbuild.applied-pause.v1:' + token).digest('hex'); }
 export function encodeAppliedPause(type: typeof SET_APPLIED_PAUSE | typeof APPLIED_PAUSE_STATUS, value: object): Uint8Array {
   const text = Buffer.from(JSON.stringify(value)); if (text.length > 4096) throw new Error('Pause command too large');
   const b = new Uint8Array(16 + text.length); b[0] = type; b[1] = 2; b.set(text, 16); return b;
@@ -273,7 +276,7 @@ export function exchangeAppliedPause(channelUrl: string, type: typeof SET_APPLIE
   });
 }
 /** Host-applied Pause for a run whose delivered-input observer hook owns Pause. State changes only from receipts. */
-interface AppliedPauseRun { producer: DeliveredProducer; runEpoch: string; documentEpoch: string | null; sourceEpoch: string | null; revision: number; commandId: string | null; paused: boolean; pending: AppliedPauseCommand | null }
+interface AppliedPauseRun { producer: DeliveredProducer; authority: string; runEpoch: string; documentEpoch: string | null; sourceEpoch: string | null; revision: number; commandId: string | null; paused: boolean; pending: AppliedPauseCommand | null }
 
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -783,7 +786,7 @@ export class HostRunner extends EventEmitter {
 
   /** The host printed its observer receipt: from now on its document hook owns Pause (the host never sends kPause=1). */
   adoptAppliedPause(producer: DeliveredProducer): void {
-    const run: AppliedPauseRun = { producer, runEpoch: producer.info.runEpoch, documentEpoch: null, sourceEpoch: null, revision: 0, commandId: null, paused: false, pending: null };
+    const run: AppliedPauseRun = { producer, authority: appliedPauseAuthority(producer.bootstrap.token), runEpoch: producer.info.runEpoch, documentEpoch: null, sourceEpoch: null, revision: 0, commandId: null, paused: false, pending: null };
     this.appliedPause = run;
     // The document's own in-band record confirms an edge even when the host result is lost or held.
     producer.onControl = event => { if (this.appliedPause === run && event.phase === 'applied') this.settleAppliedPause(run, { kind: 'control', runEpoch: run.runEpoch, phase: 'applied', commandId: event.commandId, revision: event.revision, paused: event.paused, documentEpoch: event.documentEpoch, sequence: event.sequence }); };
@@ -804,7 +807,7 @@ export class HostRunner extends EventEmitter {
   private async reconcileAppliedPause(run: AppliedPauseRun, url: string, exchange: AppliedPauseExchange): Promise<void> {
     const pending = run.pending; if (!pending) return;
     // One status query keyed by the command: never a resend.
-    try { this.settleAppliedPause(run, await exchange(url, APPLIED_PAUSE_STATUS, { commandId: pending.commandId }, r => r.runEpoch === run.runEpoch && r.commandId === pending.commandId)); } catch { /* still unknown */ }
+    try { this.settleAppliedPause(run, await exchange(url, APPLIED_PAUSE_STATUS, { commandId: pending.commandId, authority: run.authority }, r => r.runEpoch === run.runEpoch && r.commandId === pending.commandId)); } catch { /* still unknown */ }
   }
   private async setAppliedPaused(run: AppliedPauseRun, paused: boolean, exchange: AppliedPauseExchange): Promise<void> {
     const epoch = this.startEpoch, url = this.s.channelUrl!;
@@ -822,7 +825,7 @@ export class HostRunner extends EventEmitter {
     // Uncertainty is published at intent, before anything is sent.
     if (this.s.capture) this.set({ capture: { ...this.s.capture, pauseKnown: false, changedAtMs: performance.now() } });
     let result: AppliedPauseResult | null = null;
-    try { result = await exchange(url, SET_APPLIED_PAUSE, command, r => r.runEpoch === run.runEpoch && r.commandId === command.commandId && r.revision === command.revision && (r.phase === 'applied' || r.phase === 'refused')); }
+    try { result = await exchange(url, SET_APPLIED_PAUSE, { ...command, authority: run.authority }, r => r.runEpoch === run.runEpoch && r.commandId === command.commandId && r.revision === command.revision && (r.phase === 'applied' || r.phase === 'refused')); }
     catch { if (current()) await this.reconcileAppliedPause(run, url, exchange); }
     if (!current()) throw new Error('Pause target retired');
     if (result) this.settleAppliedPause(run, result);
