@@ -226,6 +226,11 @@ export interface PackagerMetadata {
   standalone?: boolean;
   /** Its packages present the desktop display fullscreen (a kiosk station), whatever the author last ran with. */
   fullscreen?: boolean;
+  /**
+   * What the platform supports; settings show a feature's section only where it is declared. Absent: its target's
+   * (host: the in-app Debug overlay; webxr: none). `debugOverlay`: the app's Debug overlay takes effect on this platform.
+   */
+  capabilities?: { debugOverlay?: boolean };
   identityFields: IdentityField[];
   validate(identity: Record<string, unknown>): IdentityError[];
   /** Read-only check; never installs tools or generates signing keys. Required when setup is exposed. */

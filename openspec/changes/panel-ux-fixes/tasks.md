@@ -101,8 +101,8 @@ Task groups match PR outcome order; master item numbers remain explicit. A PR ti
 - [x] 24.2 Check fixtures and inspect Publish live at normal and narrow widths.
 
 ## 25. Existing Debug capability (master 12)
-- [ ] 25.1 Declare only actual native overlay/channel support without new Browser/Headset runtime support or Publish filtering.
-- [ ] 25.2 Verify supported native contexts and unsupported surfaces with the available module.
+- [x] 25.1 Declare only actual native overlay/channel support without new Browser/Headset runtime support or Publish filtering.
+- [x] 25.2 Verify supported native contexts and unsupported surfaces with the available module.
 
 ## 26. Shared run declaration (master 17)
 - [ ] 26.1 Add approved public API types, minor version, inventory, documentation and backward-compatible validation/tests.

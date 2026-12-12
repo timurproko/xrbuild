@@ -3601,7 +3601,10 @@ ${target.identity.slug}`;
             .map((provider) => [`${provider.role}:${provider.name}`, provider])).values()],
           packagers: platformsFor(this.packagers, 'host'), headsetPlatforms: platformsFor(this.packagers, 'webxr'), standaloneTargets,
           packagerLabels: Object.fromEntries(this.packagers.found.filter(({ packager }) => packager.label)
-            .map(({ packager }) => [packager.name, packager.label])), packagerProblems: this.packagers.problems, pluginProblems: catalog.problems });
+            .map(({ packager }) => [packager.name, packager.label])),
+          // Declared platform capabilities only (booleans); a platform that declares none has its target's.
+          platformCapabilities: Object.fromEntries(this.packagers.found.filter(({ packager }) => packager.capabilities && typeof packager.capabilities === 'object')
+            .map(({ packager }) => [packager.name, { ...(typeof packager.capabilities!.debugOverlay === 'boolean' ? { debugOverlay: packager.capabilities!.debugOverlay } : {}) }])), packagerProblems: this.packagers.problems, pluginProblems: catalog.problems });
         return true;
       }
       case 'GET plugins/cache':

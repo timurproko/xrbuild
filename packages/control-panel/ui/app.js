@@ -4,7 +4,7 @@ import { pageLoading } from './page-loading.js';
 import { applyTabOrder } from './tab-reorder.js';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
-import { PLATFORM_SLOT_MAPPING } from './platform-declarations.js';
+import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
 import { runParameterTags } from './run-parameter-summary.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
@@ -3492,9 +3492,9 @@ function renderDetail(force = false) {
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
   const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId)}${moreChipHtml()}${handsInUseHtml()}</span>` : '' })}</div></div>` : '';
-  // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). It applies where
-  // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
-  const debugApplies = m.kind === 'app' && !isHeadset(sm) && activity.debug.available;
+  // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). DEBUG shows where
+  // the selected platform declares the overlay (platform-declarations.js) and the Debug module is installed.
+  const debugApplies = m.kind === 'app' && platformCapabilities(sm, state.plugins).debugOverlay === true && activity.debug.available;
   const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}</div></div>` : '';
   // RUN leads every platform's settings (Desktop, Browser, Headset) and Headset Build, with that platform's own presets.
   const runField = m.kind === 'app' ? runSettingsField(sp) : '';
