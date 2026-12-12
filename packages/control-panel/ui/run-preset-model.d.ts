@@ -14,6 +14,20 @@ export function presetMenuView<T extends StoredRunPreset>(input: { registry: Run
 export function resetValues(entry: Entry, options?: { runDefaults?: Record<string, boolean> | null }): RunValues;
 export function presetValues(registry: RunRegistry, entry: Entry, record: RunRecord): RunValues;
 export function duplicateRecord(registry: RunRegistry, entry: Entry, record: RunRecord): RunRecord;
+export function runRecordKind(registry: RunRegistry, record: RunRecord | null | undefined): string | null;
+export function presetRecordContext(registry: RunRegistry, record: RunRecord): { registry: RunRegistry; entry: Entry; values: RunValues };
+export function runRecordValues(registry: RunRegistry, record: RunRecord): RunRecord;
+export interface PresetStore { presets: readonly StoredRunPreset[]; revision: string }
+export interface PresetOperationContext {
+  registry: RunRegistry; entry: Entry; store: PresetStore; values: RunValues; runDefaults?: Record<string, boolean> | null;
+}
+export interface PresetRequestEffect {
+  type: 'request'; method: string; suffix: string; body: Record<string, unknown>;
+  selection: { id: string } | { created: true } | null;
+}
+export type PresetEffect = { type: 'choose'; id: string } | { type: 'apply'; values: RunRecord } | PresetRequestEffect;
+export function runPresetOperation(context: PresetOperationContext, operation: string, args?: { id?: string; name?: string; index?: number }, revision?: string): PresetEffect[];
+export function runPresetCompletion(effect: PresetRequestEffect, next: PresetStore & { id?: string }): Array<{ type: 'choose'; id: string } | { type: 'store'; store: PresetStore }>;
 export function applyPresetValues<T extends object>(entry: Entry, values: RunValues, target: { manifest: T; facts?: Record<string, unknown>; runDefaults?: Record<string, boolean> | null }):
   { manifest: T; preferences: Record<string, boolean> };
 export function reorderedPresetIds(presets: ReadonlyArray<{ id: string }>, listed: readonly string[], id: string, index: number): string[];

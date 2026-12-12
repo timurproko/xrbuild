@@ -3,13 +3,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BASELINE_CHIPS, BASELINE_RECORDS, BASELINE_REFUSED_VALUES, BASELINE_SWITCH_FALLBACK, BASELINE_RESET, BASELINE_SAME } from './fixtures/run-model-baseline.ts';
-import { runPresetKind, runValues, sameRunValues } from '../ui/run-presets.js';
+import { runPresetKind as kindOf, runValues as valuesOf, sameRunValues as same } from '../ui/run-presets.js';
 import { CONTROLLER_MODEL_LABELS, headsetRunValues } from '../ui/headset-inputs.js';
 import { runParameterTags } from '../ui/run-parameter-summary.js';
 import { runPresetValues as check } from '../src/run-presets-state.ts';
 import { headsetRegistry } from './fixtures/headset-run-declaration.ts';
 
 const registry = headsetRegistry(), runPresetValues = (value: unknown) => check(value, registry);
+const runPresetKind = (record: any) => kindOf(record, registry), runValues = (record: any) => valuesOf(record, registry);
+const sameRunValues = (a: any, b: any) => same(a, b, registry);
 
 // Transcript of the base's runValueChips/runDisplayLabel with no monitor list or display providers loaded.
 const baseChips = (values: any) => {

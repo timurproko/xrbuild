@@ -52,6 +52,10 @@ and queued settings saves (`packages/control-panel/ui/run-model.js`, `run-preset
 supplied data and return data and effects. The page consumes them through thin adapters:
 
 - `settings-writer.js` performs queued settings saves.
+- `run-presets.js` executes `run-preset-model.js` menu effects (choose, apply, request and cache) and renders its
+  selected/Custom view. The checked registry owns filtering, comparisons, copies, reset defaults and mixed-platform
+  order; requests keep the menu's captured revision. `test/run-preset-adapters.test.ts` pins the real adapter's
+  lifecycle/failure timing against literal pre-refactor cases, outside the IO-free timed set.
 - `run-page-model.js` turns the platform's Run declaration (its registry owner comes from the served
   `platformRunOwners`) into Run and Run dialog fields, edits and their effects, and the settings sections (MOUSE,
   HANDS, DEBUG, LEFT/RIGHT controllers) its tab conditions show; `ui/app.js` only draws them and supplies facts.
@@ -59,8 +63,10 @@ supplied data and return data and effects. The page consumes them through thin a
   page IO, binding each completion to the write that started it (`test/platform-adapters.test.ts` traces them).
 
 Launch-only guards stay in the page: a Headset choice that cannot run here, the app kind a section needs, and the
-Debug module being installed (a fact the declaration reads). Run presets, defaults and chips still use the page's
-own code until the follow-up change. Their table tests run in about a second with no browser, server or files (the
+Debug module being installed (a fact the declaration reads). The page still supplies record-shaped current values
+and owns its selected-preset keys, application and chips until the next outcome; the preset menu already delegates
+its decisions to the model. Compatibility exports in `run-presets.js` require the caller's checked registry rather
+than inventing a platform owner. Their table tests run in about a second with no browser, server or files (the
 HTTP slot-order store case is in `test/platform-order-store.test.ts`):
 
 ```bash

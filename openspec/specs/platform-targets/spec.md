@@ -303,7 +303,7 @@ Run and Build SHALL show one selected platform per project, matched by slot of t
 
 ### Requirement: Shared platform Run declaration
 
-Each supported platform SHALL have one ordered, checked Run declaration covering parameters, controls, options, defaults, conditions, preset participation, summaries, safe bindings, capabilities and feature tabs in an owner-bound registry. Page Run and dialog fields and feature settings sections, as well as server preset processing, SHALL consume that declaration without per-platform field factories.
+Each supported platform SHALL have one ordered, checked Run declaration covering parameters, controls, options, defaults, conditions, preset participation, summaries, safe bindings, capabilities and feature tabs in an owner-bound registry. Page Run and dialog fields, feature settings sections, preset menu lifecycle decisions and server preset processing SHALL consume that declaration without per-platform factories or menu parameter lists.
 
 #### Scenario: Desktop and Browser use the public shape
 - **WHEN** either built-in platform's Run declaration is read from the registry
@@ -322,6 +322,11 @@ Each supported platform SHALL have one ordered, checked Run declaration covering
 - **WHEN** platform presses, surface switches, Run pins or slot-order drops overlap with save acknowledgements, failures or project refreshes
 - **THEN** the page follows the latest owned optimistic state and rolls back when that intent fails
 - **AND** older completions cannot settle a newer request or change another project's selection
+
+#### Scenario: Preset menu lifecycle follows the declaration
+- **WHEN** the person selects, saves, overwrites, duplicates, renames, deletes, reorders or resets a Desktop, Browser or Headset Run preset through its menu
+- **THEN** the checked declaration determines the menu's platform list, selected-versus-Custom comparison, copied values and reset defaults
+- **AND** existing routes, captured revisions, record formats, refusal wording and choice timing remain unchanged, deletion keeps current values as Custom, and other platforms' records keep their positions during reorder
 
 ### Requirement: Headless deterministic Run behavior
 
