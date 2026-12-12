@@ -143,7 +143,8 @@ export class DeliveredProducer {
       const m = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(80))); check(m && typeof m === 'object');
       if (m.kind === 'register') {
         fields(m, ['kind', 'documentEpoch', 'documentGeneration', 'sourceEpoch', 'runEpoch', 'surfaceId', 'url', 'clock', 'focused', 'control']); fields(m.clock, ['offsetMs', 'uncertaintyMs']); fields(m.control, ['paused', 'revision', 'commandId']);
-        check(typeof m.control.paused === 'boolean' && integer(m.control.revision) && (m.control.commandId === null ? m.control.revision === 0 : token(m.control.commandId) && m.control.commandId.length <= 80));
+        // Revision 0 is only the run's genuine initial state (never paused, no command); any later revision names its command.
+        check(typeof m.control.paused === 'boolean' && integer(m.control.revision) && (m.control.revision === 0 ? m.control.commandId === null && m.control.paused === false : token(m.control.commandId) && m.control.commandId.length <= 80));
         const route = this.info.routes!.find(r => r.url === m.url && r.surfaceId === m.surfaceId);
         check(route && integer(m.documentGeneration) && m.documentGeneration > this.generation && typeof m.focused === 'boolean' && token(m.documentEpoch) && token(m.sourceEpoch) && m.runEpoch === this.info.runEpoch && [m.sourceEpoch, m.documentEpoch].every(v => v !== this.bootstrap.token && v !== this.bootstrap.epoch) && Number.isFinite(m.clock.offsetMs) && time(m.clock.uncertaintyMs) && m.clock.uncertaintyMs <= 50);
         this.generation = m.documentGeneration; this.retireDocument('document-replaced'); this.kindSequences = { mouse: 0, keyboard: 0 }; this.sourceTimes = { mouse: -1, keyboard: -1 }; this.observed = -1; this.lastTransaction = 0; this.openTransactions.clear(); this.applied = { ...m.control }; this.clearIntent();

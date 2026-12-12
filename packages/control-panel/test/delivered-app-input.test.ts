@@ -247,3 +247,12 @@ test('captureReady truth table: mapping, genuine applied state, supported kinds,
     assert.equal(f.producer.descriptor!.captureReady, false, 'retired after an unconfirmed edge'); assert.equal(f.api.sources().sources.length, 0);
   } finally { f.close(); }
 });
+test('registration refuses an impossible initial control state: revision 0 is never paused and names no command', async () => {
+  for (const control of [{ paused: true, revision: 0, commandId: 'x' }, { paused: true, revision: 0, commandId: null }, { paused: false, revision: 0, commandId: 'x' }, { paused: false, revision: 2, commandId: null }]) {
+    const f = fixture();
+    try {
+      f.send({ kind: 'register', documentEpoch: 'doc2', documentGeneration: 2, focused: true, sourceEpoch: 'source-doc2', runEpoch: 'run', surfaceId: 'surface', url: 'https://app.local/index.html', clock: { offsetMs: 5000, uncertaintyMs: 0 }, control });
+      assert.equal(f.api.sources().sources.length, 0, JSON.stringify(control)); assert.equal(f.producer.descriptor?.reason, 'invalid-input');
+    } finally { f.close(); }
+  }
+});
