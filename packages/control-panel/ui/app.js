@@ -2208,6 +2208,21 @@ function reportPublicationFailure(job) {
   toast({ id: `publication-failure-${job.projectId}`, title, message: failureSummary(job.error, 'See the job output in Logs.'), tone: 'err' });
 }
 
+/** Publish's Run platform is not its Build slot: snapshot that slot without changing the saved platform. */
+async function publicationRunRequest(p) {
+  const choice = slotChoice(p, 'build') ?? (isPackagedHeadset(p.manifest) ? platformChoiceOf(p.manifest) : null);
+  if (!choice) return {};
+  const manifest = settingsManifestFor(p.manifest, choice);
+  if (!isPackagedHeadset(manifest)) return {};
+  const projected = { ...p, manifest }, view = projectRunView(projected);
+  if (!view) throw new Error('Headset Run settings are unavailable; enable its platform before publishing.');
+  const run = presetRecord(view.entry, view.snapshot.effective);
+  const key = runPresetKey(projected);
+  if (key && localStorage.getItem(key)) await runPresets.ensure();
+  const preset = appRunPreset(projected);
+  return { ...(preset ? { runPreset: preset.id } : {}), run };
+}
+
 async function startPublicationJob(p, operation, body) {
   closeToast(`publication-failure-${p.id}`);
   const publication = structuredClone(p.manifest.publication);
@@ -2217,6 +2232,12 @@ async function startPublicationJob(p, operation, body) {
   state.publicationJobViews.set(p.id, view);
   const route = operation === 'update' ? 'publish' : operation;
   try {
+    if (operation === 'publish' || operation === 'update') {
+      await platformFlow.settled(p.id);
+      p = await freshProject(p);
+      if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
+      body = { ...body, ...await publicationRunRequest(p) };
+    }
     const job = await api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true, publisher: target } : body);
     view.jobId = job.id;
     const shown = state.publicationJobViews.get(p.id);
@@ -2834,6 +2855,10 @@ const releaseRunSurfacePins = () => platformFlow.releasePins();
 /** The surface shown: a Run pin's, else the stored tab where it still fits the app's platform, else the platform's own. */
 const projectSurface = (p) => platformFlow.surface(p);
 async function selectProjectSurface(p, surface) {
+  // An untouched Headset app can be the default Build choice without a stored slot yet. Remember that existing
+  // choice before Publish moves its manifest to the Run platform, so reload/publication cannot lose it.
+  if (surface === 'publish' && isPackagedHeadset(p.manifest) && !slotChoice(p, 'build'))
+    await choosePlatform(p, 'build', platformChoiceOf(p.manifest));
   await platformFlow.switchSurface(p, surface);
   // Publish: persist an unambiguous default publisher only on this explicit action, never on startup/re-render.
   if (surface === 'publish' && projectSurface(p) === 'publish' && !platformFlow.saving(p.id) && !p.manifest.publication?.publisher && p.publication?.publishers.length === 1) {
@@ -3452,7 +3477,7 @@ function renderDetail(force = false) {
     <div class="version-field"${fieldBusy(`plugins.${bp.packaging.platform}.version`)}><label>Package version
       <input class="version" id="act-version" name="plugins.${esc(bp.packaging.platform)}.version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version" autocomplete="off">
     </label></div>
-  </div><div class="package-extra-fields">${identityFields(bp)}</div>${packageControl.details ?? ''}` : '';
+  </div><div class="package-extra-fields">${identityFields(bp)}</div>${packageControl.details ?? ''}${bp.packaging.publishedOnly && isPackagedHeadset(bp.manifest) ? '<span class="xrb-help" data-headset-publication-hint>Input settings and controller mappings take effect after re-publishing; rebuilding the launcher alone does not apply them.</span>' : ''}` : '';
   const publication = publicationControl.fields ?? '';
   // The builds list folds under its BUILDS header, as Settings does; the header shows how many builds it holds.
   const buildsCollapsed = sectionCollapsed('builds');
