@@ -64,16 +64,26 @@ supplied data and return data and effects. The page consumes them through thin a
   The Run menu receives that checked entry directly, not a platform guessed from record shape. Page IO retains
   synchronous preference writes, legacy alias copying and SettingsWriter enqueue/overlay/render/await timing.
   `test/run-page-adapters.test.ts` executes the actual page seams against literal pre-migration answers; browser
-  wiring also covers a plugin owner's namespace, surface/label propagation and queued-press rollback.
+  wiring also covers a plugin owner's namespace, surface/label propagation and queued-press rollback. Wrong-owner
+  preset application is refused before preference reads can copy a legacy alias. Auto cursor preview reads the
+  host/Browser backend's model values rather than assuming a plugin's preset record has legacy host fields.
+- `run-page-model.js` composes declaration observations through `run-parameter-summary.js` for summary chips.
+  `ui/app.js` supplies monitor/provider/cache data, executes returned provider-name remember effects and draws the
+  resulting labels. No per-platform chip arrays or legacy-record gate remain; visibility, boolean tags and order
+  come from the declaration. Source-specific chip labels remain distinct from selected-unavailable field labels.
+  Literal page chip cases passed against the actual old renderer before switching (`96c99dc8`); the same answers
+  now exercise the real page summary adapter and pure composition.
 - `platform-adapters.js` performs the platform selection, save, Run pin and slot-order reducers' effects through
   page IO, binding each completion to the write that started it (`test/platform-adapters.test.ts` traces them).
 
 Launch-only guards stay in the page: a Headset choice that cannot run here, the app kind a section needs, and the
 Debug module being installed (a fact the declaration reads). Existing record-shaped callers (including Build and
 Export) receive model-projected values. The disabled-provider Fullscreen fact remains field-only, deliberately
-excluded from snapshots/chips/Custom. The legacy chip renderer and arrays remain for the separate summary slice;
-owner-qualified parameter records bypass that renderer until then. No declaration means no unchecked preset list
-or application. Compatibility exports in `run-presets.js` require the caller's checked registry rather
+excluded from snapshots/chips/Custom. A missing provider's field keeps `(unavailable)` while its chip keeps the
+previously cached provider name or main's raw-ID fallback; disabled providers still count as fullscreen in chips.
+Visible true switches emit only their label; false/hidden switches and Dev server never emit chips.
+No declaration means no unchecked preset list or application. Declaration-only extensibility and its bounded
+four-smoke wiring remain a separate follow-up, not evidence supplied by this migration. Compatibility exports in `run-presets.js` require the caller's checked registry rather
 than inventing a platform owner. Their table tests run in about a second with no browser, server or files (the
 HTTP slot-order store case is in `test/platform-order-store.test.ts`):
 

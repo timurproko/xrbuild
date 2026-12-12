@@ -38,11 +38,13 @@ test('Desktop preset menu selects, deletes to Custom and resets through the decl
     await until(`document.querySelector('button.proj[data-id="launcher"]').getAttribute('aria-current')==='true' && !!document.querySelector('#act-fullscreen') && !!document.querySelector('.run-settings-group [name="runPreset"]')`);
     await evaluate(`document.querySelector('#act-fullscreen').click()`);
     await until(`document.querySelector('#act-fullscreen').checked`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent).slice(1)`), ['Mouse', 'Fullscreen']);
     await openMenu();
     await until(`!!document.querySelector('.run-presets [data-preset-id="${id}"]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-id="${id}"]').click()`);
     await until(`document.querySelector('.run-settings-group [name="runPreset"]').value==='${id}' && !document.querySelector('#act-fullscreen').checked`);
     assert.deepEqual((await f.get()).manifest.inputs, ['mouse']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent).slice(1)`), ['Mouse'], 'applying the preset removes false switch chips');
 
     await openMenu();
     await until(`document.querySelector('.run-presets [data-preset-id="${id}"]')?.getAttribute('aria-checked')==='true'`);
@@ -128,8 +130,10 @@ test('page applies and resets a plugin preset under its served owner and renders
     await until(`document.querySelector('.run-settings-group [name="runPreset"]').value==='${saved.json.id}' && !!document.querySelector('.run-presets [data-presets-button]:not(:disabled)')`);
     assert.deepEqual((await f.get()).manifest.plugins?.visor?.run, { flat: true });
     assert.equal((await f.get()).manifest.plugins?.undefined, undefined);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent)`), [], 'a Build-only parameter is not a Run chip');
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
     await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true' && !!document.querySelector('.component-settings-card [data-run-adjust]')`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent)`), ['Projection check'], 'the actual page renders the declared model chip label with Build facts');
     // Build edits these values in its Run dialog, not as inline Run-tab fields.
     await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
     await until(`!!document.querySelector('#dialog-act-visor-flat')`);
@@ -137,6 +141,7 @@ test('page applies and resets a plugin preset under its served owner and renders
     assert.equal(await evaluate(`document.querySelector('#dialog-settings-visor-flat-label').textContent`), 'Projection check', 'model label survives rendering');
     await evaluate(`document.querySelector('#dialog-act-visor-flat').click()`);
     await until(`document.querySelector('.run-settings-group [name="runPreset"]').value==='custom' && !!document.querySelector('.run-adjust-presets [data-presets-button]:not(:disabled)')`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent)`), [], 'a false switch emits no chip');
     await evaluate(`document.querySelector('.run-adjust-presets [data-presets-button]').click()`);
     await until(`!!document.querySelector('.run-adjust-presets [data-preset-reset]')`);
     await evaluate(`document.querySelector('.run-adjust-presets [data-preset-reset]').click()`);
