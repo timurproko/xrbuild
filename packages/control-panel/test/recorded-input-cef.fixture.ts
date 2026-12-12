@@ -331,23 +331,41 @@ test('real CEF mouse: core lane loss during unconfirmed takeover stays bounded a
   await wait(() => trusted(f, 'click').some(e => e.x === 200));
 });
 
-for (const action of ['pause', 'release'] as const) test(`real CEF mouse: core loss bounds unconfirmed ${action} cleanup even after ownership ended`, { skip: !enabled, timeout: 30000 }, async t => {
-  const { f, send } = await mouseLane(t);
-  await f.host('takeover-deadline 1500', '@fixture takeover-deadline');
-  await send('down', .25, .5, 0, 1); await f.command('clear-dom'); await f.host('guard-hold', '@fixture guard-hold');
-  // Install handlers before losing the lane: release may resolve failed, Pause may reject on retirement.
-  const control = f.control(action).then(() => {}, () => {});
-  await wait(() => f.output().includes('@fixture guard-held')); f.run.close(); await control;
-  await new Promise(r => setTimeout(r, 2200));
-  await f.host('guard-flush', '@fixture guard-flush'); await new Promise(r => setTimeout(r, 300));
-  assert.ok(Number(/@fixture guard-flush (\d+)/.exec(f.output())?.[1]) >= 1);
-  assert.deepEqual(domOf(f).filter(e => ['pointercancel', 'pointerup', 'mouseup', 'click'].includes(e.type)), [], 'late cleanup receipt injects nothing');
-  // Deliberately NO live move: a move could settle a stale guard and hide the release regression.
-  await f.host('live-down 200 200', '@fixture live down delivered'); await f.host('live-up 200 200', '@fixture live up delivered');
-  await wait(() => trusted(f, 'click').some(e => e.x === 200));
-  assert.equal(trusted(f, 'pointerup').length, 1); assert.equal(trusted(f, 'mouseup').length, 1);
-  assert.deepEqual(domOf(f).filter(e => e.type === 'pointercancel'), [], 'fresh live input is not mistaken for old cleanup');
-});
+for (const cleanup of ['pause', 'blur', 'release', 'takeover'] as const)
+  for (const interleave of ['none', 'live-move', 'live-up', 'live-down', 'focus-loss'] as const)
+    test(`real CEF cleanup lifetime matrix: ${cleanup} / ${interleave}`, { skip: !enabled, timeout: 30000 }, async t => {
+      const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true);
+      await f.host('takeover-deadline 1500', '@fixture takeover-deadline');
+      if (cleanup === 'takeover') {
+        await f.host('live-down 160 240', '@fixture live down delivered'); await wait(() => trusted(f, 'pointerdown').length === 1);
+      } else {
+        await f.adopt(); await f.control('reconstructionComplete');
+        await f.host('live-down 10 10', '@fixture live down muted');
+        await f.send(pointer(1, 'down', .25, .5, 0, 1), 0);
+      }
+      await f.command('clear-dom'); await f.host('guard-hold', '@fixture guard-hold');
+      // Install handlers before retirement; release may resolve failed while Pause/adoption can reject.
+      let pending: Promise<unknown> = Promise.resolve();
+      if (cleanup === 'takeover') pending = f.adopt().then(() => {}, () => {});
+      else if (cleanup === 'blur') await f.host('focus-lost', '@fixture focus-lost');
+      else pending = f.control(cleanup).then(() => {}, () => {});
+      await wait(() => f.output().includes('@fixture guard-held'));
+      if (interleave === 'live-move') await f.host('live-move 10 10', '@fixture live move muted');
+      if (interleave === 'live-up') await f.host('live-up 10 10', '@fixture live up muted');
+      if (interleave === 'live-down') await f.host('live-down 10 10', `@fixture live down ${cleanup === 'release' ? 'delivered' : 'muted'}`);
+      if (interleave === 'focus-loss') await f.host('focus-lost', '@fixture focus-lost');
+      f.run.close(); await pending; await new Promise(r => setTimeout(r, 2000));
+      await f.host('guard-flush', '@fixture guard-flush'); await new Promise(r => setTimeout(r, 100));
+      assert.ok(Number(/@fixture guard-flush (\d+)/.exec(f.output())?.[1]) >= 1);
+      assert.deepEqual(domOf(f).filter(e => ['pointercancel', 'pointerup', 'mouseup', 'click'].includes(e.type)), [], 'late cleanup receipts inject nothing');
+      if (interleave !== 'live-up') await f.host('live-up 10 10', '@fixture live up muted'); // neutral evidence, not a restored press
+      await f.command('clear-dom');
+      // NO intervening live move: it could settle a stale guard and mask this regression.
+      await f.host('live-down 200 200', '@fixture live down delivered'); await f.host('live-up 200 200', '@fixture live up delivered');
+      await wait(() => trusted(f, 'click').some(e => e.x === 200));
+      assert.equal(trusted(f, 'pointerup').length, 1); assert.equal(trusted(f, 'mouseup').length, 1); assert.equal(trusted(f, 'click').length, 1);
+      assert.deepEqual(domOf(f).filter(e => e.type === 'pointercancel'), [], 'fresh live input is not old cleanup');
+    });
 
 test('real CEF mouse: back/forward stay held through moves and button chords', { skip: !enabled, timeout: 30000 }, async t => {
   const { f, send } = await mouseLane(t);

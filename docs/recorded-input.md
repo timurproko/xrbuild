@@ -360,9 +360,12 @@ receipts are ignored. The app may then still hold the live press it received, be
 verified. The bridge now shares one per-kind lane for ownership, data and reserved cancellation slots,
 kind-routed guard receipts, takeover and focus/lane loss; mouse packets, refusal codes and dispatch stay unchanged.
 If the core lane is lost while replay holds a button, native code runs the same bounded cancellation on the
-surviving document, armed before the document learns it is retired. A takeover already in flight becomes Lost
-and keeps its original token-bound deadline; another in-flight cancellation gains that five-second bound.
-On completion or expiry native ends ownership; expiry disarms only that token and late receipts do nothing.
+surviving document, armed before the document learns it is retired. Every cleanup transaction owns its original
+document address, token and five-second deadline from creation, including Pause, blur, release and takeover
+(and a cancellation using the data association). Lane loss changes it to Lost without extending that deadline.
+Live neutral evidence may clear the separate live-resync address but cannot discard or unbound cleanup.
+Every transaction-ending path uses one exact-token disarm function: confirmation, failure, expiry, cancellation,
+abandonment, slot replacement and document loss. On completion or expiry native ends ownership; late receipts do nothing.
 An unverified cleanup therefore cannot quarantine the gate forever, but live input still waits for neutral
 app-scoped evidence if a live button is held. This does not claim the app's old press was verifiably cancelled.
 

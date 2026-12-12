@@ -147,7 +147,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // mouseTransition through the mouse sink on both CEF and DevTools routes. main.cpp keeps the delivered-input
 // transition counter and applied-Pause control path; neither side's ordering or cancellation is dropped.
 // This combined source changes no prerequisite consumer, audited setup resource, dependency pin or portable recipe.
-export const REVIEWED_PREREQUISITE_PRODUCER = '413b42db6440f9f547e53c4ac0147878a38578ddd1e806249bf2fc815087b453';
+// Re-reviewed for transaction-owned cleanup lifetime: recorded_lane.h gives cleanup its document/token/deadline
+// at creation and one finish/disarm function for every ending path. recorded_input_bridge.cpp schedules that
+// deadline before publishing a guard and uses transaction addresses after live resync. The pure and real-CEF
+// cleanup matrices cover pause/blur/release/takeover against live/focus interleavings. Mouse injection, the
+// delivered-source transition counter, prerequisite consumers, resources, dependencies and recipes are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'eb06eaa293d4fee9db8a542c12bc1588a659fc6bf2a1b40436de4481667b53e4';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

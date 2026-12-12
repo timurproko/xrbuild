@@ -4,6 +4,8 @@
 #include "include/cef_task.h"
 #include "include/cef_values.h"
 #include <set>
+#include <chrono>
+#include <algorithm>
 #include <stdexcept>
 
 namespace recordedinput {
@@ -18,6 +20,7 @@ class Task : public CefTask {
 Route route(const Json& value) {
   return {value.at("url").get<std::string>(), value.at("appId").get<std::string>(), value.at("surfaceId").get<std::string>(), value.at("enabledKinds").get<std::vector<std::string>>()};
 }
+int64_t monotonicMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 bool key(const std::string& value) { return value.size() == 64 && value.find_first_not_of("0123456789abcdef") == std::string::npos; }
 constexpr uint32_t flagOf(auto v) { return static_cast<uint32_t>(v); }
 static_assert(mouse::kShift == flagOf(EVENTFLAG_SHIFT_DOWN) && mouse::kControl == flagOf(EVENTFLAG_CONTROL_DOWN) && mouse::kAlt == flagOf(EVENTFLAG_ALT_DOWN)
@@ -134,10 +137,11 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
   uint64_t generation = 0, rendererSerial = 0;
   std::string observedFrame;
   bool closed = false;
-  // A takeover's own confirmation deadline, and the bound on native-owned cleanup after core-lane loss.
+  // Every cleanup owns this confirmation bound from creation, regardless of later ownership or lane loss.
   int64_t takeoverDeadlineMs = 5000;
   Impl(Json boot, std::function<Json()> available, std::function<bool(int&, int&)> view) : session(boot), modes(std::move(available)), mouseView(std::move(view)) {
     authority = std::make_shared<DocumentAuthority>(boot.at("epoch"), std::vector<Route>{route(boot.at("root"))}, meshpage::randomCredential);
+    mouse.disarm = [this](const std::string& id, uint64_t token) { sendGuard(mouse, id, Json{{"token", token}, {"disarm", true}}); };
   }
   template <class F> void eachLane(F&& f) { f(mouse); }
   template <class F> void laneAt(int index, F&& f) { eachLane([&](auto& lane) { if (lane.index == index) f(lane); }); }
@@ -219,16 +223,17 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     }
     // Lost: bounded by the shared deadline. Ownership ends; live input returns only after neutral evidence.
     else if (tx.kind == Tx::Lost) abandon(lane, id, true);
+    else if (tx.kind == Tx::Blur) { abandon(lane, id, true); session.fail(); }
   }
   template <class L> void sendGuard(L& lane, const std::string& id, const Json& guard) {
     auto found = scopes.find(id); if (found == scopes.end() || !found->second.frame || !found->second.frame->IsValid()) return;
     auto message = CefProcessMessage::Create(lane.message()); message->GetArgumentList()->SetString(0, id);
     message->GetArgumentList()->SetString(1, guard.dump()); found->second.frame->SendProcessMessage(PID_RENDERER, message);
   }
-  template <class L> void deadline(L& lane, const std::string& id, uint64_t token) {
-    CefPostDelayedTask(TID_UI, new Task([weak = weak_from_this(), index = lane.index, id, token] {
+  template <class L> bool deadline(L& lane, const std::string& id, uint64_t token, int64_t due) {
+    return CefPostDelayedTask(TID_UI, new Task([weak = weak_from_this(), index = lane.index, id, token] {
       if (const auto p = weak.lock()) p->laneAt(index, [&](auto& l) { p->deadlineExpired(l, id, token); });
-    }), takeoverDeadlineMs);
+    }), std::max<int64_t>(1, due - monotonicMs()));
   }
   template <class L> void start(L& lane, const std::string& id, Scope& s, int slot, typename L::Entry tx) {
     if (tx.plan.empty()) {
@@ -237,22 +242,29 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
       } else if (tx.kind == Tx::Blur) cancelled(lane, s, id, "blur");
       return;
     }
-    const bool bounded = tx.kind == Tx::Takeover || tx.kind == Tx::Lost;
-    const uint64_t token = lane.store(id, slot, std::move(tx));
+    tx.cleanup = !tx.plan.suppress.empty(); // cancellation may also use the data association
+    const uint64_t token = lane.store(id, slot, std::move(tx), monotonicMs(), takeoverDeadlineMs);
+    // Install the transaction's own deadline BEFORE publishing its guard; no later live event or lane loss owns it.
+    if (lane.tx[slot]->cleanup && !deadline(lane, id, token, lane.tx[slot]->deadlineMs)) {
+      auto stopped = lane.finish(slot); failed(lane, id, slot, *stopped, "cleanup-unverified"); return;
+    }
     // Arm the private document guard first; native input is sent only after it confirms (no IPC ordering guess).
     sendGuard(lane, id, lane.tx[slot]->plan.guard(token));
-    // A takeover or native-owned Lost cleanup has its own deadline: an unconfirmed guard must not keep the gate (and
-    // live input muted) forever. Late receipts miss by token.
-    if (bounded) deadline(lane, id, token);
   }
-  /** A native-owned cleanup was abandoned (adopt cancelled, or its deadline): disarm only that plan's guard token. */
-  template <class L> void nativeAbandon(L& lane, const std::string& id, bool expired) {
-    auto tx = lane.takeNative(id); if (!tx) return;
-    sendGuard(lane, id, Json{{"token", tx->token}, {"disarm", true}});
-    if (expired) failed(lane, id, 1, *tx, "cleanup-unverified"); else abandonAll(id, true);
+  /** Adopt cancellation uses the same transaction-ending/disarm path as every other terminal event. */
+  template <class L> void nativeAbandon(L& lane, const std::string& id) {
+    if (lane.takeNative(id)) abandonAll(id, true);
   }
   template <class L> void deadlineExpired(L& lane, const std::string& id, uint64_t token) {
-    if (!closed && lane.tx[1] && lane.tx[1]->scope == id && lane.tx[1]->token == token) nativeAbandon(lane, id, true);
+    if (closed) return;
+    const int slot = lane.slotOf(id, token); if (slot < 0) return;
+    const int64_t due = lane.tx[slot]->deadlineMs;
+    auto tx = lane.expire(id, token, monotonicMs());
+    if (!tx) {
+      if (lane.tx[slot]->cleanup && !deadline(lane, id, token, due)) { auto stopped = lane.finish(slot); failed(lane, id, slot, *stopped, "cleanup-unverified"); }
+      return;
+    }
+    failed(lane, id, slot, *tx, "cleanup-unverified");
   }
   template <class L> void request(L& lane, const std::string& id, Scope& s, const Json& packet) {
     const std::string slotName = packet.at("slot"); const uint64_t seq = packet.at("seq");
@@ -283,14 +295,14 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     // Data input needs the exact current document; cancellation may finish on a retired one, and
     // native-owned cleanup after core loss needs only the live document.
     const bool ok = tx.kind == Tx::Lost ? reachable(s) : current(s, slot == 1 || tx.native()) && (slot != 0 || session.pending(tx.op));
-    if (!ok) { auto gone = std::move(tx); lane.tx[slot].reset(); failed(lane, id, slot, gone, "consumer-retired"); return; }
+    if (!ok) { auto gone = lane.finish(slot); failed(lane, id, slot, *gone, "consumer-retired"); return; }
     tx.armed = true;
     try { inject(lane, tx.plan); }
-    catch (const std::invalid_argument& e) { auto gone = std::move(tx); lane.tx[slot].reset(); failed(lane, id, slot, gone, e.what()); }
+    catch (const std::invalid_argument& e) { auto gone = lane.finish(slot); failed(lane, id, slot, *gone, e.what()); }
   }
   template <class L> void done(L& lane, const std::string& id, Scope& s, const Json& receipt) {
     const int slot = lane.slotOf(id, receipt.at("token").get<uint64_t>()); if (slot < 0 || !lane.tx[slot]->armed) return;
-    auto tx = std::move(*lane.tx[slot]); lane.tx[slot].reset();
+    auto finished = lane.finish(slot); const auto& tx = *finished;
     switch (tx.kind) {
       case Tx::Blur: cancelled(lane, s, id, "blur"); return;
       case Tx::Lost: abandon(lane, id, true); return; // verified neutral: end ownership, live returns after resync
@@ -306,22 +318,18 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     }
     reply(lane, id, tx.seq, slot ? "cancel" : "data", {{"ok", true}, {"dispatched", tx.plan.events.size()}, {"prevented", receipt.value("prevented", false)}, {"resynced", tx.resynced}});
   }
-  /**
-   * Core/native lane lost while replay owns the kind: bounded native cleanup independent of that lane. An in-flight
-   * takeover or cancellation becomes Lost and keeps (or gains) the shared deadline, so an unconfirmed guard ends
-   * ownership instead of quarantining live input forever.
-   */
+  /** Cleanup lifetime is transaction-owned: live resync may already have cleared the policy's address. */
   template <class L> void laneLost(L& lane) {
-    // release() ends policy ownership before its cancellation guard confirms. That reserved cleanup
-    // must still become Lost and gain a deadline, or its stale guard can cancel later LIVE input.
-    if (!lane.policy.gated() && !lane.tx[1]) return;
-    auto found = scopes.find(lane.scope);
-    if (found == scopes.end() || !reachable(found->second)) { abandon(lane, lane.scope); return; } // no document: nothing to activate
-    lane.tx[0].reset();
-    if (lane.tx[1]) {
-      if (lane.convertLost()) deadline(lane, lane.scope, lane.tx[1]->token);
-      return; // in-flight cleanup finishes natively
+    bool cleaning = false;
+    for (int slot = 0; slot < 2; ++slot) if (lane.tx[slot]) {
+      if (!lane.tx[slot]->cleanup) { lane.finish(slot); continue; }
+      const auto found = scopes.find(lane.tx[slot]->scope);
+      if (found == scopes.end() || !reachable(found->second)) { lane.finish(slot); continue; }
+      lane.convertLost(slot); cleaning = true; // its original document/token/deadline remain unchanged
     }
+    if (cleaning || !lane.policy.gated()) return;
+    auto found = scopes.find(lane.scope);
+    if (found == scopes.end() || !reachable(found->second)) { abandon(lane, lane.scope); return; }
     typename L::Entry tx; tx.kind = Tx::Lost; tx.plan = lane.policy.cancel();
     if (tx.plan.empty()) { abandon(lane, lane.scope, true); return; }
     start(lane, found->first, found->second, 1, std::move(tx));
@@ -330,13 +338,14 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
   template <class L> void focusLost(L& lane) {
     if (!lane.policy.gated()) return;
     auto found = scopes.find(lane.scope); if (found == scopes.end()) return;
+    if (lane.tx[0] && lane.tx[0]->cleanup) return; // already cancelling, with its own deadline
     if (lane.tx[0] && !lane.tx[0]->native()) reply(lane, found->first, lane.tx[0]->seq, "data", {{"error", "focus-lost"}});
     if (lane.tx[1]) {
       // A takeover is already cancelling natively and the runtime has not seen this adoption yet.
       if (lane.tx[1]->kind != Tx::Takeover) cancelled(lane, found->second, found->first, "blur");
       return;
     }
-    typename L::Entry tx; tx.kind = Tx::Blur; tx.plan = lane.policy.cancel(); lane.tx[0].reset();
+    typename L::Entry tx; tx.kind = Tx::Blur; tx.plan = lane.policy.cancel(); lane.finish(0);
     start(lane, found->first, found->second, 1, std::move(tx));
   }
   /** Neutral live evidence after release: the document learns it, and ownership of the kind ends. */
@@ -375,8 +384,8 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
         const auto operation = packet.at("id").get<uint64_t>(); s.operations.erase(operation);
         for (auto& events : s.events) events.erase(operation);
         eachLane([&](auto& lane) {
-          if (lane.tx[0] && lane.tx[0]->scope == id && lane.tx[0]->op == operation) lane.tx[0].reset();
-          if (lane.tx[1] && lane.tx[1]->scope == id && lane.tx[1]->kind == Tx::Takeover && lane.tx[1]->op == operation) nativeAbandon(lane, id, false);
+          if (lane.tx[0] && lane.tx[0]->scope == id && lane.tx[0]->op == operation) lane.finish(0);
+          if (lane.tx[1] && lane.tx[1]->scope == id && lane.tx[1]->kind == Tx::Takeover && lane.tx[1]->op == operation) nativeAbandon(lane, id);
         });
         post(s.frame, id, {{"version", 1}, {"type", "cancel"}, {"id", operation}}); return;
       }
@@ -401,7 +410,7 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
         bool deferred = false;
         eachLane([&](auto& lane) {
           if (s.tracks[lane.index].empty()) return;
-          lane.policy.acquire(); lane.scope = id; lane.tx[0].reset(); lane.tx[1].reset();
+          lane.finish(0); lane.finish(1); lane.policy.acquire(); lane.scope = id;
           // Live input the app already received is cancelled natively before the renderer sees the adoption.
           if (auto take = lane.policy.takeover(); !take.empty()) {
             typename std::remove_reference_t<decltype(lane)>::Entry tx; tx.kind = Tx::Takeover; tx.op = operation; tx.plan = std::move(take); tx.deferred = request;
@@ -462,7 +471,7 @@ void BrowserBridge::rendererLost(CefRefPtr<CefBrowser> browser) {
 }
 void BrowserBridge::close(CefRefPtr<CefBrowser> browser) {
   if (p_->closed || browser && !p_->owns(browser)) return;
-  p_->retireCurrent(); p_->eachLane([&](auto& lane) { p_->abandon(lane, lane.scope); }); if (p_->browser) p_->authority->close(p_->browser->GetIdentifier()); p_->closed = true; p_->session.close(); p_->scopes.clear(); p_->browser = nullptr;
+  p_->retireCurrent(); p_->eachLane([&](auto& lane) { lane.finish(0); lane.finish(1); p_->abandon(lane, lane.scope); }); if (p_->browser) p_->authority->close(p_->browser->GetIdentifier()); p_->closed = true; p_->session.close(); p_->scopes.clear(); p_->browser = nullptr;
 }
 bool BrowserBridge::liveMouse(const mouse::LiveInput& input) {
   bool neutral = false; const bool deliver = p_->mouse.policy.live(input, &neutral);
