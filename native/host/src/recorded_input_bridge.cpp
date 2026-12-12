@@ -19,6 +19,9 @@ Route route(const Json& value) {
 }
 bool key(const std::string& value) { return value.size() == 64 && value.find_first_not_of("0123456789abcdef") == std::string::npos; }
 constexpr uint32_t flagOf(auto v) { return static_cast<uint32_t>(v); }
+static_assert(keyboard::kShift == flagOf(EVENTFLAG_SHIFT_DOWN) && keyboard::kControl == flagOf(EVENTFLAG_CONTROL_DOWN) && keyboard::kAlt == flagOf(EVENTFLAG_ALT_DOWN)
+  && keyboard::kCommand == flagOf(EVENTFLAG_COMMAND_DOWN) && keyboard::kCapsLock == flagOf(EVENTFLAG_CAPS_LOCK_ON) && keyboard::kKeyPad == flagOf(EVENTFLAG_IS_KEY_PAD)
+  && keyboard::kIsLeft == flagOf(EVENTFLAG_IS_LEFT) && keyboard::kIsRight == flagOf(EVENTFLAG_IS_RIGHT) && keyboard::kIsRepeat == flagOf(EVENTFLAG_IS_REPEAT), "CEF key flags");
 static_assert(mouse::kShift == flagOf(EVENTFLAG_SHIFT_DOWN) && mouse::kControl == flagOf(EVENTFLAG_CONTROL_DOWN) && mouse::kAlt == flagOf(EVENTFLAG_ALT_DOWN)
   && mouse::kCommand == flagOf(EVENTFLAG_COMMAND_DOWN) && mouse::kCapsLock == flagOf(EVENTFLAG_CAPS_LOCK_ON) && mouse::kLeft == flagOf(EVENTFLAG_LEFT_MOUSE_BUTTON)
   && mouse::kMiddle == flagOf(EVENTFLAG_MIDDLE_MOUSE_BUTTON) && mouse::kRight == flagOf(EVENTFLAG_RIGHT_MOUSE_BUTTON), "CEF event flags");
@@ -53,10 +56,28 @@ void injectMouse(CefRefPtr<CefBrowser> browser, const mouse::NativeEvent& e) {
   host->SendMouseClickEvent(m, e.button == 0 ? MBT_LEFT : e.button == 1 ? MBT_MIDDLE : MBT_RIGHT, e.type == mouse::NativeEvent::Up, 1);
 }
 // Managed native kinds in lane order (renderer side: the same names as the browser's lanes).
-constexpr const char* kKinds[] = {"mouse"};
+constexpr const char* kKinds[] = {"mouse", "keyboard"};
 int kindOf(const std::string& value, const std::string& prefix = "") {
   for (int i = 0; i < static_cast<int>(std::size(kKinds)); ++i) if (value == prefix + kKinds[i]) return i;
   return -1;
+}
+// Real native CEF key and IME input for the leased app surface: the same entry points as live presenter input.
+void injectKeyboard(CefRefPtr<CefBrowser> browser, const keyboard::NativeEvent& e) {
+  auto host = browser ? browser->GetHost() : nullptr; if (!host) throw std::invalid_argument("consumer-retired");
+  switch (e.type) {
+    case keyboard::NativeEvent::KeyDown: case keyboard::NativeEvent::KeyUp: case keyboard::NativeEvent::Char: {
+      CefKeyEvent k; k.type = e.type == keyboard::NativeEvent::KeyDown ? KEYEVENT_RAWKEYDOWN : e.type == keyboard::NativeEvent::KeyUp ? KEYEVENT_KEYUP : KEYEVENT_CHAR;
+      k.windows_key_code = e.vk; k.native_key_code = e.scan; k.modifiers = e.flags; k.is_system_key = e.system;
+      host->SendKeyEvent(k); return;
+    }
+    case keyboard::NativeEvent::ImeSet: {
+      CefCompositionUnderline line; line.range = CefRange(0, static_cast<uint32_t>(e.text.size())); line.style = CEF_CUS_SOLID;
+      const auto end = static_cast<uint32_t>(e.text.size());
+      host->ImeSetComposition(e.text, {line}, CefRange::InvalidRange(), CefRange(end, end)); return;
+    }
+    case keyboard::NativeEvent::ImeCommit: host->ImeCommitText(e.text, CefRange::InvalidRange(), 0); return;
+    case keyboard::NativeEvent::ImeCancel: host->ImeCancelComposition(); return;
+  }
 }
 void post(CefRefPtr<CefFrame> frame, const std::string& context, const Json& packet) {
   if (!frame || !frame->IsValid()) return;
@@ -69,12 +90,23 @@ void post(CefRefPtr<CefFrame> frame, const std::string& context, const Json& pac
 constexpr char kInputGuard[] = R"JS((function (receipt) {
   'use strict';
   const add = EventTarget.prototype.addEventListener, post = MessagePort.prototype.postMessage, define = Object.defineProperty;
-  const Cancel = PointerEvent, dispatch = EventTarget.prototype.dispatchEvent, channel = new MessageChannel();
-  const armed = { mouse: null };
+  const Cancel = PointerEvent, dispatch = EventTarget.prototype.dispatchEvent, channel = new MessageChannel(), stringify = JSON.stringify;
+  const getter = (proto, name) => Object.getOwnPropertyDescriptor(proto, name).get;
+  const activeOf = getter(Document.prototype, 'activeElement'), editableOf = getter(HTMLElement.prototype, 'isContentEditable');
+  const Input = HTMLInputElement, Area = HTMLTextAreaElement, Html = HTMLElement, readOnlyOf = getter(Input.prototype, 'readOnly'), areaReadOnlyOf = getter(Area.prototype, 'readOnly');
+  const typeOf = getter(Input.prototype, 'type'), modifierState = KeyboardEvent.prototype.getModifierState, includes = Array.prototype.includes;
+  const noText = ['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color', 'hidden'];
+  const armed = { mouse: null, keyboard: null };
+  // Bounded observed key facts for the native layout check: [type, code, key, location, repeat, modifier bits, prevented].
+  const facts = keys => {
+    const text = stringify(keys.slice(0, 8).map(e => [e.type, e.code, e.key, e.location, e.repeat ? 1 : 0,
+      (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0) | (modifierState.call(e, 'CapsLock') ? 16 : 0), e.defaultPrevented ? 1 : 0]));
+    return text.length <= 3000 ? text : '[]';
+  };
   // A task after the input event's dispatch and default actions; independent of requestAnimationFrame.
   channel.port1.onmessage = message => {
     const kind = message.data[0], a = armed[kind]; if (!a || a.token !== message.data[1]) return;
-    armed[kind] = null; receipt(kind, a.token, a.events.some(e => e.defaultPrevented), '');
+    armed[kind] = null; receipt(kind, a.token, a.events.some(e => e.defaultPrevented), kind === 'keyboard' ? facts(a.keys) : '');
   };
   const settle = (kind, a) => {
     while (a.index < a.expect.length && a.expect[a.index].length === 0) a.index++;
@@ -96,15 +128,43 @@ constexpr char kInputGuard[] = R"JS((function (receipt) {
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mousemove', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu', 'drop', 'dragend'])
     add.call(window, type, observe, { capture: true });
   add.call(window, 'wheel', observe, { capture: true, passive: true });
-  return function arm(kind, token, expect, suppress) {
+  const observeKey = event => {
+    const a = armed.keyboard; if (!a || !event.isTrusted) return;
+    const type = event.type;
+    if (includes.call(a.suppress, type)) {
+      // Cleanup keyups reach the app (its key state must not stick), tagged and default-cancelled: no Space/Enter activation.
+      // Anything else a cleanup key causes is stopped; composition removal still informs the app.
+      if (type === 'keyup') { define(event, 'recordedInputCancel', { value: true }); event.preventDefault(); }
+      else if (!String(event.inputType || '').includes('Composition')) { event.stopImmediatePropagation(); event.preventDefault(); }
+    }
+    if (a.index < a.expect.length && includes.call(a.expect[a.index], type)) {
+      a.index++; a.events.push(event); if (type === 'keydown' || type === 'keyup') a.keys.push(event);
+    }
+    settle('keyboard', a);
+  };
+  for (const type of ['keydown', 'keyup', 'keypress', 'beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend'])
+    add.call(window, type, observeKey, { capture: true });
+  const editable = () => {
+    const el = activeOf.call(document); if (!el) return false;
+    if (el instanceof Area) return !areaReadOnlyOf.call(el);
+    if (el instanceof Input) return !readOnlyOf.call(el) && !includes.call(noText, typeOf.call(el));
+    return el instanceof Html && editableOf.call(el);
+  };
+  return function arm(kind, token, expect, suppress, needs) {
     if (!(kind in armed)) return false;
     // An abandoned plan disarms only its own token: a stale guard must never suppress later live input.
     if (expect === null) { if (armed[kind] && armed[kind].token === token) armed[kind] = null; return true; }
-    armed[kind] = { token, expect, suppress, index: 0, events: [], posted: false }; settle(kind, armed[kind]); return true;
+    if (needs && needs.length) {
+      // IME input is observable only in a focused editable target. Data without one is refused, never timed out;
+      // cleanup without one has nothing to observe (blur already ended the document's composition).
+      const ok = editable();
+      for (let i = 0; i < needs.length; i++) if (needs[i] && !ok) { if (!suppress.length) return false; expect[i] = []; }
+    }
+    armed[kind] = { token, expect, suppress, index: 0, events: [], keys: [], posted: false }; settle(kind, armed[kind]); return true;
   };
 }))JS";
 struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
-  enum Index { kMouse = 0, kKinds = 1 };
+  enum Index { kMouse = 0, kKeyboard = 1, kKinds = 2 };
   struct Scope {
     CefRefPtr<CefFrame> frame;
     std::string key, url;
@@ -133,22 +193,27 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     std::string message(const char* suffix = "") const { return std::string("recorded-input-") + name + suffix; }
   };
   using MouseLane = Lane<mouse::Policy, mouse::Plan>;
+  using KeyboardLane = Lane<keyboard::Policy, keyboard::Plan>;
   Session session;
   std::shared_ptr<DocumentAuthority> authority;
   CefRefPtr<CefBrowser> browser;
   std::map<std::string, Scope> scopes;
   std::function<Json()> modes;
   std::function<bool(int&, int&)> mouseView;
+  std::function<bool()> keyboardFocus; // live app-window focus; empty means no native keyboard sink
   MouseLane mouse{"mouse", kMouse, 256};
+  KeyboardLane keyboard{"keyboard", kKeyboard, 4096};
+  bool keyboardOwnsFocus = false; // CEF logical page focus is held by the keyboard lease
   uint64_t generation = 0, rendererSerial = 0;
   std::string observedFrame;
   bool closed = false;
   // A takeover's own confirmation deadline, and the bound on native-owned cleanup after core-lane loss.
   int64_t takeoverDeadlineMs = 5000;
-  Impl(Json boot, std::function<Json()> available, std::function<bool(int&, int&)> view) : session(boot), modes(std::move(available)), mouseView(std::move(view)) {
+  Impl(Json boot, std::function<Json()> available, std::function<bool(int&, int&)> view, std::function<bool()> focus)
+    : session(boot), modes(std::move(available)), mouseView(std::move(view)), keyboardFocus(std::move(focus)) {
     authority = std::make_shared<DocumentAuthority>(boot.at("epoch"), std::vector<Route>{route(boot.at("root"))}, meshpage::randomCredential);
   }
-  template <class F> void eachLane(F&& f) { f(mouse); }
+  template <class F> void eachLane(F&& f) { f(mouse); f(keyboard); }
   template <class F> void laneAt(Index index, F&& f) { eachLane([&](auto& lane) { if (lane.index == index) f(lane); }); }
   bool current(const Scope& s, bool cleanup = false) const {
     if (closed || !session.active() || !browser || !s.alive || !s.frame || !s.frame->IsValid() || !browser->GetMainFrame()
@@ -202,6 +267,27 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
   void inject(MouseLane&, const mouse::Plan& plan) { for (const auto& e : plan.events) injectMouse(browser, e); }
   const char* verify(MouseLane&, const MouseLane::Entry&, const Json&) { return nullptr; }
   void released(MouseLane&) {}
+  void acquired(MouseLane&) {}
+  bool available(const KeyboardLane&) const { return static_cast<bool>(keyboardFocus); }
+  static bool carries(const KeyboardLane&, const Json& data) { const auto type = data.value("type", ""); return type == "key" || type == "text"; }
+  const char* plan(KeyboardLane& lane, const Json& recorded, const Json& packet, keyboard::Plan& out) {
+    out = packet.contains("effect") ? lane.policy.action(recorded, packet.at("effect")) : lane.policy.cancel();
+    return nullptr;
+  }
+  void inject(KeyboardLane&, const keyboard::Plan& plan) { for (const auto& e : plan.events) injectKeyboard(browser, e); }
+  const char* verify(KeyboardLane& lane, const KeyboardLane::Entry& tx, const Json& receipt) {
+    static std::string code; code = tx.plan.verify(receipt.contains("facts") ? receipt.at("facts") : Json());
+    if (!code.empty()) return code.c_str();
+    // A consumed keydown: Chromium drops its characters, and so does the plan of its CHAR.
+    if (tx.plan.suppress.empty() && !tx.plan.events.empty() && tx.plan.events.back().type == keyboard::NativeEvent::KeyDown && receipt.value("prevented", false)) lane.policy.keyPrevented();
+    return nullptr;
+  }
+  // Logical CEF page focus (never OS focus or window activation): an unfocused off-screen browser drops key events.
+  void acquired(KeyboardLane&) { keyboardOwnsFocus = true; if (browser) browser->GetHost()->SetFocus(true); }
+  void released(KeyboardLane&) {
+    if (!keyboardOwnsFocus) return;
+    keyboardOwnsFocus = false; if (browser) browser->GetHost()->SetFocus(keyboardFocus ? keyboardFocus() : true);
+  }
   // ---- The shared per-kind lane. ----
   template <class L> void reply(L& lane, const std::string& id, uint64_t seq, const char* slot, const Json& fields) {
     auto found = scopes.find(id); if (found == scopes.end()) return;
@@ -430,7 +516,7 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
         bool deferred = false;
         eachLane([&](auto& lane) {
           if (s.tracks[lane.index].empty()) return;
-          lane.policy.acquire(); lane.scope = id; lane.tx[0].reset(); lane.tx[1].reset();
+          lane.policy.acquire(); lane.scope = id; lane.tx[0].reset(); lane.tx[1].reset(); acquired(lane);
           // Live input the app already received is cancelled natively before the renderer sees the adoption.
           if (auto take = lane.policy.takeover(); !take.empty()) {
             typename std::remove_reference_t<decltype(lane)>::Entry tx; tx.kind = Tx::Takeover; tx.op = operation; tx.plan = std::move(take); tx.deferred = request;
@@ -449,10 +535,10 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     } catch (...) { session.fail(); }
   }
 };
-std::shared_ptr<BrowserBridge> BrowserBridge::create(Json bootstrap, std::function<Json()> modes, std::function<bool(int&, int&)> mouseView) {
+std::shared_ptr<BrowserBridge> BrowserBridge::create(Json bootstrap, std::function<Json()> modes, std::function<bool(int&, int&)> mouseView, std::function<bool()> keyboardFocus) {
   try {
     if (!bootstrap.is_object()) return {};
-    auto p = std::make_shared<Impl>(std::move(bootstrap), std::move(modes), std::move(mouseView)); std::weak_ptr<Impl> weak = p;
+    auto p = std::make_shared<Impl>(std::move(bootstrap), std::move(modes), std::move(mouseView), std::move(keyboardFocus)); std::weak_ptr<Impl> weak = p;
     p->authority->onRetire = [weak](const DocumentGrant& grant) {
       if (const auto p = weak.lock()) for (auto& [id, s] : p->scopes) if (s.grant && s.grant->generation == grant.generation && s.grant->nonce == grant.nonce) p->retire(s);
     };
@@ -499,7 +585,21 @@ bool BrowserBridge::liveMouse(const mouse::LiveInput& input) {
   return deliver;
 }
 void BrowserBridge::setTakeoverDeadline(int64_t ms) { p_->takeoverDeadlineMs = ms; }
-void BrowserBridge::inputFocusLost() { p_->eachLane([&](auto& lane) { p_->focusLost(lane); }); }
+void BrowserBridge::inputFocusLost(bool windowFocus) {
+  if (windowFocus) { bool neutral = false; p_->keyboard.policy.liveFocusLost(&neutral); if (neutral) p_->liveNeutral(p_->keyboard); }
+  p_->eachLane([&](auto& lane) { if (windowFocus || lane.index != Impl::kKeyboard) p_->focusLost(lane); });
+}
+bool BrowserBridge::liveKey(const keyboard::LiveKey& input) {
+  bool neutral = false; const bool deliver = p_->keyboard.policy.live(input, &neutral);
+  if (neutral) p_->liveNeutral(p_->keyboard);
+  return deliver;
+}
+bool BrowserBridge::liveIme(keyboard::LiveIme input) {
+  bool neutral = false; const bool deliver = p_->keyboard.policy.liveIme(input, &neutral);
+  if (neutral) p_->liveNeutral(p_->keyboard);
+  return deliver;
+}
+bool BrowserBridge::keyboardOwnsFocus() const { return p_->keyboardOwnsFocus; }
 bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) {
   const auto name = message->GetName().ToString();
   int receiptKind = -1; bool armedReceipt = false;
@@ -675,7 +775,8 @@ bool RendererBridge::Execute(const CefString& name, CefRefPtr<CefV8Value>, const
       const int kind = kindOf(args[0]->GetStringValue().ToString()); const double token = args[1]->GetDoubleValue();
       if (kind < 0 || token < 1 || token > 9007199254740991.0) return true;
       Json receipt = {{"token", static_cast<uint64_t>(token)}, {"prevented", args[2]->GetBoolValue()}};
-      if (const auto facts = args[3]->GetStringValue().ToString(); !facts.empty()) { if (facts.size() > 3584) return true; receipt["facts"] = parseLaneJson(facts); }
+      // Over-long facts are dropped: the native comparison then fails closed instead of the receipt hanging.
+      if (const auto facts = args[3]->GetStringValue().ToString(); !facts.empty() && facts.size() <= 3072) receipt["facts"] = parseLaneJson(facts);
       send(std::string("recorded-input-") + kKinds[kind] + "-done", receipt.dump());
       return true;
     }

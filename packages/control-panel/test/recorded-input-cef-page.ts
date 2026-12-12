@@ -39,6 +39,12 @@ if (keyboardMode) {
   make('text', '<input type="text" autocomplete="off">'); make('area', '<textarea></textarea>'); make('editable', '<div contenteditable="true" style="min-height:2em"></div>');
   make('secret', '<input type="password" autocomplete="off">'); make('button', '<button type="button">Activate</button>');
   fields.button.addEventListener('click', e => { dom.push({ type: 'activate', trusted: e.isTrusted, target: 'button' }); report(); });
+  // Implicit submission: Enter in a single-line field of a form with a submit button (a keypress-dependent default).
+  const form = make('form', '<form><input type="text" autocomplete="off"><button type="submit">Send</button></form>');
+  fields.formText = form.querySelector('input')!; fields.formText.id = 'formText'; delete fields.form;
+  form.addEventListener('submit', e => { e.preventDefault(); dom.push({ type: 'submit', trusted: e.isTrusted, target: 'form' }); report(); });
+  // A tall page: Space on the body scrolls it (another keypress default).
+  const tall = document.createElement('div'); tall.style.height = '4000px'; document.body.append(tall);
   for (const type of ['keydown', 'keyup', 'keypress', 'beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend', 'focus', 'blur']) {
     window.addEventListener(type, (e: any) => {
       if (type === 'keydown' && preventKey) e.preventDefault();
@@ -61,7 +67,7 @@ const blocked = new Map<string, { promise: Promise<void>; resolve(): void }>();
 let releaseIdentity: RecordedInputIdentity | undefined, forge = false, foreign: boolean | undefined, polling = false, lastCommand = 0;
 const snapshot = () => ({ page: location.pathname, gates: [...gates], effects, entered, foreign, lastCommand, blocked: [...blocked.keys()], renderTicks: 0, hostKeys: Object.keys(host ?? {}),
   values: Object.fromEntries(Object.entries(fields).map(([id, el]) => [id, el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.textContent])), active: document.activeElement?.id ?? null, hasFocus: document.hasFocus(),
-  dom, sdkCancels, painted, scrollTop: scroller?.scrollTop ?? 0, view: { width: innerWidth, height: innerHeight, scale: devicePixelRatio } });
+  dom, sdkCancels, painted, scrollTop: scroller?.scrollTop ?? 0, pageScroll: scrollY, view: { width: innerWidth, height: innerHeight, scale: devicePixelRatio } });
 const report = () => void fetch('/fixture-trace', { method: 'POST', body: JSON.stringify(snapshot()) }).catch(() => {});
 const identity = (r: RecordedInputIdentity) => ({ targetId: r.targetId, targetEpoch: r.targetEpoch, consumerEpoch: r.consumerEpoch, leaseId: r.leaseId, timelineEpoch: r.timelineEpoch });
 const synthetic = (track: RecordedInputTrack): ManagedInputKindAdapter => ({ kind: track.kind,
@@ -110,7 +116,8 @@ setInterval(async () => {
       if (command.type === 'prevent-down') preventDown = command.value === true;
       if (command.type === 'prevent-key') preventKey = command.value === true;
       if (command.type === 'prevent-input') preventInput = command.value === true;
-      if (command.type === 'focus-field') fields[command.id]?.focus();
+      if (command.type === 'focus-field') { if (command.field === 'body') (document.activeElement as HTMLElement | null)?.blur(); else fields[command.field]?.focus(); }
+      if (command.type === 'scroll-top') scrollTo(0, 0);
       if (command.type === 'reset-fields') for (const el of Object.values(fields)) { if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.value = ''; else if (el.isContentEditable) el.textContent = ''; }
       if (command.type === 'clear-dom') { dom.length = 0; sdkCancels.length = 0; }
       if (command.type === 'navigate') location.href = command.url;

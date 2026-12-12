@@ -50,7 +50,8 @@ int main(int argc, char** argv) {
   bool done = false;
   CefRefPtr<FixtureClient> client(new FixtureClient(640, 480));
   // The real document-owned mouse sink; the view is this fixture's own windowless surface.
-  client->recordedInputLane = recordedinput::BrowserBridge::create(bootstrap, [modes] { return modes; }, [client](int& w, int& h) { return client->viewSize(w, h); });
+  client->recordedInputLane = recordedinput::BrowserBridge::create(bootstrap, [modes] { return modes; }, [client](int& w, int& h) { return client->viewSize(w, h); },
+    [client] { return client->focused(); });
   if (!client->recordedInputLane) return 6;
   client->recordedInput = client->recordedInputLane->authority();
   client->onConsole = [&](const std::string& line) { std::cout << line << std::endl; if (line.starts_with("FIXTURE_DONE")) done = true; };

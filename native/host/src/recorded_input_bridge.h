@@ -2,6 +2,7 @@
 #include "recorded_input_session.h"
 #include "recorded_input_authority.h"
 #include "recorded_mouse.h"
+#include "recorded_keyboard.h"
 #include "include/cef_browser.h"
 #include "include/cef_process_message.h"
 #include "include/cef_v8.h"
@@ -11,7 +12,9 @@ class BrowserBridge {
  public:
   // Modes come from compiled native kind backends, never JS/launch flags. Empty means unavailable.
   // `mouseView` reports the current app-surface view size; empty means no native mouse sink.
-  static std::shared_ptr<BrowserBridge> create(Json bootstrap, std::function<Json()> modes = {}, std::function<bool(int&, int&)> mouseView = {});
+  // `keyboardFocus` reports the live app-window focus (restored at keyboard release); empty means no native keyboard sink.
+  static std::shared_ptr<BrowserBridge> create(Json bootstrap, std::function<Json()> modes = {}, std::function<bool(int&, int&)> mouseView = {},
+    std::function<bool()> keyboardFocus = {});
   ~BrowserBridge();
   std::shared_ptr<DocumentAuthority> authority() const;
   std::string url() const;
@@ -24,8 +27,16 @@ class BrowserBridge {
   bool message(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefProcessId, CefRefPtr<CefProcessMessage>);
   /** Live presenter mouse: false while replay owns the pointer (state is still tracked). */
   bool liveMouse(const mouse::LiveInput& input);
-  /** App-scoped focus/capture loss: cancels replay-owned state of every gated kind immediately, outside rendering. */
-  void inputFocusLost();
+  /**
+   * App-scoped focus loss (`windowFocus`) or mouse capture loss: cancels replay-owned state of every affected gated kind
+   * immediately, outside rendering. Window focus loss also ends live keyboard tracking (the ups go elsewhere).
+   */
+  void inputFocusLost(bool windowFocus = true);
+  /** Live presenter key / IME: false while replay owns the keyboard (state is still tracked). Escape stays live. */
+  bool liveKey(const keyboard::LiveKey& input);
+  bool liveIme(keyboard::LiveIme input);
+  /** While leased, CEF logical page focus belongs to replay: live window focus changes must not toggle it. */
+  bool keyboardOwnsFocus() const;
   /** Test seam: the native takeover confirmation deadline (production keeps 5000 ms; fixtures shorten it to reach it first). */
   void setTakeoverDeadline(int64_t ms);
  private:
@@ -59,6 +70,6 @@ class RendererBridge : public CefV8Handler {
   std::string frameId_;
   std::set<uint64_t> pending_;
   bool released_ = false, bound_ = false, readySent_ = false, supportPending_ = false, resyncAllowed_ = false, faultSent_ = false;
-  bool slots_[1][2] = {}; // per managed kind: one data and one reserved cancellation association
+  bool slots_[2][2] = {}; // per managed kind: one data and one reserved cancellation association
 };
 } // namespace recordedinput

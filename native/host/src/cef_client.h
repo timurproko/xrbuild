@@ -349,8 +349,10 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
   void focus(bool focused) {
     focused_ = focused;
     if (deliveredInput) deliveredInput->focus(focused);
-    if (browser_) browser_->GetHost()->SetFocus(focused);
+    // While a keyboard replay lease owns CEF logical page focus, the live window state is only recorded (restored at release).
+    if (browser_ && !(recordedInputLane && recordedInputLane->keyboardOwnsFocus())) browser_->GetHost()->SetFocus(focused);
   }
+  bool focused() const { return focused_; }
   void close() {
     if (browser_) browser_->GetHost()->CloseBrowser(true);
   }
