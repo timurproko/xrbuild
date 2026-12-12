@@ -7,7 +7,7 @@ const ui = path.resolve(import.meta.dirname, '..', 'ui');
 test('Publish and Build separate publication from package actions without a standalone web build button', async () => {
   const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
   const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
-  const platformSave = app.slice(app.indexOf('async function savePlatformChoice'), app.indexOf('async function rebasePublicationSettings'));
+  const platformSave = app.slice(app.indexOf('function savePlatformChoice'), app.indexOf('async function rebasePublicationSettings'));
   assert.match(app, /id="act-\$\{actionName\}" class="action-button"/, 'Publish and Unpublish share one compact action button');
   assert.match(app, /const actionName = published && versioned \? 'update' : 'publish';/, 'a release-capable publisher updates in place; a legacy publisher publishes again; the form has no Unpublish');
   assert.doesNotMatch(app, /id="act-unpublish"/, 'Unpublish is the Live row button only');
@@ -81,10 +81,10 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /const packaging = p\.packagingChoices\?\.\[/, 'every Platform choice uses preloaded packaging details');
   assert.match(app, /p\.packaging = packaging;[\s\S]*p\.publication = p\.publicationStandalone/, 'standalone publication controls are preloaded before rendering');
   assert.match(app, /state\.savingPlatform = p\.id;[\s\S]*previewPlatformChoice\(p, choice\);[\s\S]*await api\('PUT'/, 'Platform controls render before their save completes');
-  assert.match(app, /if \(state\.savingPlatform === p\.id\) \{[\s\S]*state\.queuedPlatform = \{ projectId: p\.id, choice \};[\s\S]*previewPlatformChoice\(p, choice\);/, 'rapid Platform clicks render immediately and replace the queued choice');
-  assert.match(app, /if \(queued && queued\.choice !== choice\)[\s\S]*await savePlatformChoice\(current, queued\.choice\)/, 'only the latest queued Platform choice is persisted after the active save');
+  assert.match(app, /if \(state\.savingPlatform === p\.id\) \{[\s\S]*state\.queuedPlatform = \{ projectId: p\.id, choice, waiters \};[\s\S]*previewPlatformChoice\(p, choice\);/, 'rapid Platform clicks render immediately and replace the queued choice');
+  assert.match(app, /if \(queued && queued\.choice !== choice\)[\s\S]*await runPlatformSave\(current, queued\.choice, queued\.waiters\)/, 'only the latest queued Platform choice is persisted after the active save');
   assert.match(app, /async function rebasePlatformChoice[\s\S]*api\('GET', projectUrl\(p\.id\)\)[\s\S]*platformChoiceManifest\(p, latest\.manifest, choice\)[\s\S]*mtimeMs: latest\.manifestMtimeMs/, 'a stale Platform save rebases the choice onto current settings');
-  assert.match(platformSave, /await rebasePlatformChoice\(p, queued\?\.choice \?\? choice\)/, 'a conflicting Platform save retries the latest queued choice');
+  assert.match(platformSave, /const rebased = queued\?\.choice \?\? choice;\s*await rebasePlatformChoice\(p, rebased\)/, 'a conflicting Platform save retries the latest queued choice');
   assert.doesNotMatch(platformSave, /Settings changed on disk/, 'background Platform saves never open the generic conflict dialog');
   assert.doesNotMatch(app, /state\.savingPlatform === p\.id \|\| button\.disabled/, 'a pending save does not ignore later Platform clicks');
   assert.match(app, /p\.manifest = previous;[\s\S]*p\.packaging = previousPackaging;[\s\S]*renderDetail\(true\);/, 'a failed Platform save restores the prior controls');

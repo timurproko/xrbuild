@@ -2964,20 +2964,20 @@ async function choosePlatform(p, surface, choice) {
   platformPresses.set(p.id, press);
   if (!pressConfirmedSlots.has(p.id)) pressConfirmedSlots.set(p.id, localStorage.getItem(key));
   if (slot) localStorage.setItem(key, slot);
-  let failed = false;
+  // The settlement of the write that carried this press (queued presses included): the choice saved, or false.
+  let saved = false;
   try {
-    failed = (await savePlatformChoice(p, choice)) === false;
-    // Queued behind an earlier save: settle with it (it saves this choice last).
-    if (state.savingPlatform === p.id) await state.platformSaveDone;
-  } catch (error) {
-    failed = true;
-    throw error;
+    saved = await savePlatformChoice(p, choice);
   } finally {
-    if (platformPresses.get(p.id) === press) {
-      const saved = allProjects().find((project) => project.id === p.id)?.manifest;
+    if (platformPresses.get(p.id) !== press) {
+      // An earlier press whose own choice was saved is the slot a later failure goes back to.
+      if (saved === choice && pressConfirmedSlots.has(p.id) && slot) pressConfirmedSlots.set(p.id, slot);
+    } else {
       const switched = (platformSwitches.get(p.id) ?? 0) !== switches, confirmed = pressConfirmedSlots.get(p.id);
       pressConfirmedSlots.delete(p.id);
-      if (failed || (!switched && (!saved || platformChoiceOf(saved) !== choice))) {
+      // Failed or refused: back to the last confirmed slot, whatever surface switches came between. A different saved
+      // choice without a switch (the press was replaced) does not keep its slot either.
+      if (saved === false || (!switched && saved !== choice)) {
         if (confirmed === null || confirmed === undefined) localStorage.removeItem(key);
         else localStorage.setItem(key, confirmed);
         if (selected()?.id === p.id) renderDetail(true);
@@ -3978,18 +3978,31 @@ function controllerModelsField(p, m, dialog = false) {
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
   ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);
 
-async function savePlatformChoice(p, choice) {
-  if (state.savingPlatform === p.id) {
-    state.queuedPlatform = { projectId: p.id, choice };
-    previewPlatformChoice(p, choice);
-    return;
-  }
-  const run = runPlatformSave(p, choice);
-  state.platformSaveDone = run.catch(() => {});
-  return run;
+/**
+ * Save a platform choice; while another platform save of the app runs, it is queued (the latest queued choice wins).
+ * Resolves with the choice the write that carried it saved (a later queued choice or a rebase can replace it), resolves
+ * false when that write was refused (409/400) or dropped, and rejects with the error when its own write failed.
+ */
+function savePlatformChoice(p, choice) {
+  return new Promise((resolve, reject) => {
+    const waiter = { resolve, reject };
+    if (state.savingPlatform === p.id) {
+      const waiters = state.queuedPlatform?.projectId === p.id ? state.queuedPlatform.waiters : [];
+      waiters.push(waiter);
+      state.queuedPlatform = { projectId: p.id, choice, waiters };
+      previewPlatformChoice(p, choice);
+      return;
+    }
+    state.platformSaveDone = runPlatformSave(p, choice, [waiter]);
+  });
+}
+/** Settle the presses a platform write carried: the saved choice, false when refused, or the write's error. */
+function settlePlatformWaiters(waiters, outcome, error = null) {
+  for (const waiter of waiters ?? []) { if (error) waiter.reject(error); else waiter.resolve(outcome); }
 }
 
-async function runPlatformSave(p, choice) {
+/** One platform write and any choice queued during it. Never rejects: every carried press is settled instead. */
+async function runPlatformSave(p, choice, waiters = []) {
   const previous = p.manifest;
   const previousPackaging = p.packaging;
   const previousPublication = p.publication;
@@ -4010,11 +4023,14 @@ async function runPlatformSave(p, choice) {
     const queued = state.queuedPlatform?.projectId === p.id ? state.queuedPlatform : null;
     state.savingPlatform = null;
     state.queuedPlatform = null;
+    settlePlatformWaiters(waiters, choice);
     if (queued && queued.choice !== choice) {
       const current = allProjects().find((project) => project.id === p.id);
-      if (current) await savePlatformChoice(current, queued.choice);
+      if (current) await runPlatformSave(current, queued.choice, queued.waiters);
+      else settlePlatformWaiters(queued.waiters, false);
       return;
     }
+    settlePlatformWaiters(queued?.waiters, choice);
     if (selected()?.id === p.id && selected()?.packaging?.setupSupported) void refreshPackageSetup(selected()).catch(report);
     animateDetailHeights(() => renderDetail(true));
   } catch (e) {
@@ -4022,12 +4038,14 @@ async function runPlatformSave(p, choice) {
     const queued = state.queuedPlatform?.projectId === p.id ? state.queuedPlatform : null;
     if (error instanceof ApiError && error.status === 409 && !error.data?.details?.needsConfirm) {
       try {
-        await rebasePlatformChoice(p, queued?.choice ?? choice);
+        const rebased = queued?.choice ?? choice;
+        await rebasePlatformChoice(p, rebased);
         state.fieldErrors = {};
         state.dirty = false;
         await loadProjects();
         state.savingPlatform = null;
         state.queuedPlatform = null;
+        settlePlatformWaiters(waiters, rebased); settlePlatformWaiters(queued?.waiters, rebased);
         if (selected()?.id === p.id && selected()?.packaging?.setupSupported) void refreshPackageSetup(selected()).catch(report);
         renderDetail(true);
         return;
@@ -4037,10 +4055,13 @@ async function runPlatformSave(p, choice) {
     }
     state.savingPlatform = null;
     if (state.queuedPlatform?.projectId === p.id) state.queuedPlatform = null;
+    // A queued choice is dropped with the failed write: its presses learn it was not saved (one error is shown).
+    settlePlatformWaiters(queued?.waiters, false);
     if (error instanceof ApiError && error.status === 409) {
       state.dirty = false;
       await loadProjects();
-      return false;
+      settlePlatformWaiters(waiters, false);
+      return;
     }
     if (selected() === p) {
       p.manifest = previous;
@@ -4051,9 +4072,10 @@ async function runPlatformSave(p, choice) {
     if (error instanceof ApiError && error.status === 400 && error.data?.fields) {
       state.fieldErrors = Object.fromEntries(error.data.fields.map((field) => [field.field, field.message]));
       showFieldErrors();
-      return false;
+      settlePlatformWaiters(waiters, false);
+      return;
     }
-    throw error;
+    settlePlatformWaiters(waiters, false, error);
   }
 }
 
