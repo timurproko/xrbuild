@@ -4,34 +4,32 @@
 
 ### Requirement: Shared platform Run declaration
 
-Each supported platform SHALL provide one ordered Run declaration describing parameter identity, label, control, options, default, visibility, preset participation, summary policy, admitted value bindings, capabilities and feature-owned settings tabs. Desktop, Browser and declaring plugins SHALL use the same contract. All Run/preset consumers SHALL derive parameter behavior from it, without platform-specific field factories, chip lists or preset key lists.
-
-#### Scenario: A platform adds ordinary parameters
-- **WHEN** a fixture platform adds one switch and one dropdown only to its declaration
-- **THEN** both appear in Run and Save preset, save and restore through the server-backed preset store, make the selection Custom when edited, and produce the declared summary chips
-- **AND** no renderer, modal, store, comparison or chip code changes are required
+Each supported platform SHALL have one ordered, checked Run declaration of parameter identity, label, control, options, default, conditions, preset participation, summary policy, admitted bindings, capabilities and feature-owned tabs. Desktop, Browser and declaring plugins SHALL use the same contract, gathered in one owner-bound registry. Server-side Run preset processing SHALL derive parameters and keys from it.
 
 #### Scenario: Desktop and Browser use the public shape
-- **WHEN** either built-in platform's Run values are displayed or processed
-- **THEN** the same declaration semantics used by a declaring plugin determine fields, defaults, comparison, reset and persistence
+- **WHEN** either built-in platform's Run declaration is read from the registry
+- **THEN** it passes the same validation as a declaring plugin and reproduces main's fields, options, defaults, locks and preset keys
+
+#### Scenario: Server presets follow the declaration
+- **WHEN** a Run preset is saved, validated, classified or used by Build or Export
+- **THEN** its parameters and stored keys come from the owning platform's checked declaration and bindings, without a fixed per-platform key list
 
 ### Requirement: Headless deterministic Run behavior
 
-Run declarations SHALL be evaluable from explicit data inputs into field models, effective values, preset save/load/compare/reset results, chips and visible settings tabs without a DOM, browser, server or hidden IO. Rendering and persistence adapters SHALL consume those same results rather than implement parallel behavior. Identical immutable inputs SHALL produce identical results.
+Run declarations SHALL be evaluable from explicit data into field models, effective values, preset save/load/apply/compare/reset results, chips and visible settings tabs, with no DOM, browser, server or hidden IO. Identical immutable inputs SHALL give identical results. A preset SHALL be read and applied in its checked owner's namespace without the caller naming the owner.
 
 #### Scenario: Plain Node model conformance
 - **WHEN** a caller supplies a declaration, saved records, option/runtime facts and an operation to the headless model
-- **THEN** it receives the same decisions used by Run and preset rendering without DOM shims, sleeps, hardware, network or filesystem setup
-- **AND** exhaustive platform/input/visibility combinations are checkable as data-only cases while browser coverage is limited to thin wiring and actual page behavior
+- **THEN** it receives deterministic data without DOM shims, sleeps, hardware, network or filesystem setup
+- **AND** the timed fast set starts no server and reads no files
 
-#### Scenario: Declaration-only extension without a page
-- **WHEN** a fixture adds a switch and dropdown only to its declaration
-- **THEN** headless fields, persistence projection, restore, Custom comparison, reset and chips all include them automatically
-- **AND** a separate real-page/server smoke confirms the adapters use those results
+#### Scenario: A plugin preset round trip
+- **WHEN** a plugin platform's values are saved as a preset, loaded and applied, and a snapshot is then taken
+- **THEN** the values are written and read under that plugin's own logical key and the restored preset is selected
 
 ### Requirement: Deterministic queued Run and platform transitions
 
-Run save and platform-slot state SHALL expose deterministic data/event transitions with explicit effects for adapters. Selected-slot and order queues SHALL preserve confirmed state, pending field intent, press/surface-switch identity and rollback ownership. Stale completions SHALL NOT replace newer choices or another project's state. No-op order changes SHALL emit no write.
+Run save and platform-slot state SHALL expose deterministic data/event transitions with explicit effects. Selected-slot and order queues SHALL preserve confirmed state, pending intent, press/surface-switch identity and rollback ownership. Stale completions SHALL NOT replace newer choices or another project's state. No-op order changes SHALL emit no write.
 
 #### Scenario: Failed press followed by a surface switch
 - **WHEN** a platform press is followed by a surface switch and its save fails without a newer platform press
@@ -41,6 +39,10 @@ Run save and platform-slot state SHALL expose deterministic data/event transitio
 - **WHEN** a newer platform press occurs before an older save failure completes
 - **THEN** the older failure cannot undo the newer intent, and a table-driven event trace produces the same result without real delays
 
+#### Scenario: A press during a conflict rebase
+- **WHEN** a platform save gets a conflict, is rebased, and a different platform is pressed before the rebase completes
+- **THEN** the rebase settles only the presses it carried, and the newer choice is written afterwards and settled by its own write
+
 #### Scenario: Parent and child field edits
 - **WHEN** removing a default deletes a parent object and queued edits subsequently set its child or sibling while a write is pending
 - **THEN** the final intended subtree survives merge and acknowledgement rebasing, with rollback affecting only the still-owned failed intent
@@ -49,67 +51,17 @@ Run save and platform-slot state SHALL expose deterministic data/event transitio
 - **WHEN** quick order changes occur across Run and Build with interleaved success, failure and refreshed layout events
 - **THEN** their data-only transition trace retains one consistent shared order and ignores stale receipts without affecting selected-slot state
 
-### Requirement: Declared effective values govern every Run view
-
-Run fields, preset modal, client/server preset validation, Custom comparison, reset, defaults and summaries SHALL use the same declared effective values and conditions. Hidden or unavailable values SHALL remain stored unless explicitly changed. Dynamic choices SHALL retain valid saved selections while unavailable, and forced rules SHALL preserve existing locks and explanations.
-
-#### Scenario: Consistent fields and preset projection
-- **WHEN** any platform's effective values change and its preset modal is opened
-- **THEN** the Run and modal fields agree immediately, projected preset keys match preset-participating parameters, and chips reflect visible effective selections without values leaking from another platform
-
-#### Scenario: Forced fullscreen
-- **WHEN** the Desktop display requires fullscreen
-- **THEN** its field is checked and disabled with the existing explanation, its effective summary includes Fullscreen, and the ignored stored flag does not make an otherwise matching preset Custom
-
-#### Scenario: Reset and restore
-- **WHEN** a declared parameter is changed, a preset is saved and restored, or Reset to defaults is chosen
-- **THEN** its value follows the same declared validation, binding and default rules across all those operations
-
-#### Scenario: Dynamic choices are temporarily unavailable
-- **WHEN** a previously saved display or input is not currently offered
-- **THEN** reading presets does not erase it or rewrite the store and existing unavailable-choice behavior remains available
-
-### Requirement: Declared summaries and development-only exclusions
-
-A visible switch SHALL contribute only its label when true and nothing when false. Visible choice parameters SHALL contribute selected option labels in declaration order. Hidden or summary-disabled parameters SHALL contribute nothing. A parameter declared outside presets SHALL be excluded from preset editing, storage, comparison and preset reset; Dev server SHALL use that exclusion and retain its existing Platform-row placement.
-
-#### Scenario: Switch and choice chips
-- **WHEN** a fixture switch is on and its dropdown selects a non-default option
-- **THEN** chips contain the switch label without on/off wording and the selected option label
-- **AND** switching off or hiding the switch removes only its chip
-
-#### Scenario: Dev server changes
-- **WHEN** Dev server alone is toggled
-- **THEN** it remains absent from Save preset, payloads and summaries, the selected preset stays selected, and preset reset does not change it
-
-### Requirement: Feature tabs are declared against effective settings
-
-Feature-owned settings tabs SHALL share the declaration condition mechanism on every platform and evaluate optimistic effective values, including the selected Build preset. Debug SHALL require declared overlay support and module availability. Hiding an active feature tab SHALL select and remember RUN immediately. Failed writes SHALL restore field and tab availability together without resurrecting a hidden active tab.
-
-#### Scenario: Mouse and Hands ownership
-- **WHEN** Mouse or Hands is absent from effective platform inputs
-- **THEN** its MOUSE or HANDS settings tab is absent through the shared condition mechanism
-
-#### Scenario: Controllers and selected Build preset
-- **WHEN** effective Headset inputs lose Controllers through a Run edit or Build preset selection while LEFT or RIGHT is active
-- **THEN** both tabs disappear immediately and RUN becomes selected and remembered
-- **AND** enabling Controllers restores LEFT and RIGHT after RUN, while a failed save restores availability with its field value
-
-#### Scenario: Overlay and Publish remain unchanged
-- **WHEN** a platform declares no effective overlay support or the surface is Publish
-- **THEN** Debug is unavailable for that platform or the whole lower settings card is absent respectively
-
 ### Requirement: Existing Run state loads without migration writes
 
-Existing presets, Custom values and selected-preset preferences SHALL load unchanged with declared defaults resolved in memory and no read-time writes. Legacy built-in record shapes SHALL remain supported. Undeclared plugins SHALL retain target-derived behavior. Unavailable plugin records SHALL be preserved rather than corrupting unrelated presets. Existing revision, locking, atomic-write and admission checks SHALL remain effective.
+Existing presets, Custom values and selected-preset preferences SHALL load unchanged, with declared defaults resolved in memory and no writes at read time. Legacy built-in record shapes SHALL keep main's admission and refusal messages. Undeclared plugins SHALL keep target-derived behavior. Unavailable plugin records SHALL be preserved. Revision, locking, atomic-write and admission checks SHALL remain effective.
 
 #### Scenario: Existing Desktop, Browser and Headset records
 - **WHEN** a prior preset store, manifest and browser preferences are opened
-- **THEN** their files and keys are unchanged, each platform keeps its values and separate preset selection, and omitted default values compare equivalently to explicit defaults
+- **THEN** their files and keys are unchanged, every record main accepted still loads, and omitted default values compare equal to explicit defaults
 
 #### Scenario: No Run declaration
 - **WHEN** a legacy host or web platform plugin declares no Run parameters or capabilities
-- **THEN** it keeps the same target-derived Run behavior and overlay applicability without a plugin source change
+- **THEN** it keeps the same target-derived Run behavior and capabilities without a plugin source change
 
 #### Scenario: Unavailable owner
 - **WHEN** a preset belongs to a plugin whose declaration is unavailable
@@ -119,15 +71,14 @@ Existing presets, Custom values and selected-preset preferences SHALL load uncha
 - **WHEN** a preset mutation supplies a stale revision or collides with an owned lock
 - **THEN** it is refused without replacing existing state
 
-### Requirement: Declaration migration preserves platform parity
+### Requirement: Models reproduce main's per-platform behavior
 
-The shared declaration migration SHALL retain existing Desktop, Browser and Headset field order, option order, defaults, layout, locks, preset behavior, chips, feature visibility and optimistic rollback. Shared Run/Build slot selection and ordering, non-Headset Embedded controls, unsupported Headset Run and Publish presentation SHALL remain unchanged. The refactor SHALL NOT add selectable Headset content or startup policy.
+The headless models SHALL reproduce main's Desktop, Browser and Headset field order, option order, defaults, locks, tooltips, chips, preset payloads, Custom comparison and tab visibility, as pinned by independent baseline cases. Where main gives different answers in different consumers, each consumer's model answer SHALL match main's for that consumer.
 
 #### Scenario: Before and after per-platform cases
-- **WHEN** independent baseline cases are captured for each platform before migration and replayed against the shared headless production models after extraction
-- **THEN** matching fields, modal values, preset payloads, Custom transitions, chips, reload behavior and feature tabs produce the same results, without introducing production Run fields or altering separately owned Headset packaging policy
-- **AND** a small per-platform browser happy path checks fields, preset wiring and platform switching while actual focus, drag and floating geometry retain real-page coverage
+- **WHEN** baseline cases taken from main are replayed against the headless models
+- **THEN** fields, preset values, payloads, Custom transitions, chips and feature tabs match, without adding Run fields or changing Headset packaging policy
 
-#### Scenario: Rapid optimistic changes
-- **WHEN** run switches or feature selections change rapidly during delayed or failing saves
-- **THEN** the latest intent appears immediately across fields, chips and tabs and the existing queued-write and rollback behavior is retained
+#### Scenario: A disabled external display provider
+- **WHEN** a saved external display's provider is disabled and Fullscreen is saved off
+- **THEN** the Fullscreen field shows the saved value as main's switch does, while chips and Custom comparison count the display as fullscreen as main's current values do

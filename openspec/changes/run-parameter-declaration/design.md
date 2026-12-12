@@ -4,6 +4,70 @@
 
 ## Start here
 
+### What PR 191 delivered / what remains
+
+**Scope split (approved by the person).** PR 191 delivers only the additive foundation:
+- outcome 1: the public version-one declaration contract;
+- outcome 2: the registry, bindings and server preset persistence driven by declarations;
+- outcome 3: the pure Run field, preset, platform and save models, with the fast `test:run-model` set and the recorded migration audit.
+
+`ui/app.js` still uses its own factories, so nothing the person verified in PR #182 changes. A separate change and PR delivers the page-code migration, the generic preset lifecycle and chips, and the declaration-only extensibility test. Its tasks are listed verbatim below.
+
+**Parked work.** Branch `refactor/run-declaration-ui` (commit `1d731a1f`, pushed, no PR) holds an unfinished, unreviewed start on old task 4.1–4.3: the app.js field renderer, platform-state wiring and feature tabs, plus a declared running lock. It was stopped while replacing the order bookkeeping. It branches from `b200111b`, before this PR's final review fixes, so merge main into it first, then check every hunk against the rules below. Do not trust it as finished.
+
+**Remaining tasks, verbatim (the follow-up change takes them over; group numbers are the old ones):**
+
+- [ ] F.0 (was 3.6) Migrate the 16 U files' Run browser cases and relevant logic in P/M files using the exact design inventory; record their destination tests in comments or the inventory, keep server-only assertions in Node integration tests and retain old browser cases until consumers use the models and checkpoint 6.2 wiring passes; verify every original behavioral assertion has an equivalent destination, including older failing traces.
+
+#### 4. Thin shared Run fields and feature-owned settings tabs
+
+- [ ] 4.1 Replace `runFields`, `headsetRunFields`, display/input and separate switch factories in `packages/control-panel/ui/app.js` with rendering of `run-model.js` descriptors for Run and `openRunAdjust`; pass the fast script and retain only real geometry/focus/menu assertions in `test/run-field-layout-browser.test.ts` and `field-focus-ring-browser.test.ts`.
+- [ ] 4.2 Make parameter edits, platform presses/surface changes, refreshed projects/layout and save completions in `ui/app.js`/`ui/settings-writer.js` execute model effects and return generation-bound events; pass table-driven model traces plus thin Node adapter tests so rapid edits remain optimistic and save completion clears busy state without another platform branch.
+- [ ] 4.3 Declare Mouse/Hands/LEFT/RIGHT/Debug conditions in `ui/platform-declarations.js` and the Headset public declaration; have `renderDetail`, `mountSettingsTabs`, `applySettingsView` in `ui/app.js` render model-filtered tabs and active-tab effects; pass `test/run-model.test.ts` visibility/rollback matrices and the genuine keyboard/role cases in `test/settings-tabs-browser.test.ts`.
+- [ ] 4.4 Preserve Platform-row Dev server, Publish's absent lower card, non-Headset Embedded controls, Headset Run refusal, slot segment styling and native drag behavior in `ui/app.js`; pass the fast state/model set and affected page-only `test/platform-drag-browser.test.ts`/`platform-slot-width-browser.test.ts`, documenting any legitimate launch-only checks remaining outside generic consumers in this change's design.
+
+#### 5. Generic preset lifecycle, defaults and summaries
+
+- [ ] 5.1 Make `packages/control-panel/ui/run-presets.js` transport/menu adapters use `run-preset-model.js` operations instead of shape-derived kinds and copied keys; pass pure save/overwrite/duplicate/rename/delete/reorder/selection tests plus `test/run-presets-state.test.ts` for real storage compatibility.
+- [ ] 5.2 Replace `currentRunValues`, `applyRunValues`, `runPresetOptions`, `appRunPreset` and `runPresetKey` decisions in `ui/app.js` with declared model snapshots/patches; pass `test/run-preset-model.test.ts` cases for exact preference suffixes, legacy aliases, unavailable Hands retention, multi-select set equality and absent/default/forced-fullscreen equivalence.
+- [ ] 5.3 Replace `runValueChips` and reset/default branches in `ui/app.js` with model results using `ui/run-parameter-summary.js`; extend `test/run-parameter-summary.test.ts` and `test/run-declaration-parity.test.ts` for every platform's chip order, labels, hidden switches, Dev server exclusion and no cross-platform leakage.
+- [ ] 5.4 Reduce `test/browser-run-presets-browser.test.ts` and `test/headset-run-presets-browser.test.ts` to one fields/preset/platform wiring happy path each, add new `test/desktop-run-presets-browser.test.ts`, and preserve shared Save preset focus/title behavior through existing `test/preset-save-browser.test.ts`; run those targeted files with an explicit browser env rather than treating skips as passes.
+- [ ] 5.5 Remove obsolete Run/preset factories, chip arrays and parameter-key/platform-name exceptions from `ui/app.js`, `ui/run-presets.js` and `src/run-presets-state.ts`; re-read the named seams in design Start here and pass the fast model/API/storage sets, ensuring the renderer is only a field/tab/chip/effect adapter and docs reflect the actual public contract.
+
+#### 6. Declaration-only extensibility and final parity wiring
+
+- [ ] 6.1 Add a synthetic public packager declaration containing a new switch and dropdown in new `packages/control-panel/test/run-declaration-extension.test.ts` and append it to `test:run-model` in `packages/control-panel/package.json`; assert pure fields, preset projection/restore, Custom, reset, chips and conditional tabs using IDs absent from core, and prove removing either declaration entry fails without consumer edits.
+- [ ] 6.2 Add one `packages/control-panel/test/run-declaration-extension-browser.test.ts` fixture wiring smoke through real discovery/server-backed preset endpoints, saving/reloading/restoring non-default values; run it plus the three platform smokes, retire the now-duplicated U browser cases and account for the final 20-file browser inventory without introducing production Run fields or changing separately owned Headset packaging policy.
+- [ ] 6.3 Add only the bounded four-smoke command to the existing browser-capable Windows job in `.github/workflows/ci.yml`, preserving its prerequisite/public-build/leak steps and explicit installed-browser/short-scratch configuration; check that regular Node shards discover the pure suites and that skipped browsers cannot be reported as executed acceptance.
+- [ ] 6.4 Check applicable types/names/module-boundaries/prerequisite-pin/public-build/embedded-boundary commands listed in design against the final touched paths, run only relevant targeted checks locally with owned short scratch, document results/gaps/timings and all preserved assertion destinations in this change, then run strict OpenSpec/body validation and stop every owned disposable process; no full local suite, native/device proof, ready transition or merge is part of this implementation handoff.
+
+**Audit gaps the follow-up must close (from "Migration audit (task 3.6)"):**
+- Desktop/Browser Display and Input are locked while running only by the page-wide `lockSavedSettingsWhileRunning` (tooltip "Stop the app to change this"). Declare that lock: `disabledWhen` running.
+- The hidden-Hands `keepHand` decision in app.js should use `applyPresetValues`.
+- `fieldErrorSentence` has no Node test.
+- The server's `versionFrom` handling has no Node test.
+- These page decisions stay outside the models, and the follow-up must keep them:
+  - Headset-slot Run is disabled;
+  - the preset menu locks while the app runs;
+  - Run is refused while a save error is pending.
+- `headset-inputs-browser` asserts an old checkbox UI and is retired, not ported.
+
+**Review lessons. Keep them; each one has a regression test that must stay green.**
+- **Admission must match main exactly (cp2 B1).** Every legacy record main accepted must still load beside other presets; one refused record refuses the whole store. Headset records may carry host fields such as monitor, fullscreen and flat. Classification checks `legacyEnvelopeProblem` first, in main's order, with main's messages. Comparisons read records leniently.
+- **Admission must agree with the codec (cp2 B2).** A forced value must be one of the declared options, distinct and of the right type. `defaultSource` applies to switches only. Static options are never empty.
+- **Forced values depend on effective values (cp2 B3).** Resolve them by fixed-point iteration, independent of declaration order. Comparison uses the same effective values.
+- **One capability answer (cp2 B4).** When a declaration omits `capabilities`, admission uses the legacy packager capabilities, or else the target defaults. `platformRuns[*].capabilities` always equals `platformCapabilities`.
+- **Fullscreen fallback (cp2 F1).** With no saved preference, `manifestDefault` (`plugins.desktop.fullscreen`) decides; an explicit false still wins.
+- **Error text (cp2 F2).** Refusal messages are main's exact strings, pinned with anchored regexes. Never alternate between old and new text.
+- **A press during a 409 rebase (cp3 B1).** The rebase settles only the presses it carried. A newer choice pressed meanwhile is written afterwards and is never reported as saved by the older rebase.
+- **The owner comes from the registry entry (cp3 B2).** `applyPresetValues` and `runSnapshot` use the checked entry's owner (the declaration's platform). A caller never passes it, so values never land under `plugins.undefined`.
+- **Disabled display provider (cp3 F1).** This is a known main inconsistency, kept on purpose:
+  - Give the `displayUnavailable` fact only to `runFields`. The switch then shows the saved Fullscreen, as main's `desktopRunSwitches` does.
+  - The snapshot behind chips, presets and the Custom comparison never receives it, so the external display still counts as fullscreen there, as in main's `currentRunValues`.
+  - `BASELINE_DISABLED_PROVIDER` pins both answers. Correct it only through an explicit, separately approved change.
+- **The timed pure set stays pure (cp3 F2).** `test:run-model` starts no server and reads no files. HTTP and file-store cases live in ordinary Node suites, such as `platform-order-store.test.ts`.
+- **Write baselines by hand.** Copy expectations from main, or run main's actual functions; never compute them with the model under test. Review proofs ran main's real `app.js` functions over thousands of combinations (switch locks, input chips, display options, Headset queue interleavings). Expect the same depth of review for the page migration.
+
 ### Goal, in the person's own words
 
 > the run presets functionality is a shared contract, so we do not hardcode it for every platform; there is a shared API and all platforms use the presets system uniformly, so if an additional parameter is added to a platform it is supported by the preset system automatically, not hardcoded every time
@@ -247,8 +311,8 @@ Totals: **16 U + 2 S + 13 P + 3 M = 34**. Add one new `desktop-run-presets-brows
     cases are retired. Until then the browser files stay unchanged.
 - **Measured fast set** (`test:run-model`, 7 files, 83 cases, browser env unset, this Windows machine): one cold
   run and five warm runs took 997 / 1033, 988, 1003, 918, 943 ms wall (median warm 988 ms), 805–884 ms in the
-  runner. Pure case bodies total about 70 ms. One existing HTTP-fixture case in `platform-order.test.ts` adds about
-  276 ms.
+  runner. Pure case bodies total about 70 ms. The one HTTP-fixture case that once added about 276 ms now lives in
+  `platform-order-store.test.ts`, outside the timed set (review CP3-F2).
 
 ### Migration audit (task 3.6)
 

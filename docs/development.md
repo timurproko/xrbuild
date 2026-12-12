@@ -46,11 +46,12 @@ browser tests still mount the real panel page. No module bridge, source-path imp
 
 ### Fast Run/preset model tests
 
-The panel's Run fields, preset choices, summary chips, feature tabs, shared platform slot/order and queued settings
-saves are decided by pure modules (`packages/control-panel/ui/run-model.js`, `run-preset-model.js`,
+Pure modules decide the panel's Run fields, preset choices, summary chips, feature tabs, shared platform slot/order
+and queued settings saves (`packages/control-panel/ui/run-model.js`, `run-preset-model.js`,
 `platform-state.js`, `settings-save-state.js`, with `run-parameter-summary.js` and `platform-order.js`). They take
-supplied data and return data and effects; the page only renders and executes effects. Their table tests run in about
-a second with no browser, server or files:
+supplied data and return data and effects. Queued settings saves already run through them (`settings-writer.js` is a
+thin adapter); moving the rest of `ui/app.js` onto them follows in a separate change. Their table tests run in about a
+second with no browser, server or files (the HTTP slot-order store case is in `test/platform-order-store.test.ts`):
 
 ```bash
 pnpm --filter @xr-build/control-panel test:run-model
