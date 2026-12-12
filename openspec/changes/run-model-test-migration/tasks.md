@@ -7,6 +7,6 @@
 
 ## 2. Browser coverage retains only necessary or deferred integration checks
 
-- [ ] 2.1 Coordinate overlapping files with the page-migration owner; remove only precisely mapped cases whose real consumer wiring and corresponding browser smoke pass, split genuine page assertions into retained cases and explicitly list every blocked retirement without editing shipped code.
-- [ ] 2.2 Pass targeted changed browser and Node integration files, preserving real-page focus/drag/menu/rendering and server payload assertions; publish before/after browser files/cases, unit cases/table rows and measured runtimes including cold/five-warm fast-set timings and any execution blockers.
+- [x] 2.1 Coordinate overlapping files with the page-migration owner; remove only precisely mapped cases whose real consumer wiring and corresponding browser smoke pass, split genuine page assertions into retained cases and explicitly list every blocked retirement without editing shipped code.
+- [x] 2.2 Pass targeted changed browser and Node integration files, preserving real-page focus/drag/menu/rendering and server payload assertions; publish before/after browser files/cases, unit cases/table rows and measured runtimes including cold/five-warm fast-set timings and any execution blockers.
 - [ ] 2.3 Pass `pnpm check:types`, `pnpm check:names` and `node --test tools/module-boundaries/entries.test.mjs tools/module-boundaries/scan.test.mjs`; check the final diff is test/script-only apart from these planning artifacts, finish the assertion mapping, record gaps, stop owned processes and publish without a full local suite or waiting for CI.
