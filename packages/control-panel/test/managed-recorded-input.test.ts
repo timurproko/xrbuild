@@ -342,3 +342,14 @@ for (const trace of fixture.cases.filter(c => ['atomic-supported-track-refusal',
     await harness.run(trace);
   });
 }
+
+test('state-record support is negotiated explicitly into the target and pinned while a lease uses it', async t => {
+  const f = await setup(t, { register: false });
+  await f.authority.registerConsumer(f.permit, f.consumer.supported(), f.consumer, 1);
+  assert.equal(f.cap.targets().targets[0].stateRecords, 1);
+  const tracks = f.request.tracks.map(t => t.kind === 'mouse' ? { ...t, stateRecords: 1 as const } : t);
+  // A state-record track is admitted only by a target that negotiated state records.
+  f.authority.updateSupport(f.permit, f.consumer.supported());
+  assert.equal(f.cap.targets().targets[0].stateRecords, undefined);
+  await assert.rejects(f.adopt({ tracks }), /state-records-unavailable/);
+});

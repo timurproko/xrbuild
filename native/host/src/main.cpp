@@ -413,8 +413,15 @@ int main() {
     client->fullscreen = fullscreen;
     if (!iconRender && recordedBootstrap.is_object() && recordedBootstrap.at("root").contains("url")
         && recordedBootstrap.at("root").at("url").is_string() && recordedBootstrap.at("root").at("url").get<std::string>() == url) {
-      // Backend mode registry stays empty until kind implementations land; transport is not fidelity.
-      client->recordedInputLane = recordedinput::BrowserBridge::create(recordedBootstrap);
+      // Compiled Desktop backend: only the real native mouse sink. Keyboard and hands registries stay empty.
+      // It is available only on a mono page with Mouse selected; the runtime adapter must also report a bound surface.
+      client->recordedInputLane = recordedinput::BrowserBridge::create(recordedBootstrap,
+        [&] {
+          const bool available = sel.mouse && !stereo;
+          return nlohmann::json::array({{{"kind", "mouse"}, {"schema", "app-mouse-v1"}, {"mode", "default"}, {"available", available},
+            {"reason", available ? "" : !sel.mouse ? "mouse-disabled" : "stereo-view"}}});
+        },
+        [&](int& w, int& h) { return sel.mouse && !stereo && client->viewSize(w, h); });
       if (client->recordedInputLane) {
         client->recordedInput = client->recordedInputLane->authority();
         const auto receipt = nlohmann::json{{"version", 1}, {"url", client->recordedInputLane->url()}}.dump();
@@ -422,8 +429,15 @@ int main() {
       }
     }
     client->onShellClose = [&] { quit = true; };
-    presenter.onFocus = [client](bool focused) { client->focus(focused); };
-    presenter.onCaptureLost = [client] { client->captureLost(); };
+    // App-scoped focus/capture loss also cancels replay-owned mouse state natively; nothing is polled or activated.
+    presenter.onFocus = [client](bool focused) {
+      client->focus(focused);
+      if (!focused && client->recordedInputLane) client->recordedInputLane->mouseFocusLost();
+    };
+    presenter.onCaptureLost = [client] {
+      client->captureLost();
+      if (client->recordedInputLane) client->recordedInputLane->mouseFocusLost();
+    };
     client->onCursorStyle = [&](const std::string& style) {
       sceneCursor = style != "system";
       presenter.hideCursor = !sel.mouse || sceneCursor;
@@ -454,6 +468,17 @@ int main() {
       if (!sel.mouse) return;
       if (presenter.clientW() > 0) in.x = in.x * pageW / presenter.clientW();
       if (presenter.clientH() > 0) in.y = in.y * pageH / presenter.clientH();
+      // Replay-owned pointer: live input only updates app-scoped resync evidence and never enters CEF.
+      // Delivered live presses are tracked per button so replay adoption can cancel them natively.
+      if (client->recordedInputLane) {
+        recordedinput::mouse::LiveInput live;
+        live.action = in.action == nativeinput::MouseAction::Down ? live.Down : in.action == nativeinput::MouseAction::Up ? live.Up
+          : in.action == nativeinput::MouseAction::Wheel ? live.Wheel : live.Move;
+        live.button = in.button; // left/middle/right: the same 0..2 indices as the browser `button`
+        live.heldAfter = (in.flags & nativeinput::kLeftButton ? 1u : 0u) | (in.flags & nativeinput::kRightButton ? 2u : 0u) | (in.flags & nativeinput::kMiddleButton ? 4u : 0u);
+        live.x = in.x; live.y = in.y;
+        if (!client->recordedInputLane->liveMouse(live)) return;
+      }
       client->mouse(in);
     };
     // IME composition/commit goes to the page only with app keyboard input enabled.

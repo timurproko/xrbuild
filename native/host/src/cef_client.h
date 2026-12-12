@@ -271,6 +271,8 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     h_ = h;
     if (browser_) browser_->GetHost()->WasResized();
   }
+  /** Current app-surface view size (DIP; device scale is 1 in this windowless host). */
+  bool viewSize(int& w, int& h) const { w = w_; h = h_; return browser_ && w_ > 0 && h_ > 0; }
   /** Absolute page-pixel mouse input from the app window: move, left/middle/right buttons and wheel. */
   void mouse(const nativeinput::MouseInput& in) {
     if (!browser_) return;

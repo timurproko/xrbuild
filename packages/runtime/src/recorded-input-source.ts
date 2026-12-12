@@ -29,7 +29,7 @@ export class RecordedDigitalState {
   private held = new Set<string>(); private blocked = new Set<string>(); private buttons = 0; private blockedButtons = 0; private captures = new Set<number>();
   private mods = neutral(); private blockedMods = new Set<keyof RecordedModifiers>(); private keyBlockedMods = new Set<keyof RecordedModifiers>();
   private lastCommitted = 0; private composition: number | null = null; private blockedTransactions = new Set<number>(); private routes = new Map<number, string>();
-  snapshot() { return recordedInputCopy({ known: this.known, focused: this.focused, heldKeys: [...this.held].sort(), buttons: this.buttons, captures: [...this.captures].sort((a,b) => a-b), modifiers: this.mods, lastCommitted: this.lastCommitted }); }
+  snapshot() { return recordedInputCopy({ known: this.known, focused: this.focused, heldKeys: [...this.held].sort(), buttons: this.buttons, blockedButtons: this.blockedButtons, captures: [...this.captures].sort((a,b) => a-b), modifiers: this.mods, lastCommitted: this.lastCommitted }); }
   restore(value: RecordedDigitalCheckpoint) {
     const s = recordedInputCopy(value, 65536), fields = ['known','keys','buttons','captures','modifiers','focused','lastCommitted','compositionId'];
     check(s && Object.keys(s).every(k => fields.includes(k)) && typeof s.known === 'boolean' && typeof s.focused === 'boolean' && Array.isArray(s.keys) && s.keys.length <= 256 && s.keys.every(k => typeof k === 'string' && k.length > 0 && k.length <= 160) && new Set(s.keys).size === s.keys.length && Number.isInteger(s.buttons) && s.buttons >= 0 && s.buttons <= 31 && Array.isArray(s.captures) && s.captures.length <= 32 && s.captures.every(Number.isSafeInteger) && s.captures.every(n => n >= 0) && new Set(s.captures).size === s.captures.length && s.modifiers && Object.keys(neutral()).length === Object.keys(s.modifiers).length && Object.keys(neutral()).every(k => typeof s.modifiers[k as keyof RecordedModifiers] === 'boolean') && (s.lastCommitted === undefined || Number.isSafeInteger(s.lastCommitted) && s.lastCommitted >= 0) && (s.compositionId === undefined || s.compositionId === null || Number.isSafeInteger(s.compositionId) && s.compositionId > 0), 'invalid-checkpoint');
@@ -77,6 +77,8 @@ export class RecordedDigitalState {
       const bit = d.button >= 0 ? [1,4,2,8,16][d.button] : 0;
       if (silent) { this.blockedButtons = d.buttons; this.observeModifiers(d.modifiers, true); return []; }
       if (!this.known || !this.focused) return [];
+      // A neutral or partial held-button snapshot re-arms blocked buttons it no longer holds.
+      if (d.action !== 'down') this.blockedButtons &= d.buttons | this.buttons;
       // A mouse-only track supplies its own neutral/fresh modifier evidence; no keyboard up is required.
       this.observeModifiers(d.modifiers, false);
       if (d.action === 'down') { if (this.blockedButtons & bit || this.buttons & bit) return []; this.buttons |= bit; }
