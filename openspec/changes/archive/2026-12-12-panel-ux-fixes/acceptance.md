@@ -26,9 +26,9 @@ The maintainer integration decision accepts these scenarios:
     "DEBUG appears only where the selected platform supports the in-app overlay, and Headset Play stays disabled before any work starts.",
     "Controller mapping lists start with None, and the approved illustration toggles menus and tints the hovered control."
   ],
-  "archiveDigest": "f1b50d64d63cc1cc8ac505ba611fdac1d772050291a2cd17bd98b529b5f0c388",
-  "specDigest": "4a9e9b480c7cf0ea3bbb676616d70d36a48d3619e38107fe5027764cd4b33ab9",
-  "tasksDigest": "d3c17168f4e12c34692078b9e07f22326d99fde775bf7b22bfd073221cc70181",
+  "archiveDigest": "91a917c5a905cab2f9faf856b93402d903f97b08a155ec4ccf4c1e9d60eb9312",
+  "specDigest": "eb40ed0e12d8c1e014ff3a47df838c69b63e0376e6f8b51b62f76af44d06df14",
+  "tasksDigest": "8e8b15e3c5a23326f67aabd9accc2e8fb0663b97199c9d8cddf6939e6b44cf3f",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
