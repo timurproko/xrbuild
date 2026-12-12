@@ -20,7 +20,8 @@ const between = (start: string, end: string) => {
   return source.slice(a, b);
 };
 const seams = between('/** Run toggles', '/** Launch backend: what the running app reports') +
-  between('// Run presets (workspace-wide)', 'const runValueChips');
+  between('// Run presets (workspace-wide)', 'const runValueChips') +
+  between('const autoCursorFor =', '/**\n * The cursor itself');
 const models = { ...pageModel, ...presetModel, ...runModel, runValues, sameRunValues, runPresetKind, headsetRunValues };
 
 function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
@@ -46,7 +47,7 @@ function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
     renderDetail: () => trace.push(['render']), loadProjects: async () => { trace.push(['reload']); }, report: () => {},
   };
   const api = new Function('io', 'model', `const {${Object.keys(io)}}=io; const {${Object.keys(models)}}=model; ${seams}
-    return { currentRunValues, applyRunValues, appRunOption, setAppRunOption, runPresetKey, appRunPreset, runPresetOptions, chooseRunPreset, projectRunView };`)(io, models);
+    return { currentRunValues, applyRunValues, appRunOption, setAppRunOption, runPresetKey, appRunPreset, runPresetOptions, chooseRunPreset, projectRunView, autoCursorFor };`)(io, models);
   return { p, api, trace, prefs, plugins, settle, reject };
 }
 
@@ -116,10 +117,13 @@ test('literal failure: choose happens before apply, failed save keeps preference
   assert.equal(f.trace.some(row => row[0] === 'reload'), false);
 });
 
-test('literal wrong-owner and running refusals happen before any write', async () => {
-  const f = fixture({ target: 'webxr' });
+test('literal wrong-owner and running refusals happen before any write, even with legacy-only preferences', async () => {
+  const f = fixture({ target: 'webxr' }, { prefs: { 'panel.fullscreen.app-id': '1', 'panel.flat.app-id.webxr:': '1' } });
+  const before = structuredClone(f.p.manifest), prefs = [...f.prefs];
   await assert.rejects(f.api.applyRunValues(f.p.id, BASELINE_RESET.desktop), /^Error: Choose a Run preset for the selected platform$/);
   assert.deepEqual(f.trace, []);
+  assert.deepEqual(f.p.manifest, before);
+  assert.deepEqual([...f.prefs], prefs);
   const running = fixture({}, { running: true });
   await assert.rejects(running.api.applyRunValues(running.p.id, BASELINE_RESET.desktop), /^Error: Stop the app to change its Run values$/);
   assert.deepEqual(running.trace, []);
@@ -141,6 +145,21 @@ test('the actual page binds a plugin preset to its served owner, not the legacy 
   const before = structuredClone(f.p.manifest), length = f.trace.length;
   await assert.rejects(f.api.applyRunValues(f.p.id, { ...preset, runPlatform: 'workspace:other/visor' }), /Choose a Run preset for the selected platform/);
   assert.deepEqual(f.p.manifest, before); assert.equal(f.trace.length, length);
+});
+
+test('Auto cursor preview uses backend model values, not an owner-qualified preset or similarly named plugin parameter', () => {
+  const checked = validateRunDeclaration({ version: 1, platform: 'visor', presets: { kind: 'visor' }, parameters: [{ id: 'flat', label: 'Plugin flag', control: 'switch', default: true }], tabs: [{ feature: 'mouse' }] });
+  assert.ok(checked.ok);
+  for (const [platform, display, flat, expected] of [
+    [undefined, 'desktop', false, 'system'], [undefined, 'stereo-panel', false, 'arrow'], [undefined, 'stereo-panel', true, 'system'],
+    ['visor', 'desktop', false, 'system'], ['visor', 'stereo-panel', false, 'arrow'], ['visor', 'stereo-panel', true, 'system'],
+  ] as const) {
+    const f = fixture({ kind: 'app', platform, display, inputs: ['mouse'] }, { prefs: { 'panel.flat.pref-id': flat ? '1' : '0' } });
+    f.plugins.platformRuns.visor = checked.declaration;
+    f.plugins.platformRunOwners.visor = { runPlatform: 'workspace:packager/visor', builds: { target: 'host' } };
+    if (platform) assert.deepEqual(f.api.currentRunValues(f.p), { runPlatform: 'workspace:packager/visor', parameters: { flat: true } });
+    assert.equal(f.api.autoCursorFor(f.p), expected, `${platform ?? 'Desktop'} ${display} flat=${flat}`);
+  }
 });
 
 test('literal selected/Custom comparison: sets, forced fullscreen and Dev server exclusion', () => {

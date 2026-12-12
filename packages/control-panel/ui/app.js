@@ -2999,12 +2999,14 @@ async function applyRunValues(id, values) {
   const p = allProjects().find((project) => project.id === id);
   if (!p?.manifest) throw new Error('The app is no longer listed');
   if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
-  const view = projectRunView(p);
-  if (!view) throw new Error('Choose a Run preset for the selected platform');
+  const registry = panelRunRegistry(), entry = runEntryFor(registry, p.manifest);
+  if (!entry) throw new Error('Choose a Run preset for the selected platform');
   const previousManifest = p.manifest;
   let patch;
   try {
-    patch = applyPresetValues(view.entry, presetValues(panelRunRegistry(), view.entry, values), { manifest: previousManifest, facts: view.valueFacts, runDefaults: p.runDefaults });
+    // Ownership refusal precedes projectRunView's preference reads (which may copy a legacy alias).
+    const preset = presetValues(registry, entry, values), view = projectRunView(p);
+    patch = applyPresetValues(entry, preset, { manifest: previousManifest, facts: view.valueFacts, runDefaults: p.runDefaults });
   } catch (error) { throw new Error(error.message); }
   for (const [name, on] of Object.entries(patch.preferences)) setAppRunOption(name, p, on);
   const saving = settingsWriter.enqueue(p.id, previousManifest, patch.manifest);
@@ -3110,7 +3112,11 @@ const loadCursorDrawing = () => cursorDrawingLoad ??= import('/sdk/interaction/c
   .then((module) => { cursorDrawing = module; if (selected()) renderDetail(true); })
   .catch(() => { /* no preview; the choice still works */ });
 /** Auto as the run will resolve it: the scene arrow in 3D on a panel display, the system pointer otherwise. */
-const autoCursorFor = (p) => { const run = currentRunValues(p); return run && !run.flat && run.display !== 'desktop' ? 'arrow' : 'system'; };
+const autoCursorFor = (p) => {
+  // Cursor is a backend setting: observe the host/Browser declaration, not a plugin's own parameter record.
+  const run = projectRunView(p, { ...p.manifest, platform: undefined })?.snapshot.effective;
+  return run && !run.flat && run.display.display !== 'desktop' ? 'arrow' : 'system';
+};
 /**
  * The cursor itself, whole, as the runtime draws it: the scene arrow, the drawn system pointer (System, and Auto where it
  * resolves to the system pointer), or the ring. A data URL and its width-to-height ratio, made once per style; null before
