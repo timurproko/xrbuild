@@ -51,6 +51,15 @@ Headset Build SHALL require a live canonical HTTPS publication matching the curr
 - **WHEN** publication status is checking, unavailable or failed, or the route is not usable HTTPS
 - **THEN** Build stays disabled with the existing pending or unavailable presentation and Publish recovery action rather than claiming current publication
 
+#### Scenario: Asynchronous publication becomes live
+- **WHEN** a successful Publish is pending and its exact recorded release later becomes live with matching current inputs
+- **THEN** Headset Build becomes available subject to existing gates without a second Publish or read-time storage mutation
+- **AND** a requested but not live release cannot enable Build
+
+#### Scenario: Packaging-only changes
+- **WHEN** only the APK identity or package version changes without changing published content or effective Headset settings
+- **THEN** a matching current publication remains current
+
 #### Scenario: Status changes after the page was shown
 - **WHEN** a direct Build request races an app change, publication replacement or unpublish
 - **THEN** server admission rechecks current inputs and publication identity and refuses a mismatch without starting packaging or replacing previous output
@@ -63,6 +72,15 @@ Headset SHALL retain the shared declared Run fields and presets: Input with Hand
 - **WHEN** the person saves, reloads, edits or applies a Headset preset
 - **THEN** declared values, defaults, Custom comparison, summary chips, conditional fields and LEFT/RIGHT mapping behavior remain as delivered by the shared Run declaration
 - **AND** there is no Embedded or startup field or chip
+
+#### Scenario: Defaults and conditional fields
+- **WHEN** a Headset app has no explicit input, model or ray settings
+- **THEN** Hands and Controllers are enabled, Controller models defaults to Realistic and Hand ray defaults off
+- **AND** model choices are ordered Off, Realistic, Simple ray; models appear only with Controllers and Hand ray only with Hands, preserving hidden values
+
+#### Scenario: Mapping bindings change under the same schema ID
+- **WHEN** a selected mapping's resolved bindings change while its saved ID stays the same
+- **THEN** the app requires republishing before Headset Build and the next published page carries the changed bindings
 
 #### Scenario: Published settings match the package
 - **WHEN** the person publishes and builds with a selected Headset preset or Custom settings
