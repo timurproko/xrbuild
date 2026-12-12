@@ -6,6 +6,10 @@
 //   * sub-processes are this same exe: CefExecuteProcess first thing in main
 //   * release every CefRefPtr before CefShutdown, or it fails fast (0xC0000409)
 //   * windowsx.h macros must not reach the CEF headers
+#include <windows.h>
+#include <imm.h>
+#pragma comment(lib, "imm32.lib")  // IME composition of the app window
+#include <algorithm>
 #include <functional>
 #include <set>
 #include <string>
@@ -267,14 +271,65 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     h_ = h;
     if (browser_) browser_->GetHost()->WasResized();
   }
-  void mouse(int x, int y, bool down, bool up) {
+  /** Absolute page-pixel mouse input from the app window: move, left/middle/right buttons and wheel. */
+  void mouse(const nativeinput::MouseInput& in) {
     if (!browser_) return;
+    static_assert(nativeinput::kShift == unsigned(EVENTFLAG_SHIFT_DOWN) && nativeinput::kControl == unsigned(EVENTFLAG_CONTROL_DOWN) &&
+                  nativeinput::kAlt == unsigned(EVENTFLAG_ALT_DOWN) && nativeinput::kLeftButton == unsigned(EVENTFLAG_LEFT_MOUSE_BUTTON) &&
+                  nativeinput::kMiddleButton == unsigned(EVENTFLAG_MIDDLE_MOUSE_BUTTON) && nativeinput::kRightButton == unsigned(EVENTFLAG_RIGHT_MOUSE_BUTTON));
     CefMouseEvent e;
-    e.x = x;
-    e.y = y;
-    e.modifiers = down ? EVENTFLAG_LEFT_MOUSE_BUTTON : 0;
-    if (down || up) browser_->GetHost()->SendMouseClickEvent(e, MBT_LEFT, up, 1);
-    else browser_->GetHost()->SendMouseMoveEvent(e, false);
+    e.x = in.x;
+    e.y = in.y;
+    e.modifiers = in.flags;
+    const auto button = in.button == nativeinput::kRight ? MBT_RIGHT : in.button == nativeinput::kMiddle ? MBT_MIDDLE : MBT_LEFT;
+    switch (in.action) {
+      case nativeinput::MouseAction::Down: browser_->GetHost()->SendMouseClickEvent(e, button, false, 1); break;
+      case nativeinput::MouseAction::Up: browser_->GetHost()->SendMouseClickEvent(e, button, true, 1); break;
+      case nativeinput::MouseAction::Wheel: browser_->GetHost()->SendMouseWheelEvent(e, in.wheelX, in.wheelY); break;
+      default: browser_->GetHost()->SendMouseMoveEvent(e, false);
+    }
+  }
+  /** IME composition in progress: the page shows it as an uncommitted composition. */
+  void imeCompose(const std::wstring& text, int cursor) {
+    if (!browser_) return;
+    CefCompositionUnderline line;
+    line.range = CefRange(0, static_cast<uint32_t>(text.size()));
+    line.style = CEF_CUS_SOLID;
+    const auto at = static_cast<uint32_t>(cursor < 0 ? text.size() : (std::min)(static_cast<size_t>(cursor), text.size()));
+    browser_->GetHost()->ImeSetComposition(text, {line}, CefRange::InvalidRange(), CefRange(at, at));
+    composing_ = true;
+  }
+  void imeCommit(const std::wstring& text) {
+    if (!browser_) return;
+    browser_->GetHost()->ImeCommitText(text, CefRange::InvalidRange(), 0);
+    composing_ = false;
+  }
+  void imeCancel() {
+    if (browser_ && composing_) browser_->GetHost()->ImeCancelComposition();
+    composing_ = false;
+  }
+  /** Win32 IME messages of the app window; true when consumed (no default composition UI or IME chars). */
+  bool ime(HWND window, UINT msg, LPARAM l) {
+    if (!browser_) return false;
+    if (msg == WM_IME_STARTCOMPOSITION) return true;
+    if (msg == WM_IME_ENDCOMPOSITION) { imeCancel(); return true; }
+    if (msg != WM_IME_COMPOSITION) return false;
+    HIMC context = ImmGetContext(window);
+    if (!context) return false;
+    const auto read = [&](DWORD index) {
+      const LONG bytes = ImmGetCompositionStringW(context, index, nullptr, 0);
+      std::wstring text(bytes > 0 ? static_cast<size_t>(bytes) / sizeof(wchar_t) : 0, L'\0');
+      if (bytes > 0) ImmGetCompositionStringW(context, index, text.data(), bytes);
+      return text;
+    };
+    if (l & GCS_RESULTSTR) imeCommit(read(GCS_RESULTSTR));
+    if (l & GCS_COMPSTR) {
+      const auto text = read(GCS_COMPSTR);
+      const int cursor = (l & GCS_CURSORPOS) ? LOWORD(ImmGetCompositionStringW(context, GCS_CURSORPOS, nullptr, 0)) : -1;
+      if (text.empty()) imeCancel(); else imeCompose(text, cursor);
+    }
+    ImmReleaseContext(window, context);
+    return true;
   }
   void focus(bool focused) {
     focused_ = focused;
@@ -308,6 +363,6 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
  private:
   int w_, h_;
   CefRefPtr<CefBrowser> browser_;
-  bool closed_ = false, focused_ = true;
+  bool closed_ = false, focused_ = true, composing_ = false;
   PageShell shell_;
 };

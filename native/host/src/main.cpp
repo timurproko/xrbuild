@@ -450,12 +450,14 @@ int main() {
     // Mouse on the window -> page pixels across the whole page, so that
     // (clientX - rect.left) / rect.width is the position on the panel for any canvas,
     // mono or side by side. The SDK's hand pointer follows the same rule.
-    presenter.onMouse = [&](int x, int y, bool down, bool up) {
+    presenter.onMouse = [&](nativeinput::MouseInput in) {
       if (!sel.mouse) return;
-      int px = presenter.clientW() > 0 ? x * pageW / presenter.clientW() : x;
-      int py = presenter.clientH() > 0 ? y * pageH / presenter.clientH() : y;
-      client->mouse(px, py, down, up);
+      if (presenter.clientW() > 0) in.x = in.x * pageW / presenter.clientW();
+      if (presenter.clientH() > 0) in.y = in.y * pageH / presenter.clientH();
+      client->mouse(in);
     };
+    // IME composition/commit goes to the page only with app keyboard input enabled.
+    presenter.onIme = [&](UINT m, WPARAM, LPARAM l) { return sel.keyboard && client->ime(presenter.hwnd(), m, l); };
     auto debugShortcut = DebugShortcut::fromConfig(fileCfg);
     presenter.onKey = [&](UINT m, WPARAM w, LPARAM l) {
       const bool character = m == WM_CHAR || m == WM_SYSCHAR;
@@ -953,6 +955,7 @@ int main() {
     }
     // CefShutdown still pumps window messages: a mouse move must not reach the released client.
     presenter.onMouse = nullptr;
+    presenter.onIme = nullptr;
     presenter.onFocus = nullptr;
     presenter.onCaptureLost = nullptr;
     presenter.onKey = nullptr;
