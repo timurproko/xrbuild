@@ -256,3 +256,34 @@ test('Fullscreen without a saved preference follows the app\'s run defaults or i
     assert.equal(readParameter(param(d, 'flat'), { manifest: { plugins: { desktop: { fullscreen: true } } }, preferences: {} }), false, 'only Fullscreen has the manifest fallback');
   }
 });
+
+// ---- Migration audit (task 3.6): literal answers copied from headset-inputs- and run-field-layout-browser ----
+test('Headset Input combinations: the same fields in the Run tab and the Run dialog, stored as membership flags', () => {
+  const inputs = param(HEADSET_DECLARATION, 'inputs');
+  const rows: Array<[string[], string[], object]> = [
+    [[], ['inputs'], { headset: { hands: false, controllers: false } }],
+    [['hand'], ['inputs', 'handRay'], { headset: { controllers: false } }],
+    [['controller'], ['inputs', 'controllerModels'], { headset: { hands: false } }],
+    [['hand', 'controller'], ['inputs', 'handRay', 'controllerModels'], {}],
+  ];
+  for (const [chosen, ids, manifest] of rows) {
+    const values = freeze({ ...runSnapshot(HEADSET_DECLARATION, {}).values, inputs: chosen });
+    assert.deepEqual(runFields(HEADSET_DECLARATION, { values }).map(f => f.id), ids, `Run tab ${chosen}`);
+    assert.deepEqual(runFields(HEADSET_DECLARATION, { values, dialog: true }).map(f => f.id), ids, `Run dialog ${chosen}`);
+    assert.deepEqual(writeParameter(inputs, chosen, freeze({})).manifest, manifest, `stored ${chosen}`);
+  }
+});
+
+test('Headset edits in the headset-inputs browser order store only what differs from the defaults', () => {
+  const [inputs, ray, models] = ['inputs', 'handRay', 'controllerModels'].map(id => param(HEADSET_DECLARATION, id));
+  const steps: Array<[any, unknown, object]> = [
+    [inputs, ['hand'], { headset: { controllers: false } }],
+    [inputs, ['hand', 'controller'], {}],
+    [ray, true, { headset: { handRay: true } }],
+    [inputs, ['controller'], { headset: { handRay: true, hands: false } }],
+    [models, 'off', { headset: { handRay: true, hands: false, controllerModels: 'off' } }],
+    [models, 'realistic', { headset: { handRay: true, hands: false } }],
+  ];
+  let manifest: object = freeze({});
+  for (const [p, value, expected] of steps) { manifest = freeze(writeParameter(p, value, manifest).manifest); assert.deepEqual(manifest, expected, `${p.id} = ${JSON.stringify(value)}`); }
+});

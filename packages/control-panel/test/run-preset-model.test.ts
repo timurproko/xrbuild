@@ -97,3 +97,13 @@ test('only the latest background read applies, and it redraws an open idle menu 
   assert.deepEqual(readOutcome({ sequence: 2, latest: 2, current: s, next: t, open: false }), { apply: true, redraw: false });
   assert.deepEqual(readOutcome({ sequence: 2, latest: 2, disposed: true, current: s, next: t, open: true }), { apply: false, redraw: false });
 });
+
+// ---- Migration audit (task 3.6): run-effective-inputs- and package-fullscreen-browser ----
+test('a preset saved with an unoffered saved Hands holds the visible inputs; applying it keeps that Hands saved; no chosen preset is Custom', () => {
+  const snap = runSnapshot(entry.desktop.declaration, { manifest: freeze({ inputs: ['mouse', 'keyboard', 'hand'] }), facts: { handsAvailable: false } });
+  const record = presetRecord(entry.desktop, snap.effective);
+  assert.deepEqual(record, { display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: false, flat: false });
+  assert.deepEqual(applyPresetValues(entry.desktop, snap.effective, { manifest: freeze({ inputs: ['mouse', 'keyboard', 'hand'] }), facts: { handsAvailable: false } }).manifest.inputs, ['mouse', 'keyboard', 'hand']);
+  const view = presetMenuView({ registry, entry: entry.desktop, store: { presets: freeze([{ id: 'd1', name: 'Desk', ...record }]), revision: 'r1' }, chosen: '', values: snap.effective });
+  assert.equal(view.selected, CUSTOM_RUN, 'with no preset chosen, RUN shows Custom even when a preset holds the same values');
+});

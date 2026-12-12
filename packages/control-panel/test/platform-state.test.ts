@@ -399,3 +399,85 @@ test('order and selection are distinct state: a drop touches no project slot, a 
   assert.deepEqual(Object.keys(s.state).sort(), ['pins', 'projects', 'requests']);
   assert.deepEqual(s.storage, { [SLOT]: 'alt' });
 });
+
+// ---- Migration audit (task 3.6): platform-slot-rollback-, platform-slot-sync-, platform-switch- and run-keeps-tab-browser ----
+
+test('each shared slot shows its platform on every surface (platform-slot-sync)', () => {
+  const rows: [string, (string | null)[]][] = [['desktop', ['host:', 'host:', 'host:']], ['alt', ['webxr:', 'host:station', 'webxr:']], ['headset', ['webxr:headset', 'webxr:headset', 'webxr:headset']]];
+  for (const [slot, choices] of rows) assert.deepEqual(['display', 'build', 'publish'].map(surface => slotChoice(freeze({ [SLOT]: slot }), 'a', surface)), choices, slot);
+});
+
+// The browser matrix: 1-3 queued presses (each ending on Headset), with or without a switch to Build, the first or the
+// last write failing with 500, 409 (the rebase fails too) or 400. Expected, from the browser test: the first write
+// failing keeps the original platform and slot; only the queued write failing keeps press 1's; returning to Run saves it.
+const ROLLBACK_SLOT: Record<string, string> = { 'host:': 'desktop', 'webxr:': 'alt', 'webxr:headset': 'headset' };
+const ROLLBACK_PRESSES = [['webxr:headset'], ['webxr:', 'webxr:headset'], ['webxr:', 'host:', 'webxr:headset']];
+const ROLLBACK_CASES = ROLLBACK_PRESSES.flatMap(presses => [false, true].flatMap(switched => (presses.length > 1 ? ['first', 'last'] : ['first']).flatMap(fail =>
+  [500, 409, 400].map(status => ({ presses, switched, fail, status, confirmed: fail === 'first' ? 'host:' : presses[0] })))));
+test('platform presses and writes together: a failed or refused write leaves the slot on the last confirmed platform', () => {
+  const facts = (current: string) => project({ current, options: { display: ['host:', 'webxr:', 'webxr:headset'], build: ['host:', 'webxr:headset'] } });
+  for (const c of ROLLBACK_CASES) {
+    const s = selection({ [SLOT]: 'desktop', 'panel.surface': 'display' }), w = saves(), writes: any[] = [];
+    let saved = 'host:', shown = 'host:', puts = 0, failFrom = c.fail === 'first' ? 1 : 2;
+    const toSelection = (event: any, context: any = {}) => { for (const e of s.send(event, context) as any[]) if (e.type === 'save-platform') toSaves({ type: 'save-request', projectId: 'a', choice: e.choice, request: e.request }); };
+    const toSaves = (event: any) => { for (const e of w.send(event, { projectExists: true }) as any[]) {
+      if (e.type === 'preview-platform') shown = e.choice;
+      if (e.type === 'write-platform' || e.type === 'rebase-platform') writes.push(e);
+      if (e.type === 'settle') toSelection({ type: 'platform-settled', request: e.request, saved: e.saved, ...(e.error ? { error: e.error } : {}) });
+    } };
+    const answer = () => {
+      const e = writes.shift(), error = new Error(String(c.status));
+      if (++puts >= failFrom) toSaves(e.type === 'rebase-platform' ? { type: 'rebase-settled', projectId: 'a', status: c.status, error }
+        : { type: 'save-failed', projectId: 'a', status: c.status, error, ...(c.status === 400 ? { fields: [{ field: 'platform', message: 'Refused' }] } : {}) });
+      else { saved = e.choice; toSaves({ type: e.type === 'rebase-platform' ? 'rebase-settled' : 'save-written', projectId: 'a' }); }
+    };
+    const name = `${c.presses.join(' > ')}${c.switched ? ', then Build' : ''}, ${c.fail} write fails with ${c.status}`;
+    c.presses.forEach((choice, i) => toSelection({ type: 'platform-press', projectId: 'a', surface: 'display', choice, request: `p${i}` }));
+    if (c.switched) toSelection({ type: 'surface-switch', projectId: 'a', surface: 'build', request: 's1' }, { project: facts(shown) });
+    while (writes.length) answer();
+    assert.deepEqual([s.storage[SLOT], saved], [ROLLBACK_SLOT[c.confirmed], c.confirmed], name);
+    if (!c.switched) continue;
+    failFrom = Infinity;
+    toSelection({ type: 'surface-switch', projectId: 'a', surface: 'display', request: 's2' }, { project: facts(saved) });
+    while (writes.length) answer();
+    assert.deepEqual([s.storage[SLOT], saved], [ROLLBACK_SLOT[c.confirmed], c.confirmed], `${name}: returning to Run never saves the rejected platform`);
+  }
+});
+
+test('the pending platform choice lives in the write state, so a projects reload while it saves keeps it (platform-switch)', () => {
+  const w = saves();
+  w.send({ type: 'save-request', projectId: 'a', choice: 'host:station', request: 'p1' });
+  w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:headset', request: 'p2' });
+  assert.deepEqual(w.state, { writes: { a: { choice: 'host:station', requests: ['p1'], queued: { choice: 'webxr:headset', requests: ['p2'] }, rebasing: null } } }, 'the newest pending choice is kept');
+  w.send({ type: 'save-written', projectId: 'a' });
+  w.send({ type: 'save-request', projectId: 'a', choice: 'host:', request: 'p3' });
+  w.send({ type: 'save-written', projectId: 'a' });
+  w.send({ type: 'save-request', projectId: 'a', choice: 'host:', request: 'p4' });
+  w.send({ type: 'save-failed', projectId: 'a', status: 500, error: new Error('Fixture refusal') });
+  assert.deepEqual(w.state, { writes: {} }, 'no pending choice lingers after a failed save');
+});
+
+test('Run from Build or Publish: the Run tab\'s platform where Browser is not offered, Publish unpinned, idle traffic holds a starting pin (run-keeps-tab)', () => {
+  const noBrowser = (current: string) => project({ current, options: { display: ['host:', 'webxr:headset'], build: ['host:', 'host:station', 'webxr:headset'] } });
+  const s = selection({ [SLOT]: 'alt', 'panel.surface': 'build' });
+  assert.deepEqual(s.send({ type: 'run-press', projectId: 'a', pin: 'pin1', request: 'r1' }, { project: noBrowser('host:station') }), [save('host:', 'r1')]);
+  assert.deepEqual(s.state.pins.a, { id: 'pin1', surface: 'build', choice: 'host:station', starting: true, releasing: false }, 'Build keeps Station, the version source');
+  assert.deepEqual(s.send({ type: 'release-pins' }, { run: { phase: 'idle', projectId: null as any }, jobs: [{ kind: 'build', projectId: 'a', state: 'running' }], projects: { a: noBrowser('host:') } }), [],
+    'a job event and an idle run event mid-save do not release the starting pin');
+  const pub = selection({ [SLOT]: 'alt', 'panel.surface': 'publish' });
+  assert.equal(runPlatformChoice(noBrowser('host:'), pub.storage, 'publish'), null, 'Publish runs the app\'s Run platform as saved');
+  assert.deepEqual(pub.send({ type: 'run-press', projectId: 'a', pin: 'x', request: 'r2' }, { project: noBrowser('host:') }), []);
+  assert.equal(projectSurface(noBrowser('host:'), pub.storage, pub.state.pins.a), 'publish', 'Publish stays selected');
+});
+
+test('a Run drag saved, then a newer Build drag refused: both surfaces roll back to the Run drag (platform-drag)', () => {
+  const o = order(LAYOUT);
+  o.send({ type: 'order-drop', slots: ['alt', 'desktop', 'headset'] });
+  o.send({ type: 'order-drop', slots: ['headset', 'alt', 'desktop'] });
+  o.send({ type: 'order-write-acked', saved: { revision: 2, platformSlots: ['alt', 'desktop', 'headset'] } });
+  assert.deepEqual(o.send({ type: 'order-write-failed', error: { message: 'fixture layout refused' } }), [{ type: 'read-order' }]);
+  o.send({ type: 'order-read-settled', saved: { revision: 2, platformSlots: ['alt', 'desktop', 'headset'] } });
+  assert.deepEqual(platformOrderFor(o.state.layout, 'display'), ['webxr:', 'host:', 'webxr:headset']);
+  assert.deepEqual(platformOrderFor(o.state.layout, 'build'), ['host:station', 'host:', 'webxr:headset']);
+  assert.equal(o.state.pending, 0);
+});

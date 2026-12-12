@@ -135,3 +135,34 @@ test('retryBase takes every before-value from the latest manifest and clears the
   assert.deepEqual(prepareWrite(writeBatch(retried), freeze({ inputs: ['keyboard'] })), { manifest: { inputs: ['replay'] } });
   assert.deepEqual(overlayManifest(undefined, freeze({ inputs: ['simulated'] })), { inputs: ['simulated'] });
 });
+
+// ---- Migration audit (task 3.6): run-switch-instant- and settings-writer-cross-field-browser traces ----
+test('five quick Hand ray presses while the first write is held end on, also after that write is acknowledged', () => {
+  const off = { name: 'Demo' }, on = { name: 'Demo', headset: { handRay: true } };
+  let s: any = enqueueEdits(undefined, freeze(off), freeze(on));
+  const first = writeBatch(s);
+  let shown = overlayManifest(s, freeze(off));
+  for (const [next, expected] of [[off, off], [on, on], [off, off], [on, on]]) {
+    s = freeze(enqueueEdits(s, freeze(structuredClone(shown)), freeze(structuredClone(next))));
+    shown = overlayManifest(s, freeze(off));
+    assert.deepEqual(shown, expected, 'each press shows at once');
+  }
+  s = acknowledge(s, first, freeze(on));
+  assert.deepEqual(overlayManifest(s, freeze(on)), on, 'five presses end on');
+});
+
+test('Hand ray on (held), off, Controllers on, Hand ray on keeps both last choices', () => {
+  const base = { name: 'Demo', headset: { controllers: false } }, ray = { name: 'Demo', headset: { controllers: false, handRay: true } };
+  let s: any = enqueueEdits(undefined, freeze(base), freeze(ray));
+  const first = writeBatch(s);
+  let shown: any = overlayManifest(s, freeze(base));
+  for (const next of [{ name: 'Demo', headset: { controllers: false } }, { name: 'Demo' }, { name: 'Demo', headset: { handRay: true } }]) {
+    s = enqueueEdits(s, freeze(structuredClone(shown)), freeze(next));
+    shown = overlayManifest(s, freeze(base));
+  }
+  assert.deepEqual(shown, { name: 'Demo', headset: { handRay: true } });
+  s = acknowledge(s, first, freeze(ray));
+  const final = prepareWrite(writeBatch(s), freeze(ray)).manifest;
+  assert.notEqual(final?.headset?.controllers, false, 'the last Controllers choice (on) is saved');
+  assert.equal(final?.headset?.handRay, true, 'the last Hand ray choice (on) is saved');
+});

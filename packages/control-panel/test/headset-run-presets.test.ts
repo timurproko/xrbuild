@@ -117,3 +117,23 @@ test('over HTTP, the discovered Headset owner supplies its declaration, and its 
   state = (await call('GET', '/run/presets')).body;
   assert.equal(state.presets.length, 1);
 });
+
+// Moved from headset-mouse-browser (migration audit, task 3.6): what a Headset build packages carries no host
+// configuration, so no cursor or cursor scale; a host build carries both (Settings > Mouse).
+test('a Headset build packages no cursor; a host build carries cursor and scale', async t => {
+  const { REPO } = await import('../src/env.ts');
+  const { createServer } = await import('../src/server.ts');
+  const { freePort } = await import('../src/host-runner.ts');
+  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts')); await fs.mkdir(parent, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(parent, 'headset-cursor-'));
+  const server = createServer({ repo: REPO, workspace, port: await freePort() });
+  t.after(async () => { await server.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5 }); });
+  const panel = server.panel as any;
+  panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  await panel.loadPackagers();
+  const own = { name: 'Sample', kind: 'app', entry: 'dist', cursor: 'arrow', cursorScale: 3 };
+  const inputs = (manifest: object) => panel.packageRunInputs(manifest, {}, { cursor: 'arrow', cursorScale: 3 });
+  assert.equal((await inputs({ ...own, target: 'webxr', platform: 'headset' })).config, undefined, 'a Headset package gets no host config, so no cursor');
+  const host = await inputs({ ...own, display: 'desktop', inputs: ['mouse', 'keyboard'] });
+  assert.deepEqual([host.config?.cursor, host.config?.cursorScale], ['arrow', 3]);
+});

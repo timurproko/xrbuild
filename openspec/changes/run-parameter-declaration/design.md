@@ -250,6 +250,38 @@ Totals: **16 U + 2 S + 13 P + 3 M = 34**. Add one new `desktop-run-presets-brows
   runner. Pure case bodies total about 70 ms. One existing HTTP-fixture case in `platform-order.test.ts` adds about
   276 ms.
 
+### Migration audit (task 3.6)
+
+Approximate state-assertion counts per browser file. "+" marks a case added by this audit. Gaps need a model decision
+or a Node test, and are left to the integrator. Production modules are unchanged.
+
+- `apps-hands-label` — 11 → parity `effective inputs leave out Hands…`; run-model `Input reads historical names…`; run-preset `applying a preset…keeps a saved Hands`, +`a preset saved with an unoffered saved Hands…`. Page: "2 selected" label, no hint. Gap: a field edit that keeps a hidden Hands is still `app.js` (`keepHand`); `applyPresetValues` already holds this decision.
+- `hands-section-platform` — 7 → parity `feature sections follow the declaration…` (TABS); run-model `the settings tab shown…`. Page: Publish card absence (smoke).
+- `headset-inputs` — 12 → run-model `Headset inputs are membership flags…`, +`Headset edits in the headset-inputs browser order…`, `Headset fields…`. Note: the file asserts pre-#182 checkboxes (`#act-headset-hands`, a disabled Hand ray). Base 4b62793d hides these instead. This is a stale trace; its intent is covered.
+- `headset-mouse` — 20 → parity TABS; platform-state +`each shared slot shows its platform…`; `headsetPlatforms` → `headset-run-presets` HTTP (`platformRuns`); cursor packaging → +`headset-run-presets`: `a Headset build packages no cursor…`; host cursor also in `package-run-parity`.
+- `live-input` — 14 → parity TABS (`Headset hands only`), BASELINE_CHIPS; run-model `the settings tab shown…`; settings-save-state `failure reverts live intent…`; run-preset apply. Page: list anchoring, Escape cancel.
+- `package-fullscreen` — 4 → run-preset +`…no chosen preset is Custom`, `the app uses its chosen preset…`; BASELINE_CHIPS (an off switch has no chip). The Build payload is in `package-run-parity` (fullscreen/monitor). Page: no Build toggle.
+- `platform-slot-rollback` — 30 cases × slot/saved/return → platform-state +`platform presses and writes together…`, the 30-row table that composes the selection and write reducers.
+- `platform-slot-sync` — 16 → platform-state +slot table, `shared slot reads…`, `a surface lacking the slot platform…`, press×switch matrix. Page: the first frame after a switch.
+- `platform-switch` — 5 → platform-state +`the pending platform choice lives in the write state…`, `platform writes: one at a time…`. Wiring: re-preview after a projects reload.
+- `publish-settings` — 3 → run-model `the settings tab shown…` (no tabs remember nothing); `the surface shown follows a pin…`. Page: collapse state, card absence.
+- `run-effective-inputs` — 5 → parity EFFECTIVE_INPUTS; run-preset +`a preset saved with an unoffered saved Hands…`.
+- `run-keeps-tab` — 14 → platform-state `Run from Build pins…`, `pins: …`, +`Run from Build or Publish…` (no Browser, idle/job traffic, Publish). Gaps: no Node test for the server's `versionFrom` (`panel.ts` `runVersionFrom`); Run disabled on the Headset slot is an `app.js` decision, not in a model.
+- `run-switch-instant` — 8 → settings-save-state +`five quick Hand ray presses…`, `failure reverts live intent…`; BASELINE_CHIPS `Hand ray`. Page: toast.
+- `settings-run-lock` — 5 → run-model `runtime locks disable exactly the base switches…`. Gaps: Display/Input lock while running is the DOM-wide `lockSavedSettingsWhileRunning` (`runFields` gives `disabled: false`; the Headset declaration declares it); no-save-while-locked likewise; `fieldErrorSentence` (`app.js`) has no Node test.
+- `settings-sections-locked` — 14 → platform-state `the surface shown…` (`locked Build stays`), `a surface lacking…` (`locked Build keeps the app platform`), +slot table; parity TABS; run-model tab selection. Wiring: the declaration source while packagers are unloaded.
+- `settings-writer-cross-field` — 2 → settings-save-state +`Hand ray on (held), off, Controllers on…`; `settings-writer` `a queued parent removal merged…`.
+- P `component-settings` — 0 Run state (UI kit/other); page: card structure. `controller-mapping` — 2 → parity TABS; rest other.
+- P `field-focus-ring`, `open-folder-status`, `platform-slot-width`, `preset-icons`, `settings-section-order`, `status-chips` — page/other only.
+- P `platform-drag` — 14 → platform-state order tests, +`a Run drag saved, then a newer Build drag refused…`; `platform-order.test.ts`. Page: drop placement, focus, cancelled drag.
+- P `preset-menu-instant` — 4 → run-preset `only the latest background read applies…`. Page: cold click opens.
+- P `preset-save` — 11 → run-preset `Save preset: …`; run-model `Input shows Refreshing…`. Page: focus, Enter guard, title widgets.
+- P `run-field-layout` — 7 → run-model +`Headset Input combinations…` (Run tab = dialog); settings-save-state `acknowledge…` (busy ends at the ACK). Page: widths.
+- P `settings-tabs` — 3 → run-model `the settings tab shown…`; page/other: mounting, keys, warning dot.
+- M `app-cursor` — 3 → parity TABS. Gap: the Run preset menu locked while running (`app.js` 1854) is in no model.
+- M `app-debug-panel` — 3 → parity TABS (Headset, module absent); `platform-capabilities.test.ts`; rest other.
+- M `settings-save` — 9 → settings-save-state `prepareWrite…`, `retryBase…`, `acknowledge…`; `settings-writer.test.ts`. Gap: refusing Run while a save error is pending (`app.js` 3392) is in no model.
+
 ### Fast coverage and expected time
 
 New tests: `run-model.test.ts`, `run-preset-model.test.ts`, `platform-state.test.ts`, `settings-save-state.test.ts`, `run-declaration-parity.test.ts`, `run-declaration-extension.test.ts`. Extend existing `run-parameter-summary.test.ts`, `platform-order.test.ts` and settings-writer Node tests instead of duplicating them. Checkpoint 3 creates the first five new suites; checkpoint 6 adds the declaration-only extension suite and extends the fast script, so no checkpoint command names a file that has not landed yet. All live under `packages/control-panel/test/`. Expected assertions are literal baseline cases copied from the sources above, including older failing traces, not values generated by the new model itself.
