@@ -521,6 +521,7 @@ export class Panel {
     this.runner.on('state',()=>this.captureTargets.changed());
     this.extensions = new PanelExtensions(repo, workspace, scope => ({ deliveredAppInputV1: this.deliveredAppInputs.capability(scope), inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope) }));
     this.runner.rawPublications = this.rawHandPublications;
+    this.runner.deliveredInputs = this.deliveredAppInputs;
     this.desktopSetup = new DesktopSetup(repo, workspace);
     this.projects = projects;
     this.bootstrapPackageLock = bootstrapPackageLock;

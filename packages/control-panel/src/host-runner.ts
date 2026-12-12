@@ -19,6 +19,7 @@ import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
 import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionReservation } from './hand-acquisition.ts';
 import type { RawHandPublicationBroker, RawProducer, RawSource } from './raw-hand-publications.ts';
 import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
+import type { DeliveredAppInputBroker, DeliveredProducer, DeliveredRoute } from './delivered-app-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
 import type { CursorStyle } from '@app/runtime';
 
@@ -111,6 +112,8 @@ export interface RunRequest {
   handProfileRunId?: string;
   /** Core-resolved provider identities, never inferred from a page/channel or run caption. */
   rawSources?: RawSource[];
+  /** Optional core-approved document routes; never supplied by a page or extension. */
+  deliveredInputRoutes?: DeliveredRoute[];
   /** Required by managed native Hand launches; never passed to browser previews or Hand-off runs. */
   acquisitionHelper?: string;
   cursor?: CursorStyle;
@@ -336,6 +339,8 @@ export class HostRunner extends EventEmitter {
   private startEpoch = 0;
   private pauseWork: Promise<void> = Promise.resolve();
   rawPublications: RawHandPublicationBroker | null = null;
+  deliveredInputs: DeliveredAppInputBroker | null = null;
+  private deliveredObserver: DeliveredProducer | null = null;
   private rawObserver: RawProducer | null = null;
   reserveAcquisition = reserveHandAcquisition;
   checkAcquisitionHost = checkHandAcquisitionHost;
@@ -524,11 +529,23 @@ export class HostRunner extends EventEmitter {
         try { this.rawObserver = this.rawPublications.createProducer({ targetId: req.projectId, sessionId: this.s.capture!.epoch, kind: 'app', origin: new URL(req.panelUrl!).origin, sources: req.rawSources! }); }
         catch { /* Optional observation cannot prevent ordinary acquisition. */ }
       }
+      if (this.deliveredInputs && req.panelUrl && req.projectId !== DEBUG_SESSION_ID && req.hostArgs.includes('--display=desktop') && req.captureInputKinds?.some(k => k === 'mouse' || k === 'keyboard')) {
+        const url = args.findLast(a => a.startsWith('--url='))?.slice(6) ?? 'https://app.local/index.html';
+        try { this.deliveredObserver = this.deliveredInputs.createProducer({ targetId: req.projectId, runEpoch: this.s.capture!.epoch, surfaceId: req.projectId, url, enabledKinds: req.captureInputKinds, origin: new URL(req.panelUrl).origin, routes: req.deliveredInputRoutes }); }
+        catch { this.addLog('[panel] Optional delivered-input observation unavailable'); }
+      }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
-      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}) } });
+      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
       this.host = host;
-      const observation = this.rawObserver;
+      const observation = this.rawObserver, delivered = this.deliveredObserver;
       const out = new LineSplitter(line => {
+        const marker = line.indexOf('@delivered ');
+        if (marker >= 0) {
+          if (marker > 0) this.onHostLine(line.slice(0, marker));
+          try { if (line.length - marker > 4096) throw new Error(); delivered?.attach(JSON.parse(line.slice(marker + 11))); }
+          catch { delivered?.close('runtime-unsupported'); }
+          return;
+        }
         const at = line.indexOf('@rawhands ');
         if (at < 0) { this.onHostLine(line); return; }
         if (at > 0) this.onHostLine(line.slice(0, at));
@@ -549,6 +566,7 @@ export class HostRunner extends EventEmitter {
       current();
       if (this.host === host && host.exitCode === null) { this.set({ phase: 'running' }); this.rawObserver?.running(); }
     } catch (e) {
+      this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null;
       this.rawObserver?.close('source-retired'); this.rawObserver = null;
       // Join this launch's child, not whatever a later launch may have installed. A kill
       // request is not proof of exit, including failed spawn and concurrent Stop paths.
@@ -592,6 +610,7 @@ export class HostRunner extends EventEmitter {
     out.flush();
     if (this.host !== host) return;
     this.host = null;
+    this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null;
     this.rawObserver?.close('source-retired'); this.rawObserver = null;
     this.stopDev();
     const projectId = this.s.projectId!;
@@ -616,6 +635,7 @@ export class HostRunner extends EventEmitter {
 
   /** Clean stop; forced only if the host is still there after the grace period. */
   async stop(graceMs = STOP_GRACE_MS): Promise<void> {
+    this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null;
     this.rawObserver?.close('source-retired'); this.rawObserver = null;
     this.startEpoch++;
     const reservation = this.handReservation; this.handReservation = null;

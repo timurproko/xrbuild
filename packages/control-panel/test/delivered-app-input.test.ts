@@ -4,8 +4,8 @@ import { DeliveredAppInputBroker, DELIVERED_INPUT_LIMITS, type DeliveredEvent } 
 import type { connectRawObserver } from '../src/raw-hand-socket.ts';
 
 // Synthetic authenticated-native peer only. This is NOT a native delivery or applied-Pause fixture.
-function fixture(options: { clock?: boolean; ready?: boolean; kinds?: string[] } = {}) {
-  let callbacks: Parameters<typeof connectRawObserver>[2]; let wire = 0, closed = 0;
+function fixture(options: { clock?: boolean; kinds?: string[] } = {}) {
+  let callbacks: Parameters<typeof connectRawObserver>[2]; let wire = 0, closed = 0, generation = 0;
   const connect: typeof connectRawObserver = (_url, _boot, cb) => { callbacks = cb; return { close() { closed++; } }; };
   const broker = new DeliveredAppInputBroker(() => 1000, connect), owner = new AbortController();
   const producer = broker.createProducer({ targetId: 'app', runEpoch: 'run', surfaceId: 'surface', url: 'https://app.local/index.html', enabledKinds: options.kinds ?? ['mouse', 'keyboard'], origin: 'http://127.0.0.1:5180' });
@@ -14,9 +14,9 @@ function fixture(options: { clock?: boolean; ready?: boolean; kinds?: string[] }
   const send = (value: object) => {
     const text = Buffer.from(JSON.stringify(value)), bytes = Buffer.alloc(80 + text.length); bytes[0] = 25; bytes[1] = 1; bytes.writeUInt32LE(++wire, 4); Buffer.from(producer.bootstrap.epoch).copy(bytes, 16); text.copy(bytes, 80); callbacks.packet(bytes);
   };
-  const register = (documentEpoch = 'doc') => send({ kind: 'register', documentEpoch, sourceEpoch: 'source-' + documentEpoch, runEpoch: 'run', surfaceId: 'surface', url: 'https://app.local/index.html', clock: { offsetMs: 5000, uncertaintyMs: 0 } });
+  const register = (documentEpoch = 'doc') => send({ kind: 'register', documentEpoch, documentGeneration: ++generation, focused: true, sourceEpoch: 'source-' + documentEpoch, runEpoch: 'run', surfaceId: 'surface', url: 'https://app.local/index.html', clock: { offsetMs: 5000, uncertaintyMs: 0 } });
   const ready = () => send({ kind: 'ready', documentEpoch: 'doc', commandId: 0, revision: 0, paused: false, frontierMs: 5000, appliedMs: 5000, throughSequence: 0 });
-  register(); if (options.clock !== false) callbacks.clock(1000, 5000, 5000, 1000); if (options.ready !== false) ready();
+  register(); if (options.clock !== false) callbacks.clock(1000, 5000, 5000, 1000);
   const open = () => api.observe(api.sources().sources[0]);
   const event = (sequence: number, data: object = { type: 'focus', focused: true }, inputKind = 'keyboard', sourceSequence = sequence, extra = {}) => send({ kind: 'publication', documentEpoch: 'doc', sequence, sourceSequence, inputKind, observedMs: 5001, sourceTimeMs: 1, uncertaintyMs: 0, data, ...extra });
   return { broker, producer, owner, api, open, send, event, ready, register, get callbacks() { return callbacks; }, get closed() { return closed; }, close() { broker.close(); } };
@@ -29,9 +29,9 @@ test('discovery is passive and exposes neither registration nor source-control a
   try { assert.deepEqual(api.sources(), { revision: 0, sources: [] }); assert.equal('createProducer' in api, false); assert.equal('register' in api, false); assert.equal('send' in api, false); assert.equal(api.version, 1); assert.equal(Object.isFrozen(api.limits), true); }
   finally { broker.close(); }
 });
-test('registered idle sources require both clock mapping and an initial consumer application receipt', () => {
-  for (const options of [{ clock: false }, { ready: false }, {}]) {
-    const f = fixture(options); try { const s = f.api.sources().sources[0]; assert.equal(s.available, !Object.values(options).includes(false)); if (s.available) { const h = f.open(); assert.equal(h.startAfterSequence, 0); h.close(); } else assert.throws(f.open); } finally { f.close(); }
+test('registered idle observation requires mapping but never implies applied controls or capture readiness', () => {
+  for (const options of [{ clock: false }, {}]) {
+    const f = fixture(options); try { const s = f.api.sources().sources[0]; assert.equal(s.available, !Object.values(options).includes(false)); assert.equal(s.captureReady, false); assert.deepEqual(s.control, { supported: false }); if (s.available) { const h = f.open(); assert.equal(h.startAfterSequence, 0); h.close(); } else assert.throws(f.open); } finally { f.close(); }
   }
 });
 test('subscriptions have immutable owned snapshots and owner abort releases them', () => {
@@ -63,7 +63,7 @@ test('slow subscriber overflow has a reserved terminal, without affecting a read
 });
 test('document replacement retires handles and grants no old identity access', async () => {
   const f = fixture(), old = f.api.sources().sources[0], h = f.open();
-  try { const pending = h.read(); f.register('replacement'); assert.equal((await pending)?.kind, 'terminal'); assert.throws(() => f.api.observe(old)); assert.notEqual(f.api.sources().sources[0].sourceId, old.sourceId); assert.equal(f.api.sources().sources[0].available, false); }
+  try { const pending = h.read(); f.register('replacement'); assert.equal((await pending)?.kind, 'terminal'); assert.throws(() => f.api.observe(old)); assert.notEqual(f.api.sources().sources[0].sourceId, old.sourceId); assert.equal(f.api.sources().sources[0].available, true); assert.equal(f.api.sources().sources[0].captureReady, false); }
   finally { f.close(); }
 });
 test('document retirement does not transfer a handle or terminate the host transport', async () => {
