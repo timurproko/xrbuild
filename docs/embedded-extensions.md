@@ -244,6 +244,40 @@ mounts without stopping a valid backend operation. Disable/owner change/shutdown
 under a five-second cleanup allowance; no late request may publish a result for a retired instance. Raw observation
 and recorded-input capabilities are independent and are not advertised by this initial hosting contract.
 
+## Platform Run declarations (optional, version 1)
+
+A platform packager may add `run` to its metadata: one passive JSON declaration of its Run parameters, capabilities and
+feature-owned settings tabs. Import the types (`PlatformRunDeclarationV1` and its parts), `RUN_DECLARATION_VERSION`,
+`RUN_DECLARATION_LIMITS` and `validateRunDeclaration(value)` from `@xr-build/plugin-api`; the browser-safe
+`@xr-build/plugin-api/browser` entry exports the same check, which imports nothing and reads only its argument. The
+additive package version is 1.5; `PLUGIN_API_VERSION` remains 1.
+
+```js
+run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: { debugOverlay: false },
+  parameters: [
+    { id: 'quality', label: 'Quality', control: 'dropdown', options: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }], default: 'high' },
+    { id: 'lowPower', label: 'Low power', control: 'switch', visibleWhen: { equals: [{ param: 'quality' }, 'low'] } },
+  ],
+  tabs: [{ feature: 'mouse' }] }
+```
+
+- `platform` must be the packager's own `name`. Parameters are ordered; `control` is `dropdown`, `multi-select` or
+  `switch`, with ordered `{ value, label }` options (or a core option source) and a default of the control's type.
+  Undeclared policies default to: in presets, shown as a chip, in the Run fields.
+- Conditions (`visibleWhen`, `disabledWhen`, `forced`, option `availableWhen`, tab `visibleWhen`) are data only:
+  `equals`, `includes`, `all`, `any`, `not` over declared parameters, core-registered facts and declared capabilities.
+  References must exist and must not form a cycle.
+- A plugin's values are stored in its own namespace; bindings into other manifest paths, browser preferences or
+  existing preset record shapes are reviewed compatibility data that core admits per owner (today the bundled Headset
+  keeps its `headset` settings). A workspace plugin cannot claim them.
+- Limits: 64 parameters, 200 options per parameter, 16 tabs, 8 condition levels and 64 KiB of JSON.
+
+Core checks the declaration at discovery and serves only the checked copy (`platformRuns` in `GET /api/plugins`).
+Discovery never starts devices, installs dependencies or writes settings. An invalid or unsupported declaration is
+reported as an owner-qualified packager problem; the packager stays available with its target's behavior, as does a
+packager that declares nothing. The earlier top-level `capabilities` metadata is still honored when a platform's
+declaration states no capabilities.
+
 ## Raw hand publications (optional server capability version 1)
 
 Plugin API package 1.2 adds `RawHandPublicationsV1`, `RAW_HAND_PUBLICATIONS_VERSION`,

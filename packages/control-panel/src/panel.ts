@@ -73,6 +73,7 @@ import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, thro
 import { runUpdate, updateStatus, type UpdateDeps, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
+import { declaredCapabilities } from './run-declarations.ts';
 import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
 import { compatibleLaunchUrl, launchParameters } from '@app/runtime/core';
@@ -1758,7 +1759,7 @@ export class Panel {
     this.packagers = await discoverPackagers(this.repo, this.workspace);
     await this.acceptExplicitServiceLoad();
     for (const f of this.packagers.found) log(`[panel] packager ${f.packager.name} from ${f.dir}`);
-    for (const problem of this.packagers.problems) log(`[panel] packager not loaded: ${problem}`);
+    for (const problem of this.packagers.problems) log(`[panel] packager problem: ${problem}`);
   }
 
   async loadPublishers(): Promise<void> {
@@ -3639,8 +3640,13 @@ ${target.identity.slug}`;
           packagerLabels: Object.fromEntries(this.packagers.found.filter(({ packager }) => packager.label)
             .map(({ packager }) => [packager.name, packager.label])),
           // Declared platform capabilities only (booleans); a platform that declares none has its target's.
-          platformCapabilities: Object.fromEntries(this.packagers.found.filter(({ packager }) => packager.capabilities && typeof packager.capabilities === 'object')
-            .map(({ packager }) => [packager.name, { ...(typeof packager.capabilities!.debugOverlay === 'boolean' ? { debugOverlay: packager.capabilities!.debugOverlay } : {}) }])), packagerProblems: this.packagers.problems, pluginProblems: catalog.problems });
+          platformCapabilities: Object.fromEntries(this.packagers.found.flatMap(({ packager, run }) => {
+            const capabilities = declaredCapabilities(packager, run ?? null);
+            return capabilities ? [[packager.name, capabilities]] : [];
+          })),
+          // Checked Run declarations only: never the packager's own object, so nothing unchecked reaches the panel.
+          platformRuns: Object.fromEntries(this.packagers.found.flatMap(({ packager, run }) => run ? [[packager.name, run]] : [])),
+          packagerProblems: this.packagers.problems, pluginProblems: catalog.problems });
         return true;
       }
       case 'GET plugins/cache':

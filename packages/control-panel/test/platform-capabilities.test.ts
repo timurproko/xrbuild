@@ -13,3 +13,40 @@ test('Debug overlay support is declared data: a packager declaration wins, else 
   assert.equal(debug({ platform: 'kiosk' }), false, 'a declaration replaces its target\'s');
   assert.equal(platformCapabilities({ target: 'webxr', platform: 'visor' }, undefined).debugOverlay, undefined, 'before plugins load, only targets count');
 });
+
+test('the panel serves only checked Run declarations and one normalized capability source', async () => {
+  const { createServer } = await import('../src/server.ts');
+  const { freePort } = await import('../src/host-runner.ts');
+  const { once } = await import('node:events');
+  const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'run-decl-')));
+  const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  const platform = async (name: string, body: string) => {
+    const dir = path.join(workspace, 'plugins', name);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: name, type: 'platform', version: '0.1.0' }));
+    await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ xrBuild: { packager: './p.mjs' } }));
+    await fs.writeFile(path.join(dir, 'p.mjs'), `export const packager = { name: ${JSON.stringify(name)}, ${body} identityFields: [], validate: () => [], build: async () => ({}) };`);
+  };
+  const run = (name: string, extra: object) => JSON.stringify({ version: 1, platform: name, presets: { kind: name }, parameters: [{ id: 'quality', label: 'Quality', control: 'dropdown', options: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }] }], ...extra });
+  await fs.mkdir(core, { recursive: true });
+  await platform('visor', `target: 'webxr', run: ${run('visor', { capabilities: { debugOverlay: true } })},`);
+  await platform('kiosk', `capabilities: { debugOverlay: false },`);
+  await platform('mixed', `capabilities: { debugOverlay: true }, run: ${run('mixed', {})},`);
+  await platform('broken', `run: { version: 2 },`);
+  await platform('plain', '');
+  const port = await freePort(), app = createServer({ repo: core, workspace, port });
+  app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
+  try {
+    await app.panel.loadPackagers();
+    const served = await fetch(`http://127.0.0.1:${port}/api/plugins`).then(r => r.json());
+    assert.deepEqual(served.platformCapabilities, { visor: { debugOverlay: true }, kiosk: { debugOverlay: false }, mixed: { debugOverlay: true } }, 'a declaration\'s capabilities, else the earlier metadata, else none');
+    assert.deepEqual(Object.keys(served.platformRuns).sort(), ['mixed', 'visor']);
+    assert.deepEqual(served.platformRuns.visor.parameters[0], { id: 'quality', label: 'Quality', control: 'dropdown', options: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }], default: 'low', disabledWhen: [], preset: true, summary: true, placement: 'fields' });
+    assert.ok(served.packagerProblems.some((p: string) => /broken/.test(p) && /version 2 is not supported/.test(p)));
+    const debug = (manifest: object) => platformCapabilities(manifest, served).debugOverlay === true;
+    assert.equal(debug({ platform: 'plain' }), true, 'an undeclared host platform keeps its target\'s overlay');
+    assert.equal(debug({ platform: 'kiosk' }), false, 'earlier capability metadata is still honored');
+    assert.equal(debug({ target: 'webxr', platform: 'visor' }), true);
+  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+});
