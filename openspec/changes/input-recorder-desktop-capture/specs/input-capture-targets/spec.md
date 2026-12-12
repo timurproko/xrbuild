@@ -52,21 +52,17 @@ The producer SHALL distinguish physical code/key/location/repeat/modifiers from 
 - **WHEN** page code changes a field without admitted browser input or dispatches an untrusted edit event
 - **THEN** it is not relabelled physical delivered typing or recovered by reading the field value
 
-### Requirement: Consumer-applied Desktop control frontiers
+### Requirement: Observation readiness is not capture readiness
 
-Managed Desktop Pause/Resume SHALL publish uncertainty from intent and require actual consumer application bound to run, document, command and revision. Receipts SHALL carry monotonic application/frontier and delivered-sequence evidence; native/HTTP success SHALL NOT restore known state. Lost results SHALL reconcile without blind replay. A five-second wall deadline SHALL retire unverified observation authority, not stop the app or publish a clip.
+Sources SHALL expose registered observation availability independently of capture readiness. This delivery SHALL advertise applied controls as unsupported and captureReady:false, while allowing authenticated mapped observation of idle or active current sources. It SHALL NOT manufacture an initial application receipt, infer applied Pause from legacy echoes or enable digital clip capture. Consumer-applied controls SHALL be a separate delivery.
 
-#### Scenario: Lost Pause or Resume result
-- **WHEN** either edge applies but its result is lost and reconciliation is held
-- **THEN** state remains unverified until the exact current consumer result is established, and old results cannot confirm a newer command or document
+#### Scenario: Current idle producer
+- **WHEN** a managed source has registered with valid clock mapping but no recent input
+- **THEN** it is observable while its capture readiness remains false and applied controls remain unsupported
 
-#### Scenario: Paused rendering and deadline
-- **WHEN** frames are paused or an applied acknowledgement remains unavailable for five monotonic wall seconds
-- **THEN** controls remain serviceable and expiry makes the producer unavailable with an explicit reason without inventing application success
-
-#### Scenario: Equality at the uncertain frontier
-- **WHEN** an event timestamp equals the newly published half-open unverified frontier
-- **THEN** sequence/time evidence does not classify it as before that frontier or authorize later backfill as verified active input
+#### Scenario: Legacy Pause echo or fake initial receipt
+- **WHEN** a native/HTTP echo or synthetic initial application receipt is presented
+- **THEN** it cannot grant applied-control support or make this source eligible for clip capture
 
 ### Requirement: Bounded transient observation and provenance
 

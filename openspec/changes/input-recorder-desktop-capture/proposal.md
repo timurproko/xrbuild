@@ -1,37 +1,34 @@
-# Proposal: Desktop delivered-input seam
+# Proposal: Desktop delivered-input source
 
 ## Why
 
-Desktop currently submits a limited set of mouse/key messages to the embedded browser without observing what reaches the actual app document or verifying its applied Pause state. A later recorder slice needs an authenticated delivered-input producer, not host enqueue intent or an OS macro hook.
+Desktop needs a real authenticated stream of input delivered to its managed document, not a recorder of browser enqueue intent. The coordinator approved splitting native observation from the later consumer-applied Pause protocol so this first delivery is independently useful and testable.
 
 ## What Changes
 
-- Re-scope this existing change and PR to **Desktop delivered-input seam only**: publish a bounded read-only producer for enabled mouse/keyboard/text input delivered to the current managed Desktop document. It records no clips and does not enable the recorder's digital tracks.
-- Complete app-scoped native forwarding for absolute movement, wheel, supported buttons and keyboard/character/composition input; observe resulting trusted document events, focus/capture boundaries and correlated text/edit transactions rather than counting send calls as delivery.
-- Bind grants and publications to the actual run, browser/main frame, document/source generation, app surface and enabled policy. Navigation, renderer loss, replacement and ownership loss retire the producer; no page/extension can mint producer authority.
-- Add run/document/command-bound **consumer-applied** Pause/Resume frontiers, uncertainty from intent, authenticated reconciliation and a five-second wall deadline; keep control available while rendering is paused.
-- Publish immutable bounded source/event/control descriptors, original clocks/mappings, sequences, idle availability and explicit overflow/loss/unsupported reasons through an additive owner-scoped capture subscription capability.
-- Observe all delivered typing without field classification, exclusions or altered text. Keep the one-line privacy warning that future clips may contain what was typed.
-
-No new visible surface or contract exception: presence belongs in state and accessibility descriptions only. This seam supplies state; recorder accessibility wiring, mouse/keyboard clip capture, writer/recovery/Max integration, playback and browser-platform capture are later work.
+- Provision managed Desktop launch bootstrap and native run/browser/main-frame/document/approved-route authority; register current sources through an authenticated bounded observation lane.
+- Observe actual trusted document mouse/key/text, edit/composition and delivered paste evidence through a private early renderer observer. Complete native absolute mouse/buttons/wheel, focus/capture-loss, key/character/IME forwarding. No OS hooks, field snapshots, independent clipboard reads, field-specific handling or visible UI.
+- Validate the wire and clock/order/bounds against the real native producer, with source loss/retirement and idle-source availability.
+- Separate observation availability from capture readiness: sources expose unsupported applied controls and captureReady:false. No fake initial application receipt, new Pause control or digital Record eligibility.
+- Implement and run a real software-rendered windowless CEF fixture and build the actual host. Synthetic broker tests supplement rather than replace native acceptance.
 
 ## Capabilities
 
 ### New Capabilities
 
-None; extend neutral capture hosting and the existing privacy documentation requirement.
+None.
 
 ### Modified Capabilities
 
-- `input-capture-targets`: authenticated delivered-input producer, applied Desktop control frontiers, provenance, bounded subscriptions, mode/focus boundaries.
-- `hand-recorder`: privacy documentation for the future typed-input source, without implementing track capture or changing current availability/files/UI.
+- `input-capture-targets`: authenticated native delivered-input observation, focus/mode/lifecycle boundaries, clock/order/bounds, and explicit observation-only availability.
+- `hand-recorder`: privacy documentation and unchanged unavailable digital capture until its later prerequisites land.
 
 ## Impact
 
-Native host changes are required in presenter input forwarding, browser/renderer context and message handling, document authority wiring, host control transport and tests. Runtime Pause application, panel run lifecycle/capture hosting and published plugin API types/surface inventory also change. No native provider ABI, storage schema, existing raw-hand API, settings/library identity, file reader or replay grant changes.
+Native host presenter/browser/renderer/document authority and observation transport; panel managed launch/lifecycle and broker; published API types/inventory; native and Node fixtures/docs. Existing hand acquisition/raw API, plugin ABI, recordings/readers/settings and UI remain unchanged.
 
-Native protocol/state and document delivery can be tested without a device or physical display using pure state tests, an isolated hidden-window translator fixture and the real software-rendered windowless browser harness. Physical keyboard layout/IME behavior, OS clipboard shortcuts and real focus/capture feel remain explicitly unverified by those tests; see design.md for the synthetic coverage boundary. A skipped native fixture is not acceptance.
+## Delivery boundary and follow-up
 
-## Settled typing policy
+This PR merges only with a production source returning actual delivered input and a passing native fixture, never as broker-only scaffolding. Applied Pause/Resume frontiers, runtime-hook ACKs, uncertainty/reconciliation and five-second control retirement belong to a separate subsequent PR which extends this native fixture. Clip integration follows both. No second OpenSpec change is carried here.
 
-Observe all delivered typing as-is. The person deferred any field-specific policy; this seam adds no classification or filtering. Clips may contain what was typed.
+Observe all delivered typing as-is. Clips may contain what was typed.

@@ -1,22 +1,20 @@
-# Tasks: Desktop delivered-input seam
+# Tasks: production Desktop delivered-input source
 
-Implementation approved for this prerequisite seam. Keep the existing change ID/PR with the three prerequisite outcomes. Observe all delivered typing without field classification or filtering. No writer, recovery, Max or visible recorder UI work belongs to this task.
+Coordinator-approved split: real native observation and its fixture in this PR; applied Pause/Resume in a separate follow-up. No field-specific handling, UI, clips or fake application receipts.
 
-## 1. Managed Desktop exposes an authenticated bounded capture producer bound to the current run and document
+## 1. Managed Desktop registers an authenticated bounded native producer scoped to the actual run and document
 
-- [ ] 1.1 Wire capture-only native document authority and private managed-run observer bootstrap through actual browser/frame/context callbacks; cover root/approved-child, navigation, renderer/run loss, wrong-frame/page/extension forgeries and stale epochs in pure native and panel authority fixtures, without registering replay targets.
-- [ ] 1.2 Publish additive deliveredAppInputV1 source/subscription types and owner-scoped broker hosting with immutable bounded envelopes, one pending read, idle liveness, source/delivery sequences, clock mapping and reserved terminal/control capacity; exercise queue/byte/text/state/handle bounds, subscriber overflow and abort in targeted API/producer tests.
-- [x] 1.3 Document the producer authority, provenance, source availability and transient-only privacy boundary; update public surface inventory and strict type/import tests, with unsupported coverage remaining unavailable until delivered events and applied controls are integrated.
+- [ ] 1.1 Wire managed launch bootstrap, capture-only native document/route authority and authenticated observation transport; cover actual root/approved-child, wrong-frame, stale context, navigation and run-retirement cases without replay registration.
+- [ ] 1.2 Bind the public broker to the real producer's registration/wire/clock evidence and expose idle observation availability separately from unsupported controls and captureReady:false; cover normal discovery and owner-scoped handles through the real native fixture.
 
-## 2. Delivered mouse, keyboard and text events preserve app boundaries without recording clips
+## 2. Delivered mouse, keyboard and text reach the read-only producer through the real native input path
 
-- [ ] 2.1 Complete app-window forwarding for absolute movement, wheel, supported buttons/modifiers, focus/capture-loss and keyboard/character/IME paths; cover actual translator code using fixture-owned hidden-window messages and native policy/literal/origin checks without OS injection, activation or global hooks.
-- [ ] 2.2 Install a private early document observer and validate trusted current-context delivery rather than CEF enqueue; add a real software-rendered windowless browser fixture for resulting mouse/key/edit/composition events, stopped/prevented edits, derived/untrusted exclusion, wrong-document retirement and unsupported relative modes.
-- [ ] 2.3 Correlate bounded physical key and text/edit/paste/composition transactions with one authoritative route for all delivered typing; cover real browser synthetic edits plus explicit paste-notification trace limits without field classification, clipboard reads, field snapshots or text replay.
-- [ ] 2.4 Document typing coverage and the one-line warning that clips may contain what was typed; cover no payload logging/shipping, no new visible UI and synthetic-only fixture data in focused documentation/diagnostic assertions.
+- [ ] 2.1 Complete native absolute mouse/buttons/wheel, focus/capture-loss, key/character/IME forwarding with the actual app policy/geometry and synthetic native translator coverage, without OS hooks/injection or recording outside the focused app.
+- [ ] 2.2 Install the early private trusted document observer with original event accessors, bounded sequencing and physical-versus-text transaction evidence; cover ordinary typing, prevented edit, composition/cancel, delivered paste trace limits, unsupported modes and untrusted/derived exclusions.
+- [ ] 2.3 Implement and run the real software-rendered windowless CEF fixture using production classes and authenticated broker transport; assert actual delivered events/document edits and lifecycle fences, not native enqueue or an inert consumer.
 
-## 3. Managed Pause and Resume publish command-bound applied document frontiers with bounded reconciliation
+## 3. Source discovery, loss and retirement stay bounded and explicitly unavailable for clip capture
 
-- [ ] 3.1 Publish uncertainty synchronously at control intent and add run/document/command/revision-bound native/runtime application receipts outside render ticks; cover actual frame-pause application, delivered-sequence watermarks and half-open before/equal/after-frontier evidence in runtime and real browser fixtures.
-- [ ] 3.2 Integrate authenticated panel control/status reconciliation and five-second wall expiry without blind replay or app shutdown; extend lifecycle fixtures for both lost Pause/Resume results, held replies, stale/newer commands, replaced consumers, duplicate/late ACKs and unavailable-producer reasons.
-- [ ] 3.3 Enable only fully evidenced producer support, document legacy-unavailable behavior and native acceptance limits, and run targeted strict types, API/producer/lifecycle/runtime/browser/native build tests plus relevant public-build/embedded-boundary fixtures; report exact commands, skips and physical layout/IME/paste gaps without claiming clip capture or running the full root suite.
+- [ ] 3.1 Complete native/broker/subscriber aggregate and per-record/text/state/count limits, reserved terminal handling, clock/sequence failures and cleanup; exercise limits against the real native wire plus focused synthetic faults without logging payloads or truncating input.
+- [ ] 3.2 Update public producer/type/surface documentation and the one-line typing privacy warning, with controls unsupported, captureReady:false, no new visible UI and truthful native/physical acceptance limits; cover API compatibility and unchanged digital Record refusal.
+- [ ] 3.3 Build the actual host, pass the native fixture, strict types and focused API/lifecycle/broker checks plus relevant public-build/embedded-boundary fixtures; record exact results and publish final acceptance without a full root suite or device launch.
