@@ -35,12 +35,12 @@ Task groups match PR outcome order; master item numbers remain explicit. A PR ti
 - [x] 8.2 Measure both menus on all surfaces at normal/narrow widths and record the start-alignment cause.
 
 ## 9. Browser RUN and presets (master 1)
-- [ ] 9.1 Provide first RUN tab, standard preset management/header action and immediate Custom/summary updates through declarations.
-- [ ] 9.2 Verify selection persistence, saved presets and every Browser field on the isolated panel.
+- [x] 9.1 Provide first RUN tab, standard preset management/header action and immediate Custom/summary updates through declarations.
+- [x] 9.2 Verify selection persistence, saved presets and every Browser field on the isolated panel.
 
 ## 10. Fullscreen and 2D fields (master 5)
-- [ ] 10.1 Render labelled switches in the common switches line, preserving forced states and tooltips.
-- [ ] 10.2 Verify modal parity and that only Dev server remains on the Platform row.
+- [x] 10.1 Render labelled switches in the common switches line, preserving forced states and tooltips.
+- [x] 10.2 Verify modal parity and that only Dev server remains on the Platform row.
 
 ## 11. Development-only parameter (master 6)
 - [x] 11.1 Exclude Dev server from modal, saved payload, summaries and Custom comparison; preserve legacy read compatibility.
@@ -52,7 +52,7 @@ Task groups match PR outcome order; master item numbers remain explicit. A PR ti
 
 ## 13. Immediate modal parity (master 8)
 - [x] 13.1 Share existing field factories and optimistically update conditional modal content without waiting for a save.
-- [ ] 13.2 Replace remaining divergent controls through declarations and verify tab/modal/preset parity per platform.
+- [x] 13.2 Replace remaining divergent controls through declarations and verify tab/modal/preset parity per platform.
 
 ## 14. Stable plain Input menu (master 9)
 - [x] 14.1 Use plain checkbox labels and shared anchor rebinding/tracking while retaining drafts and keyboard focus.
@@ -64,12 +64,12 @@ Task groups match PR outcome order; master item numbers remain explicit. A PR ti
 - [x] 15.3 Measure all headset combinations against Desktop, in Run and modal at normal and narrow widths.
 
 ## 16. Effective-value summary parity (master 2)
-- [ ] 16.1 Use one normalized effective snapshot for visible fields, summaries, presets and platform switching.
-- [ ] 16.2 Cover each field change per platform and verify no raw native values leak into Browser tags.
+- [x] 16.1 Use one normalized effective snapshot for visible fields, summaries, presets and platform switching.
+- [x] 16.2 Cover each field change per platform and verify no raw native values leak into Browser tags.
 
 ## 17. Boolean tag convention (master 22)
-- [ ] 17.1 Emit the label only for visible true booleans and selected labels for enums, without inverse false-state tags.
-- [ ] 17.2 Cover Hand ray, Fullscreen and 2D in tab and preset summaries and verify live behavior.
+- [x] 17.1 Emit the label only for visible true booleans and selected labels for enums, without inverse false-state tags.
+- [x] 17.2 Cover Hand ray, Fullscreen and 2D in tab and preset summaries and verify live behavior.
 
 ## 18. Unsupported headset launch (master 10)
 - [x] 18.1 Disable Headset Play with an explanation and reject frontend, HTTP and method admission before preparation/jobs.
