@@ -115,7 +115,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // seam), abandon it on adopt cancel and disarm its guard; the CEF fixture executable gains the fixture-only guard-hold,
 // guard-flush and takeover-deadline commands, and the focused policy tests grow. Restoring these inputs alone
 // reproduces ce905a2ba7d6f06429b9d0639beae36042077b55e120439b092ad5488a3b7216.
-export const REVIEWED_PREREQUISITE_PRODUCER = '33f3612e1a628f04cb2a90062cfed4eb6e312d4646c6fef9c97927ee121b6b3d';
+// Reviewed for managed-hand-replay outcome 1: host/src/recorded_lane.h extracts the CEF-free per-kind
+// ownership/slot/token bookkeeping; recorded_input_bridge.{cpp,h} and main.cpp route mouse through the
+// shared lane and bound Lost cleanup by the existing token deadline. host/CMakeLists.txt adds the pure
+// recorded_lane_tests.cpp target; recorded_input_cef_main.cpp routes focus loss and reports held receipts.
+// Mouse policy, native packets, prerequisite consumers, setup resources and portable recipes are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'd1302f79f38e18c22d1d1d08695d6dae038f15d71ba49dfb0e43b04629f9cebd';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

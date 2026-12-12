@@ -312,6 +312,25 @@ test('real CEF mouse: core lane loss neutralizes a replayed hold natively and re
   await wait(() => trusted(f, 'click').some(e => e.x === 200));
 });
 
+test('real CEF mouse: core lane loss during unconfirmed takeover stays bounded and ignores late receipts', { skip: !enabled, timeout: 30000 }, async t => {
+  const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true);
+  await f.host('takeover-deadline 1500', '@fixture takeover-deadline');
+  await f.host('live-down 160 240', '@fixture live down delivered'); await wait(() => trusted(f, 'pointerdown').length === 1);
+  await f.command('clear-dom'); await f.host('guard-hold', '@fixture guard-hold');
+  const rejected = assert.rejects(f.adopt());
+  await wait(() => f.output().includes('@fixture guard-held')); // takeover is actually in flight before lane loss
+  f.run.close(); await rejected;
+  await new Promise(r => setTimeout(r, 2000)); // past the shortened native deadline, not the core's 5 s deadline
+  await f.host('live-move 170 240', '@fixture live move muted'); // held physical button still quarantined
+  await f.host('guard-flush', '@fixture guard-flush'); await new Promise(r => setTimeout(r, 300));
+  assert.ok(Number(/@fixture guard-flush (\d+)/.exec(f.output())?.[1]) >= 1);
+  assert.deepEqual(domOf(f).filter(e => ['pointercancel', 'pointerup', 'mouseup', 'click', 'lostpointercapture'].includes(e.type)), [], 'late takeover receipt has no effect');
+  await f.host('live-up 160 240', '@fixture live up muted'); // neutral evidence, never an activating cleanup up
+  await f.host('live-move 200 200', '@fixture live move delivered');
+  await f.host('live-down 200 200', '@fixture live down delivered'); await f.host('live-up 200 200', '@fixture live up delivered');
+  await wait(() => trusted(f, 'click').some(e => e.x === 200));
+});
+
 test('real CEF mouse: back/forward stay held through moves and button chords', { skip: !enabled, timeout: 30000 }, async t => {
   const { f, send } = await mouseLane(t);
   await send('down', .25, .5, 3, 8); await send('move', .3, .5, -1, 8);
@@ -374,7 +393,7 @@ async function unconfirmedTakeover(t: any, nativeDeadlineMs: number | null, reas
 }
 
 test('real CEF mouse: an unconfirmed takeover is abandoned when its adopt is cancelled; a late confirmation is ignored', { skip: !enabled, timeout: 40000 }, async t => {
-  await unconfirmedTakeover(t, null, /adopt-timeout/);
+  await unconfirmedTakeover(t, 20000, /adopt-timeout/);
 });
 
 test('real CEF mouse: an unconfirmed takeover is abandoned at its native deadline, frees the gate and keeps live resync honest', { skip: !enabled, timeout: 40000 }, async t => {

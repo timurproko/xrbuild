@@ -1,11 +1,11 @@
 ## 1. Shared per-kind native lane, mouse unchanged, lost-lane cleanup bounded
 
-- [ ] 1.1 Add CEF-free `native/host/src/recorded_lane.h`: per-kind lane with data and reserved cancel slots, tokens and Consumer/Blur/Takeover/Lost transactions; bridge supplies CEF I/O through a per-kind sink (reference: commit 08826788).
-- [ ] 1.2 Move mouse in `recorded_input_bridge.{h,cpp}` onto the lane: kind-routed guard (`kInputGuard`), `eachLane`/`laneAt`, `inputFocusLost`; mouse packets, names, refusal codes and the 5000 ms deadline unchanged.
-- [ ] 1.3 Bound lost-lane cleanup: an in-flight or new native Lost cleanup gets the token-bound deadline; on expiry disarm that token, end ownership, keep awaiting-resync.
-- [ ] 1.4 Add `recorded-lane-tests` (CMake target) for slot/token transitions, deadline expiry, Lost conversion and late receipts.
-- [ ] 1.5 CEF fixture: adopt-cancel case sends `takeover-deadline 20000`; new case for core-lane loss during an unconfirmed takeover.
-- [ ] 1.6 Update the prerequisite-producer pin and its comment; document the bounded lost-lane rule in `docs/recorded-input.md`.
+- [x] 1.1 Add CEF-free `native/host/src/recorded_lane.h`: per-kind lane with data and reserved cancel slots, tokens and Consumer/Blur/Takeover/Lost transactions; bridge supplies CEF I/O through a per-kind sink (reference: commit 08826788).
+- [x] 1.2 Move mouse in `recorded_input_bridge.{h,cpp}` onto the lane: kind-routed guard (`kInputGuard`), `eachLane`/`laneAt`, `inputFocusLost`; mouse packets, names, refusal codes and the 5000 ms deadline unchanged.
+- [x] 1.3 Bound lost-lane cleanup: an in-flight or new native Lost cleanup gets the token-bound deadline; on expiry disarm that token, end ownership, keep awaiting-resync.
+- [x] 1.4 Add `recorded-lane-tests` (CMake target) for slot/token transitions, deadline expiry, Lost conversion and late receipts.
+- [x] 1.5 CEF fixture: adopt-cancel case sends `takeover-deadline 20000`; new case for core-lane loss during an unconfirmed takeover.
+- [x] 1.6 Update the prerequisite-producer pin and its comment; document the bounded lost-lane rule in `docs/recorded-input.md`.
 
 ## 2. Managed hands replay into the running app
 
