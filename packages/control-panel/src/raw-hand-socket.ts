@@ -2,7 +2,7 @@
 import net from 'node:net';
 import { createHash, randomBytes } from 'node:crypto';
 export function withoutRawObserverEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => key.toUpperCase() !== 'APP_RAW_HAND_OBSERVER'));
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !['APP_RAW_HAND_OBSERVER', 'APP_DELIVERED_INPUT'].includes(key.toUpperCase())));
 }
 export interface RawObserverBootstrap { version: 1; token: string; epoch: string; origin: string }
 const masked = (data: Uint8Array) => {

@@ -10,12 +10,18 @@
 #include <functional>
 #include <string>
 
+#include "native_input.h"
+
 class Presenter {
  public:
   ~Presenter();
 
-  // Mouse in window client pixels; the host maps it onto the page.
-  std::function<void(int x, int y, bool down, bool up)> onMouse;
+  // Mouse (move, buttons, wheel) in window client pixels; the host maps it onto the page.
+  std::function<void(const nativeinput::MouseInput&)> onMouse;
+  // IME composition messages; true when the page consumed them (no default composition window/IME chars).
+  std::function<bool(UINT msg, WPARAM w, LPARAM l)> onIme;
+  std::function<void(bool)> onFocus;
+  std::function<void()> onCaptureLost;
   std::function<void()> onQuit;
   std::function<void()> onResize;
   // Keyboard messages for the page (WM_KEYDOWN / WM_KEYUP / WM_CHAR and their SYS variants).
@@ -59,6 +65,7 @@ class Presenter {
   long long softwareFrames() const { return softwareFrames_; }
 
  private:
+  bool releasingCapture_ = false;  // our own ReleaseCapture is not a capture loss
   static LRESULT CALLBACK wndProc(HWND, UINT, WPARAM, LPARAM);
   void ensurePageTexture(DXGI_FORMAT fmt);
   void resizeBackBuffer();
