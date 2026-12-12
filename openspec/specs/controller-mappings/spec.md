@@ -90,3 +90,98 @@ At start the runtime SHALL apply a baked mapping before the first headset frame 
 #### Scenario: App replaces it
 - **WHEN** an app with a baked mapping calls `setControllerMapping`
 - **THEN** the new mapping applies from the next frame
+
+### Requirement: Controller presets use the Settings header menu
+
+For an app with controller mapping settings, the panel SHALL place one icon-only controller presets control in the Settings card header immediately before its collapse chevron. That menu SHALL be the only schema selector. The content SHALL contain no Schema dropdown, Duplicate button or built-in read-only instructional text. Preset context menus SHALL offer Duplicate, with built-ins protected from rename and deletion.
+
+#### Scenario: Choose a schema from the header
+- **WHEN** the person opens controller settings and chooses Trigger only from the header presets icon
+- **THEN** the app's saved schema becomes Trigger only and both controller drawings reflect its bindings
+- **AND** no separate schema selector or Duplicate button appears in the content
+
+#### Scenario: Duplicate through the context menu
+- **WHEN** the person opens a built-in schema's context menu in the header presets menu and chooses Duplicate
+- **THEN** an editable copy is created and available for selection from that menu
+- **AND** the built-in remains unchanged and cannot be renamed or deleted
+- **AND** the content does not show the built-in read-only instructional text
+
+#### Scenario: Collapsed settings retain access to presets
+- **WHEN** the Settings card is collapsed and the person opens its controller presets icon
+- **THEN** the preset menu is available without expanding the settings content
+- **AND** operating the presets control does not toggle the collapse state
+
+#### Scenario: Running app locks schema changes
+- **WHEN** the selected app is running and has controller mapping settings
+- **THEN** the header controller presets control and binding edits are disabled
+
+#### Scenario: Host app has no controller presets control
+- **WHEN** the selected app has no controller mapping settings
+- **THEN** the Settings card does not show a controller presets icon
+
+### Requirement: Controller presets open from cached section data
+
+The controller presets menu SHALL use the schemas already loaded for its settings section before the first click. Opening the icon SHALL synchronously show the available preset rows, without a loading state, while refreshing remote changes in the background.
+
+#### Scenario: Refresh is slower than the first click
+- **WHEN** the section has loaded its schemas and a background refresh remains pending as the person opens the presets icon
+- **THEN** the menu immediately shows the cached presets with their selected state
+- **AND** no Loading presets row is shown
+
+### Requirement: Each controller is a Settings section
+
+The panel SHALL render Left controller and Right controller as sibling Settings sections with the same title styling as the app's other sections. Expanded Settings SHALL stack them; compact Settings SHALL present them as separate header tabs alongside the app's other section tabs. The extra dark controller heading bands and the combined Controllers section title SHALL be absent. Both sections SHALL share the controller preset selection.
+
+#### Scenario: Expanded controller sections
+- **WHEN** Settings is expanded for a headset app
+- **THEN** Left controller and Right controller are stacked sections with one drawing and its callouts each
+- **AND** neither drawing repeats its title in a dark band
+
+#### Scenario: Compact controller tabs
+- **WHEN** the person collapses Settings and selects Right controller
+- **THEN** its tab shows the right drawing and callouts while the left section is hidden
+- **AND** the header preset icon remains available for both controller sections
+
+### Requirement: Controller data is ready before Settings first renders
+
+The panel SHALL load and cache controller schemas and their rendering dependencies alongside project data before the first Settings render. Normal navigation SHALL show the controller drawings and preset icon without an interim controller-loading section. Cold initialization SHALL use the normal page-loading lifecycle, and failed schema reads SHALL show a local actionable error without preventing project access.
+
+#### Scenario: Cold schema read is delayed
+- **WHEN** the person opens Apps and the initial schema read is delayed
+- **THEN** the panel waits for that read within its normal page-loading lifecycle
+- **AND** the first controller Settings render has its drawings and preset icon without a Reading controller schemas state
+
+#### Scenario: Reopen cached controller settings
+- **WHEN** the person switches to an app with controller settings after project data has loaded
+- **THEN** its controller content and seeded preset icon render from the cache without another blocking read
+
+### Requirement: Controller callouts group related inputs
+
+Each controller's callouts SHALL group thumbstick up/down, left/right and press first, then its upper and lower face buttons, then Menu or System, Trigger and Grip. Input colours, bindings and drawing controls SHALL stay associated by control identity after reordering, without connector lines.
+
+#### Scenario: Colour-grouped left and right controllers
+- **WHEN** the person views either controller
+- **THEN** its three purple thumbstick rows precede the two cyan face-button rows, followed by Menu or System, Trigger and Grip
+- **AND** each row still selects its corresponding drawing control without a connector line
+
+### Requirement: Assignable mapping menus start with None
+
+Every assignable controller mapping menu SHALL put None first. Reserved System controls SHALL remain disabled, and user presets and per-app Custom mappings SHALL preserve saved bindings through lazy migration.
+
+#### Scenario: Remove a mapping
+- **WHEN** the person opens any assignable mapping menu and selects its first item
+- **THEN** the selected binding is None and the saved preset or Custom mapping retains that choice
+- **AND** the reserved System control cannot be assigned
+
+### Requirement: Illustration details and interaction stay focused on controls
+
+Both controller illustrations SHALL omit decorative edge ovals, strap tabs and side diamonds while retaining continuous outlines. A drawing control SHALL toggle its own mapping menu; hover, focus and open state SHALL use a subtle fill of that control's colour, with transparent idle state.
+
+#### Scenario: Toggle the same control
+- **WHEN** the person clicks a drawing control twice
+- **THEN** its mapping menu opens and then closes without opening another control
+- **AND** the active shape uses approximately 15 percent own-colour fill and returns to transparent when idle
+
+#### Scenario: Inspect either hand
+- **WHEN** the person views either controller illustration
+- **THEN** the specified decorations are absent and its handle outline remains continuous
