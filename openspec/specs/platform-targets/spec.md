@@ -303,7 +303,7 @@ Run and Build SHALL show one selected platform per project, matched by slot of t
 
 ### Requirement: Shared platform Run declaration
 
-Each supported platform SHALL have one ordered, checked Run declaration covering parameters, controls, options, defaults, conditions, preset participation, summaries, safe bindings, capabilities and feature tabs in an owner-bound registry. Page Run and dialog fields, feature settings sections, preset menu lifecycle decisions and server preset processing SHALL consume that declaration without per-platform factories or menu parameter lists.
+Each supported platform SHALL have one ordered, checked Run declaration covering parameters, controls, options, defaults, conditions, presets, summaries, safe bindings, capabilities and feature tabs in an owner-bound registry. Page fields, snapshots, preset application, selected-preset and preference keys, defaults, feature sections, preset lifecycle and server presets SHALL consume that declaration without per-platform factories or copied parameter lists.
 
 #### Scenario: Desktop and Browser use the public shape
 - **WHEN** either built-in platform's Run declaration is read from the registry
@@ -327,6 +327,16 @@ Each supported platform SHALL have one ordered, checked Run declaration covering
 - **WHEN** the person selects, saves, overwrites, duplicates, renames, deletes, reorders or resets a Desktop, Browser or Headset Run preset through its menu
 - **THEN** the checked declaration determines the menu's platform list, selected-versus-Custom comparison, copied values and reset defaults
 - **AND** existing routes, captured revisions, record formats, refusal wording and choice timing remain unchanged, deletion keeps current values as Custom, and other platforms' records keep their positions during reorder
+
+#### Scenario: Page values and preset application use the checked owner
+- **WHEN** Run, its dialog, Build or Export reads current values, applies a preset or resets Desktop, Browser or Headset values
+- **THEN** the checked owner's model determines snapshots, application patches, selected-versus-Custom state and defaults
+- **AND** another owner's preset is refused with existing wording, unavailable Hands stays saved but excluded from current offered values, Dev server stays outside presets, and supplied surface facts retain their meaning
+
+#### Scenario: Preference identity and fallback remain compatible
+- **WHEN** the page resolves a selected-preset key or a Run preference with current, legacy or absent saved values
+- **THEN** selected-preset suffixes and preference keys remain exact, current values take precedence over legacy aliases, and legacy preference copying keeps main's existing timing
+- **AND** missing Fullscreen preferences fall back to run defaults and the manifest as before, while explicit false wins and ordinary default resolution does not rewrite user state
 
 ### Requirement: Headless deterministic Run behavior
 

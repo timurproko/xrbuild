@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BASELINE_DISABLED_PROVIDER } from './fixtures/run-model-baseline.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
-import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceNames, runSettingsFeatures, runView } from '../ui/run-page-model.js';
+import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from '../ui/run-page-model.js';
 import { BUILTIN_RUN_DECLARATIONS, RESERVED_RUN_MARKERS } from '../ui/platform-declarations.js';
 import { RESERVED_RUN_MARKERS as SERVER_MARKERS, runRegistryOf } from '../src/run-declarations.ts';
 
@@ -14,6 +14,15 @@ const registry = pageRunRegistry(plugins);
 const DESKTOP = { kind: 'app', display: 'desktop' }, BROWSER = { kind: 'app', target: 'webxr' }, HEADSET = { kind: 'app', target: 'webxr', platform: 'headset' };
 const view = (manifest: object, over: any = {}) => runView(registry, { manifest, preferences: {}, runDefaults: null, facts: { handsAvailable: true, devAvailable: true }, ...over })!;
 const shape = (fields: any[]) => fields.map(f => [f.id, f.group, f.value, f.disabled, f.tooltip, f.dom]);
+
+test('preference decisions preserve literal keys, precedence and compatibility-copy effects without IO', () => {
+  const keys = runPreferenceKeys('fullscreen', { preferenceId: 'pref', projectId: 'app', platformChoice: 'webxr:' });
+  assert.deepEqual(keys, ['panel.fullscreen.pref', 'panel.fullscreen.app', 'panel.fullscreen.app.webxr:']);
+  assert.deepEqual(runPreferenceRead(keys, [null, null, null]), { value: undefined, copy: null });
+  assert.deepEqual(runPreferenceRead(keys, ['0', '1', '1']), { value: false, copy: null });
+  assert.deepEqual(runPreferenceRead(keys, [null, '0', '1']), { value: false, copy: { key: 'panel.fullscreen.pref', value: '0' } });
+  assert.deepEqual(runPreferenceRead(keys, [null, null, '1']), { value: true, copy: { key: 'panel.fullscreen.pref', value: '1' } });
+});
 
 test('the page registry resolves the server-served owners, never another schema, and reserves reviewed markers', () => {
   const server = runRegistryOf([{ packager: { name: 'headset', target: 'webxr' }, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' } }]);

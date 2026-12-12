@@ -7,8 +7,9 @@ import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedP
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
 import { createPlatformAdapters } from './platform-adapters.js';
 import { runParameterTags } from './run-parameter-summary.js';
-import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceNames, runSettingsFeatures, runView } from './run-page-model.js';
-import { recordOf, runEntryFor, runSnapshot, settingsTabSelection } from './run-model.js';
+import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from './run-page-model.js';
+import { runEntryFor, settingsTabSelection } from './run-model.js';
+import { applyPresetValues, platformPresets, presetRecord, presetValues, selectedPresetKey, selectedRunPreset } from './run-preset-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
@@ -20,8 +21,8 @@ import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithS
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
-import { CONTROLLER_MODEL_LABELS, headsetRunValues } from './headset-inputs.js';
-import { runPresetStore, mountRunPresets, runValues, sameRunValues, runPresetKind } from './run-presets.js';
+import { CONTROLLER_MODEL_LABELS } from './headset-inputs.js';
+import { runPresetStore, mountRunPresets, runValues } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
@@ -2213,12 +2214,13 @@ async function publicationRunRequest(p) {
   if (!choice) return {};
   const manifest = settingsManifestFor(p.manifest, choice);
   if (!isPackagedHeadset(manifest)) return {};
-  const entry = runEntryFor(panelRunRegistry(), manifest);
-  if (!entry) throw new Error('Headset Run settings are unavailable; enable its platform before publishing.');
-  const run = recordOf(entry, runSnapshot(entry.declaration, { manifest, ownerKey: entry.ownerKey }).effective);
-  const id = localStorage.getItem(runPresetKey({ ...p, manifest }));
-  const preset = id ? (await runPresets.ensure()).presets.find(candidate => candidate.id === id) : null;
-  return { ...(preset && sameRunValues(preset, run, panelRunRegistry()) ? { runPreset: preset.id } : {}), run };
+  const projected = { ...p, manifest }, view = projectRunView(projected);
+  if (!view) throw new Error('Headset Run settings are unavailable; enable its platform before publishing.');
+  const run = presetRecord(view.entry, view.snapshot.effective);
+  const key = runPresetKey(projected);
+  if (key && localStorage.getItem(key)) await runPresets.ensure();
+  const preset = appRunPreset(projected);
+  return { ...(preset ? { runPreset: preset.id } : {}), run };
 }
 
 async function startPublicationJob(p, operation, body) {
@@ -2868,19 +2870,17 @@ async function selectProjectSurface(p, surface) {
   }
 }
 /** Run toggles are app-level so Desktop and standalone WebXR never disagree. */
-const legacyRunOptionKey = (name, p) => `panel.${name}.${p.id}.${platformChoiceOf(p.manifest)}`;
+const appRunPreferenceKeys = (name, p) => runPreferenceKeys(name, { preferenceId: preferenceId(p), projectId: p.id, platformChoice: platformChoiceOf(p.manifest) });
 /**
  * A Run preference saved in this browser (true/false), or undefined when none is: the app's Run declaration then gives
  * its default. An older per-app or per-platform key is read once and kept under the app-level key.
  */
 const appRunOption = (name, p) => {
-  const key = `panel.${name}.${preferenceId(p)}`, saved = localStorage.getItem(key);
-  if (saved !== null) return saved === '1';
-  const legacy = localStorage.getItem(`panel.${name}.${p.id}`) ?? localStorage.getItem(legacyRunOptionKey(name, p));
-  if (legacy !== null) localStorage.setItem(key, legacy);
-  return legacy === null ? undefined : legacy === '1';
+  const keys = appRunPreferenceKeys(name, p), resolved = runPreferenceRead(keys, keys.map(key => localStorage.getItem(key)));
+  if (resolved.copy) localStorage.setItem(resolved.copy.key, resolved.copy.value);
+  return resolved.value;
 };
-const setAppRunOption = (name, p, on) => localStorage.setItem(`panel.${name}.${preferenceId(p)}`, on ? '1' : '0');
+const setAppRunOption = (name, p, on) => localStorage.setItem(appRunPreferenceKeys(name, p)[0], on ? '1' : '0');
 /** A Run preference as the app's Run declaration reads it: the saved choice, else its declared default. */
 const runPreference = (name, p) => {
   const view = projectRunView(p), param = view?.entry.declaration.parameters.find((candidate) => candidate.binding?.preference === name);
@@ -3011,45 +3011,35 @@ async function editRunParameter(project, input, { dialog = false, after = () => 
 // Run presets (workspace-wide): Display with its monitor, Input, Fullscreen and 2D. The Run tab applies and saves them;
 // Build packages from one, or from the current Run values.
 const runPresets = runPresetStore();
-/** The app's Run platform: Desktop (the host), Browser (the local WebXR preview) or Headset (a packaged WebXR build). */
-const runPlatformKind = (m) => isPackagedHeadset(m) ? 'headset' : isHeadset(m) ? 'browser' : 'desktop';
-const runPresetKey = (p) => { const kind = runPlatformKind(p?.manifest); return `panel.runPreset.${preferenceId(p)}${kind === 'desktop' ? '' : `.${kind}`}`; };
+/** The selected platform's checked owner supplies its preset-list identity. No declaration means no list. */
+const runPresetKey = (p) => { const entry = runEntryFor(panelRunRegistry(), p?.manifest); return entry ? selectedPresetKey(preferenceId(p), entry) : null; };
 let runPresetMenu = null, runPresetSlot = null, runPresetFor = null;
 /** What Run starts the app with now; a 3D display always runs fullscreen. */
 function currentRunValues(p) {
-  const m = p.manifest ?? {}, display = m.display ?? 'desktop';
-  if (isPackagedHeadset(m)) return headsetRunValues(m);
-  // Browser: exactly what its fields show, the monitor and the inputs it offers, never the host's display choice.
-  if (isHeadset(m)) return { platform: 'browser', display: 'desktop', monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: offeredInputs(p, m), fullscreen: fullscreenMode(p), flat: flatMode(p) };
-  // The inputs its Input field offers (a saved Hands with no hand provider stays saved, not shown, run or put in presets).
-  return { display, monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: offeredInputs(p, m), fullscreen: display === 'desktop' ? fullscreenMode(p) : true, flat: flatMode(p) };
+  const view = projectRunView(p);
+  return view ? presetRecord(view.entry, view.snapshot.effective) : null;
 }
 /** Write Run values to the app: Display, monitor and Input to its manifest, Fullscreen and 2D to this browser. */
 async function applyRunValues(id, values) {
   const p = allProjects().find((project) => project.id === id);
   if (!p?.manifest) throw new Error('The app is no longer listed');
   if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
-  const kind = runPlatformKind(p.manifest);
-  if (kind !== runPresetKind(values, panelRunRegistry())) throw new Error('Choose a Run preset for the selected platform');
-  const previousManifest = p.manifest, m = structuredClone(previousManifest);
-  if (kind === 'headset') m.headset = { ...m.headset, ...values.headset };
-  else {
-    setAppRunOption('fullscreen', p, values.fullscreen); setAppRunOption('flat', p, values.flat);
-    // Browser shares the app's monitor and inputs with Desktop but never its display; a saved Hands choice this platform
-    // cannot run (no hand provider here) stays saved for where it can.
-    if (kind === 'desktop') m.display = values.display;
-    const kept = !handsOffered(p, previousManifest) && appInputs(previousManifest).includes('hand') && !values.inputs.includes('hand') ? ['hand'] : [];
-    m.plugins = { ...m.plugins, desktop: { ...m.plugins?.desktop, monitor: values.monitor } };
-    m.inputs = [...values.inputs, ...kept]; delete m.input;
-  }
-  const saving = settingsWriter.enqueue(p.id, previousManifest, m);
+  const view = projectRunView(p);
+  if (!view) throw new Error('Choose a Run preset for the selected platform');
+  const previousManifest = p.manifest;
+  let patch;
+  try {
+    patch = applyPresetValues(view.entry, presetValues(panelRunRegistry(), view.entry, values), { manifest: previousManifest, facts: view.valueFacts, runDefaults: p.runDefaults });
+  } catch (error) { throw new Error(error.message); }
+  for (const [name, on] of Object.entries(patch.preferences)) setAppRunOption(name, p, on);
+  const saving = settingsWriter.enqueue(p.id, previousManifest, patch.manifest);
   for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id) project.manifest = settingsWriter.overlay(p.id, project.manifest);
   renderDetail(true);
   await saving; await loadProjects();
 }
 /** The presets icon sits before the folder button while the Run tab shows; it is mounted once per app. */
 function syncRunPresets(el, p, shown) {
-  if (!shown) { runPresetMenu?.close(); return; }
+  if (!shown || !projectRunView(p)) { runPresetMenu?.close(); return; }
   runPresetSlot ??= Object.assign(document.createElement('div'), { className: 'run-presets' });
   if (runPresetFor !== p.id) {
     runPresetMenu?.dispose(); runPresetFor = p.id;
@@ -3060,31 +3050,35 @@ function syncRunPresets(el, p, shown) {
 /** One Run preset state per app, shown by the Run tab's icon, the RUN section and the Run dialog: the preset last chosen while
  * the app's values still match it, else null (Custom: the current values). Build packages exactly this. */
 function appRunPreset(p) {
-  const id = localStorage.getItem(runPresetKey(p)) ?? '', store = runPresets.get();
-  const preset = id && store ? store.presets.find((candidate) => candidate.id === id) ?? null : null;
-  return preset && sameRunValues(preset, currentRunValues(p), panelRunRegistry()) ? preset : null;
+  const context = runPresetContext(p), key = runPresetKey(p);
+  return context && key ? selectedRunPreset({ ...context, presets: runPresets.get()?.presets ?? [], chosen: localStorage.getItem(key) ?? '' }) : null;
+}
+/** The preset model receives the actual owner and values, never a shape-derived platform guess. */
+function runPresetContext(p) {
+  const view = projectRunView(p);
+  return view ? { registry: panelRunRegistry(), entry: view.entry, values: view.snapshot.effective, facts: view.valueFacts } : null;
 }
 /** What every Run presets menu of one app reads and writes; `after` runs once a change landed. */
 function runPresetOptions(projectId, after = () => {}) {
   const project = () => allProjects().find((candidate) => candidate.id === projectId);
   return {
     store: runPresets, onError: report, registry: panelRunRegistry, runDefaults: () => project()?.runDefaults,
-    current: () => currentRunValues(project()),
-    chosen: () => localStorage.getItem(runPresetKey(project())) ?? '',
-    choose: (id) => { if (id) localStorage.setItem(runPresetKey(project()), id); else localStorage.removeItem(runPresetKey(project())); queueMicrotask(() => { renderDetail(true); after(); }); },
+    context: () => runPresetContext(project()),
+    chosen: () => { const key = runPresetKey(project()); return key ? localStorage.getItem(key) ?? '' : ''; },
+    choose: (id) => { const key = runPresetKey(project()); if (key) { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } queueMicrotask(() => { renderDetail(true); after(); }); },
     apply: (values) => applyRunValues(projectId, values).then(after),
-    compatible: preset => runPresetKind(preset, panelRunRegistry()) === runPlatformKind(project()?.manifest),
-    defaults: () => isPackagedHeadset(project()?.manifest) ? headsetRunValues({}) : ({ ...(isHeadset(project()?.manifest) ? { platform: 'browser' } : {}), display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: project().runDefaults?.fullscreen === true, flat: project().runDefaults?.flat === true }),
   };
 }
 /** Choose a Run preset for the app (applies its values) or Custom (keeps the values, drops the preset). */
 async function chooseRunPreset(projectId, id) {
   const p = allProjects().find((candidate) => candidate.id === projectId);
   if (!p) return;
-  if (!id || id === 'custom') { localStorage.removeItem(runPresetKey(p)); renderDetail(true); return; }
+  const key = runPresetKey(p);
+  if (!key) throw new Error('Choose a Run preset for the selected platform');
+  if (!id || id === 'custom') { localStorage.removeItem(key); renderDetail(true); return; }
   const preset = runPresets.get()?.presets.find((candidate) => candidate.id === id);
   if (!preset) throw new Error('Run preset is missing');
-  localStorage.setItem(runPresetKey(p), id);
+  localStorage.setItem(key, id);
   await applyRunValues(projectId, runValues(preset, panelRunRegistry()));
 }
 const runValueChips = (values) => {
@@ -3119,8 +3113,12 @@ function runDisplayLabel(values) {
 function runSettingsField(p) {
   const store = runPresets.get();
   if (!store) runPresets.ensure().then(() => { if (selected()?.id === p.id) renderDetail(true); }).catch(report);
-  const preset = appRunPreset(p), presets = (store?.presets ?? []).filter(candidate => runPresetKind(candidate, panelRunRegistry()) === runPlatformKind(p.manifest));
-  const chips = `<span class="status-chips run-chips" aria-label="Run values">${runValueChips(currentRunValues(p)).map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}${moreChipHtml()}</span>`;
+  const context = runPresetContext(p);
+  if (!context) return '';
+  const preset = appRunPreset(p), presets = platformPresets(context.registry, context.entry, store?.presets ?? []);
+  // The legacy chip renderer remains until the summary slice; owner-qualified parameter records are not its format.
+  const tags = context.entry.declaration.presets.legacy ? runValueChips(currentRunValues(p)) : [];
+  const chips = `<span class="status-chips run-chips" aria-label="Run values">${tags.map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}${moreChipHtml()}</span>`;
   const choice = field('Preset', 'runPreset', preset?.id ?? 'custom', { options: ['custom', ...presets.map((item) => item.id)], optionLabels: { custom: 'Custom', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, busyLabel: store ? null : 'Loading', disabled: projectRunning(p), after: chips });
   const heading = `<div class="component-settings-heading"><h2>Run</h2><button type="button" class="xrb-icon-button" data-run-adjust="${esc(p.id)}" aria-label="Adjust Run" data-tooltip="Adjust Run">${iconSvg('settings')}</button></div>`;
   return `<div class="xrb-stack component-settings-group run-settings-group">${heading}<div class="settings-grid">${choice}</div></div>`;
@@ -3137,7 +3135,7 @@ const loadCursorDrawing = () => cursorDrawingLoad ??= import('/sdk/interaction/c
   .then((module) => { cursorDrawing = module; if (selected()) renderDetail(true); })
   .catch(() => { /* no preview; the choice still works */ });
 /** Auto as the run will resolve it: the scene arrow in 3D on a panel display, the system pointer otherwise. */
-const autoCursorFor = (p) => { const run = currentRunValues(p); return !run.flat && run.display !== 'desktop' ? 'arrow' : 'system'; };
+const autoCursorFor = (p) => { const run = currentRunValues(p); return run && !run.flat && run.display !== 'desktop' ? 'arrow' : 'system'; };
 /**
  * The cursor itself, whole, as the runtime draws it: the scene arrow, the drawn system pointer (System, and Auto where it
  * resolves to the system pointer), or the ring. A data URL and its width-to-height ratio, made once per style; null before
