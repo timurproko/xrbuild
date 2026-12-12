@@ -285,6 +285,42 @@ test('a 409 rebase saving the press choice keeps its slot; a refused one rolls i
   }
 });
 
+// Review CP3-B1: a press arriving while a 409 rebase is pending is newer intent: the rebase settles only the presses
+// it carried, then the newer choice is written, never reported as saved by the older rebase.
+test('a press during a 409 rebase is written after it, not settled by it', () => {
+  const w = saves();
+  assert.deepEqual(w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p1' }), [preview('webxr:'), write('webxr:')]);
+  assert.deepEqual(w.send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') }), [{ type: 'rebase-platform', projectId: 'a', choice: 'webxr:' }]);
+  assert.deepEqual(w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:headset', request: 'p2' }), [preview('webxr:headset')]);
+  assert.deepEqual(w.send({ type: 'rebase-settled', projectId: 'a' }), [settle('p1', 'webxr:'), preview('webxr:headset'), write('webxr:headset')]);
+  assert.deepEqual(w.send({ type: 'save-written', projectId: 'a' }), [settle('p2', 'webxr:headset'), ...done]);
+  assert.deepEqual(w.state, { writes: {} });
+  // The same choice pressed again during the rebase is saved by it; a failed rebase refuses both.
+  const same = saves();
+  same.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p1' });
+  same.send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') });
+  same.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p2' });
+  assert.deepEqual(same.send({ type: 'rebase-settled', projectId: 'a' }), [settle('p1', 'webxr:'), settle('p2', 'webxr:'), ...done]);
+  const failed = saves(), conflict = new Error('conflict');
+  failed.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p1' });
+  failed.send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') });
+  failed.send({ type: 'save-request', projectId: 'a', choice: 'webxr:headset', request: 'p2' });
+  assert.deepEqual(failed.send({ type: 'rebase-settled', projectId: 'a', status: 409, error: conflict }), [settle('p2', false), { type: 'reload-projects' }, settle('p1', false)]);
+});
+test('with a surface switch after it, the slot follows the newer press saved after the rebase', () => {
+  const s = selection({ [SLOT]: 'desktop' }), w = saves();
+  const settleBoth = (effects: any[]) => effects.filter(e => e.type === 'settle').flatMap(e => s.send({ type: 'platform-settled', request: e.request, saved: e.saved, error: e.error }));
+  s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
+  w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p1' });
+  w.send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') });
+  s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:headset', request: 'p2' });
+  w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:headset', request: 'p2' });
+  s.send({ type: 'surface-switch', projectId: 'a', surface: 'build' }, { project: project({ current: 'webxr:' }) });
+  settleBoth(w.send({ type: 'rebase-settled', projectId: 'a' }));
+  settleBoth(w.send({ type: 'save-written', projectId: 'a' }));
+  assert.equal(s.storage[SLOT], 'headset');
+});
+
 // ---- Order ----
 
 function order(layout: any) {

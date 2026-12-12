@@ -57,6 +57,18 @@ export const BASELINE_SWITCH_FALLBACK: Array<{ runDefaults: Record<string, boole
   { runDefaults: { fullscreen: true, flat: true }, manifestFullscreen: false, fullscreen: true, flat: true },
 ];
 
+/**
+ * A saved external display whose provider is disabled, with Fullscreen saved off. Main is inconsistent here and this PR
+ * keeps it: the switch (desktopRunSwitches) treats the app as on the desktop and shows the saved Fullscreen, while what
+ * Run starts, the chips and Custom comparison (currentRunValues) still count the external display as fullscreen.
+ */
+export const BASELINE_DISABLED_PROVIDER = {
+  manifest: { kind: 'app', display: 'sr-display' }, disabled: ['sr-display'], preferences: { fullscreen: false, flat: false },
+  switch: { value: false, forced: false, disabled: false, tooltip: 'Run borderless on the selected display.' },
+  current: { display: 'sr-display', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: true, flat: false },
+  chips: ['sr-display', 'Mouse, Keyboard', 'Fullscreen'],
+} as const;
+
 /** What Reset puts back (runPresetOptions().defaults), for an app without and with runDefaults. */
 export const BASELINE_RESET = {
   desktop: { display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: false, flat: false },

@@ -8,8 +8,8 @@ The plugin API SHALL publish a version-one optional platform Run declaration wit
 
 #### Scenario: Headset declares its Run parameters
 - **WHEN** core discovers the public Headset packager
-- **THEN** its validated public declaration supplies its inputs, controller models, Hand ray, capabilities and feature-tab conditions to the shared Run system
-- **AND** no Headset field factory or server parameter whitelist is required
+- **THEN** its validated public declaration supplies its inputs, controller models, Hand ray, capabilities and feature-tab conditions to the shared Run registry and the headless models
+- **AND** server preset processing needs no Headset parameter whitelist
 
 #### Scenario: Browser-safe consumer
 - **WHEN** the panel consumes public declaration data and evaluation contracts in a browser

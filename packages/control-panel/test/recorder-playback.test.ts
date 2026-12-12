@@ -90,8 +90,9 @@ test('uncertain committed receipt is reconciled, never blindly resent, and disab
   await f.disable(); await until(() => !f.source.active);
   const capture = f.broker.activities.capability({ owner: 'after-disable', workspace: f.home, signal: new AbortController().signal }).reserveCapture(); capture.release();
 });
-test('supported digital mode without a lossless normalizer refuses the complete set before any gate changes', async t => {
-  const f = await fixture(t, { mouse: true, supportMouse: true }); await f.select(); await assert.rejects(f.command('play'), /no lossless playback normalizer/);
+test('a supported mouse track the normalizer cannot represent refuses the complete set before any gate changes', async t => {
+  // This fixture's mouse track is a provider publication, not accepted app input: never played, never relabeled unsupported.
+  const f = await fixture(t, { mouse: true, supportMouse: true }); await f.select(); await assert.rejects(f.command('play'), /Supported mouse stage is not accepted app input/);
   assert.equal(f.adopts, 0); assert.equal(f.source.active, false); assert.equal((await f.state()).busy, false);
 });
 test('shared capture reservation and revision/active guards cover playback preflight through cleanup', async t => {

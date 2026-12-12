@@ -8,6 +8,7 @@ import { KP } from '../../hands.ts';
 import type { SceneHand } from '../../scene-hands.ts';
 import { GrabTarget, PinchTarget, PokeTarget, VolumeTarget, type AnyTarget, type EventSource, type RaySource, type Target, type TargetEvent, type TargetKind } from './targets.ts';
 import { DEFAULT_TUNING, type InteractionTuning } from './tuning.ts';
+import { pointerProvenance } from '../../pointer-provenance.ts';
 
 const HAND_JOINTS = Array.from({ length: 21 }, (_, i) => i);
 export const MOUSE_ID = -1;
@@ -393,6 +394,14 @@ export class Interactor {
     this.rayUp(MOUSE_ID);
   }
 
+  /** Pointer cancelled (replay discontinuity, capture loss): ends a hold as `lost`, never a release activation. */
+  pointerCancel(): void {
+    const p = this.rays.get(MOUSE_ID);
+    if (p) p.down = false;
+    const c = this.captures.get(MOUSE_ID);
+    if (c) this.end(MOUSE_ID, c, 'lost');
+  }
+
   // ---- ray pointers -------------------------------------------------------------------------
 
   /** A ray pointer moved: `ray` in world coordinates. A held target follows it (a move event). */
@@ -479,10 +488,12 @@ export class Interactor {
       const r = canvas.getBoundingClientRect();
       return rayAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, e);
     };
+    // Mouse and hand-derived DOM pointers share the mouse slot; a cancel only ends a hold its own source owns.
+    let heldByHand = false;
     const down = (e: PointerEvent) => {
       if (!accept(e)) return;
       const r = ray(e), captured = interact && this.pointerDown(r);
-      if (captured) canvas.setPointerCapture(e.pointerId);
+      if (captured) { heldByHand = !!pointerProvenance(e); canvas.setPointerCapture(e.pointerId); }
       observe?.('pointerdown', r, e, captured);
     };
     const move = (e: PointerEvent) => {
@@ -505,7 +516,14 @@ export class Interactor {
       if (!accept(e)) return;
       const captured = interact && this.captures.has(MOUSE_ID);
       if (interact) this.pointerUp();
-      observe?.(e.type === 'pointercancel' ? 'pointercancel' : 'pointerup', ray(e), e, captured);
+      observe?.('pointerup', ray(e), e, captured);
+    };
+    const cancel = (e: PointerEvent) => {
+      if (!accept(e)) return;
+      const captured = interact && this.captures.has(MOUSE_ID);
+      const owned = !captured || heldByHand === !!pointerProvenance(e);
+      if (interact && owned) this.pointerCancel();
+      if (owned) observe?.('pointercancel', ray(e), e, captured);
     };
     const leave = (e: PointerEvent) => {
       if (!accept(e)) return;
@@ -521,14 +539,14 @@ export class Interactor {
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerup', up);
-    canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('pointercancel', cancel);
     canvas.addEventListener('pointerleave', leave);
     if (observe) canvas.addEventListener('click', click);
     return () => {
       canvas.removeEventListener('pointerdown', down);
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerup', up);
-      canvas.removeEventListener('pointercancel', up);
+      canvas.removeEventListener('pointercancel', cancel);
       canvas.removeEventListener('pointerleave', leave);
       if (observe) canvas.removeEventListener('click', click);
       if (interact && canvas.style) canvas.style.cursor = previousCursor;

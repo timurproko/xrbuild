@@ -266,6 +266,106 @@ It does not certify hand contact, mouse/key native default actions or text fidel
 built `recorded-input-cef-tests.exe` with `XRB_TEST_RECORDED_INPUT_HOST` naming its directory. Native CI runs this
 fixture through the existing isolated-desktop runner and immutable runtime discovery.
 
+## Managed mouse replay
+
+This section describes the mouse slice (OpenSpec change `managed-native-mouse-replay`).
+
+**Registration and negotiation.** Production `app-host` declares exactly one compiled mode:
+`mouse`/`app-mouse-v1`/`default`. It is available only on a mono page with Mouse selected; otherwise the reason is
+`mouse-disabled` or `stereo-view`. Keyboard and hands managed-native registries stay empty. The runtime registers
+`createNativeMouseAdapter` when it is constructed. The adapter reports `mouse-unbound` until `bindMouse()` has bound
+the app's input surface, and support is refreshed on bind and unbind. Native and runtime declarations intersect, and
+the core launch policy alone decides `enabled`. A disabled Mouse therefore refuses as `kind-disabled`; it is never
+silently omitted. State records are negotiated explicitly. A runtime whose every adapter implements ordered
+state/gap records sends `stateRecords: 1`, native code forwards only that exact value, and the core puts it in the
+target descriptor. The consumer then applies the broker's whitelist: source observations, boundary state and gap
+records, and cleanup `cancel`. Derived, replay and cleanup observations are refused.
+
+**Delivery boundary.** The recorder drawer still selects only standalone Hands targets (`server.mjs` is unchanged),
+so a managed app is not yet chosen from the drawer. That hookup and mixed-kind transport are later slices. The
+real-CEF fixture plays synthetic v3 clips through the selected sole reader, the existing backend scheduler, the real
+broker and the actual native mouse sink. It does this by presenting the managed target through the capability it gives
+the plugin (fixture injection, not product selection). The backend retries the broker's pre-application
+`source-unavailable` refusal while a target control owns the slot, for example while its Pause ACK is in flight. It
+retries within the same five-second deadline and never skips or duplicates a record.
+
+**Storage-to-transport convention.** A v3 mouse track is admitted only for a target supporting
+`mouse`/`app-mouse-v1`/`mode: default` with `stateRecords: 1`, capture stage `accepted-app-input`, fidelity
+`app-delivered` and a declared event budget of at most the 8-KiB mouse codec envelope. The recorder normalizer maps:
+
+| Storage | Normalized `RecordedMouse` |
+| --- | --- |
+| `type` move/down/up/wheel/lost-capture | `action` (focus/blur/cancel come from ordered state records) |
+| integer `modifiers` bits 1/2/4/8/16 | `shift`/`ctrl`/`alt`/`meta`/`capsLock`; `numLock` is always false, never fabricated |
+| `viewport.width/height/scale` | `width`/`height`/`scale` (provenance only; replay maps to the current view) |
+| `viewport.generation` | `mapping: app-surface/<generation>` |
+| `wheel.x/y/z/unit` (wheel only) | `wheelX`/`wheelY`/`wheelZ`/`wheelUnit`; zero/`pixel` for other actions |
+| — | `captureGeneration: 0` |
+
+Known mouse checkpoints use held labels `button:0` … `button:4` (browser `buttons` bits `[1,4,2,8,16]`), the integer
+modifier bits above, `focus`, a logical `capture` token (only with a held button) and `composition: null`. Unknown
+labels, key labels or composition refuse. `focus: null` means unknown state. This is the replay bridge's declared
+convention; it is not a claim that the capture producer already writes it.
+
+**Refused before any gate.** Whole-clip preflight (the backend normalizes every admitted event before adoption)
+refuses `line`/`page` wheel units, nonzero wheel Z, a pointer other than `pointerId: 1`, a down/up whose `buttons`
+snapshot contradicts the transition, cleanup/derived/replay action origins, more than one admitted mouse track and
+a mix of supported kinds (no mixed transport yet). Disabled or unavailable support is a refusal, never an omitted track.
+
+**Reconstruction.** Hands keeps its one-second/2,000-observation warm-up. Mouse adoption and seek/range take the
+latest reader checkpoint **strictly before** the position (the immediately preceding double, because the reader's
+lookup is inclusive; the initial state at 0 or when none exists) and silently replay every record from that
+checkpoint's offset, including its whole equal-offset group, up to but excluding the position. A checkpoint at the
+position belongs to ordinary playback. The allowance is 65,536 records and five wall seconds; over it, playback fails
+and releases instead of approximating or truncating history.
+
+**Pure digital rules** (`@app/runtime/core` `RecordedMouseState`, `recordedMouseMap`, `recordedMouseRefusal`):
+normalized whole-surface `x/y` map to the current CSS size, then device scale once with rounding; out-of-surface
+points are not clamped; zero/missing/stereo surfaces refuse. Held checkpoint buttons/modifiers are blocked history,
+never restored downs or capture. A neutral or partial `buttons` snapshot re-arms the buttons it no longer holds; only
+a later fresh down presses. Unknown state stays disarmed until a neutral event (which itself is not replayed). Gaps,
+blur and cancel records neutralize and continue as ordinary time.
+
+**Native delivery** (`native/host/src/recorded_mouse.{h,cpp}`, `recorded_input_bridge.cpp`). The browser process
+gates live mouse synchronously when it forwards an adoption naming a mouse track, before the renderer sees it. Each
+recorded pointer is bound to its exact pending consume operation; the page-side adapter (`createNativeMouseAdapter`)
+asks native code to dispatch it over one data slot plus one reserved cancellation slot. Native code first arms a
+private guard installed before any app script, then sends real CEF input: `SendMouseMoveEvent`,
+`SendMouseClickEvent` (left/middle/right), `SendMouseWheelEvent`, `SendCaptureLostEvent`, and the CEF DevTools
+`Input.dispatchMouseEvent`. DevTools carries every event of a transition involving back/forward (its `buttons` holds
+all five bits, so moves and chords keep them held) and every fractional pixel wheel delta, which is never rounded.
+It never synthesizes DOM events and never injects OS input. Success is
+reported only after the guard has seen the expected trusted events and a following task has run, so the consumer's
+applied receipt cannot come before the document's dispatch. A page reply that arrives before then fails the native
+session. Mapping uses the current view size (`round(x * width)`, device scale 1 in this windowless host).
+
+**Cancellation without activation.** Pause, seek/range, Stop/release, gaps, blur/cancel records, app focus or capture
+loss (`WM_KILLFOCUS`/`WM_CAPTURECHANGED` on the host's own window) and retirement send native ups for every replayed
+held button, then capture loss. The guard stops `pointerup`, `mouseup`, `click`, `auxclick`, `dblclick`,
+`contextmenu`, `drop` and `dragend` before app listeners and cancels their defaults. It then dispatches one
+source-tagged `pointercancel` on the original target, so the SDK interactor ends the gesture as `lost` and
+component-pointer drops the press. A later fresh down/up activates normally.
+
+A live press the app already received when replay is adopted gets the same native cancellation. The adoption is
+forwarded to the page only after the guard confirms it; if it cannot be confirmed, the adoption is refused with
+`cleanup-unverified`. If the core lane is lost while replay holds a button, native code runs the same bounded
+cancellation on the surviving document, armed before the document learns it is retired, then ends ownership so
+live input returns (after neutral evidence if a live button is held). Live input stays muted only when that
+cleanup cannot be verified.
+
+**Live fencing.** While replay owns the pointer, presenter mouse input is never delivered to CEF. Native code still
+tracks it, scoped to the app window. If a live button went down during the lease, release answers
+`resynced: false` and the target waits until a live up supplies neutral evidence. The adapter then acknowledges the
+resync. No OS hooks, no polling of modifiers or buttons, and no focus activation.
+
+**Coverage and limits.** The real-CEF fixture covers coordinates, all five buttons, modifiers, wheel with default
+scrolling and fractional deltas, back/forward chords, prevented downs, same-point moves (no-op unless modifiers
+change), a live press held at adoption, core-lane loss during a hold, Pause/seek/Stop/focus loss during holds, live fencing and
+resync, and a page-forged early receipt. Moves with nothing held that leave the surface are not delivered: there is
+no off-surface hover. A move is a no-op only when its point, modifiers and buttons are all unchanged. Wheel `line`/`page` units and nonzero Z are
+refused before adoption. Chromium drops input sent before a document's first contentful paint. Such an event never
+reaches the guard, so its consume times out and the lease fails closed rather than counting undelivered input.
+
 ## Shared capture/playback reservation
 
 `context.capabilities.inputActivityV1.available()` is a passive, fail-closed availability hint: it reads the same canonical-home reservation/lock and creates nothing. It is not ownership proof; explicit commands must still reserve atomically.

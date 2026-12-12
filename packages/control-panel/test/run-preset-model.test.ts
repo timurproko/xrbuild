@@ -107,3 +107,23 @@ test('a preset saved with an unoffered saved Hands holds the visible inputs; app
   const view = presetMenuView({ registry, entry: entry.desktop, store: { presets: freeze([{ id: 'd1', name: 'Desk', ...record }]), revision: 'r1' }, chosen: '', values: snap.effective });
   assert.equal(view.selected, CUSTOM_RUN, 'with no preset chosen, RUN shows Custom even when a preset holds the same values');
 });
+
+// Review CP3-B2: a plugin's preset is saved, loaded and applied in the checked owner's own namespace, without the caller
+// naming the owner, and the next snapshot reads back what was applied.
+import { runRegistryOf, admitRunDeclaration } from '../src/run-declarations.ts';
+test('a plugin preset saves, loads, applies and reads back under its checked owner', () => {
+  const VISOR = { version: 1, platform: 'visor', presets: { kind: 'visor' }, parameters: [
+    { id: 'lowPower', label: 'Low power', control: 'switch' },
+    { id: 'quality', label: 'Quality', control: 'dropdown', options: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }], default: 'high' }] };
+  const run = admitRunDeclaration(VISOR, { pluginKey: 'workspace:platform-visor', platform: 'visor', where: 'visor' }).declaration!;
+  const reg = runRegistryOf([{ packager: { name: 'visor', target: 'host' }, run, plugin: { key: 'workspace:platform-visor' } }]);
+  const visor = runEntryFor(reg, { target: 'host', platform: 'visor' })!;
+  assert.equal(visor.ownerKey, 'visor');
+  const saved = presetRecord(visor, { lowPower: true, quality: 'low' });
+  assert.deepEqual(saved, { runPlatform: 'workspace:platform-visor/visor', parameters: { lowPower: true, quality: 'low' } });
+  const loaded = presetValues(reg, visor, { id: 'r-v', name: 'Saver', ...saved });
+  const applied = applyPresetValues(visor, loaded, { manifest: freeze({ target: 'host', platform: 'visor' }) });
+  assert.deepEqual(applied, { manifest: { target: 'host', platform: 'visor', plugins: { visor: { run: { lowPower: true, quality: 'low' } } } }, preferences: {} });
+  assert.deepEqual(runSnapshot(visor.declaration, { manifest: applied.manifest }).values, { lowPower: true, quality: 'low' });
+  assert.equal(selectedRunPreset({ registry: reg, entry: visor, presets: [{ id: 'r-v', name: 'Saver', ...saved }], chosen: 'r-v', values: runSnapshot(visor.declaration, { manifest: applied.manifest }).values })?.id, 'r-v');
+});

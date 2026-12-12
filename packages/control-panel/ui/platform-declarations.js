@@ -29,12 +29,10 @@ export function platformCapabilities(manifest, plugins = {}) {
 const STOPPED = 'Stop the app to change its Run values.';
 const RUNNING = { equals: [{ fact: 'running' }, true] }, BUSY = { equals: [{ fact: 'busy' }, true] };
 const notWhile = [{ when: { any: [RUNNING, BUSY] }, reason: STOPPED }];
-// Display and Input are saved settings: locked while this app runs, with the page's saved-settings wording.
-const lockedWhileRunning = [{ when: RUNNING, reason: 'Stop the app to change this' }];
 // A display provider's choice (an external, e.g. 3D, display) while that provider is enabled; a disabled one runs as the desktop.
 const EXTERNAL = { all: [{ equals: [{ fact: 'externalDisplay' }, true] }, { not: { equals: [{ fact: 'displayUnavailable' }, true] } }] };
 const INPUTS = Object.freeze({
-  id: 'inputs', label: 'Input', control: 'multi-select', emptyLabel: 'No input', default: ['mouse', 'keyboard'], disabledWhen: lockedWhileRunning,
+  id: 'inputs', label: 'Input', control: 'multi-select', emptyLabel: 'No input', default: ['mouse', 'keyboard'],
   // Hands is offered only where it runs; a saved Hands choice elsewhere stays saved for a platform that runs it.
   options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }, { value: 'hand', label: 'Hands', availableWhen: { equals: [{ fact: 'handsAvailable' }, true] } }],
   binding: { projection: 'inputs' }, record: { path: 'inputs' },
@@ -54,7 +52,7 @@ export const BUILTIN_RUN_ADMISSION = Object.freeze({ paths: ['display', 'inputs'
 const DESKTOP_RUN = {
   version: 1, platform: 'desktop', presets: { kind: 'desktop', legacy: { fallback: true } }, capabilities: { debugOverlay: true },
   parameters: [
-    { id: 'display', label: 'Display', control: 'dropdown', optionSource: 'displays', default: 'desktop:0', disabledWhen: lockedWhileRunning, binding: { projection: 'display-monitor' }, record: { projection: 'display-monitor' } },
+    { id: 'display', label: 'Display', control: 'dropdown', optionSource: 'displays', default: 'desktop:0', binding: { projection: 'display-monitor' }, record: { projection: 'display-monitor' } },
     INPUTS,
     { id: 'fullscreen', label: 'Fullscreen', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Run borderless on the selected display.',
       forced: { when: EXTERNAL, value: true, reason: '3D displays always run fullscreen.' },
@@ -71,7 +69,7 @@ const DESKTOP_RUN = {
 const BROWSER_RUN = {
   version: 1, platform: 'browser', presets: { kind: 'browser', legacy: { match: { platform: 'browser' }, constants: { platform: 'browser', display: 'desktop' } } }, capabilities: {},
   parameters: [
-    { id: 'display', label: 'Display', control: 'dropdown', optionSource: 'monitors', default: 'desktop:0', disabledWhen: lockedWhileRunning, binding: { projection: 'monitor' }, record: { projection: 'monitor' } },
+    { id: 'display', label: 'Display', control: 'dropdown', optionSource: 'monitors', default: 'desktop:0', binding: { projection: 'monitor' }, record: { projection: 'monitor' } },
     INPUTS,
     { id: 'fullscreen', label: 'Fullscreen', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Open the browser preview in fullscreen on the selected display.',
       disabledWhen: notWhile, binding: { preference: 'fullscreen', manifestDefault: 'plugins.desktop.fullscreen' }, record: { path: 'fullscreen' } },
@@ -88,13 +86,3 @@ const checked = (value) => {
 };
 /** The built-in Run declarations, checked like any plugin's; keyed by platform name. */
 export const BUILTIN_RUN_DECLARATIONS = Object.freeze({ desktop: checked(DESKTOP_RUN), browser: checked(BROWSER_RUN) });
-
-/**
- * The built-in registry entries with their owner identities, shared by the server's registry (src/run-declarations.ts)
- * and the panel's, so both resolve the same owners. Desktop's values package host builds; Browser's run the local
- * preview only and never change a package.
- */
-export const BUILTIN_RUN_ENTRIES = Object.freeze([
-  Object.freeze({ declaration: BUILTIN_RUN_DECLARATIONS.desktop, runPlatform: 'core:desktop', ownerKey: 'desktop', builds: Object.freeze({ target: 'host' }) }),
-  Object.freeze({ declaration: BUILTIN_RUN_DECLARATIONS.browser, runPlatform: 'core:browser', ownerKey: 'browser', builds: null }),
-]);
