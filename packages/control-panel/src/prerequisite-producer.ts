@@ -120,7 +120,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // shared lane and bound Lost cleanup by the existing token deadline. host/CMakeLists.txt adds the pure
 // recorded_lane_tests.cpp target; recorded_input_cef_main.cpp routes focus loss and reports held receipts.
 // Mouse policy, native packets, prerequisite consumers, setup resources and portable recipes are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'd1302f79f38e18c22d1d1d08695d6dae038f15d71ba49dfb0e43b04629f9cebd';
+// Re-reviewed for outcome-1 blocking release cleanup: recorded_input_bridge.cpp bounds an occupied
+// reserved cancel slot after core-lane loss even when release() has already ended policy ownership.
+// This closes the stale-guard path that could cancel a later live press. No other native input changed.
+export const REVIEWED_PREREQUISITE_PRODUCER = '0829e3d601d11afd7103c452ca6a57be12109446343c555d6969062466679e6d';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

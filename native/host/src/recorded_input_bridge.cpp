@@ -308,7 +308,9 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
    * ownership instead of quarantining live input forever.
    */
   template <class L> void laneLost(L& lane) {
-    if (!lane.policy.gated()) return;
+    // release() ends policy ownership before its cancellation guard confirms. That reserved cleanup
+    // must still become Lost and gain a deadline, or its stale guard can cancel later LIVE input.
+    if (!lane.policy.gated() && !lane.tx[1]) return;
     auto found = scopes.find(lane.scope);
     if (found == scopes.end() || !reachable(found->second)) { abandon(lane, lane.scope); return; } // no document: nothing to activate
     lane.tx[0].reset();
