@@ -38,5 +38,5 @@ export function copyBootstrap(f) {
   delete manifest.devDependencies;
   f.put('tools/panel-bootstrap/package.json',JSON.stringify(manifest));
   fs.cpSync(path.join(task,'tools/panel-bootstrap/ui'),path.join(f.root,'tools/panel-bootstrap/ui'),{recursive:true});
-  for(const file of ['design-system.css','design-system.js','job-log.js','scrollbars.js','workspace-layout.js','range-control.js','tab-reorder.js','dom-controls.js','theme.js']) f.put('packages/control-panel/ui/'+file,fs.readFileSync(path.join(task,'packages/control-panel/ui',file)));
+  for(const file of ['design-system.css','design-system.js','job-log.js','scrollbars.js','workspace-layout.js','range-control.js','tab-reorder.js','horizontal-drop.js','dom-controls.js','theme.js']) f.put('packages/control-panel/ui/'+file,fs.readFileSync(path.join(task,'packages/control-panel/ui',file)));
 }

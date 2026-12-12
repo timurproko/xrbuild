@@ -2,6 +2,8 @@
 // page and tab strip in this browser and re-applied whenever the strip is rendered again. Tabs keep their ids,
 // selection and handlers; only their position changes. Keyboard arrows follow the visible order.
 
+import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
+
 const STORAGE_PREFIX = 'xrb.tabOrder.';
 /**
  * A strip's identity: the same strip on every project (Run/Publish/Build) shares one order. A strip marked
@@ -69,22 +71,9 @@ export function installTabReorder(root = document) {
    * Where a drop lands, from the pointer's x alone: anywhere on the page counts, so dragging past the last tab
    * puts it last and past the first puts it first; there is no "not allowed" area while a tab is dragged.
    */
-  const slotAt = (event) => {
-    const tabs = tabsOf(dragged.parentElement), x = event.clientX;
-    const rects = tabs.map((tab) => tab.getBoundingClientRect());
-    if (x <= rects[0].left) return { tab: tabs[0], where: 'before' };
-    for (let i = 0; i < tabs.length; i++) {
-      const r = rects[i];
-      if (x <= r.right) return { tab: tabs[i], where: x < r.left + r.width / 2 ? 'before' : 'after' };
-      if (i + 1 < tabs.length && x < rects[i + 1].left) return { tab: tabs[i], where: 'after' };
-    }
-    return { tab: tabs.at(-1), where: 'after' };
-  };
+  const slotAt = (event) => horizontalDropSlot(tabsOf(dragged.parentElement), event.clientX);
   /** Dropping right beside itself (or on itself) leaves the tab where it is. */
-  const unchanged = ({ tab, where }) => {
-    const tabs = tabsOf(tab.parentElement), at = tabs.indexOf(tab);
-    return tab === dragged || tabs[where === 'before' ? at - 1 : at + 1] === dragged;
-  };
+  const unchanged = (slot) => unchangedHorizontalDrop(tabsOf(slot.tab.parentElement), dragged, slot);
   const start = (event) => {
     const tab = event.target.closest?.('[role="tab"]');
     if (!tab || !tab.parentElement?.matches('[role="tablist"]') || tabsOf(tab.parentElement).length < 2) return;
@@ -103,7 +92,7 @@ export function installTabReorder(root = document) {
     const box = ghost.getBoundingClientRect();
     event.dataTransfer.setDragImage?.(ghost, box.width / 2, box.height / 2);
     setTimeout(() => ghost.remove(), 0);
-    requestAnimationFrame(() => tab.classList.add('xrb-tab-dragging'));
+    requestAnimationFrame(() => { if (dragged === tab) tab.classList.add('xrb-tab-dragging'); });
   };
   // Entering any element must accept the drag too, or the cursor flashes "not allowed" between dragover events.
   const enter = (event) => {
@@ -125,12 +114,14 @@ export function installTabReorder(root = document) {
     event.stopPropagation();  // a tab drop belongs to its strip, never to another drop area under the pointer
     const slot = slotAt(event), { tab } = slot, list = tab.parentElement;
     if (!unchanged(slot)) {
+      const focused = document.activeElement;
       list.insertBefore(dragged, slot.where === 'before' ? tab : tab.nextSibling);
+      if (list.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
       saveOrder(list);
       list.dispatchEvent(new CustomEvent('xrb-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
       resyncSelection(list);
     }
-    clear();
+    end();
   };
   const end = () => { dragged?.classList.remove('xrb-tab-dragging'); dragged = null; clear(); };
   scan(root === document ? document.documentElement : root);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import { readRunPresets, mutateRunPresets, runPresetValues } from '../src/run-presets-state.ts';
+import { readRunPresets, mutateRunPresets, runPresetValues, withRunPresetValues } from '../src/run-presets-state.ts';
 
 const values = { display: 'desktop', monitor: 1, inputs: ['mouse', 'keyboard'], fullscreen: true, flat: false };
 test('run presets: add, overwrite, rename, reorder, delete with revisions', async t => {
@@ -29,4 +29,18 @@ test('run preset values are validated', () => {
   assert.deepEqual(runPresetValues(values), values);
   for (const bad of [null, { ...values, display: 'Bad Name' }, { ...values, monitor: -1 }, { ...values, inputs: ['mouse', 'mouse'] }, { ...values, inputs: ['none'] }, { ...values, flat: 'yes' }])
     assert.throws(() => runPresetValues(bad), /Run preset/);
+});
+test('a Browser run preset keeps its platform, shows on a monitor and never changes a build', async t => {
+  const browser = { ...values, platform: 'browser' };
+  assert.deepEqual(runPresetValues(browser), browser);
+  for (const bad of [{ ...browser, platform: 'desktop' }, { ...browser, display: 'stereo' }, { ...browser, headset: { hands: true } }]) assert.throws(() => runPresetValues(bad), /platform|monitor/);
+  const host = { kind: 'app', display: 'stereo', inputs: ['hand'] } as any;
+  assert.equal(withRunPresetValues(host, runPresetValues(browser)), host);
+  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
+  const root = await fs.mkdtemp(path.join(parent, 'run-presets-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const added = await mutateRunPresets(core, workspace, 'add', undefined, { name: 'Wall', values: browser, revision: (await readRunPresets(core, workspace)).revision });
+  assert.equal(added.presets[0].platform, 'browser');
+  const store = await mutateRunPresets(core, workspace, 'overwrite', added.id, { values, revision: added.revision });
+  assert.equal(store.presets[0].platform, undefined, 'overwriting with Desktop values drops the Browser mark');
 });

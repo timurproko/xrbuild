@@ -66,6 +66,25 @@ A package is the customer's app, so nothing it ships names the build tool (`xrb`
 - Never put private repository links, source inventories or client details in anything public: code,
   documentation, specifications or commit messages.
 
+## Approved controller-reference adaptation
+
+The owner explicitly approved this public panel-UI adaptation on 2026-12-11 after inspecting both hands. It is
+converted/cropped public reference artwork with project overlays, not an independently drawn original. This
+reviewed snapshot is limited to the following files (SHA-256 of UTF-8 bytes with LF line endings):
+
+| Panel UI file | Approved SHA-256 |
+| --- | --- |
+| `packages/control-panel/ui/controller-reference-derived.svg` | `4d48f8c780d1d092488983526eda5c8c20526d97ef296cd8c34c0183c66043af` |
+| `packages/control-panel/ui/controller-reference-attribution.txt` | `aa2c630597457e0448311a7f6a797a978ada78bc4354fb183b476ef2baf5b43a` |
+| `packages/control-panel/ui/controller-art.js` | `40c1a925ffbf51c3631aae0dd51382d291bf06d0876bfecd144d6a9aba50f013` |
+
+Source: public controller reference pack v1.8, entry `Controller_Pro_01.ai`, SHA-256
+`c7abf4b97d5eb67083ee6c3f9ebf0b58afc0c3aa6172bad28df0b1623e89db36`.
+The accompanying notice records the restricted product-reference terms and original ownership of artwork and
+trademarks. Approval covers this panel controller-input reference only, not a general-purpose art licence or a
+customer-app payload. No original reference-pack files, private history or binaries are imported. This is an
+explicitly reviewed adaptation, not a vendored third-party package; naming and integrity checks remain unchanged.
+
 ## Local signing identities
 
 Per-app headset signing storage under `config/plugins/platform-headset/signing/` is private machine state, including operation controls and temporary generations. Explicit Build creates an absent identity automatically with current-user permissions; existing/partial files are never replaced. Before writing secrets, Build establishes the workspace ignore entry and refuses already tracked signing paths. Never force-add signing material. Development snapshot copying inventories only metadata (device/file ID and link count) under signing storage; it never reads its file contents. A neutral-named hardlink to any protected identity is refused before copying, even inside dependency/runtime folders. Normal non-signing hardlinks can be copied independently into development snapshots, including pnpm's default external-store links; the signing file-ID check always runs first, even inside dependency trees. Source/package delivery inputs separately retain their strict ownership checks and the narrow audited source-mirror exception. Every snapshot audit and copy, including reuse, checks one combined protected file-ID set from the source workspace, runtime storage and the existing snapshot, so a snapshot file aliasing the source's identity is refused; snapshots made before this isolation require explicit refresh/new storage because independent copies no longer retain their original file identity. Refresh preserves the old snapshot as a private backup, never copies its credentials into the new workspace. Package and source gates refuse signing material. Keep both identity files in a private encrypted backup outside Git and snapshots. These are local-development identities, not release signing; losing the original key prevents updates to installed apps.

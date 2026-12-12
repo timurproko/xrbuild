@@ -42,21 +42,20 @@ test('column headings share responsive sticky offsets and section-label alignmen
   assert.match(css, /\.nav-tabs\.xrb-section-label \{ flex: none; \}/);
 });
 
-test('Publish has JSON only, while Develop and Build retain their appropriate folders', () => {
-  const expression = app.match(/const projectActions = ([\s\S]*?);\r?\n  if \(m\)/)?.[1];
-  assert.ok(expression);
-  // The live-app link is rendered separately (liveButton); this test covers the folder and JSON actions only.
-  const actions = new Function('surface', 'publishSurface', 'p', 'manifestButton', 'iconSvg', `const liveButton = ''; return ${expression};`);
+test('folder actions live in Project tools, preserve surface targets and remain available without a manifest', () => {
+  const source = app.slice(app.indexOf('function projectFolderAction(p)'), app.indexOf('function mountProjectTools'));
+  const calls: unknown[] = [];
+  const action = new Function('p', 'surface', 'api', 'projectUrl', `const projectSurface=()=>surface;${source};return projectFolderAction(p);`);
+  const get = (surface: string, available: boolean, manifest: unknown = { kind: 'app' }) => action({ id: 'sample', manifest, packaging: { available, channel: 'desktop' } }, surface, (...args: unknown[]) => calls.push(args), (id: string) => `/api/projects/${id}`);
   for (const available of [false, true]) {
-    const project = { packaging: { available } };
-    const publish = actions('publish', true, project, '<a id="open-manifest">JSON</a>', () => 'icon');
-    assert.match(publish, /open-manifest/);
-    assert.doesNotMatch(publish, /open-dir|out-path|folder/);
-    assert.match(actions('display', false, project, '', () => 'icon'), /id="open-dir"/);
-    assert.match(actions('build', false, project, '', () => 'icon'), available ? /id="out-path"/ : /id="open-dir"/);
-    for (const surface of ['display', 'build']) {
-      const markup = actions(surface, false, project, '<a id="open-manifest">JSON</a>', () => 'icon');
-      assert.ok(markup.indexOf('folder') < markup.indexOf('open-manifest'), 'Folder precedes JSON in visual and keyboard order');
-    }
+    assert.equal(get('publish', available), null, 'Publish has no folder action');
+    const run = get('display', available), build = get('build', available);
+    assert.equal(run.id, 'open-dir'); assert.equal(run.label, 'Open project folder…'); run.open();
+    assert.deepEqual(calls.pop(), ['POST', '/api/projects/sample/open-folder']);
+    assert.equal(build.id, available ? 'out-path' : 'open-dir');
+    assert.equal(build.label, available ? 'Open package folder…' : 'Open project folder…'); build.open();
+    assert.deepEqual(calls.pop(), available ? ['POST', '/api/packages/open-folder', { channel: 'desktop' }] : ['POST', '/api/projects/sample/open-folder']);
+    assert.equal(get('publish', available, null).id, 'open-dir', 'a manifest-less project still offers its folder');
   }
+  assert.match(app, /const projectActions = manifestButton;/, 'the header contains no standalone folder action');
 });

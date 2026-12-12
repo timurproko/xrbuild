@@ -30,7 +30,7 @@ test('Build takes Fullscreen from the Run values: no Build toggle, the RUN secti
       await until(`!!document.querySelector('.run-settings-group .run-chips')`);
       assert.equal(await evaluate(`!!document.querySelector('#act-package-fullscreen')`), false, 'Build has no Fullscreen toggle');
       assert.equal(await evaluate(`document.querySelector('input[name="runPreset"]').value`), 'custom', 'with no preset chosen, RUN shows Custom: the current Run values');
-      assert.match(String(await evaluate(`document.querySelector('.run-settings-group .run-chips').textContent`)), /Windowed/);
+      assert.doesNotMatch(String(await evaluate(`document.querySelector('.run-settings-group .run-chips').textContent`)), /Windowed|Fullscreen/, 'an off switch has no chip');
       await evaluate(`document.querySelector('[data-surface="display"]').click()`);
       await until(`!!document.querySelector('#act-fullscreen') && !!document.querySelector('.run-presets [data-presets-button]')`);
       await evaluate(`document.querySelector('#act-fullscreen').click()`);
