@@ -2,7 +2,7 @@
 
 Headset apps can show realistic models of the controllers a person holds, with their buttons, trigger and thumbstick
 moving as they are pressed. The setting is per app: **Build tab → Controller models** (app.json
-`headset.controllerModels`), shown for headset apps while **Controllers** is on.
+`headset.controllerModels`), shown for headset apps while **Controllers** is on. The selected Headset Run preset or Custom values reach the device through **Publish**, which stamps the published page and includes the required Realistic assets. Changing this setting requires re-publishing; rebuilding the launcher alone does not apply it. The installed launcher uses the new page on its next load without an APK rebuild solely for this setting.
 
 | Value | What a headset session draws | What the build carries |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ Models take no UI input and hide while a hand is tracked.
 ## Size
 
 - Repository: about 2.4 MB, once (again only when the pin changes).
-- Each realistic headset build, APK and published headset site: the same 2.4 MB.
+- Each realistic Headset publication: about 2.4 MB, served from the app's origin. The launcher APK does not execute or serve these model assets.
 - Every app: one lazily loaded chunk with three.js's glTF loader, requested only in a realistic headset session.
 
 ## Updating the pin

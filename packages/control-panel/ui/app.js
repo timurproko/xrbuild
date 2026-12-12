@@ -8,7 +8,7 @@ import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarat
 import { createPlatformAdapters } from './platform-adapters.js';
 import { runParameterTags } from './run-parameter-summary.js';
 import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceNames, runSettingsFeatures, runView } from './run-page-model.js';
-import { settingsTabSelection } from './run-model.js';
+import { recordOf, runEntryFor, runSnapshot, settingsTabSelection } from './run-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
@@ -2207,6 +2207,20 @@ function reportPublicationFailure(job) {
   toast({ id: `publication-failure-${job.projectId}`, title, message: failureSummary(job.error, 'See the job output in Logs.'), tone: 'err' });
 }
 
+/** Publish's Run platform is not its Build slot: snapshot that slot without changing the saved platform. */
+function publicationRunRequest(p) {
+  const choice = slotChoice(p, 'build');
+  if (!choice) return {};
+  const manifest = settingsManifestFor(p.manifest, choice);
+  if (!isPackagedHeadset(manifest)) return {};
+  const entry = runEntryFor(panelRunRegistry(), manifest);
+  if (!entry) throw new Error('Headset Run settings are unavailable; enable its platform before publishing.');
+  const run = recordOf(entry, runSnapshot(entry.declaration, { manifest, ownerKey: entry.ownerKey }).effective);
+  const id = localStorage.getItem(runPresetKey({ ...p, manifest }));
+  const preset = runPresets.get()?.presets.find(candidate => candidate.id === id);
+  return { ...(preset && sameRunValues(preset, run) ? { runPreset: preset.id } : {}), run };
+}
+
 async function startPublicationJob(p, operation, body) {
   closeToast(`publication-failure-${p.id}`);
   const publication = structuredClone(p.manifest.publication);
@@ -2216,6 +2230,12 @@ async function startPublicationJob(p, operation, body) {
   state.publicationJobViews.set(p.id, view);
   const route = operation === 'update' ? 'publish' : operation;
   try {
+    if (operation === 'publish' || operation === 'update') {
+      await platformFlow.settled(p.id);
+      p = await freshProject(p);
+      if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
+      body = { ...body, ...publicationRunRequest(p) };
+    }
     const job = await api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true, publisher: target } : body);
     view.jobId = job.id;
     const shown = state.publicationJobViews.get(p.id);
@@ -3455,7 +3475,7 @@ function renderDetail(force = false) {
     <div class="version-field"${fieldBusy(`plugins.${bp.packaging.platform}.version`)}><label>Package version
       <input class="version" id="act-version" name="plugins.${esc(bp.packaging.platform)}.version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version" autocomplete="off">
     </label></div>
-  </div><div class="package-extra-fields">${identityFields(bp)}</div>${packageControl.details ?? ''}` : '';
+  </div><div class="package-extra-fields">${identityFields(bp)}</div>${packageControl.details ?? ''}${bp.packaging.publishedOnly && isPackagedHeadset(bp.manifest) ? '<span class="xrb-help" data-headset-publication-hint>Input settings and controller mappings take effect after re-publishing; rebuilding the launcher alone does not apply them.</span>' : ''}` : '';
   const publication = publicationControl.fields ?? '';
   // The builds list folds under its BUILDS header, as Settings does; the header shows how many builds it holds.
   const buildsCollapsed = sectionCollapsed('builds');
