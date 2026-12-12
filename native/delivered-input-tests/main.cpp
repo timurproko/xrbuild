@@ -88,6 +88,16 @@ int main(int argc, char** argv) {
       }
       else if (command == "ime") { client->imeCompose(L"\x306b", 1); client->imeCompose(L"\x306b\x307b", 2); client->imeCommit(L"\x65e5\x672c"); }
       else if (command == "edit-focus") client->focus(false), client->focus(true), client->browser()->GetMainFrame()->ExecuteJavaScript("document.getElementById('edit').focus();console.log('fixture:edit-focused:'+document.hasFocus()+':'+document.activeElement.id)", "https://app.local/fixture", 0);
+      else if (command == "ime-provisional") client->imeCompose(L"provisional", 11);
+      else if (command == "forge-end") client->browser()->GetMainFrame()->ExecuteJavaScript("document.getElementById('edit').dispatchEvent(new CompositionEvent('compositionend',{data:'provisional',bubbles:true}));console.log('fixture:forged-end')", "https://app.local/fixture", 0);
+      else if (command == "capture-lost") {
+        // Production translator + client: a held left button, then the same capture-loss call the window uses.
+        for (const auto& [m, w] : {std::pair<UINT, WPARAM>{WM_MOUSEMOVE, 0}, {WM_LBUTTONDOWN, MK_LBUTTON}})
+          if (const auto in = nativeinput::translate(m, w, MAKELPARAM(310, 205), false)) client->mouse(*in);
+        client->captureLost();
+      }
+      else if (command == "release") { if (const auto in = nativeinput::translate(WM_LBUTTONUP, 0, MAKELPARAM(310, 205), false)) client->mouse(*in); }
+      else if (command == "escaped") client->imeCommit(std::wstring(64000, L'"'));
       else if (command == "large") client->imeCommit(std::wstring(60000, L'x'));
       else if (command == "oversize") client->imeCommit(std::wstring(70000, L'y'));
       else if (command == "ime-cancel") { client->imeCompose(L"\x304b", 1); client->imeCancel(); }

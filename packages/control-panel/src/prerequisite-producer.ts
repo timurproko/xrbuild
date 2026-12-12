@@ -92,7 +92,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // delivered_observer.h), the pure window-message translator (native_input.h), presenter/client/main forwarding of
 // buttons, wheel, focus and IME, and the windowless delivered-input-tests target. No prerequisite consumer, setup
 // resource, dependency pin or portable verification recipe changes; restoring those inputs restores the prior pin.
-export const REVIEWED_PREREQUISITE_PRODUCER = '015021011fa37bde47bceec7efa0d0ffc889e25f3d7ee2c772281f34f9edebbf';
+// Re-reviewed after the delivered-input review fixes: native IME-end and capture-loss evidence (delivered_input,
+// cef_client.h, main.cpp, observer), explicit overflow faults, the recorded-input CEF target link and fixture commands.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'b02e2ff4e5e9a647dc0f5156d1b1038db166d054a5f9b0d4c9d2cb5e9333ed46';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

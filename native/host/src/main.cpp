@@ -423,7 +423,7 @@ int main() {
     }
     client->onShellClose = [&] { quit = true; };
     presenter.onFocus = [client](bool focused) { client->focus(focused); };
-    presenter.onCaptureLost = [client] { if (client->browser()) client->browser()->GetHost()->SendCaptureLostEvent(); };
+    presenter.onCaptureLost = [client] { client->captureLost(); };
     client->onCursorStyle = [&](const std::string& style) {
       sceneCursor = style != "system";
       presenter.hideCursor = !sel.mouse || sceneCursor;

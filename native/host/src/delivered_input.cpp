@@ -3,6 +3,9 @@
 #include <bcrypt.h>
 #include <cmath>
 #include "delivered_observer.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
+#include "include/base/cef_callback.h"
 
 namespace deliveredinput {
 namespace {
@@ -42,7 +45,7 @@ Json environment() {
   auto boot = Json::parse(text, nullptr, false); try { return validBootstrap(boot) ? boot : Json(nullptr); } catch (...) { return nullptr; }
 }
 Browser::Browser(Json bootstrap) : boot_(std::move(bootstrap)), authority_(boot_.at("runEpoch"), routes(boot_), randomId) {
-  authority_.onGrant = [this](const auto&) { document_ = randomId(); source_ = randomId(); ipc_ = sequence_ = 0; registered_ = false; };
+  authority_.onGrant = [this](const auto&) { document_ = randomId(); source_ = randomId(); ipc_ = sequence_ = 0; registered_ = false; publishedTransitions_ = sentTransitions_; lossPending_ = false; };
   authority_.onRetire = [this](const auto&) {
     if (registered_) append({{"kind", "terminal"}, {"documentEpoch", document_}, {"reason", "document-retired"}}, true);
     if (frame_ && !binding_.empty()) { auto m = CefProcessMessage::Create("app-delivered-revoke"); m->GetArgumentList()->SetString(0, binding_); frame_->SendProcessMessage(PID_RENDERER, m); }
@@ -93,14 +96,33 @@ void Browser::loaded(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) {
 void Browser::address(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const std::string& url) { if (browser && frame) authority_.address(browser->GetIdentifier(), id(frame), frame->IsMain(), url); }
 void Browser::retire() { authority_.retire(); binding_.clear(); frame_ = nullptr; }
 void Browser::focus(bool focused) {
-  focused_ = focused; if (!focused) lostFocusAt_ = channel::hostTimeMs();
+  focused_ = focused;
   if (!frame_ || binding_.empty()) return;
   auto message = CefProcessMessage::Create("app-delivered-focus"); auto args = message->GetArgumentList(); args->SetString(0, binding_); args->SetBool(1, focused); frame_->SendProcessMessage(PID_RENDERER, message);
+}
+void Browser::compositionEnded(const std::wstring& text) {
+  if (!frame_ || binding_.empty()) return;
+  auto message = CefProcessMessage::Create("app-delivered-ime-end"); auto args = message->GetArgumentList(); args->SetString(0, binding_); args->SetString(1, text); frame_->SendProcessMessage(PID_RENDERER, message);
+}
+void Browser::captureLost() {
+  if (!frame_ || binding_.empty()) return;
+  lossPending_ = true; lossAfter_ = sentTransitions_; const auto serial = ++lossSerial_;
+  std::weak_ptr<Browser> self = weak_from_this();
+  CefPostDelayedTask(TID_UI, CefCreateClosureTask(base::BindOnce([](std::weak_ptr<Browser> self, uint64_t serial) {
+    if (auto b = self.lock(); b && b->lossSerial_ == serial) b->flushCaptureLoss(true);
+  }, self, serial)), 250);
+  flushCaptureLoss(false);
+}
+void Browser::flushCaptureLoss(bool deadline) {
+  if (!lossPending_ || (!deadline && publishedTransitions_ < lossAfter_)) return;
+  lossPending_ = false; publishedTransitions_ = (std::max)(publishedTransitions_, lossAfter_);  // unpublished (unfocused) transitions never block later losses
+  if (!frame_ || binding_.empty()) return;
+  auto message = CefProcessMessage::Create("app-delivered-capture-lost"); message->GetArgumentList()->SetString(0, binding_); frame_->SendProcessMessage(PID_RENDERER, message);
 }
 void Browser::grant() {
   const auto& g = authority_.current(); if (!g || !frame_ || binding_.empty()) return;
   auto m = CefProcessMessage::Create("app-delivered-grant"); auto v = m->GetArgumentList();
-  v->SetString(0, binding_); v->SetString(1, g->nonce); v->SetString(2, document_); v->SetString(3, source_); v->SetString(4, std::to_string(g->generation)); v->SetString(5, Json(g->route.enabledKinds).dump()); v->SetBool(6, focused_); frame_->SendProcessMessage(PID_RENDERER, m);
+  v->SetString(0, binding_); v->SetString(1, g->nonce); v->SetString(2, document_); v->SetString(3, source_); v->SetString(4, std::to_string(g->generation)); v->SetString(5, Json(g->route.enabledKinds).dump()); v->SetBool(6, focused_); documentFocused_ = focused_; frame_->SendProcessMessage(PID_RENDERER, m);
 }
 bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) {
   const auto name = message->GetName().ToString(); if (name != "app-delivered-hello" && name != "app-delivered-data" && name != "app-delivered-release") return false;
@@ -124,11 +146,17 @@ bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, 
     const auto kind = m.value("kind", "");
     if (kind == "fault") { fault(m.value("reason", "producer-overflow").c_str()); }
     else if (kind == "register" && !registered_) {
-      m["documentEpoch"] = document_; m["sourceEpoch"] = source_; m["documentGeneration"] = g->generation; m["runEpoch"] = g->runEpoch; m["surfaceId"] = g->route.surfaceId; m["url"] = g->route.url; m["focused"] = focused_;
+      m["documentEpoch"] = document_; m["sourceEpoch"] = source_; m["documentGeneration"] = g->generation; m["runEpoch"] = g->runEpoch; m["surfaceId"] = g->route.surfaceId; m["url"] = g->route.url; m["focused"] = documentFocused_;
       accepted = append(std::move(m), true); registered_ = accepted;
     } else if (kind == "publication" && registered_ && m.contains("sequence") && m["sequence"].is_number_unsigned() && m["sequence"].get<uint64_t>() == sequence_ + 1) {
-      if (!focused_ && !m.value("boundary", false) && m.value("observedMs", INFINITY) >= lostFocusAt_) throw std::runtime_error("focus");
+      const bool boundary = m.value("boundary", false);
+      // After its own blur boundary a document may publish only boundaries until it declares focus again.
+      if (!documentFocused_ && !boundary) throw std::runtime_error("focus");
+      if (boundary && m.contains("data") && m["data"].is_object() && m["data"].value("type", "") == "focus" && m["data"].contains("focused") && m["data"]["focused"].is_boolean()) documentFocused_ = m["data"]["focused"].get<bool>();
+      const auto& d = m.contains("data") && m["data"].is_object() ? m["data"] : Json::object();
+      const bool transition = m.value("inputKind", "") == "mouse" && (d.value("type", "") == "down" || d.value("type", "") == "up" || (d.value("type", "") == "move" && d.value("button", -1) >= 0));
       m["documentEpoch"] = document_; ++sequence_; accepted = append(std::move(m));
+      if (accepted && transition) { publishedTransitions_ = (std::min)(publishedTransitions_ + 1, sentTransitions_); flushCaptureLoss(false); }
     } else throw std::runtime_error("phase");
   } catch (...) { fault("invalid-input"); }
   auto ack = CefProcessMessage::Create("app-delivered-ack"); auto a = ack->GetArgumentList(); a->SetString(0, binding_); a->SetString(1, wire); a->SetBool(2, accepted); frame->SendProcessMessage(PID_RENDERER, ack); return true;
@@ -150,12 +178,17 @@ void Renderer::send(const std::string& text) {
   auto message = CefProcessMessage::Create("app-delivered-data"); auto v = message->GetArgumentList(); v->SetString(0, run_); v->SetString(1, binding_); v->SetString(2, nonce_); v->SetString(3, document_); v->SetString(4, text); v->SetString(5, std::to_string(++ipc_)); frame_->SendProcessMessage(PID_BROWSER, message);
 }
 bool Renderer::message(CefRefPtr<CefProcessMessage> message) {
-  const auto name = message->GetName().ToString(); if (name != "app-delivered-grant" && name != "app-delivered-focus" && name != "app-delivered-ack" && name != "app-delivered-revoke") return false;
+  const auto name = message->GetName().ToString(); if (name != "app-delivered-grant" && name != "app-delivered-focus" && name != "app-delivered-ack" && name != "app-delivered-revoke" && name != "app-delivered-ime-end" && name != "app-delivered-capture-lost") return false;
   auto a = message->GetArgumentList(); if (released_ || a->GetType(0) != VTYPE_STRING || a->GetString(0).ToString() != binding_) return true;
   if (name == "app-delivered-revoke") { invoke("stop", {}); failed_ = true; return true; }
+  if (name == "app-delivered-ime-end") { if (a->GetSize() == 2 && a->GetType(1) == VTYPE_STRING) invoke("compositionEnd", {CefV8Value::CreateString(a->GetString(1))}); return true; }
+  if (name == "app-delivered-capture-lost") { invoke("captureLost", {}); return true; }
   if (name == "app-delivered-focus") { if (a->GetType(1) == VTYPE_BOOL) invoke("focus", {CefV8Value::CreateBool(a->GetBool(1))}); return true; }
   if (name == "app-delivered-ack") {
-    if (a->GetSize() != 3 || a->GetType(1) != VTYPE_STRING || a->GetType(2) != VTYPE_BOOL || pending_.empty() || a->GetString(1).ToString() != std::to_string(pending_.front().first) || !a->GetBool(2)) { invoke("stop", {}); failed_ = true; return true; }
+    if (a->GetSize() != 3 || a->GetType(1) != VTYPE_STRING || a->GetType(2) != VTYPE_BOOL || pending_.empty() || a->GetString(1).ToString() != std::to_string(pending_.front().first) || !a->GetBool(2)) {
+      // A stopped observer must never look live: report the failure before going silent.
+      invoke("stop", {}); if (!failed_ && !nonce_.empty()) send("{\"kind\":\"fault\",\"reason\":\"invalid-input\"}"); failed_ = true; return true;
+    }
     pendingBytes_ -= pending_.front().second; pending_.pop_front(); return true;
   }
   if (!nonce_.empty() || a->GetSize() != 7 || a->GetType(6) != VTYPE_BOOL) return true;

@@ -14,7 +14,9 @@ import { REPO } from '../src/env.ts';
 const exe = process.env.XRB_DELIVERED_INPUT_FIXTURE ?? (process.platform === 'win32' && process.env.XRB_TEST_NATIVE_WORKSPACE ? path.join((await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE)).releaseDir, 'delivered-input-tests.exe') : undefined);
 const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/delivered-input-native');
 async function wait<T>(read: () => T | undefined | false, message: string, ms = 15000): Promise<T> { const end = performance.now() + ms; for (;;) { const value = read(); if (value) return value; if (performance.now() > end) throw new Error(message); await new Promise(r => setTimeout(r, 10)); } }
-test('real native document registers, delivers typing and fences document replacement', { skip: !exe ? 'Set XRB_TEST_NATIVE_WORKSPACE or XRB_DELIVERED_INPUT_FIXTURE to the built native host' : false }, async () => {
+const skip = !exe ? 'Set XRB_TEST_NATIVE_WORKSPACE or XRB_DELIVERED_INPUT_FIXTURE to the built native host' : false;
+// One real fixture process: production renderer/client/transport and the ordinary authenticated broker.
+async function launch() {
   await fs.mkdir(root, { recursive: true }); const home = await fs.mkdtemp(path.join(root, 'case-')), app = path.join(home, 'app'); await fs.mkdir(app);
   const html = '<!doctype html><meta charset="utf-8"><textarea id="edit"></textarea><script>if(window===top)document.getElementById("edit").focus();document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("beforeinput",e=>{if(window.blockEdit)e.preventDefault()});</script>';
   await fs.writeFile(path.join(app, 'index.html'), html + '<iframe name="fixture-child" src="child.html"></iframe>');
@@ -29,18 +31,28 @@ test('real native document registers, delivers typing and fences document replac
   child.stdout.setEncoding('utf8').on('data', data => split.push(data)); child.stderr.setEncoding('utf8').on('data', data => { output += data; });
   child.on('error', error => { output += error.message; });
   const send = (command: string) => child.stdin.write(command + '\n');
+  const finish = async () => {
+    send('quit'); await Promise.race([closed, new Promise(r => setTimeout(r, 5000))]);
+    if (!ended && child.pid) { await new Promise<void>(resolve => execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => resolve())); await closed; }
+    owner.abort(); broker.close(); split.flush();
+    assert.equal(ended, true, output); assert.equal(child.exitCode, 0, output);
+  };
+  return { api, send, trace, finish, get output() { return output; }, get loaded() { return loaded; }, get ended() { return ended; } };
+}
+test('real native document registers, delivers typing and fences document replacement', { skip }, async () => {
+  const f = await launch(), { api, send, trace } = f;
   try {
-    await wait(() => loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + output);
+    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
     const source = api.sources().sources[0]; assert.equal(source.runEpoch, 'native-run'); assert.equal(source.captureReady, false); assert.deepEqual(source.control, { supported: false }); assert.equal(source.focused, true);
-    assert.equal(api.sources().sources.length, 1); send('forged'); await wait(() => output.includes('@forged-done'), 'No wrong-frame receipt'); assert.equal(api.sources().sources[0].sourceId, source.sourceId);
+    assert.equal(api.sources().sources.length, 1); send('forged'); await wait(() => f.output.includes('@forged-done'), 'No wrong-frame receipt'); assert.equal(api.sources().sources[0].sourceId, source.sourceId);
     const handle = api.observe(source);
     type Seen = DeliveredPublication & { data: Record<string, any> };
     const collect = async (what: string, done: (seen: Seen[]) => boolean, limit = 32) => {
       const seen: Seen[] = [];
       while (!done(seen)) {
         if (seen.length >= limit) throw new Error(`Too many events before ${what}: ` + JSON.stringify(seen.map(e => e.data)));
-        const event = await Promise.race([handle.read(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`No real delivered ${what}: ` + JSON.stringify(seen.map(e => e.data)) + '\n' + output)), 5000))]);
-        assert.equal(event?.kind, 'publication', JSON.stringify(event) + '\n' + trace.join('\n') + '\n' + output); seen.push(event as Seen);
+        const event = await Promise.race([handle.read(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`No real delivered ${what}: ` + JSON.stringify(seen.map(e => e.data)) + '\n' + f.output)), 5000))]);
+        assert.equal(event?.kind, 'publication', JSON.stringify(event) + '\n' + trace.join('\n') + '\n' + f.output); seen.push(event as Seen);
       }
       return seen;
     };
@@ -48,7 +60,7 @@ test('real native document registers, delivers typing and fences document replac
     const observed = await collect('key/text', seen => seen.some(e => e.data.type === 'up') && seen.some(e => e.data.type === 'text' && e.data.phase === 'commit'), 8);
     assert.ok(observed.some(e => e.data.type === 'down' && e.data.code === 'KeyA'));
     assert.equal(observed.filter(e => e.data.type === 'text' && e.data.phase === 'commit' && e.data.text === 'a').length, 1);
-    send('check'); await wait(() => output.includes('fixture:edit-ok') || output.includes('fixture:edit-failed'), 'No document result: ' + output); assert.ok(output.includes('fixture:edit-ok'), output);
+    send('check'); await wait(() => f.output.includes('fixture:edit-ok') || f.output.includes('fixture:edit-failed'), 'No document result: ' + f.output); assert.ok(f.output.includes('fixture:edit-ok'), f.output);
     send('ime');
     const composed = await collect('IME commit', seen => seen.some(e => e.data.type === 'text' && e.data.phase === 'commit' && e.data.text === '\u65e5\u672c'));
     assert.ok(composed.some(e => e.data.type === 'text' && e.data.phase === 'composition' && e.data.isComposing), JSON.stringify(composed.map(e => e.data)));
@@ -56,11 +68,18 @@ test('real native document registers, delivers typing and fences document replac
     send('ime-cancel');
     const cancelled = await collect('IME cancel', seen => seen.some(e => e.data.type === 'text' && e.data.phase === 'cancel'));
     assert.ok(cancelled.every(e => !(e.data.type === 'text' && e.data.phase === 'commit')), JSON.stringify(cancelled.map(e => e.data)));
-    send('block'); await wait(() => output.includes('fixture:blocked'), 'Edit block not installed'); send('key');
+    send('block'); await wait(() => f.output.includes('fixture:blocked'), 'Edit block not installed'); send('key');
     const prevented = await collect('prevented edit', seen => seen.some(e => e.data.type === 'up') && seen.some(e => e.data.type === 'text' && e.data.phase === 'cancel'));
     assert.ok(prevented.some(e => e.data.type === 'text' && e.data.phase === 'intent') && !prevented.some(e => e.data.type === 'text' && e.data.phase === 'commit'), JSON.stringify(prevented.map(e => e.data)));
     send('unblock');
-    send('value'); const value = await wait(() => /fixture:value:("[^"]*")/.exec(output)?.[1], 'No document value: ' + output); assert.equal(JSON.parse(value), 'a\u65e5\u672c');
+    // A page-dispatched compositionend cannot commit an unfinished native composition.
+    send('ime-provisional');
+    await collect('provisional composition', seen => seen.some(e => e.data.type === 'text' && e.data.phase === 'composition' && e.data.text === 'provisional'));
+    send('forge-end'); await wait(() => f.output.includes('fixture:forged-end'), 'Forged end was not dispatched'); await new Promise(r => setTimeout(r, 150));
+    send('ime-cancel');
+    const unforged = await collect('native cancel after a forged end', seen => seen.some(e => e.data.type === 'text' && e.data.phase === 'cancel'));
+    assert.ok(!unforged.some(e => e.data.type === 'text' && e.data.phase === 'commit'), 'Forged end committed provisional text: ' + JSON.stringify(unforged.map(e => e.data)));
+    send('value'); const value = await wait(() => /fixture:value:("[^"]*")/.exec(f.output)?.[1], 'No document value: ' + f.output); assert.equal(JSON.parse(value), 'a\u65e5\u672c');
     send('mouse');
     const pointer = await collect('mouse buttons', seen => seen.filter(e => e.data.type === 'up').length >= 3);
     assert.ok(pointer.every(e => e.inputKind === 'mouse' && e.data.mode === 'absolute'));
@@ -72,37 +91,51 @@ test('real native document registers, delivers typing and fences document replac
     send('wheel');
     const wheels = (await collect('wheel', seen => seen.filter(e => e.data.type === 'wheel').length >= 2)).filter(e => e.data.type === 'wheel');
     assert.ok(wheels[0].data.wheel.y > 0 && wheels[0].data.wheel.x === 0, JSON.stringify(wheels[0].data)); assert.ok(wheels[1].data.wheel.x > 0, JSON.stringify(wheels[1].data));
+    // Native capture loss is an explicit boundary, independent of DOM pointer capture, and never an invented up.
+    send('capture-lost');
+    const lost = await collect('capture-loss boundary', seen => seen.some(e => e.data.type === 'cancel' && e.data.reason === 'capture-lost'));
+    assert.ok(lost.some(e => e.data.type === 'down' && e.data.button === 0) && !lost.some(e => e.data.type === 'up'), JSON.stringify(lost.map(e => e.data)));
+    send('release');
     send('blur'); await collect('blur boundary', seen => seen.some(e => e.data.type === 'focus' && e.data.focused === false && e.inputKind === 'keyboard'));
     assert.equal(api.sources().sources[0].focused, false);
     const blurred = api.sources().sources[0].lastSequence; send('key'); await new Promise(r => setTimeout(r, 200));
     assert.equal(api.sources().sources[0].lastSequence, blurred, 'Unfocused app input was recorded');
     send('focus'); await collect('focus boundary', seen => seen.some(e => e.data.type === 'focus' && e.data.focused === true && e.inputKind === 'keyboard'));
     assert.equal(api.sources().sources[0].focused, true);
-    send('untrusted'); await wait(() => output.includes('fixture:untrusted-done'), 'No untrusted dispatch result'); const before = api.sources().sources[0].lastSequence;
+    send('untrusted'); await wait(() => f.output.includes('fixture:untrusted-done'), 'No untrusted dispatch result'); const before = api.sources().sources[0].lastSequence;
     await new Promise(r => setTimeout(r, 100)); assert.equal(api.sources().sources[0].lastSequence, before);
-    const terminal = handle.read(); const previous = loaded; send('child');
+    const terminal = handle.read(); const previous = f.loaded; send('child');
     assert.equal((await terminal)?.kind, 'terminal');
-    await wait(() => loaded > previous && api.sources().sources[0]?.surfaceId === 'child' && api.sources().sources[0], 'Approved child source missing: ' + output);
+    await wait(() => f.loaded > previous && api.sources().sources[0]?.surfaceId === 'child' && api.sources().sources[0], 'Approved child source missing: ' + f.output);
     assert.notEqual(api.sources().sources[0].sourceEpoch, source.sourceEpoch); assert.throws(() => api.observe(source)); assert.deepEqual(api.sources().sources[0].enabledKinds, ['keyboard']);
     const childHandle = api.observe(api.sources().sources[0]); const retired = childHandle.read(); send('foreign'); assert.equal((await retired)?.kind, 'terminal');
     await wait(() => api.sources().sources.length === 0, 'Unapproved document retained a source');
-    assert.equal(ended, false);
+    assert.equal(f.ended, false);
     send('root'); await wait(() => api.sources().sources[0]?.surfaceId === 'root' && api.sources().sources[0], 'Root reload did not register');
-    const replacement = api.sources().sources[0]; assert.ok(replacement.documentGeneration > source.documentGeneration); send('stale'); await wait(() => output.includes('@stale-done'), 'No stale-context receipt'); await new Promise(r => setTimeout(r, 50)); assert.equal(api.sources().sources[0].sourceId, replacement.sourceId);
+    const replacement = api.sources().sources[0]; assert.ok(replacement.documentGeneration > source.documentGeneration); send('stale'); await wait(() => f.output.includes('@stale-done'), 'No stale-context receipt'); await new Promise(r => setTimeout(r, 50)); assert.equal(api.sources().sources[0].sourceId, replacement.sourceId);
     // Real native wire bounds: a large delivered commit stays whole; an oversized one retires the source honestly.
     const bounded = api.observe(replacement), late: DeliveredPublication[] = [];
-    send('edit-focus'); await wait(() => output.includes('fixture:edit-focused:'), 'No edit focus: ' + output);
+    send('edit-focus'); await wait(() => f.output.includes('fixture:edit-focused:'), 'No edit focus: ' + f.output);
     send('large');
     for (;;) { const event = await bounded.read(); assert.equal(event?.kind, 'publication', JSON.stringify(event)); late.push(event as DeliveredPublication); if (late.some(e => e.data.type === 'text' && e.data.phase === 'commit')) break; }
     assert.equal((late.find(e => e.data.type === 'text' && e.data.phase === 'commit')!.data.text as string).length, 60000);
     send('oversize');
     let end; do end = await bounded.read(); while (end?.kind === 'publication');
     assert.equal(end?.kind, 'terminal'); assert.equal(end.reason, 'producer-overflow'); assert.ok(!JSON.stringify(end).includes('yyyy'));
-    await wait(() => api.sources().sources.length === 0, 'Overflowed source remained available'); assert.equal(ended, false);
-  } finally {
-    send('quit'); await Promise.race([closed, new Promise(r => setTimeout(r, 5000))]);
-    if (!ended && child.pid) { await new Promise<void>(resolve => execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => resolve())); await closed; }
-    owner.abort(); broker.close(); split.flush();
-  }
-  assert.equal(ended, true, output); assert.equal(child.exitCode, 0, output);
+    await wait(() => api.sources().sources.length === 0, 'Overflowed source remained available'); assert.equal(f.ended, false);
+  } finally { await f.finish(); }
+});
+
+test('escaped text past the envelope retires the source explicitly instead of going silent', { skip }, async () => {
+  const f = await launch(), { api, send } = f;
+  try {
+    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    const handle = api.observe(api.sources().sources[0]);
+    // 64000 quotation marks stay within the text bound but escape past the event envelope.
+    send('escaped');
+    const read = async () => { let timer; try { return await Promise.race([handle.read(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Observer stopped silently: ' + JSON.stringify(api.sources()))), 5000); })]); } finally { clearTimeout(timer); } };
+    let end = await read(); while (end?.kind === 'publication') end = await read();
+    assert.equal(end?.kind, 'terminal'); assert.equal(end.reason, 'producer-overflow'); assert.ok(!JSON.stringify(end).includes('"'.repeat(64)));
+    await wait(() => api.sources().sources.length === 0, 'Stopped observer still advertised as available');
+  } finally { await f.finish(); }
 });

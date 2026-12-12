@@ -283,8 +283,11 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     e.modifiers = in.flags;
     const auto button = in.button == nativeinput::kRight ? MBT_RIGHT : in.button == nativeinput::kMiddle ? MBT_MIDDLE : MBT_LEFT;
     switch (in.action) {
-      case nativeinput::MouseAction::Down: browser_->GetHost()->SendMouseClickEvent(e, button, false, 1); break;
-      case nativeinput::MouseAction::Up: browser_->GetHost()->SendMouseClickEvent(e, button, true, 1); break;
+      case nativeinput::MouseAction::Down:
+      case nativeinput::MouseAction::Up:
+        browser_->GetHost()->SendMouseClickEvent(e, button, in.action == nativeinput::MouseAction::Up, 1);
+        if (deliveredInput) deliveredInput->mouseTransitionSent();
+        break;
       case nativeinput::MouseAction::Wheel: browser_->GetHost()->SendMouseWheelEvent(e, in.wheelX, in.wheelY); break;
       default: browser_->GetHost()->SendMouseMoveEvent(e, false);
     }
@@ -302,11 +305,21 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
   void imeCommit(const std::wstring& text) {
     if (!browser_) return;
     browser_->GetHost()->ImeCommitText(text, CefRange::InvalidRange(), 0);
+    // Only the native lane knows a composition really ended; the page's compositionend is untrusted.
+    if (composing_ && deliveredInput) deliveredInput->compositionEnded(text);
     composing_ = false;
   }
   void imeCancel() {
-    if (browser_ && composing_) browser_->GetHost()->ImeCancelComposition();
+    if (browser_ && composing_) {
+      browser_->GetHost()->ImeCancelComposition();
+      if (deliveredInput) deliveredInput->compositionEnded(L"");
+    }
     composing_ = false;
+  }
+  /** The app window lost mouse capture: CEF hears it, and observation gets an explicit boundary (no invented up). */
+  void captureLost() {
+    if (browser_) browser_->GetHost()->SendCaptureLostEvent();
+    if (deliveredInput) deliveredInput->captureLost();
   }
   /** Win32 IME messages of the app window; true when consumed (no default composition UI or IME chars). */
   bool ime(HWND window, UINT msg, LPARAM l) {

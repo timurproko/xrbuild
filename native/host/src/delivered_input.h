@@ -7,12 +7,13 @@
 #include "include/cef_v8.h"
 #include <nlohmann/json.hpp>
 #include <deque>
+#include <memory>
 #include <mutex>
 
 namespace deliveredinput {
 using Json = nlohmann::json;
 Json environment();
-class Browser {
+class Browser : public std::enable_shared_from_this<Browser> {
  public:
   explicit Browser(Json bootstrap);
   ~Browser();
@@ -24,6 +25,11 @@ class Browser {
   void retire();
   void close() { retire(); if (browser_) authority_.close(browser_->GetIdentifier()); browser_ = nullptr; }
   void focus(bool);
+  // Private native lifecycle evidence for the observer: never page-dispatchable.
+  void compositionEnded(const std::wstring& text);
+  void captureLost();
+  // A button transition the native client sent to the page (capture-loss ordering evidence).
+  void mouseTransitionSent() { ++sentTransitions_; }
   bool message(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefProcessId, CefRefPtr<CefProcessMessage>);
  private:
   bool append(Json, bool control = false);
@@ -42,7 +48,14 @@ class Browser {
   uint32_t wire_ = 0;
   uint64_t ipc_ = 0, sequence_ = 0;
   bool focused_ = false, registered_ = false;
-  double lostFocusAt_ = 0;
+  // Focus as the document itself declared it in sequence (focus boundaries). Native blur and in-flight input race
+  // across separate IPC channels; ordering against the serialized boundary is exact, wall-clock comparison is not.
+  bool documentFocused_ = false;
+  // Capture loss travels on a different IPC channel than mouse input: hold it until the document has published
+  // the transitions sent before it (bounded by a deadline), so it never precedes the down it ends.
+  uint64_t sentTransitions_ = 0, publishedTransitions_ = 0, lossAfter_ = 0, lossSerial_ = 0;
+  bool lossPending_ = false;
+  void flushCaptureLoss(bool deadline);
   std::atomic<int> fault_{0};
   bool terminalSent_ = false;
 };
