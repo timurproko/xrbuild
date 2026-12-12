@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runParameterTags } from '../ui/run-parameter-summary.js';
+import { displayChipLabel } from '../ui/run-model.js';
+
+test('display chips ignore inherited cache names, including the default empty cache', () => {
+  const value = { display: 'constructor', monitor: 0 };
+  for (const context of [undefined, { known: {} }, { known: Object.create({ constructor: 'Inherited name' }) }]) {
+    assert.deepEqual(displayChipLabel(value, context), { label: 'constructor', remember: null });
+  }
+  assert.deepEqual(displayChipLabel(value, { known: { constructor: 'Saved screen' } }), { label: 'Saved screen', remember: null });
+  assert.deepEqual(displayChipLabel(value, { providers: [{ role: 'display', name: 'constructor', screenName: 'Present screen' }] }),
+    { label: 'Present screen', remember: { display: 'constructor', label: 'Present screen' } });
+});
 
 const labels = { hand: 'Hands', controller: 'Controllers', mouse: 'Mouse' };
 const headset = (inputs: string[], handRay: boolean) => runParameterTags([
