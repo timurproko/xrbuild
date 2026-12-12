@@ -6,6 +6,9 @@ export interface PlatformRunOwner { runPlatform: string; builds?: { target: stri
 export function pageRunRegistry(plugins: { platformRuns?: Record<string, Readonly<CheckedRunDeclarationV1>>; platformRunOwners?: Record<string, PlatformRunOwner> } | null | undefined): RunRegistry;
 export function runPreferenceNames(declaration: Readonly<CheckedRunDeclarationV1>): string[];
 
+export function runPreferenceKeys(name: string, identity: { preferenceId: string; projectId: string; platformChoice: string }): string[];
+export function runPreferenceRead(keys: string[], saved: (string | null)[]): { value: boolean | undefined; copy: { key: string; value: string } | null };
+
 export interface RunView {
   entry: Readonly<RunRegistryEntry>;
   /** What fields judge (with field-only facts such as displayUnavailable). */

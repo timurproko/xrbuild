@@ -26,11 +26,12 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(panel, /flat && selection\.display !== 'desktop' \? \['--view=2d'\]/);
   assert.match(panel, /async preview\(p: Project, mode: RunMode[\s\S]*runner\.startPreview[\s\S]*case 'preview'/);
 
-  assert.match(app, /const appRunOption = \(name, p\) => \{[\s\S]*const key = `panel\.\$\{name\}\.\$\{preferenceId\(p\)\}`[\s\S]*legacyRunOptionKey\(name, p\)[\s\S]*localStorage\.setItem\(key, legacy\)/);
+  // Exact key/alias precedence and copy timing execute in run-page-adapters and run-page-model tests.
+  assert.match(app, /const appRunOption = \(name, p\) => \{[\s\S]*runPreferenceRead\(keys, keys\.map\(key => localStorage\.getItem\(key\)\)\)[\s\S]*localStorage\.setItem\(resolved\.copy\.key, resolved\.copy\.value\)/);
   assert.match(app, /const devMode = \(p\) => runPreference\('dev', p\)/);
   assert.match(app, /const flatMode = \(p\) => runPreference\('flat', p\)/);
   assert.match(app, /const fullscreenMode = \(p\) => runPreference\('fullscreen', p\)/);
-  assert.match(app, /return legacy === null \? undefined : legacy === '1';/, 'an unsaved preference reads its declared default');
+  assert.match(page, /value: index < 0 \? undefined : saved\[index\] === '1'/, 'an unsaved preference reads its declared default');
   assert.match(style, /\.run-dot\.running \{ background: var\(--ok\); box-shadow: 0 0 0 3px var\(--ok-soft\); \}/);
   assert.match(app, /return tone === 'live' \? 'running' : tone === 'paused' \? 'paused' : tone === 'stopping' \? 'stopping' : 'launching';/, 'the list bulb follows the header status tone');
   assert.doesNotMatch(html, /id="project-heading"|>Activity<\/h2>/);

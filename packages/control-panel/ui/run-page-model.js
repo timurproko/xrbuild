@@ -25,6 +25,17 @@ export function pageRunRegistry(plugins) {
 /** The browser preferences a declaration binds (Fullscreen, 2D, Dev server), by preference name. */
 export const runPreferenceNames = declaration => declaration.parameters.flatMap(p => p.binding && 'preference' in p.binding ? [p.binding.preference] : []);
 
+/** The current app-level Run preference key, followed by its historical read aliases in precedence order. */
+export function runPreferenceKeys(name, { preferenceId, projectId, platformChoice }) {
+  return [`panel.${name}.${preferenceId}`, `panel.${name}.${projectId}`, `panel.${name}.${projectId}.${platformChoice}`];
+}
+
+/** Resolve supplied storage strings without IO; only a used legacy alias asks for a compatibility copy. */
+export function runPreferenceRead(keys, saved) {
+  const index = saved.findIndex(value => value !== null);
+  return { value: index < 0 ? undefined : saved[index] === '1', copy: index > 0 ? { key: keys[0], value: saved[index] } : null };
+}
+
 /**
  * Facts only field evaluation sees. A saved display whose provider is disabled unlocks the Fullscreen switch, which
  * shows the saved choice; what Run starts, its chips and Custom comparison still count that display as fullscreen.

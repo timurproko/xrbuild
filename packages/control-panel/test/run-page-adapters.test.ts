@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as pageModel from '../ui/run-page-model.js';
 import * as presetModel from '../ui/run-preset-model.js';
+import * as runModel from '../ui/run-model.js';
+import { validateRunDeclaration } from '../ui/run-declaration.js';
 import { runValues, sameRunValues, runPresetKind } from '../ui/run-presets.js';
 import { headsetRunValues } from '../ui/headset-inputs.js';
 import { logicalInputNames } from '../ui/provider-choice.js';
@@ -19,7 +21,7 @@ const between = (start: string, end: string) => {
 };
 const seams = between('/** Run toggles', '/** Launch backend: what the running app reports') +
   between('// Run presets (workspace-wide)', 'const runValueChips');
-const models = { ...pageModel, ...presetModel, runValues, sameRunValues, runPresetKind, headsetRunValues };
+const models = { ...pageModel, ...presetModel, ...runModel, runValues, sameRunValues, runPresetKind, headsetRunValues };
 
 function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
   const p: any = { id: 'app-id', manifest: structuredClone(manifest), entryExists: true, runDefaults: options.runDefaults };
@@ -121,6 +123,24 @@ test('literal wrong-owner and running refusals happen before any write', async (
   const running = fixture({}, { running: true });
   await assert.rejects(running.api.applyRunValues(running.p.id, BASELINE_RESET.desktop), /^Error: Stop the app to change its Run values$/);
   assert.deepEqual(running.trace, []);
+});
+
+test('the actual page binds a plugin preset to its served owner, not the legacy Headset or another owner', async () => {
+  const checked = validateRunDeclaration({ version: 1, platform: 'visor', presets: { kind: 'visor' }, parameters: [{ id: 'flat', label: '2D', control: 'switch', default: false }], tabs: [] });
+  assert.ok(checked.ok);
+  const preset = { id: 'plugin', name: 'Plugin', runPlatform: 'workspace:packager/visor', parameters: { flat: true } };
+  const f = fixture({ kind: 'app', target: 'webxr', platform: 'visor', plugins: { other: { keep: true } } }, { presets: [preset] });
+  f.plugins.platformRuns.visor = checked.declaration;
+  f.plugins.platformRunOwners.visor = { runPlatform: 'workspace:packager/visor', builds: { target: 'webxr' } };
+  assert.equal(f.api.runPresetKey(f.p), 'panel.runPreset.pref-id.visor');
+  assert.deepEqual(f.api.currentRunValues(f.p), { runPlatform: 'workspace:packager/visor', parameters: { flat: false } });
+  const applying = f.api.chooseRunPreset(f.p.id, preset.id);
+  assert.deepEqual(f.p.manifest, { kind: 'app', target: 'webxr', platform: 'visor', plugins: { other: { keep: true }, visor: { run: { flat: true } } } });
+  assert.deepEqual(f.api.appRunPreset(f.p), preset);
+  f.settle(); await applying;
+  const before = structuredClone(f.p.manifest), length = f.trace.length;
+  await assert.rejects(f.api.applyRunValues(f.p.id, { ...preset, runPlatform: 'workspace:other/visor' }), /Choose a Run preset for the selected platform/);
+  assert.deepEqual(f.p.manifest, before); assert.equal(f.trace.length, length);
 });
 
 test('literal selected/Custom comparison: sets, forced fullscreen and Dev server exclusion', () => {
