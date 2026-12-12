@@ -3,7 +3,7 @@
 import { validateRunDeclaration } from '@xr-build/plugin-api/browser';
 
 export const EXTENSION_RUN = {
-  version: 1, platform: 'lantern', presets: { kind: 'lantern' },
+  version: 1, platform: 'lantern', presets: { kind: 'lantern' }, capabilities: { debugOverlay: false },
   parameters: [
     { id: 'pulseStyle', label: 'Pulse style', control: 'dropdown', default: 'soft',
       options: [{ value: 'soft', label: 'Soft' }, { value: 'vivid', label: 'Vivid' }],
