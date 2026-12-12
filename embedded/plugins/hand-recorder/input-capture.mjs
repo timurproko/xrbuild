@@ -109,12 +109,26 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
       if(r.adapter.checkpoint&&!event(t,r,b.at,r.adapter.checkpoint(r.state)))return;
     }
   }
-  function discontinuity(t,r,frontier,through,reason='capture-interval-excluded') {
-    if(!r.adapter.discontinuity||(r.discontinuous||r.lastInputOffset===undefined)&&through<=r.lastRead)return;
+  function discontinuity(t,r,frontier,through,reason='capture-interval-excluded',interval=t.intervals.at(-1).index,until=frontier) {
+    if(!r.adapter.discontinuity)return;
+    const pending=r.boundaries??[],overlaps=b=>b.interval===interval&&frontier<=b.until&&b.cut<=until;
+    // A queued publication can extend a pending Pause exclusion backwards even after a prior
+    // publication re-armed local state. Merge before applying the already-disarmed shortcut.
+    if(!pending.some(overlaps)&&(r.discontinuous||r.lastInputOffset===undefined)&&through<=r.lastRead)return;
     const at=before(frontier);if(at===null||r.lastOffset>at){t.lossAt=frontier;void finish('pause-unverified',now(),true);return;}
-    r.boundaries??=[];
-    if(r.boundaries.length>=128){void finish('pause-boundary-limit',now(),true);return;}
-    r.discontinuous=true;r.boundaries.push({at,through,reason});flushBoundaries(t,r);
+    const next={at,cut:frontier,until:Math.max(frontier,until),through,reason,interval};
+    let merged;
+    do{merged=false;for(let i=pending.length-1;i>=0;i--){const b=pending[i];
+      if(b.interval!==next.interval||b.cut>next.until||next.cut>b.until)continue;
+      if(b.cut<next.cut)next.reason=b.reason;
+      next.at=Math.min(next.at,b.at);next.cut=Math.min(next.cut,b.cut);next.until=Math.max(next.until,b.until);next.through=Math.max(next.through,b.through);
+      pending.splice(i,1);merged=true;
+    }}while(merged);
+    if(pending.length>=128){void finish('pause-boundary-limit',now(),true);return;}
+    // Offset order is independent of notification/read order. A merged interval must drain its
+    // entire source fence; no later pre-frontier publication may re-enter that cancelled interval.
+    pending.push(next);pending.sort((a,b)=>a.at-b.at||a.through-b.through);r.boundaries=pending;
+    r.discontinuous=true;flushBoundaries(t,r);
   }
   function boundary(t,current,frontier) {
     for(const r of t.readers){const entry=sources(current).find(s=>match(r,s));if(entry)discontinuity(t,r,frontier,(r.adapter.frontier?.(entry.source)?.exclusive??entry.source.lastSequence+1)-1);}
@@ -122,7 +136,8 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
   function exclude(t,r,e) {
     r.adapter.invalidate?.(r.state);
     const mapped=offset(t,e.sourceTimeMs+r.offsetMs);
-    discontinuity(t,r,Math.min(mapped?.ms??elapsed(t),elapsed(t),t.duration??t.maxMs),e.sequence);
+    const frontier=Math.min(mapped?.ms??elapsed(t),elapsed(t),t.duration??t.maxMs);
+    discontinuity(t,r,frontier,e.sequence,'capture-interval-excluded',mapped?.interval??t.intervals.at(-1).index,frontier+r.uncertaintyMs+(e.uncertaintyMs??0));
   }
   function arm(t,r,source) {
     if(r.handle||t.phase!=='recording')return;
@@ -154,8 +169,9 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
         if(!mapped||mapped.ms<0||mapped.ms>=t.maxMs||t.endWall!==null&&mapped.ms>=t.duration){exclude(t,r,e);continue;}
         const span=t.intervals[mapped.interval],key=r.adapter.sourceKey(r.source);
         if(mappedWall-uncertainty<span.start||span.end!==null&&mappedWall+uncertainty>=span.end||span.ends?.[key]!==undefined&&e.sequence>=span.ends[key]||span.starts?.[key]!==undefined&&e.sequence<=span.starts[key]){exclude(t,r,e);continue;}
+        if(r.boundaries?.some(b=>b.interval===mapped.interval&&e.sequence<=b.through&&mapped.ms>=b.cut)){exclude(t,r,e);continue;}
         const refusal=r.adapter.refusal?.(e);
-        if(refusal){discontinuity(t,r,mapped.ms,e.sequence,refusal);t.lossAt=mapped.ms;void finish(refusal,mappedWall,true);break;}
+        if(refusal){discontinuity(t,r,mapped.ms,e.sequence,refusal,mapped.interval);t.lossAt=mapped.ms;void finish(refusal,mappedWall,true);break;}
         if(e.sourceTimeMs+r.offsetMs>now()+r.uncertaintyMs+50){void finish('clock-discontinuity',now(),true);break;}
         if(r.lastInterval!==mapped.interval){
           r.lastInterval=mapped.interval;
