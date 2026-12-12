@@ -588,10 +588,10 @@ button.xrb-search-close { margin-left: auto; }
 .xrb-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--xrb-space-stack); }
 .xrb-field-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .xrb-field-grid > label { min-width: 0; margin: 0; }
-/* Visible fields flow in source order; selects share room and switches keep their intrinsic width. */
-.xrb-field-grid.inline { display: flex; flex-wrap: wrap; }
-.xrb-field-grid.inline > * { flex: 1 1 200px; min-width: 0; }
-.xrb-field-grid.inline > :has([role="switch"]) { flex: 0 0 auto; }
+/* Preserve two half-row dropdown columns, including an empty second column; only narrow containers use one. */
+.xrb-field-grid.inline { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(200px, calc((100% - var(--xrb-space-stack)) / 2))), 1fr)); gap: var(--xrb-space-stack); }
+.xrb-field-grid.inline > * { min-width: 0; }
+.xrb-field-grid.inline > .xrb-field-switches { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--xrb-space-stack); }
 .xrb-sidebar-content > .xrb-sidebar-section:first-child { margin-top: 0 !important; padding-top: 0 !important; border-top: 0 !important; }
 .xrb-sidebar-content > .xrb-sidebar-section:first-child > :first-child { margin-top: 0 !important; }
 .xrb-sidebar-content > .xrb-sidebar-section:not([hidden]) ~ .xrb-sidebar-section:not([hidden]) { margin-top: var(--xrb-space-section); padding-top: 0; border-top: 0; }

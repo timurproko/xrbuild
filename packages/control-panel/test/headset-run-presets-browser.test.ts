@@ -122,8 +122,8 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     await until(`!!document.querySelector('[name="headsetInputs"]')`);
     assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['hand', 'controller']);
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'off');
-    const rayPosition = () => evaluate(`(()=>{const grid=document.querySelector('#settings .runtime-settings'),field=grid.querySelector('[data-headset-input="handRay"]').closest('.xrb-field-label'),a=grid.getBoundingClientRect(),b=field.getBoundingClientRect();return {slot:[...grid.children].indexOf(field),x:Math.round(b.x-a.x),y:Math.round(b.y-a.y)};})()`);
-    const position = await rayPosition(); assert.equal(position.slot, 2); assert.equal(position.y, 0, 'all visible run fields share one row when wide');
+    const rayPosition = () => evaluate(`(()=>{const grid=document.querySelector('#settings .runtime-settings'),field=grid.querySelector('[data-headset-input="handRay"]').closest('.xrb-field-label'),a=grid.getBoundingClientRect(),b=field.getBoundingClientRect();return {slot:[...grid.children].indexOf(field.parentElement),x:Math.round(b.x-a.x),y:Math.round(b.y-a.y)};})()`);
+    const position = await rayPosition(); assert.equal(position.slot, 2); assert.ok(position.y > 0, 'switches follow the fixed dropdown row'); assert.equal(position.x, 0);
     assert.equal(await evaluate(`document.querySelector('#settings [data-headset-input="handRay"]').closest('.xrb-field-label').getBoundingClientRect().width < 120`), true, 'switch keeps its natural width');
     const narrow = await evaluate(`(()=>{const grid=document.querySelector('#settings .runtime-settings');grid.style.width='320px';const r=grid.getBoundingClientRect(),fields=[...grid.children].map(e=>e.getBoundingClientRect());const result={wrap:fields[1].top>fields[0].top,inside:fields.every(b=>b.right<=r.right+1)};grid.style.width='';return result;})()`);
     assert.deepEqual(narrow, { wrap: true, inside: true }, 'the shared field row wraps only when narrow without overflowing');
@@ -142,7 +142,7 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
       await setInputs(inputs);
       assert.equal(await evaluate(`!!document.querySelector('[name="headsetControllerModels"]')`), inputs.includes('controller'));
       assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input="handRay"]')`), inputs.includes('hand'));
-      if (inputs.includes('hand')) { const ray = await rayPosition(); assert.equal(ray.slot, inputs.includes('controller') ? 2 : 1); assert.equal(ray.y, 0, 'visible fields flow inline without a hidden-field hole'); }
+      if (inputs.includes('hand')) { const ray = await rayPosition(); assert.equal(ray.slot, inputs.includes('controller') ? 2 : 1); assert.ok(ray.y > 0, 'switches remain below dropdowns'); assert.equal(ray.x, 0, 'switches stay left-aligned'); }
       assert.equal(await evaluate(`document.querySelector('#settings .runtime-settings').children.length`), 1 + Number(inputs.includes('hand')) + Number(inputs.includes('controller')));
       assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="left"]')`), inputs.includes('controller'), 'mapping tabs follow Controllers');
       const chips = await evaluate(`[...document.querySelectorAll('.run-chips > .state')].map(e=>e.textContent.trim()).filter(s=>s&&s!=='…')`);
@@ -154,7 +154,7 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
         assert.equal(await evaluate(`!!document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]')`), false);
         assert.equal(await evaluate(`document.querySelector('.run-adjust-dialog [data-headset-input="handRay"]').getAttribute('role')`), 'switch');
         await assertMultiAnchored('.run-adjust-dialog [name="headsetDialogInputs"]');
-        assert.equal(await evaluate(`(()=>{const e=document.querySelector('.run-adjust-grid'),r=e.getBoundingClientRect();return [...e.children].every(c=>Math.abs(c.getBoundingClientRect().top-r.top)<1);})()`), true, 'modal uses the same inline field layout');
+        assert.equal(await evaluate(`(()=>{const grid=document.querySelector('.run-adjust-grid'),input=grid.querySelector('[name="headsetDialogInputs"]').closest('.dropdown').getBoundingClientRect(),ray=grid.querySelector('[data-headset-input="handRay"]').closest('.xrb-field-label').getBoundingClientRect();return ray.top>input.bottom&&Math.abs(ray.left-input.left)<1;})()`), true, 'modal uses the same following left-packed switches line');
         await evaluate(`window.__modalFetch=window.fetch;window.__holdModalWrite=true;window.fetch=async(...args)=>{if(window.__holdModalWrite&&args[1]?.method==='PUT'&&String(args[0]).endsWith('/manifest'))await new Promise(resolve=>window.__releaseModalWrite=resolve);return window.__modalFetch(...args);};`);
         try {
           assert.equal(await evaluate(`(()=>{const input=document.querySelector('.run-adjust-dialog [name="headsetDialogInputs"]');input.value='["hand","controller"]';input.dispatchEvent(new Event('change',{bubbles:true}));return !!document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]');})()`), true, 'Controller models appears synchronously, before the manifest write finishes');

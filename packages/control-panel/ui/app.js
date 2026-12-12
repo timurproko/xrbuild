@@ -1272,7 +1272,7 @@ function field(label, name, value, opts = {}) {
   const labels = { ...opts.labels, ...opts.optionLabels };
   const owner = { dataset: { default: opts.defaultLabel ?? '', raw: opts.raw ? '1' : '', labels: JSON.stringify(labels) } };
   const input = opts.options
-    ? `<div class="dropdown" data-options="${esc(opts.options.join('|'))}" ${opts.disabledOptions?.length ? `data-disabled="${esc(opts.disabledOptions.join('|'))}"` : ''} data-default="${esc(opts.defaultLabel ?? '')}" data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
+    ? `<div class="dropdown"${fieldBusy(name)} data-options="${esc(opts.options.join('|'))}" ${opts.disabledOptions?.length ? `data-disabled="${esc(opts.disabledOptions.join('|'))}"` : ''} data-default="${esc(opts.defaultLabel ?? '')}" data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
         <input type="hidden" name="${name}" value="${esc(opts.multiple ? JSON.stringify(value) : value ?? '')}" ${err ? 'aria-invalid="true"' : ''}>
         <button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''}>${!opts.multiple && opts.marks?.[value] ? `<span class="xrb-status-dot ${esc(opts.marks[value])}" aria-hidden="true"></span>` : ''}<span class="xrb-option-label">${esc(opts.multiple ? ((chosen) => { const off = chosen.filter((l) => /\(unavailable\)$/.test(l)); return chosen.length > 1 ? `${chosen.length} selected${off.length ? ` · ${off.join(', ')}` : ''}` : chosen[0] ?? 'None'; })(value.filter((v) => opts.options.includes(v)).map((v) => optionLabel(v, owner))) : optionLabel(value ?? '', owner))}</span>${!opts.multiple && opts.optionDetails?.[value] ? `<span class="xrb-option-detail">${esc(opts.optionDetails[value])}</span>` : ''}</button>
       </div>`
@@ -3842,8 +3842,11 @@ function headsetHandRay(p, m, dialog = false) {
   const label = `${dialog ? 'dialog-' : ''}settings-headset-hand-ray-label`;
   return renderField(`<span id="${label}">Hand ray</span>`, `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="${dialog ? 'dialog-' : ''}act-headset-handRay" aria-labelledby="${label}" data-headset-input="handRay" data-no-tooltip ${on.handRay ? 'checked' : ''} ${projectRunning(p) ? 'disabled' : ''}></span></span>`, { tag: 'div' });
 }
+function runParameterRows(dropdowns, switches = '') {
+  return dropdowns + (switches ? `<div class="xrb-field-switches">${switches}</div>` : '');
+}
 function runFields(p, m, dialog = false) {
-  return isPackagedHeadset(m) ? headsetRunFields(p, m, dialog) : `${displayField(m, { monitorsOnly: isHeadset(m) })}${inputField(p, m)}`;
+  return isPackagedHeadset(m) ? headsetRunFields(p, m, dialog) : runParameterRows(`${displayField(m, { monitorsOnly: isHeadset(m) })}${inputField(p, m)}`);
 }
 function runOptionFields(p, dialog = false) {
   if (isPackagedHeadset(p.manifest)) return '';
@@ -3855,7 +3858,7 @@ function runOptionFields(p, dialog = false) {
   return fields;
 }
 function headsetRunFields(p, m, dialog = false) {
-  return `${headsetInputField(p, m, dialog)}${controllerModelsField(p, m, dialog)}${headsetHandRay(p, m, dialog)}`;
+  return runParameterRows(`${headsetInputField(p, m, dialog)}${controllerModelsField(p, m, dialog)}`, headsetHandRay(p, m, dialog));
 }
 function headsetInputField(p, m, dialog = false) {
   const on = headsetInputs(m), name = dialog ? 'headsetDialogInputs' : 'headsetInputs';
@@ -4120,11 +4123,11 @@ async function saveSettings(p, form, changedName) {
     state.dirty = false;
     // Show the choice at once (Hands settings appear with Hands); the saved manifest refreshes it after the write.
     renderDetailAfterPress(true);
-    // A save that takes noticeable time shows the shared spinner on the changed dropdown or version field, which keeps
-    // the value just set, until the saved state lands.
+    // The spinner represents this write only, not subsequent project-catalogue refreshes.
     const owner = () => document.querySelector(`#detail :is(.dropdown, .version-field):has(input[name="${CSS.escape(changedName ?? '')}"])`);
     const busy = setTimeout(() => { busyFields.add(changedName); owner()?.setAttribute('aria-busy', 'true'); }, 150);
-    try { await saving; await loadProjects(); } finally { clearTimeout(busy); busyFields.delete(changedName); owner()?.removeAttribute('aria-busy'); }
+    try { await saving; } finally { clearTimeout(busy); busyFields.delete(changedName); owner()?.removeAttribute('aria-busy'); }
+    await loadProjects();
     renderSettingsStatus();
     return;
   }

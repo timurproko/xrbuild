@@ -59,9 +59,9 @@ Task groups match PR outcome order; master item numbers remain explicit. A PR ti
 - [ ] 14.2 Verify every platform's tab and modal live, including replacement anchors and layout shifts.
 
 ## 15. Fixed columns and save indicator (master 21 final)
-- [ ] 15.1 Keep dropdowns at standard half-row width and switches on a following left-packed line in the shared renderer.
-- [ ] 15.2 Diagnose the observed Input busy state and regress any indicator surviving its completed save.
-- [ ] 15.3 Measure all headset combinations against Desktop, in Run and modal at normal and narrow widths.
+- [x] 15.1 Keep dropdowns at standard half-row width and switches on a following left-packed line in the shared renderer.
+- [x] 15.2 Diagnose the observed Input busy state and regress any indicator surviving its completed save.
+- [x] 15.3 Measure all headset combinations against Desktop, in Run and modal at normal and narrow widths.
 
 ## 16. Effective-value summary parity (master 2)
 - [ ] 16.1 Use one normalized effective snapshot for visible fields, summaries, presets and platform switching.
