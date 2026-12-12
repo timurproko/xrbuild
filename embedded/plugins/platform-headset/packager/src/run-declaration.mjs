@@ -1,0 +1,30 @@
+// Headset's Run parameters, declared through the public version-one Run declaration contract (PlatformRunDeclarationV1
+// from @xr-build/plugin-api): passive data, no code. Core checks it at discovery and every Run consumer reads it. The
+// bindings keep this platform's existing `headset` settings and preset records (reviewed compatibility).
+const RUNNING = [{ when: { equals: [{ fact: 'running' }, true] }, reason: 'Stop the app to change its Run values.' }];
+const HANDS = { includes: [{ param: 'inputs' }, 'hand'] }, CONTROLLERS = { includes: [{ param: 'inputs' }, 'controller'] };
+export const RUN_DECLARATION = Object.freeze({
+  version: 1, platform: 'headset',
+  presets: { kind: 'headset', legacy: { marker: 'headset', constants: { display: 'desktop', monitor: 0, fullscreen: false, flat: false } } },
+  capabilities: {},
+  parameters: [
+    // Hands and Controllers both on by default (a headset uses both); each stored only when turned off.
+    { id: 'inputs', label: 'Input', control: 'multi-select', emptyLabel: 'No input', default: ['hand', 'controller'], disabledWhen: RUNNING,
+      options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],
+      binding: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, elideDefault: true },
+      record: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, list: 'inputs' } },
+    // Off first, then Realistic (default) and Simple ray; only while Controllers is selected.
+    { id: 'controllerModels', label: 'Controller models', control: 'dropdown', default: 'realistic', visibleWhen: CONTROLLERS, disabledWhen: RUNNING,
+      tooltip: 'How controllers look in the headset: realistic models with their buttons moving, a simple ray, or no ray (only the cursor where it points).',
+      options: [{ value: 'off', label: 'Off' }, { value: 'realistic', label: 'Realistic' }, { value: 'simple', label: 'Simple ray' }],
+      binding: { path: 'headset.controllerModels', elideDefault: true }, record: { path: 'headset.controllerModels' } },
+    // Far pointing with a tracked hand; off by default, only while Hands is selected.
+    { id: 'handRay', label: 'Hand ray', control: 'switch', default: false, visibleWhen: HANDS, disabledWhen: RUNNING,
+      binding: { path: 'headset.handRay', elideDefault: true }, record: { path: 'headset.handRay' } },
+  ],
+  tabs: [
+    { feature: 'hands', visibleWhen: { equals: [{ fact: 'handsRun' }, true] } },
+    { feature: 'controller-left', visibleWhen: CONTROLLERS },
+    { feature: 'controller-right', visibleWhen: CONTROLLERS },
+  ],
+});

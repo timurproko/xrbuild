@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { createServer, sdkModuleSource } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 test('Settings > Controllers: headset apps only, shipped presets are editable, choosing one saves it, edits save to the app Custom and survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
@@ -24,7 +25,7 @@ test('Settings > Controllers: headset apps only, shipped presets are editable, c
   const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const server = createServer({ repo, workspace, port });
-  server.panel.packagers = { found: [{ dir: repo, packager }, { dir: repo, packager: { ...packager, name: 'headset', label: 'Headset', target: 'webxr' as const, standalone: false, validate: () => [] } }], problems: [] };
+  server.panel.packagers = { found: [{ dir: repo, packager }, { dir: repo, packager: { ...packager, name: 'headset', label: 'Headset', target: 'webxr' as const, standalone: false, validate: () => [] }, run: HEADSET_DECLARATION }], problems: [] };
   server.panel.publishers = { found: [], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   const manifest = () => fs.readFile(path.join(headset, 'app.json'), 'utf8').then(JSON.parse);

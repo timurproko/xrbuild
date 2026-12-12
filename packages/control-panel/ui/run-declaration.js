@@ -13,7 +13,7 @@ export const RUN_CONTEXT_FACTS = Object.freeze(['surface', 'running', 'busy', 'h
 export const RUN_OPTION_SOURCES = Object.freeze(['displays', 'monitors']);
 export const RUN_DEFAULT_SOURCES = Object.freeze(['runDefaults']);
 /** Core-registered compound projections, e.g. one Display choice stored as a display provider and a monitor. */
-export const RUN_PROJECTIONS = Object.freeze(['display-monitor', 'monitor']);
+export const RUN_PROJECTIONS = Object.freeze(['display-monitor', 'monitor', 'inputs']);
 export const RUN_CAPABILITIES = Object.freeze(['debugOverlay']);
 
 const ID = /^[a-z][A-Za-z0-9-]{0,31}$/, VALUE = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/, SEGMENT = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -80,8 +80,8 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
       if (!admitted.legacyRecords) fail('presets.legacy is reserved for reviewed compatibility owners');
       else if (!object(legacy)) fail('presets.legacy must be an object');
       else {
-        for (const key of unknownKeys(legacy, ['constants', 'marker', 'fallback'])) fail(`unknown field presets.legacy.${key}`);
-        if (legacy.constants !== undefined && (!object(legacy.constants) || Object.entries(legacy.constants).some(([key, v]) => !SEGMENT.test(key) || !scalar(v)))) fail('presets.legacy.constants must map field names to plain values');
+        for (const key of unknownKeys(legacy, ['constants', 'match', 'marker', 'fallback'])) fail(`unknown field presets.legacy.${key}`);
+        for (const name of ['constants', 'match']) if (legacy[name] !== undefined && (!object(legacy[name]) || Object.entries(legacy[name]).some(([key, v]) => !SEGMENT.test(key) || !scalar(v)))) fail(`presets.legacy.${name} must map field names to plain values`);
         if (legacy.marker !== undefined && (typeof legacy.marker !== 'string' || !SEGMENT.test(legacy.marker))) fail('presets.legacy.marker must be a field name');
         if (legacy.fallback !== undefined && typeof legacy.fallback !== 'boolean') fail('presets.legacy.fallback must be true or false');
       }

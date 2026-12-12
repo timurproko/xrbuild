@@ -5,7 +5,7 @@ export type RunFeatureTabV1 = 'mouse' | 'hands' | 'controller-left' | 'controlle
 export type RunContextFactV1 = 'surface' | 'running' | 'busy' | 'handsAvailable' | 'handsRun' | 'externalDisplay' | 'viewLocked' | 'debugAvailable' | 'buildsForHeadset';
 export type RunOptionSourceV1 = 'displays' | 'monitors';
 export type RunDefaultSourceV1 = 'runDefaults';
-export type RunProjectionV1 = 'display-monitor' | 'monitor';
+export type RunProjectionV1 = 'display-monitor' | 'monitor' | 'inputs';
 export type RunCapabilityV1 = 'debugOverlay';
 export type RunScalarV1 = string | number | boolean | null;
 
@@ -71,8 +71,11 @@ export type RunParameterV1 = RunSwitchParameterV1 | RunDropdownParameterV1 | Run
 export interface RunPresetIdentityV1 {
   /** The platform's preset list: presets of one kind are offered only on that platform. */
   kind: string;
-  /** Reviewed compatibility: the existing record shape this kind keeps. */
-  legacy?: { constants?: Record<string, RunScalarV1>; marker?: string; fallback?: boolean };
+  /**
+   * Reviewed compatibility: the existing record shape this kind keeps. A record is this kind when it has the `marker`
+   * field, or every `match` field, or (`fallback`) no other kind claims it; `constants` are fixed fields it always holds.
+   */
+  legacy?: { constants?: Record<string, RunScalarV1>; match?: Record<string, RunScalarV1>; marker?: string; fallback?: boolean };
 }
 
 /** One platform's Run parameters, capabilities and feature-owned settings tabs, as passive JSON data. */

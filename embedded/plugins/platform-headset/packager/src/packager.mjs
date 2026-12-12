@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {contextPaths,inside,locked,read,writable} from './ownership.mjs';
 import {identityErrors,versionCode} from './identity.mjs';
+import {RUN_DECLARATION} from './run-declaration.mjs';
 import {signingDir,signingKey,signingStep,signingGuidance,redacting} from './signing.mjs';
 import {loadToolchain,toolchainDescriptor,toolchainSteps} from './toolchain.mjs';
 import {installAndroidSdk,installGradle,installJdk,installLibrary} from './install.mjs';
@@ -26,7 +27,7 @@ export async function serveIcon(icon){
 export async function createPackager(context,dependencies={}){
  const paths=await contextPaths(context),load=dependencies.loadToolchain??loadToolchain,build=dependencies.buildApk??buildApk;
  return{
-  name:'headset',label:'Headset',target:'webxr',needs:{built:true,source:true},
+  name:'headset',label:'Headset',target:'webxr',needs:{built:true,source:true},run:RUN_DECLARATION,
   identityFields:[{key:'id',label:'Package ID',kind:'text',required:true,fixed:true,hidden:true,deriveStyle:'package',prefix:'com.xrbuild.',hint:'Updates require the same package ID and signing key'},{key:'title',label:'Title',kind:'text',required:true},{key:'version',label:'Version',kind:'version',required:true}],
   validate:identityErrors,
   async setupStatus(o){

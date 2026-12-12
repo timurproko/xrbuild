@@ -89,14 +89,14 @@ export const BASELINE_SAME: Array<{ name: string; a: Record<string, unknown>; b:
   { name: 'Headset ignores the constant host fields', a: BASELINE_RESET.headset, b: { ...BASELINE_RESET.headset, monitor: 3, flat: true }, same: true },
 ];
 
-/** Server validation of preset values (runPresetValues): refused shapes and their messages. */
+/** Server validation of preset values (runPresetValues): refused shapes, with the base message (and its generic declared wording where it changed). */
 export const BASELINE_REFUSED_VALUES: Array<{ name: string; values: unknown; error: RegExp }> = [
   { name: 'unknown platform marker', values: { ...BASELINE_RESET.desktop, platform: 'phone' }, error: /platform is invalid/ },
-  { name: 'Browser with a native display', values: { ...BASELINE_RESET.browser, display: 'sr-display' }, error: /Browser run preset shows the app on a monitor/ },
+  { name: 'Browser with a native display', values: { ...BASELINE_RESET.browser, display: 'sr-display' }, error: /Browser run preset shows the app on a monitor|Run preset display is invalid/ },
   { name: 'monitor out of range', values: { ...BASELINE_RESET.desktop, monitor: 256 }, error: /monitor is invalid/ },
   { name: 'repeated input', values: { ...BASELINE_RESET.desktop, inputs: ['mouse', 'mouse'] }, error: /inputs are invalid/ },
   { name: 'none as an input', values: { ...BASELINE_RESET.desktop, inputs: ['none'] }, error: /inputs are invalid/ },
-  { name: 'non-boolean switch', values: { ...BASELINE_RESET.desktop, flat: 'yes' }, error: /fullscreen and 2D must be true or false/ },
+  { name: 'non-boolean switch', values: { ...BASELINE_RESET.desktop, flat: 'yes' }, error: /fullscreen and 2D must be true or false|2D must be true or false/ },
   { name: 'unknown headset key', values: { ...BASELINE_RESET.headset, headset: { startMode: 'framed' } }, error: /headset settings are invalid/ },
   { name: 'headset inputs disagree', values: { ...BASELINE_RESET.headset, inputs: ['hand'] }, error: /headset inputs do not match/ },
 ];

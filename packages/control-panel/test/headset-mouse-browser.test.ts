@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 // A packager that declares the WebXR target (the panel lists it as a headset platform) and one for the host target.
 const packager = (name: string, label: string, target?: 'webxr') => ({ name, label, ...(target ? { target } : {}), needs: { built: true as const },
@@ -12,7 +13,7 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
 // mouse cursor. Desktop and Station builds and the Run tab keep MOUSE, as does the stacked view's section list.
 test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run keep it', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t);
-  f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
+  f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any, run: HEADSET_DECLARATION }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
   const plugins = await f.request('GET', '/api/plugins');
   assert.deepEqual(plugins.json.headsetPlatforms, ['headset'], 'the panel lists the WebXR packager as a headset platform');
   const choose = async (target: 'webxr' | undefined, platform: string | undefined) => {
@@ -63,7 +64,7 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
 // Run and Build share the selected platform slot (item 30), so Headset on Build is Headset on Run.
 test('RUN, PUBLISH and BUILD each show their own Settings sections, in any order', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
-  f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
+  f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any, run: HEADSET_DECLARATION }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
   f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => ({ state: 'unpublished', selectedUrl: '', deployedSlug: 'launcher' }), publish: async () => ({}) } as any }], problems: [] } as any;
   await withBrowser(async ({ evaluate, navigate }) => {
@@ -107,7 +108,7 @@ test('RUN, PUBLISH and BUILD each show their own Settings sections, in any order
 // or Desktop build carries both (Settings > Mouse).
 test('a Headset build packages no cursor; a host build carries cursor and scale', async t => {
   const f = await componentSettingsFixture(t);
-  f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any }], problems: [] };
+  f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any, run: HEADSET_DECLARATION }], problems: [] };
   const own = { ...(await f.get()).manifest, cursor: 'arrow', cursorScale: 3 };
   const inputs = (manifest: object) => (f.server.panel as any).packageRunInputs(manifest, {}, { cursor: 'arrow', cursorScale: 3 });
   const headset = await inputs({ ...own, target: 'webxr', platform: 'headset' });

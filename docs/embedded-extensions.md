@@ -278,6 +278,15 @@ reported as an owner-qualified packager problem; the packager stays available wi
 packager that declares nothing. The earlier top-level `capabilities` metadata is still honored when a platform's
 declaration states no capabilities.
 
+Values are stored by their owner. In an app manifest a plugin parameter lives under `plugins.<platform>.run.<id>`; in
+the workspace's `config/run/presets.json` (still version 1) a plugin platform's preset is
+`{ "id", "name", "runPlatform": "<origin key>/<platform>", "parameters": { "<id>": value } }`. Development-only parameters
+(`preset: false`) are never stored in a preset. Desktop, Browser and Headset presets keep their existing record shapes,
+and reading never rewrites the file. A preset whose platform is not available now (plugin disabled or removed) is kept
+exactly as stored through rename, reorder and delete of presets, but cannot be overwritten or used to build until its
+owner is back. Owner-qualified records are new: an older XR Build reports a store holding one as invalid, so downgrading
+after saving a plugin platform preset is not supported (delete that preset first).
+
 ## Raw hand publications (optional server capability version 1)
 
 Plugin API package 1.2 adds `RawHandPublicationsV1`, `RAW_HAND_PUBLICATIONS_VERSION`,

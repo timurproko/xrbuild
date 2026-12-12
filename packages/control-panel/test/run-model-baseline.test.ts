@@ -6,7 +6,10 @@ import { BASELINE_CHIPS, BASELINE_RECORDS, BASELINE_REFUSED_VALUES, BASELINE_RES
 import { runPresetKind, runValues, sameRunValues } from '../ui/run-presets.js';
 import { CONTROLLER_MODEL_LABELS, headsetRunValues } from '../ui/headset-inputs.js';
 import { runParameterTags } from '../ui/run-parameter-summary.js';
-import { runPresetValues } from '../src/run-presets-state.ts';
+import { runPresetValues as check } from '../src/run-presets-state.ts';
+import { headsetRegistry } from './fixtures/headset-run-declaration.ts';
+
+const registry = headsetRegistry(), runPresetValues = (value: unknown) => check(value, registry);
 
 // Transcript of the base's runValueChips/runDisplayLabel with no monitor list or display providers loaded.
 const baseChips = (values: any) => {
