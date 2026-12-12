@@ -14,6 +14,7 @@ The plugin API SHALL publish a version-one optional platform Run declaration wit
 #### Scenario: Browser-safe consumer
 - **WHEN** the panel consumes public declaration data and evaluation contracts in a browser
 - **THEN** their dependency graph contains no Node-only imports, private plugin paths or test drivers
+- **AND** validation and evaluation use supplied data/context without implicitly reading DOM, storage, network or filesystem state
 
 #### Scenario: Additive API surface
 - **WHEN** the declaration types and runtime exports are introduced

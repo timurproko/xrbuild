@@ -15,6 +15,40 @@ Each supported platform SHALL provide one ordered Run declaration describing par
 - **WHEN** either built-in platform's Run values are displayed or processed
 - **THEN** the same declaration semantics used by a declaring plugin determine fields, defaults, comparison, reset and persistence
 
+### Requirement: Headless deterministic Run behavior
+
+Run declarations SHALL be evaluable from explicit data inputs into field models, effective values, preset save/load/compare/reset results, chips and visible settings tabs without a DOM, browser, server or hidden IO. Rendering and persistence adapters SHALL consume those same results rather than implement parallel behavior. Identical immutable inputs SHALL produce identical results.
+
+#### Scenario: Plain Node model conformance
+- **WHEN** a caller supplies a declaration, saved records, option/runtime facts and an operation to the headless model
+- **THEN** it receives the same decisions used by Run and preset rendering without DOM shims, sleeps, hardware, network or filesystem setup
+- **AND** exhaustive platform/input/visibility combinations are checkable as data-only cases while browser coverage is limited to thin wiring and actual page behavior
+
+#### Scenario: Declaration-only extension without a page
+- **WHEN** a fixture adds a switch and dropdown only to its declaration
+- **THEN** headless fields, persistence projection, restore, Custom comparison, reset and chips all include them automatically
+- **AND** a separate real-page/server smoke confirms the adapters use those results
+
+### Requirement: Deterministic queued Run and platform transitions
+
+Run save and platform-slot state SHALL expose deterministic data/event transitions with explicit effects for adapters. Selected-slot and order queues SHALL preserve confirmed state, pending field intent, press/surface-switch identity and rollback ownership. Stale completions SHALL NOT replace newer choices or another project's state. No-op order changes SHALL emit no write.
+
+#### Scenario: Failed press followed by a surface switch
+- **WHEN** a platform press is followed by a surface switch and its save fails without a newer platform press
+- **THEN** the shared slot rolls back to the last confirmed choice on both surfaces and the failed choice cannot be saved again merely by returning to Run
+
+#### Scenario: Newer press and stale failure
+- **WHEN** a newer platform press occurs before an older save failure completes
+- **THEN** the older failure cannot undo the newer intent, and a table-driven event trace produces the same result without real delays
+
+#### Scenario: Parent and child field edits
+- **WHEN** removing a default deletes a parent object and queued edits subsequently set its child or sibling while a write is pending
+- **THEN** the final intended subtree survives merge and acknowledgement rebasing, with rollback affecting only the still-owned failed intent
+
+#### Scenario: Cross-surface order saves
+- **WHEN** quick order changes occur across Run and Build with interleaved success, failure and refreshed layout events
+- **THEN** their data-only transition trace retains one consistent shared order and ignores stale receipts without affecting selected-slot state
+
 ### Requirement: Declared effective values govern every Run view
 
 Run fields, preset modal, client/server preset validation, Custom comparison, reset, defaults and summaries SHALL use the same declared effective values and conditions. Hidden or unavailable values SHALL remain stored unless explicitly changed. Dynamic choices SHALL retain valid saved selections while unavailable, and forced rules SHALL preserve existing locks and explanations.
@@ -90,8 +124,9 @@ Existing presets, Custom values and selected-preset preferences SHALL load uncha
 The shared declaration migration SHALL retain existing Desktop, Browser and Headset field order, option order, defaults, layout, locks, preset behavior, chips, feature visibility and optimistic rollback. Shared Run/Build slot selection and ordering, non-Headset Embedded controls, unsupported Headset Run and Publish presentation SHALL remain unchanged. The refactor SHALL NOT add selectable Headset content or startup policy.
 
 #### Scenario: Before and after per-platform cases
-- **WHEN** independent baseline cases for each platform are run before and after the migration
+- **WHEN** independent baseline cases are captured for each platform before migration and replayed against the shared headless production models after extraction
 - **THEN** matching fields, modal values, preset payloads, Custom transitions, chips, reload behavior and feature tabs produce the same results, without introducing production Run fields or altering separately owned Headset packaging policy
+- **AND** a small per-platform browser happy path checks fields, preset wiring and platform switching while actual focus, drag and floating geometry retain real-page coverage
 
 #### Scenario: Rapid optimistic changes
 - **WHEN** run switches or feature selections change rapidly during delayed or failing saves
