@@ -52,8 +52,10 @@ enum MessageType : uint8_t {
   kSetCameras = 102, // control panel -> host: u8 enabled; stream input debug images without restarting
   kSetProjection = 103, // control panel -> host: u8 orthographic; the host answers with kProjection
   kSetPause = 107,      // control panel -> host: u8 paused; the host answers with kPause
-  kSetAppliedPause = 108,    // control panel -> host: utf8 JSON command bound to run/document/source/id/revision
-  kAppliedPauseStatus = 109, // control panel -> host: utf8 JSON {commandId}; answered with kPauseApplied
+  kSetAppliedPause = 108,    // control panel -> host: utf8 JSON command bound to run/document/source/id/revision, plus
+                             // authority; without it there is no effect and no reply
+  kAppliedPauseStatus = 109, // control panel -> host: utf8 JSON {authority, commandId?}; answered with kPauseApplied to
+                             // the sender only (without commandId: the current document and applied state)
   kDebugControl = 106,  // client -> host: utf8 JSON, "watch" (replaces this client's watch list) or a page's
                         // own "declare" / "data" (app.* and core.* topics); handled by the Server itself
 };
