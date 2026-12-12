@@ -24,7 +24,7 @@ function fixture(row: any, presets: any[] = [row.record]) {
     current: () => current, chosen: () => chosen,
     choose: (id: string) => { trace.push(['choose', id]); chosen = id; },
     apply: async (values: any) => { trace.push(['apply', clone(values)]); if (applyError) throw applyError; current = clone(values); },
-    defaults: () => clone(row.defaults), compatible: (p: any) => runPresetKind(p, registry) === row.kind,
+    defaults: () => clone(row.defaults), runDefaults: () => row.runDefaults, compatible: (p: any) => runPresetKind(p, registry) === row.kind,
   });
   return { trace, slot, store, mounted, view: () => slot.options.load(),
     mutate: (operation: string, args: any, revision = 'menu-revision') => slot.options.mutate(operation, args, { revision }),
@@ -117,6 +117,17 @@ test('baseline adapter: a missing selected record refuses without choose/apply/r
   const f = fixture(BASELINE_PRESET_LIFECYCLE[0]);
   await assert.rejects(f.mutate('select', { id: 'gone' }), /^Error: Run preset is missing$/);
   assert.deepEqual(f.trace, []);
+  f.mounted.dispose();
+});
+
+test('a stale platform menu still chooses before the application boundary refuses its old list', async () => {
+  const desktop = BASELINE_PRESET_LIFECYCLE[0], browser = BASELINE_PRESET_LIFECYCLE[1];
+  const f = fixture(desktop, [desktop.record, browser.record]);
+  const error = new Error('Choose a Run preset for the selected platform'); f.failApply(error);
+  await assert.rejects(f.mutate('select', { id: browser.chosen }), error);
+  assert.deepEqual(f.trace, [['choose', browser.chosen], ['apply', browser.values]]);
+  assert.equal((await f.view()).selected, '~custom');
+  assert.deepEqual(f.current(), desktop.values);
   f.mounted.dispose();
 });
 

@@ -3,12 +3,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { headsetRunValues } from '../ui/headset-inputs.js';
-import { runValues, sameRunValues } from '../ui/run-presets.js';
+import { runValues as valuesOf, sameRunValues as same } from '../ui/run-presets.js';
 import { mutateRunPresets as mutate, readRunPresets as read, runPresetValues as check, withRunPresetValues as apply } from '../src/run-presets-state.ts';
 import { headsetRegistry } from './fixtures/headset-run-declaration.ts';
 
 // The bundled Headset owner is discovered, so its declaration checks and applies its presets.
 const registry = headsetRegistry();
+const runValues = (record: any) => valuesOf(record, registry), sameRunValues = (a: any, b: any) => same(a, b, registry);
 const readRunPresets = (core: string, workspace: string) => read(core, workspace, registry);
 const mutateRunPresets = (...args: [string, string, Parameters<typeof mutate>[2], string | undefined, Record<string, unknown>]) => mutate(...args, registry);
 const runPresetValues = (value: unknown) => check(value, registry);
