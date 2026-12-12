@@ -1,0 +1,89 @@
+// Real off-screen browser fixture. Input commands exist only in this executable, never in the host.
+#include <windows.h>
+#include <filesystem>
+#include <iostream>
+#include "cef_client.h"
+#include "app_scheme.h"
+
+class FixtureApp : public CefApp {
+ public:
+  FixtureApp() : renderer_(new HostRenderer) {}
+  CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return renderer_; }
+  void OnBeforeCommandLineProcessing(const CefString&, CefRefPtr<CefCommandLine> command) override {
+    command->AppendSwitch("disable-gpu"); command->AppendSwitch("disable-gpu-compositing");
+  }
+  IMPLEMENT_REFCOUNTING(FixtureApp);
+ private: CefRefPtr<HostRenderer> renderer_;
+};
+class FixtureClient : public HostClient {
+ public:
+  FixtureClient() : HostClient(640, 480) {}
+  void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int) override { if (frame->IsMain()) std::cout << "@loaded\n"; }
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
+    if (!saved_ && message->GetName() == "app-delivered-data") { saved_ = message->Copy(); oldFrame_ = frame; }
+    return HostClient::OnProcessMessageReceived(browser, frame, source, message);
+  }
+  void stale() { if (saved_ && browser() && deliveredInput) deliveredInput->message(browser(), oldFrame_, PID_RENDERER, saved_->Copy()); std::cout << "@stale-done\n"; }
+  void forged() {
+    auto frame = browser()->GetFrameByName("fixture-child"); auto message = CefProcessMessage::Create("app-delivered-hello");
+    message->GetArgumentList()->SetString(0, "native-run"); message->GetArgumentList()->SetString(1, std::string(64, '0'));
+    if (frame && deliveredInput) deliveredInput->message(browser(), frame, PID_RENDERER, message);
+    std::cout << "@forged-done\n";
+  }
+  void clearTrace() { saved_ = nullptr; oldFrame_ = nullptr; }
+  IMPLEMENT_REFCOUNTING(FixtureClient);
+ private: CefRefPtr<CefProcessMessage> saved_; CefRefPtr<CefFrame> oldFrame_;
+};
+int main(int argc, char** argv) {
+  setvbuf(stdout, nullptr, _IONBF, 0);
+  const auto bootstrap = deliveredinput::environment();
+  CefMainArgs args(GetModuleHandleW(nullptr)); CefRefPtr<FixtureApp> app(new FixtureApp);
+  if (int code = CefExecuteProcess(args, app, nullptr); code >= 0) return code;
+  if (argc != 3 || bootstrap.is_null()) return 2;
+  HANDLE job = CreateJobObjectW(nullptr, nullptr); JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{}; limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) || !AssignProcessToJobObject(job, GetCurrentProcess())) return 3;
+  CefSettings settings; settings.no_sandbox = true; settings.windowless_rendering_enabled = true; settings.log_severity = LOGSEVERITY_DISABLE;
+  CefString(&settings.root_cache_path) = std::filesystem::path(argv[2]).wstring();
+  if (!CefInitialize(args, settings, app, nullptr)) return 4;
+  registerAppScheme(std::filesystem::path(argv[1]).wstring());
+  CefRefPtr<FixtureClient> client(new FixtureClient);
+  client->onConsole = [](const std::string& line) { std::cerr << "[fixture page] " << line << '\n'; };
+  client->onLoadError = [](const std::string& line) { std::cerr << "[fixture load] " << line << '\n'; };
+  client->deliveredInput = std::make_shared<deliveredinput::Browser>(bootstrap);
+  if (!client->deliveredInput->start()) return 5;
+  client->focus(true); // Virtual browser focus only: no foreground activation or OS input injection.
+  std::cout << "@delivered " << client->deliveredInput->receipt().dump() << '\n';
+  auto info = CefDictionaryValue::Create(); info->SetInt("version", 1); info->SetString("deliveredInputRun", bootstrap.at("runEpoch").get<std::string>());
+  CefWindowInfo window; window.SetAsWindowless(nullptr); CefBrowserSettings browserSettings; browserSettings.windowless_frame_rate = 30;
+  CefBrowserHost::CreateBrowser(window, client, bootstrap.at("routes").at(0).at("url").get<std::string>(), browserSettings, info, nullptr);
+  const auto until = GetTickCount64() + 60000;
+  bool done = false; std::string pending;
+  while (!done && GetTickCount64() < until) {
+    CefDoMessageLoopWork();
+    DWORD available = 0;
+    if (PeekNamedPipe(GetStdHandle(STD_INPUT_HANDLE), nullptr, 0, nullptr, &available, nullptr) && available) {
+      char bytes[4096]; DWORD read = 0; if (ReadFile(GetStdHandle(STD_INPUT_HANDLE), bytes, (std::min)(DWORD(sizeof(bytes)), available), &read, nullptr)) pending.append(bytes, read);
+    }
+    if (pending.size() > 16384) { done = true; break; }
+    size_t at;
+    while ((at = pending.find('\n')) != std::string::npos) {
+      const auto command = pending.substr(0, at); pending.erase(0, at + 1);
+      if (command == "quit") { done = true; break; }
+      if (!client->browser()) continue;
+      if (command == "stale") client->stale();
+      else if (command == "forged") client->forged();
+      else if (command == "key") { client->key(WM_KEYDOWN, 'A', 0x001e0001); client->key(WM_CHAR, 'a', 0x001e0001); client->key(WM_KEYUP, 'A', 0xc01e0001); }
+      else if (command == "blur") client->focus(false);
+      else if (command == "focus") client->focus(true);
+      else if (command == "child") client->browser()->GetMainFrame()->LoadURL("https://app.local/child.html");
+      else if (command == "root") client->browser()->GetMainFrame()->LoadURL("https://app.local/index.html");
+      else if (command == "foreign") client->browser()->GetMainFrame()->LoadURL("https://app.local/foreign.html");
+      else if (command == "untrusted") client->browser()->GetMainFrame()->ExecuteJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'untrusted',code:'KeyZ',bubbles:true}));document.dispatchEvent(new InputEvent('input',{data:'untrusted',inputType:'insertText',bubbles:true}));console.log('fixture:untrusted-done')", "https://app.local/fixture", 0);
+      else if (command == "check") client->browser()->GetMainFrame()->ExecuteJavaScript("console.log(document.getElementById('edit').value==='a'?'fixture:edit-ok':'fixture:edit-failed')", "https://app.local/fixture", 0);
+    }
+    Sleep(2);
+  }
+  client->close(); for (int i = 0; i < 500 && !client->closed(); ++i) { CefDoMessageLoopWork(); Sleep(2); }
+  client->clearTrace(); client->deliveredInput.reset(); client = nullptr; app = nullptr; CefShutdown();
+  return done ? 0 : 6;
+}

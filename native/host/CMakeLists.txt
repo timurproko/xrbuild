@@ -27,6 +27,7 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../mesh-supervisor" mesh-superviso
 
 set(HOST_SOURCES
   src/main.cpp
+  src/delivered_input.cpp
   src/packaged_mesh.cpp
   src/mesh_page_bridge.cpp
   src/prerequisite_contract.cpp
@@ -120,7 +121,7 @@ target_compile_features(mesh-admission-tests PRIVATE cxx_std_20)
 target_compile_definitions(mesh-admission-tests PRIVATE JSON_DIAGNOSTICS=1)
 target_include_directories(mesh-admission-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
 
-add_executable(mesh-page-tests ../mesh-admission-tests/cef_main.cpp src/mesh_page_bridge.cpp src/host_info.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp src/packaged_mesh.cpp
+add_executable(mesh-page-tests ../mesh-admission-tests/cef_main.cpp src/delivered_input.cpp src/mesh_page_bridge.cpp src/host_info.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp src/packaged_mesh.cpp
   src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)
 SET_EXECUTABLE_TARGET_PROPERTIES(mesh-page-tests)
 target_compile_features(mesh-page-tests PRIVATE cxx_std_20)
@@ -135,6 +136,18 @@ target_compile_features(mesh-prerequisite-tests PRIVATE cxx_std_20)
 target_compile_definitions(mesh-prerequisite-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 JSON_DIAGNOSTICS=1)
 target_include_directories(mesh-prerequisite-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
 target_link_libraries(mesh-prerequisite-tests PRIVATE bcrypt userenv ole32 advapi32 ws2_32)
+
+# Actual delivered-document source, driven only by this isolated windowless fixture.
+add_executable(delivered-input-tests ../delivered-input-tests/main.cpp src/delivered_input.cpp src/host_info.cpp src/mesh_page_bridge.cpp
+  src/app_scheme.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp src/packaged_mesh.cpp
+  src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)
+SET_EXECUTABLE_TARGET_PROPERTIES(delivered-input-tests)
+target_compile_features(delivered-input-tests PRIVATE cxx_std_20)
+target_compile_definitions(delivered-input-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN JSON_DIAGNOSTICS=1)
+target_include_directories(delivered-input-tests PRIVATE src "${THIRD_PARTY}/nlohmann" "${XRB_PLUGIN_SDK}/include")
+target_link_libraries(delivered-input-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt ole32 comdlg32 userenv advapi32 imm32)
+add_dependencies(delivered-input-tests app-host)
+set_target_properties(delivered-input-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 
 # Real CEF/native-picker harness; test authority is compiled out of the host.
 add_executable(prerequisite-dialog-tests ../prerequisite-tests/dialog.cpp src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)

@@ -60,6 +60,13 @@ LRESULT CALLBACK Presenter::wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return TRUE;
       }
       break;
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+      if (self && self->onFocus) self->onFocus(m == WM_SETFOCUS);
+      break;
+    case WM_CAPTURECHANGED:
+      if (self && self->onCaptureLost) self->onCaptureLost();
+      break;
     case WM_KEYDOWN:
       [[fallthrough]];
     case WM_KEYUP:

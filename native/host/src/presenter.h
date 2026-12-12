@@ -16,6 +16,8 @@ class Presenter {
 
   // Mouse in window client pixels; the host maps it onto the page.
   std::function<void(int x, int y, bool down, bool up)> onMouse;
+  std::function<void(bool)> onFocus;
+  std::function<void()> onCaptureLost;
   std::function<void()> onQuit;
   std::function<void()> onResize;
   // Keyboard messages for the page (WM_KEYDOWN / WM_KEYUP / WM_CHAR and their SYS variants).

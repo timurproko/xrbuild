@@ -99,6 +99,7 @@ static std::string fileUrl(const std::wstring& path) {
 }
 
 int main() {
+  const auto deliveredBootstrap = deliveredinput::environment();
   const auto rawBootstrap = rawhands::environment(); // Clear before any browser/provider child can inherit it.
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -410,6 +411,8 @@ int main() {
     CefRefPtr<HostClient> client(new HostClient(pageW, pageH));
     client->fullscreen = fullscreen;
     client->onShellClose = [&] { quit = true; };
+    presenter.onFocus = [client](bool focused) { client->focus(focused); };
+    presenter.onCaptureLost = [client] { if (client->browser()) client->browser()->GetHost()->SendCaptureLostEvent(); };
     client->onCursorStyle = [&](const std::string& style) {
       sceneCursor = style != "system";
       presenter.hideCursor = !sel.mouse || sceneCursor;
@@ -566,6 +569,23 @@ int main() {
     publishPlatform("{}");
     CefRefPtr<CefDictionaryValue> info = CefDictionaryValue::Create();
     info->SetInt("version", 1);
+    if (!deliveredBootstrap.is_null() && display.name == "desktop" && !iconRender) {
+      bool admitted = false, supported = true;
+      for (const auto& route : deliveredBootstrap.at("routes")) {
+        if (route.at("url") == url) admitted = true;
+        for (const auto& kind : route.at("enabledKinds")) if ((kind == "mouse" && !sel.mouse) || (kind == "keyboard" && !sel.keyboard)) supported = false;
+      }
+      if (admitted && supported) {
+        try {
+          auto observer = std::make_shared<deliveredinput::Browser>(deliveredBootstrap);
+          if (observer->start()) {
+            client->deliveredInput = observer; client->focus(GetFocus() == presenter.hwnd());
+            info->SetString("deliveredInputRun", deliveredBootstrap.at("runEpoch").get<std::string>());
+            printf("@delivered %s\n", observer->receipt().dump().c_str()); fflush(stdout);
+          }
+        } catch (...) { LOGI("[host] Optional input observation unavailable"); }
+      }
+    }
     {
     std::lock_guard<std::mutex> g(handProfileMutex);
     if (!handProfileState.current.is_null()) {
@@ -921,9 +941,12 @@ int main() {
     }
     // CefShutdown still pumps window messages: a mouse move must not reach the released client.
     presenter.onMouse = nullptr;
+    presenter.onFocus = nullptr;
+    presenter.onCaptureLost = nullptr;
     presenter.onKey = nullptr;
     presenter.onResize = nullptr;
     presenter.onQuit = nullptr;
+    client->deliveredInput.reset();
     client->meshPage.reset();  // drain page-owned work before CEF shutdown
     client = nullptr;
     // The full-client native child installs observers on its parent HWND. Retire
