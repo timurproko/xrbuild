@@ -122,8 +122,8 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Re-reviewed for second-review finding 1: recorded_input_bridge.{cpp,h} report every replayed press/release (CEF and DevTools routes) and main.cpp counts them for the delivered source; fixture replay-press commands. No consumer, resource, pin or recipe change.
 // Re-reviewed for review finding 5: the observer (delivered_observer.h) tracks pointer boundaries into child frame elements and rebases capture-loss counting at the deadline. No consumer, resource, pin or recipe change.
 // Re-reviewed for review finding 6: the observer pairs each trusted composition start with a native start and holds settlement until a late native start arrives; fixture ime-start-late/native-start commands. No consumer, resource, pin or recipe change.
-// Re-reviewed for the neutral applied-Pause authority label in delivered_input.cpp (no build-tool name in native literals). No consumer, resource, pin or recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '6ffc66a91e58d74b6aeb2c80815591ea3d4250d298906a886ddef5a69be9e6b1';
+// Re-reviewed for the capture-loss rebase removal and orphan composition start drop in delivered_observer.h and the applied-Pause status comment in host_channel.h. No consumer, resource, pin or recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '0131d98a195ba193bec5708ce33c7dca3fab39bd899c89b35c4797ade6198762';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
