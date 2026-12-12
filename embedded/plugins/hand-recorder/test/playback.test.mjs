@@ -13,6 +13,22 @@ const target = { kind: 'hands', stateRecords: 1, supported: [{ kind: 'hands', sc
 const rawTrack = () => ({ ...track(), capture: { stage: 'provider-publication', fidelity: 'provider-published' } });
 const candidate = e => { const { clipSequence, ...record } = e; return record; };
 const defer = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
+test('released playback stays busy until its range metadata has committed', async t => {
+  const entered = defer(), commit = defer(), selected = { id: 'fixture', revision: 'before', in: 0, out: .1 };
+  const released = { phase: 'realtime', revision: 1, positionMs: 40 };
+  const player = new RecordingPlayback({
+    library: { async edit(action, value) { assert.equal(action, 'range'); entered.resolve(); await commit.promise; return { ...selected, ...value, revision: 'after' }; } },
+    capability: { state: () => released }, currentTarget: () => ({ paused: true }),
+  });
+  t.after(async () => { commit.resolve(); await player.close(); });
+  player.selected = selected; player.rangeDraft = { in: .02, out: .04 }; player.lease = released;
+  player.observe(); await entered.promise;
+  assert.equal(player.activeId, null, 'the input/file pin clears before the metadata edit');
+  assert.equal(player.state().busy, true, 'the outstanding metadata edit still owns the operation');
+  commit.resolve(); await player.commands;
+  assert.equal(player.state().busy, false);
+  assert.deepEqual([player.state().selected.in, player.state().selected.out], [.02, .04]);
+});
 for (const boundary of ['open', 'scan', 'adopt']) for (const action of ['seek', 'range']) {
   test(`superseded Play owns cleanup before ${action} during ${boundary} and a later Play can start`, { skip: !apiFile }, async t => {
     const api = await import(pathToFileURL(apiFile).href), home = await scratch(t), h = rawTrack();
