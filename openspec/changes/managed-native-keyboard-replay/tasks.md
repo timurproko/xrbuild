@@ -10,10 +10,10 @@ The four task groups match the four PR Implementation outcomes one-for-one, in t
 
 ## 2. Keyboard model, storage projection and reconstruction
 
-- [ ] 2.1 Add `recorded-keyboard-source.ts`, which wraps `RecordedDigitalState` and contains the delivery-route table, the started-in-generation and delivered-keydown rules, the prevented-keydown char suppression input, checkpoint translation (`key:<code>`, modifier bits, composition) and `recordedKeyboardRefusal`. Pass its new pure tests and the unchanged `recorded-input-source` tests.
-- [ ] 2.2 Add the keyboard branch of the recorder normalizer: track admission, the stateless projection table, compositionId derivation, preflight refusals (paste, drop and replacement inputTypes, clipboard shortcuts, unknown codes, bad CHAR text, NumLock, several keyboard tracks, mixed kinds) and an exported admitted-code list. Pass new owner `keyboard-playback` tests built with the existing writer and sole reader.
-- [ ] 2.3 Generalize the mouse checkpoint reconstruction in `playback.mjs` into a digital branch for mouse and keyboard, leaving Hands unchanged. Pass a 180-second Shift hold, a checkpoint at P, an equal-offset group, an open composition at the checkpoint, unknown state and over-budget history, all with zero delivered actions.
-- [ ] 2.4 Bind the published `keyboard` conformance subset and the digital common cases to the keyboard model, without copied expectations. Document which pure results are not native delivery evidence.
+- [x] 2.1 Add `recorded-keyboard-source.ts`, which wraps `RecordedDigitalState` and contains the delivery-route table, the started-in-generation and delivered-keydown rules, the prevented-keydown char suppression input, checkpoint translation (`key:<code>`, modifier bits, composition) and `recordedKeyboardRefusal`. Pass its new pure tests and the unchanged `recorded-input-source` tests.
+- [x] 2.2 Add the keyboard branch of the recorder normalizer: track admission, the stateless projection table, compositionId derivation, preflight refusals (paste, drop and replacement inputTypes, clipboard shortcuts, unknown codes, bad CHAR text, NumLock, several keyboard tracks, mixed kinds) and an exported admitted-code list. Pass new owner `keyboard-playback` tests built with the existing writer and sole reader.
+- [x] 2.3 Generalize the mouse checkpoint reconstruction in `playback.mjs` into a digital branch for mouse and keyboard, leaving Hands unchanged. Pass a 180-second Shift hold, a checkpoint at P, an equal-offset group, an open composition at the checkpoint, unknown state and over-budget history, all with zero delivered actions.
+- [x] 2.4 Bind the published `keyboard` conformance subset and the digital common cases to the keyboard model, without copied expectations. Document which pure results are not native delivery evidence.
 
 ## 3. Native keyboard delivery, cancellation and live fence
 

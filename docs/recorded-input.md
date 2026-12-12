@@ -375,6 +375,78 @@ no off-surface hover. A move is a no-op only when its point, modifiers and butto
 refused before adoption. Chromium drops input sent before a document's first contentful paint. Such an event never
 reaches the guard, so its consume times out and the lease fails closed rather than counting undelivered input.
 
+## Managed keyboard replay
+
+This section describes the keyboard slice (OpenSpec change `managed-native-keyboard-replay`). Typing is replayed as
+typing: the recorded committed text, never a guess from the key. There is no field filtering. Replay never reads or
+writes the OS clipboard.
+
+**Storage-to-transport convention.** A v3 keyboard track is admitted only for a target supporting
+`keyboard`/`app-keyboard-v1`/`mode: default` with `stateRecords: 1`, capture stage `accepted-app-input`, fidelity
+`app-delivered` and a declared event budget of at most the 64-KiB keyboard codec envelope. Exactly one keyboard track
+can be admitted, because there is one Desktop keyboard. A clip with both a supported mouse and a supported keyboard
+track refuses as mixed until the mixed-transport slice. The recorder normalizer maps one record at a time, statelessly:
+
+| Storage | Normalized `RecordedKeyboard` |
+| --- | --- |
+| key `type` down/up, `code`, `key`, `location`, `repeat` | `type: 'key'`, `action`, same fields; `transactionId: null`, `route: 'key'` |
+| integer `modifiers` bits 1/2/4/8/16 | `shift`/`ctrl`/`alt`/`meta`/`capsLock`; `numLock` is always false, never fabricated |
+| key `layout` | not transported: provenance in the immutable file; the native receipt check is the layout guard |
+| text `transactionSequence` | `transactionId` (positive, increasing, the same for every record of the transaction) |
+| text `route` `native-default` / `committed-edit` | `route` `key` / `text` |
+| text `phase` | `intent` → `start` (`update` when `isComposing`); `composition` → `start` for `compositionstart`, else `update`; `character` → `update`; `commit`/`cancel` unchanged |
+| composition family (`inputType` starting with `composition`, `insertCompositionText`, `deleteCompositionText`, or `isComposing`) | `compositionId: 'ime-<transactionSequence>'`, otherwise `null` |
+| checkpoint, focus, cancel, gap, clock-segment | ordered state records, as for mouse |
+
+Known keyboard checkpoints use held labels `key:<code>` (at most 256, admitted codes only), the modifier bits above,
+`focus` (`null` means unknown state), `capture: null` and `composition` as the provisional text or `null`. Unknown
+labels or a capture refuse. This is the replay bridge's declared convention; it is not a claim about the capture producer.
+
+**Admitted codes.** The US physical codes the native sink maps to a scan code and virtual key: `KeyA`–`KeyZ`,
+`Digit0`–`Digit9`, `F1`–`F24`, `Minus`, `Equal`, `BracketLeft`, `BracketRight`, `Backslash`, `Semicolon`, `Quote`,
+`Backquote`, `Comma`, `Period`, `Slash`, `IntlBackslash`, `Backspace`, `Tab`, `Enter`, `Escape`, `Space`, `Insert`,
+`Delete`, `Home`, `End`, `PageUp`, `PageDown`, the four arrows, left/right Shift, Control, Alt and Meta, `CapsLock`,
+`ContextMenu`, `Numpad0`–`Numpad9`, `NumpadAdd`, `NumpadSubtract`, `NumpadMultiply`, `NumpadDivide`, `NumpadDecimal`
+and `NumpadEnter`. The normalizer's `KEYBOARD_CODES` and the runtime's `RECORDED_KEYBOARD_CODES` are pinned equal by a test.
+
+**Exactly one delivery route per text transaction** (`@app/runtime/core` `RecordedKeyboardState`,
+`recordedKeyboardTextRoute`). Every record not in this table is evidence-only: it is acknowledged with
+`dispatched: 0` and nothing is sent natively.
+
+| Record | Native delivery |
+| --- | --- |
+| key down/up passed by the digital state | `RAWKEYDOWN` / `KEYUP` |
+| `route: key`, `start`, not composing, `insertText` | one `CHAR` per UTF-16 unit of the recorded text |
+| `route: key`, `start`, `insertParagraph`/`insertLineBreak` | one `CHAR` `'\r'` with the current effective modifiers |
+| composition `update` from `compositionupdate` | `ImeSetComposition(text)` |
+| composition `commit` from `compositionend` | `ImeCommitText(text)` |
+| composition `cancel` while replay has a composition open | `ImeCancelComposition()` |
+| `route: text`, plain `insertText` (for example an emoji panel) | `ImeCommitText(text)`, once, at the first record |
+
+Other `route: key` edits (`delete*`, `history*`, `format*`) come from the replayed keydown's own native default. A
+transaction delivers only when its start was delivered in the current timeline generation (a delivered keydown that
+carries its `transactionId` also starts it); its text is sent once, so a duplicate record never types again. A `CHAR`
+needs the latest keydown of the generation to have been delivered. When the guard reports that keydown as
+default-prevented, the `CHAR` is planned empty and reported as suppressed, as Chromium drops it.
+
+**Refused before any gate.** Whole-clip preflight (normalizer, `recordedKeyboardRefusal`, and the native policy)
+refuses paste, drop, replacement and other keyless edits (`route: text` other than composition or plain
+`insertText`); clipboard shortcuts (Ctrl or Meta with `KeyC`/`KeyV`/`KeyX`, Shift+Insert, Ctrl+Insert, Shift+Delete);
+codes outside the admitted list (including `NumLock`); `CHAR` text that is empty, longer than 32 UTF-16 units, a
+control character or a lone surrogate; NumLock modifiers; more than one keyboard track; and a mixed supported kind.
+
+**Reconstruction.** Keyboard uses the same digital branch as mouse: the latest checkpoint strictly before the
+position, then every later record silently, including the checkpoint's whole equal-offset group, within 65,536
+records and five wall seconds. Silent history blocks held keys and modifiers and every transaction it sees, and sends
+no key, character or IME call. A historically open composition therefore never commits. Unknown state stays disarmed
+until a known checkpoint arrives. Recorded blur, cancel and gap records neutralize and block open transactions.
+
+**Pure evidence only.** `packages/runtime/test/recorded-keyboard-source.test.ts` binds the published `keyboard`
+conformance subset (`seek-minute-long-hold`, `typing-once-including-editable-secure-fixture`) and the common
+`idle-and-focus-gap` case to `RecordedKeyboardState`. The owner test `keyboard-playback.test.mjs` covers the storage
+projection and reconstruction windows. These results prove the model's decisions only: they are not native
+delivery, typing into a field or activation evidence.
+
 ## Shared capture/playback reservation
 
 `context.capabilities.inputActivityV1.available()` is a passive, fail-closed availability hint: it reads the same canonical-home reservation/lock and creates nothing. It is not ownership proof; explicit commands must still reserve atomically.

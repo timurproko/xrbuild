@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { PanelExtensions } from '../src/panel-extensions.ts';
 import { RecordedInputBroker } from '../src/recorded-input.ts';
 import { REPO } from '../src/env.ts';
-import { HandInput, HandFrameIngress } from '@app/runtime/core';
+import { pathToFileURL } from 'node:url';
+import { HandInput, HandFrameIngress, RECORDED_KEYBOARD_CODES } from '@app/runtime/core';
 import { RecordedHandSource } from '@app/runtime/recorded-hand-source';
 const wait = (ms = 5) => new Promise(r => setTimeout(r, ms));
 async function until(check: () => boolean | Promise<boolean>) { for (let n = 0; n < 300; n++) { if (await check()) return; await wait(); } assert.fail('Playback did not settle'); }
@@ -55,6 +56,12 @@ async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; sup
   const entry = (await call()).entries[0]; const select = () => call('select', entry), command = (action: string, fields = {}) => call(action, { id: entry.id, revision: entry.revision, ...fields });
   return { home, raw, broker, source, applied, resets, entry, call, command, select, async disable() { await fs.writeFile(path.join(home, 'xrb-plugins.json'), JSON.stringify({ disabled: ['hand-recorder'] })); await extensions.refresh(); }, get adopts() { return adopts; }, advance(ms: number) { wall += ms; broker.tick(); }, pause(value: boolean) { descriptor = { ...descriptor, paused: value }; registration.update(descriptor); }, state: async () => (await call()).playback };
 }
+test('the recorder normalizer admits exactly the keyboard codes the runtime model and native table accept', async () => {
+  // Loaded the way the panel host loads the embedded plugin (by file), not as a package import.
+  const normalizer = await import(pathToFileURL(path.join(REPO, 'embedded/plugins/hand-recorder/playback-normalize.mjs')).href);
+  assert.deepEqual([...normalizer.KEYBOARD_CODES], [...RECORDED_KEYBOARD_CODES]);
+});
+
 test('actual selected reader, real broker and runtime consume ordered state/poses with one credit, causal paused seek and incomplete integrity', async t => {
   const f = await fixture(t, { mouse: true }); await f.select(); let s = await f.command('play');
   assert.equal(s.integrity.complete, false); assert.deepEqual(s.unsupported, ['mouse']);

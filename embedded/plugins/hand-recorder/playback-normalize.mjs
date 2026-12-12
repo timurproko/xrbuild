@@ -11,6 +11,12 @@ export function playbackNormalizer(api, reader, target) {
         if (track.capture.stage !== 'accepted-app-input' || track.capture.fidelity !== 'app-delivered') throw Error('Supported mouse stage is not accepted app input');
         if (target.stateRecords !== 1 || track.bounds.eventBytes > api.RECORDED_INPUT_CODECS.mouse.maxBytes) throw Error('Supported track state/budget is unavailable');
         mouseState(track.initialState);
+      } else if (track.kind === 'keyboard' && track.schema.id === 'app-keyboard-v1' && track.schema.version === 1) {
+        const support = supported.find(s => s.mode === 'default');
+        if (!support || !support.enabled || !support.available) throw Error('Supported track mode is unavailable');
+        if (track.capture.stage !== 'accepted-app-input' || track.capture.fidelity !== 'app-delivered') throw Error('Supported keyboard stage is not accepted app input');
+        if (target.stateRecords !== 1 || track.bounds.eventBytes > api.RECORDED_INPUT_CODECS.keyboard.maxBytes) throw Error('Supported track state/budget is unavailable');
+        keyboardState(track.initialState);
       } else {
         if (track.kind !== 'hands' || track.schema.id !== 'provider-hands-v1' || track.schema.version !== 1) throw Error('Supported track has no lossless playback normalizer');
         const support = supported.find(s => s.mode === 'raw');
@@ -39,12 +45,16 @@ export function playbackNormalizer(api, reader, target) {
   // No mixed-kind reconstruction/transport in this slice; one physical Desktop pointer cannot merge tracks.
   if (kinds.size !== 1) throw Error('Mixed supported input kinds are not playable yet');
   if (kind === 'mouse' && admitted.length !== 1) throw Error('Mouse requires one representable pointer track');
+  if (kind === 'keyboard' && admitted.length !== 1) throw Error('Keyboard requires one representable keyboard track');
   function event(record) {
     const track = descriptors.get(record.trackId); if (!track || !admitted.includes(record.trackId)) throw Error('Unadmitted recording event');
     const d = record.data;
     let data;
     if (track.kind === 'mouse' && ['move','down','up','wheel','lost-capture'].includes(d.type)) data = mouseEvent(d);
     else if (track.kind === 'mouse' && d.type === 'checkpoint') { mouseState(d.state); data = { type: 'state', action: 'checkpoint', state: d.state }; }
+    else if (track.kind === 'keyboard' && ['down','up'].includes(d.type)) data = keyboardKey(d);
+    else if (track.kind === 'keyboard' && d.type === 'text') data = keyboardText(d);
+    else if (track.kind === 'keyboard' && d.type === 'checkpoint') { keyboardState(d.state); data = { type: 'state', action: 'checkpoint', state: d.state }; }
     else if (d.type === 'publication') data = { type: 'hands', frame: d.sample.frame };
     else if (d.type === 'gap') data = d;
     else if (d.type === 'checkpoint') data = { type: 'state', action: 'checkpoint', state: d.state };
@@ -79,4 +89,40 @@ function mouseEvent(d) {
     modifiers: { shift: !!(d.modifiers & 1), ctrl: !!(d.modifiers & 2), alt: !!(d.modifiers & 4), meta: !!(d.modifiers & 8), capsLock: !!(d.modifiers & 16), numLock: false },
     x: d.x, y: d.y, width: d.viewport.width, height: d.viewport.height, scale: d.viewport.scale, mapping: `app-surface/${d.viewport.generation}`, mode: d.mode,
     wheelX: wheel.x, wheelY: wheel.y, wheelZ: wheel.z, wheelUnit: wheel.unit, captureGeneration: 0 };
+}
+// Declared keyboard bridge convention (docs/recorded-input.md): held checkpoint labels are key:<code>, modifier bits as for
+// mouse, capture null, composition provisional text or null. Key `layout` stays in the immutable file as provenance.
+// The admitted US physical codes equal the runtime's RECORDED_KEYBOARD_CODES (a test pins them) and the native table.
+const range = (prefix, items) => [...items].map(i => `${prefix}${i}`);
+export const KEYBOARD_CODES = Object.freeze([
+  ...range('Key', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'), ...range('Digit', '0123456789'), ...range('F', Array.from({ length: 24 }, (_, i) => i + 1)),
+  'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash', 'Semicolon', 'Quote', 'Backquote', 'Comma', 'Period', 'Slash', 'IntlBackslash',
+  'Backspace', 'Tab', 'Enter', 'Escape', 'Space', 'Insert', 'Delete', 'Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'CapsLock', 'ContextMenu',
+  ...range('Numpad', '0123456789'), 'NumpadAdd', 'NumpadSubtract', 'NumpadMultiply', 'NumpadDivide', 'NumpadDecimal', 'NumpadEnter',
+]);
+const KEY_CODES = new Set(KEYBOARD_CODES);
+function keyboardState(s) {
+  if (!s.known) return;
+  if (s.held.length > 256 || !s.held.every(h => h.startsWith('key:') && KEY_CODES.has(h.slice(4))) || s.capture !== null) throw Error('Keyboard checkpoint state is not representable');
+}
+const modifiers = bits => ({ shift: !!(bits & 1), ctrl: !!(bits & 2), alt: !!(bits & 4), meta: !!(bits & 8), capsLock: !!(bits & 16), numLock: false });
+function keyboardKey(d) {
+  if (!KEY_CODES.has(d.code)) throw Error('Keyboard code is not representable');
+  const m = modifiers(d.modifiers);
+  // Replay never reads or writes the OS clipboard: clipboard shortcuts are refused, not reproduced.
+  if (d.type === 'down' && ((m.ctrl || m.meta) && ['KeyC','KeyV','KeyX'].includes(d.code) || d.code === 'Insert' && (m.shift || m.ctrl) || d.code === 'Delete' && m.shift)) throw Error('Keyboard clipboard shortcut is not replayable');
+  return { type: 'key', action: d.type, code: d.code, key: d.key, location: d.location, repeat: d.repeat, modifiers: m, transactionId: null, route: 'key' };
+}
+const loneSurrogate = text => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
+function keyboardText(d) {
+  const composition = d.inputType.startsWith('composition') || ['insertCompositionText','deleteCompositionText'].includes(d.inputType) || d.isComposing;
+  const route = d.route === 'native-default' ? 'key' : 'text';
+  // Paste, drop and replacement edits (and any other keyless edit) are refused in this slice.
+  if (!composition && route === 'text' && d.inputType !== 'insertText') throw Error('Keyboard text edit is not replayable');
+  const phase = d.phase === 'intent' ? (d.isComposing ? 'update' : 'start') : d.phase === 'composition' ? (d.inputType === 'compositionstart' ? 'start' : 'update') : d.phase === 'character' ? 'update' : d.phase;
+  if (!composition && route === 'key' && phase === 'start' && d.inputType === 'insertText'
+    && (d.text.length === 0 || d.text.length > 32 || /[\u0000-\u001f\u007f-\u009f]/.test(d.text) || loneSurrogate(d.text))) throw Error('Keyboard character text is not representable');
+  if (loneSurrogate(d.text)) throw Error('Keyboard text is not representable');
+  return { type: 'text', phase, transactionId: d.transactionSequence, text: d.text, inputType: d.inputType, compositionId: composition ? `ime-${d.transactionSequence}` : null, route };
 }
