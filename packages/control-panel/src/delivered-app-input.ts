@@ -131,7 +131,6 @@ export class DeliveredProducer {
       check(m.sourceTimeMs >= this.sourceTimes[kind] && m.observedMs >= this.observed && m.sourceTimeMs + d.documentClock.offsetMs <= m.observedMs + m.uncertaintyMs + d.documentClock.uncertaintyMs + 50);
       check(m.eventTimeMs === undefined || m.eventTimeMs === null || time(m.eventTimeMs));
       validateData(kind, m.data);
-      if (m.data.type === 'focus') { d.focused = m.data.focused; this.broker.changed(); }
       if (m.data.type === 'text') {
         const old = this.transaction, data = m.data;
         check(!old || data.transactionId > old.id || data.transactionId === old.id && !old.closed && data.route === old.route);
@@ -141,7 +140,9 @@ export class DeliveredProducer {
       while (this.records.length >= DELIVERED_INPUT_LIMITS.records || this.records.reduce((n, r) => n + r.size, 0) + size > DELIVERED_INPUT_LIMITS.bytes) { const old = this.records.shift()!; this.broker.free(old.size); }
       if (!this.broker.reserve(size)) { this.close('producer-overflow'); return; }
       const event: DeliveredPublication = own({ ...identity(d), kind: 'publication', sequence: m.sequence, sourceSequence: m.sourceSequence, inputKind: kind, observedMs: m.observedMs, sourceTimeMs: m.sourceTimeMs, eventTimeMs: m.eventTimeMs ?? null, uncertaintyMs: m.uncertaintyMs, arrivalMs: this.broker.now(), data: m.data });
-      this.sourceTimes[kind] = m.sourceTimeMs; this.observed = m.observedMs; this.kindSequences[kind] = m.sourceSequence; d.lastSequence = m.sequence; this.records.push({ event, size }); for (const h of this.handles) h.notify();
+      this.sourceTimes[kind] = m.sourceTimeMs; this.observed = m.observedMs; this.kindSequences[kind] = m.sourceSequence; d.lastSequence = m.sequence; if (m.data.type === 'focus') d.focused = m.data.focused; this.records.push({ event, size });
+      // Every accepted publication changes the published descriptor (sequence, maybe focus): one coherent revisioned snapshot.
+      this.broker.changed(); for (const h of this.handles) h.notify();
     } catch { this.close('invalid-input'); }
   }
   private retireDocument(reason: string) { for (const h of [...this.handles]) h.terminate(reason); for (const r of this.records.splice(0)) this.broker.free(r.size); }

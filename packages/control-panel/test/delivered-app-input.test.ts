@@ -109,3 +109,23 @@ test('clock discontinuity retires observation independently of input traffic', a
 test('maximum text and byte pressure remain bounded without truncation', async () => {
   const f = fixture(), h = f.open(); try { for (let i = 1; i < 100; i++) f.event(i, text(i, 'commit', 'x'.repeat(65536))); assert.ok(f.producer.records.length < 64); const e = await h.read(); assert.equal(e?.kind, 'terminal'); const current = f.open(); f.event(100, text(100, 'commit', 'x'.repeat(65536))); const event = await current.read(); assert.equal(event?.kind === 'publication' && (event.data.text as string).length, 65536); } finally { f.close(); }
 });
+test('accepted focus boundary updates the published descriptor for late observers', async () => {
+  const f = fixture(), h = f.open();
+  try {
+    assert.equal(f.api.sources().sources[0].focused, true);
+    f.event(1, { type: 'focus', focused: false }); assert.equal((await h.read())?.kind, 'publication');
+    const late = f.api.sources().sources[0]; assert.equal(late.focused, false); assert.equal(late.lastSequence, 1);
+    f.event(2, { type: 'focus', focused: true }); assert.equal(f.api.sources().sources[0].focused, true);
+  } finally { f.close(); }
+});
+test('every accepted publication advances the revision and notifies source subscribers coherently', () => {
+  const f = fixture();
+  try {
+    const received: { revision: number; sources: { lastSequence: number; focused: boolean }[] }[] = []; f.api.subscribeSources(s => received.push(s));
+    const before = f.api.sources(); f.event(1, { type: 'focus', focused: false });
+    const after = f.api.sources(); assert.ok(after.revision > before.revision); assert.equal(received.at(-1)!.revision, after.revision);
+    assert.deepEqual([received.at(-1)!.sources[0].lastSequence, received.at(-1)!.sources[0].focused], [1, false]);
+    f.event(2, { type: 'down', code: 'KeyA', key: 'a', location: 0, repeat: false, modifiers: 0, transactionId: 1 });
+    assert.ok(f.api.sources().revision > after.revision); assert.equal(received.at(-1)!.sources[0].lastSequence, 2);
+  } finally { f.close(); }
+});
