@@ -88,7 +88,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // separate renderer-local context serials from the browser-owned run-wide observation counter. Exact main-frame,
 // nonce/serial release fences, finite context bounds and cryptographic bootstrap remain unchanged. Restoring
 // these four inputs alone reconstructs the prior B producer; resources, dependency pins and recipes are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'a4e720e81ca2160fc6cedc389f8bd0b5d637aa46d7c1ce94af464321fb1c06ec';
+// Reviewed after input-recorder-desktop-capture: the read-only delivered-input observer (delivered_input.{cpp,h},
+// delivered_observer.h), the pure window-message translator (native_input.h), presenter/client/main forwarding of
+// buttons, wheel, focus and IME, and the windowless delivered-input-tests target. No prerequisite consumer, setup
+// resource, dependency pin or portable verification recipe changes; restoring those inputs restores the prior pin.
+export const REVIEWED_PREREQUISITE_PRODUCER = '015021011fa37bde47bceec7efa0d0ffc889e25f3d7ee2c772281f34f9edebbf';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

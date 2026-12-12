@@ -8,10 +8,13 @@ import { once } from 'node:events';
 import { DeliveredAppInputBroker, type DeliveredPublication } from '../src/delivered-app-input.ts';
 import { LineSplitter } from '../src/jobs.ts';
 import { connectRawObserver } from '../src/raw-hand-socket.ts';
-const exe = process.env.XRB_DELIVERED_INPUT_FIXTURE;
+import { resolvedHostPaths } from '../src/host-artifacts.ts';
+import { REPO } from '../src/env.ts';
+// The ordinary managed host build produces this harness next to the host; no second build recipe.
+const exe = process.env.XRB_DELIVERED_INPUT_FIXTURE ?? (process.platform === 'win32' && process.env.XRB_TEST_NATIVE_WORKSPACE ? path.join((await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE)).releaseDir, 'delivered-input-tests.exe') : undefined);
 const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/delivered-input-native');
 async function wait<T>(read: () => T | undefined | false, message: string, ms = 15000): Promise<T> { const end = performance.now() + ms; for (;;) { const value = read(); if (value) return value; if (performance.now() > end) throw new Error(message); await new Promise(r => setTimeout(r, 10)); } }
-test('real native document registers, delivers typing and fences document replacement', { skip: !exe ? 'Set XRB_DELIVERED_INPUT_FIXTURE to the built native executable' : false }, async () => {
+test('real native document registers, delivers typing and fences document replacement', { skip: !exe ? 'Set XRB_TEST_NATIVE_WORKSPACE or XRB_DELIVERED_INPUT_FIXTURE to the built native host' : false }, async () => {
   await fs.mkdir(root, { recursive: true }); const home = await fs.mkdtemp(path.join(root, 'case-')), app = path.join(home, 'app'); await fs.mkdir(app);
   const html = '<!doctype html><meta charset="utf-8"><textarea id="edit"></textarea><script>if(window===top)document.getElementById("edit").focus();document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("beforeinput",e=>{if(window.blockEdit)e.preventDefault()});</script>';
   await fs.writeFile(path.join(app, 'index.html'), html + '<iframe name="fixture-child" src="child.html"></iframe>');
