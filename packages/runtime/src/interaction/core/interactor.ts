@@ -8,7 +8,7 @@ import { KP } from '../../hands.ts';
 import type { SceneHand } from '../../scene-hands.ts';
 import { GrabTarget, PinchTarget, PokeTarget, VolumeTarget, type AnyTarget, type EventSource, type RaySource, type Target, type TargetEvent, type TargetKind } from './targets.ts';
 import { DEFAULT_TUNING, type InteractionTuning } from './tuning.ts';
-import { pointerProvenance } from '../../pointer.ts';
+import { pointerProvenance } from '../../pointer-provenance.ts';
 
 const HAND_JOINTS = Array.from({ length: 21 }, (_, i) => i);
 export const MOUSE_ID = -1;
