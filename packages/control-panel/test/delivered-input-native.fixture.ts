@@ -362,3 +362,14 @@ for (const route of ['replay-press', 'replay-press-devtools'])
       assert.equal(late.at(-1)!.kind, 'terminal', JSON.stringify(kinds(late))); assert.equal((late.at(-1) as any).reason, 'capture-order-lost');
     } finally { await f.finish(); }
   });
+test('a capture loss after a press inside a child frame publishes its cancel instead of faulting, and later losses still work', { skip }, async () => {
+  const f = await launch('<iframe name="fixture-child" src="child.html" style="position:fixed;left:0;top:0;width:640px;height:480px;border:0"></iframe>'), { api, send } = f;
+  try {
+    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output); await new Promise(r => setTimeout(r, 300));
+    const handle = api.observe(api.sources().sources[0]); const kinds = (s: (Seen | DeliveredEvent)[]) => s.map(e => e.kind === 'publication' ? (e as any).data.type : 'terminal:' + (e as any).reason);
+    send('capture-lost'); const first = await readUntil(handle, 'cancel', s => s.some(e => e.kind === 'terminal' || e.kind === 'publication' && (e as any).data.type === 'cancel'), () => f.output);
+    assert.equal(kinds(first).at(-1), 'cancel', JSON.stringify(kinds(first))); assert.ok(!kinds(first).includes('down'), 'The press went to the child frame');
+    send('release'); send('capture-lost'); const second = await readUntil(handle, 'second cancel', s => s.some(e => e.kind === 'terminal' || e.kind === 'publication' && (e as any).data.type === 'cancel'), () => f.output);
+    assert.equal(kinds(second).at(-1), 'cancel', JSON.stringify(kinds(second)));
+  } finally { await f.finish(); }
+});
