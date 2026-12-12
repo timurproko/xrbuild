@@ -229,8 +229,8 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .log-head { margin-top: 2px; }
 .log-head .label { margin: 0; }
 /* Compact toggle placement is feature layout; its visuals come from xrb-toggle-pill. */
-.actions .xrb-toggle-pill, .xrb-toggle-pill.platform-row-toggle { margin-left: auto; }
-.actions .xrb-toggle-pill + .xrb-toggle-pill, .xrb-toggle-pill.platform-row-toggle + .xrb-toggle-pill, .display-options .xrb-toggle-pill { margin-left: 0; }
+.actions .xrb-toggle-pill, .xrb-toggle-pill.dev-server-toggle { margin-left: auto; }
+.actions .xrb-toggle-pill + .xrb-toggle-pill, .xrb-toggle-pill.dev-server-toggle + .xrb-toggle-pill, .display-options .xrb-toggle-pill { margin-left: 0; }
 /* ---- icon studio */
 .studio { display: flex; flex-direction: column; gap: 10px; }
 .studio-body { display: flex; gap: 18px; margin-top: 4px; }
