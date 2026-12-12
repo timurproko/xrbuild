@@ -13,6 +13,7 @@ function changes(before, after, path = [], out = []) {
   return out;
 }
 
+const overlaps = (a, b) => a.length !== b.length && (a.length < b.length ? a : b).every((key, index) => key === (a.length < b.length ? b : a)[index]);
 /** One queue per logical project. Only explicit field intent is replayed, never a stale whole form. */
 export class SettingsWriter {
   constructor({ read, write, saved = () => {}, changed = () => {}, rolledBack = () => {} }) {
@@ -29,7 +30,12 @@ export class SettingsWriter {
     if (!entry) { entry = { edits: new Map(), error: null, running: null, base: structuredClone(before) }; this.entries.set(id, entry); }
     for (const edit of changes(before, after)) {
       const key = JSON.stringify(edit.path), pending = entry.edits.get(key);
-      entry.edits.set(key, { ...edit, before: pending ? pending.before : edit.before, rollbackOnError });
+      // The latest intent for a part of the manifest replaces queued edits of its parent or child paths (turning the last
+      // default off removes a whole object, turning it on again sets one key in it); replayed in order they would undo it.
+      let replaced = false;
+      for (const [other, queued] of entry.edits) if (other !== key && overlaps(queued.path, edit.path)) { entry.edits.delete(other); replaced = true; }
+      entry.edits.delete(key);
+      entry.edits.set(key, { ...edit, before: pending ? pending.before : replaced ? structuredClone(get(entry.base, edit.path)) : edit.before, rollbackOnError });
     }
     entry.error = null;
     return this.drain(id, entry);
@@ -56,11 +62,10 @@ export class SettingsWriter {
             try { result = await this.write(id, next, latest); break; }
             catch (error) { if (error.status !== 409 || error.data?.details?.stale !== 'manifest' || attempt === 2) throw error; }
           }
-          for (const [key, edit] of batch) {
-            const pending = entry.edits.get(key);
-            if (equal(pending?.after, edit.after)) entry.edits.delete(key);
-            else if (pending) pending.before = structuredClone(get(result.manifest, pending.path));
-          }
+          for (const [key, edit] of batch) if (equal(entry.edits.get(key)?.after, edit.after)) entry.edits.delete(key);
+          // What is still queued for the written paths, or their parents or children, now starts from what was just saved.
+          for (const pending of entry.edits.values()) if (batch.some(([, edit]) => equal(edit.path, pending.path) || overlaps(edit.path, pending.path)))
+            pending.before = structuredClone(get(result.manifest, pending.path));
           entry.base = structuredClone(result.manifest);
           this.saved(id, result);
         }

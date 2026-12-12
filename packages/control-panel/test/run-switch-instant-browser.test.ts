@@ -12,7 +12,7 @@ test('Hand ray flips instantly on every quick press while saves are held, and a 
   f.server.panel.packagers = { found: [packager('headset', 'Headset', true)].map(p => ({ dir: f.core, packager: p as any })), problems: [] };
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const p = await f.get();
-  assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', headset: { hands: true, controllers: false, handRay: false, controllerModels: 'realistic' } }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);
+  assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', headset: undefined }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
     // Hold every manifest write until released, or fail it, so presses land while saves are in flight.
@@ -28,9 +28,9 @@ test('Hand ray flips instantly on every quick press while saves are held, and a 
       const on = press % 2 === 1;
       assert.deepEqual(await state(), { checked: on, disabled: false, busy: false, chip: on }, `press ${press} shows at once with its chip, while the save is held`);
     }
-    assert.equal((await f.get()).manifest.headset.handRay, false, 'nothing is saved yet: the writes are held');
+    assert.equal((await f.get()).manifest.headset?.handRay, undefined, 'nothing is saved yet: the writes are held (all defaults, no headset object)');
     await until(`window.__held.length>0`);
-    for (let i = 0; i < 20 && (await f.get()).manifest.headset.handRay !== true; i++) { await evaluate(`window.__held.splice(0).forEach(r=>r())`); await sleep(100); }
+    for (let i = 0; i < 20 && (await f.get()).manifest.headset?.handRay !== true; i++) { await evaluate(`window.__held.splice(0).forEach(r=>r())`); await sleep(100); }
     assert.equal((await f.get()).manifest.headset.handRay, true, 'five presses end on, as the last press left it');
     assert.equal((await state()).checked, true);
 
