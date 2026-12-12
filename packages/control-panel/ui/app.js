@@ -2901,7 +2901,7 @@ function projectRunView(p, m = p?.manifest) {
 /** Launch backend: what the running app reports, by the parameter that shows it (its view, and how it was started). */
 const runningValues = () => ({ flat: !!state.run?.flat, dev: state.run?.mode === 'dev' });
 const runDropdown = (f) => field(esc(f.label), f.dom.name, f.value, { options: f.options.map((option) => option.value),
-  optionLabels: Object.fromEntries(f.options.map((option) => [option.value, option.label])), raw: true, multiple: f.control === 'multi-select',
+  optionLabels: { ...Object.fromEntries(f.options.map((option) => [option.value, option.label])), ...(f.valueLabel !== undefined ? { [f.value]: f.valueLabel } : {}) }, raw: true, multiple: f.control === 'multi-select',
   disabled: f.disabled, title: f.tooltip ?? undefined, busyLabel: f.refreshing ? 'Refreshing' : null, inputAttributes: `data-run-param="${esc(f.id)}"` });
 const domAttributes = (dom) => Object.entries(dom.attributes).map(([name, value]) => ` ${name}="${esc(value)}"`).join('');
 /** A labelled switch on the line under the dropdowns; a forced one shows checked and disabled with its reason. */

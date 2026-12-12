@@ -429,6 +429,8 @@ export function runFields(declaration, { values, facts = {}, sources = {}, live 
       field.options = source ? source.options.map(o => ({ value: o.value, label: o.label })) : (p.options ?? []).filter(o => offered(o, context)).map(o => ({ value: o.value, label: o.label }));
       field.value = forced ? clone(forced.value) : source?.value ?? (projection && p.control === 'dropdown' ? projection.optionOf(values[p.id]) : clone(values[p.id]));
       field.refreshing = source ? !!source.refreshing : factsPending && !!p.options?.some(o => o.availableWhen);
+      // A selected value no offered option carries (a missing display provider) keeps its own label, outside the menu.
+      if (source?.valueLabel !== undefined) field.valueLabel = source.valueLabel;
     }
     fields.push(field);
   }
@@ -484,7 +486,7 @@ export function settingsTabSelection(tabs, remembered) {
  * follow. A saved choice that is not offered stays readable: a disconnected monitor is kept as a choice, a missing
  * provider shows its id as unavailable. `monitorsOnly` (Browser) offers monitors only.
  * @param {{ value: { display: string, monitor: number }, monitors?: Array<{ index: number, name: string, primary?: boolean }>, providers?: Array<{ name: string, role?: string, builtin?: boolean, screenName?: string, displayMode?: string }>, disabled?: string[], monitorsOnly?: boolean, loaded?: boolean }} input
- * @returns {{ options: Array<{ value: string, label: string }>, value: string, refreshing: boolean }}
+ * @returns {{ options: Array<{ value: string, label: string }>, value: string, refreshing: boolean, valueLabel?: string }}
  */
 export function displayOptions({ value, monitors = [], providers = [], disabled = [], monitorsOnly = false, loaded = true }) {
   const screens = monitors.length ? monitors : [{ index: 0, name: 'Primary monitor', primary: true }];
@@ -515,7 +517,9 @@ export function displayOptions({ value, monitors = [], providers = [], disabled 
     labels[current] = current.startsWith('desktop:') ? `${screens.find(screen => `desktop:${screen.index}` === current)?.name ?? 'Missing monitor'} (desktop)` : `${current} (unavailable)`;
     if (current.startsWith('desktop:')) values.push(current);
   }
-  return { options: values.map(v => ({ value: v, label: labels[v] })), value: current, refreshing: !loaded };
+  const options = values.map(v => ({ value: v, label: labels[v] }));
+  // A missing provider is shown by its label but never offered: `valueLabel` carries it beside the options.
+  return { options, value: current, refreshing: !loaded, ...(values.includes(current) ? {} : { valueLabel: labels[current] }) };
 }
 
 /**

@@ -43,12 +43,14 @@ export function runEntryFor(registry: RunRegistry, manifest: { target?: string; 
 export interface RunSnapshotSource extends RunValueSource { facts?: Record<string, unknown> }
 /** `stored`: as saved; `values`: as the platform runs them (unoffered options left out); `effective`: forced values applied. */
 export function runSnapshot(declaration: Readonly<CheckedRunDeclarationV1>, source?: RunSnapshotSource): { stored: RunValues; values: RunValues; effective: RunValues };
-export interface RunOptionSource { options: Array<{ value: string; label: string }>; value?: string; refreshing?: boolean }
+export interface RunOptionSource { options: Array<{ value: string; label: string }>; value?: string; refreshing?: boolean; valueLabel?: string }
 export interface RunFieldDescriptor {
   id: string; label: string; control: 'dropdown' | 'multi-select' | 'switch';
   group: 'dropdowns' | 'switches' | 'platform-row';
   value: unknown; options: Array<{ value: string; label: string }> | null; tooltip: string | null;
   disabled: boolean; reason: string | null; forced: boolean; refreshing: boolean; emptyLabel?: string;
+  /** The selected value's label when no offered option carries it (shown, never offered). */
+  valueLabel?: string;
 }
 export function runFields(declaration: Readonly<CheckedRunDeclarationV1>, context: {
   values: RunValues; facts?: Record<string, unknown>; sources?: Record<string, RunOptionSource>; live?: Record<string, unknown>; dialog?: boolean; factsPending?: boolean;
@@ -63,6 +65,6 @@ export function settingsTabSelection(tabs: readonly string[], remembered: string
 export interface DisplayScreen { index: number; name: string; primary?: boolean }
 export interface DisplayProvider { name: string; role?: string; builtin?: boolean; screenName?: string; displayMode?: string }
 export function displayOptions(input: { value: { display?: string; monitor?: number } | null; monitors?: DisplayScreen[]; providers?: DisplayProvider[]; disabled?: string[]; monitorsOnly?: boolean; loaded?: boolean }):
-  { options: Array<{ value: string; label: string }>; value: string; refreshing: boolean };
+  { options: Array<{ value: string; label: string }>; value: string; refreshing: boolean; valueLabel?: string };
 export function displayChipLabel(value: { display: string; monitor?: number }, context?: { monitors?: DisplayScreen[]; providers?: DisplayProvider[]; known?: Record<string, string> }):
   { label: string; remember: { display: string; label: string } | null };
