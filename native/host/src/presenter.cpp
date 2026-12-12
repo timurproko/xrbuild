@@ -60,6 +60,21 @@ LRESULT CALLBACK Presenter::wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return TRUE;
       }
       break;
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+      if (self && self->onFocus) self->onFocus(m == WM_SETFOCUS);
+      break;
+    case WM_CAPTURECHANGED:
+      if (self && self->onCaptureLost && !self->releasingCapture_) self->onCaptureLost();
+      break;
+    case WM_IME_SETCONTEXT:
+      if (self && self->onIme) l &= ~ISC_SHOWUICOMPOSITIONWINDOW;  // the page renders its own composition
+      break;
+    case WM_IME_STARTCOMPOSITION:
+    case WM_IME_COMPOSITION:
+    case WM_IME_ENDCOMPOSITION:
+      if (self && self->onIme && self->onIme(m, w, l)) return 0;
+      break;
     case WM_KEYDOWN:
       [[fallthrough]];
     case WM_KEYUP:
@@ -74,14 +89,29 @@ LRESULT CALLBACK Presenter::wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       return 0;
     case WM_MOUSEMOVE:
     case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
     case WM_LBUTTONUP:
-      if (self && self->onMouse) self->onMouse(GET_X_LPARAM(l), GET_Y_LPARAM(l), m == WM_LBUTTONDOWN, m == WM_LBUTTONUP);
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONDBLCLK:
+    case WM_MBUTTONUP:
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONDBLCLK:
+    case WM_RBUTTONUP:
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+      if (self && self->onMouse) {
+        const bool wheel = m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL;
+        if (const auto in = nativeinput::translate(m, w, l, (GetKeyState(VK_MENU) & 0x8000) != 0, wheel ? h : nullptr)) {
+          // Keep a drag delivered to the page while a button is held; release reports no false capture loss.
+          if (in->action == nativeinput::MouseAction::Down) SetCapture(h);
+          self->onMouse(*in);
+          if (in->action == nativeinput::MouseAction::Up && GetCapture() == h &&
+              !(in->flags & (nativeinput::kLeftButton | nativeinput::kMiddleButton | nativeinput::kRightButton))) {
+            self->releasingCapture_ = true; ReleaseCapture(); self->releasingCapture_ = false;
+          }
+        }
+      }
       return 0;
-    case WM_KILLFOCUS:
-    case WM_CAPTURECHANGED:
-      // App-scoped focus/capture loss only: replay-owned mouse state cancels; nothing is polled or activated.
-      if (self && self->onFocusLost) self->onFocusLost();
-      break;
   }
   return DefWindowProcW(h, m, w, l);
 }

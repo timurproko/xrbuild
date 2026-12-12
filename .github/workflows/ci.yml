@@ -323,6 +323,11 @@ jobs:
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_ROOT: ${{ runner.temp }}/recorded-input-cef
+      - name: Delivered Desktop input actual windowless CEF source
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test --test-concurrency=1 packages/control-panel/test/delivered-input-native.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_ROOT: ${{ runner.temp }}/delivered-input-native
       - name: Isolated live session SDK browser checks
         shell: pwsh
         run: |

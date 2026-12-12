@@ -88,6 +88,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // separate renderer-local context serials from the browser-owned run-wide observation counter. Exact main-frame,
 // nonce/serial release fences, finite context bounds and cryptographic bootstrap remain unchanged. Restoring
 // these four inputs alone reconstructs the prior B producer; resources, dependency pins and recipes are unchanged.
+// Reviewed after input-recorder-desktop-capture: the read-only delivered-input observer (delivered_input.{cpp,h},
+// delivered_observer.h), the pure window-message translator (native_input.h), presenter/client/main forwarding of
+// buttons, wheel, focus and IME, and the windowless delivered-input-tests target. No prerequisite consumer, setup
+// resource, dependency pin or portable verification recipe changes; restoring those inputs restores the prior pin.
+// Re-reviewed after the delivered-input review fixes: native IME-end and capture-loss evidence (delivered_input,
+// cef_client.h, main.cpp, observer), explicit overflow faults, the recorded-input CEF target link and fixture commands.
 // Reviewed after managed-native-mouse-replay (native delivery): host/src/{recorded_mouse.{cpp,h},
 // recorded_input_bridge.{cpp,h},host_info.cpp,cef_client.h,presenter.{cpp,h},main.cpp}, host/CMakeLists.txt and
 // host/tests/{host_tests.cpp,recorded_input_cef_main.cpp,recorded_mouse_tests.{cpp,h}} add the bounded native mouse
@@ -98,7 +104,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // selected) with the current view size; recorded_input_bridge.cpp forwards only an exact runtime stateRecords:1 claim.
 // Restoring these two inputs alone reproduces 0d8a0fcbb2053fda8c8115d45723bacfb6346822d66b2bc36b3e62d470c0b674.
 // Prerequisite consumers, setup resources, dependency pins and portable recipes are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '8c6e33dead41cf6b0f2a86ced7be80533e7afb57a229e516cae9aa1398250a4e';
+// Re-reviewed after merging input-recorder-desktop-capture: live replay fencing now reads the shared MouseInput (an up
+// leaving no button held is neutral evidence), and focus/capture loss reuse its onFocus/onCaptureLost presenter hooks.
+export const REVIEWED_PREREQUISITE_PRODUCER = '18631d64df5d213a6f7e7cb27d72c59614bff1f87a3a78a126549122267e15a8';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

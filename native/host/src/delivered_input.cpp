@@ -1,0 +1,218 @@
+#include "delivered_input.h"
+#include <windows.h>
+#include <bcrypt.h>
+#include <cmath>
+#include "delivered_observer.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
+#include "include/base/cef_callback.h"
+
+namespace deliveredinput {
+namespace {
+constexpr size_t kEvent = 120 * 1024 - 80, kBytes = 1024 * 1024;
+std::string randomId() {
+  unsigned char data[32]; if (BCryptGenRandom(nullptr, data, sizeof(data), BCRYPT_USE_SYSTEM_PREFERRED_RNG)) throw std::runtime_error("Observation credential unavailable");
+  std::string out; for (auto v : data) { out += "0123456789abcdef"[v >> 4]; out += "0123456789abcdef"[v & 15]; } return out;
+}
+bool token(const Json& j) { return j.is_string() && !j.get_ref<const std::string&>().empty() && j.get_ref<const std::string&>().size() <= 160; }
+bool validBootstrap(const Json& b) {
+  if (!b.is_object() || b.value("version", 0) != 1) return false;
+  for (const auto* key : {"token", "epoch"}) if (!b.contains(key) || !b[key].is_string() || b[key].get_ref<const std::string&>().size() != 64 || b[key].get_ref<const std::string&>().find_first_not_of("0123456789abcdef") != std::string::npos) return false;
+  if (!b.contains("runEpoch") || !token(b["runEpoch"]) || !b.contains("origin") || !b["origin"].is_string() || !b.contains("routes") || !b["routes"].is_array() || b["routes"].empty() || b["routes"].size() > 32) return false;
+  const auto origin = b["origin"].get<std::string>();
+  if (!origin.starts_with("http://127.0.0.1:") || origin.size() <= 17 || origin.size() > 64 || origin.find_first_not_of("0123456789", 17) != std::string::npos) return false;
+  for (const auto& r : b["routes"]) {
+    if (!r.is_object() || !r.contains("url") || !r["url"].is_string() || !r.contains("surfaceId") || !token(r["surfaceId"]) || !r.contains("enabledKinds") || !r["enabledKinds"].is_array() || r["enabledKinds"].size() > 3) return false;
+    const auto url = r["url"].get<std::string>(); if (url.size() > 8192 || (!url.starts_with("https://") && !url.starts_with("http://"))) return false;
+    for (const auto& kind : r["enabledKinds"]) if (kind != "mouse" && kind != "keyboard" && kind != "hands") return false;
+  }
+  return true;
+}
+std::vector<recordedinput::Route> routes(const Json& b) {
+  if (!validBootstrap(b)) throw std::runtime_error("Invalid observation bootstrap");
+  std::vector<recordedinput::Route> result;
+  for (const auto& r : b["routes"]) result.push_back({r.at("url"), "managed-app", r.at("surfaceId"), r.at("enabledKinds").get<std::vector<std::string>>()});
+  return result;
+}
+std::string id(CefRefPtr<CefFrame> frame) { return frame ? frame->GetIdentifier().ToString() : ""; }
+}
+Json environment() {
+  wchar_t value[32768]{}; const auto size = GetEnvironmentVariableW(L"APP_DELIVERED_INPUT", value, 32768); SetEnvironmentVariableW(L"APP_DELIVERED_INPUT", nullptr);
+  if (!size || size >= 32768) return nullptr;
+  const auto length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, int(size), nullptr, 0, nullptr, nullptr);
+  if (length <= 0 || length > 128 * 1024) return nullptr;
+  std::string text(size_t(length), '\0'); WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, int(size), text.data(), length, nullptr, nullptr);
+  auto boot = Json::parse(text, nullptr, false); try { return validBootstrap(boot) ? boot : Json(nullptr); } catch (...) { return nullptr; }
+}
+Browser::Browser(Json bootstrap) : boot_(std::move(bootstrap)), authority_(boot_.at("runEpoch"), routes(boot_), randomId) {
+  authority_.onGrant = [this](const auto&) { document_ = randomId(); source_ = randomId(); ipc_ = sequence_ = 0; registered_ = false; publishedTransitions_ = sentTransitions_; lossPending_ = false; };
+  authority_.onRetire = [this](const auto&) {
+    if (registered_) append({{"kind", "terminal"}, {"documentEpoch", document_}, {"reason", "document-retired"}}, true);
+    if (frame_ && !binding_.empty()) { auto m = CefProcessMessage::Create("app-delivered-revoke"); m->GetArgumentList()->SetString(0, binding_); frame_->SendProcessMessage(PID_RENDERER, m); }
+    binding_.clear(); registered_ = false;
+    std::lock_guard lock(mutex_); data_.clear(); bytes_ = 0;
+  };
+}
+Browser::~Browser() { socket_.stop(); }
+bool Browser::start() {
+  socket_.sessionToken = boot_["token"]; socket_.sessionOrigin = boot_["origin"]; socket_.sessionAuthentication = socket_.sessionToken + boot_["epoch"].get<std::string>() + "1";
+  socket_.sessionFrameType = 25; socket_.orderedNext = [this] { return next(); };
+  socket_.onDisconnect = [this] { fault("transport-lost"); };
+  socket_.onMessage = [this](const uint8_t* data, size_t size) {
+    if (size != 9 || data[0] != 111) { fault("invalid-input"); return; }
+    double p0; memcpy(&p0, data + 1, 8); if (!std::isfinite(p0) || p0 < 0) { fault("invalid-input"); return; }
+    const double clocks[]{p0, channel::hostTimeMs(), channel::hostTimeMs()}; socket_.publish(static_cast<channel::MessageType>(22), clocks, sizeof(clocks));
+  };
+  return socket_.start();
+}
+Json Browser::receipt() const { return {{"version", 1}, {"url", socket_.url()}}; }
+void Browser::fault(const char* reason) { int expected = 0; const std::string r(reason); fault_.compare_exchange_strong(expected, r == "transport-lost" ? 2 : r == "invalid-input" ? 3 : r == "unsupported-pointer-mode" ? 4 : r == "clock-discontinuity" ? 5 : 1); }
+bool Browser::append(Json record, bool control) {
+  const auto text = record.dump(); std::unique_lock lock(mutex_, std::try_to_lock);
+  if (!lock.owns_lock()) { fault("producer-overflow"); return false; }
+  if (fault_) return false;
+  if (text.size() > (control ? 16384 : kEvent) || (control ? controls_.size() >= 4 : data_.size() >= 64 || bytes_ + text.size() > kBytes - 65536)) { fault("producer-overflow"); return false; }
+  if (control) { if (record.value("kind", "") == "register") queueDocument_ = record.at("documentEpoch"); controls_.push_back(text); } else { bytes_ += text.size(); data_.push_back(text); }
+  return true;
+}
+std::vector<uint8_t> Browser::next() {
+  std::string text;
+  { std::lock_guard lock(mutex_);
+    if (!controls_.empty()) { text = std::move(controls_.front()); controls_.pop_front(); }
+    else if (fault_ && !terminalSent_) { terminalSent_ = true; data_.clear(); bytes_ = 0; const char* reason = fault_ == 2 ? "transport-lost" : fault_ == 3 ? "invalid-input" : fault_ == 4 ? "unsupported-pointer-mode" : fault_ == 5 ? "clock-discontinuity" : "producer-overflow"; text = Json{{"kind", "terminal"}, {"documentEpoch", queueDocument_}, {"reason", reason}}.dump(); }
+    else if (!data_.empty()) { text = std::move(data_.front()); data_.pop_front(); bytes_ -= text.size(); }
+    else return {};
+  }
+  if (wire_ == UINT32_MAX) { fault("producer-overflow"); return {}; }
+  std::vector<uint8_t> bytes(80 + text.size()); channel::Header h{25, 1, 0, ++wire_, channel::hostTimeMs()};
+  memcpy(bytes.data(), &h, 16); const auto epoch = boot_["epoch"].get<std::string>(); memcpy(bytes.data() + 16, epoch.data(), 64); memcpy(bytes.data() + 80, text.data(), text.size()); return bytes;
+}
+void Browser::bind(CefRefPtr<CefBrowser> browser) { browser_ = browser; authority_.bind(browser->GetIdentifier()); }
+void Browser::loaded(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) {
+  if (!browser_ || browser_->GetIdentifier() != browser->GetIdentifier() || !frame->IsMain()) return;
+  frame_ = frame;
+  if (!authority_.current()) authority_.loaded(browser->GetIdentifier(), id(frame), true, frame->GetURL().ToString());
+}
+void Browser::address(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const std::string& url) { if (browser && frame) authority_.address(browser->GetIdentifier(), id(frame), frame->IsMain(), url); }
+void Browser::retire() { authority_.retire(); binding_.clear(); frame_ = nullptr; }
+void Browser::focus(bool focused) {
+  focused_ = focused;
+  if (!frame_ || binding_.empty()) return;
+  auto message = CefProcessMessage::Create("app-delivered-focus"); auto args = message->GetArgumentList(); args->SetString(0, binding_); args->SetBool(1, focused); frame_->SendProcessMessage(PID_RENDERER, message);
+}
+void Browser::compositionEnded(const std::wstring& text) {
+  if (!frame_ || binding_.empty()) return;
+  auto message = CefProcessMessage::Create("app-delivered-ime-end"); auto args = message->GetArgumentList(); args->SetString(0, binding_); args->SetString(1, text); frame_->SendProcessMessage(PID_RENDERER, message);
+}
+void Browser::captureLost() {
+  if (!frame_ || binding_.empty()) return;
+  lossPending_ = true; lossAfter_ = sentTransitions_; const auto serial = ++lossSerial_;
+  std::weak_ptr<Browser> self = weak_from_this();
+  CefPostDelayedTask(TID_UI, CefCreateClosureTask(base::BindOnce([](std::weak_ptr<Browser> self, uint64_t serial) {
+    if (auto b = self.lock(); b && b->lossSerial_ == serial) b->flushCaptureLoss(true);
+  }, self, serial)), 250);
+  flushCaptureLoss(false);
+}
+void Browser::flushCaptureLoss(bool deadline) {
+  if (!lossPending_ || (!deadline && publishedTransitions_ < lossAfter_)) return;
+  lossPending_ = false; publishedTransitions_ = (std::max)(publishedTransitions_, lossAfter_);  // unpublished (unfocused) transitions never block later losses
+  if (!frame_ || binding_.empty()) return;
+  auto message = CefProcessMessage::Create("app-delivered-capture-lost"); message->GetArgumentList()->SetString(0, binding_); frame_->SendProcessMessage(PID_RENDERER, message);
+}
+void Browser::grant() {
+  const auto& g = authority_.current(); if (!g || !frame_ || binding_.empty()) return;
+  auto m = CefProcessMessage::Create("app-delivered-grant"); auto v = m->GetArgumentList();
+  v->SetString(0, binding_); v->SetString(1, g->nonce); v->SetString(2, document_); v->SetString(3, source_); v->SetString(4, std::to_string(g->generation)); v->SetString(5, Json(g->route.enabledKinds).dump()); v->SetBool(6, focused_); documentFocused_ = focused_; frame_->SendProcessMessage(PID_RENDERER, m);
+}
+bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) {
+  const auto name = message->GetName().ToString(); if (name != "app-delivered-hello" && name != "app-delivered-data" && name != "app-delivered-release") return false;
+  if (source != PID_RENDERER || !browser_ || !frame || !frame->IsMain() || browser->GetIdentifier() != browser_->GetIdentifier() || !browser->GetMainFrame() || id(frame) != id(browser->GetMainFrame())) return true;
+  auto args = message->GetArgumentList(); if (args->GetSize() < 2 || args->GetType(0) != VTYPE_STRING || args->GetType(1) != VTYPE_STRING) return true;
+  const auto run = args->GetString(0).ToString(), binding = args->GetString(1).ToString(); if (run != boot_.at("runEpoch").get<std::string>() || binding.size() != 64) return true;
+  if (name == "app-delivered-hello") {
+    if (registered_ && binding != binding_) return true;
+    loaded(browser, frame); if (!authority_.current()) return true;
+    binding_ = binding; grant(); return true;
+  }
+  const auto& g = authority_.current();
+  if (!g || binding != binding_ || args->GetSize() != 6 || args->GetType(2) != VTYPE_STRING || args->GetType(3) != VTYPE_STRING || args->GetType(4) != VTYPE_STRING || args->GetType(5) != VTYPE_STRING || args->GetString(3).ToString() != document_ || !authority_.accepts(browser->GetIdentifier(), id(frame), true, frame->GetURL().ToString(), run, g->generation, args->GetString(2).ToString())) return true;
+  if (name == "app-delivered-release") { retire(); return true; }
+  bool accepted = false; const auto wire = args->GetString(5).ToString();
+  try {
+    if (std::to_string(ipc_ + 1) != wire) throw std::runtime_error("sequence"); ++ipc_;
+    const auto utf16 = args->GetString(4); if (utf16.length() > kEvent) throw std::runtime_error("bounds");
+    const auto text = utf16.ToString(); if (text.size() > kEvent) throw std::runtime_error("bounds");
+    auto m = Json::parse(text, nullptr, false); if (!m.is_object()) throw std::runtime_error("shape");
+    const auto kind = m.value("kind", "");
+    if (kind == "fault") { fault(m.value("reason", "producer-overflow").c_str()); }
+    else if (kind == "register" && !registered_) {
+      m["documentEpoch"] = document_; m["sourceEpoch"] = source_; m["documentGeneration"] = g->generation; m["runEpoch"] = g->runEpoch; m["surfaceId"] = g->route.surfaceId; m["url"] = g->route.url; m["focused"] = documentFocused_;
+      accepted = append(std::move(m), true); registered_ = accepted;
+    } else if (kind == "publication" && registered_ && m.contains("sequence") && m["sequence"].is_number_unsigned() && m["sequence"].get<uint64_t>() == sequence_ + 1) {
+      const bool boundary = m.value("boundary", false);
+      // After its own blur boundary a document may publish only boundaries until it declares focus again.
+      if (!documentFocused_ && !boundary) throw std::runtime_error("focus");
+      if (boundary && m.contains("data") && m["data"].is_object() && m["data"].value("type", "") == "focus" && m["data"].contains("focused") && m["data"]["focused"].is_boolean()) documentFocused_ = m["data"]["focused"].get<bool>();
+      const auto& d = m.contains("data") && m["data"].is_object() ? m["data"] : Json::object();
+      const bool transition = m.value("inputKind", "") == "mouse" && (d.value("type", "") == "down" || d.value("type", "") == "up" || (d.value("type", "") == "move" && d.value("button", -1) >= 0));
+      m["documentEpoch"] = document_; ++sequence_; accepted = append(std::move(m));
+      if (accepted && transition) { publishedTransitions_ = (std::min)(publishedTransitions_ + 1, sentTransitions_); flushCaptureLoss(false); }
+    } else throw std::runtime_error("phase");
+  } catch (...) { fault("invalid-input"); }
+  auto ack = CefProcessMessage::Create("app-delivered-ack"); auto a = ack->GetArgumentList(); a->SetString(0, binding_); a->SetString(1, wire); a->SetBool(2, accepted); frame->SendProcessMessage(PID_RENDERER, ack); return true;
+}
+Renderer::Renderer(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context, std::string run, std::string kinds)
+  : frame_(frame), context_(context), run_(std::move(run)), binding_(randomId()), kinds_(std::move(kinds)) {}
+bool Renderer::install() {
+  CefRefPtr<CefV8Value> factory; CefRefPtr<CefV8Exception> error;
+  if (!context_->Eval(kDeliveredObserver, frame_->GetURL(), 0, factory, error) || !factory || !factory->IsFunction()) return false;
+  observer_ = factory->ExecuteFunction(nullptr, {CefV8Value::CreateFunction("publish", this), CefV8Value::CreateFunction("clock", this), CefV8Value::CreateFunction("fault", this)});
+  if (!observer_ || !observer_->IsObject()) return false;
+  auto message = CefProcessMessage::Create("app-delivered-hello"); auto args = message->GetArgumentList(); args->SetString(0, run_); args->SetString(1, binding_); frame_->SendProcessMessage(PID_BROWSER, message); return true;
+}
+void Renderer::invoke(const char* method, const CefV8ValueList& args) {
+  if (released_ || !context_ || !context_->IsValid() || !observer_ || !context_->Enter()) return;
+  auto function = observer_->GetValue(method); if (function && function->IsFunction()) function->ExecuteFunction(observer_, args); context_->Exit();
+}
+void Renderer::send(const std::string& text) {
+  auto message = CefProcessMessage::Create("app-delivered-data"); auto v = message->GetArgumentList(); v->SetString(0, run_); v->SetString(1, binding_); v->SetString(2, nonce_); v->SetString(3, document_); v->SetString(4, text); v->SetString(5, std::to_string(++ipc_)); frame_->SendProcessMessage(PID_BROWSER, message);
+}
+bool Renderer::message(CefRefPtr<CefProcessMessage> message) {
+  const auto name = message->GetName().ToString(); if (name != "app-delivered-grant" && name != "app-delivered-focus" && name != "app-delivered-ack" && name != "app-delivered-revoke" && name != "app-delivered-ime-end" && name != "app-delivered-capture-lost") return false;
+  auto a = message->GetArgumentList(); if (released_ || a->GetType(0) != VTYPE_STRING || a->GetString(0).ToString() != binding_) return true;
+  if (name == "app-delivered-revoke") { invoke("stop", {}); failed_ = true; return true; }
+  if (name == "app-delivered-ime-end") { if (a->GetSize() == 2 && a->GetType(1) == VTYPE_STRING) invoke("compositionEnd", {CefV8Value::CreateString(a->GetString(1))}); return true; }
+  if (name == "app-delivered-capture-lost") { invoke("captureLost", {}); return true; }
+  if (name == "app-delivered-focus") { if (a->GetType(1) == VTYPE_BOOL) invoke("focus", {CefV8Value::CreateBool(a->GetBool(1))}); return true; }
+  if (name == "app-delivered-ack") {
+    if (a->GetSize() != 3 || a->GetType(1) != VTYPE_STRING || a->GetType(2) != VTYPE_BOOL || pending_.empty() || a->GetString(1).ToString() != std::to_string(pending_.front().first) || !a->GetBool(2)) {
+      // A stopped observer must never look live: report the failure before going silent.
+      invoke("stop", {}); if (!failed_ && !nonce_.empty()) send("{\"kind\":\"fault\",\"reason\":\"invalid-input\"}"); failed_ = true; return true;
+    }
+    pendingBytes_ -= pending_.front().second; pending_.pop_front(); return true;
+  }
+  if (!nonce_.empty() || a->GetSize() != 7 || a->GetType(6) != VTYPE_BOOL) return true;
+  for (int i = 1; i < 6; ++i) if (a->GetType(i) != VTYPE_STRING) return true;
+  nonce_ = a->GetString(1).ToString(); document_ = a->GetString(2).ToString();
+  invoke("start", {CefV8Value::CreateString(a->GetString(5)), CefV8Value::CreateBool(a->GetBool(6))}); return true;
+}
+bool Renderer::Execute(const CefString& name, CefRefPtr<CefV8Value>, const CefV8ValueList& args, CefRefPtr<CefV8Value>& result, CefString&) {
+  result = CefV8Value::CreateUndefined(); const auto current = CefV8Context::GetCurrentContext();
+  if (released_ || failed_ || !context_ || !current || !current->IsSame(context_)) return true;
+  if (name == "clock") { result = CefV8Value::CreateDouble(channel::hostTimeMs()); return true; }
+  if (nonce_.empty()) return true;
+  if (name == "fault") { failed_ = true; const auto why = args.size() == 1 && args[0]->IsString() ? args[0]->GetStringValue().ToString() : "producer-overflow"; const auto reason = why == "unsupported-pointer-mode" || why == "clock-discontinuity" ? why : "producer-overflow"; send(Json{{"kind", "fault"}, {"reason", reason}}.dump()); return true; }
+  if (args.size() != 1 || !args[0]->IsString()) return true;
+  auto value = args[0]->GetStringValue();
+  if (value.length() > kEvent) { failed_ = true; send("{\"kind\":\"fault\",\"reason\":\"producer-overflow\"}"); return true; }
+  auto text = value.ToString();
+  if (text.size() > kEvent || pending_.size() >= 64 || pendingBytes_ + text.size() > kBytes) { failed_ = true; send("{\"kind\":\"fault\",\"reason\":\"producer-overflow\"}"); return true; }
+  pendingBytes_ += text.size(); pending_.emplace_back(ipc_ + 1, text.size()); result = CefV8Value::CreateBool(true); send(text); return true;
+}
+void Renderer::release() {
+  if (released_) return;
+  invoke("stop", {});
+  if (frame_ && !nonce_.empty()) { auto m = CefProcessMessage::Create("app-delivered-release"); auto v = m->GetArgumentList(); v->SetString(0, run_); v->SetString(1, binding_); v->SetString(2, nonce_); v->SetString(3, document_); v->SetString(4, ""); v->SetString(5, ""); frame_->SendProcessMessage(PID_BROWSER, m); }
+  released_ = true; observer_ = nullptr; context_ = nullptr; frame_ = nullptr; pending_.clear();
+}
+} // namespace deliveredinput

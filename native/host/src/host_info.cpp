@@ -81,6 +81,12 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<Cef
   if (prerequisite::dialogContextCreated(browser, frame, context)) return;
   if (!info_ || !frame->IsMain()) return;
   auto pageInfo = info_->Copy(false);
+  if (info_->HasKey("deliveredInputRun")) {
+    if (input_) input_->release();
+    input_ = new deliveredinput::Renderer(frame, context, info_->GetString("deliveredInputRun").ToString(), "");
+    if (!input_->install()) { input_->release(); input_ = nullptr; }
+  }
+  pageInfo->Remove("deliveredInputRun");
   if (pageInfo->HasKey("meshOwnerUrl") && pageInfo->GetString("meshOwnerUrl") != frame->GetURL()) pageInfo->Remove("handMeshRuntimeJson");
   pageInfo->Remove("meshOwnerUrl");
   const bool publishedMesh = pageInfo->HasKey("meshPublishedUrl") && pageInfo->GetString("meshPublishedUrl") == frame->GetURL();

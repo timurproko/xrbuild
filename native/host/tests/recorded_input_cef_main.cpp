@@ -55,7 +55,12 @@ int main(int argc, char** argv) {
     if (sscanf_s(line.c_str(), "live-%15s %d %d", kind, static_cast<unsigned>(sizeof(kind)), &x, &y) != 3) return;
     const std::string k = kind; const bool down = k == "down", up = k == "up";
     const bool delivered = client->recordedInputLane->liveMouse(down, up);
-    if (delivered) client->mouse(x, y, down, up);
+    if (delivered) {
+      nativeinput::MouseInput in; in.x = x; in.y = y; in.button = nativeinput::kLeft;
+      in.action = down ? nativeinput::MouseAction::Down : up ? nativeinput::MouseAction::Up : nativeinput::MouseAction::Move;
+      in.flags = down ? nativeinput::kLeftButton : 0;
+      client->mouse(in);
+    }
     std::cout << "@fixture live " << k << " " << (delivered ? "delivered" : "muted") << std::endl;
   };
   while (!done && GetTickCount64() < deadline) {
