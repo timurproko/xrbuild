@@ -412,8 +412,15 @@ int main() {
     client->fullscreen = fullscreen;
     if (!iconRender && recordedBootstrap.is_object() && recordedBootstrap.at("root").contains("url")
         && recordedBootstrap.at("root").at("url").is_string() && recordedBootstrap.at("root").at("url").get<std::string>() == url) {
-      // Backend mode registry stays empty until kind implementations land; transport is not fidelity.
-      client->recordedInputLane = recordedinput::BrowserBridge::create(recordedBootstrap);
+      // Compiled Desktop backend: only the real native mouse sink. Keyboard and hands registries stay empty.
+      // It is available only on a mono page with Mouse selected; the runtime adapter must also report a bound surface.
+      client->recordedInputLane = recordedinput::BrowserBridge::create(recordedBootstrap,
+        [&] {
+          const bool available = sel.mouse && !stereo;
+          return nlohmann::json::array({{{"kind", "mouse"}, {"schema", "app-mouse-v1"}, {"mode", "default"}, {"available", available},
+            {"reason", available ? "" : !sel.mouse ? "mouse-disabled" : "stereo-view"}}});
+        },
+        [&](int& w, int& h) { return sel.mouse && !stereo && client->viewSize(w, h); });
       if (client->recordedInputLane) {
         client->recordedInput = client->recordedInputLane->authority();
         const auto receipt = nlohmann::json{{"version", 1}, {"url", client->recordedInputLane->url()}}.dump();

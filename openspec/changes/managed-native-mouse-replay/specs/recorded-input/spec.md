@@ -58,6 +58,10 @@ Pause, adoption/reset, Stop/Out, failure, focus or capture loss and retirement S
 - **THEN** native and SDK mouse state becomes neutral without click, auxiliary activation or drop, even while rendering is paused
 - **AND** Resume leaves the control disarmed until release or neutral evidence followed by a later eligible down
 
+#### Scenario: Pause acknowledgement overlaps a due record
+- **WHEN** the backend sends the next due record while the target's Pause acknowledgement owns the control slot and the broker refuses it before delivery
+- **THEN** the backend retries the identical record within the five-second deadline instead of stopping, skipping or duplicating it
+
 #### Scenario: Focus or capture boundary
 - **WHEN** recorded blur, cancel or capture loss enters the mouse track
 - **THEN** affected state cancels and ordinary gap time continues without implicit Pause-until-explicit-Resume or OS focus activation

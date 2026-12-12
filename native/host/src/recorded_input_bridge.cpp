@@ -381,6 +381,8 @@ bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
     if (type == "ready" || type == "support") {
       if (!p_->current(s)) return true;
       packet["supported"] = p_->support(packet.at("supported"));
+      // State-record support is the runtime's explicit claim; only the exact value 1 crosses the lane.
+      if (packet.contains("stateRecords") && packet.at("stateRecords") != 1) packet.erase("stateRecords");
     } else if (type == "mouse") { p_->mouseRequest(id, s, packet); return true; }
     else if (type == "reply") {
       const auto operation = packet.at("id").get<uint64_t>(); const auto pending = s.operations.find(operation);

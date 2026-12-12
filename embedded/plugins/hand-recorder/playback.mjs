@@ -179,17 +179,28 @@ export class RecordingPlayback {
     this.pump = this.deliver(generation, first); void this.pump.catch(() => {});
   }
   async receipt(request, generation) {
-    try { return await this.capability.send(request); }
-    catch (error) {
-      // An uncertain return is not permission to resend/skip: reconcile only the exact committed sequence.
-      const deadline = this.now() + 5000;
-      for (;;) {
+    const refusedUntil = this.now() + 5000;
+    for (;;) {
+      try { return await this.capability.send(request); }
+      catch (error) {
+        // Explicit pre-application refusal while a target control (such as its Pause ACK) owns the control slot:
+        // nothing was delivered, so the identical request is retried within the same five-second deadline.
+        if (error.code !== 'source-unavailable' || this.now() >= refusedUntil) { await this.reconcile(request, generation, error); return this.core(); }
         this.check(generation); const s = this.core();
-        if (s.timelineEpoch !== request.timelineEpoch || s.consumedSequence > request.deliverySequence) throw error;
-        if (s.consumedSequence === request.deliverySequence) return s;
-        if (!['playing','paused','buffering'].includes(s.phase) || this.now() >= deadline || s.credit) throw error;
+        if (!s || s.timelineEpoch !== request.timelineEpoch || !['playing','paused','buffering'].includes(s.phase)) throw error;
         await delay(10);
       }
+    }
+  }
+  async reconcile(request, generation, error) {
+    // An uncertain return is not permission to resend/skip: reconcile only the exact committed sequence.
+    const deadline = this.now() + 5000;
+    for (;;) {
+      this.check(generation); const s = this.core();
+      if (s.timelineEpoch !== request.timelineEpoch || s.consumedSequence > request.deliverySequence) throw error;
+      if (s.consumedSequence === request.deliverySequence) return;
+      if (!['playing','paused','buffering'].includes(s.phase) || this.now() >= deadline || s.credit) throw error;
+      await delay(10);
     }
   }
   async deliver(generation, current) {

@@ -28,13 +28,16 @@ async function clip(t, tracks, events, durationMs, writerOptions = {}) {
   const entry = await writer.finish(durationMs);
   return { home, writer, entry, file: path.join(home, 'recordings', writer.id + '.json') };
 }
-function harness(t, api, home, { tgt = target(), wrap = reader => reader, now } = {}) {
+function harness(t, api, home, { tgt = target(), wrap = reader => reader, now, refuse = 0 } = {}) {
   const sends = [], controls = []; let state, adopts = 0, player;
   const library = new RecordingLibrary(home, { active: () => player?.activeId ?? null });
   const capability = {
     async adopt(request) { adopts++; state = { ...request, leaseId: `lease-${adopts}`, timelineEpoch: 1, revision: 1, phase: 'reconstructing', paused: true, consumedSequence: 0, commandId: 0, admitted: [], unsupported: [], integrity: request.integrity }; return state; },
     state() { return state; },
-    async send(request) { sends.push({ phase: request.phase, event: request.event, position: state.positionMs }); state = { ...state, revision: state.revision + 1, consumedSequence: request.deliverySequence }; return state; },
+    async send(request) {
+      // A target control owning the slot refuses before delivery (the broker's first check).
+      if (request.phase === 'play' && refuse > 0) { refuse--; throw Object.assign(Error('source-unavailable'), { code: 'source-unavailable' }); }
+      sends.push({ phase: request.phase, event: request.event, position: state.positionMs }); state = { ...state, revision: state.revision + 1, consumedSequence: request.deliverySequence }; return state; },
     async control(request) {
       controls.push(request);
       state = { ...state, revision: state.revision + 1, commandId: request.commandId, ...(request.positionMs !== undefined ? { positionMs: request.positionMs } : {}), phase: request.action === 'release' ? 'realtime' : 'paused' }; return state;
@@ -187,4 +190,13 @@ test('verified-incomplete mouse prefix keeps its integrity frontier and plays on
   await player.dispatch('select', entry); await player.dispatch('play', entry); await player.pump;
   const state = player.state(); assert.equal(state.integrity.complete, false); assert.equal(state.integrity.reason, 'late-event');
   assert.deepEqual(sends.map(s => shape(s.event)), ['move@0']);
+});
+
+test('a pre-application refusal while a control owns the slot retries the identical send, never skips or stops', { skip: !apiFile }, async t => {
+  const api = await import(pathToFileURL(apiFile).href), m = mouseTrack();
+  const { home } = await clip(t, [m], [record(m, 0, 1, pointer('move')), record(m, 10, 2, pointer('down')), record(m, 20, 3, pointer('up'))], 1000);
+  const { player, library, sends } = harness(t, api, home, { refuse: 2 }), entry = (await library.list())[0];
+  await player.dispatch('select', entry); await player.dispatch('play', entry); await player.pump;
+  assert.deepEqual(sends.filter(s => s.phase === 'play').map(s => shape(s.event)), ['move@0', 'down@10', 'up@20']);
+  assert.equal(player.state().reason ?? '', '');
 });

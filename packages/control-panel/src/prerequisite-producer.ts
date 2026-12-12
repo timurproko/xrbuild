@@ -94,7 +94,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // policy, the private pre-app dispatch guard, real CEF mouse input, live fencing and app-scoped focus/capture loss.
 // Restoring these fourteen inputs alone reproduces a4e720e81ca2160fc6cedc389f8bd0b5d637aa46d7c1ce94af464321fb1c06ec.
 // Prerequisite consumers, setup resources, dependency pins and portable recipes are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '0d8a0fcbb2053fda8c8115d45723bacfb6346822d66b2bc36b3e62d470c0b674';
+// Re-reviewed for production registration: host/src/main.cpp declares only the native mouse mode (mono view, Mouse
+// selected) with the current view size; recorded_input_bridge.cpp forwards only an exact runtime stateRecords:1 claim.
+// Restoring these two inputs alone reproduces 0d8a0fcbb2053fda8c8115d45723bacfb6346822d66b2bc36b3e62d470c0b674.
+// Prerequisite consumers, setup resources, dependency pins and portable recipes are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = '8c6e33dead41cf6b0f2a86ced7be80533e7afb57a229e516cae9aa1398250a4e';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

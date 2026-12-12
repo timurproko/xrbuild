@@ -266,11 +266,28 @@ It does not certify hand contact, mouse/key native default actions or text fidel
 built `recorded-input-cef-tests.exe` with `XRB_TEST_RECORDED_INPUT_HOST` naming its directory. Native CI runs this
 fixture through the existing isolated-desktop runner and immutable runtime discovery.
 
-## Managed mouse replay (in progress)
+## Managed mouse replay
 
-This section describes the mouse slice (OpenSpec change `managed-native-mouse-replay`) as it lands. The native sink
-and runtime adapter exist and are exercised by the dedicated real-CEF fixture, but production `app-host` does not yet
-register a mouse mode: no managed Desktop target advertises mouse support until that registration lands.
+This section describes the mouse slice (OpenSpec change `managed-native-mouse-replay`).
+
+**Registration and negotiation.** Production `app-host` declares exactly one compiled mode:
+`mouse`/`app-mouse-v1`/`default`. It is available only on a mono page with Mouse selected; otherwise the reason is
+`mouse-disabled` or `stereo-view`. Keyboard and hands managed-native registries stay empty. The runtime registers
+`createNativeMouseAdapter` when it is constructed. The adapter reports `mouse-unbound` until `bindMouse()` has bound
+the app's input surface, and support is refreshed on bind and unbind. Native and runtime declarations intersect, and
+the core launch policy alone decides `enabled`. A disabled Mouse therefore refuses as `kind-disabled`; it is never
+silently omitted. State records are negotiated explicitly. A runtime whose every adapter implements ordered
+state/gap records sends `stateRecords: 1`, native code forwards only that exact value, and the core puts it in the
+target descriptor. The consumer then applies the broker's whitelist: source observations, boundary state and gap
+records, and cleanup `cancel`. Derived, replay and cleanup observations are refused.
+
+**Delivery boundary.** The recorder drawer still selects only standalone Hands targets (`server.mjs` is unchanged),
+so a managed app is not yet chosen from the drawer. That hookup and mixed-kind transport are later slices. The
+real-CEF fixture plays synthetic v3 clips through the selected sole reader, the existing backend scheduler, the real
+broker and the actual native mouse sink. It does this by presenting the managed target through the capability it gives
+the plugin (fixture injection, not product selection). The backend retries the broker's pre-application
+`source-unavailable` refusal while a target control owns the slot, for example while its Pause ACK is in flight. It
+retries within the same five-second deadline and never skips or duplicates a record.
 
 **Storage-to-transport convention.** A v3 mouse track is admitted only for a target supporting
 `mouse`/`app-mouse-v1`/`mode: default` with `stateRecords: 1`, capture stage `accepted-app-input`, fidelity

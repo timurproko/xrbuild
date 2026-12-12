@@ -39,6 +39,7 @@ export function createNativeMouseAdapter(lane: NativeMouseLane, hooks: NativeMou
   });
   return {
     kind: 'mouse',
+    stateRecords: 1,
     support: () => { const a = hooks.available?.() ?? { available: true, reason: '' }; return [{ schema: RECORDED_MOUSE_ROUTE.schema, mode: RECORDED_MOUSE_ROUTE.mode, available: a.available, reason: a.available ? '' : a.reason }]; },
     prepare(b) {
       b.assertCurrent();
