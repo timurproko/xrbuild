@@ -12,6 +12,7 @@ Publishing or updating an app for its selected Headset Build slot SHALL stamp th
 #### Scenario: Selected saved Run preset
 - **WHEN** a Headset Run preset is selected for Build and the app is published or updated
 - **THEN** the server resolves that preset through its checked platform declaration and stamps its effective values, not the current non-Headset platform's values
+- **AND** declaration-owned preset equivalence matches the Run menu, including omitted versus explicit defaults, without changing its lifecycle, record format or other platforms' behavior
 
 #### Scenario: Missing or unavailable preset
 - **WHEN** a selected Headset Run preset has disappeared or its declaration is unavailable

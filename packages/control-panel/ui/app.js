@@ -2218,7 +2218,7 @@ async function publicationRunRequest(p) {
   const run = recordOf(entry, runSnapshot(entry.declaration, { manifest, ownerKey: entry.ownerKey }).effective);
   const id = localStorage.getItem(runPresetKey({ ...p, manifest }));
   const preset = id ? (await runPresets.ensure()).presets.find(candidate => candidate.id === id) : null;
-  return { ...(preset && sameRunValues(preset, run) ? { runPreset: preset.id } : {}), run };
+  return { ...(preset && sameRunValues(preset, run, panelRunRegistry()) ? { runPreset: preset.id } : {}), run };
 }
 
 async function startPublicationJob(p, operation, body) {
