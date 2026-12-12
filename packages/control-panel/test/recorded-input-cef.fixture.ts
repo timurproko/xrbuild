@@ -6,9 +6,11 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import { appLaunchUrl } from '@app/runtime/core';
-import { recordedInputConformanceV1, createRecordedInputConformanceHarness } from '@app/runtime/testing';
+import { recordedInputConformanceV1, createRecordedInputConformanceHarness, handsMessage } from '@app/runtime/testing';
+import { decodeMessage } from '@app/runtime';
 import type { RecordedInputEvent, RecordedInputState } from '@app/runtime/recorded-input';
 import { RecordedInputBroker } from '../src/recorded-input.ts';
 import { ManagedNativeInputRun } from '../src/recorded-input-native.ts';
@@ -25,18 +27,27 @@ const wait = async (predicate: () => boolean, timeout = 7000) => {
   const end = performance.now() + timeout;
   while (!predicate()) { if (performance.now() > end) throw new Error('CEF consumer boundary did not reach expected state'); await new Promise(r => setTimeout(r, 10)); }
 };
-async function setup(t: any, noModes = false, crossSite = false, mouse = false) {
+async function setup(t: any, noModes = false, crossSite = false, mouse = false, hands: false | { policy?: 'native' | 'off'; stereo?: boolean } = false) {
   assert.ok(runtime, 'Native runtime is required in this explicit lane');
   // Mouse mode: one real mouse track bound to the real managed adapter and native CEF sink.
-  const tracks = mouse ? conformanceTracks.filter(t => t.kind === 'mouse') : conformanceTracks;
+  const tracks = hands ? conformanceTracks.filter(t => t.kind === 'hands').map(t => ({ ...t, mode: 'raw', stage: 'provider-publication', stateRecords: 1 as const })) : mouse ? conformanceTracks.filter(t => t.kind === 'mouse') : conformanceTracks;
   const scratch = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'recorded-cef-'));
-  const bundle = await build({ entryPoints: [path.join(REPO, 'packages/control-panel/test/recorded-input-cef-page.ts')], bundle: true, format: 'iife', platform: 'browser', write: false, define: { __RECORDED_INPUT_FIXTURE_TRACKS__: JSON.stringify(tracks), __RECORDED_INPUT_FIXTURE_MOUSE__: JSON.stringify(mouse) } });
+  const bundle = await build({ entryPoints: [path.join(REPO, 'packages/control-panel/test/recorded-input-cef-page.ts')], bundle: true, format: 'iife', platform: 'browser', write: false, alias: { three: path.dirname(path.dirname(createRequire(createRequire(import.meta.url).resolve('@app/runtime')).resolve('three'))) }, define: { __RECORDED_INPUT_FIXTURE_TRACKS__: JSON.stringify(tracks), __RECORDED_INPUT_FIXTURE_MOUSE__: JSON.stringify(mouse), __RECORDED_INPUT_FIXTURE_HANDS__: JSON.stringify(!!hands) } });
   const snapshots = new Map<string, any>(), commands = new Map<string, object[]>(); let commandId = 0;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url!, 'http://127.0.0.1'); res.setHeader('cache-control', 'no-store');
     if (url.pathname === '/app.js') { res.setHeader('content-type', 'text/javascript'); res.end(bundle.outputFiles[0].text); return; }
     if (url.pathname === '/fixture-command') { const page = url.searchParams.get('page')!; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(commands.get(page) ?? [])); commands.delete(page); return; }
+    if (url.pathname === '/fixture-input' && hands) {
+      const chunks: Buffer[] = []; let size = 0;
+      req.on('data', data => { chunks.push(data); if ((size += data.length) > 1024) req.destroy(); });
+      req.on('end', () => {
+        const c = JSON.parse(Buffer.concat(chunks).toString());
+        const bytes = handsMessage([{ id: c.handId ?? 2, pinch: !!c.pinch, grabbing: !!c.grab, at: c.at }], c.captureTimeMs);
+        child.stdin!.write('hands-hex ' + Buffer.from(bytes).subarray(16).toString('hex') + '\n'); res.end('ok');
+      }); return;
+    }
     if (url.pathname === '/fixture-trace') {
       let body = ''; req.on('data', data => { body += data; if (body.length > 1024 * 1024) req.destroy(); });
       req.on('end', () => { const trace = JSON.parse(body); snapshots.set(trace.page, trace); res.end('ok'); }); return;
@@ -46,15 +57,15 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false) 
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const origin = `http://127.0.0.1:${(server.address() as any).port}`;
   const rootOrigin = crossSite ? origin.replace('127.0.0.1', 'localhost') : origin;
-  const url = `${rootOrigin}/root?app-panel=${encodeURIComponent(origin + '/')}&app-project=root&app-hand=off&app-mouse=1`;
+  const url = `${rootOrigin}/root?app-panel=${encodeURIComponent(origin + '/')}&app-project=root&app-hand=${hands ? hands.policy ?? 'native' : 'off'}&app-mouse=1`;
   const childUrl = appLaunchUrl(`${origin}/preview/child/index.html`, { returnUrl: url });
   let wall = 1000; const approvals: object[] = [];
   const broker = new RecordedInputBroker({ now: () => wall });
-  const run = new ManagedNativeInputRun(broker, { origin, root: { url, appId: 'root', surfaceId: 'native-main', label: 'Fixture root', enabledKinds: tracks.map(t => t.kind) },
+  const run = new ManagedNativeInputRun(broker, { origin, root: { url, appId: 'root', surfaceId: 'native-main', label: 'Fixture root', enabledKinds: hands && hands.policy === 'off' ? [] : tracks.map(t => t.kind) },
     async approveDocument(href, root) { const result = nativeInputDocumentPolicy(href, root, origin, [{ prefix: '/preview/child/', generations: false, appId: 'child', label: 'Fixture child', enabledKinds: ['hands'] }]); approvals.push({ url: href, approved: result }); return result; } });
   const lifecycle: object[] = []; const receive = (run as any).receive.bind(run);
   (run as any).receive = (bytes: Buffer) => { const p = JSON.parse(bytes.toString()); lifecycle.push({ type: p.type, generation: p.documentGeneration, frameId: p.frameId, error: p.error, reason: p.reason, supported: p.supported }); receive(bytes); };
-  const modes = path.join(root, 'fixture-modes.json'); await fs.writeFile(modes, JSON.stringify(noModes ? [] : tracks.map(t => ({ kind: t.kind, schema: t.schema, mode: t.mode, available: true, reason: '' }))));
+  const modes = path.join(root, 'fixture-modes.json'); await fs.writeFile(modes, JSON.stringify({ stereo: !!hands && !!hands.stereo, modes: noModes ? [] : tracks.map(t => ({ kind: t.kind, schema: t.schema, mode: t.mode, available: true, reason: '' })) }));
   const child = spawn(path.join(runtime!, 'recorded-input-cef-tests.exe'), [url, path.join(root, 'cache'), modes], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, APP_RECORDED_INPUT: JSON.stringify(run.bootstrap) } });
   let output = '', lines = ''; const exited = new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
   child.stdout!.setEncoding('utf8').on('data', (data: string) => {
@@ -86,7 +97,7 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false) 
     // Fixture-only stand-in for presenter window input / focus loss; waits for the host's own echo.
     const before = output.split(expect).length; child.stdin!.write(line + '\n'); await wait(() => output.split(expect).length > before);
   };
-  return { root, run, broker, cap, command, snapshots, childUrl, url, lifecycle, host, abortOwner: () => owner.abort(), output: () => output, target: () => cap.targets().targets[0],
+  return { root, run, broker, cap, command, snapshots, tracks, childUrl, url, lifecycle, host, abortOwner: () => owner.abort(), output: () => output, target: () => cap.targets().targets[0],
     async adopt() { const target = cap.targets().targets[0]; return state = await cap.adopt({ requestId: `fixture-${++requestId}`, targetId: target.targetId, targetEpoch: target.targetEpoch, consumerEpoch: target.consumerEpoch, clipId: 'synthetic-clip', tracks, durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: 0 }); },
     async control(action: Parameters<typeof cap.control>[0]['action'], fields: object = {}) { const s = cap.state(state.leaseId); return state = await cap.control({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, commandId: s.commandId + 1, action, ...fields }); },
     send(event: RecordedInputEvent, nextOffsetMs: number | null) { const s = cap.state(state.leaseId); return cap.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: s.consumedSequence + 1, event, nextOffsetMs, phase: 'play' }); },
@@ -172,6 +183,35 @@ test('real CEF transport/codecs and a page declaration do not advertise absent c
   assert.ok(keys.includes('recordedInputListen')); assert.ok(!keys.includes('recordedInputEnabled')); assert.ok(!keys.includes('token')); assert.ok(!keys.includes('nonce'));
 });
 
+// ---- Managed hands: actual Runtime (only GPU drawing stubbed), ordinary native live channel. ----
+const handSnapshot = (f: any) => f.snapshots.get('/root')?.realHands;
+function handEvent(sequence: number, offsetMs = 0, options: { pinch?: boolean; grabbing?: boolean; id?: number; point?: [number, number, number] } = {}): RecordedInputEvent {
+  const frame = decodeMessage(handsMessage([{ id: options.id ?? 1, pinch: options.pinch, grabbing: options.grabbing,
+    ...(options.point ? { keypoints: Array.from({ length: 21 }, () => options.point!) } : {}) }], offsetMs, sequence)) as any;
+  return { trackId: 'hands', trackSequence: sequence, clipSequence: sequence, offsetMs, sourceSequence: sequence, originalCaptureMs: offsetMs, originalPublishMs: offsetMs + 5, arrivalMs: null, uncertaintyMs: 0, origin: 'source', data: { type: 'hands', frame } };
+}
+test('real CEF hands: actual Runtime consumes in stereo, fences live and releases without rendering', { skip: !enabled, timeout: 30000 }, async t => {
+  const f = await setup(t, false, false, false, { stereo: true });
+  await wait(() => handSnapshot(f)?.connected); assert.equal(handSnapshot(f).policy, 'native'); assert.equal(handSnapshot(f).stereo, true);
+  assert.equal(f.target().inputFrontiers, 1); assert.equal(f.target().stateRecords, 1);
+  await f.adopt(); await f.control('reconstructionComplete');
+  await f.send(handEvent(1), 16); await wait(() => handSnapshot(f).hands[0]?.id === 1);
+  await f.command('hands-live', { handId: 99 }); await wait(() => handSnapshot(f).received > 0);
+  assert.equal(handSnapshot(f).hands[0].id, 1, 'muted live never enters the shared ingress');
+  f.advance(16); await f.send(handEvent(2, 16), null); assert.equal(f.state.consumedSequence, 2);
+  await f.command('hands-freeze', { value: true }); await f.control('release');
+  assert.equal(f.state.phase, 'awaiting-live-resync'); await wait(() => handSnapshot(f).active === false && !handSnapshot(f).hands.length);
+  await f.command('hands-live', { handId: 3 }); await wait(() => f.state.phase === 'realtime');
+  await f.command('hands-freeze', { value: false }); await wait(() => handSnapshot(f).hands[0]?.id === 3);
+});
+test('real CEF hands: missing native mode cannot be supplied by the actual Runtime declaration', { skip: !enabled, timeout: 20000 }, async t => {
+  const f = await setup(t, true, false, false, {}); await wait(() => handSnapshot(f)?.connected);
+  assert.deepEqual(f.cap.targets().targets, []); assert.equal(handSnapshot(f).active, false);
+});
+test('real CEF hands: disabled policy refuses before acquisition/reset', { skip: !enabled, timeout: 20000 }, async t => {
+  const f = await setup(t, false, false, false, { policy: 'off' }); await assert.rejects(f.adopt(), /kind-disabled/);
+  assert.equal(handSnapshot(f).policy, 'off'); assert.equal(handSnapshot(f).active, false);
+});
 // ---- Managed native mouse: real CEF input into the leased document, observed by real DOM listeners. ----
 const pointer = (seq: number, action: 'down' | 'up' | 'move' | 'wheel', x: number, y: number, button: number, buttons: number, extra: object = {}): RecordedInputEvent => ({
   trackId: 'mouse', trackSequence: seq, clipSequence: seq, offsetMs: 0, sourceSequence: seq, originalCaptureMs: 0, originalPublishMs: 0, arrivalMs: 0, uncertaintyMs: 0, origin: 'source',

@@ -163,7 +163,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed for compiled hands lane/advertisement, token-bound runtime cleanup and request-owned
 // reserved hand control deadlines. The same terminal function handles failure, loss and abort;
 // CMake links the policy into each existing bridge target. Prerequisite resources/recipes stay unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '00c319ee799ae93684a2e0400babd406bcd85ff366ed36f2521e914b442643db';
+// Reviewed fixture-only live HANDS channel and stereo metadata in recorded_input_cef_main.cpp:
+// synthetic stdin publications, no provider, unchanged production bridge/resources/recipes.
+export const REVIEWED_PREREQUISITE_PRODUCER = '710c235daa7a73696919f14bdc31a52cbb1b18f158b0521a74ab75ff2b727a54';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
