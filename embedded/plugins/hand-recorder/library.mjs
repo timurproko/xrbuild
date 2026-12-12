@@ -37,6 +37,7 @@ async function metadata(file) {
 }
 function checked(value, id) {
   if (!value || value.version !== 1 || value.id !== id || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 100 || /[\x00-\x1f]/.test(value.name) || !Number.isFinite(value.duration) || value.duration <= 0 || value.duration > 600 || !Number.isFinite(value.in) || !Number.isFinite(value.out) || value.in < 0 || value.in >= value.out || value.out > value.duration) throw new LibraryError('Invalid recording metadata');
+  if(value.kinds!==undefined&&(!Array.isArray(value.kinds)||!value.kinds.length||value.kinds.length>16||new Set(value.kinds).size!==value.kinds.length||value.kinds.some(k=>!['hands','mouse','keyboard'].includes(k))))throw new LibraryError('Invalid recording kind summary');
   return value;
 }
 export class RecordingLibrary {
@@ -86,6 +87,7 @@ export class RecordingLibrary {
     try { return await work(); } finally { await handle.close(); await fs.unlink(file); }
   }
   async writeMeta(id, value, replace) {
+    checked(value,id);
     const { meta } = this.paths(id), temp = `${meta}.partial-${randomUUID()}`;
     const handle = await fs.open(temp, 'wx');
     try { await handle.writeFile(JSON.stringify(checked(value, id), null, 2) + '\n'); await handle.sync(); }

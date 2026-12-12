@@ -6,7 +6,7 @@ export interface DeliveredIdentity { sourceId: string; sourceEpoch: string; runE
 /** `captureReady` verifies the enabled digital subset only: registration/mapping, genuinely applied control,
  * no pending control and no retirement. Hands has an independent source and readiness check.
  * It never enables clip capture by itself. */
-export interface DeliveredSource extends DeliveredIdentity { captureReady: boolean; captureStage: 'document-dispatch'; supportedKinds: ('mouse' | 'keyboard')[]; documentGeneration: number; initialState: { known: false }; documentClock: { offsetMs: number; uncertaintyMs: number }; enabledKinds: string[]; available: boolean; reason: string; focused: boolean; lastSequence: number; clockMapping: { offsetMs: number; uncertaintyMs: number } | null; control: DeliveredControl }
+export interface DeliveredSource extends DeliveredIdentity { captureBoundary?: { phase: 'intent' | 'applied' | 'refused'; atMs: number; afterSequence: number }; captureReady: boolean; captureStage: 'document-dispatch'; supportedKinds: ('mouse' | 'keyboard')[]; documentGeneration: number; initialState: { known: false }; documentClock: { offsetMs: number; uncertaintyMs: number }; enabledKinds: string[]; available: boolean; reason: string; focused: boolean; lastSequence: number; clockMapping: { offsetMs: number; uncertaintyMs: number } | null; control: DeliveredControl }
 /** Applied Pause/Resume participation. `known:false` from intent until the document's own applied record (never from a
  * native, socket or HTTP echo); `appliedSequence` is that record's frontier, null for the registration's initial state. */
 export type DeliveredControl = { supported: false } | { supported: true; paused: boolean; known: boolean; revision: number; commandId: string | null; appliedSequence: number | null };
@@ -206,6 +206,7 @@ export class DeliveredProducer {
     const event: DeliveredControlApplied = own({ ...identity(d), kind: 'control', phase: 'applied', sequence: m.sequence, commandId: m.commandId, revision: m.revision, paused: m.paused, sourceSequences: { ...m.sourceSequences }, sourceTimeMs: m.sourceTimeMs, observedMs: m.observedMs, arrivalMs: this.broker.now() });
     this.observed = m.observedMs; d.lastSequence = m.sequence; this.applied = { paused: m.paused, revision: m.revision, commandId: m.commandId }; this.records.push({ event, size, slot: ++this.slot });
     this.clearIntent(); d.control = { supported: true, paused: m.paused, known: true, revision: m.revision, commandId: m.commandId, appliedSequence: m.sequence };
+    d.captureBoundary = { phase: 'applied', atMs: m.sourceTimeMs + d.documentClock.offsetMs + (d.clockMapping?.offsetMs ?? 0), afterSequence: m.sequence };
     this.changed(); for (const h of this.handles) h.notify(); this.notifyControl(event);
   }
   private notifyControl(event: DeliveredControlApplied | DeliveredControlRefused) { try { this.onControl?.(event); } catch { /* the host runner cannot affect observation */ } }
@@ -216,6 +217,7 @@ export class DeliveredProducer {
     const d = this.descriptor, intent = this.intent;
     if (!d || !intent || m.commandId !== intent.commandId || m.revision !== intent.revision) { this.staleReceipts++; return; }
     this.clearIntent(); d.control = { supported: true, ...this.applied!, known: true, appliedSequence: d.control.supported ? d.control.appliedSequence : null };
+    d.captureBoundary = { phase: 'refused', atMs: this.broker.now(), afterSequence: d.lastSequence };
     const event: DeliveredControlRefused = own({ ...identity(d), kind: 'control', phase: 'refused', afterSequence: d.lastSequence, commandId: intent.commandId, revision: intent.revision, reason: m.reason, atMs: this.broker.now() });
     if (this.insert(event)) { this.changed(); this.notifyControl(event); }
   }
@@ -231,6 +233,7 @@ export class DeliveredProducer {
     const deadline = this.broker.timers.set(() => { if (this.intent?.commandId === commandId) this.close('control-unconfirmed'); }, DELIVERED_CONTROL_DEADLINE_MS);
     this.intent = { commandId, revision, paused, afterSequence: d.lastSequence, atMs, documentEpoch: d.documentEpoch, deadline };
     d.control = { supported: true, paused, known: false, revision: this.applied.revision, commandId: this.applied.commandId, appliedSequence: d.control.appliedSequence };
+    d.captureBoundary = { phase: 'intent', atMs, afterSequence: d.lastSequence };
     const event: DeliveredControlIntent = own({ ...identity(d), kind: 'control', phase: 'intent', afterSequence: d.lastSequence, commandId, revision, paused, atMs });
     this.insert(event); this.changed();
     return { version: 1, runEpoch: this.info.runEpoch, documentEpoch: d.documentEpoch, sourceEpoch: d.sourceEpoch, commandId, revision, baseRevision: revision - 1, paused };

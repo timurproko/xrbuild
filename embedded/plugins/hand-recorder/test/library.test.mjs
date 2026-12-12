@@ -23,6 +23,14 @@ async function seed(library) {
   return library.commit(entry(id));
 }
 
+test('optional kind summaries are bounded, validated and preserved without migrating old metadata',async t=>{
+  const {library}=await fixture(t),old=await seed(library);assert.equal(Object.hasOwn(old,'kinds'),false);
+  await library.writeMeta(old.id,{...entry(old.id),kinds:['hands','mouse']},true);let current=await library.entry(old.id);
+  current=await library.edit('rename',{...current,name:'Kinds fixture'});current=await library.edit('range',{...current,in:1,out:20});assert.deepEqual(current.kinds,['hands','mouse']);
+  for(const kinds of [[],['mouse','mouse'],['foreign'],'mouse',Array(17).fill('mouse')])await assert.rejects(library.writeMeta(old.id,{...entry(old.id),kinds},true),/kind summary/);
+  assert.deepEqual((await library.entry(old.id)).kinds,['hands','mouse']);
+});
+
 test('library reads are passive and use only the explicit integration home', async t => {
   const { home, library } = await fixture(t);
   assert.deepEqual(await library.list(), []);

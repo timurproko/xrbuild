@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { createPanelExtension } from '../server.mjs';
 import { openRecording } from '../input-reader.mjs';
+import { pointer } from './mouse-capture.fixture.mjs';
 const ready=!!process.env.XRB_TEST_BROWSER&&!!process.env.XRB_PLUGIN_API;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 test('synthetic published host: Record/Pause/Max/Saving, new selection and retired header fencing', {skip:!ready,timeout:60000},async t=>{
@@ -19,9 +20,12 @@ test('synthetic published host: Record/Pause/Max/Saving, new selection and retir
   const source={version:1,sourceId:'source',sourceEpoch:'source-epoch',observationEpoch:'observation-epoch',targetId:'app',sessionId:'session',owner:'workspace:example',provider:'native',providerVersion:'1',kind:'app',eligible:true,lastSequence:1,clockMapping:{offsetMs:0,uncertaintyMs:0}};
   let target={targetId:'app',targetEpoch:'run',sessionId:'session',headerId:'header',kind:'app',running:true,paused:false,changedAtMs:performance.now(),enabledKinds:['hands'],sources:[source]};
   const snapshot=()=>structuredClone({version:1,targets:[target]}),update=patch=>{target={...target,...patch,changedAtMs:performance.now()};for(const fn of listeners)fn(snapshot());};
+  const mouseSource={sourceId:'digital',sourceEpoch:'digital-source',documentEpoch:'doc',runEpoch:'run',targetId:'app',surfaceId:'approved',captureReady:true,captureStage:'document-dispatch',supportedKinds:['mouse','keyboard'],documentGeneration:1,initialState:{known:false},documentClock:{offsetMs:0,uncertaintyMs:0},enabledKinds:['hands','mouse','keyboard'],available:true,reason:'',focused:true,lastSequence:0,clockMapping:{offsetMs:0,uncertaintyMs:0},control:{supported:true,known:true,paused:false,revision:0,commandId:null,appliedSequence:null}};
+  let mouseDeliver=()=>{};
   const service=await createPanelExtension({version:1,workspace:home,pluginApi:apiFile,plugin:{id:'hand-recorder',meta},signal:abort.signal,capabilities:{
     inputCaptureTargetsV1:{version:1,snapshot,subscribe(fn){listeners.add(fn);fn(snapshot());return()=>listeners.delete(fn);}},
     inputActivityV1:{version:1,available:()=>!held,reserveCapture(){assert.equal(held,false);held=true;return{release(){held=false;}};}},
+    deliveredAppInputV1:{version:1,observe(){const queue=[];let pending=null,closed=false;mouseDeliver=e=>{if(closed)return;if(pending){const resolve=pending;pending=null;resolve(e);}else queue.push(e);};return{startAfterSequence:mouseSource.lastSequence,read(){return queue.length?Promise.resolve(queue.shift()):closed?Promise.resolve(null):new Promise(resolve=>pending=resolve);},close(){closed=true;pending?.(null);pending=null;mouseDeliver=()=>{};}};}},
     rawHandPublicationsV1:{version:1,limits:{handles:8},observe(){let pending=null,closed=false;return{startAfterSequence:1,read(){return closed?Promise.resolve(null):new Promise(resolve=>pending=resolve);},close(){closed=true;pending?.(null);pending=null;}};}},
   }});
   const html=`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/recorder.css"><style>:root{--err:#b0261d;--err-soft:#fbe3e0;--muted:#777;--line:#aaa;--surface:#fff;--accent:#36c;--xrb-content-inline:12px}body{font-family:sans-serif}.xrb-run-control{display:flex;gap:8px;align-items:center}.xrb-run-status{min-width:80px}.xrb-extension-recording{color:var(--err)}#body{height:250px;overflow:auto}html[data-theme=dark]{--err:#ff8f85;--err-soft:#3b1b18;--surface:#181818;--muted:#aaa;color:#eee;background:#181818}</style><div class="xrb-run-control"><button id="pause">Pause</button><span id="slot"></span><span class="xrb-run-status">Ready</span></div><div id="toolbar"></div><div id="strip"></div><div id="body"></div><input id="unrelated" aria-label="Unrelated panel input"><script type="module">
@@ -68,7 +72,7 @@ test('synthetic published host: Record/Pause/Max/Saving, new selection and retir
       update({paused:false});await evaluate('document.querySelector("#body").hidden=true;document.querySelector("#strip").hidden=true');await wait('document.querySelectorAll(".recorder-row").length===1&&!document.querySelector(".recorder-record").disabled');
       await evaluate('document.querySelector("#body").hidden=false;document.querySelector("#strip").hidden=false');
       assert.equal(held,false);assert.equal(await evaluate('document.querySelectorAll(".recorder-row[data-selected=true]").length'),1);assert.equal(await evaluate('window.notices.filter(n=>n.id==="hand-recorder-prefix").length'),1);
-      const first=(await service.request('state','GET')).entries[0];assert.equal(first.duration,5);
+      const first=(await service.request('state','GET')).entries[0];assert.equal(first.duration,5);assert.deepEqual(first.kinds,['hands'],'panel mouse never becomes a Hands module track');
       const reader=await openRecording(path.join(home,'recordings',first.id+'.json'));assert.equal(reader.header.complete,false);assert.equal(reader.stats.events,0,'panel controls/typing are not raw hand input');await reader.close();
       await evaluate('document.querySelector("#unrelated").value="synthetic panel text";document.querySelector(".recorder-record").click()');await wait('document.querySelector(".xrb-run-status").textContent==="Recording"');
       await wait('document.querySelector(".recorder-time").textContent.endsWith(" / 00:30")');await evaluate('document.querySelector(".recorder-record").click()');await wait('document.querySelectorAll(".recorder-row").length===2&&!document.querySelector(".recorder-record").disabled');assert.equal(stops,1);
@@ -98,9 +102,18 @@ test('synthetic published host: Record/Pause/Max/Saving, new selection and retir
       await evaluate(`document.querySelector('button[aria-label="Delete selected recording"]').click()`);await wait('document.querySelectorAll(".recorder-row").length===2');
       assert.equal(await evaluate('window.confirmations.at(-1).message'),entry.name);
       const remaining=(await service.request('state','GET')).entries;assert.equal(remaining.some(e=>e.id===saved),true);assert.equal(remaining.some(e=>e.id===deferred),false);
-      update({running:true});
+      source.sessionId='run';update({running:true,sessionId:'run',enabledKinds:['hands','mouse','keyboard'],deliveredSources:[mouseSource]});
+      await wait('!document.querySelector(".recorder-record").disabled');await evaluate('document.querySelector(".recorder-record").click()');await wait('document.querySelector(".xrb-run-status").textContent==="Recording"');
+      await pause(30);mouseSource.lastSequence++;
+      mouseDeliver({...mouseSource,kind:'publication',inputKind:'mouse',sequence:1,sourceSequence:1,sourceTimeMs:performance.now(),eventTimeMs:77,observedMs:performance.now(),arrivalMs:performance.now(),uncertaintyMs:0,data:pointer()});
+      mouseSource.lastSequence++;mouseDeliver({...mouseSource,kind:'publication',inputKind:'keyboard',sequence:2,sourceSequence:1,data:{type:'text',text:'synthetic deferred text'}});
+      await pause(100);await evaluate('document.querySelector(".recorder-record").click()');await wait('document.querySelectorAll(".recorder-row").length===3&&!document.querySelector(".recorder-record").disabled');
+      const mixed=(await service.request('state','GET')).entries.find(e=>e.id!==first.id&&e.id!==saved);assert.deepEqual(mixed.kinds,['hands','mouse']);
+      assert.equal(await evaluate('document.querySelector(".recorder-row[data-selected=true] .detail").textContent.includes("Hands · Mouse")'),true);
+      assert.equal(await evaluate('document.querySelectorAll(".recorder-row[data-selected=true]").length'),1);assert.equal(await evaluate('document.querySelectorAll(".recorder-row .detail").length'),3);
+      const mixedReader=await openRecording(path.join(home,'recordings',mixed.id+'.json'));assert.deepEqual(mixedReader.tracks.map(t=>t.kind),['hands','mouse']);assert.equal(mixedReader.stats.events,4);await mixedReader.close();
       await evaluate('window.replaceHeader();window.oldRecord.click()');update({headerId:'new-header',targetEpoch:'new-run'});await pause(600);
-      assert.equal(starts,3);assert.equal(await evaluate('document.querySelector(".xrb-run-status").textContent'),'Ready');assert.equal(await evaluate('document.querySelector(".recorder-record").disabled'),true);
+      assert.equal(starts,4);assert.equal(await evaluate('document.querySelector(".xrb-run-status").textContent'),'Ready');assert.equal(await evaluate('document.querySelector(".recorder-record").disabled'),true);
     });
   }finally{await service.close();abort.abort();await new Promise(resolve=>server.close(resolve));await fs.rm(home,{recursive:true,force:true,maxRetries:5});}
 });
