@@ -69,4 +69,14 @@ Use the assigned crew task folder for disposable output and proof, with an owned
 - [Parallel app.js edits] → local hunks and explicit PR-202 reconciliation described above.
 - [Partial chip migration creates scope drift] → leave chip implementation/arrays intact and preserve record-shaped inputs until the next PR.
 
-No data migration. Deploy compatible code only; rollback reverts code, never presets, preferences or user manifests. The draft plan contains planning artifacts only; implementation starts only after approval.
+No data migration. Deploy compatible code only; rollback reverts code, never presets, preferences or user manifests.
+
+## Delivered / remaining
+
+- Baseline-first commit `b46e0c5b` ran 18 literal tests against the unchanged page before any production edits, then was pushed. The adapter suite extracts actual page seams; expectations are handwritten, not model-derived. `e25e1d44` migrates the consumers; `8d8c9732` adds page regressions.
+- `currentRunValues` projects the owner-bound effective snapshot; `applyRunValues` resolves the selected owner's record before applying model patches. Preference helpers own exact keys/alias-copy decisions; selected-preset keys, filtering, comparison and reset defaults are model-owned. No new transport, writer or platform queue.
+- The final focused Node command in the handoff ran 188 tests with no failures/skips; the unchanged seven-file pure fast set ran 205 tests (434.5 ms Node-reported duration). Types/names passed; module-boundary and prerequisite-producer-pin checks passed 6 tests without pin refresh or exceptions.
+- All five targeted browser files in the table passed: 10 tests, no skips. New wiring tests cover a queued failed press after a surface switch, list separation, plugin-owner application/reset/Custom, Build surface facts and model-label rendering. Tests wait for saved server state as well as optimistic DOM.
+- Public-build fixtures passed 17 tests on the direct task output path. An initial run through a short drive alias failed in Vite's inline HTML proxy resolution; using the direct path passed without source or gate changes. Fixture payloads do not establish native/device acceptance.
+- PR 202 was still open at final inspection, so no publication work or speculative base merge was absorbed. Node/shard/embedded/public-build CI lanes remain unchanged. No full local suite or dev panels were started.
+- Summary migration and obsolete arrays, declaration-only extensibility, Headset packaging/publishing and recorder remain excluded. The legacy chip renderer is retained unchanged; owner-qualified parameter records bypass it until the separate summary slice, avoiding an incompatible-record crash. This is not a claim that plugin summary chips have migrated.
