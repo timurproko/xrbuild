@@ -1,6 +1,6 @@
 # Proposal
 
-**Approved plan, implementation on hold: wait for the coordinator's release after PR #182 (verified panel UX) and PR #191 (shared Run declarations) are on main, then merge main first. A fresh agent will implement; no external task folder is required.**
+**Approved plan, being implemented on top of main with PR #182 (verified panel UX) and PR #191 (shared Run declarations) merged.**
 
 First command from the existing task checkout:
 

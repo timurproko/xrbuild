@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { defaultIcon } from '@xr-build/app-icon';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
 import { projectFile } from './embedded-projects.ts';
-import { checkPublishedAddress, packagePublication } from './package-embed.ts';
+import { checkPublishedAddress, packagePublication, withoutObsoleteEmbed } from './package-embed.ts';
 import { staticSourcesMatchBaseline, trackSourceFinalization } from './embedded-source-refresh.ts';
 import { prepareEmbeddedProject, refreshEmbeddedProject, embeddedSourcesChanged, workingCopyPreparedWithOneFingerprint, prepareEmbeddedDependencies, projectWritableRoot, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
 import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutput, markEffectiveBuildFailed } from './embedded-project-output.ts';
@@ -73,7 +73,7 @@ import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { runUpdate, updateStatus, type UpdateDeps, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
-import { discoverPackagers, packagerFor, platformsFor, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
+import { discoverPackagers, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
 import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
@@ -211,6 +211,8 @@ export interface Packaging {
   fields: IdentityField[];
   /** the platform's packages always run fullscreen (Station); otherwise Fullscreen is the person's choice */
   fullscreen?: boolean;
+  /** the platform's packages always open the app's current published page: no Embed choice, Build needs publication */
+  publishedOnly?: boolean;
   /** the packager's complaints about the project's identity, as manifest fields (package.<key>) */
   errors: FieldError[];
   /** why packaging is unavailable */
@@ -2067,7 +2069,12 @@ ${target.identity.slug}`;
     if (targetOf(found.packager) !== target) return none(platform, `the "${platform}" packager builds for the ${TARGET_LABEL[targetOf(found.packager)]} target, the app is set to ${TARGET_LABEL[target]}`);
     const effectiveIdentity = packageIdentityOf(m, platform, found.packager.identityFields);
     const errors = found.packager.validate(effectiveIdentity).map((e) => ({ field: `plugins.${platform}.${e.field}`, message: e.message }));
-    return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup, fields: found.packager.identityFields, fullscreen: found.packager.fullscreen === true, errors, reason: null };
+    return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup, fields: found.packager.identityFields, fullscreen: found.packager.fullscreen === true, ...(publishedOnly(found.packager) ? { publishedOnly: true } : {}), errors, reason: null };
+  }
+
+  /** An explicit save drops the obsolete Embed choice of each published-only platform (Headset); reads never write. */
+  withoutObsoleteContentChoices(m: Manifest): Manifest {
+    return withoutObsoleteEmbed(m, this.packagers.found.filter(({ packager }) => publishedOnly(packager)).map(({ packager }) => packager.name));
   }
 
   packagingChoicesOf(m: Manifest | null): Record<string, Packaging> {
@@ -2283,7 +2290,7 @@ ${target.identity.slug}`;
     if (manifest) {
       const platform = this.packagingOf(manifest).platform;
       await this.checkHandPackageSupport(manifest);
-      try { await packagePublication(manifest, platform, this.publishers); }
+      try { await packagePublication(manifest, platform, this.publishers, packagerFor(this.packagers, platform)?.packager.content); }
       catch (error) { throw new HttpError(409, (error as Error).message); }
     }
     // Read before preparing: a bundled app keeps its cursor as a personal choice of the original project.
@@ -2364,7 +2371,7 @@ ${target.identity.slug}`;
     const mesh = !headset && selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined;
     const debug = headset ? undefined : await this.debugTools.packageSnapshot(body.debugPreset);
     let publication: Awaited<ReturnType<typeof packagePublication>>;
-    try { publication = await packagePublication(m, packaging.platform, this.publishers); }
+    try { publication = await packagePublication(m, packaging.platform, this.publishers, packager.content); }
     catch (error) { throw new HttpError(409, (error as Error).message); }
     const { embed, launchUrl } = publication;
     const selectedMesh = meshChoice(mesh?.choice);
@@ -2409,7 +2416,7 @@ ${target.identity.slug}`;
       const inputGeneration = await fs.mkdtemp(path.join(inputRoot, 'p-'));
       const options: import('./packagers.ts').PackagerBuildOptions = {
         workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
-        handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, launchUrl, publication: publication.publication,
+        handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
         icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal,
         out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };

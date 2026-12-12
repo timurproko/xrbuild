@@ -32,18 +32,24 @@ async function fixture(t){
 // Unit tests invoke the prepared operation directly; core integration tests exercise its access broker.
 async function build(p,o){const definitions=await p.prepare(o);return p.build({...o,tools:Object.fromEntries(Object.entries(definitions).map(([key,value])=>[key,()=>value.run()]))});}
 
-test('embedded default needs no publisher; published mode omits built assets and keeps its canonical route',async t=>{
- const f=await fixture(t);const modes=[];
+test('every package opens the canonical published route with source but no executable app assets',async t=>{
+ const f=await fixture(t);const seen=[];
  const p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:async o=>{
-  modes.push(o.embed);
-  if(o.embed){assert.equal(o.host,'appassets.androidplatform.net');assert.ok(o.assets.built.files['app/index.html']);}
-  else{assert.equal(o.host,'example.test');assert.equal(o.scopePath,'/apps/test/');assert.deepEqual(o.assets.built.files,{});}
+  seen.push(o);
+  assert.equal(o.host,'example.test');assert.equal(o.scopePath,'/apps/test/');assert.deepEqual(o.assets.built.files,{});
+  assert.ok(o.assets.source.files['src/main.js'],'the verified source archive stays in the APK');
+  assert.equal(Object.hasOwn(o,'embed'),false,'the generator receives no Embedded choice');
   return f.fake(o);
  }});
- await build(p,{...f.options,project:{...f.options.project,launchUrl:undefined}});
- await build(p,{...f.options,project:{...f.options.project,embed:false,identity:{...f.options.project.identity,version:'0.1.1'}}});
- assert.deepEqual(modes,[true,false]);
- await assert.rejects(build(p,{...f.options,project:{...f.options.project,embed:false,launchUrl:undefined}}),/Publish/);
+ assert.equal(p.content,'published','Headset declares its fixed published-only content policy');
+ await build(p,f.options);
+ // An old target input still carrying an Embedded choice, enabled or not, changes nothing: the published route is used.
+ await build(p,{...f.options,project:{...f.options.project,embed:true,identity:{...f.options.project.identity,version:'0.1.1'}}});
+ await build(p,{...f.options,project:{...f.options.project,embed:false,identity:{...f.options.project.identity,version:'0.1.2'}}});
+ assert.equal(seen.length,3);
+ for(const launchUrl of [undefined,'http://example.test/apps/test/','https://example.test/apps/test/?x=1'])
+  await assert.rejects(build(p,{...f.options,project:{...f.options.project,launchUrl,identity:{...f.options.project.identity,version:'0.2.0'}}}),/Publish|clean HTTPS route/);
+ assert.equal(seen.length,3,'no build without a clean published HTTPS route');
 });
 
 // A reviewed synthetic inventory makes all tool rows ready without loading or running native tools.
@@ -51,7 +57,7 @@ async function configuredTools(f){
  const module=Buffer.from('export default {};'),notice=Buffer.from('Synthetic test notice');
  await f.write(path.join(f.config,'toolchain/index.mjs'),module);await f.write(path.join(f.config,'toolchain/LICENSE'),notice);
  const gradle=await f.write(path.join(f.root,'gradle'),'synthetic-tool-not-executable');
- await f.write(path.join(f.config,'toolchain.json'),JSON.stringify({version:1,reviewed:true,embeddedWebViewVersion:1,source:{url:'https://example.test/source.tgz',version:'1.0.0',sha256:'a'.repeat(64),license:'Test-only',notice:'LICENSE'},module:'index.mjs',files:[{path:'index.mjs',sha256:hash(module)},{path:'LICENSE',sha256:hash(notice)}],jdkPath:f.root,sdkPath:f.root,gradleCommand:gradle,manifestOptions:{}}));
+ await f.write(path.join(f.config,'toolchain.json'),JSON.stringify({version:1,reviewed:true,source:{url:'https://example.test/source.tgz',version:'1.0.0',sha256:'a'.repeat(64),license:'Test-only',notice:'LICENSE'},module:'index.mjs',files:[{path:'index.mjs',sha256:hash(module)},{path:'LICENSE',sha256:hash(notice)}],jdkPath:f.root,sdkPath:f.root,gradleCommand:gradle,manifestOptions:{}}));
  f.context.config.values.toolchainConfigured=true;
 }
 for(const missing of ['signing folder','package folder','android.keystore','secret.json'])test(`app signing preflight classifies missing ${missing} without mutation or replacing identity`,async t=>{
@@ -156,7 +162,7 @@ test('context/config/source aliases fail closed',async t=>{
 });
 test('synthetic explicit packaging preserves keys, version output and the canonical URL',async t=>{
  const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:f.fake}),result=await build(p,f.options);
- assert.ok(result.sizeBytes>0);assert.equal(verifyApkAssets(await fs.readFile(result.file),{built:f.options.built,source:f.options.source}),true);await assert.rejects(build(p,f.options),/exist/);
+ assert.ok(result.sizeBytes>0);assert.equal(verifyApkAssets(await fs.readFile(result.file),{built:{...f.options.built,files:{}},source:f.options.source}),true);const apk=await fs.readFile(result.file);assert.throws(()=>verifyApkAssets(apk,f.options),/missing verified asset assets\/app\//,'the APK carries no executable app assets');await assert.rejects(build(p,f.options),/exist/);
  assert.deepEqual(await fs.readFile(path.join(f.keyDir,'android.keystore')),f.key);assert.deepEqual(await fs.readFile(path.join(f.keyDir,'secret.json')),f.secret);
  const generations=await fs.readdir(path.join(f.options.out,'.headset-work/com.example.app'));assert.equal(generations.length,2);const states=await Promise.all(generations.map(async g=>JSON.parse(await fs.readFile(path.join(f.options.out,'.headset-work/com.example.app',g,'receipt.json'))).state));assert.deepEqual(states.sort(),['complete','failed']);
 });

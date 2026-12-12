@@ -148,9 +148,11 @@ export interface PackagerBuildOptions {
   identity: Record<string, string>;
   /** Complete frozen host configuration, identical to staged config.json; never serialize selection instead. */
   config?: RoleSelection & { plugins: Record<string, unknown>; url?: string; debugTopics?: import('./debug-topic-contract.ts').PluginDebugConfig };
-  /** Include and run the built app; omitted by older callers means true. */
+  /** Include and run the built app; omitted by older callers means true. Ignored for a published-only target. */
   embed?: boolean;
-  /** Canonical published app route, required when embed is false. */
+  /** Resolve-time content policy of a `content: 'published'` target: the package opens launchUrl and its target input has no embed member. */
+  content?: 'published';
+  /** Canonical published app route, required when embed is false or content is published. */
   launchUrl?: string;
   /** Resolve-time only: selected publication identity, never inferred from package title. */
   publication?: import('./published-mesh-admission.ts').PublicationSnapshot;
@@ -229,6 +231,11 @@ export interface PackagerMetadata {
   /** Its packages present the desktop display fullscreen (a kiosk station), whatever the author last ran with. */
   fullscreen?: boolean;
   /**
+   * Fixed content policy. `published`: every package opens the app's current published HTTPS page; the platform
+   * offers no Embed choice and its target input carries no `embed` member. Absent: Embed stays the person's choice.
+   */
+  content?: 'published';
+  /**
    * What the platform supports; settings show a feature's section only where it is declared. Absent: its target's
    * (host: the in-app Debug overlay; webxr: none). `debugOverlay`: the app's Debug overlay takes effect on this platform.
    */
@@ -289,9 +296,13 @@ function isPackager(p: unknown): p is Packager {
     && (!('prepare' in o) || o.needs !== undefined && typeof o.prepare === 'function')
     && (o.target === undefined || BUILD_TARGETS.includes(o.target)) && (o.standalone === undefined || typeof o.standalone === 'boolean')
     && (o.fullscreen === undefined || typeof o.fullscreen === 'boolean')
+    && (o.content === undefined || o.content === 'published')
     && (o.prepareBuild === undefined || typeof o.prepareBuild === 'function')
     && ((o.setup === undefined && o.setupStatus === undefined) || (typeof o.setup === 'function' && typeof o.setupStatus === 'function'));
 }
+
+/** Whether a packager's packages always open the app's published page (no Embed choice). */
+export const publishedOnly = (p: Pick<PackagerMetadata, 'content'> | null | undefined): boolean => p?.content === 'published';
 
 /** The target a packager builds for (`host` when it declares none). */
 export function targetOf(p: Packager): BuildTarget {

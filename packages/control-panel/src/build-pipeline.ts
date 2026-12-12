@@ -26,7 +26,7 @@ export async function prepareDelivery(options: PackagerBuildOptions, folder: str
 /** Internal producer bridge. Original resolver proofs never enter target options or portable metadata. */
 export async function prepareDeliveryWithReviews(options: PackagerBuildOptions, folder: string, staticProjectRoot = false) {
   packagerHandUse(options);
-  if (options.embed === false) {
+  if (options.embed === false || options.content === 'published') {
     if (!options.launchUrl) throw new Error('Publish the app first');
     const url = new URL(options.launchUrl);
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Published app requires an HTTPS address');
@@ -143,7 +143,7 @@ export async function buildDelivery(target: DeliveryTarget, input: PackagerBuild
   try {
   const input: TargetBuildOptions = Object.freeze({ built: staged.stagedTree!, ...(source ? { source } : {}), out: staged.out, log: staged.log, ...(options.signal ? { signal: options.signal } : {}),
     project: immutable(structuredClone({ projectName: staged.projectName, identity: staged.identity,
-      selection: staged.selection, config: staged.config, embed: staged.embed !== false, launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
+      selection: staged.selection, config: staged.config, ...(staged.content === 'published' ? {} : { embed: staged.embed !== false }), launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
   const expected = target.artifact ? artifactInventory(input, await artifactPlan(target, input, trees)) : undefined;
   const checkTrees = async (phase: string) => {
     const findings = await Promise.all(trees.map(async tree => {

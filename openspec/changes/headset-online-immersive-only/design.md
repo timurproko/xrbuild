@@ -1,6 +1,6 @@
 # Design
 
-**Base precondition: PR #182 and PR #191 must both be merged into main, and the coordinator must explicitly release implementation. This approved plan is still on hold. The next agent, not the planning agent, implements it.**
+**Base precondition met: PR #182 (a8d02cf3) and PR #191 (14e108fc) are on main and merged into this branch; implementation is released. #191 landed the declaration foundation and the Headset packager's own declaration, but not the page migration; the page still uses its earlier Run fields while a parallel change migrates them.**
 
 ## Start here
 
