@@ -321,3 +321,16 @@ test('an app page on the host channel sees no Pause results and cannot apply an 
     page.close(); late.close();
   } finally { await f.finish(); }
 });
+test('a retired source still commands the current document: before the first command and after a navigation', { skip }, async () => {
+  const f = await launch();
+  try {
+    await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+    const runner = runnerFor(f); f.producer.close('invalid-input'); await sleep(300);
+    assert.equal(await outcome(runner.setPaused(true)), 'resolved'); assert.equal(await f.running(), false); assert.equal(runner.state().paused, true);
+    // Navigation while paused: the new document's hook starts paused; the runner learns it from the host, not observation.
+    const previous = f.loaded; f.send('root'); await wait(() => f.loaded > previous, 'No navigation: ' + f.output); await sleep(300);
+    assert.equal(await f.running(), false, 'A new document ran frames while the run was paused');
+    assert.equal(await outcome(runner.setPaused(false)), 'resolved'); assert.equal(await f.running(), true);
+    assert.equal(runner.state().paused, false); assert.equal(runner.captureState().pauseKnown, true);
+  } finally { await f.finish(); }
+});

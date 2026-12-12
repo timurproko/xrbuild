@@ -21,7 +21,7 @@ This is observation plus applied Pause/Resume, not clip capture or playback. The
 
 **Receipts.**
 - The hook publishes an in-band `control` record that takes the next document `sequence` and carries per-kind `sourceSequences` watermarks. This is a half-open frontier: a publication with a lower sequence precedes the edge, a higher one follows it, and the record itself classifies no input.
-- The host then sends the result as `kPauseApplied` (20) to the connection that sent the command, and to no other client. Results are never broadcast or retained for late joiners. `kAppliedPauseStatus` (109, `{commandId, authority}`) answers with the cached receipt, or with `pending` or `unknown` plus the host's applied state.
+- The host then sends the result as `kPauseApplied` (20) to the connection that sent the command, and to no other client. Results are never broadcast or retained for late joiners. `kAppliedPauseStatus` (109, `{commandId, authority}`) answers with the cached receipt, or with `pending` or `unknown` plus the host's applied state. Without a `commandId` it answers `current`: the document the hook serves now (`documentEpoch`, `sourceEpoch`, or null before any document registered) and the applied state. A panel whose observation retired, or never registered, uses it to address the current document, including after a navigation.
 - A grant carries the run's applied state. The hook applies it before `register`, and `register.control` is the only initial receipt.
 
 **Uncertainty, reconciliation and retirement.**

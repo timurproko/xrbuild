@@ -22,7 +22,7 @@ test('uncertain native Pause is explicit capture unavailability at the command f
 
 // Applied Desktop Pause: a real producer on a synthetic authenticated peer, an injected host exchange and timers.
 import { DeliveredAppInputBroker, type AppliedPauseResult, type DeliveredTimers } from '../src/delivered-app-input.ts';
-import { exchangeAppliedPause, type AppliedPauseExchange } from '../src/host-runner.ts';
+import { exchangeAppliedPause, appliedPauseAuthority, type AppliedPauseExchange } from '../src/host-runner.ts';
 function applied(){
   let cb:any,wire=0,now=1000;const due=new Map<number,{at:number;run:()=>void}>();let id=0;
   const timers:DeliveredTimers={set:(run,ms)=>{due.set(++id,{at:now+ms,run});return id;},clear:h=>{due.delete(h as number);}};
@@ -72,9 +72,10 @@ test('unconfirmed past five seconds retires observation, not the run; later comm
   assert.equal(a.producer.descriptor!.available,false);assert.equal(a.producer.descriptor!.reason,'control-unconfirmed');assert.equal(a.broker.sources().sources.length,0);
   assert.equal(a.r.state().phase,'running');assert.equal(a.r.captureState()!.pauseKnown,false);
   const first=a.calls[0].value;
-  await a.r.setPaused(false,undefined,a.exchange(async(type,value)=>type===109?{kind:'control',runEpoch:'run-1',phase:'status',status:'unknown',commandId:value.commandId,applied:{paused:false,revision:0,commandId:null}}:{kind:'control',runEpoch:'run-1',phase:'applied',commandId:value.commandId,revision:value.revision,paused:value.paused,documentEpoch:'doc',sourceEpoch:'source',sequence:null}));
-  assert.deepEqual(a.calls.slice(2).map(c=>[c.type,c.value.documentEpoch,c.value.sourceEpoch,c.value.revision]),[[109,undefined,undefined,undefined],[108,'doc','source',1]]);
-  assert.notEqual(a.calls[3].value.commandId,first.commandId);assert.equal(a.r.state().paused,false);assert.equal(a.r.captureState()!.pauseKnown,true);a.broker.close();
+  await a.r.setPaused(false,undefined,a.exchange(async(type,value)=>type===109?(value.commandId?{kind:'control',runEpoch:'run-1',phase:'status',status:'unknown',commandId:value.commandId,applied:{paused:false,revision:0,commandId:null}}:{kind:'control',runEpoch:'run-1',phase:'status',status:'current',applied:{paused:false,revision:0,commandId:null},documentEpoch:'doc',sourceEpoch:'source'}):{kind:'control',runEpoch:'run-1',phase:'applied',commandId:value.commandId,revision:value.revision,paused:value.paused,documentEpoch:'doc',sourceEpoch:'source',sequence:null}));
+  assert.deepEqual(a.calls.slice(2).map(c=>[c.type,!!c.value.commandId,c.value.documentEpoch,c.value.sourceEpoch,c.value.revision]),[[109,true,undefined,undefined,undefined],[109,false,undefined,undefined,undefined],[108,true,'doc','source',1]]);
+  assert.ok(a.calls.slice(2).every(c=>c.value.authority===appliedPauseAuthority(a.producer.bootstrap.token)),'Every command and query carries the panel authority');
+  assert.notEqual(a.calls[4].value.commandId,first.commandId);assert.equal(a.r.state().paused,false);assert.equal(a.r.captureState()!.pauseKnown,true);a.broker.close();
 });
 test('the applied exchange encodes a versioned command and ignores retained or other commands\' results',async()=>{
   let socket:any;class Socket{binaryType='';onopen:any;onmessage:any;onerror:any;sent:any[]=[];closed=false;constructor(){socket=this;queueMicrotask(()=>this.onopen());}send(v:any){this.sent.push(v);}close(){this.closed=true;}reply(value:object,type=20){const text=Buffer.from(JSON.stringify(value)),bytes=new Uint8Array(16+text.length);bytes[0]=type;bytes[1]=2;bytes.set(text,16);this.onmessage({data:bytes.buffer});}}
@@ -82,4 +83,12 @@ test('the applied exchange encodes a versioned command and ignores retained or o
   assert.equal(socket.sent[0][0],108);assert.equal(socket.sent[0][1],2);assert.deepEqual(JSON.parse(Buffer.from(socket.sent[0].subarray(16)).toString()),{commandId:'c2',revision:2});
   socket.reply({kind:'control',phase:'applied',commandId:'c1',revision:1});socket.reply({kind:'control',phase:'applied',commandId:'c2',revision:2},19);await flush();assert.equal(settled,null);
   socket.reply({kind:'control',phase:'applied',commandId:'c2',revision:2});await work;assert.equal(settled.commandId,'c2');assert.equal(socket.closed,true);
+});
+test('a retired source learns the hook\'s current document from the host before commanding it',async()=>{
+  const a=applied();a.producer.close('invalid-input');
+  await a.r.setPaused(true,undefined,a.exchange(async(type,value)=>type===109?{kind:'control',runEpoch:'run-1',phase:'status',status:'current',applied:{paused:false,revision:4,commandId:'c4'},documentEpoch:'doc-next',sourceEpoch:'source-next'}:{kind:'control',runEpoch:'run-1',phase:'applied',commandId:value.commandId,revision:value.revision,paused:value.paused,documentEpoch:'doc-next',sourceEpoch:'source-next',sequence:null}));
+  assert.deepEqual(a.calls.map(c=>[c.type,c.value.documentEpoch,c.value.revision,c.value.baseRevision]),[[109,undefined,undefined,undefined],[108,'doc-next',5,4]]);
+  assert.equal(a.r.state().paused,true);assert.equal(a.r.captureState()!.pauseKnown,true);
+  await assert.rejects(a.r.setPaused(false,undefined,a.exchange(async()=>({kind:'control',runEpoch:'run-1',phase:'status',status:'current',applied:{paused:true,revision:5,commandId:'x'},documentEpoch:null,sourceEpoch:null}))),/no registered document/);
+  a.broker.close();
 });

@@ -24,7 +24,7 @@ export type DeliveredControlEvent = DeliveredControlApplied | DeliveredControlIn
 export const DELIVERED_CONTROL_DEADLINE_MS = 5000;
 /** The versioned host command (kSetAppliedPause) and the host's result (kPauseApplied). */
 export interface AppliedPauseCommand { version: 1; runEpoch: string; documentEpoch: string; sourceEpoch: string; commandId: string; revision: number; baseRevision: number; paused: boolean }
-export interface AppliedPauseResult { kind: 'control'; runEpoch: string; phase: 'applied' | 'refused' | 'status'; commandId?: string | null; revision?: number | null; paused?: boolean; documentEpoch?: string | null; sourceEpoch?: string; sequence?: number | null; reason?: string; status?: string; applied?: { paused: boolean; revision: number; commandId: string | null } }
+export interface AppliedPauseResult { kind: 'control'; runEpoch: string; phase: 'applied' | 'refused' | 'status'; commandId?: string | null; revision?: number | null; paused?: boolean; documentEpoch?: string | null; sourceEpoch?: string | null; sequence?: number | null; reason?: string; status?: string; applied?: { paused: boolean; revision: number; commandId: string | null } }
 export interface DeliveredTimers { set(run: () => void, ms: number): unknown; clear(handle: unknown): void }
 export type DeliveredEvent = DeliveredPublication | DeliveredControlEvent | DeliveredTerminal;
 export interface DeliveredHandle { readonly startAfterSequence: number; read(): Promise<DeliveredEvent | null>; close(): void }

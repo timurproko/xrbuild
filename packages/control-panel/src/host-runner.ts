@@ -817,9 +817,16 @@ export class HostRunner extends EventEmitter {
     try { command = run.producer.command(paused); }
     catch (error) {
       if ((error as Error).message === 'control-uncertain') throw new Error('Previous Pause application is unverified');
-      // Observation retired: the hook still owns Pause for the same document; its receipts still decide the state.
-      if (!run.documentEpoch || !run.sourceEpoch) throw new Error('the app has no registered document yet');
-      command = { version: 1, runEpoch: run.runEpoch, documentEpoch: run.documentEpoch, sourceEpoch: run.sourceEpoch, commandId: randomUUID(), revision: run.revision + 1, baseRevision: run.revision, paused };
+      // Observation retired (or never registered): the hook still owns Pause, possibly in a newer document. Ask the
+      // host which document its hook serves now and the run's applied state; that document's receipts decide.
+      let now: AppliedPauseResult | null = null;
+      try { now = await exchange(url, APPLIED_PAUSE_STATUS, { authority: run.authority }, r => r.runEpoch === run.runEpoch && r.phase === 'status' && r.status === 'current'); } catch { /* unreachable host */ }
+      if (!current()) throw new Error('Pause target retired');
+      const applied = now?.applied;
+      if (!now || !applied || typeof applied.paused !== 'boolean' || !Number.isSafeInteger(applied.revision)) throw new Error('the host did not report the current Pause state');
+      if (!now.documentEpoch || !now.sourceEpoch) throw new Error('the app has no registered document yet');
+      run.revision = applied.revision; run.commandId = applied.commandId; run.paused = applied.paused;
+      command = { version: 1, runEpoch: run.runEpoch, documentEpoch: now.documentEpoch, sourceEpoch: now.sourceEpoch, commandId: randomUUID(), revision: applied.revision + 1, baseRevision: applied.revision, paused };
     }
     run.documentEpoch = command.documentEpoch; run.sourceEpoch = command.sourceEpoch; run.revision = command.baseRevision; run.pending = command;
     // Uncertainty is published at intent, before anything is sent.

@@ -191,7 +191,10 @@ void Browser::setAppliedPause(const Json& value, const Requester& from) {
 }
 void Browser::appliedPauseStatus(const Json& value, const Requester& from) {
   Json query = value; if (!authorized(query)) return;
-  if (!query.is_object() || !query.contains("commandId") || !commandToken(query["commandId"])) { reply({{"phase", "status"}, {"status", "invalid"}, {"applied", appliedJson()}}, from); return; }
+  // Without a command id: which document the hook serves now and the run's applied state. Only the authorized panel
+  // gets it, so a panel whose observation retired (or never registered) can still address the current document.
+  if (query.size() == 0) { reply({{"phase", "status"}, {"status", "current"}, {"applied", appliedJson()}, {"documentEpoch", hooked_ ? Json(document_) : Json(nullptr)}, {"sourceEpoch", hooked_ ? Json(source_) : Json(nullptr)}}, from); return; }
+  if (!query.contains("commandId") || !commandToken(query["commandId"])) { reply({{"phase", "status"}, {"status", "invalid"}, {"applied", appliedJson()}}, from); return; }
   for (const auto& [known, entry] : receipts_) if (Json(known) == query["commandId"]) { reply(entry.at("receipt"), from); return; }
   const bool pending = command_ && (*command_)["commandId"] == query["commandId"];
   reply({{"phase", "status"}, {"status", pending ? "pending" : "unknown"}, {"commandId", query["commandId"]}, {"applied", appliedJson()}}, from);
