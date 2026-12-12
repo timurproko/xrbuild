@@ -5,6 +5,7 @@ import { applyTabOrder } from './tab-reorder.js';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING } from './platform-declarations.js';
+import { runParameterTags } from './run-parameter-summary.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
@@ -3094,13 +3095,17 @@ async function chooseRunPreset(projectId, id) {
 }
 const runValueChips = (values) => {
   const inputs = { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands', controller: 'Controllers' };
+  const input = { control: 'multi', value: values.inputs, optionLabels: inputs, emptyLabel: 'No input' };
   if (values.headset) {
     const h = values.headset;
-    return [values.inputs.map(name => inputs[name] ?? name).join(', ') || 'No input',
-      ...(h.hands ? [h.handRay ? 'Hand ray' : 'Hand ray off'] : []),
-      ...(h.controllers ? [CONTROLLER_MODEL_LABELS[h.controllerModels]] : [])];
+    return runParameterTags([input,
+      { control: 'switch', label: 'Hand ray', value: h.handRay, visible: h.hands },
+      { control: 'select', value: h.controllerModels, optionLabels: CONTROLLER_MODEL_LABELS, visible: h.controllers }]);
   }
-  return [runDisplayLabel(values), values.flat ? '2D' : '3D', values.display !== 'desktop' || values.fullscreen ? 'Fullscreen' : 'Windowed', values.inputs.map((name) => inputs[name] ?? name).join(', ') || 'No input'];
+  // Desktop and Browser: their fields in field order, Display, Input, then the Fullscreen and 2D switches.
+  return runParameterTags([{ control: 'select', value: runDisplayLabel(values) }, input,
+    { control: 'switch', label: 'Fullscreen', value: values.fullscreen },
+    { control: 'switch', label: '2D', value: values.flat }]);
 };
 function runDisplayLabel(values) {
   if (values.display === 'desktop') return state.monitors.find((screen) => screen.index === values.monitor)?.name ?? (values.monitor ? `Monitor ${values.monitor + 1}` : 'Primary monitor');
