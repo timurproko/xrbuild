@@ -2,7 +2,42 @@
 
 A managed **Desktop** run with enabled mouse or keyboard input provisions a separate authenticated read-only native source. The current main document must match the core launch's exact root/approved-child route. Its source appears in `deliveredAppInputV1.sources()` after the private renderer handshake; valid clock mapping makes it observable even when input is idle. Ordinary browsers, packages, foreign frames/routes and retired documents cannot register it.
 
-This is **observation only**, not clip capture or playback. Sources always declare `captureReady:false` and `control:{supported:false}`. No initial application receipt is manufactured and legacy Pause echoes grant no authority. Consumer-applied Pause/Resume is a separate follow-up; the recorder still refuses enabled digital capture. No visible per-kind UI is added.
+This is observation plus applied Pause/Resume, not clip capture or playback. The recorder still refuses enabled digital capture: writing mouse and keyboard tracks into clips is a separate follow-up. No visible per-kind UI is added.
+
+## Applied Pause and Resume
+
+**The hook.** For a run with this source, the observer installs a private document frame hook before app scripts. It wraps `requestAnimationFrame` and `cancelAnimationFrame` with the same semantics as the runtime frame pause: held callbacks are requested again on Resume, and the last frame stays on screen. The hook lasts as long as the document, so retiring observation neither releases nor freezes frames. The host never publishes `kPause=1` to such a page, so there is no second, unwitnessed hold. Runs without the source keep `kSetPause`/`kPause` unchanged.
+
+**Limits of the hook.**
+- An app that replaces `requestAnimationFrame` after load bypasses the hook, as it bypasses the runtime hold.
+- The new document of a paused run renders frames until its grant applies the hold.
+
+**Commands.** The panel sends `kSetAppliedPause` (108) on the host channel: `{version:1, runEpoch, documentEpoch, sourceEpoch, commandId, revision, baseRevision, paused}`.
+- The host requires the current document and source, `revision == applied + 1` and `baseRevision == applied`, with one pending command at a time.
+- A duplicate id with identical content returns the cached receipt. A reused id with different content is refused as `conflict`.
+- Other refusals are `stale-document`, `revision`, `pending`, `document-replaced` and `document-retired`. A refusal consumes no state.
+- The hook applies the edge in its own renderer task, after every event already dispatched. Controls are still serviced while frames are held.
+
+**Receipts.**
+- The hook publishes an in-band `control` record that takes the next document `sequence` and carries per-kind `sourceSequences` watermarks. This is a half-open frontier: a publication with a lower sequence precedes the edge, a higher one follows it, and the record itself classifies no input.
+- The host then publishes the result as `kPauseApplied` (20). `kAppliedPauseStatus` (109, `{commandId}`) answers with the cached receipt, or with `pending` or `unknown` plus the host's applied state.
+- A grant carries the run's applied state. The hook applies it before `register`, and `register.control` is the only initial receipt.
+
+**Uncertainty, reconciliation and retirement.**
+- At intent the producer publishes a handle event `{kind:'control', phase:'intent', afterSequence}` and `control.known:false`, and the run's capture state becomes `pauseKnown:false`.
+- Input after `afterSequence` stays unclassified until the matching applied record. Consumers exclude it and never backfill it.
+- A lost or held host result is reconciled from the in-band record, or by one status query. A command is never resent.
+- A newer command is refused (409) while one is uncertain. Results whose run, document, command or revision is not current are ignored and counted.
+- If no applied record arrives within 5000 monotonic ms of intent, the source ends with terminal `control-unconfirmed` and leaves discovery. The app, its run and the host channel keep running, and later commands still change state only through receipts.
+
+**Readiness.** `captureReady` is true only while all of these hold:
+- the source is registered with a valid clock mapping;
+- the control state is verified, either the registration's initial state or a later applied record;
+- every enabled kind is a supported mouse or keyboard kind;
+- no control is pending;
+- the source is not retired.
+
+Legacy echoes and host results never grant readiness, and readiness does not enable clip capture by itself.
 
 The selected extension's optional Node capability exposes `sources()`, `subscribeSources(listener)` and `observe({sourceId,sourceEpoch,documentEpoch},{signal?})`. A handle has `startAfterSequence`, one pending asynchronous `read()` and `close()`. Snapshots/events are immutable owned copies. The browser-safe type-only `@xr-build/plugin-api/delivered-input` entry exports no runtime or registration/injection functions. Discovery/observation opens no device, starts no app and acquires no capture/replay reservation.
 

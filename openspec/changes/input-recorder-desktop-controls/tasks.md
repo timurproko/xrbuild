@@ -21,6 +21,6 @@ Read design.md "Start here" first. Synthetic events only; no clip writing, recor
 
 ## 4. Sources report captureReady:true only with verified applied-control participation
 
-- [ ] 4.1 Widen `DeliveredSource.captureReady`/`DeliveredControl`/`DeliveredEvent` types and plugin-api type exports; compute readiness from registration, clock mapping, initial applied state, supported enabled kinds and no pending control; keep the recorder refusing digital kinds with the clip-integration reason.
-- [ ] 4.2 Update `docs/desktop-delivered-input.md` (controls, frontiers, retirement, IME/capture-loss faults, acceptance limits) and the recorded-input contract delivery notes.
-- [ ] 4.3 Build every native target fresh and pass the CI-critical gates listed in design.md checkpoint 5; record exact results in the PR report.
+- [x] 4.1 Widen `DeliveredSource.captureReady`/`DeliveredControl`/`DeliveredEvent` types and plugin-api type exports; compute readiness from registration, clock mapping, initial applied state, supported enabled kinds and no pending control; keep the recorder refusing digital kinds with the clip-integration reason.
+- [x] 4.2 Update `docs/desktop-delivered-input.md` (controls, frontiers, retirement, IME/capture-loss faults, acceptance limits) and the recorded-input contract delivery notes.
+- [x] 4.3 Build every native target fresh and pass the CI-critical gates listed in design.md checkpoint 5; record exact results in the PR report.
