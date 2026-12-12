@@ -7,7 +7,9 @@ const ui = path.resolve(import.meta.dirname, '..', 'ui');
 test('Publish and Build separate publication from package actions without a standalone web build button', async () => {
   const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
   const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
-  const platformSave = app.slice(app.indexOf('function savePlatformChoice'), app.indexOf('async function rebasePublicationSettings'));
+  const platformSave = app.slice(app.indexOf('async function writePlatformChoice'), app.indexOf('const platform = createPlatformAdapters'));
+  // Platform presses, queued writes and rebases are decided by platform-state.js; platform-adapters.js performs them.
+  const [platformState, platformAdapters] = await Promise.all(['platform-state.js', 'platform-adapters.js'].map((file) => fs.readFile(path.join(ui, file), 'utf8')));
   assert.match(app, /id="act-\$\{actionName\}" class="action-button"/, 'Publish and Unpublish share one compact action button');
   assert.match(app, /const actionName = published && versioned \? 'update' : 'publish';/, 'a release-capable publisher updates in place; a legacy publisher publishes again; the form has no Unpublish');
   assert.doesNotMatch(app, /id="act-unpublish"/, 'Unpublish is the Live row button only');
@@ -80,14 +82,17 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(await fs.readFile(path.join(ui, 'style.css'), 'utf8'), /\.settings-toolbar \{ display: grid; grid-template-columns: minmax\(0, auto\) 1fr auto; align-items: end;/, 'run options align with the titled tab row');
   assert.match(app, /const packaging = p\.packagingChoices\?\.\[/, 'every Platform choice uses preloaded packaging details');
   assert.match(app, /p\.packaging = packaging;[\s\S]*p\.publication = p\.publicationStandalone/, 'standalone publication controls are preloaded before rendering');
-  assert.match(app, /state\.savingPlatform = p\.id;[\s\S]*previewPlatformChoice\(p, choice\);[\s\S]*await api\('PUT'/, 'Platform controls render before their save completes');
-  assert.match(app, /if \(state\.savingPlatform === p\.id\) \{[\s\S]*state\.queuedPlatform = \{ projectId: p\.id, choice, waiters \};[\s\S]*previewPlatformChoice\(p, choice\);/, 'rapid Platform clicks render immediately and replace the queued choice');
-  assert.match(app, /if \(queued && queued\.choice !== choice\)[\s\S]*await runPlatformSave\(current, queued\.choice, queued\.waiters\)/, 'only the latest queued Platform choice is persisted after the active save');
+  assert.match(platformState, /effects: \[\{ type: 'preview-platform', projectId, choice \}, \{ type: 'write-platform', projectId, choice \}\]/, 'Platform controls render before their save completes');
+  assert.match(app, /preview: \(p, choice\) => previewPlatformChoice\(p, choice\)/);
+  assert.match(platformState, /const queued = \{ choice: event\.choice, requests: \[\.\.\.\(write\.queued\?\.requests \?\? \[\]\), event\.request\] \};[\s\S]*?type: 'preview-platform', projectId, choice: event\.choice/, 'rapid Platform clicks render immediately and replace the queued choice');
+  assert.match(platformState, /if \(queued && queued\.choice !== write\.choice\)[\s\S]*?startWrite\(state, projectId, queued\.choice, queued\.requests\)/, 'only the latest queued Platform choice is persisted after the active save');
   assert.match(app, /async function rebasePlatformChoice[\s\S]*api\('GET', projectUrl\(p\.id\)\)[\s\S]*platformChoiceManifest\(p, latest\.manifest, choice\)[\s\S]*mtimeMs: latest\.manifestMtimeMs/, 'a stale Platform save rebases the choice onto current settings');
-  assert.match(platformSave, /const rebased = queued\?\.choice \?\? choice;\s*await rebasePlatformChoice\(p, rebased\)/, 'a conflicting Platform save retries the latest queued choice');
+  assert.match(platformState, /const rebasing = write\.queued\?\.choice \?\? write\.choice/, 'a conflicting Platform save retries the latest queued choice');
+  assert.match(platformSave, /async function rebasePlatformWrite\(projectId, choice\) \{\s*await rebasePlatformChoice\(/);
   assert.doesNotMatch(platformSave, /Settings changed on disk/, 'background Platform saves never open the generic conflict dialog');
   assert.doesNotMatch(app, /state\.savingPlatform === p\.id \|\| button\.disabled/, 'a pending save does not ignore later Platform clicks');
-  assert.match(app, /p\.manifest = previous;[\s\S]*p\.packaging = previousPackaging;[\s\S]*renderDetail\(true\);/, 'a failed Platform save restores the prior controls');
+  assert.match(app, /Object\.assign\(base\.project, \{ manifest: base\.manifest, packaging: base\.packaging, publication: base\.publication \}\);\s*renderDetail\(true\);/, 'a failed Platform save restores the prior controls');
+  assert.match(platformAdapters, /if \(effects\.some\(other => other\.type === 'write-platform' && other\.projectId === p\.id\)\) bases\.set\(p\.id, io\.snapshot\(p\)\)/);
   assert.doesNotMatch(app, /<legend>Platform/);
   assert.doesNotMatch(app, /class="row settings-header"/);
   assert.match(app, /Unpublish WebXR app\?/);
@@ -116,7 +121,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /pkg\.channel === channel && \(pkg\.id === packageId \|\| pkg\.id === null\)/, 'package history follows the current package channel and identity, and keeps a package whose identity cannot be read');
   assert.match(app, /packages\.closest\('\.package-history'\)\.hidden = rows\.length === 0/, 'empty package history and its divider are hidden');
   assert.match(app, /if \(!p\.packaging\?\.setupSupported\) return \{ state: 'ready' \}/, 'legacy packagers keep the normal action');
-  assert.match(app, /state\.savingPlatform === p\.id\) return \{ state: 'checking' \}/, 'an unsaved Platform selection does not check the previous packager');
+  assert.match(app, /if \(platform\.saving\(p\.id\)\) return \{ state: 'checking' \}/, 'an unsaved Platform selection does not check the previous packager');
   assert.match(app, /state\.packageSetupChecks\.get\(key\) !== request\) return null/, 'outdated prerequisite responses cannot repaint the selected Platform');
   assert.match(app, /const isSetup = !recheckingReady && \(setupNeeded \|\| recheckingSetup\);[\s\S]*id="act-\$\{setupNeeded \|\| recheckingSetup \? 'package-setup' : 'package'\}"[\s\S]*\$\{isSetup \? 'Setup' : 'Build'\}<\/button>\$\{working \? busyAfter\(isSetup \? 'Setting up…' : 'Building…'\) : ''\}/, 'Setup replaces Build until tools are ready, and stays during a re-check');
   assert.match(app, /if \(acceptTerms && !\(await ask\([\s\S]*link: status\.termsUrl[\s\S]*Accept and install/, 'third-party terms require explicit consent and a link');

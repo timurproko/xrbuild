@@ -3,8 +3,9 @@
 import { pageLoading } from './page-loading.js';
 import { applyTabOrder } from './tab-reorder.js';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
-import { platformOrderSurface, platformSlotFor, platformSlotsFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
+import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
+import { createPlatformAdapters } from './platform-adapters.js';
 import { runParameterTags } from './run-parameter-summary.js';
 import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceNames, runView } from './run-page-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
@@ -89,13 +90,9 @@ const state = {
   page: ['plugins', 'settings'].includes(initialNavigationRequest.page) ? initialNavigationRequest.page : 'projects',
   dashboardScroll: 0,
   fieldErrors: {},
-  savingPlatform: null,
-  savingPlatformChoice: null,
-  queuedPlatform: null,
   queuedEmbed: null,
   /** The Embed choice being saved ({ projectId, platform }): its pill spins and takes no other press until it is saved. */
   embedSaving: null,
-  platformSaveDone: null,
 };
 
 // ---- API ----------------------------------------------------------------------------------
@@ -460,7 +457,7 @@ async function firstProjectsAnswer() {
   }
 }
 async function loadProjectsOnce() {
-  const sequence = ++projectsLoadSequence, slotEpoch = platformOrderEpoch;
+  const sequence = ++projectsLoadSequence, slotEpoch = platform.orderEpoch();
   const previousSelection = selected()?.id ?? null;
   // A failed first load must still reveal the dashboard and its recovery messages.
   let r;
@@ -504,13 +501,8 @@ async function loadProjectsOnce() {
   state.projects = r.projects.map(retainPublicationEdit);
   state.archived = (r.archived ?? []).map(retainPublicationEdit);
   state.projectProblems = r.problems ?? [];
-  const retainSlots = platformOrderPending || slotEpoch !== platformOrderEpoch;
-  const savedSlots = retainSlots ? { platformSlots: platformSlotsFor(state.layout, platformSlotMapping()), revision: state.layout.revision } : null;
-  state.layout = r.layout ?? { sections: [] };
-  if (savedSlots) {
-    Object.assign(state.layout, savedSlots); delete state.layout.platformOrder; delete state.layout.platformOrders;
-    for (const project of allProjects()) if (project.organizationRevision) project.organizationRevision = savedSlots.revision;
-  }
+  // An order saved or dropped since this load began keeps its slots and revision (platform-state.js).
+  platform.reorder({ type: 'projects-loaded', layout: r.layout ?? { sections: [] }, epoch: slotEpoch });
   state.unregistered = r.unregistered;
   if (emptyUserProjectWorkspace()) {
     state.view = 'projects';
@@ -1432,7 +1424,7 @@ function startProjectRun(p) {
   return startManagedRun(p, mode, flat, () => api('POST', `${projectUrl(p.id)}/run`, {
     mode, flat, fullscreen, monitor, ...(debugPreset ? { debugPreset } : {}),
     // From Build, the app shows the version Build shows for its own platform.
-    ...(runSurfacePins.get(p.id)?.surface === 'build' ? { versionFrom: runSurfacePins.get(p.id).choice } : {}),
+    ...(runPin(p.id)?.surface === 'build' ? { versionFrom: runPin(p.id).choice } : {}),
   }));
 }
 
@@ -1940,9 +1932,6 @@ const handsRunOnPlatform = (p, m) => !state.pluginsLoaded || !appHandAvailabilit
 const handsOffered = (p, m) => !state.pluginsLoaded || appHandAvailability(p, m).available;
 /** The inputs the platform's Input field shows: a saved Hands choice the platform cannot run is not one of them. */
 const offeredInputs = (p, m) => { const offered = handsOffered(p, m); return appInputs(m).filter(v => offered || v !== 'hand'); };
-let platformOrderQueue = Promise.resolve(), platformOrderPending = 0, deferredPlatformOrder = null, platformOrderSequence = 0, platformOrderEpoch = 0;
-let confirmedPlatformSlots = [];
-const platformOrderReceipts = new Set();
 const platformSlotMapping = () => pluginsView()?.platformSlotMapping ?? PLATFORM_SLOT_MAPPING;
 let platformWidthWatch = null;
 function syncPlatformSlotWidths() {
@@ -1962,46 +1951,6 @@ function syncPlatformOrderDOM() {
   if (buttons.every((button, index) => button.dataset.choice === wanted[index])) return;
   for (const choice of wanted) group.append(byChoice.get(choice));
   if (group.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
-}
-function acceptPlatformOrder(saved) {
-  platformOrderEpoch++;
-  state.layout.revision = saved.revision;
-  confirmedPlatformSlots = [...saved.platformSlots];
-  if (!platformOrderPending) state.layout.platformSlots = [...confirmedPlatformSlots];
-  delete state.layout.platformOrder; delete state.layout.platformOrders;
-  for (const p of allProjects()) if (p.organizationRevision) p.organizationRevision = saved.revision;
-}
-/** One revisioned slot order, shared across surfaces; never rediscover projects or replace Run fields. */
-function persistPlatformOrder(slots) {
-  const previous = platformSlotsFor(state.layout, platformSlotMapping());
-  if (slots.length === previous.length && slots.every((slot, index) => slot === previous[index])) { syncPlatformOrderDOM(); return; }
-  if (!platformOrderPending) confirmedPlatformSlots = [...previous];
-  const sequence = ++platformOrderSequence; platformOrderEpoch++;
-  state.layout.platformSlots = slots; syncPlatformOrderDOM();
-  platformOrderPending++;
-  platformOrderQueue = platformOrderQueue.catch(() => {}).then(async () => {
-    try {
-      const saved = await api('PATCH', '/api/layout/platform-slots', { revision: state.layout.revision, platformSlots: slots });
-      platformOrderReceipts.add(saved.revision);
-      if (platformOrderReceipts.size > 64) platformOrderReceipts.delete(platformOrderReceipts.values().next().value);
-      acceptPlatformOrder(saved);
-      if (sequence === platformOrderSequence) state.layout.platformSlots = [...confirmedPlatformSlots];
-    } catch (error) {
-      // A stale/failed write must recover the actual saved order, not another unconfirmed drag.
-      try { acceptPlatformOrder(await api('GET', '/api/layout/platform-slots')); } catch { /* offline: keep last confirmed order */ }
-      if (sequence === platformOrderSequence) {
-        state.layout.platformSlots = [...confirmedPlatformSlots];
-        syncPlatformOrderDOM();
-      }
-      toast({ id: 'platform-order-save', title: 'Not saved', message: error.message, tone: 'err' });
-    } finally {
-      platformOrderPending--;
-      if (!platformOrderPending && deferredPlatformOrder) {
-        const saved = deferredPlatformOrder; deferredPlatformOrder = null;
-        if (!platformOrderReceipts.has(saved.revision)) { acceptPlatformOrder(saved); syncPlatformOrderDOM(); }
-      }
-    }
-  });
 }
 /** Native platform drag visuals, shared horizontal geometry, and an immediate anywhere drop. */
 function wirePlatformDrag(group) {
@@ -2044,7 +1993,7 @@ function wirePlatformDrag(group) {
     if (!changed) return;
     if (group.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
     const order = buttons().map(button => button.dataset.choice);
-    persistPlatformOrder(platformSlotsAfterDrop(state.layout, order, surface, platformSlotMapping()));
+    platform.reorder({ type: 'order-drop', slots: platformSlotsAfterDrop(state.layout, order, surface, platformSlotMapping()) });
   };
   const cancel = event => { if (event.key === 'Escape') end(); };
   for (const button of buttons()) {
@@ -2673,7 +2622,7 @@ const packageSetupSettled = new Map((() => { try { return Object.entries(JSON.pa
 const packageSetupSettledStatus = new Map();
 function packageSetupStatus(p) {
   if (!p.packaging?.setupSupported) return { state: 'ready' };
-  if (state.savingPlatform === p.id) return { state: 'checking' };
+  if (platform.saving(p.id)) return { state: 'checking' };
   const key = setupKey(p);
   if (!state.packageSetup.has(key)) void refreshPackageSetup(p).catch(report);
   return state.packageSetup.get(key);
@@ -2798,64 +2747,73 @@ function packageAction(p) {
 
 const preferenceId = (p) => p?.preferenceKey ?? p?.id;
 const surfaceKey = () => 'panel.surface';
-const legacySurfaceChoiceKey = (p, surface) => `panel.surfaceChoice.${surface}.${preferenceId(p)}`;
 /**
  * Run and Build share one selected platform per project, by slot of the shared slot table (platform-declarations.js):
  * each surface shows the slot's own platform. It replaces the two per-surface choices, which are only read (the Run
- * tab's first) until the slot is first chosen; old data is never rewritten.
+ * tab's first) until the slot is first chosen; old data is never rewritten. Selection, saves, Run pins and the slot
+ * order are decided by platform-state.js; platform-adapters.js performs their effects through this page's IO.
  */
-const platformSlotKey = (p) => `panel.platformSlot.${preferenceId(p)}`;
-const slotSurface = (surface) => surface === 'display' ? 'run' : surface;
-const slotOfChoice = (choice, surface) => Object.entries(platformSlotMapping()).find(([, slot]) => slot[slotSurface(surface)] === choice)?.[0] ?? null;
-function sharedPlatformSlot(p) {
-  const stored = localStorage.getItem(platformSlotKey(p));
-  if (stored && platformSlotMapping()[stored]) return stored;
-  for (const surface of ['display', 'build']) {
-    const legacy = localStorage.getItem(legacySurfaceChoiceKey(p, surface)), slot = legacy && slotOfChoice(legacy, surface);
-    if (slot) return slot;
-  }
-  return null;
+const projectById = (id) => allProjects().find((project) => project.id === id) ?? null;
+/** What the selection decisions know of a project: its platform, each surface's offered platforms and tab facts. */
+function platformFacts(p) {
+  const m = p.manifest, display = choicesForSurface(p, 'display');
+  return { id: p.id, preferenceId: preferenceId(p), kind: m?.kind, current: platformChoiceOf(m), options: { display, build: choicesForSurface(p, 'build') },
+    publishShown: publishTabShown(p), componentsPending: !!componentsPending(p),
+    // Launch only: a packaged WebXR platform does not run here, and Publish never takes one (it shows the app as it runs).
+    packagedHeadset: isPackagedHeadset(m), headsetChoices: display.filter(headsetChoice) };
 }
+const platformFailure = (error) => error instanceof ApiError
+  ? { status: error.status, needsConfirm: !!error.data?.details?.needsConfirm, ...(error.status === 400 && error.data?.fields ? { fields: error.data.fields } : {}) } : {};
+/** One platform write: after any field write of the app, onto the saved manifest; the projects reload before it settles. */
+async function writePlatformChoice(projectId, choice) {
+  // Embed cannot start while this platform save is pending. Conversely, an earlier Embed
+  // write must finish before this whole-manifest write reads its base and starts.
+  while (settingsWriter.entry(projectId)?.running) await settingsWriter.entry(projectId).running;
+  if (settingsWriter.entry(projectId)?.error) throw settingsWriter.entry(projectId).error;
+  const current = await api('GET', projectUrl(projectId));
+  const { next } = platformChoiceManifest(projectById(projectId) ?? current, current.manifest, choice);
+  await api('PUT', `${projectUrl(projectId)}/manifest`, { manifest: next, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision });
+  state.fieldErrors = {};
+  await loadProjects();
+}
+/** A write refused as stale (409): the choice is written again onto the latest manifest. */
+async function rebasePlatformWrite(projectId, choice) {
+  await rebasePlatformChoice(projectById(projectId) ?? { id: projectId }, choice);
+  state.fieldErrors = {};
+  state.dirty = false;
+  await loadProjects();
+}
+const renderPlatformChange = (id, animate) => { if (selected()?.id !== id) return; if (animate) animateDetailHeights(() => renderDetail(true)); else renderDetail(true); };
+const platform = createPlatformAdapters({
+  storage: { get: (key) => localStorage.getItem(key), set: (key, value) => localStorage.setItem(key, value), remove: (key) => localStorage.removeItem(key) },
+  mapping: () => platformSlotMapping(), project: projectById, preferenceId, facts: platformFacts,
+  run: () => state.run, jobs: () => [...state.jobs.values()],
+  render: renderPlatformChange,
+  preview: (p, choice) => previewPlatformChoice(p, choice),
+  snapshot: (p) => ({ project: p, manifest: p.manifest, packaging: p.packaging, publication: p.publication }),
+  restore: (base) => {
+    if (selected() !== base.project) return;
+    Object.assign(base.project, { manifest: base.manifest, packaging: base.packaging, publication: base.publication });
+    renderDetail(true);
+  },
+  writeChoice: writePlatformChoice, rebaseChoice: rebasePlatformWrite, failure: platformFailure,
+  reloadProjects: async () => { state.dirty = false; await loadProjects(); },
+  fieldErrors: (fields) => { state.fieldErrors = Object.fromEntries(fields.map((field) => [field.field, field.message])); showFieldErrors(); },
+  refreshPackageSetup: (id) => { if (selected()?.id === id && selected()?.packaging?.setupSupported) void refreshPackageSetup(selected()).catch(report); },
+  layout: () => state.layout, setLayout: (layout) => { state.layout = layout; },
+  syncOrder: () => syncPlatformOrderDOM(),
+  organizationRevision: (revision) => { for (const p of allProjects()) if (p.organizationRevision) p.organizationRevision = revision; },
+  toast: (t) => toast(t),
+  writeOrder: ({ slots, revision }) => api('PATCH', '/api/layout/platform-slots', { revision, platformSlots: slots }),
+  readOrder: () => api('GET', '/api/layout/platform-slots'),
+});
 /** The platform the shared slot selects on this surface, or null when no slot is chosen yet. */
-const slotChoice = (p, surface) => { const slot = sharedPlatformSlot(p); return slot ? platformSlotMapping()[slot]?.[slotSurface(surface)] ?? null : null; };
-/** Counts platform intents (a platform press or a surface switch): only the latest one may roll the shared slot back. */
-/**
- * Per project: the latest platform press, surface switches since then, and the slot last confirmed before the pending
- * presses. Only the latest press rolls the shared slot back; a surface switch that follows it keeps that ownership
- * for a failed save, but a platform the switch itself saved is not a reason to roll back.
- */
-const platformPresses = new Map(), platformSwitches = new Map(), pressConfirmedSlots = new Map();
+const slotChoice = (p, surface) => platform.slotChoice(p, surface);
 /**
  * Choose a platform on a surface: the shared slot follows at once (both surfaces show it). When its save settles without
  * that platform saved (failed or refused) and nothing was chosen since, the slot goes back too, so both surfaces do.
  */
-async function choosePlatform(p, surface, choice) {
-  const key = platformSlotKey(p), slot = slotOfChoice(choice, surface);
-  const press = (platformPresses.get(p.id) ?? 0) + 1, switches = platformSwitches.get(p.id) ?? 0;
-  platformPresses.set(p.id, press);
-  if (!pressConfirmedSlots.has(p.id)) pressConfirmedSlots.set(p.id, localStorage.getItem(key));
-  if (slot) localStorage.setItem(key, slot);
-  // The settlement of the write that carried this press (queued presses included): the choice saved, or false.
-  let saved = false;
-  try {
-    saved = await savePlatformChoice(p, choice);
-  } finally {
-    if (platformPresses.get(p.id) !== press) {
-      // An earlier press whose own choice was saved is the slot a later failure goes back to.
-      if (saved === choice && pressConfirmedSlots.has(p.id) && slot) pressConfirmedSlots.set(p.id, slot);
-    } else {
-      const switched = (platformSwitches.get(p.id) ?? 0) !== switches, confirmed = pressConfirmedSlots.get(p.id);
-      pressConfirmedSlots.delete(p.id);
-      // Failed or refused: back to the last confirmed slot, whatever surface switches came between. A different saved
-      // choice without a switch (the press was replaced) does not keep its slot either.
-      if (saved === false || (!switched && saved !== choice)) {
-        if (confirmed === null || confirmed === undefined) localStorage.removeItem(key);
-        else localStorage.setItem(key, confirmed);
-        if (selected()?.id === p.id) renderDetail(true);
-      }
-    }
-  }
-}
+const choosePlatform = (p, surface, choice) => platform.press(p, surface, choice);
 const choicesForSurface = (p, surface) => platformChoices(p.manifest, pluginsView(), surface).options;
 /** Publish stays a tab while a component rebuild is pending: its publishers load only after the rebuild, so the tab shows locked instead of vanishing. */
 const publishTabShown = p => hasProjectPublishers(p) || !!componentsPending(p);
@@ -2864,95 +2822,19 @@ const publishTabShown = p => hasProjectPublishers(p) || !!componentsPending(p);
  * while the tab the person is on stays selected for the length of the run. Choosing a tab ends the pin; when the run
  * ends, Build gets its own platform back.
  */
-const runSurfacePins = new Map();
-async function releaseRunSurfacePins() {
-  for (const [id, pin] of [...runSurfacePins]) {
-    // A Run press still saving the Run platform and starting holds its pin: job and run events from elsewhere (another
-    // job's progress, a panel tab connecting) must not give Build its platform back under it.
-    if (pin.starting) continue;
-    if (state.run && state.run.phase !== 'idle' && state.run.projectId === id) continue;
-    // A run waiting in the job queue (or starting from it) reads the platform when it starts: the pin holds until then.
-    if ([...state.jobs.values()].some((job) => ['run', 'preview-run'].includes(job.kind) && job.projectId === id && ['queued', 'running'].includes(job.state))) continue;
-    if (pin.releasing) continue;
-    pin.releasing = true;
-    // Build gets its platform back while the tab is still pinned, so no render in between reads the Run platform
-    // as Build's (or the Build platform as Run's) remembered choice.
-    try {
-      const p = allProjects().find((project) => project.id === id);
-      if (p?.manifest && pin.surface === 'build' && platformChoiceOf(p.manifest) !== pin.choice && choicesForSurface(p, 'build').includes(pin.choice)) await savePlatformChoice(p, pin.choice);
-    } finally {
-      if (runSurfacePins.get(id) === pin) runSurfacePins.delete(id);
-      if (selected()?.id === id) renderDetail(true);
-    }
-  }
-}
-function projectSurface(p) {
-  const pinned = runSurfacePins.get(p.id);
-  if (pinned) return pinned.surface;
-  const current = platformChoiceOf(p.manifest);
-  const stored = localStorage.getItem(surfaceKey()) ?? localStorage.getItem(`panel.surface.${p.id}`);
-  if (stored === 'publish' && p.manifest?.kind === 'app' && publishTabShown(p)) return 'publish';
-  const saved = stored;
-  // A Build tab locked until rebuild stays Build whatever the app's platform is meanwhile (Browser has no Build).
-  if (saved === 'build' && componentsPending(p)) return 'build';
-  if ((saved === 'display' || saved === 'build') && choicesForSurface(p, saved).includes(current)) return saved;
-  if (choicesForSurface(p, 'display').includes(current)) return 'display';
-  if (choicesForSurface(p, 'build').includes(current)) return 'build';
-  return 'display';
-}
-/**
- * Publish shows the app as it runs: the Run tab's platform with its settings, never a Build-only platform's (Headset,
- * Station). Coming from Build, the app goes back to the Run tab's last choice (else the first one, Desktop), as the
- * Run tab itself does; Build gets its own platform back when it is selected again.
- */
-async function useRunPlatform(p) {
-  const options = choicesForSurface(p, 'display').filter(choice => projectSurface(p) !== 'publish' || !headsetChoice(choice)), current = platformChoiceOf(p.manifest);
-  if (!options.length || options.includes(current) && !isPackagedHeadset(p.manifest)) return;
-  const remembered = slotChoice(p, 'display');
-  await savePlatformChoice(p, remembered && options.includes(remembered) ? remembered : options[0]);
-}
+const runPin = (id) => platform.runPin(id);
+const releaseRunSurfacePins = () => platform.releasePins();
+/** The surface shown: a Run pin's, else the stored tab where it still fits the app's platform, else the platform's own. */
+const projectSurface = (p) => platform.surface(p);
 async function selectProjectSurface(p, surface) {
-  runSurfacePins.delete(p.id);
-  platformSwitches.set(p.id, (platformSwitches.get(p.id) ?? 0) + 1);
-  if (surface === 'publish') {
-    if (!publishTabShown(p)) return;
-    localStorage.setItem(surfaceKey(), surface);
-    animateDetailHeights(() => renderDetail(true));
-    await useRunPlatform(p);
-    // Persist an unambiguous default only on this explicit action, never on startup/re-render.
-    if (state.savingPlatform !== p.id && !p.manifest.publication?.publisher && p.publication?.publishers.length === 1) {
-      const publisher = $('#build-settings [name="publication.publisher"]');
-      if (publisher) {
-        publisher.value = p.publication.publishers[0].name;
-        publisher.dispatchEvent(new Event('change', { bubbles: true }));
-      }
+  await platform.switchSurface(p, surface);
+  // Publish: persist an unambiguous default publisher only on this explicit action, never on startup/re-render.
+  if (surface === 'publish' && projectSurface(p) === 'publish' && !platform.saving(p.id) && !p.manifest.publication?.publisher && p.publication?.publishers.length === 1) {
+    const publisher = $('#build-settings [name="publication.publisher"]');
+    if (publisher) {
+      publisher.value = p.publication.publishers[0].name;
+      publisher.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    return;
-  }
-  // Until a pending rebuild loads the packagers, Build's platforms are not known: the tab shows locked, and neither the
-  // app's platform nor Build's saved choice changes (it would fall back to Desktop and forget a Headset or Station).
-  if (surface === 'build' && componentsPending(p)) {
-    localStorage.setItem(surfaceKey(), surface);
-    animateDetailHeights(() => renderDetail(true));
-    return;
-  }
-  const options = choicesForSurface(p, surface);
-  if (!options.length) return;
-  const previous = localStorage.getItem(surfaceKey());
-  // The shared slot's platform on this surface; a surface that does not offer it shows its first platform without
-  // changing the slot, so the other surface still shows the slot's own.
-  const remembered = slotChoice(p, surface);
-  const current = platformChoiceOf(p.manifest);
-  const choice = remembered ? (options.includes(remembered) ? remembered : options[0]) : options.includes(current) ? current : options[0];
-  localStorage.setItem(surfaceKey(), surface);
-  try {
-    if (choice !== platformChoiceOf(p.manifest)) await savePlatformChoice(p, choice);
-    animateDetailHeights(() => renderDetail(true));
-  } catch (error) {
-    if (previous === null) localStorage.removeItem(surfaceKey());
-    else localStorage.setItem(surfaceKey(), previous);
-    renderDetail(true);
-    throw error;
   }
 }
 /** Run toggles are app-level so Desktop and standalone WebXR never disagree. */
@@ -3466,7 +3348,7 @@ function renderDetail(force = false) {
   const sm = buildLockedByRebuild ? settingsManifestFor(m, slotChoice(p, 'build') ?? 'host:') : m;
   const sp = sm === m ? p : { ...p, manifest: sm };
   // A run started from Build uses the Run tab's platform; Build's own platform stays selected on its tab meanwhile.
-  const buildPin = surface === 'build' && runSurfacePins.get(p.id)?.surface === 'build' ? runSurfacePins.get(p.id) : null;
+  const buildPin = surface === 'build' && runPin(p.id)?.surface === 'build' ? runPin(p.id) : null;
   // Its package fields too: the title and version of Build's own platform, never the Run platform's.
   const pinnedPackaging = buildPin ? p.packagingChoices?.[buildPin.choice] : null;
   const bp = pinnedPackaging ? { ...p, packaging: pinnedPackaging } : p;
@@ -3622,7 +3504,7 @@ function renderDetail(force = false) {
     const version = $('#act-version')?.value.trim();
     showProgressDialog('package', null);
     try {
-      while (state.savingPlatform === p.id) await state.platformSaveDone;
+      await platform.settled(p.id);
       // A title typed just before Build saves on its blur: the package is built with it, not the one saved before.
       while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
       if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
@@ -3798,8 +3680,7 @@ function platformChoiceManifest(p, previous, choice) {
 }
 
 /** The platform a project is still saving (the newest click wins), or null. */
-const pendingPlatformChoice = (id) => state.savingPlatform !== id ? null
-  : state.queuedPlatform?.projectId === id ? state.queuedPlatform.choice : state.savingPlatformChoice;
+const pendingPlatformChoice = (id) => platform.pendingChoice(id);
 
 /**
  * A project list read while a platform save is in flight still holds the old platform. Keep showing the chosen one,
@@ -3852,10 +3733,10 @@ async function rebasePlatformChoice(p, choice) {
 /** Save the Embed choice for a platform, after any platform save of the same app, onto its saved manifest. */
 async function saveEmbed(p, platform, checked) {
   let project = p;
-  if (state.savingPlatform === p.id) {
+  if (platform.saving(p.id)) {
     // A platform save writes the whole manifest. Keep the choice shown, and write it onto the saved result.
     const queued = state.queuedEmbed = { projectId: p.id, platform, checked };
-    await state.platformSaveDone;
+    await platform.settled(p.id);
     if (state.queuedEmbed !== queued) return;
     project = allProjects().find((candidate) => candidate.id === p.id);
     if (!project?.manifest || packageEmbedded(project.manifest, platform) === checked) {
@@ -3893,7 +3774,7 @@ const embedSaving = (p, key = 'embed') => state.embedSaving?.projectId === p.id 
 
 /** Save one package choice for the platform after any platform save of the same app, onto every copy the page holds. */
 async function savePackageChoice(p, change) {
-  if (state.savingPlatform === p.id) await state.platformSaveDone;
+  await platform.settled(p.id);
   const project = allProjects().find((candidate) => candidate.id === p.id) ?? p;
   const previous = project.manifest, next = change(previous);
   const saving = settingsWriter.enqueue(project.id, previous, next);
@@ -3905,107 +3786,6 @@ async function savePackageChoice(p, change) {
 }
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
   ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);
-
-/**
- * Save a platform choice; while another platform save of the app runs, it is queued (the latest queued choice wins).
- * Resolves with the choice the write that carried it saved (a later queued choice or a rebase can replace it), resolves
- * false when that write was refused (409/400) or dropped, and rejects with the error when its own write failed.
- */
-function savePlatformChoice(p, choice) {
-  return new Promise((resolve, reject) => {
-    const waiter = { resolve, reject };
-    if (state.savingPlatform === p.id) {
-      const waiters = state.queuedPlatform?.projectId === p.id ? state.queuedPlatform.waiters : [];
-      waiters.push(waiter);
-      state.queuedPlatform = { projectId: p.id, choice, waiters };
-      previewPlatformChoice(p, choice);
-      return;
-    }
-    state.platformSaveDone = runPlatformSave(p, choice, [waiter]);
-  });
-}
-/** Settle the presses a platform write carried: the saved choice, false when refused, or the write's error. */
-function settlePlatformWaiters(waiters, outcome, error = null) {
-  for (const waiter of waiters ?? []) { if (error) waiter.reject(error); else waiter.resolve(outcome); }
-}
-
-/** One platform write and any choice queued during it. Never rejects: every carried press is settled instead. */
-async function runPlatformSave(p, choice, waiters = []) {
-  const previous = p.manifest;
-  const previousPackaging = p.packaging;
-  const previousPublication = p.publication;
-  state.savingPlatform = p.id;
-  state.savingPlatformChoice = choice;
-  state.queuedPlatform = null;
-  previewPlatformChoice(p, choice);
-  try {
-    // Embed cannot start while this platform save is pending. Conversely, an earlier Embed
-    // write must finish before this whole-manifest write reads its base and starts.
-    while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
-    if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
-    const current = await api('GET', projectUrl(p.id));
-    const { next: savedNext } = platformChoiceManifest(p, current.manifest, choice);
-    await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: savedNext, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision });
-    state.fieldErrors = {};
-    await loadProjects();
-    const queued = state.queuedPlatform?.projectId === p.id ? state.queuedPlatform : null;
-    state.savingPlatform = null;
-    state.queuedPlatform = null;
-    settlePlatformWaiters(waiters, choice);
-    if (queued && queued.choice !== choice) {
-      const current = allProjects().find((project) => project.id === p.id);
-      if (current) await runPlatformSave(current, queued.choice, queued.waiters);
-      else settlePlatformWaiters(queued.waiters, false);
-      return;
-    }
-    settlePlatformWaiters(queued?.waiters, choice);
-    if (selected()?.id === p.id && selected()?.packaging?.setupSupported) void refreshPackageSetup(selected()).catch(report);
-    animateDetailHeights(() => renderDetail(true));
-  } catch (e) {
-    let error = e;
-    const queued = state.queuedPlatform?.projectId === p.id ? state.queuedPlatform : null;
-    if (error instanceof ApiError && error.status === 409 && !error.data?.details?.needsConfirm) {
-      try {
-        const rebased = queued?.choice ?? choice;
-        await rebasePlatformChoice(p, rebased);
-        state.fieldErrors = {};
-        state.dirty = false;
-        await loadProjects();
-        state.savingPlatform = null;
-        state.queuedPlatform = null;
-        settlePlatformWaiters(waiters, rebased); settlePlatformWaiters(queued?.waiters, rebased);
-        if (selected()?.id === p.id && selected()?.packaging?.setupSupported) void refreshPackageSetup(selected()).catch(report);
-        renderDetail(true);
-        return;
-      } catch (retryError) {
-        error = retryError;
-      }
-    }
-    state.savingPlatform = null;
-    if (state.queuedPlatform?.projectId === p.id) state.queuedPlatform = null;
-    // A queued choice is dropped with the failed write: its presses learn it was not saved (one error is shown).
-    settlePlatformWaiters(queued?.waiters, false);
-    if (error instanceof ApiError && error.status === 409) {
-      state.dirty = false;
-      await loadProjects();
-      settlePlatformWaiters(waiters, false);
-      return;
-    }
-    if (selected() === p) {
-      p.manifest = previous;
-      p.packaging = previousPackaging;
-      p.publication = previousPublication;
-      renderDetail(true);
-    }
-    if (error instanceof ApiError && error.status === 400 && error.data?.fields) {
-      state.fieldErrors = Object.fromEntries(error.data.fields.map((field) => [field.field, field.message]));
-      showFieldErrors();
-      settlePlatformWaiters(waiters, false);
-      return;
-    }
-    settlePlatformWaiters(waiters, false, error);
-  }
-}
 
 async function rebasePublicationSettings(p, desired, confirm = []) {
   let conflict = null;
@@ -5751,7 +5531,7 @@ function connect() {
     // Starting or stopping changes which settings are editable and drops a stopped run's temporary values.
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
-    if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (runSurfacePins.size) void releaseRunSurfacePins().catch(report); }
+    if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (platform.pinned()) void releaseRunSurfacePins().catch(report); }
     renderRun();
     renderDetail(toggled);
     // Whatever the render kept, the saved-settings lock follows the run state.
@@ -5767,14 +5547,10 @@ function connect() {
     // launching -> running: the list and the project header show the run state too.
     if (!wasUp && s.pageFps != null) { renderProjects(); renderDetail(); }
   });
-  es.addEventListener('job', () => { renderJobsSoon(); if (runSurfacePins.size && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
+  es.addEventListener('job', () => { renderJobsSoon(); if (platform.pinned() && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
   es.addEventListener('job-line', () => renderJobsSoon());
   on('packages-changed', () => loadPackages().catch(report));
-  on('platform-slots-changed', saved => {
-    if (platformOrderPending) { deferredPlatformOrder = saved; return; }
-    if (platformOrderReceipts.has(saved.revision)) return;
-    acceptPlatformOrder(saved); syncPlatformOrderDOM();
-  });
+  on('platform-slots-changed', saved => platform.reorder({ type: 'order-incoming', saved }));
   on('projects-changed', () => {
     loadProjects().catch(report);
     loadPackages().catch(report);
@@ -5919,25 +5695,13 @@ $('#run-dock button:not([data-run-pause])').addEventListener('click', action(asy
   const p = selected();
   if (!p || $('#run-dock button').disabled) return;
   if (projectRunning(p)) return stopManagedRun();
-  // From Build or Publish the app runs what Run selects (its platform and preset), and the tab stays where it is.
-  if (!choicesForSurface(p, 'display').includes(platformChoiceOf(p.manifest)) || isPackagedHeadset(p.manifest)) {
-    const pin = { surface: projectSurface(p), choice: platformChoiceOf(p.manifest), starting: true };
-    runSurfacePins.set(p.id, pin);
-    try {
-      // A platform save still in progress (a choice just made) queues this one: the run reads the saved platform, so
-      // it starts only when every save has landed.
-      await useRunPlatform(p);
-      while (state.savingPlatform === p.id) await state.platformSaveDone;
-      const current = selected();
-      if (current?.id !== p.id) return;
-      return await startProjectRun(current);
-    } finally {
-      pin.starting = false;
-      if (!state.run || state.run.phase === 'idle' || state.run.projectId !== p.id) await releaseRunSurfacePins();
-    }
-  }
-  while (state.savingPlatform === p.id) await state.platformSaveDone;
-  const current = selected();
-  if (current?.id !== p.id) return;
-  return startProjectRun(current);
+  // From Build or Publish the app runs what Run selects (its platform and preset), and the tab stays where it is: a pin
+  // holds the tab while Run's platform saves and the run starts (platform-state.js decides whether one is needed). A
+  // platform save still in progress (a choice just made) queues this one: the run reads the saved platform, so it starts
+  // only when every save has landed.
+  return platform.runPress(p, () => {
+    const current = selected();
+    if (current?.id !== p.id) return;
+    return startProjectRun(current);
+  });
 }));
