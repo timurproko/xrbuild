@@ -65,7 +65,7 @@ A version 1 store (user schemas only) is read with the shipped presets ahead of 
 
 ## In a build
 
-Every WebXR output (package, preview, publication and source export) carries the resolved mapping in its page:
+WebXR staged pages (package inputs, previews, publications and source exports) carry the resolved mapping. A Headset APK is only a launcher: the **published page**, not its local package input, owns the mapping used on the device:
 
 ```html
 <!--app-controller-mapping--><script>globalThis.__APP_CONTROLLER_MAPPING__={…};
@@ -83,7 +83,9 @@ runtime.onControllerAction((e) => {
 });
 ```
 
-A schema edit reaches an app at its next build or preview; a running app keeps the mapping it started with.
+A schema edit reaches a preview on its next load. For Headset, choose the app's Run preset or Custom settings on Build, then **Publish**: it stamps those input settings and the app's resolved LEFT/RIGHT bindings and revision into the actual published page, even though Publish shows another Run platform. Mapping choice is app-owned, not stored inside the Run preset.
+
+Changing either controller's bindings (even under the same schema ID), input membership, Controller models or Hand ray requires **re-publishing**. Rebuilding the APK alone does not apply those changes. An installed launcher at the same published address picks them up on its next page load without an APK rebuild solely for settings; a running app keeps its starting mapping. Build still checks only whether the app has a live publication, not whether local settings or source match it.
 
 ## Settings → Controllers
 

@@ -75,6 +75,8 @@ import { runUpdate, updateStatus, type UpdateDeps, type UpdateStatus } from './u
 import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
+import { classifyRecord } from '../ui/run-model.js';
+import { selectPlatform, switchRunSettings } from '../ui/platform-choice.js';
 import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
 import { compatibleLaunchUrl, launchParameters } from '@app/runtime/core';
@@ -1932,11 +1934,23 @@ ${target.identity.slug}`;
    * stable version above its highest retained one; the decision (version, catalog revision) is captured now and
    * rechecked by the publisher before it mutates anything. Legacy publishers keep their unversioned publish.
    */
-  async publish(p: Project, body: { version?: unknown; expectedRevision?: unknown } = {}): Promise<Job> {
+  async publish(p: Project, body: { version?: unknown; expectedRevision?: unknown; runPreset?: unknown; run?: unknown } = {}): Promise<Job> {
     return this.withPluginServices(async () => this.preparePublish(await this.prepareProject(p), body));
   }
-  private async preparePublish(p: Project, body: { version?: unknown; expectedRevision?: unknown }): Promise<Job> {
-    const { m, publisher, identity, snapshot } = this.publicationTarget(p);
+  private async preparePublish(p: Project, body: { version?: unknown; expectedRevision?: unknown; runPreset?: unknown; run?: unknown }): Promise<Job> {
+    const { m: own, publisher, identity, snapshot } = this.publicationTarget(p);
+    // Publish sits on the Run platform, not the selected Build slot. Project only a checked published WebXR owner;
+    // never accept a caller's manifest, change the saved platform or substitute Browser/Desktop Run values.
+    const run = await this.packageRun(body);
+    let m = own;
+    if (run) {
+      const found = classifyRecord(this.runRegistry(), run.values), entry = 'entry' in found ? found.entry : null;
+      const build = entry?.builds, packager = build?.platform ? packagerFor(this.packagers, build.platform)?.packager : undefined;
+      if (!build?.platform || build.target !== 'webxr' || !packager || !publishedOnly(packager))
+        throw new HttpError(400, 'Publication Run values require an available published Headset platform');
+      const choice = `${build.target}:${build.platform}`;
+      m = withPackageRun(switchRunSettings(own, selectPlatform(own, choice), choice), run.values, this.runRegistry());
+    }
     const unconfigured = publisherUnconfigured(publisher);
     if (unconfigured) throw new HttpError(409, unconfigured, { configuration: true });
     const errors = publisher.validate(identity);
@@ -1944,6 +1958,8 @@ ${target.identity.slug}`;
     const selection = await this.effectiveSelection(m, 'webxr');
     const controllers = await this.appControllerMapping(m);
     const build = async (ctx: JobContext) => {
+      if (run) ctx.line(run.source);
+      if (run?.warning) ctx.line(`Warning: ${run.warning}`);
       if (selection.handSkipped) ctx.line(selection.handSkipped);
       if (controllers) for (const line of controllerMappingLog(controllers)) ctx.line(line);
       if (m.scripts?.build) {
