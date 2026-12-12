@@ -374,6 +374,7 @@ export class HostRunner extends EventEmitter {
   private handReservation: HandAcquisitionReservation | null = null;
   private startEpoch = 0;
   private pauseWork: Promise<void> = Promise.resolve();
+  private appliedPauseCalls = 0;
   rawPublications: RawHandPublicationBroker | null = null;
   deliveredInputs: DeliveredAppInputBroker | null = null;
   private deliveredObserver: DeliveredProducer | null = null;
@@ -810,9 +811,9 @@ export class HostRunner extends EventEmitter {
     // One status query keyed by the command: never a resend.
     try { this.settleAppliedPause(run, await exchange(url, APPLIED_PAUSE_STATUS, { commandId: pending.commandId, authority: run.authority }, r => r.runEpoch === run.runEpoch && r.commandId === pending.commandId)); } catch { /* still unknown */ }
   }
-  private async setAppliedPaused(run: AppliedPauseRun, paused: boolean, exchange: AppliedPauseExchange): Promise<void> {
-    const epoch = this.startEpoch, url = this.s.channelUrl!;
+  private async setAppliedPaused(run: AppliedPauseRun, paused: boolean, exchange: AppliedPauseExchange, epoch: number, url: string): Promise<void> {
     const current = () => this.startEpoch === epoch && this.s.phase === 'running' && this.s.channelUrl === url && this.appliedPause === run;
+    if (!current()) throw new Error('Pause target retired');
     if (run.pending) { await this.reconcileAppliedPause(run, url, exchange); if (!current()) throw new Error('Pause target retired'); if (run.pending) throw new Error('Previous Pause application is unverified'); }
     let command: AppliedPauseCommand;
     try { command = run.producer.command(paused); }
@@ -850,8 +851,15 @@ export class HostRunner extends EventEmitter {
   /** Pause holds the running app's frame loop; the last frame stays on screen until Resume. */
   async setPaused(paused: boolean, send = sendSetPause, exchange: AppliedPauseExchange = exchangeAppliedPause): Promise<void> {
     if (this.s.phase !== 'running' || !this.s.channelUrl) throw new Error('no native app is running');
-    if (this.appliedPause) return this.setAppliedPaused(this.appliedPause, paused, exchange);
     const epoch=this.startEpoch,url=this.s.channelUrl;
+    // One Pause application at a time, as on the legacy path: a second call never interleaves its status query or command
+    // with an edge still in flight, so the panel's paused state follows the host's applied order.
+    if (this.appliedPause) {
+      // Idle: start now, so uncertainty is still published at intent, synchronously with the call. Busy: queue behind.
+      const run=this.appliedPause,start=()=>this.setAppliedPaused(run,paused,exchange,epoch,url);
+      const work=this.appliedPauseCalls>0?this.pauseWork.catch(()=>{}).then(start):start();
+      this.appliedPauseCalls++;const tracked=work.finally(()=>{this.appliedPauseCalls--;});this.pauseWork=tracked;return tracked;
+    }
     const current=()=>this.startEpoch===epoch&&this.s.phase==='running'&&this.s.channelUrl===url;
     const work=this.pauseWork.catch(()=>{}).then(async()=>{
       if(!current())throw new Error('Pause target retired');const sentAt=performance.now();

@@ -58,13 +58,30 @@ test('held past the reply: unknown until the in-band applied record, which then 
   a.record(a.calls[0].value);assert.equal(a.r.captureState()!.pauseKnown,true);assert.equal(a.r.state().paused,true);
   assert.deepEqual(a.calls.map(c=>c.type),[108,109]);assert.equal(a.producer.descriptor!.available,true);a.broker.close();
 });
-test('a newer command is refused while one is uncertain, and a refusal keeps the host applied state',async()=>{
+test('a newer command waits for the one in flight, and a refusal keeps the host applied state',async()=>{
   const a=applied();let release!:(r:AppliedPauseResult)=>void;
-  const first=a.r.setPaused(true,undefined,a.exchange(type=>type===108?new Promise(r=>release=r):Promise.resolve({kind:'control',runEpoch:'run-1',phase:'status',status:'pending',commandId:a.calls[0].value.commandId,applied:{paused:false,revision:0,commandId:null}})));
-  await flush();await assert.rejects(a.r.setPaused(false,undefined,a.exchange(async()=>({kind:'control',runEpoch:'run-1',phase:'status',status:'pending',commandId:a.calls[0].value.commandId}))),/unverified/);
-  assert.deepEqual(a.calls.map(c=>c.type),[108,109]);
+  const first=a.r.setPaused(true,undefined,a.exchange(type=>type===108?new Promise(r=>release=r):Promise.reject(new Error('unexpected'))));
+  await flush();const second=a.r.setPaused(false,undefined,a.exchange(async(_type,value)=>{a.record(value);return a.result(value);}));
+  await flush();await flush();assert.deepEqual(a.calls.map(c=>c.type),[108],'The second call sent nothing while the first edge was in flight');
   release(a.result(a.calls[0].value,'refused',{reason:'revision',applied:{paused:false,revision:0,commandId:null}}));await assert.rejects(first,/refused/);
-  assert.equal(a.r.state().paused,false);assert.equal(a.r.captureState()!.pauseKnown,true);assert.equal(a.producer.uncertain,false);a.broker.close();
+  await second;assert.equal(a.producer.uncertain,false);assert.deepEqual(a.calls.map(c=>[c.type,c.value.revision,c.value.paused]),[[108,1,true],[108,1,false]]);
+  assert.equal(a.r.state().paused,false);assert.equal(a.r.captureState()!.pauseKnown,true);a.broker.close();
+});
+test('two un-awaited Pause calls after observation retired apply in order and leave the panel state equal to the host',async()=>{
+  const a=applied();a.producer.close('invalid-input');
+  // A host whose hook applies one edge at a time: a command arriving while one is in flight is refused as pending.
+  let host={paused:false,revision:0,commandId:null as string|null},inFlight=false;
+  const exchange=a.exchange(async(type,value)=>{
+    if(type===109)return {kind:'control',runEpoch:'run-1',phase:'status',status:'current',applied:{...host},documentEpoch:'doc',sourceEpoch:'source'};
+    if(inFlight)return a.result(value,'refused',{reason:'pending',applied:{...host},sequence:undefined});
+    if(value.baseRevision!==host.revision)return a.result(value,'refused',{reason:'revision',applied:{...host},sequence:undefined});
+    inFlight=true;await new Promise(r=>setTimeout(r,20));inFlight=false;host={paused:value.paused,revision:value.revision,commandId:value.commandId};
+    return a.result(value,'applied',{sequence:null});
+  });
+  const outcomes=await Promise.all([a.r.setPaused(true,undefined,exchange),a.r.setPaused(false,undefined,exchange)].map(w=>w.then(()=>'resolved',(e:Error)=>e.message)));
+  assert.deepEqual(outcomes,['resolved','resolved']);
+  assert.deepEqual(host,{paused:false,revision:2,commandId:a.calls.at(-1)!.value.commandId});
+  assert.equal(a.r.state().paused,host.paused,'The panel state disagrees with the app');assert.equal(a.r.captureState()!.pauseKnown,true);a.broker.close();
 });
 test('unconfirmed past five seconds retires observation, not the run; later commands still use receipts',async()=>{
   const a=applied();
