@@ -28,7 +28,7 @@ test('offline embedded template precedes synthetic compilation/signing and serve
   assert.equal(await fs.readFile(path.join(dir,'app/src/main/assets/app/index.html'),'utf8'),'offline app');
   await assert.rejects(fs.access(path.join(dir,'twa-manifest.json')));
   const unsigned=path.join(dir,'app/build/outputs/apk/release/app-release-unsigned.apk');await fs.mkdir(path.dirname(unsigned),{recursive:true});await fs.writeFile(unsigned,await apkFixture(o.assets));compiled=true;
- });
+ },async o=>(await library.AndroidSdkTools.create()).apksigner(o.keystore,o.password,o.alias,o.password,o.aligned,o.signed));
  assert.equal(signed,true);assert.ok((await fs.stat(result)).size>0);
  await assert.rejects(createEmbeddedProject(path.join(root,'bad'),{...o,packageId:"x.y'; escape"}),/Invalid/);
 });

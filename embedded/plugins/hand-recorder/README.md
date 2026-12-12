@@ -12,7 +12,7 @@ When recordings exist, one fixed strip holds position and non-destructive In/Out
 
 **Current stage:** Record captures raw hands from an actual running Hands session or hands-only managed app through the passive `inputCaptureTargetsV1` / `rawHandPublicationsV1` capabilities. It never acquires or starts a provider. Fresh synchronized native publications are required to start; any enabled unsupported input kind (including mouse/keyboard) makes an app unavailable rather than silently recording a subset. Hands capture never observes orbit, panel, drawer or settings interactions. Technical `hand-recorder` ID, folder and config identity remain unchanged.
 
-Record keeps its round red icon and one-word **Record** tooltip; it is grey when unavailable. The same pressed button saves manually. The shared header displays plain red **Recording**, then plain **Saving**, with no top-bar timer/dots. While capturing/saving the fixed strip shows the live red position and **current / maximum**, without In/Out or available Play. The backend active-time deadline, not input arrivals, renderer frames or drawer visibility, enforces Max. Acknowledged target Pause freezes that clock and excludes paused publications; Resume creates a new clock segment. Pause edges publish synchronously, so a quick Pause/Resume cannot disappear between polls. Manual save, Max and target stop converge on one finalization; the new immutable clip is selected after metadata commit. If saving finishes during a rename, selection waits until the editor closes, then updates the highlighted/pressed row, transport and file actions together. Play/Stop remain unavailable pending the separate playback owner; no player/profile substitute is added.
+Record keeps its round red icon and one-word **Record** tooltip; it is grey when unavailable. The same pressed button saves manually. The shared header displays plain red **Recording**, then plain **Saving**, with no top-bar timer/dots. While capturing/saving the fixed strip shows the live red position and **current / maximum**, without In/Out or available Play. The backend active-time deadline, not input arrivals, renderer frames or drawer visibility, enforces Max. Acknowledged target Pause freezes that clock and excludes paused publications; Resume creates a new clock segment. Pause edges publish synchronously, so a quick Pause/Resume cannot disappear between polls. Manual save, Max and target stop converge on one finalization; the new immutable clip is selected after metadata commit. If saving finishes during a rename, selection waits until the editor closes, then updates the highlighted/pressed row, transport and file actions together. Play requires the acknowledged current standalone Hands target and a selected clip; Stop releases replay, not acquisition. Capture and playback share the same activity reservation and strip, and cannot run together. No player/profile substitute is added.
 
 Hands marks each Pause/Resume intent **unverified at its serialized control frontier**, before publishing the requested value. The owning consumer applies its actual view-freeze hook, then acknowledges the exact session/command/revision; only that acknowledgement restores `pauseKnown:true`. Lost replies reconcile by authenticated same-session reads, never by blindly replaying a write. Older commands/ACKs/reads and retired consumers cannot confirm a newer operation.
 
@@ -43,6 +43,37 @@ New raw identity is `xrbuild-input-session` v3: one duration/integrity/timeline 
 Each track declares source/epochs, capture fidelity, units, clock mappings, explicit known/unknown initial state and event/state/text bounds. Checkpoint/gap/focus/cancel/clock-segment events preserve state/evidence. Mouse is absolute surface input (no pointer lock); keyboard separates physical transitions and text transactions. Text has a monotonically increasing `transactionSequence`, transaction ID, intent/character/composition/commit/cancel phase and a single native-default or committed-edit route. It includes all delivered app typing, never field snapshots or independent clipboard reads. Clips may contain what was typed. Payloads must not enter logs, packages or exports.
 
 Bounds: 512 MiB raw, 600000 aggregate events, 16 tracks, 16384 sparse index entries, nesting 32, 128 KiB descriptor per track; hand event <=2 MiB, mouse <=16 KiB, keyboard <=128 KiB/text <=64 KiB, state <=256 items (track bounds can be lower). The reader keeps only byte/timing frontiers per track and at most two decoded payloads globally; it pins file identity/stat/hash and refuses mutation. Unknown fields/versions, malformed tails, lost sequences without gap evidence, invalid clocks and replay/derived origins refuse. Storage imports do not acquire input or enable Record/Play/Stop.
+
+## Backend replay scheduler
+
+`playback.mjs` consumes only the selected component's declared `input-recording-reader` export through the
+published plugin API. Library UUID/revision paths, metadata seconds versus verified header milliseconds,
+reader identity/hash and every admitted normalized envelope are checked before adoption. The scheduler has
+no parser or index. Raw v2 normalization belongs to the reader; original bytes/settings are never rewritten.
+Finalized incomplete integrity remains incomplete after Stop/Out. Only the authenticated currently running
+standalone Hands target is selected; no provider is started and no track/target chooser is added.
+
+The complete hands/state bridge preserves both source and track epochs, original clocks, bounded initial
+state/fidelity/clock mappings and full observations (including signed zero/empty hands). Multiple/unknown
+clock mappings never become one invented offset. Checkpoint/focus/cancel/clock-segment and explicit gaps
+keep clip/track order on the same global credit. Only non-activating negotiated boundary metadata is accepted;
+cleanup cannot impersonate a physical observation. Other tracks are reported unsupported. Any target-supported
+kind/mode/state/budget lacking a lossless bridge refuses the whole set before the gate changes; this is not a
+native mouse/typing normalizer. Larger storage descriptors/events are refused, never truncated to transport.
+
+One pending delivery and one next-event look-ahead pace against the common broker state/clock. Empty tails
+are declared, not guessed; unknown due progress buffers rather than dropping/catching up. An uncertain receipt
+is reconciled by exact committed sequence, never blind resend. A replacement cancels unsent work and settles
+its one reader iterator before checkpoint lookup/new iteration/close. Hand history is causal one second,
+2,000 observations/five wall seconds; no application state or historical action is replayed.
+
+The active library pin covers preflight and cleanup. File IO closes before final-tail dispatch or explicit
+source release; a seek after a known closed tail reopens only the same verified hash. Shared broker activity
+excludes capture until actual input cleanup/resync. Unverified cleanup remains busy. Owner abort delegates
+lease cleanup to that core authority while still closing owned iterator/reader work. Range changes alter the
+ACKed session range immediately, but revision-checked metadata publication waits until the active pin clears;
+other rename/delete/edit operations cannot invalidate an in-use raw file. Stop retains position and acquisition;
+explicit Play at Out restarts In and retains target Pause. The existing strip follows these ACKed states independently of its visibility. Opening/selecting never auto-Plays; held edits survive polls and cannot retarget a newer selection.
 
 ## Writer API and durability
 

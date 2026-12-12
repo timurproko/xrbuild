@@ -1,0 +1,8 @@
+Project adaptation of public controller reference art, pack v1.8, entry Controller_Pro_01.ai.
+Source SHA-256: c7abf4b97d5eb67083ee6c3f9ebf0b58afc0c3aa6172bad28df0b1623e89db36.
+
+Source vector paths were converted and cropped; retained outlines and transforms are unchanged. Branding and decorative details were removed and project input overlays added. This is a source-derived adaptation, not an independently drawn original. Reference artwork, vendor names and trademarks belong to their original owner; no affiliation or endorsement is implied.
+
+The reference pack permits images only to refer to the corresponding product in a video game or VR experience, including user manuals. Other uses, including merchandise, are not permitted. Do not imply partnership, sponsorship or endorsement, or associate the reference with pornography, illegal activities or material violating the owner's terms. The reference is provided as is, with warranties and liability disclaimed; no licence to the owner's name, trademarks, service marks, logos or designs is granted.
+
+Repository publication of this adaptation as panel controller-input reference was explicitly approved by the project owner on 2026-12-11. That approval does not grant broader rights to the source reference material.

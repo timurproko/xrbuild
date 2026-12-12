@@ -508,6 +508,9 @@
     "RecordedDigitalState": {
       "kind": "class"
     },
+    "RecordedHandSource": {
+      "kind": "class"
+    },
     "RecordedInputClock": {
       "kind": "class"
     },

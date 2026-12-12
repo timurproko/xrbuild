@@ -5,8 +5,10 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
 import { HttpError } from './http.ts';
+import { headsetInputsOf, type HeadsetInputs, type Manifest } from './projects.ts';
 
-export interface RunPresetValues { display: string; monitor: number; inputs: string[]; fullscreen: boolean; flat: boolean }
+/** `platform: 'browser'` marks a Browser preset (the page on a monitor); without it a preset is Desktop's, or Headset's with `headset`. */
+export interface RunPresetValues { platform?: 'browser'; display: string; monitor: number; inputs: string[]; fullscreen: boolean; flat: boolean; headset?: HeadsetInputs }
 export interface RunPreset extends RunPresetValues { id: string; name: string }
 export interface RunPresetsState { version: 1; presets: RunPreset[]; revision: string }
 const FILE = 'config/run/presets.json', MAX_BYTES = 128 * 1024, MAX_PRESETS = 64;
@@ -22,12 +24,37 @@ function nameOf(value: unknown): string {
 /** The values a Run preset stores; throws 400 for anything else. */
 export function runPresetValues(value: unknown): RunPresetValues {
   if (!object(value)) throw new HttpError(400, 'Run preset values must be an object');
-  const { display, monitor, inputs, fullscreen, flat } = value;
+  const { display, monitor, inputs, fullscreen, flat, platform } = value;
+  if (platform !== undefined && platform !== 'browser') throw new HttpError(400, 'Run preset platform is invalid');
+  if (platform === 'browser' && (display !== 'desktop' || value.headset !== undefined)) throw new HttpError(400, 'A Browser run preset shows the app on a monitor');
   if (typeof display !== 'string' || !PROVIDER.test(display)) throw new HttpError(400, 'Run preset display is invalid');
   if (!Number.isInteger(monitor) || Number(monitor) < 0 || Number(monitor) > 255) throw new HttpError(400, 'Run preset monitor is invalid');
   if (!Array.isArray(inputs) || inputs.length > 16 || !inputs.every(input => typeof input === 'string' && PROVIDER.test(input) && input !== 'none') || new Set(inputs).size !== inputs.length) throw new HttpError(400, 'Run preset inputs are invalid');
   if (typeof fullscreen !== 'boolean' || typeof flat !== 'boolean') throw new HttpError(400, 'Run preset fullscreen and 2D must be true or false');
-  return { display, monitor: Number(monitor), inputs: [...inputs as string[]], fullscreen, flat };
+  let headset: HeadsetInputs | undefined;
+  if (value.headset !== undefined) {
+    const h = value.headset;
+    if (!object(h) || Object.entries(h).some(([key, field]) => key === 'controllerModels'
+      ? typeof field !== 'string' || !['realistic', 'simple', 'off'].includes(field)
+      : !['hands', 'controllers', 'handRay'].includes(key) || typeof field !== 'boolean')) throw new HttpError(400, 'Run preset headset settings are invalid');
+    headset = headsetInputsOf({ headset: h as Manifest['headset'] });
+    const expected = [...(headset.hands ? ['hand'] : []), ...(headset.controllers ? ['controller'] : [])];
+    if ([...inputs].sort().join(',') !== expected.sort().join(',')) throw new HttpError(400, 'Run preset headset inputs do not match its settings');
+  }
+  return { ...(platform ? { platform } : {}), display, monitor: Number(monitor), inputs: [...inputs as string[]], fullscreen, flat, ...(headset ? { headset } : {}) };
+}
+/** Apply only settings meaningful to the build target; old headset clients keep their saved manifest choices. */
+export function withRunPresetValues(m: Manifest, run: RunPresetValues | undefined): Manifest {
+  if (!run) return m;
+  if (run.headset) {
+    if (m.target !== 'webxr' || !m.platform) throw new HttpError(400, 'A Headset run preset requires a Headset build');
+    return { ...m, headset: { ...m.headset, ...run.headset } };
+  }
+  // A Browser preset runs the local preview only; a build keeps its own manifest choices.
+  if (m.target === 'webxr' || run.platform === 'browser') return m;
+  const next: Manifest = { ...m, display: run.display, inputs: [...run.inputs], plugins: { ...m.plugins, desktop: { ...m.plugins?.desktop, monitor: run.monitor } } };
+  delete next.input;
+  return next;
 }
 function validate(raw: unknown): Omit<RunPresetsState, 'revision'> {
   if (!object(raw) || raw.version !== 1 || !Array.isArray(raw.presets) || raw.presets.length > MAX_PRESETS) throw new Error('Invalid run preset store');
@@ -90,7 +117,12 @@ export async function mutateRunPresets(core: string, workspace: string, action: 
     }
     const preset = state.presets.find(p => p.id === id);
     if (!preset) throw new HttpError(404, 'Run preset is missing');
-    if (action === 'overwrite') Object.assign(preset, runPresetValues(body.values));
+    if (action === 'overwrite') {
+      const values = runPresetValues(body.values);
+      if (!values.headset) delete preset.headset;
+      if (!values.platform) delete preset.platform;
+      Object.assign(preset, values);
+    }
     else if (action === 'rename') {
       const name = nameOf(body.name);
       if (state.presets.some(p => p.id !== id && p.name === name)) throw new HttpError(400, 'Preset name is already used');

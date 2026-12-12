@@ -73,16 +73,21 @@ export class HandFrameIngress {
     const previous = this.resettingInput; this.resettingInput = true;
     try { this.input.reset(now); } finally { this.resettingInput = previous; }
   }
-  private boundary(): void { this.onReset?.(); this.generation++; this.resetInput(performance.now()); this.capabilities = ALL_CAPABILITIES; }
+  private boundary(): void { this.onReset?.(); this.generation++; this.resetInput(this.inputNow()); this.capabilities = ALL_CAPABILITIES; }
   private readonly input: HandInput;
   readonly policy: HandSourcePolicy;
-  constructor(input: HandInput, policy: HandSourcePolicy) {
-    this.input = input; this.policy = policy;
+  private inputNow: () => number;
+  get inputClock() { return this.inputNow; }
+  /** Only this ingress's clock changes; correction CPU/wall-budget measurement is deliberately separate. */
+  setInputClock(now: () => number) { this.inputNow = now; }
+  silently<T>(work: () => T): T { return this.input.silently(work); }
+  constructor(input: HandInput, policy: HandSourcePolicy, inputNow = () => performance.now()) {
+    this.input = input; this.policy = policy; this.inputNow = inputNow;
     this.stopRetirement = input.on(event => {
       if (event.type === 'lost' && !this.resettingInput && this.correction?.retireIdentity(event.hand.id)) {
         this.onReset?.(); this.generation++;
       }
-    });
+    }, true);
   }
   push(source: 'native' | 'webxr', frame: HandsMessage, capturePageMs: number, generation = this.generation, context?: CorrectionContext): boolean {
     if (this.closed || !this.ready || source !== this.policy || generation !== this.generation) return false;
@@ -102,7 +107,7 @@ export class HandFrameIngress {
     return true;
   }
   /** Only the current accepted pair; original provider coordinates stay distinct from SDK rawKeypoints. */
-  comparison(samplePageMs = performance.now()) {
+  comparison(samplePageMs = this.inputNow()) {
     const stage = this.correction, input = stage?.captureInput, output = stage?.output;
     if (!input || !output || !stage?.raw || !this.input.hasCapture(input.capturePageMs, samplePageMs)) return null;
     const rawAdjusted = prepareHandFrame(stage.raw, this.profile), correctedAdjusted = prepareHandFrame(stage.poseFrame(output.hands), this.profile);
@@ -129,6 +134,6 @@ export class HandFrameIngress {
       return { ...h, keypoints, tip: b, pinchPoint: a.map((v, i) => (v + b[i]) / 2) as Vec3 };
     });
   }
-  reset(now = performance.now(), reason: CorrectionReset['reason'] = 'epoch'): void { this.epoch++; if (reason === 'geometry') this.geometry++; this.correction?.reset(reason); this.onReset?.(); this.generation++; this.resetInput(now); this.capabilities = ALL_CAPABILITIES; }
-  close(now = performance.now()): void { this.stopRetirement(); this.closed = true; this.correction?.close(); this.correction = null; this.reset(now, 'stop'); }
+  reset(now = this.inputNow(), reason: CorrectionReset['reason'] = 'epoch'): void { this.epoch++; if (reason === 'geometry') this.geometry++; this.correction?.reset(reason); this.onReset?.(); this.generation++; this.resetInput(now); this.capabilities = ALL_CAPABILITIES; }
+  close(now = this.inputNow()): void { this.stopRetirement(); this.closed = true; this.correction?.close(); this.correction = null; this.reset(now, 'stop'); }
 }

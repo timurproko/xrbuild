@@ -101,6 +101,7 @@ static std::string fileUrl(const std::wstring& path) {
 int main() {
   const auto deliveredBootstrap = deliveredinput::environment();
   const auto rawBootstrap = rawhands::environment(); // Clear before any browser/provider child can inherit it.
+  const auto recordedBootstrap = recordedinput::environment();
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 
@@ -410,6 +411,16 @@ int main() {
     HICON pageIconBig = nullptr, pageIconSmall = nullptr;
     CefRefPtr<HostClient> client(new HostClient(pageW, pageH));
     client->fullscreen = fullscreen;
+    if (!iconRender && recordedBootstrap.is_object() && recordedBootstrap.at("root").contains("url")
+        && recordedBootstrap.at("root").at("url").is_string() && recordedBootstrap.at("root").at("url").get<std::string>() == url) {
+      // Backend mode registry stays empty until kind implementations land; transport is not fidelity.
+      client->recordedInputLane = recordedinput::BrowserBridge::create(recordedBootstrap);
+      if (client->recordedInputLane) {
+        client->recordedInput = client->recordedInputLane->authority();
+        const auto receipt = nlohmann::json{{"version", 1}, {"url", client->recordedInputLane->url()}}.dump();
+        printf("@recorded-input %s\n", receipt.c_str()); fflush(stdout);
+      }
+    }
     client->onShellClose = [&] { quit = true; };
     presenter.onFocus = [client](bool focused) { client->focus(focused); };
     presenter.onCaptureLost = [client] { if (client->browser()) client->browser()->GetHost()->SendCaptureLostEvent(); };
@@ -569,6 +580,7 @@ int main() {
     publishPlatform("{}");
     CefRefPtr<CefDictionaryValue> info = CefDictionaryValue::Create();
     info->SetInt("version", 1);
+    info->SetBool("recordedInputEnabled", client->recordedInputLane != nullptr);
     if (!deliveredBootstrap.is_null() && display.name == "desktop" && !iconRender) {
       bool admitted = false, supported = true;
       for (const auto& route : deliveredBootstrap.at("routes")) {

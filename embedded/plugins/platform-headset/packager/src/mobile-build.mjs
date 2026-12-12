@@ -6,6 +6,8 @@ import {plain,read} from './ownership.mjs';
 import {createHash} from 'node:crypto';
 import {verifyApkAssets} from './apk-assets.mjs';
 import {createEmbeddedProject} from './embedded-webview.mjs';
+import {signApk} from './apk-signing.mjs';
+import {stopChild} from './private-process.mjs';
 
 // Nonempty so the Gradle asset merger does not restore its default dot/underscore filters.
 // This pattern matches only '.', which cannot be an inventoried filename.
@@ -40,15 +42,17 @@ export function twaManifestData(o,options={}){return{
  ...options,packageId:o.packageId,host:o.host,name:o.title,launcherName:o.title.slice(0,12).trim(),display:'standalone',themeColor:'#000000',navigationColor:'#000000',backgroundColor:'#000000',enableNotifications:false,
  startUrl:o.scopePath+'?app-xr=enter',iconUrl:o.iconUrl,splashScreenFadeOutDuration:300,signingKey:{path:o.keystore,alias:o.alias},appVersion:o.version,appVersionCode:o.versionCode,shortcuts:[],generatorApp:'xr-build',fallbackType:'customtabs',features:{},fullScopeUrl:'https://'+o.host+o.scopePath,orientation:'landscape',fingerprints:[],
 };}
-async function gradle(command,dir,env,log){
+async function gradle(command,dir,env,log,signal){
+ signal?.throwIfAborted();
  const args=['assembleRelease','--offline','--no-daemon','--stacktrace'];
  return new Promise((resolve,reject)=>{
   const bat=/\.(bat|cmd)$/i.test(command),p=spawn(bat?'cmd.exe':command,bat?['/d','/s','/c',`"${command}" ${args.join(' ')}`]:args,{cwd:dir,env,windowsHide:true,...(bat?{windowsVerbatimArguments:true}:{})});
   const tail=[];for(const stream of[p.stdout,p.stderr])stream.on('data',bytes=>{const text=String(bytes).slice(-8192);tail.push(text);if(tail.length>10)tail.shift();log(text);});
-  p.once('error',reject);p.once('exit',code=>code===0?resolve():reject(Error('Headset offline build failed ('+code+'):\n'+tail.join(''))));
+  const stop=()=>stopChild(p);signal?.addEventListener('abort',stop,{once:true});if(signal?.aborted)stop();
+  p.once('error',reject);p.once('close',code=>{signal?.removeEventListener('abort',stop);code===0&&!signal?.aborted?resolve():reject(Error(signal?.aborted?'Headset build cancelled':'Headset offline build failed ('+code+'):\n'+tail.join('')));});
  });
 }
-export async function buildApk(o,toolchain,runGradle=gradle){
+export async function buildApk(o,toolchain,runGradle=gradle,runSigner=signApk){
  const c=toolchain.library,env={};for(const key of ['SystemRoot','SYSTEMROOT','WINDIR','TEMP','TMP','ComSpec'])if(process.env[key])env[key]=process.env[key];
  env.PATH=[path.join(toolchain.jdkPath,'bin'),path.join(env.SystemRoot??env.SYSTEMROOT??env.WINDIR??'C:/Windows','System32')].join(path.delimiter);
  env.JAVA_HOME=toolchain.jdkPath;env.ANDROID_HOME=toolchain.sdkPath;env.GRADLE_USER_HOME=o.cacheDir??path.join(path.dirname(o.projectDir),'gradle');
@@ -71,10 +75,10 @@ export async function buildApk(o,toolchain,runGradle=gradle){
   }
   await embedAssets(o.projectDir,o.assets);
   await configureAssetPackaging(o.projectDir);
-  await runGradle(toolchain.gradleCommand,o.projectDir,env,m=>log.info(m));
+  await runGradle(toolchain.gradleCommand,o.projectDir,env,m=>log.info(m),o.signal);
   const unsigned=path.join(o.projectDir,'app/build/outputs/apk/release/app-release-unsigned.apk'),aligned=path.join(o.projectDir,'app-release-unsigned-aligned.apk'),signed=path.join(o.projectDir,'app-release-signed.apk');
   await read(unsigned,256*1024*1024);await sdk.zipalign(`"${unsigned}"`,`"${aligned}"`);
-  await sdk.apksigner(o.keystore,o.password,o.alias,o.password,aligned,signed);await plain(signed);
+  await runSigner({...o,aligned,signed},toolchain);await plain(signed);
   verifyApkAssets(await read(signed,256*1024*1024),o.assets);return signed;
  });
 }

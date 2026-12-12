@@ -78,7 +78,7 @@ test('the preview page of a WebXR app carries its chosen mapping, read at each l
   };
   const listed = await api('GET', '');
   assert.equal(listed.status, 200);
-  assert.deepEqual(listed.body.builtIns.map((s: { id: string }) => s.id), ['default', 'left-handed', 'trigger-only']);
+  assert.deepEqual(listed.body.schemas.map((s: { id: string }) => s.id), ['default', 'left-handed', 'trigger-only'], 'the shipped presets are listed as ordinary presets');
   const made = await api('POST', '', { from: 'default', name: 'Seated', revision: listed.body.revision });
   assert.equal(made.status, 200); assert.match(made.body.id, /^c-/);
   const id = made.body.id;
@@ -97,6 +97,6 @@ test('the preview page of a WebXR app carries its chosen mapping, read at each l
   assert.equal(edited.status, 200);
   assert.deepEqual((await page('web') as any).mapping.bindings, { left: {}, right: { trigger: 'fire' } });
   assert.equal((await api('PUT', `/${id}/bindings`, { revision: made.body.revision, bindings: { left: {}, right: {} } })).status, 409, 'a stale revision is refused');
-  assert.equal((await api('DELETE', '/default', { revision: edited.body.revision })).status, 409, 'built-ins are read-only');
+  assert.equal((await api('DELETE', '/default', { revision: made.body.revision })).status, 409, 'a stale revision cannot delete a shipped preset');
   assert.equal(edited.body.usedBy[id], 1, 'only the WebXR app counts as using it');
 });

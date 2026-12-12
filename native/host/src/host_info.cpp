@@ -93,7 +93,18 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<Cef
   const bool publishedChannel = pageInfo->HasKey("meshPublishedUrl");
   if (publishedChannel) pageInfo->Remove("channel");
   pageInfo->Remove("meshPublishedUrl");
+  pageInfo->Remove("recordedInputEnabled");
   CefRefPtr<CefV8Value> host = toV8(pageInfo);
+  if (recordedInputBrowsers_.contains(browser->GetIdentifier())) {
+    try {
+      if (recordedInputs_.size() >= 2) { recordedInputs_.front()->release("context-limit"); recordedInputs_.erase(recordedInputs_.begin()); }
+      CefRefPtr<recordedinput::RendererBridge> input = new recordedinput::RendererBridge(frame, context, ++recordedContextSerial_);
+      recordedInputs_.push_back(input);
+      host->SetValue("recordedInputListen", CefV8Value::CreateFunction("recordedInputListen", input), kFrozen);
+      host->SetValue("recordedInputSend", CefV8Value::CreateFunction("recordedInputSend", input), kFrozen);
+      input->registerPage();
+    } catch (...) { /* No nonce/context bridge means no eligible consumer, never a fallback grant. */ }
+  }
   if (publishedChannel) {
     // A replacement context may arrive before the old release callback. Join
     // its native reader while this renderer still owns the old handler.

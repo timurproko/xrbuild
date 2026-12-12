@@ -101,3 +101,204 @@ controllers inputs; it SHALL be on in the runtime only with hands on. Host targe
 #### Scenario: Host package
 - **WHEN** an app with the host target is packaged
 - **THEN** its page carries no hand ray declaration
+
+### Requirement: Automatic local headset signing identity
+
+An explicit headset Build SHALL create a unique local-development signing identity for the selected package ID when its signing directory is absent, using only the already provisioned toolchain. It SHALL continue that build without prompts or manual files. Read-only status checks and tool installation SHALL NOT create identities. No store/release signing workflow SHALL be introduced.
+
+#### Scenario: First local build
+- **WHEN** tools are ready and the selected app's signing directory does not exist
+- **THEN** Build creates its private identity in the selected workspace and continues using that identity
+- **AND** the existing build dialog log contains one creation line naming the package ID and one location/backup line, without a new dialog, button, toast or user step
+
+#### Scenario: Read-only readiness before first build
+- **WHEN** prerequisites are checked for an app with no identity directory
+- **THEN** no signing files or locks are created and the signing row simply shows ready without requiring Setup solely for signing
+
+#### Scenario: Identity becomes ready
+- **WHEN** the checklist is checked after automatic creation
+- **THEN** the signing row simply shows ready; creation/location notes remain only in the build log
+
+#### Scenario: Tools are not ready
+- **WHEN** the app lacks a signing identity and its required toolchain is missing
+- **THEN** Setup still reports the missing tools and no signing identity is generated or tool implicitly downloaded
+
+### Requirement: Existing headset identities are never replaced
+
+A complete usable identity SHALL be reused unchanged. Any existing partial, invalid, mismatched, linked, shared or unsafely owned identity SHALL refuse Build before content staging with actionable preservation guidance. Automatic generation SHALL NOT repair, replace, adopt or delete existing identity material, including an empty pre-existing package directory.
+
+#### Scenario: Complete existing identity
+- **WHEN** a complete identity has a matching keystore, private-key alias and password
+- **THEN** repeated Builds reuse the original bytes and signing certificate without regenerating the identity
+
+#### Scenario: Partial or invalid identity
+- **WHEN** either required file is missing, malformed, empty, mismatched, shared, linked or unsafe, or only an empty package directory exists
+- **THEN** Build stops before content staging with the safe preservation diagnostic inherited from signing preflight and leaves every existing file unchanged
+
+#### Scenario: Concurrent first builds
+- **WHEN** two builds attempt to create the same absent app identity
+- **THEN** only one identity is published and the other build reuses the complete published identity or reports that creation is busy without overwriting anything
+
+#### Scenario: Unknown previous installations
+- **WHEN** a new identity is created after the person has lost all local identity files
+- **THEN** guidance states that an already installed app signed with another identity cannot be updated with this identity
+
+### Requirement: Atomic private signing lifecycle
+
+New identities SHALL use a cryptographically strong random password and current-user-only storage permissions. Generation SHALL publish only a validated complete pair atomically. Cancellation, failure or interruption SHALL leave no usable half-identity at the final path; uncertain leftovers SHALL be explicitly reported and SHALL NOT trigger silent replacement. Passwords SHALL NOT enter logs, errors, command lines or child process arguments.
+
+#### Scenario: Secret transport
+- **WHEN** identity generation, identity validation or package signing invokes an external tool
+- **THEN** passwords pass only through a private input channel, never process arguments or logs, including failed-tool output
+
+#### Scenario: Restricted storage
+- **WHEN** a new identity or its temporary generation is created
+- **THEN** only the current user has ordinary access to its directory and files, and failure to enforce permissions stops generation before writing secrets
+
+#### Scenario: Failed or interrupted generation
+- **WHEN** generation fails, is cancelled or is interrupted before atomic publication
+- **THEN** the final identity path remains absent and owned temporary material is cleaned or clearly reported as interrupted, without deleting foreign or uncertain state
+
+#### Scenario: Failure after publication
+- **WHEN** identity creation succeeds but the subsequent package build fails
+- **THEN** the complete identity is retained and a retry uses the same identity
+
+### Requirement: Signing material stays outside delivery and snapshots
+
+Signing storage, temporary generations and passwords SHALL NOT enter version control, packaged apps, source exports, delivery snapshots or automatically copied development workspaces. Copying SHALL omit signing storage before reading its contents. Documentation SHALL tell the person to back up both identity files privately and explain the consequences of losing them and the separate needs of store/release signing.
+
+#### Scenario: Development snapshot
+- **WHEN** a workspace containing signing storage is copied or refreshed for isolated development
+- **THEN** permanent and temporary signing storage is skipped without reading or copying its files, and no existing snapshot identity is silently deleted
+
+#### Scenario: Delivery leak attempt
+- **WHEN** package or source inputs attempt to include a signing file, secret file or signing generation
+- **THEN** delivery excludes private non-input storage or refuses an explicitly selected sensitive input before publishing an artifact
+
+#### Scenario: Backup guidance
+- **WHEN** the person reads local headset signing guidance
+- **THEN** it identifies both files and their selected-workspace directory, recommends a private encrypted backup outside snapshots and Git, and explains that losing the key requires uninstalling the old app before installing a newly signed build
+- **AND** it distinguishes local-development identities from separately managed store/release credentials and policies
+
+### Requirement: Platform order uses shared position slots
+
+The panel SHALL use one saved slot order across Run and Build, mapping their platform identities through declaration data. Unmapped platforms SHALL follow mapped platforms in declaration order. Migration SHALL prefer the old Run order, then legacy shared order, then default, without writes on read.
+
+#### Scenario: Drag across paired surfaces
+- **WHEN** the person moves Headset before Desktop on Run
+- **THEN** Build also places Headset before Desktop
+- **AND** moving Station first on Build places Browser first on Run
+
+#### Scenario: Quick drags and failed save
+- **WHEN** two cross-surface drags overlap and the newest save fails
+- **THEN** both surfaces restore the same last confirmed slot order
+- **AND** a successful shared order survives a fresh browser
+
+### Requirement: Platform dragging preserves the existing presentation
+
+Platform dragging SHALL move order immediately on release anywhere using pointer position, retain native drag visuals and clear dragging state on completion or cancellation. Saving SHALL not replace fields or show Refreshing; a no-op SHALL not write.
+
+#### Scenario: Release past the last tab
+- **WHEN** the person drags a platform past the last tab and releases in empty space
+- **THEN** the new order appears before its save reply without dimming or field replacement
+
+#### Scenario: Cancel or remain in place
+- **WHEN** the person cancels with Escape or drops at the unchanged position
+- **THEN** drag indicators clear and no order write occurs
+
+### Requirement: Paired labels retain main button geometry
+
+Platform buttons SHALL retain main's direct labels, layout, font, centring, 6px vertical and 12px horizontal padding, and 36px normal height. Only differing Run/Build labels in a shared slot SHALL receive a minimum width equal to the rounded-up wider natural label measurement, after fonts are ready and when font or zoom changes.
+
+#### Scenario: Switch between Run and Build
+- **WHEN** Browser and Station occupy their shared slot at ordinary or narrow window width
+- **THEN** their button widths and total Platform control widths match
+- **AND** Desktop and Headset retain natural widths and no measurement spans appear in buttons
+
+### Requirement: Project tools stays compact and aligned
+
+The upper Project tools trigger SHALL use the existing three-dots icon without changing the lower gear. Its menu SHALL use preset-menu end alignment, gap and collision handling. Folder actions SHALL be first, with ellipsis labels, silent pending feedback and normal errors; plugin-folder feedback SHALL be unchanged.
+
+#### Scenario: Open project tools on each surface
+- **WHEN** the person opens Project tools on Run, Build or Publish
+- **THEN** its right edge is flush with the trigger and it stays inside the card at ordinary and narrow widths
+- **AND** Run opens the project folder, Build opens the package folder when available, and Publish omits the folder action
+
+#### Scenario: Missing manifest or folder failure
+- **WHEN** the project has no manifest or its folder endpoint fails
+- **THEN** folder access remains available in a single-item menu and failures use the normal error message
+- **AND** no project or package Opening pill appears
+
+### Requirement: Run settings agree across fields, modal, presets and tags
+
+Each platform's Run fields, preset modal, saved preset values and summary tags SHALL reflect the same effective selections. Development-only fields SHALL stay out of presets and Custom comparison.
+
+#### Scenario: Compare fields, modal, presets and tags
+- **WHEN** any supported platform's fields are edited and its preset modal is opened
+- **THEN** fields and modal match immediately, preset keys match except development-only fields, and tags equal visible normalized selections
+- **AND** switching platforms does not leak another platform's raw values
+
+### Requirement: Run presets and parameter layout stay consistent
+
+Browser SHALL have a first RUN section and standard preset controls like other supported platforms. Dropdowns SHALL keep standard half-row widths, with switches on a following left-packed line in Run and the modal. Fullscreen and 2D SHALL be labelled switches, retaining forced-state explanations; only Dev server SHALL remain on the Platform row.
+
+#### Scenario: Conditional headset fields
+- **WHEN** Input changes among None, Hands, Controllers and both
+- **THEN** Input keeps the same half-row width, Controller models appears only for Controllers with Off first, and Hand ray appears below Input only for Hands
+- **AND** the modal has the same fields immediately and no completed save leaves Input busy
+
+#### Scenario: Development option and preset comparison
+- **WHEN** the person changes only Dev server
+- **THEN** it is absent from modal, preset payload and summary and does not make the preset Custom
+
+### Requirement: Boolean tags represent enabled visible values only
+
+A visible boolean run parameter SHALL emit its label only when true; false or hidden parameters SHALL emit no tag. Enumeration tags SHALL use actual selected value labels, not inverse boolean labels.
+
+#### Scenario: Toggle Hand ray
+- **WHEN** Hands is selected and Hand ray changes from off to on
+- **THEN** the summary adds Hand ray without on/off wording
+- **AND** turning it off or hiding it removes the tag
+
+### Requirement: Surface tools reflect existing runtime support
+
+Headset Run SHALL be disabled with an unsupported-run explanation and refused before preparation or job admission. Headset Build SHALL expose RUN and conditional LEFT/RIGHT settings with one clean header icon and no loose run controls. Debug SHALL use declared existing overlay support; Publish SHALL omit the entire lower settings card.
+
+#### Scenario: Select a workflow surface
+- **WHEN** the person selects Headset Run, Headset Build, native Debug-capable settings or Publish
+- **THEN** the UI respectively refuses headset launch, offers saved build run settings, exposes only supported Debug tools, or omits lower settings
+- **AND** Browser/Desktop launch availability and existing Embedded controls remain intact
+
+### Requirement: Feature-owned tabs follow effective selections
+
+Settings tabs SHALL exist only while their owning input or feature is selected in effective run settings, using the same mechanism on all platforms. Hiding an active tab SHALL select and remember RUN. Failed saves SHALL restore tab visibility with the field value.
+
+#### Scenario: Edit headset Input while a mapping tab is active
+- **WHEN** Controllers is unticked on Run while LEFT or RIGHT is active
+- **THEN** both mapping tabs disappear immediately and RUN becomes selected without waiting for the save
+- **AND** reload does not restore a hidden active tab and selecting Controllers restores the tabs after RUN
+
+#### Scenario: Change the Headset Build preset
+- **WHEN** the person switches between run presets with and without Controllers, including Custom with None
+- **THEN** LEFT and RIGHT track the effective preset Input immediately
+- **AND** a failed change restores their visibility together with Input
+
+#### Scenario: Other platforms use the same feature rule
+- **WHEN** Mouse or Hands is not selected in a platform's effective inputs
+- **THEN** its MOUSE or HANDS settings tab is absent through the same mechanism
+
+### Requirement: Run and Build share the selected platform slot
+Run and Build SHALL show one selected platform per project, matched by slot of the shared slot table: Desktop with Desktop, Headset with Headset, Browser on Run with Station on Build. The selection SHALL apply when switching surface without showing the old one, persist across reloads, and be stored once in place of the per-surface choices, read from the Run choice first until first set.
+
+#### Scenario: Switch surface after choosing a platform
+- **WHEN** the person selects Headset on Run, or Station on Build, and switches surface
+- **THEN** the other surface shows Headset, or Browser, from its first frame, with its fields, tabs, chips and presets
+- **AND** the selection is the same after a reload
+
+#### Scenario: A surface does not offer the slot's platform
+- **WHEN** the selected slot's platform is not offered on a surface for this project
+- **THEN** that surface shows its first platform without changing the shared selection, and going back restores the slot's platform
+
+#### Scenario: Saving the platform fails
+- **WHEN** a platform save fails or is refused
+- **THEN** both surfaces show the previous platform again

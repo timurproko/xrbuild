@@ -12,6 +12,9 @@ import { HandMeshRetirement } from './hand-mesh-retirement.ts';
 import type { InputCaptureTargetState } from './capture-targets.ts';
 import type { RawHandPublicationBroker, RawProducer } from './raw-hand-publications.ts';
 import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
+import { HandsRecordedInput } from './hands-recorded-input.ts';
+import type { RecordedInputBroker } from './recorded-input.ts';
+import { RecordedInputError } from '@app/runtime/recorded-input';
 const secret = () => randomBytes(32).toString('hex');
 const pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 /** The helper checks creation identity and waits on an exact handle; it never kills the queried PID. */
@@ -28,6 +31,7 @@ export interface SessionDependencies {
   meshRetirement?: HandMeshRetirement;
   origin(): string;
   rawPublications?: RawHandPublicationBroker;
+  recordedInputs?: RecordedInputBroker;
   captureChanged?: () => void;
   reserve?: typeof reserveHandAcquisition;
   spawn?: typeof spawn;
@@ -41,6 +45,7 @@ export interface SessionDependencies {
 type Phase = 'not-started' | 'starting' | 'running' | 'stopping' | 'stopped' | 'failed';
 interface Running {
   raw?: RawProducer;
+  recorded?: HandsRecordedInput;
   paused?: boolean; pauseKnown?: boolean; pauseRevision?: number; pauseCommandId?: string; captureChangedAtMs?: number;
   id: string; epoch: string; owner: string; token: string; phase: Phase; reason: string; heartbeat: number; diagnostic?: string;
   source?: Awaited<ReturnType<typeof prepareHandSession>>['source']; url?: string; child?: ChildProcessWithoutNullStreams;
@@ -144,6 +149,24 @@ export class HandSessions {
       await this.stop(s); return sendJson(res, 200, this.status(owner));
     }
     if (!s || s.owner !== owner || body.sessionId !== s.id) throw new HttpError(403, 'This page does not own that Hands session');
+    if (action.startsWith('/recorded/')) {
+      try {
+      if (s.cancelled || s.ended || s.phase !== 'running' || body.epoch !== s.epoch) throw new HttpError(403, 'Hands consumer session retired');
+      if (action === '/recorded/register') {
+        if (!this.deps.recordedInputs || body.version !== 1 || body.hands !== 1 || body.stateRecords !== 1 || typeof body.paused !== 'boolean') throw new HttpError(409, 'Hands replay support unavailable');
+        if (!s.recorded?.active) s.recorded = new HandsRecordedInput(this.deps.recordedInputs, s.id, s.epoch, body.paused);
+        return sendJson(res, 200, s.recorded.target);
+      }
+      if (!s.recorded?.active) throw new HttpError(409, 'Hands consumer is not registered');
+      if (action === '/recorded/next') { const json = s.recorded.nextJSON(); res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(json); return; }
+      if (action === '/recorded/ack') s.recorded.acknowledge(body.ack);
+      else if (action === '/recorded/resync') s.recorded.resync(body.ack);
+      else if (action === '/recorded/pause' && typeof body.paused === 'boolean') s.recorded.setPaused(body.paused);
+      else if (action === '/recorded/retire') s.recorded.retire();
+      else throw new HttpError(404, 'Unknown Hands consumer operation');
+      return sendJson(res, 200, { ok: true });
+      } catch (error) { if (error instanceof RecordedInputError) throw new HttpError(409, error.code, { code: error.code }); throw error; }
+    }
     if (action === '/stop') { await this.stop(s, typeof body.reason === 'string' ? body.reason.slice(0, 512) : ''); return sendJson(res, 200, this.status(owner)); }
     if (action === '/pause') {
       if(s.cancelled||s.phase!=='running'||typeof body.paused!=='boolean'||typeof body.commandId!=='string'||!body.commandId||body.commandId.length>80||/[\x00-\x1f\x7f]/.test(body.commandId)||!Number.isSafeInteger(body.baseRevision)||Number(body.baseRevision)<0)throw new HttpError(409,'Hands Pause requires a running owned session and command identity');
@@ -290,6 +313,7 @@ export class HandSessions {
     s.reason ||= reason;
     if (s.stop) return s.stop;
     if (!s.cancelled) this.note(s.reason ? 'warn' : 'info', s.reason ? `Hands session stopped: ${s.reason}` : 'Hands session stopped');
+    s.recorded?.retire(); s.recorded = undefined;
     s.raw?.close('source-retired');
     s.captureChangedAtMs=performance.now(); s.cancelled = true; s.token = ''; s.live?.close(); this.deps.retireCorrection?.(s.id); s.reason ||= reason; s.phase = 'stopping';this.deps.captureChanged?.();
     const meshCleanup = this.retireMesh();

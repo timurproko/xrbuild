@@ -62,10 +62,10 @@ test('Run from BUILD or PUBLISH starts the run on the Run platform and keeps the
       return (await evaluate(`window.__runs[${count - 1}]`)) as any;
     };
 
-    // The Run tab's platform (Desktop, the only one here).
+    // The Run tab's platform (Desktop). Run offers Headset (not playable, PR #182 item 10) but never Station.
     await tab('display');
     const runPlatform = (await f.get()).manifest.platform ?? '';
-    assert.equal(await evaluate(`!!document.querySelector('[data-choice="host:station"], [data-choice="webxr:headset"]')`), false, 'Run offers no Build-only platform');
+    assert.equal(await evaluate(`!!document.querySelector('[data-choice="host:station"]')`), false, 'Run offers no Build-only platform');
 
     // BUILD on Station (a Build-only platform): the run uses Desktop, Build stays, and gets Station back afterwards.
     await tab('build'); await platform('host:station');
@@ -76,15 +76,16 @@ test('Run from BUILD or PUBLISH starts the run on the Run platform and keeps the
     await until(`!!document.querySelector('[data-choice="host:station"][aria-pressed="true"]')`, 'Build shows Station again when the run has ended');
     assert.equal(await selectedTab(), 'build');
 
-    // BUILD on Headset (WebXR): the same.
+    // BUILD on Headset: Run and Build share the selected slot (item 30), so Run is on Headset too, which does not run
+    // (item 10): the header Run is disabled and nothing is sent.
     await platform('webxr:headset');
-    const fromHeadset = await run('build', 2);
-    assert.deepEqual([fromHeadset.platform, fromHeadset.target], [runPlatform, ''], 'the run from a Headset Build uses the Run tab\'s platform');
-    await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`, 'Build shows Headset again when the run has ended');
+    await until(`!!document.querySelector('#run-dock button:not([data-run-pause])')?.disabled`, 'Run is disabled on the Headset slot');
+    assert.equal(await evaluate(`window.__runs.length`), 1, 'no run request on Headset');
+    await platform('host:station');
 
     // PUBLISH: the run starts and Publish stays.
     await tab('publish');
-    const fromPublish = await run('publish', 3);
+    const fromPublish = await run('publish', 2);
     assert.equal(fromPublish.platform, runPlatform, 'the run from Publish uses the Run tab\'s platform');
     assert.equal(await selectedTab(), 'publish');
   });
@@ -143,8 +144,10 @@ test('job and run events during the Run platform save do not move the run to the
     const station = await press('host:station', job, 1);
     assert.deepEqual([station.platform, station.target], [runPlatform, ''], 'a job event mid-save: the run still uses the Run platform');
     await until(`!!document.querySelector('[data-choice="host:station"][aria-pressed="true"]')`, 'Build gets Station back after the run');
-    const headset = await press('webxr:headset', `${job}; ${idle}`, 2);
-    assert.deepEqual([headset.platform, headset.target], [runPlatform, ''], 'job and run events mid-save: a Headset Build still runs the Run platform, not a preview');
-    assert.match(headset.url, /\/run$/);
+    // Run and Build share the selected slot (Headset on Build is Headset on Run, which does not run here); Station's
+    // slot runs the Run tab's own platform, so the events must not move that run to Station either.
+    const again = await press('host:station', `${job}; ${idle}`, 2);
+    assert.deepEqual([again.platform, again.target], [runPlatform, ''], 'job and run events mid-save: a Station Build still runs the Run platform, not a preview');
+    assert.match(again.url, /\/run$/);
   });
 });

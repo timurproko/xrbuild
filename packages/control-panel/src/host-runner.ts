@@ -20,6 +20,9 @@ import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionR
 import type { RawHandPublicationBroker, RawProducer, RawSource } from './raw-hand-publications.ts';
 import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
 import type { DeliveredAppInputBroker, DeliveredProducer, DeliveredRoute } from './delivered-app-input.ts';
+import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorded-input-native.ts';
+import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
+import type { RecordedInputBroker } from './recorded-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
 import type { CursorStyle } from '@app/runtime';
 
@@ -114,6 +117,8 @@ export interface RunRequest {
   rawSources?: RawSource[];
   /** Optional core-approved document routes; never supplied by a page or extension. */
   deliveredInputRoutes?: DeliveredRoute[];
+  /** Trusted Panel policy only; never inferred from host info or page launch flags. */
+  recordedInput?: Pick<ManagedNativeInputOptions, 'approveDocument'> & { enabledKinds: string[] };
   /** Required by managed native Hand launches; never passed to browser previews or Hand-off runs. */
   acquisitionHelper?: string;
   cursor?: CursorStyle;
@@ -138,7 +143,7 @@ export interface RunRequest {
 }
 
 export function devProcessEnvironment(env?: Record<string, string>, isolated = false): NodeJS.ProcessEnv {
-  return withoutRawObserverEnvironment(isolated ? { ...env } : { ...process.env, ...env });
+  return withoutRecordedInputEnvironment(withoutRawObserverEnvironment(isolated ? { ...env } : { ...process.env, ...env }));
 }
 
 export function rawObservationLaunch(req: Pick<RunRequest, 'projectId' | 'handPolicy' | 'rawSources' | 'panelUrl'>) {
@@ -341,6 +346,8 @@ export class HostRunner extends EventEmitter {
   rawPublications: RawHandPublicationBroker | null = null;
   deliveredInputs: DeliveredAppInputBroker | null = null;
   private deliveredObserver: DeliveredProducer | null = null;
+  recordedInputs: RecordedInputBroker | null = null;
+  private nativeInput: ManagedNativeInputRun | null = null;
   private rawObserver: RawProducer | null = null;
   reserveAcquisition = reserveHandAcquisition;
   checkAcquisitionHost = checkHandAcquisitionHost;
@@ -399,6 +406,7 @@ export class HostRunner extends EventEmitter {
     const capture=patch.capture??this.s.capture;
     if(capture&&((patch.phase!==undefined&&patch.phase!==this.s.phase)||(patch.paused!==undefined&&patch.paused!==this.s.paused)))patch={...patch,capture:{...capture,changedAtMs:performance.now()}};
     this.s = { ...this.s, ...patch };
+    if (typeof patch.paused === 'boolean') this.nativeInput?.setPaused(patch.paused);
     this.emit('state', this.state());
   }
 
@@ -524,26 +532,38 @@ export class HostRunner extends EventEmitter {
       }
       current();
       this.addLog(`[panel] ${path.basename(req.hostExe)} ${args.join(' ')}`);
-      const { APP_HAND_LEASE_TICKET: _ambientTicket, ...hostEnvironment } = withoutRawObserverEnvironment(process.env);
+      const { APP_HAND_LEASE_TICKET: _ambientTicket, ...hostEnvironment } = withoutRecordedInputEnvironment(withoutRawObserverEnvironment(process.env));
       if (this.rawPublications && rawObservationLaunch(req)) {
         try { this.rawObserver = this.rawPublications.createProducer({ targetId: req.projectId, sessionId: this.s.capture!.epoch, kind: 'app', origin: new URL(req.panelUrl!).origin, sources: req.rawSources! }); }
         catch { /* Optional observation cannot prevent ordinary acquisition. */ }
       }
       if (this.deliveredInputs && req.panelUrl && req.projectId !== DEBUG_SESSION_ID && req.hostArgs.includes('--display=desktop') && req.captureInputKinds?.some(k => k === 'mouse' || k === 'keyboard')) {
-        const url = args.findLast(a => a.startsWith('--url='))?.slice(6) ?? 'https://app.local/index.html';
+        const url = args.filter(a => a.startsWith('--url=')).at(-1)?.slice(6) ?? 'https://app.local/index.html';
         try { this.deliveredObserver = this.deliveredInputs.createProducer({ targetId: req.projectId, runEpoch: this.s.capture!.epoch, surfaceId: req.projectId, url, enabledKinds: req.captureInputKinds, origin: new URL(req.panelUrl).origin, routes: req.deliveredInputRoutes }); }
         catch { this.addLog('[panel] Optional delivered-input observation unavailable'); }
       }
+      if (this.recordedInputs && req.recordedInput && req.panelUrl && req.projectId !== DEBUG_SESSION_ID) {
+        const url = args.filter(a => a.startsWith('--url=')).at(-1)?.slice(6) ?? 'https://app.local/index.html';
+        const label = (req.projectName ?? req.projectId).replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 160).trim() || 'App';
+        this.nativeInput = new ManagedNativeInputRun(this.recordedInputs, { origin: new URL(req.panelUrl).origin,
+          root: { url, appId: req.projectId, surfaceId: 'native-main', label, enabledKinds: req.recordedInput.enabledKinds }, approveDocument: req.recordedInput.approveDocument });
+      }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
-      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
+      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
       this.host = host;
-      const observation = this.rawObserver, delivered = this.deliveredObserver;
+      const observation = this.rawObserver, input = this.nativeInput, delivered = this.deliveredObserver;
       const out = new LineSplitter(line => {
         const marker = line.indexOf('@delivered ');
         if (marker >= 0) {
           if (marker > 0) this.onHostLine(line.slice(0, marker));
           try { if (line.length - marker > 4096) throw new Error(); delivered?.attach(JSON.parse(line.slice(marker + 11))); }
           catch { delivered?.close('runtime-unsupported'); }
+          return;
+        }
+        const inputAt = line.indexOf('@recorded-input ');
+        if (inputAt >= 0) {
+          if (inputAt > 0) this.onHostLine(line.slice(0, inputAt));
+          try { if (line.length - inputAt > 4096) throw new Error(); input?.attach(JSON.parse(line.slice(inputAt + 16))); } catch { input?.close(); }
           return;
         }
         const at = line.indexOf('@rawhands ');
@@ -567,6 +587,7 @@ export class HostRunner extends EventEmitter {
       if (this.host === host && host.exitCode === null) { this.set({ phase: 'running' }); this.rawObserver?.running(); }
     } catch (e) {
       this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null;
+      this.nativeInput?.close(); this.nativeInput = null;
       this.rawObserver?.close('source-retired'); this.rawObserver = null;
       // Join this launch's child, not whatever a later launch may have installed. A kill
       // request is not proof of exit, including failed spawn and concurrent Stop paths.
@@ -611,6 +632,7 @@ export class HostRunner extends EventEmitter {
     if (this.host !== host) return;
     this.host = null;
     this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null;
+    this.nativeInput?.close(); this.nativeInput = null;
     this.rawObserver?.close('source-retired'); this.rawObserver = null;
     this.stopDev();
     const projectId = this.s.projectId!;
@@ -635,37 +657,40 @@ export class HostRunner extends EventEmitter {
 
   /** Clean stop; forced only if the host is still there after the grace period. */
   async stop(graceMs = STOP_GRACE_MS): Promise<void> {
+    const epoch = ++this.startEpoch;
+    // Snapshot the complete owned shutdown transaction before its first await. An old host
+    // may exit and a replacement may start while applied lane cleanup is still pending.
+    const input = this.nativeInput, observation = this.rawObserver, reservation = this.handReservation;
+    const preview = this.preview, host = this.host, closed = this.hostClosed, dev = this.dev, projectId = this.s.projectId!;
+    this.nativeInput = null; this.rawObserver = null; this.handReservation = null;
     this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null;
-    this.rawObserver?.close('source-retired'); this.rawObserver = null;
-    this.startEpoch++;
-    const reservation = this.handReservation; this.handReservation = null;
+    await input?.stop(); // actual cleanup while the old document and live producer still exist
+    observation?.close('source-retired');
     await reservation?.close();
-    const preview = this.preview;
+    const current = () => this.startEpoch === epoch;
+    if (!current()) { if (host && closed) await closed; return; }
     if (preview?.pid) {
-      const projectId = this.s.projectId!;
       this.previewStopping = true;
       this.set({ phase: 'stopping' });
       const exited = new Promise<void>((resolve) => preview.once('close', () => resolve()));
       await this.kill(preview.pid, true);
       const done = await Promise.race([exited.then(() => true), sleep(Math.min(graceMs, 5_000)).then(() => false)]);
-      if (!done && this.preview === preview) {
+      if (!done && current() && this.preview === preview) {
         this.preview = null;
         this.previewStopping = false;
         this.stopDev();
         this.addLog('[panel] preview browser stopped');
         this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: true } });
       }
-      while (this.s.phase !== 'idle') await sleep(20);
+      while (current() && this.preview === preview && this.s.phase !== 'idle') await sleep(20);
       return;
     }
-    const host = this.host;
     if (!host?.pid) {
-      const dev = this.dev;
       if (dev?.pid && dev.exitCode === null) {
-        const projectId = this.s.projectId!;
         this.set({ phase: 'stopping' });
         this.dev = null;
         await this.kill(dev.pid, true);
+        if (!current()) return;
         this.addLog('[panel] dev preview stopped');
         this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: false } });
       } else {
@@ -674,7 +699,7 @@ export class HostRunner extends EventEmitter {
       }
       return;
     }
-    await this.stopHost(host, this.hostClosed!, graceMs);
+    await this.stopHost(host, closed!, graceMs);
   }
 
   /** Keep ownership until the designated child's close handler has finished. */
