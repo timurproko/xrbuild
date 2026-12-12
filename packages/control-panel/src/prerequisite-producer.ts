@@ -129,12 +129,36 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // seam), abandon it on adopt cancel and disarm its guard; the CEF fixture executable gains the fixture-only guard-hold,
 // guard-flush and takeover-deadline commands, and the focused policy tests grow. Restoring these inputs alone
 // reproduces ce905a2ba7d6f06429b9d0639beae36042077b55e120439b092ad5488a3b7216.
+// Reviewed for managed-hand-replay outcome 1: host/src/recorded_lane.h extracts the CEF-free per-kind
+// ownership/slot/token bookkeeping; recorded_input_bridge.{cpp,h} and main.cpp route mouse through the
+// shared lane and bound Lost cleanup by the existing token deadline. host/CMakeLists.txt adds the pure
+// recorded_lane_tests.cpp target; recorded_input_cef_main.cpp routes focus loss and reports held receipts.
+// Mouse policy, native packets, prerequisite consumers, setup resources and portable recipes are unchanged.
+// Re-reviewed for outcome-1 blocking release cleanup: recorded_input_bridge.cpp bounds an occupied
+// reserved cancel slot after core-lane loss even when release() has already ended policy ownership.
+// This closes the stale-guard path that could cancel a later live press. No other native input changed.
 // Re-reviewed after document-bound Pause liveness (cef_client.h, delivered_input.{cpp,h}) and merging PR 198:
 // keep replay transition counting alongside the token-bound takeover deadline, guard disarm, CapsLock refusal and
 // chorded cleanup suppression. Restoring those eight native inputs to 13b71ade reproduces 0131d98a195ba193bec5708ce33c7dca3fab39bd899c89b35c4797ade6198762;
 // restoring this slice's native inputs to main (63c77dc5) reproduces 33f3612e1a628f04cb2a90062cfed4eb6e312d4646c6fef9c97927ee121b6b3d.
 // Prerequisite consumers, audited setup resources, dependency pins and portable recipes remain unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '79c5014f3bcbf75901bb2bdc2c99e2b6cc11652ae548a747ebde3fec522a8c05';
+// Re-reviewed after integrating origin/main 587cc337 (Desktop applied Pause and recorder/native observation):
+// recorded_input_bridge.{cpp,h} retain the per-kind lane and bounded release cleanup while forwarding
+// mouseTransition through the mouse sink on both CEF and DevTools routes. main.cpp keeps the delivered-input
+// transition counter and applied-Pause control path; neither side's ordering or cancellation is dropped.
+// This combined source changes no prerequisite consumer, audited setup resource, dependency pin or portable recipe.
+// Re-reviewed for transaction-owned cleanup lifetime: recorded_lane.h gives cleanup its document/token/deadline
+// at creation and one finish/disarm function for every ending path. recorded_input_bridge.cpp schedules that
+// deadline before publishing a guard and uses transaction addresses after live resync. The pure and real-CEF
+// cleanup matrices cover pause/blur/release/takeover against live/focus interleavings. Mouse injection, the
+// delivered-source transition counter, prerequisite consumers, resources, dependencies and recipes are unchanged.
+// Re-reviewed for the coordinator's fail-open invariant: recorded_lane.h centralizes unverified cleanup
+// termination (disarm all exact tokens, free both slots, release ownership); recorded_mouse.{cpp,h} add
+// failOpen without injecting a release or claiming resync. recorded_input_bridge.cpp binds cancellation to
+// its caller and reports cleanup-unverified independently of that caller's lifetime. recorded_lane_tests.cpp
+// asserts the invariant over 108 cleanup/interrupt/receipt rows. Prerequisite consumers, audited resources,
+// dependency pins and portable recipes remain unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'd1e51156d23d4e5157f8f627dddd1b67e2081c98a61f953b3350434979d0cf3e';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

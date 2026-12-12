@@ -24,8 +24,8 @@ class BrowserBridge {
   bool message(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefProcessId, CefRefPtr<CefProcessMessage>);
   /** Live presenter mouse: false while replay owns the pointer (state is still tracked). */
   bool liveMouse(const mouse::LiveInput& input);
-  /** App-scoped focus/capture loss: cancels replay-owned mouse state immediately, outside rendering. */
-  void mouseFocusLost();
+  /** App-scoped focus/capture loss: cancels replay-owned state of every gated kind immediately, outside rendering. */
+  void inputFocusLost();
   /** Called after every replayed button transition (down or up, CEF and DevTools routes alike) reaches the browser:
    * the same document's delivered-input observer counts them, so native must too (capture-loss ordering). */
   void onMouseTransition(std::function<void()>);
@@ -64,6 +64,6 @@ class RendererBridge : public CefV8Handler {
   std::string frameId_;
   std::set<uint64_t> pending_;
   bool released_ = false, bound_ = false, readySent_ = false, supportPending_ = false, resyncAllowed_ = false, faultSent_ = false;
-  bool mouseData_ = false, mouseCancel_ = false; // one data and one reserved cancellation association
+  bool slots_[1][2] = {}; // per managed kind: one data and one reserved cancellation association
 };
 } // namespace recordedinput

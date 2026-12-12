@@ -183,8 +183,9 @@ trusted native lifecycle observations only, never HTTP/page/plugin payloads. Its
 object-identity capability, not a serializable descriptor. `registerConsumer` requires that exact current permit
 and adapter declarations from the authenticated consumer. Enabled flags are overwritten from core launch policy.
 A child/navigation/reconnect gets a fresh consumer epoch, never the old lease. Unknown routes remove eligibility;
-foreign browser/subframe callbacks cannot revoke the owner. Cleanup failure quarantines this authority and keeps
-activity reserved; it cannot be bypassed by registering a new document. Normal pending live resync instead keeps
+foreign browser/subframe callbacks cannot revoke the owner. Cleanup failure can keep replay authority/activity
+reserved; this is a replay-admission quarantine, never permission to mute the owner's live mouse after unverified
+native cleanup ends. A new registration cannot bypass the replay reservation. Normal pending live resync instead keeps
 replacement registration waiting until the old consumer and broker acknowledge cleanup. Only the then-current
 permit may register afterward; the retired lease never transfers.
 
@@ -261,7 +262,7 @@ postprocessing, default actions, cancellation and fresh-live resync before regis
 The explicit `recorded-input-cef.fixture.ts` lane executes real CEF context binding and the actual shared
 serialized consumer with synthetic sinks: mixed ordering, zero-render controls, cancellation under backpressure,
 wrong-role replies, foreign-frame refusal, retired cleanup/resync, same-site and cross-site child/return handoff,
-stale consumer refusal and peer-loss quarantine.
+stale consumer refusal and peer-loss replay-admission quarantine (never continued live-mouse muting after an unverified cleanup end).
 It does not certify hand contact, mouse/key native default actions or text fidelity. Run it against a freshly
 built `recorded-input-cef-tests.exe` with `XRB_TEST_RECORDED_INPUT_HOST` naming its directory. Native CI runs this
 fixture through the existing isolated-desktop runner and immutable runtime discovery.
@@ -360,22 +361,35 @@ A live press the app already received when replay is adopted gets the same nativ
 forwarded to the page only after the guard confirms it; if it cannot be confirmed, the adoption is refused with
 `cleanup-unverified`. A takeover has its own five-second native deadline bound to its token: if the guard does not
 confirm in time, or the core cancels the adoption operation, the takeover is abandoned. The guard is disarmed for
-that token, the gate is released for later adoptions, and live input returns only after neutral evidence; late
-receipts are ignored. The app may then still hold the live press it received, because its cleanup was never
-verified. If the core lane is lost while replay holds a button, native code runs the same bounded
-cancellation on the surviving document, armed before the document learns it is retired, then ends ownership so
-live input returns (after neutral evidence if a live button is held). Live input stays muted only when that
-cleanup cannot be verified.
+that token, both native slots and replay ownership are freed, and live input returns unconditionally without
+waiting for neutral evidence; late receipts are ignored. The app may still hold the press it received because
+cleanup was never verified, which remains an explicit `cleanup-unverified` replay result, not a restored-live claim. The bridge now shares one per-kind lane for ownership, data and reserved cancellation slots,
+kind-routed guard receipts, takeover and focus/lane loss; mouse packets, refusal codes and dispatch stay unchanged.
+If the core lane is lost while replay holds a button, native code runs the same bounded cancellation on the
+surviving document, armed before the document learns it is retired. Every cleanup transaction owns its original
+document address, token and five-second deadline from creation, including Pause, blur, release and takeover
+(and a cancellation using the data association). Lane loss changes it to Lost without extending that deadline.
+Live neutral evidence may clear the separate live-resync address but cannot discard or unbound cleanup.
+Every transaction-ending path uses the same terminal function: confirmation, failure, expiry, cancellation,
+abandonment, slot replacement and document loss. On expiry or **any unverified cleanup end**, it disarms exact
+guard tokens, frees both slots, releases policy ownership and clears live-muting state unconditionally. This is
+**fail-open for the owner's own live input**: even an aborted caller, failed release or same-document hash
+retirement with the core lane still connected cannot keep the mouse muted past the cleanup deadline. The next
+fresh live down/up must deliver its ordinary click without a preliminary neutral event. The old replayed press
+may remain held in app state, so the replay reports `cleanup-unverified`; this is not app-state rollback or proof
+of neutralization. A later replay adoption may stay refused, but that cannot mute live input. Late receipts do nothing.
 
 **Live fencing.** While replay owns the pointer, presenter mouse input is never delivered to CEF. Native code still
-tracks it, scoped to the app window. If a live button went down during the lease, release answers
+tracks it, scoped to the app window. For a **verified** release, if a live button went down during the lease, release answers
 `resynced: false` and the target waits until a live up supplies neutral evidence. The adapter then acknowledges the
 resync. No OS hooks, no polling of modifiers or buttons, and no focus activation.
 
 **Coverage and limits.** The real-CEF fixture covers coordinates, all five buttons, modifiers, wheel with default
 scrolling and fractional deltas, back/forward chords, prevented downs, same-point moves (no-op unless modifiers
 change), a live press held at adoption, core-lane loss during a hold, Pause/seek/Stop/focus loss during holds, live fencing and
-resync, and a page-forged early receipt. Moves with nothing held that leave the surface are not delivered: there is
+resync, and a page-forged early receipt. The pure fail-open table covers all four cleanup kinds against nine
+interruptions and on-time/late/absent receipts; real CEF additionally covers pending Pause with hash retirement,
+navigation and caller abort, including an absent receipt past the production 5000 ms deadline. Moves with nothing held that leave the surface are not delivered: there is
 no off-surface hover. A move is a no-op only when its point, modifiers and buttons are all unchanged. Wheel `line`/`page` units and nonzero Z are
 refused before adoption. Chromium drops input sent before a document's first contentful paint. Such an event never
 reaches the guard, so its consume times out and the lease fails closed rather than counting undelivered input.

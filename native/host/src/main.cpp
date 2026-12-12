@@ -438,11 +438,11 @@ int main() {
     // App-scoped focus/capture loss also cancels replay-owned mouse state natively; nothing is polled or activated.
     presenter.onFocus = [client](bool focused) {
       client->focus(focused);
-      if (!focused && client->recordedInputLane) client->recordedInputLane->mouseFocusLost();
+      if (!focused && client->recordedInputLane) client->recordedInputLane->inputFocusLost();
     };
     presenter.onCaptureLost = [client] {
       client->captureLost();
-      if (client->recordedInputLane) client->recordedInputLane->mouseFocusLost();
+      if (client->recordedInputLane) client->recordedInputLane->inputFocusLost();
     };
     client->onCursorStyle = [&](const std::string& style) {
       sceneCursor = style != "system";

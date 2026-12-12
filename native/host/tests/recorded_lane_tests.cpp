@@ -1,0 +1,104 @@
+// CEF/device-free tests of the exact ownership/lifetime model used by BrowserBridge.
+#include "recorded_lane.h"
+#include "recorded_mouse.h"
+#include <cstdio>
+
+namespace {
+int failures = 0;
+#define CHECK(x) do { if (!(x)) { std::printf("line %d: %s\n", __LINE__, #x); ++failures; } } while (0)
+using Tx = recordedinput::LaneTransaction;
+using Lane = recordedinput::Lane<recordedinput::mouse::Policy, recordedinput::mouse::Plan>;
+using End = Lane::End;
+Lane::Entry entry(Tx::Kind kind, bool release = false) {
+  Lane::Entry e; e.kind = kind; e.op = 1; e.release = release; e.deferred = {{"role", "adopt"}}; return e;
+}
+void slotsAndKinds() {
+  Lane a{"mouse", 0, 256}, b{"other", 1, 256};
+  CHECK(a.message("-armed") == "recorded-input-mouse-armed"); CHECK(b.message() == "recorded-input-other");
+  const auto data = a.store("doc", 0, entry(Tx::Consumer));
+  const auto cancel = a.store("doc", 1, entry(Tx::Blur), 100, 1500);
+  CHECK(data != cancel); CHECK(a.slotOf("doc", data) == 0); CHECK(a.slotOf("doc", cancel) == 1);
+  CHECK(a.slotOf("foreign", cancel) == -1); CHECK(b.slotOf("doc", data) == -1);
+  CHECK(!a.tx[0]->cleanup && !a.tx[0]->native()); CHECK(a.tx[1]->cleanup && a.tx[1]->native());
+  a.convertLost(); CHECK(a.tx[1]->kind == Tx::Lost); CHECK(a.tx[1]->deferred.is_null()); CHECK(a.tx[1]->deadlineMs == 1600);
+  CHECK(!a.expire("foreign", cancel, 1600)); CHECK(!a.expire("doc", cancel + 1, 1600));
+  CHECK(!a.expire("doc", cancel, 1599)); CHECK(a.expire("doc", cancel, 1600));
+  CHECK(!a.tx[0] && !a.tx[1]); CHECK(a.lastError == "cleanup-unverified"); // failure frees BOTH associations
+  const auto next = a.store("replacement", 1, entry(Tx::Takeover), 2000, 1500); CHECK(next > cancel);
+  CHECK(!a.expire("doc", cancel, 5000)); CHECK(a.slotOf("replacement", next) == 1);
+  CHECK(b.store("doc", 1, entry(Tx::Takeover)) == 1);
+}
+void cleanupMatrix() {
+  int rows = 0;
+  for (const auto* kind : {"pause", "blur", "release", "takeover"})
+    for (const auto* interrupt : {"none", "live-move", "live-up", "live-down", "focus-loss", "hash", "navigation", "core-lane-loss", "caller-abort"})
+      for (const auto* receipt : {"on-time", "late", "never"}) {
+        Lane lane{"mouse", 0, 256}; int disarmed = 0, diagnostics = 0;
+        lane.disarm = [&](const std::string& id, uint64_t token) { CHECK(id == "doc" && token == 1); ++disarmed; };
+        lane.unverified = [&](int, const auto&) {
+          CHECK(!lane.policy.gated() && !lane.policy.awaitingResync()); CHECK(!lane.tx[0] && !lane.tx[1]); ++diagnostics;
+        };
+        recordedinput::mouse::LiveInput live; live.action = live.Down; live.heldAfter = 1;
+        if (std::string(kind) == "takeover") CHECK(lane.policy.live(live));
+        lane.policy.acquire(); lane.scope = "doc";
+        if (std::string(kind) != "takeover") CHECK(!lane.policy.live(live));
+        if (std::string(kind) == "release") (void)lane.policy.release();
+        const auto token = lane.store("doc", 1, entry(std::string(kind) == "takeover" ? Tx::Takeover : std::string(kind) == "blur" ? Tx::Blur : Tx::Consumer, std::string(kind) == "release"), 100, 1500);
+        CHECK(lane.tx[1]->cleanup && lane.tx[1]->deadlineMs == 1600);
+        const std::string event = interrupt, delivery = receipt;
+        if (event == "live-move") { live.action = live.Move; (void)lane.policy.live(live); }
+        if (event == "live-down") { live.action = live.Down; (void)lane.policy.live(live); }
+        if (event == "live-up") {
+          live.action = live.Up; live.heldAfter = 0; bool neutral = false; (void)lane.policy.live(live, &neutral);
+          if (neutral && !lane.policy.gated()) lane.scope.clear();
+        }
+        if (event == "hash" || event == "navigation" || event == "caller-abort") lane.abandon("doc");
+        if (event == "core-lane-loss") lane.convertLost();
+        if (delivery == "on-time") {
+          const int slot = lane.slotOf("doc", token);
+          if (slot >= 0) lane.finish(slot, event == "core-lane-loss" ? End::Released : End::Confirmed);
+          // Verified Pause/blur still owns its ongoing replay. The table then performs normal Stop;
+          // unlike failure, verified Stop retains its ordinary physical-neutral barrier.
+          if (lane.lastError.empty()) {
+            lane.abandon("doc", true); live.action = live.Up; live.heldAfter = 0; (void)lane.policy.live(live);
+          }
+        } else {
+          CHECK(!lane.expire("doc", token, 1599)); (void)lane.expire("doc", token, 1600);
+          CHECK(lane.lastError == "cleanup-unverified"); CHECK(diagnostics == 1);
+        }
+        CHECK(!lane.policy.gated()); CHECK(!lane.tx[0] && !lane.tx[1]); CHECK(disarmed == 1);
+        if (delivery == "late") { const int slot = lane.slotOf("doc", token); if (slot >= 0) lane.finish(slot, End::Confirmed); }
+        CHECK(!lane.expire("doc", token, 2000)); CHECK(disarmed == 1);
+        // NO neutral up first on the unverified paths: the next fresh press must work unconditionally.
+        live.action = live.Down; live.heldAfter = 1; CHECK(lane.policy.live(live));
+        live.action = live.Up; live.heldAfter = 0; CHECK(lane.policy.live(live));
+        ++rows;
+      }
+  CHECK(rows == 108); std::printf("cleanup fail-open matrix: %d rows passed\n", rows);
+}
+void endings() {
+  for (const auto* reason : {"confirm", "failure", "cancel", "expiry", "lane-loss", "focus-loss", "abandon", "document-replacement", "slot-replacement"}) {
+    Lane lane{"mouse", 0, 256}; int count = 0;
+    lane.disarm = [&](const std::string& id, uint64_t token) { CHECK(id == "doc" && token == 1); ++count; };
+    lane.policy.acquire(); lane.scope = "doc"; lane.store("doc", 1, entry(Tx::Consumer, true), 10, 5000); lane.scope.clear();
+    const std::string end = reason;
+    if (end == "expiry") CHECK(lane.expire("doc", 1, 5010));
+    else if (end == "lane-loss") { lane.convertLost(); CHECK(lane.expire("doc", 1, 5010)); }
+    else if (end == "abandon" || end == "document-replacement") lane.abandon("doc");
+    else if (end == "slot-replacement") { lane.store("replacement", 1, entry(Tx::Takeover)); lane.disarm = {}; lane.finish(1); }
+    else CHECK(lane.finish(1, end == "confirm" ? End::Released : End::Unverified));
+    CHECK(count == 1); CHECK(!lane.finish(1)); CHECK(!lane.takeNative("doc", 1)); CHECK(count == 1); CHECK(!lane.policy.gated());
+  }
+  Lane data{"mouse", 0, 256}; auto e = entry(Tx::Consumer); e.cleanup = true;
+  data.policy.acquire(); data.scope = "doc"; data.store("doc", 0, std::move(e), 100, 5000);
+  data.convertLost(0); CHECK(data.expire("doc", 1, 5100)); CHECK(!data.policy.gated() && !data.policy.awaitingResync());
+  // Late confirmation/expiry must not release a NEW replay's gate.
+  const auto fresh = data.store("new-doc", 1, entry(Tx::Takeover), 6000, 5000); data.policy.acquire(); data.scope = "new-doc";
+  CHECK(!data.expire("doc", 1, 20000)); CHECK(data.policy.gated()); CHECK(data.slotOf("new-doc", fresh) == 1);
+}
+}
+int main() {
+  slotsAndKinds(); cleanupMatrix(); endings();
+  std::printf("recorded per-kind lane: %s\n", failures ? "FAILED" : "passed");
+  return failures ? 1 : 0;
+}
