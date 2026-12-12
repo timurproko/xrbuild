@@ -120,6 +120,36 @@ export const BASELINE_REFUSED_VALUES: Array<{ name: string; values: unknown; err
   { name: 'headset inputs disagree', values: { ...BASELINE_RESET.headset, inputs: ['hand'] }, error: /headset inputs do not match/ },
 ];
 
+/** Menu lifecycle captured from main's mountRunPresets before replacing that consumer. No model-derived answers. */
+export const BASELINE_PRESET_LIFECYCLE = [
+  { kind: 'desktop', chosen: 'desk', record: { id: 'desk', name: 'Desk', display: 'desktop', monitor: 1, inputs: ['mouse'], fullscreen: true, flat: true },
+    values: { display: 'desktop', monitor: 1, inputs: ['mouse'], fullscreen: true, flat: true }, defaults: BASELINE_RESET.desktop },
+  { kind: 'browser', chosen: 'web', record: { id: 'web', name: 'Web', platform: 'browser', display: 'desktop', monitor: 1, inputs: [], fullscreen: false, flat: true },
+    values: { platform: 'browser', display: 'desktop', monitor: 1, inputs: [], fullscreen: false, flat: true }, defaults: BASELINE_RESET.browser },
+  { kind: 'headset', chosen: 'vr', record: { id: 'vr', name: 'VR', display: 'desktop', monitor: 0, inputs: ['hand'], fullscreen: false, flat: false, headset: { hands: true, controllers: false, handRay: true, controllerModels: 'off' } },
+    values: { display: 'desktop', monitor: 0, inputs: ['hand'], fullscreen: false, flat: false, headset: { hands: true, controllers: false, handRay: true, controllerModels: 'off' } }, defaults: BASELINE_RESET.headset },
+] as const;
+
+// A legal old Headset record's constant host fields are ignored in comparison, but Duplicate still copies them.
+export const BASELINE_HEADSET_COPY = {
+  record: { id: 'old-vr', name: 'Old VR', display: 'stereo-panel', monitor: 3, inputs: ['hand', 'controller'], fullscreen: true, flat: true,
+    headset: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' } },
+  values: { display: 'stereo-panel', monitor: 3, inputs: ['hand', 'controller'], fullscreen: true, flat: true,
+    headset: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' } },
+} as const;
+
+export const BASELINE_PRESET_ORDER = {
+  records: [
+    { id: 'd1', name: 'One', ...BASELINE_RESET.desktop },
+    { id: 'b1', name: 'Web', ...BASELINE_RESET.browser },
+    { id: 'h1', name: 'VR', ...BASELINE_RESET.headset },
+    { id: 'd2', name: 'Two', ...BASELINE_RESET.desktop },
+    { id: 'gone', name: 'Unavailable', runPlatform: 'workspace:missing/missing', parameters: { enabled: true } },
+    { id: 'd3', name: 'Three', ...BASELINE_RESET.desktop },
+  ],
+  moved: ['d3', 'b1', 'h1', 'd1', 'gone', 'd2'],
+} as const;
+
 /**
  * Known baseline facts for the browser fixtures run against the merged base before consumers were replaced:
  * browser-run-presets-browser and headset-run-presets-browser passed; run-field-layout-browser timed out once waiting for
