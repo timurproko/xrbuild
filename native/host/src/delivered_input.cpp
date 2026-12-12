@@ -54,15 +54,17 @@ Json environment() {
 Browser::Browser(Json bootstrap) : boot_(std::move(bootstrap)), authority_(boot_.at("runEpoch"), routes(boot_), randomId) {
   pauseAuthority_ = pauseAuthority(boot_.at("token"));
   authority_.onGrant = [this](const auto&) {
-    document_ = randomId(); source_ = randomId(); ipc_ = sequence_ = 0; registered_ = hooked_ = false; grantTransitions_ = sentTransitions_; losses_.clear();
     // An edge sent to a replaced document is never applied here; the new document starts from the applied state.
-    if (command_) { const auto old = *command_; command_.reset(); controlSequence_ = 0; refuse(old, "document-replaced", false, commandFrom_); }
+    if (hooked_) { const auto frame = frame_; unhook("document-replaced"); frame_ = frame; }
+    document_ = randomId(); source_ = randomId(); ipc_ = sequence_ = 0; registered_ = false; grantTransitions_ = sentTransitions_; losses_.clear();
   };
   authority_.onRetire = [this](const auto&) {
     if (registered_) append({{"kind", "terminal"}, {"documentEpoch", document_}, {"reason", "document-retired"}}, true);
     if (frame_ && !binding_.empty()) { auto m = CefProcessMessage::Create("app-delivered-revoke"); m->GetArgumentList()->SetString(0, binding_); frame_->SendProcessMessage(PID_RENDERER, m); }
-    binding_.clear(); registered_ = hooked_ = false;
-    if (command_) { const auto old = *command_; command_.reset(); controlSequence_ = 0; refuse(old, "document-retired", false, commandFrom_); }
+    registered_ = false; losses_.clear();
+    // Observation retires; control does not. A same-document URL change or a navigation that never commits leaves the
+    // document and its frame hook in place, so binding_, frame_ and hooked_ stay for Pause until the document ends.
+    if (!hooked_) binding_.clear();
     std::lock_guard lock(mutex_); data_.clear(); bytes_ = 0;
   };
 }
@@ -104,28 +106,36 @@ std::vector<uint8_t> Browser::next() {
   memcpy(bytes.data(), &h, 16); const auto epoch = boot_["epoch"].get<std::string>(); memcpy(bytes.data() + 16, epoch.data(), 64); memcpy(bytes.data() + 80, text.data(), text.size()); return bytes;
 }
 void Browser::bind(CefRefPtr<CefBrowser> browser) { browser_ = browser; authority_.bind(browser->GetIdentifier()); }
-void Browser::loaded(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) {
+void Browser::loaded(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, bool committed) {
   if (!browser_ || browser_->GetIdentifier() != browser->GetIdentifier() || !frame->IsMain()) return;
+  // A commit after a navigation began replaces the adopted document (its hook goes with it). A commit with no navigation
+  // pending since adoption is that document's own load start, reported after its hello.
+  if (committed && navigating_) { authority_.retire(); unhook("document-replaced"); }
   frame_ = frame;
   if (!authority_.current()) authority_.loaded(browser->GetIdentifier(), id(frame), true, frame->GetURL().ToString());
 }
 void Browser::address(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const std::string& url) { if (browser && frame) authority_.address(browser->GetIdentifier(), id(frame), frame->IsMain(), url); }
-void Browser::retire() { authority_.retire(); binding_.clear(); frame_ = nullptr; }
+void Browser::beforeBrowse(CefRefPtr<CefFrame> frame) { if (!frame || !frame->IsMain()) return; if (!binding_.empty()) navigating_ = true; retire(); }
+void Browser::retire() { authority_.retire(); if (!hooked_) { binding_.clear(); frame_ = nullptr; } }
+void Browser::unhook(const char* reason) {
+  hooked_ = navigating_ = false; hookNonce_.clear(); hookFrame_.clear(); binding_.clear(); frame_ = nullptr;
+  if (command_) { const auto old = *command_; command_.reset(); controlSequence_ = 0; refuse(old, reason, false, commandFrom_); }
+}
 void Browser::focus(bool focused) {
   focused_ = focused;
-  if (!frame_ || binding_.empty()) return;
+  if (!observing()) return;
   auto message = CefProcessMessage::Create("app-delivered-focus"); auto args = message->GetArgumentList(); args->SetString(0, binding_); args->SetBool(1, focused); frame_->SendProcessMessage(PID_RENDERER, message);
 }
 void Browser::compositionStarted() {
-  if (!frame_ || binding_.empty()) return;
+  if (!observing()) return;
   auto message = CefProcessMessage::Create("app-delivered-ime-start"); message->GetArgumentList()->SetString(0, binding_); frame_->SendProcessMessage(PID_RENDERER, message);
 }
 void Browser::compositionEnded(const std::wstring& text) {
-  if (!frame_ || binding_.empty()) return;
+  if (!observing()) return;
   auto message = CefProcessMessage::Create("app-delivered-ime-end"); auto args = message->GetArgumentList(); args->SetString(0, binding_); args->SetString(1, text); frame_->SendProcessMessage(PID_RENDERER, message);
 }
 void Browser::captureLost() {
-  if (!frame_ || binding_.empty()) return;
+  if (!observing()) return;
   if (losses_.size() >= 4) { fault("capture-order-lost"); return; }
   const auto serial = ++lossSerial_; losses_.push_back(serial);
   auto message = CefProcessMessage::Create("app-delivered-capture-lost"); auto args = message->GetArgumentList();
@@ -138,7 +148,7 @@ void Browser::captureLost() {
 }
 void Browser::captureDeadline(uint64_t serial) {
   // Only a loss whose cancel this document has not yet published; the observer decides (it may be in flight).
-  if (std::find(losses_.begin(), losses_.end(), serial) == losses_.end() || !frame_ || binding_.empty()) return;
+  if (std::find(losses_.begin(), losses_.end(), serial) == losses_.end() || !observing()) return;
   auto message = CefProcessMessage::Create("app-delivered-capture-deadline"); auto args = message->GetArgumentList();
   args->SetString(0, binding_); args->SetString(1, std::to_string(serial)); frame_->SendProcessMessage(PID_RENDERER, message);
 }
@@ -206,13 +216,17 @@ bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, 
   const auto run = args->GetString(0).ToString(), binding = args->GetString(1).ToString(); if (run != boot_.at("runEpoch").get<std::string>() || binding.size() != 64) return true;
   if (name == "app-delivered-hello") {
     if (registered_ && binding != binding_) return true;
+    // A new context in the main frame is a new document: an older hooked document (observation already retired) is gone.
+    if (hooked_ && binding != binding_) unhook("document-replaced");
     loaded(browser, frame); if (!authority_.current()) return true;
-    binding_ = binding; grant(); return true;
+    binding_ = binding; navigating_ = false; grant(); return true;
   }
-  const auto& g = authority_.current();
-  if (!g || binding != binding_ || args->GetSize() != 6 || args->GetType(2) != VTYPE_STRING || args->GetType(3) != VTYPE_STRING || args->GetType(4) != VTYPE_STRING || args->GetType(5) != VTYPE_STRING || args->GetString(3).ToString() != document_ || !authority_.accepts(browser->GetIdentifier(), id(frame), true, frame->GetURL().ToString(), run, g->generation, args->GetString(2).ToString())) return true;
-  if (name == "app-delivered-release") { retire(); return true; }
+  const bool shaped = binding == binding_ && args->GetSize() == 6 && args->GetType(2) == VTYPE_STRING && args->GetType(3) == VTYPE_STRING && args->GetType(4) == VTYPE_STRING && args->GetType(5) == VTYPE_STRING && args->GetString(3).ToString() == document_;
+  // The hooked document's own control lane: its binding, grant nonce and frame, whatever its URL is now.
+  const bool hook = shaped && hooked_ && args->GetString(2).ToString() == hookNonce_ && id(frame) == hookFrame_;
+  if (name == "app-delivered-release" && hook) { end("document-retired"); return true; }
   if (name == "app-delivered-applied") {
+    if (!hook) return true;
     // The hook's own report. Valid only for the edge sent to this document; with an in-band record it must name it.
     const auto report = Json::parse(args->GetString(4).ToString(), nullptr, false);
     if (!command_ || !report.is_object() || Json(report.value("commandId", "")) != command_->at("commandId") || report.value("revision", Json()) != (*command_)["revision"] || report.value("paused", Json()) != (*command_)["paused"] || !report.contains("sequence") || !report["sequence"].is_number_unsigned()) return true;
@@ -220,13 +234,17 @@ bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, 
     // clears. The frontier is the in-band record only when native accepted it; a record refused because observation
     // already faulted or retired (or a stopped observer's 0) yields a receipt without a frontier.
     const auto sequence = report["sequence"].get<uint64_t>(); const bool frontier = sequence && sequence == controlSequence_;
-    if (sequence && !frontier && !fault_) fault("invalid-input");
+    // A record published just before observation retired was refused here: no frontier, and no fault for later documents.
+    if (sequence && !frontier && registered_ && !fault_) fault("invalid-input");
     const auto command = *command_; command_.reset(); controlSequence_ = 0;
     applied_ = {command["paused"].get<bool>(), command["revision"].get<uint64_t>(), command["commandId"].get<std::string>()};
     Json receipt{{"phase", "applied"}, {"commandId", command["commandId"]}, {"revision", command["revision"]}, {"paused", command["paused"]}, {"documentEpoch", document_}, {"sourceEpoch", source_}, {"sequence", frontier ? Json(sequence) : Json(nullptr)}, {"kind", "control"}, {"runEpoch", boot_.at("runEpoch")}};
     if (receipts_.size() >= 16) receipts_.pop_front();
     receipts_.emplace_back(command["commandId"].get<std::string>(), Json{{"command", command}, {"receipt", receipt}}); reply(receipt, commandFrom_); commandFrom_.reset(); return true;
   }
+  const auto& g = authority_.current();
+  if (!g || !shaped || !authority_.accepts(browser->GetIdentifier(), id(frame), true, frame->GetURL().ToString(), run, g->generation, args->GetString(2).ToString())) return true;
+  if (name == "app-delivered-release") { retire(); return true; }
   bool accepted = false; const auto wire = args->GetString(5).ToString();
   try {
     if (std::to_string(ipc_ + 1) != wire) throw std::runtime_error("sequence"); ++ipc_;
@@ -238,7 +256,7 @@ bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, 
     else if (kind == "register" && !hooked_) {
       // The initial applied state must be exactly what this grant carried: the hook applied it before registering.
       if (!m.contains("control") || m["control"] != appliedJson()) throw std::runtime_error("control");
-      hooked_ = true;  // the hook holds this run's applied state even if observation can no longer publish
+      hooked_ = true; hookNonce_ = g->nonce; hookFrame_ = id(frame);  // the hook holds this run's applied state even if observation can no longer publish
       m["documentEpoch"] = document_; m["sourceEpoch"] = source_; m["documentGeneration"] = g->generation; m["runEpoch"] = g->runEpoch; m["surfaceId"] = g->route.surfaceId; m["url"] = g->route.url; m["focused"] = documentFocused_;
       accepted = append(std::move(m), true); registered_ = accepted;
     } else if (kind == "control" && registered_ && command_ && !controlSequence_ && m.value("phase", "") == "applied" && m.contains("sequence") && m["sequence"].is_number_unsigned() && m["sequence"].get<uint64_t>() == sequence_ + 1

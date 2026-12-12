@@ -22,6 +22,8 @@ async function launch(frameHtml = '<iframe name="fixture-child" src="child.html"
   const html = '<!doctype html><meta charset="utf-8"><textarea id="edit"></textarea><script>if(window===top)document.getElementById("edit").focus();document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("beforeinput",e=>{if(window.blockEdit)e.preventDefault()});window.frameCount=0;(function f(){window.frameCount++;requestAnimationFrame(f)})();document.addEventListener("compositionstart",()=>{if(window.forgeOnStart){window.forgeOnStart=false;document.getElementById("edit").dispatchEvent(new CompositionEvent("compositionend",{data:"",bubbles:true}))}});</script>';
   await fs.writeFile(path.join(app, 'index.html'), html + frameHtml);
   for (const file of ['child.html', 'foreign.html']) await fs.writeFile(path.join(app, file), html);
+  // Served as application/zip: a main-frame navigation to it starts (OnBeforeBrowse) but never commits a document.
+  await fs.writeFile(path.join(app, 'download.zip'), Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0)]));
   const trace: string[] = [];
   const broker = new DeliveredAppInputBroker(undefined, (url, boot, callbacks, now) => connectRawObserver(url, boot, { ...callbacks, packet(bytes) { const text = bytes.subarray(80).toString(); if (trace.length < 32 || text.includes('"kind":"register"') && trace.length < 64) trace.push(text); callbacks.packet(bytes); } }, now)), owner = new AbortController(), api = broker.capability({ signal: owner.signal });
   const producer = broker.createProducer({ targetId: 'fixture', runEpoch: 'native-run', surfaceId: 'root', url: 'https://app.local/index.html', enabledKinds: ['mouse', 'keyboard'], origin: 'http://127.0.0.1:5180', routes: [{ surfaceId: 'root', url: 'https://app.local/index.html', enabledKinds: ['mouse', 'keyboard'] }, { surfaceId: 'child', url: 'https://app.local/child.html', enabledKinds: ['keyboard'] }] });
@@ -334,6 +336,45 @@ test('a retired source still commands the current document: before the first com
     assert.equal(runner.state().paused, false); assert.equal(runner.captureState().pauseKnown, true);
   } finally { await f.finish(); }
 });
+// A same-document URL change, or a navigation that starts and never commits, retires observation only: the document and
+// its frame hook stay, so Pause and Resume keep applying until a new document commits.
+const urlChanges = [['a hash change', 'location.hash="moved"'], ['pushState', 'history.pushState(null,"","/index.html?moved")'], ['a navigation that never commits (download)', 'location.href="download.zip"']] as const;
+async function changeUrl(f: Awaited<ReturnType<typeof launch>>) {
+  const loads = f.loaded; f.send('key'); await wait(() => f.output.includes('fixture:changed:'), 'No key: ' + f.output);
+  await wait(() => f.api.sources().sources.length === 0, 'Observation did not retire: ' + f.output); await sleep(300);
+  assert.equal(f.loaded, loads, 'A new document committed');
+}
+for (const [name, change] of urlChanges) {
+  const page = `<script>addEventListener("keydown",()=>{${change};console.log("fixture:changed:"+location.href)})</script>`;
+  test(`paused, then ${name}: Resume still applies to the same document`, { skip }, async () => {
+    const f = await launch(page);
+    try {
+      await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+      const runner = runnerFor(f);
+      assert.equal(await outcome(runner.setPaused(true)), 'resolved'); assert.equal(await f.running(), false);
+      await changeUrl(f);
+      assert.equal(await f.running(), false, 'The hold was released without a command');
+      assert.equal(await outcome(runner.setPaused(false)), 'resolved'); assert.equal(await f.running(), true);
+      assert.equal(runner.state().paused, false); assert.equal(runner.captureState().pauseKnown, true);
+      assert.equal(f.controls.at(-1).phase, 'applied'); assert.equal(f.controls.at(-1).sequence, null);
+    } finally { await f.finish(); }
+  });
+  test(`not paused, then ${name}: Pause and Resume apply, and a later navigation still replaces the document`, { skip }, async () => {
+    const f = await launch(page);
+    try {
+      await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+      const runner = runnerFor(f);
+      await changeUrl(f); assert.equal(await f.running(), true);
+      assert.equal(await outcome(runner.setPaused(true)), 'resolved'); assert.equal(await f.running(), false); assert.equal(runner.state().paused, true);
+      assert.equal(await outcome(runner.setPaused(false)), 'resolved'); assert.equal(await f.running(), true); assert.equal(runner.state().paused, false);
+      // A real commit still ends the old hook: the new document starts from the applied (paused) state and answers.
+      assert.equal(await outcome(runner.setPaused(true)), 'resolved');
+      const previous = f.loaded; f.send('root'); await wait(() => f.loaded > previous, 'No navigation: ' + f.output); await sleep(300);
+      assert.equal(await f.running(), false, 'A new document ran frames while the run was paused');
+      assert.equal(await outcome(runner.setPaused(false)), 'resolved'); assert.equal(await f.running(), true); assert.equal(runner.captureState().pauseKnown, true);
+    } finally { await f.finish(); }
+  });
+}
 test('an immediate opposite edge after a confirmed one is accepted, repeatedly', { skip }, async () => {
   const f = await launch();
   try {
