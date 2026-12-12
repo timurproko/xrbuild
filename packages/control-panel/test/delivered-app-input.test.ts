@@ -32,7 +32,7 @@ test('discovery is passive and exposes neither registration nor source-control a
 });
 test('registered idle observation requires mapping; control is only the registration\'s genuine initial applied state', () => {
   for (const options of [{ clock: false }, {}]) {
-    const f = fixture(options); try { const s = f.api.sources().sources[0]; assert.equal(s.available, !Object.values(options).includes(false)); assert.equal(s.captureReady, false); assert.deepEqual(s.control, { supported: true, paused: false, known: true, revision: 0, commandId: null, appliedSequence: null }); if (s.available) { const h = f.open(); assert.equal(h.startAfterSequence, 0); h.close(); } else assert.throws(f.open); } finally { f.close(); }
+    const f = fixture(options); try { const s = f.api.sources().sources[0]; assert.equal(s.available, !Object.values(options).includes(false)); assert.equal(s.captureReady, s.available); assert.deepEqual(s.control, { supported: true, paused: false, known: true, revision: 0, commandId: null, appliedSequence: null }); if (s.available) { const h = f.open(); assert.equal(h.startAfterSequence, 0); h.close(); } else assert.throws(f.open); } finally { f.close(); }
   }
 });
 test('subscriptions have immutable owned snapshots and owner abort releases them', () => {
@@ -64,7 +64,7 @@ test('slow subscriber overflow has a reserved terminal, without affecting a read
 });
 test('document replacement retires handles and grants no old identity access', async () => {
   const f = fixture(), old = f.api.sources().sources[0], h = f.open();
-  try { const pending = h.read(); f.register('replacement'); assert.equal((await pending)?.kind, 'terminal'); assert.throws(() => f.api.observe(old)); assert.notEqual(f.api.sources().sources[0].sourceId, old.sourceId); assert.equal(f.api.sources().sources[0].available, true); assert.equal(f.api.sources().sources[0].captureReady, false); }
+  try { const pending = h.read(); f.register('replacement'); assert.equal((await pending)?.kind, 'terminal'); assert.throws(() => f.api.observe(old)); assert.notEqual(f.api.sources().sources[0].sourceId, old.sourceId); assert.equal(f.api.sources().sources[0].available, true); assert.equal(f.api.sources().sources[0].captureReady, true); }
   finally { f.close(); }
 });
 test('document retirement does not transfer a handle or terminate the host transport', async () => {
@@ -230,5 +230,20 @@ test('document replacement retires an uncertain edge with the old handles; the n
     const next = f.api.sources().sources[0]; assert.equal(next.documentEpoch, 'doc2'); assert.deepEqual(next.control, { supported: true, paused: false, known: true, revision: 0, commandId: null, appliedSequence: null });
     f.producer.receipt({ kind: 'control', runEpoch: 'run', phase: 'refused', commandId: 'c1', revision: 1, reason: 'document-replaced', documentEpoch: 'doc' }); assert.equal(f.producer.staleReceipts, 1);
     c.advance(10000); assert.equal(f.api.sources().sources[0]?.available, true);
+  } finally { f.close(); }
+});
+
+test('captureReady truth table: mapping, genuine applied state, supported kinds, no pending control, not retired', async () => {
+  const c = clock();
+  const ready = (f: ReturnType<typeof fixture>) => f.api.sources().sources[0]?.captureReady ?? false;
+  const unmapped = fixture({ clock: false }); try { assert.equal(ready(unmapped), false, 'no clock mapping'); } finally { unmapped.close(); }
+  const hands = fixture({ kinds: ['mouse', 'hands'] }); try { assert.equal(hands.api.sources().sources[0].available, true); assert.equal(ready(hands), false, 'hands is not a delivered kind'); } finally { hands.close(); }
+  const f = fixture({ timers: c.timers, now: c.now });
+  try {
+    assert.equal(ready(f), true, 'registered, mapped, genuine initial state, mouse/keyboard only');
+    f.producer.command(true, 'c1'); assert.equal(ready(f), false, 'pending control');
+    f.applied(1, 1, true); assert.equal(ready(f), true, 'a newer applied record restores verified state');
+    f.producer.command(false, 'c2'); c.advance(DELIVERED_CONTROL_DEADLINE_MS);
+    assert.equal(f.producer.descriptor!.captureReady, false, 'retired after an unconfirmed edge'); assert.equal(f.api.sources().sources.length, 0);
   } finally { f.close(); }
 });

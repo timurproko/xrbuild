@@ -44,7 +44,7 @@ test('real native document registers, delivers typing and fences document replac
   const f = await launch(), { api, send, trace } = f;
   try {
     await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
-    const source = api.sources().sources[0]; assert.equal(source.runEpoch, 'native-run'); assert.equal(source.captureReady, false); assert.deepEqual(source.control, { supported: true, paused: false, known: true, revision: 0, commandId: null, appliedSequence: null }); assert.equal(source.focused, true);
+    const source = api.sources().sources[0]; assert.equal(source.runEpoch, 'native-run'); assert.equal(source.captureReady, true); assert.deepEqual(source.control, { supported: true, paused: false, known: true, revision: 0, commandId: null, appliedSequence: null }); assert.equal(source.focused, true);
     assert.equal(api.sources().sources.length, 1); send('forged'); await wait(() => f.output.includes('@forged-done'), 'No wrong-frame receipt'); assert.equal(api.sources().sources[0].sourceId, source.sourceId);
     const handle = api.observe(source);
     type Seen = DeliveredPublication & { data: Record<string, any> };

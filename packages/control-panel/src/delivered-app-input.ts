@@ -3,7 +3,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { connectRawObserver, type RawObserverBootstrap } from './raw-hand-socket.ts';
 export const DELIVERED_INPUT_LIMITS = Object.freeze({ records: 64, bytes: 1024 * 1024, aggregateBytes: 4 * 1024 * 1024, handles: 8, sources: 32, eventBytes: 120 * 1024, textBytes: 64 * 1024, stateItems: 256 });
 export interface DeliveredIdentity { sourceId: string; sourceEpoch: string; runEpoch: string; documentEpoch: string; targetId: string; surfaceId: string }
-export interface DeliveredSource extends DeliveredIdentity { captureReady: false; captureStage: 'document-dispatch'; supportedKinds: ('mouse' | 'keyboard')[]; documentGeneration: number; initialState: { known: false }; documentClock: { offsetMs: number; uncertaintyMs: number }; enabledKinds: string[]; available: boolean; reason: string; focused: boolean; lastSequence: number; clockMapping: { offsetMs: number; uncertaintyMs: number } | null; control: DeliveredControl }
+/** `captureReady` is true only while registered with a valid clock mapping, a verified applied control state (the
+ * registration's genuine initial state or a later applied record), every enabled kind a supported mouse/keyboard kind,
+ * no pending control and no retirement. It never enables clip capture by itself. */
+export interface DeliveredSource extends DeliveredIdentity { captureReady: boolean; captureStage: 'document-dispatch'; supportedKinds: ('mouse' | 'keyboard')[]; documentGeneration: number; initialState: { known: false }; documentClock: { offsetMs: number; uncertaintyMs: number }; enabledKinds: string[]; available: boolean; reason: string; focused: boolean; lastSequence: number; clockMapping: { offsetMs: number; uncertaintyMs: number } | null; control: DeliveredControl }
 /** Applied Pause/Resume participation. `known:false` from intent until the document's own applied record (never from a
  * native, socket or HTTP echo); `appliedSequence` is that record's frontier, null for the registration's initial state. */
 export type DeliveredControl = { supported: false } | { supported: true; paused: boolean; known: boolean; revision: number; commandId: string | null; appliedSequence: number | null };
@@ -132,7 +135,7 @@ export class DeliveredProducer {
       this.offset = offset; this.uncertainty = uncertainty; this.refresh();
     } }, this.broker.now);
   }
-  private refresh() { if (this.descriptor) { this.descriptor.clockMapping = this.offset === null ? null : { offsetMs: this.offset, uncertaintyMs: this.uncertainty! }; this.descriptor.available = !!this.descriptor.clockMapping && !this.retired; this.descriptor.reason = this.retired ? this.descriptor.reason : !this.descriptor.clockMapping ? 'clock-unavailable' : ''; this.broker.changed(); } }
+  private refresh() { if (this.descriptor) { this.descriptor.clockMapping = this.offset === null ? null : { offsetMs: this.offset, uncertaintyMs: this.uncertainty! }; this.descriptor.available = !!this.descriptor.clockMapping && !this.retired; this.descriptor.reason = this.retired ? this.descriptor.reason : !this.descriptor.clockMapping ? 'clock-unavailable' : ''; this.changed(); } }
   private packet(bytes: Buffer) {
     if (this.retired) return;
     try {
@@ -147,7 +150,7 @@ export class DeliveredProducer {
         this.descriptor = { ...identity({ sourceId: randomUUID(), sourceEpoch: m.sourceEpoch, runEpoch: this.info.runEpoch, documentEpoch: m.documentEpoch, targetId: this.info.targetId, surfaceId: route.surfaceId }), captureReady: false, captureStage: 'document-dispatch', supportedKinds: route.enabledKinds.filter((k): k is 'mouse' | 'keyboard' => k === 'mouse' || k === 'keyboard'), documentGeneration: m.documentGeneration, initialState: { known: false }, documentClock: { ...m.clock }, enabledKinds: [...route.enabledKinds], available: false, reason: 'clock-unavailable', focused: m.focused, lastSequence: 0, clockMapping: null, control: { supported: true, ...m.control, known: true, appliedSequence: null } }; this.refresh(); return;
       }
       const d = this.descriptor; check(d && m.documentEpoch === d.documentEpoch);
-      if (m.kind === 'terminal') { check(token(m.reason)); if (m.reason === 'document-retired') { this.clearIntent(); this.retireDocument(m.reason); this.descriptor = null; this.broker.changed(); } else this.close(m.reason); return; }
+      if (m.kind === 'terminal') { check(token(m.reason)); if (m.reason === 'document-retired') { this.clearIntent(); this.retireDocument(m.reason); this.descriptor = null; this.changed(); } else this.close(m.reason); return; }
       if (m.kind === 'control') { this.control(m, d, bytes.length); return; }
       fields(m, ['kind', 'documentEpoch', 'sequence', 'sourceSequence', 'inputKind', 'observedMs', 'sourceTimeMs', 'uncertaintyMs', 'data'], ['boundary', 'eventTimeMs']);
       check((m.boundary === undefined || typeof m.boundary === 'boolean') && m.kind === 'publication' && integer(m.sequence) && m.sequence === d.lastSequence + 1 && ['mouse', 'keyboard'].includes(m.inputKind) && d.enabledKinds.includes(m.inputKind));
@@ -172,8 +175,12 @@ export class DeliveredProducer {
       const event: DeliveredPublication = own({ ...identity(d), kind: 'publication', sequence: m.sequence, sourceSequence: m.sourceSequence, inputKind: kind, observedMs: m.observedMs, sourceTimeMs: m.sourceTimeMs, eventTimeMs: m.eventTimeMs ?? null, uncertaintyMs: m.uncertaintyMs, arrivalMs: this.broker.now(), data: m.data });
       this.sourceTimes[kind] = m.sourceTimeMs; this.observed = m.observedMs; this.kindSequences[kind] = m.sourceSequence; d.lastSequence = m.sequence; if (m.data.type === 'focus') d.focused = m.data.focused; this.records.push({ event, size, slot: ++this.slot });
       // Every accepted publication changes the published descriptor (sequence, maybe focus): one coherent revisioned snapshot.
-      this.broker.changed(); for (const h of this.handles) h.notify();
+      this.changed(); for (const h of this.handles) h.notify();
     } catch { this.close('invalid-input'); }
+  }
+  private changed() { const d = this.descriptor; if (d) d.captureReady = this.ready(d); this.broker.changed(); }
+  private ready(d: DeliveredSource) {
+    return !this.retired && d.available && !!d.clockMapping && !this.intent && d.control.supported && d.control.known && d.enabledKinds.length > 0 && d.enabledKinds.every(k => (k === 'mouse' || k === 'keyboard') && d.supportedKinds.includes(k));
   }
   private store(size: number) {
     while (this.records.length >= DELIVERED_INPUT_LIMITS.records || this.records.reduce((n, r) => n + r.size, 0) + size > DELIVERED_INPUT_LIMITS.bytes) { const old = this.records.shift()!; this.broker.free(old.size); }
@@ -193,7 +200,7 @@ export class DeliveredProducer {
     const event: DeliveredControlApplied = own({ ...identity(d), kind: 'control', phase: 'applied', sequence: m.sequence, commandId: m.commandId, revision: m.revision, paused: m.paused, sourceSequences: { ...m.sourceSequences }, sourceTimeMs: m.sourceTimeMs, observedMs: m.observedMs, arrivalMs: this.broker.now() });
     this.observed = m.observedMs; d.lastSequence = m.sequence; this.applied = { paused: m.paused, revision: m.revision, commandId: m.commandId }; this.records.push({ event, size, slot: ++this.slot });
     this.clearIntent(); d.control = { supported: true, paused: m.paused, known: true, revision: m.revision, commandId: m.commandId, appliedSequence: m.sequence };
-    this.broker.changed(); for (const h of this.handles) h.notify(); this.notifyControl(event);
+    this.changed(); for (const h of this.handles) h.notify(); this.notifyControl(event);
   }
   private notifyControl(event: DeliveredControlApplied | DeliveredControlRefused) { try { this.onControl?.(event); } catch { /* the host runner cannot affect observation */ } }
   private clearIntent() { if (this.intent) this.broker.timers.clear(this.intent.deadline); this.intent = null; }
@@ -204,7 +211,7 @@ export class DeliveredProducer {
     if (!d || !intent || m.commandId !== intent.commandId || m.revision !== intent.revision) { this.staleReceipts++; return; }
     this.clearIntent(); d.control = { supported: true, ...this.applied!, known: true, appliedSequence: d.control.supported ? d.control.appliedSequence : null };
     const event: DeliveredControlRefused = own({ ...identity(d), kind: 'control', phase: 'refused', afterSequence: d.lastSequence, commandId: intent.commandId, revision: intent.revision, reason: m.reason, atMs: this.broker.now() });
-    if (this.insert(event)) { this.broker.changed(); this.notifyControl(event); }
+    if (this.insert(event)) { this.changed(); this.notifyControl(event); }
   }
   /** True while a command is sent and its applied record has not arrived. */
   get uncertain() { return this.intent !== null; }
@@ -219,7 +226,7 @@ export class DeliveredProducer {
     this.intent = { commandId, revision, paused, afterSequence: d.lastSequence, atMs, documentEpoch: d.documentEpoch, deadline };
     d.control = { supported: true, paused, known: false, revision: this.applied.revision, commandId: this.applied.commandId, appliedSequence: d.control.appliedSequence };
     const event: DeliveredControlIntent = own({ ...identity(d), kind: 'control', phase: 'intent', afterSequence: d.lastSequence, commandId, revision, paused, atMs });
-    this.insert(event); this.broker.changed();
+    this.insert(event); this.changed();
     return { version: 1, runEpoch: this.info.runEpoch, documentEpoch: d.documentEpoch, sourceEpoch: d.sourceEpoch, commandId, revision, baseRevision: revision - 1, paused };
   }
   /** A host result (kPauseApplied or status). Never authoritative for the frontier: an applied result only waits for the
@@ -232,5 +239,5 @@ export class DeliveredProducer {
     else if (result.phase === 'applied' && (result.sequence === null || result.paused !== intent.paused)) this.close('control-unconfirmed');
   }
   private retireDocument(reason: string) { for (const h of [...this.handles]) h.terminate(reason); for (const r of this.records.splice(0)) this.broker.free(r.size); }
-  close(reason = 'source-retired') { if (this.retired) return; this.retired = true; this.clearIntent(); this.retireDocument(reason); this.connection?.close(); if (this.descriptor) { this.descriptor.reason = reason; this.descriptor.available = false; } this.broker.remove(this); }
+  close(reason = 'source-retired') { if (this.retired) return; this.retired = true; this.clearIntent(); this.retireDocument(reason); this.connection?.close(); if (this.descriptor) { this.descriptor.reason = reason; this.descriptor.available = false; this.descriptor.captureReady = false; } this.broker.remove(this); }
 }
