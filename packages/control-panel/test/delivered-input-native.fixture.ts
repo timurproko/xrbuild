@@ -86,6 +86,16 @@ test('real native document registers, delivers typing and fences document replac
     assert.equal(ended, false);
     send('root'); await wait(() => api.sources().sources[0]?.surfaceId === 'root' && api.sources().sources[0], 'Root reload did not register');
     const replacement = api.sources().sources[0]; assert.ok(replacement.documentGeneration > source.documentGeneration); send('stale'); await wait(() => output.includes('@stale-done'), 'No stale-context receipt'); await new Promise(r => setTimeout(r, 50)); assert.equal(api.sources().sources[0].sourceId, replacement.sourceId);
+    // Real native wire bounds: a large delivered commit stays whole; an oversized one retires the source honestly.
+    const bounded = api.observe(replacement), late: DeliveredPublication[] = [];
+    send('edit-focus'); await wait(() => output.includes('fixture:edit-focused:'), 'No edit focus: ' + output);
+    send('large');
+    for (;;) { const event = await bounded.read(); assert.equal(event?.kind, 'publication', JSON.stringify(event)); late.push(event as DeliveredPublication); if (late.some(e => e.data.type === 'text' && e.data.phase === 'commit')) break; }
+    assert.equal((late.find(e => e.data.type === 'text' && e.data.phase === 'commit')!.data.text as string).length, 60000);
+    send('oversize');
+    let end; do end = await bounded.read(); while (end?.kind === 'publication');
+    assert.equal(end?.kind, 'terminal'); assert.equal(end.reason, 'producer-overflow'); assert.ok(!JSON.stringify(end).includes('yyyy'));
+    await wait(() => api.sources().sources.length === 0, 'Overflowed source remained available'); assert.equal(ended, false);
   } finally {
     send('quit'); await Promise.race([closed, new Promise(r => setTimeout(r, 5000))]);
     if (!ended && child.pid) { await new Promise<void>(resolve => execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => resolve())); await closed; }

@@ -87,6 +87,9 @@ int main(int argc, char** argv) {
           if (const auto in = nativeinput::translate(t.m, t.w, MAKELPARAM(t.x, t.y), false)) client->mouse(*in);
       }
       else if (command == "ime") { client->imeCompose(L"\x306b", 1); client->imeCompose(L"\x306b\x307b", 2); client->imeCommit(L"\x65e5\x672c"); }
+      else if (command == "edit-focus") client->focus(false), client->focus(true), client->browser()->GetMainFrame()->ExecuteJavaScript("document.getElementById('edit').focus();console.log('fixture:edit-focused:'+document.hasFocus()+':'+document.activeElement.id)", "https://app.local/fixture", 0);
+      else if (command == "large") client->imeCommit(std::wstring(60000, L'x'));
+      else if (command == "oversize") client->imeCommit(std::wstring(70000, L'y'));
       else if (command == "ime-cancel") { client->imeCompose(L"\x304b", 1); client->imeCancel(); }
       else if (command == "value") client->browser()->GetMainFrame()->ExecuteJavaScript("console.log('fixture:value:'+JSON.stringify(document.getElementById('edit').value))", "https://app.local/fixture", 0);
       else if (command == "block" || command == "unblock") client->browser()->GetMainFrame()->ExecuteJavaScript(command == "block" ? "window.blockEdit=true;console.log('fixture:blocked')" : "window.blockEdit=false", "https://app.local/fixture", 0);
