@@ -15,7 +15,7 @@ if (mouseMode) {
   const tall = document.createElement('div'); tall.style.height = '20000px'; scroller.append(tall); surface.append(scroller); document.body.append(surface);
   // Chromium drops input before a document's first contentful paint: draw real content.
   surface.style.background = '#123'; tall.textContent = 'Recorded mouse fixture'; tall.style.color = '#fff';
-  for (const type of ['pointerdown','pointerup','pointermove','pointercancel','mousedown','mouseup','click','auxclick','dblclick','contextmenu','wheel','gotpointercapture','lostpointercapture']) {
+  for (const type of ['pointerdown','pointerup','pointermove','mousemove','pointercancel','mousedown','mouseup','click','auxclick','dblclick','contextmenu','wheel','gotpointercapture','lostpointercapture']) {
     surface.addEventListener(type, (e: any) => {
       if (type === 'pointerdown' && e.isTrusted) surface!.setPointerCapture(e.pointerId);
       if (preventDown && (type === 'pointerdown' || type === 'mousedown')) e.preventDefault();
