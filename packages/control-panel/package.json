@@ -29,6 +29,7 @@
     "start": "node src/server.ts --open",
     "test:serve": "node test/http-server.fixture.ts",
     "test": "node --test --test-concurrency=2 \"test/**/*.test.ts\"",
-    "test:run-model": "node --test --test-concurrency=2 test/run-model.test.ts test/run-preset-model.test.ts test/platform-state.test.ts test/settings-save-state.test.ts test/run-declaration-parity.test.ts test/run-parameter-summary.test.ts test/platform-order.test.ts"
+    "test:run-wiring": "node test/run-wiring.mjs",
+    "test:run-model": "node --test --test-concurrency=2 test/run-model.test.ts test/run-preset-model.test.ts test/platform-state.test.ts test/settings-save-state.test.ts test/run-declaration-parity.test.ts test/run-parameter-summary.test.ts test/platform-order.test.ts test/run-declaration-extension.test.ts"
   }
 }

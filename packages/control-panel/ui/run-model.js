@@ -538,5 +538,5 @@ export function displayChipLabel(value, { monitors = [], providers = [], known =
     const label = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
     return { label, remember: { display: value.display, label } };
   }
-  return { label: known[value.display] ?? value.display, remember: null };
+  return { label: (Object.hasOwn(known, value.display) ? known[value.display] : undefined) ?? value.display, remember: null };
 }

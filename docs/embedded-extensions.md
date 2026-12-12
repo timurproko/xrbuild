@@ -298,7 +298,33 @@ and `summary: false` excludes a parameter (Dev server stays outside presets and 
 record does not need a separate chip renderer. Display source chips retain existing monitor/provider names and cached
 loading fallbacks; unavailable field wording and the disabled-provider Fullscreen difference remain per-consumer
 compatibility behavior. Actual launch guards and backend dispatch remain explicit; this does not add Headset Run
-support or change packaging/publication policy. The declaration-only extensibility acceptance suite is separate work.
+support or change packaging/publication policy.
+
+### Adding a Run parameter: declaration only
+
+Add a stable ID to the packager's ordered `run.parameters`, with a label, control, options/default and optional condition.
+For example, these two entries need no renderer, preset codec, validator or chip changes:
+
+```js
+parameters: [
+  { id: 'pulseStyle', label: 'Pulse style', control: 'dropdown', default: 'soft',
+    options: [{ value: 'soft', label: 'Soft' }, { value: 'vivid', label: 'Vivid' }],
+    visibleWhen: { equals: [{ param: 'pulseEnabled' }, true] } },
+  { id: 'pulseEnabled', label: 'Pulse enabled', control: 'switch', default: false },
+]
+```
+
+The platform declaration supplies both Run fields and the Run adjustment dialog. The unchanged **Save preset** dialog
+chooses a name/destination for those current values. Both parameters participate in persistence, restore, Custom,
+reset and chips automatically: dropdowns use selected labels; switches emit only their label while visible and true.
+Dropdowns occupy the existing row before the switch line; chips follow declaration order. Values use
+`plugins.<platform>.run.<id>` and the owner-qualified preset format above; do not claim a core binding or another owner.
+Use `preset: false` or `summary: false` only when intentionally excluding a parameter from those consumers.
+
+`test/fixtures/run-declaration-extension.ts` is the synthetic public example. Its pure suite is included in
+`pnpm --filter @xr-build/control-panel test:run-model`; the real discovery/preset/reload path runs in
+`test:run-wiring` with an explicit installed `XRB_TEST_BROWSER` and absolute external `XRB_TEST_ROOT`
+([browser command](development.md#fast-runpreset-model-tests)). No device, host build or packager build is started.
 
 ## Raw hand publications (optional server capability version 1)
 

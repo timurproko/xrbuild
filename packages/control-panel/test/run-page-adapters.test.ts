@@ -163,6 +163,14 @@ for (const row of BASELINE_PAGE_CHIPS) test(`literal page chip context: ${row.na
     assert.deepEqual(chips(f), row.chips, `presets loading=${loadingPresets}`);
   }
 });
+test('actual page keeps an uncached prototype-named display ID, while own cached names still win', () => {
+  const uncached = fixture({ display: 'constructor' });
+  assert.deepEqual(chips(uncached), ['constructor', 'Mouse, Keyboard', 'Fullscreen']);
+  assert.deepEqual(uncached.trace, []);
+  const cached = fixture({ display: 'constructor' }, { prefs: { 'panel.displayLabel.constructor': 'Saved screen' } });
+  assert.deepEqual(chips(cached), ['Saved screen', 'Mouse, Keyboard', 'Fullscreen']);
+});
+
 test('literal provider label cache: remember a known name, then keep it while providers load', () => {
   const f = fixture({ display: 'stereo-panel' }, { providers: [{ role: 'display', name: 'stereo-panel', screenName: 'Wall', displayMode: '3D' }] });
   assert.deepEqual(chips(f), ['Wall (3D)', 'Mouse, Keyboard', 'Fullscreen']);
