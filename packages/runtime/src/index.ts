@@ -32,6 +32,7 @@ import { watchAppCursor } from './app-cursor-client.ts';
 import { OneEuro } from './one-euro.ts';
 import { DEFAULT_DISPLAY, getHostInfo, type DisplayInfo, type HostInfo } from './host.ts';
 import { connectNativeRecordedInput } from './recorded-input-native.ts';
+import { createNativeHandsAdapter } from './recorded-hands-native.ts';
 import { createNativeMouseAdapter } from './recorded-mouse-native.ts';
 import { iconReady, iconRender, iconServing, serveIconCapture, type IconRequest } from './icon.ts';
 import { iconControls, IconStage, type IconFactory } from './icon-object.ts';
@@ -261,6 +262,9 @@ export class Runtime {
   private handProfileTransport: ReturnType<typeof subscribeHandProfile> | null = null;
   private nativeRecordedInput: ReturnType<typeof connectNativeRecordedInput> = null;
   private nativeMouse: ReturnType<typeof createNativeMouseAdapter> | null = null;
+  private nativeHands: ReturnType<typeof createNativeHandsAdapter> | null = null;
+  private handPaused = false;
+  private liveHandCapture: number | null = null;
   private readonly managedHandPolicy: boolean;
   private handProblemNotice: { remove(): void } | null = null;
   /** parent of the XR camera: reference space -> scene, so the virtual panel lands where the mapping puts the panel */
@@ -273,12 +277,6 @@ export class Runtime {
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
     this.renderer = renderer;
     this.host = getHostInfo();
-    // Managed mouse replay: native CEF input into this document. Available only once bindMouse has bound the
-    // app's input surface with Mouse enabled; the tagged native pointercancel reaches the same SDK listeners.
-    this.nativeRecordedInput = connectNativeRecordedInput(this.host, lane => [this.nativeMouse = createNativeMouseAdapter(lane, {
-      available: () => !this.mouseEnabled ? { available: false, reason: 'mouse-disabled' }
-        : !this.unbindMouse ? { available: false, reason: 'mouse-unbound' } : { available: true, reason: '' },
-    })]);
     const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
     this.managedHandPolicy = launch.has('app-hand') || (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__ !== undefined;
     this.mouseEnabled = options.mouse !== false && this.host?.mouseEnabled !== false && launch.get('app-mouse') !== '0';
@@ -328,7 +326,7 @@ export class Runtime {
     // The control panel's Pause holds this page's frame loop until it resumes.
     if (this.channel && typeof globalThis.requestAnimationFrame === 'function') {
       const pause = installFramePause();
-      this.channel.onPause(paused => pause.setPaused(paused));
+      this.channel.onPause(paused => { this.handPaused = paused; this.nativeHands?.setPaused(paused); pause.setPaused(paused); });
     }
     this.debug = new AppDebug(this.channel, () => this.host?.hostNow() ?? performance.now());
     const host = this.host;
@@ -338,19 +336,23 @@ export class Runtime {
     this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
     this.controllerModelsObject = this.xrInputs.controllers && this.xrInputs.controllerModels === 'realistic' ? new ControllerModels() : null;
     if (this.controllerModelsObject) this.controllerOverlay.add(this.controllerModelsObject);
-    this.interaction = new Interactor(options.interaction);
+    this.interaction = new Interactor({ ...options.interaction, now: () => this.nativeHands?.active ? this.handIngress.inputClock() : options.interaction?.now?.() ?? performance.now() });
     this.handRays = new HandRays(this.interaction, () => this.xrControllers.allocateId());
     this.controllerActions = new ControllerActions(this.interaction, { recenterPanel: () => this.recenter(), movePanel: (deltaM) => { this.xrPanel.moveBy(deltaM); } });
     this.applyBakedControllerMapping();
     this.handIngress.onReset = () => {
-      this.pointer?.reset(); this.currentHands = []; this.sceneHands = [];
+      this.pointer?.reset(); this.currentHands = []; this.sceneHands = []; this.liveHandCapture = null;
       this.interaction.update([], this.metre); this.meshClient?.invalidate();
       if (this.view) { this.handsObject.update([], this.view.panel); this.handsObject.updateMeshes([], this.view.panel); }
     };
     const mesh = !this.icon && this.handIngress.policy === 'native' ? pageMeshRuntime(this.host) ?? meshRuntime(this.host?.handMeshRuntimeJson) : null;
     if (mesh) this.meshClient = new HandMeshClient(mesh);
     this.channel?.onHands((m) => {
-      if (this.disposed || !this.handIngress.push('native', m, this.channel!.hostToPage(m.captureTimeMs), this.handIngress.generation, { provider: 'native', epoch: this.host?.handProfileRunId ?? this.host?.channel.url ?? 'native', sequence: m.seq })) return;
+      if (this.disposed) return;
+      const capture = this.channel!.hostToPage(m.captureTimeMs);
+      if (this.nativeHands && !this.nativeHands.live(m.seq, capture, 0)) return;
+      if (!this.handIngress.push('native', m, capture, this.handIngress.generation, { provider: 'native', epoch: this.host?.handProfileRunId ?? this.host?.channel.url ?? 'native', sequence: m.seq })) return;
+      this.liveHandCapture = m.seq;
       if (this.meshClient) {
         const ids = m.hands.filter(isValidHand).map(h => h.id);
         this.meshClient.observed(ids);
@@ -404,6 +406,17 @@ export class Runtime {
     }
     this.iconOptions = { autoReady: options.icon?.autoReady ?? true, readyMs: options.icon?.readyMs ?? 1000 };
     this.pointer = options.pointer === false || this.icon ? null : new PointerEmulation({ element: renderer.domElement, captured: (handId) => !!this.interaction.captured(handId) });
+    // Register only after the actual sinks and discontinuity hooks exist. Native modes remain authoritative.
+    this.nativeRecordedInput = connectNativeRecordedInput(this.host, (mouse, hands) => [
+      this.nativeMouse = createNativeMouseAdapter(mouse, {
+        available: () => !this.mouseEnabled ? { available: false, reason: 'mouse-disabled' }
+          : !this.unbindMouse ? { available: false, reason: 'mouse-unbound' } : { available: true, reason: '' },
+      }),
+      this.nativeHands = createNativeHandsAdapter(hands, this.handIngress, {
+        paused: () => this.handPaused, resetInteraction: () => { this.interaction.resetRecordedInput(); this.pointer?.reset(); },
+        observed: ids => this.meshClient?.observed(ids),
+      }),
+    ]);
     this.configureHandProfile();
     if (this.icon) this.startIcon(this.icon.size);
     if (this.icon && options.icon?.create) this.createIconStage(options.icon.create);
@@ -866,8 +879,9 @@ export class Runtime {
       this.currentEyes = { left: L, right: R };
     }
     // Headset joints are already predicted to the frame's display time by the headset.
-    const handSampleMs = xr ? now : now + this.displayLatencyMs;
-    this.currentHands = this.handIngress.sample(handSampleMs);
+    const replayHands = this.nativeHands?.active ? this.nativeHands : null;
+    this.currentHands = replayHands ? replayHands.sample() : this.handIngress.sample(xr ? now : now + this.displayLatencyMs);
+    const handSampleMs = replayHands ? replayHands.source.inputTime : xr ? now : now + this.displayLatencyMs;
     this.reportCorrection();
     // The panel frame follows the camera, so update it before using it for hands.
     this.view.panel.update(this.view.mapping, camera);
@@ -889,7 +903,8 @@ export class Runtime {
     const handRayList = xr ? this.handRays.update(this.xrHandRayStates.map((h) => ({ handId: h.handId, ray: h.ray && this.worldRay(h.ray) })), this.sceneHands) : [];
     // A tap counts once, even when the next frame has no new controller read.
     for (const c of this.xrControllerStates) { c.taps = {}; c.repressed = {}; }
-    this.interaction.update(this.sceneHands, this.metre);
+    const capture = replayHands ? replayHands.source.visibleCapture : this.liveHandCapture;
+    this.interaction.update(this.sceneHands, this.metre, { sequence: capture ?? 0, visible: capture !== null });
     // Controller models `off`: no beam for controllers, only the cursor where they point.
     const controllerRays = this.xrInputs.controllerModels === 'off' ? this.controllerFrameList.map((c) => ({ id: c.id, ray: c.ray, beam: false })) : this.controllerFrameList;
     this.controllersObject.update(handRayList.length ? [...controllerRays, ...handRayList] : controllerRays, this.interaction, this.metre);
@@ -1126,7 +1141,7 @@ export class Runtime {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.nativeRecordedInput?.dispose(); this.nativeMouse?.dispose();
+    this.nativeRecordedInput?.dispose(); this.nativeMouse?.dispose(); this.nativeHands?.dispose();
     this.offIconControls?.(); this.offIconServing?.();
     if (this.iconStage) disposeObject(this.iconStage.scene);
     this.iconStage = null;

@@ -185,6 +185,11 @@ target_link_libraries(delivered-input-tests PRIVATE libcef_lib libcef_dll_wrappe
 add_dependencies(delivered-input-tests app-host)
 set_target_properties(delivered-input-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 
+# Both compiled native kinds share the same bridge in production and every CEF fixture.
+foreach(recorded_target app-host mesh-page-tests recorded-input-cef-tests delivered-input-tests)
+  target_sources(${recorded_target} PRIVATE src/recorded_hands.cpp)
+endforeach()
+
 # Real CEF/native-picker harness; test authority is compiled out of the host.
 add_executable(prerequisite-dialog-tests ../prerequisite-tests/dialog.cpp src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)
 SET_EXECUTABLE_TARGET_PROPERTIES(prerequisite-dialog-tests)

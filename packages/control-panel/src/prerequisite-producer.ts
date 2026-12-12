@@ -160,7 +160,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // dependency pins and portable recipes remain unchanged.
 // Reviewed for CEF-free hands ownership policy and dual-kind lane matrix (189 rows per kind).
 // CMake adds the focused hands policy test; production registration and consumers are unchanged here.
-export const REVIEWED_PREREQUISITE_PRODUCER = '66d0686af9b09ccae5be1511e1c71f5bcfeda2ab473846ac4080aa49c0912ea8';
+// Reviewed for compiled hands lane/advertisement, token-bound runtime cleanup and request-owned
+// reserved hand control deadlines. The same terminal function handles failure, loss and abort;
+// CMake links the policy into each existing bridge target. Prerequisite resources/recipes stay unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = '00c319ee799ae93684a2e0400babd406bcd85ff366ed36f2521e914b442643db';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
