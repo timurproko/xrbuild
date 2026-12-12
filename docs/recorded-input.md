@@ -334,6 +334,9 @@ private guard installed before any app script, then sends real CEF input: `SendM
 `SendMouseClickEvent` (left/middle/right), `SendMouseWheelEvent`, `SendCaptureLostEvent`, and the CEF DevTools
 `Input.dispatchMouseEvent`. DevTools carries every event of a transition involving back/forward (its `buttons` holds
 all five bits, so moves and chords keep them held) and every fractional pixel wheel delta, which is never rounded.
+Its `modifiers` field has no CapsLock bit, so an event that would take this route with CapsLock set is refused as
+`unrepresentable-modifiers` in whole-clip preflight, in `recordedMouseRefusal` and in the native policy, instead of
+silently dropping CapsLock. CEF-route events keep CapsLock.
 It never synthesizes DOM events and never injects OS input. Success is
 reported only after the guard has seen the expected trusted events and a following task has run, so the consumer's
 applied receipt cannot come before the document's dispatch. A page reply that arrives before then fails the native
@@ -342,13 +345,19 @@ session. Mapping uses the current view size (`round(x * width)`, device scale 1 
 **Cancellation without activation.** Pause, seek/range, Stop/release, gaps, blur/cancel records, app focus or capture
 loss (`WM_KILLFOCUS`/`WM_CAPTURECHANGED` on the host's own window) and retirement send native ups for every replayed
 held button, then capture loss. The guard stops `pointerup`, `mouseup`, `click`, `auxclick`, `dblclick`,
-`contextmenu`, `drop` and `dragend` before app listeners and cancels their defaults. It then dispatches one
+`contextmenu`, `drop` and `dragend` before app listeners and cancels their defaults. It also stops the chorded
+`pointermove`/`mousemove` that releasing one of several held buttons produces: live mouse is gated while a
+cancellation is armed, so such a move is a cleanup artifact. It then dispatches one
 source-tagged `pointercancel` on the original target, so the SDK interactor ends the gesture as `lost` and
 component-pointer drops the press. A later fresh down/up activates normally.
 
 A live press the app already received when replay is adopted gets the same native cancellation. The adoption is
 forwarded to the page only after the guard confirms it; if it cannot be confirmed, the adoption is refused with
-`cleanup-unverified`. If the core lane is lost while replay holds a button, native code runs the same bounded
+`cleanup-unverified`. A takeover has its own five-second native deadline bound to its token: if the guard does not
+confirm in time, or the core cancels the adoption operation, the takeover is abandoned. The guard is disarmed for
+that token, the gate is released for later adoptions, and live input returns only after neutral evidence; late
+receipts are ignored. The app may then still hold the live press it received, because its cleanup was never
+verified. If the core lane is lost while replay holds a button, native code runs the same bounded
 cancellation on the surviving document, armed before the document learns it is retired, then ends ownership so
 live input returns (after neutral evidence if a live button is held). Live input stays muted only when that
 cleanup cannot be verified.

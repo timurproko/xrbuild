@@ -65,6 +65,10 @@ export function recordedMouseMap(input: Pick<RecordedMouse, 'x' | 'y' | 'mode'>,
   return { cssX, cssY, deviceX, deviceY, inside: input.x >= 0 && input.x < 1 && input.y >= 0 && input.y < 1 };
 }
 
+/** True when the native sink needs the five-button DevTools route: back/forward state or a fractional wheel. */
+function recordedMouseDevtoolsRoute(d: RecordedMouse): boolean {
+  return (d.buttons & 24) !== 0 || d.button >= 3 || d.action === 'wheel' && (!Number.isInteger(d.wheelX) || !Number.isInteger(d.wheelY));
+}
 /** Whole-clip preflight for one event; refusals happen before any gate. Returns null when representable. */
 export function recordedMouseRefusal(d: RecordedMouse): string | null {
   if (d.mode !== 'absolute') return 'unsupported-mode';
@@ -73,6 +77,8 @@ export function recordedMouseRefusal(d: RecordedMouse): string | null {
   if (d.action !== 'wheel' && (d.wheelX !== 0 || d.wheelY !== 0)) return 'unsupported-wheel-combination';
   if (d.modifiers.numLock) return 'unrepresentable-modifiers';
   if (d.pointerId !== 1) return 'unsupported-pointer';
+  // Back/forward state and fractional wheel deltas take the DevTools route, whose modifiers have no CapsLock bit.
+  if (d.modifiers.capsLock && recordedMouseDevtoolsRoute(d)) return 'unrepresentable-modifiers';
   if (['down', 'up'].includes(d.action)) {
     const bit = RECORDED_MOUSE_BUTTON_BITS[d.button];
     if (d.action === 'down' && !(d.buttons & bit) || d.action === 'up' && d.buttons & bit) return 'unrepresentable-buttons';
