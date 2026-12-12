@@ -413,7 +413,7 @@ int main() {
     client->fullscreen = fullscreen;
     if (!iconRender && recordedBootstrap.is_object() && recordedBootstrap.at("root").contains("url")
         && recordedBootstrap.at("root").at("url").is_string() && recordedBootstrap.at("root").at("url").get<std::string>() == url) {
-      // Compiled Desktop backend: only the real native mouse sink. Keyboard and hands registries stay empty.
+      // Compiled Desktop backend: the real native mouse sink and the keyboard sink (not yet declared). Hands stay empty.
       // It is available only on a mono page with Mouse selected; the runtime adapter must also report a bound surface.
       client->recordedInputLane = recordedinput::BrowserBridge::create(recordedBootstrap,
         [&] {
@@ -421,7 +421,9 @@ int main() {
           return nlohmann::json::array({{{"kind", "mouse"}, {"schema", "app-mouse-v1"}, {"mode", "default"}, {"available", available},
             {"reason", available ? "" : !sel.mouse ? "mouse-disabled" : "stereo-view"}}});
         },
-        [&](int& w, int& h) { return sel.mouse && !stereo && client->viewSize(w, h); });
+        [&](int& w, int& h) { return sel.mouse && !stereo && client->viewSize(w, h); },
+        // The live app-window focus: CEF logical page focus returns to it when a keyboard lease ends.
+        [client] { return client->focused(); });
       if (client->recordedInputLane) {
         client->recordedInput = client->recordedInputLane->authority();
         const auto receipt = nlohmann::json{{"version", 1}, {"url", client->recordedInputLane->url()}}.dump();
@@ -436,7 +438,8 @@ int main() {
     };
     presenter.onCaptureLost = [client] {
       client->captureLost();
-      if (client->recordedInputLane) client->recordedInputLane->inputFocusLost();
+      // Capture loss is not window focus loss: live keyboard tracking stays (its ups still arrive here).
+      if (client->recordedInputLane) client->recordedInputLane->inputFocusLost(false);
     };
     client->onCursorStyle = [&](const std::string& style) {
       sceneCursor = style != "system";
@@ -482,7 +485,23 @@ int main() {
       client->mouse(in);
     };
     // IME composition/commit goes to the page only with app keyboard input enabled.
-    presenter.onIme = [&](UINT m, WPARAM, LPARAM l) { return sel.keyboard && client->ime(presenter.hwnd(), m, l); };
+    presenter.onIme = [&](UINT m, WPARAM, LPARAM l) {
+      if (!sel.keyboard) return false;
+      // Replay-owned keyboard: live composition is tracked for resync but never reaches CEF. The message is still
+      // consumed, so neither the default IME window nor IME characters appear.
+      if (client->recordedInputLane && (m == WM_IME_STARTCOMPOSITION || m == WM_IME_ENDCOMPOSITION || m == WM_IME_COMPOSITION)) {
+        using recordedinput::keyboard::LiveIme;
+        bool deliver = true;
+        if (m == WM_IME_STARTCOMPOSITION) deliver = client->recordedInputLane->liveIme(LiveIme::Compose);
+        else if (m == WM_IME_ENDCOMPOSITION) deliver = client->recordedInputLane->liveIme(LiveIme::Cancel);
+        else {
+          if (l & GCS_RESULTSTR) deliver = client->recordedInputLane->liveIme(LiveIme::Commit) && deliver;
+          if (l & GCS_COMPSTR || !(l & GCS_RESULTSTR)) deliver = client->recordedInputLane->liveIme(LiveIme::Compose) && deliver;
+        }
+        if (!deliver) return true;
+      }
+      return client->ime(presenter.hwnd(), m, l);
+    };
     auto debugShortcut = DebugShortcut::fromConfig(fileCfg);
     presenter.onKey = [&](UINT m, WPARAM w, LPARAM l) {
       const bool character = m == WM_CHAR || m == WM_SYSCHAR;
@@ -497,7 +516,16 @@ int main() {
         return;
       }
       // Escape is a shell action even when app keyboard input is disabled.
-      if (sel.keyboard || w == VK_ESCAPE) client->key(m, w, l);
+      if (!sel.keyboard && w != VK_ESCAPE) return;
+      // Replay-owned keyboard: live keys only update app-scoped resync evidence and never enter CEF (Escape stays live).
+      if (client->recordedInputLane) {
+        recordedinput::keyboard::LiveKey live;
+        live.action = m == WM_KEYDOWN || m == WM_SYSKEYDOWN ? live.Down : m == WM_KEYUP || m == WM_SYSKEYUP ? live.Up : live.Char;
+        live.vk = static_cast<int>(w);
+        live.scan = static_cast<int>((l >> 16) & 0xff) | ((l & (1LL << 24)) ? 0xE000 : 0);
+        if (!client->recordedInputLane->liveKey(live)) return;
+      }
+      client->key(m, w, l);
     };
     CefWindowInfo wi;
     wi.SetAsWindowless(presenter.hwnd());

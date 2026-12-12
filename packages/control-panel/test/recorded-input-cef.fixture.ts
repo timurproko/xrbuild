@@ -28,7 +28,8 @@ const wait = async (predicate: () => boolean, timeout = 7000) => {
 async function setup(t: any, noModes = false, crossSite = false, mouse = false, keyboard = false) {
   assert.ok(runtime, 'Native runtime is required in this explicit lane');
   // Mouse mode: one real mouse track bound to the real managed adapter and native CEF sink.
-  const tracks = mouse ? conformanceTracks.filter(t => t.kind === 'mouse') : keyboard ? conformanceTracks.filter(t => t.kind === 'keyboard') : conformanceTracks;
+  // Keyboard mode: one real keyboard track (storage units) bound to the real managed adapter and native CEF key/IME sink.
+  const tracks = mouse ? conformanceTracks.filter(t => t.kind === 'mouse') : keyboard ? conformanceTracks.filter(t => t.kind === 'keyboard').map(t => ({ ...t, units: 'utf16' })) : conformanceTracks;
   const scratch = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'recorded-cef-'));
   const bundle = await build({ entryPoints: [path.join(REPO, 'packages/control-panel/test/recorded-input-cef-page.ts')], bundle: true, format: 'iife', platform: 'browser', write: false, define: { __RECORDED_INPUT_FIXTURE_TRACKS__: JSON.stringify(tracks), __RECORDED_INPUT_FIXTURE_MOUSE__: JSON.stringify(mouse), __RECORDED_INPUT_FIXTURE_KEYBOARD__: JSON.stringify(keyboard) } });

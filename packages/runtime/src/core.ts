@@ -43,3 +43,4 @@ export * from './recorded-input-native.ts';
 export * from './recorded-mouse-source.ts';
 export * from './recorded-mouse-native.ts';
 export * from './recorded-keyboard-source.ts';
+export * from './recorded-keyboard-native.ts';

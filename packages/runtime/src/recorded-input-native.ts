@@ -1,7 +1,7 @@
 // Core-only native document binding. No default kinds, file reader, scheduler or render dependency.
 import { ManagedRecordedInputConsumer, type ManagedInputKindAdapter } from './managed-recorded-input.ts';
 import { RECORDED_INPUT_LIMITS, RecordedInputError, recordedInputAssert as check, recordedInputCopy,
-  type RecordedInputConsumerRequest, type RecordedInputIdentity, type RecordedInputTarget, type RecordedMouse } from './recorded-input.ts';
+  type RecordedInputConsumerRequest, type RecordedInputIdentity, type RecordedInputTarget, type RecordedKeyboard, type RecordedModifiers, type RecordedMouse } from './recorded-input.ts';
 
 export const NATIVE_RECORDED_INPUT = Object.freeze({ version: 1, bytes: RECORDED_INPUT_LIMITS.eventBytes + 131072, responseBytes: 32768, controlBytes: 1024 * 1024 + 32768, pending: 2 });
 export interface NativeRecordedInputBridge {
@@ -17,47 +17,58 @@ export interface NativeRecordedInputPacket {
 }
 const operation = (id: unknown): id is number => Number.isSafeInteger(id) && Number(id) > 0;
 /**
- * Private renderer→native mouse association: one data and one reserved cancellation slot. Results are
+ * Private renderer→native association of one managed kind: one data and one reserved cancellation slot. Results are
  * native document dispatch receipts (after dispatch/default actions), never enqueue or render ticks.
  */
-export interface NativeMouseLane {
-  dispatch(request: { slot: 'data' | 'cancel'; effect?: RecordedMouse; cancel?: string; release?: boolean }, signal: AbortSignal): Promise<{ dispatched: number; prevented: boolean; resynced: boolean }>;
+export interface NativeKindLane<Effect extends object = object, K extends string = string> {
+  dispatch(request: { slot: 'data' | 'cancel'; effect?: Effect; cancel?: string; release?: boolean }, signal: AbortSignal): Promise<{ dispatched: number; prevented: boolean; resynced: boolean }>;
   /** Native boundaries: live neutral evidence while awaiting resync, or app focus/capture loss. */
-  onEvent(listener: (event: { type: 'mouse-live' | 'mouse-cancelled'; reason?: string }) => void): () => void;
+  onEvent(listener: (event: { type: `${K}-live` | `${K}-cancelled`; reason?: string }) => void): () => void;
   acknowledgeLiveResync(identity: RecordedInputIdentity): void;
 }
+export type NativeMouseLane = NativeKindLane<RecordedMouse, 'mouse'>;
+/** A keyboard effect as native validates it against the forwarded record: a key, its CHAR, or an IME call. */
+export type NativeKeyboardEffect = ({ type: 'key' } & Omit<Extract<RecordedKeyboard, { type: 'key' }>, 'type' | 'modifiers'> & { modifiers: RecordedModifiers })
+  | { type: 'char'; text: string } | { type: 'ime'; action: 'set' | 'commit' | 'cancel'; text: string };
+export type NativeKeyboardLane = NativeKindLane<NativeKeyboardEffect, 'keyboard'>;
+export interface NativeKindLanes { mouse: NativeMouseLane; keyboard: NativeKeyboardLane }
+const NATIVE_KINDS = ['mouse', 'keyboard'] as const;
 
 /** The native bridge stamps document identity itself. JS cannot choose a browser/frame/context. */
 export function connectNativeRecordedInput(bridge: Partial<NativeRecordedInputBridge> | null | undefined,
-  adapters: readonly ManagedInputKindAdapter[] | ((lane: NativeMouseLane) => readonly ManagedInputKindAdapter[]) = []) {
+  adapters: readonly ManagedInputKindAdapter[] | ((lane: NativeMouseLane, lanes: NativeKindLanes) => readonly ManagedInputKindAdapter[]) = []) {
   const listen = bridge?.recordedInputListen, post = bridge?.recordedInputSend;
   if (typeof listen !== 'function' || typeof post !== 'function') return null;
   let consumer: ManagedRecordedInputConsumer | undefined, permit: NativeRecordedInputPermit | undefined, retired = false, disposed = false, lastId = 0;
-  let mouseSeq = 0; const mousePending = new Map<'data' | 'cancel', { seq: number; aborted: boolean; resolve(v: any): void; reject(e: unknown): void }>();
-  const mouseListeners = new Set<(event: { type: 'mouse-live' | 'mouse-cancelled'; reason?: string }) => void>();
+  type Entry = { seq: number; aborted: boolean; resolve(v: any): void; reject(e: unknown): void };
+  const kinds = new Map(NATIVE_KINDS.map(kind => [kind, { seq: 0, pending: new Map<'data' | 'cancel', Entry>(), listeners: new Set<(event: any) => void>() }]));
   const acknowledge = (identity: RecordedInputIdentity, kind: string) => {
     check(consumer && permit && !disposed, 'consumer-retired');
     if (consumer.acknowledgeLiveResync(identity, kind)) send({ type: 'resync', identity });
   };
-  const lane: NativeMouseLane = Object.freeze({
-    dispatch(request: Parameters<NativeMouseLane['dispatch']>[0], signal: AbortSignal) {
-      return new Promise<{ dispatched: number; prevented: boolean; resynced: boolean }>((resolve, reject) => {
-        try {
-          check(!disposed && consumer && (request.slot === 'data' || request.slot === 'cancel') && !signal.aborted, 'consumer-retired');
-          check(!mousePending.has(request.slot), 'mouse-busy');
-          const seq = ++mouseSeq, entry = { seq, aborted: false, resolve, reject };
-          const message = JSON.stringify(recordedInputCopy({ version: 1, type: 'mouse', seq, ...request }, NATIVE_RECORDED_INPUT.responseBytes));
-          mousePending.set(request.slot, entry);
-          // The slot stays reserved until native answers, even if this caller stops waiting.
-          signal.addEventListener('abort', () => { entry.aborted = true; reject(new RecordedInputError('operation-retired')); }, { once: true });
-          if (!post.call(bridge, message)) { mousePending.delete(request.slot); throw new RecordedInputError('mouse-busy'); }
-        } catch (error) { reject(error); }
-      });
-    },
-    onEvent(listener: (event: { type: 'mouse-live' | 'mouse-cancelled'; reason?: string }) => void) { mouseListeners.add(listener); return () => { mouseListeners.delete(listener); }; },
-    acknowledgeLiveResync(identity: RecordedInputIdentity) { acknowledge(identity, 'mouse'); },
-  });
-  const kindAdapters = typeof adapters === 'function' ? adapters(lane) : adapters;
+  const laneOf = (kind: typeof NATIVE_KINDS[number]): NativeKindLane<any, any> => {
+    const k = kinds.get(kind)!;
+    return Object.freeze({
+      dispatch(request: { slot: 'data' | 'cancel'; effect?: object; cancel?: string; release?: boolean }, signal: AbortSignal) {
+        return new Promise<{ dispatched: number; prevented: boolean; resynced: boolean }>((resolve, reject) => {
+          try {
+            check(!disposed && consumer && (request.slot === 'data' || request.slot === 'cancel') && !signal.aborted, 'consumer-retired');
+            check(!k.pending.has(request.slot), `${kind}-busy`);
+            const seq = ++k.seq, entry = { seq, aborted: false, resolve, reject };
+            const message = JSON.stringify(recordedInputCopy({ version: 1, type: kind, seq, ...request }, NATIVE_RECORDED_INPUT.responseBytes));
+            k.pending.set(request.slot, entry);
+            // The slot stays reserved until native answers, even if this caller stops waiting.
+            signal.addEventListener('abort', () => { entry.aborted = true; reject(new RecordedInputError('operation-retired')); }, { once: true });
+            if (!post.call(bridge, message)) { k.pending.delete(request.slot); throw new RecordedInputError(`${kind}-busy`); }
+          } catch (error) { reject(error); }
+        });
+      },
+      onEvent(listener: (event: any) => void) { k.listeners.add(listener); return () => { k.listeners.delete(listener); }; },
+      acknowledgeLiveResync(identity: RecordedInputIdentity) { acknowledge(identity, kind); },
+    });
+  };
+  const lanes: NativeKindLanes = Object.freeze({ mouse: laneOf('mouse'), keyboard: laneOf('keyboard') });
+  const kindAdapters = typeof adapters === 'function' ? adapters(lanes.mouse, lanes) : adapters;
   const pending = new Map<number, { controller: AbortController; release: boolean }>();
   const unsettled = new Set<AbortController>(); // at most two active plus two irreversibly cancelled calls
   const retireData = () => {
@@ -77,17 +88,18 @@ export function connectNativeRecordedInput(bridge: Partial<NativeRecordedInputBr
       const p = recordedInputCopy(JSON.parse(text), NATIVE_RECORDED_INPUT.bytes) as NativeRecordedInputPacket;
       check(p.version === 1, 'native-version');
       const m = p as any;
-      if (m.type === 'mouse') {
-        const entry = mousePending.get(m.slot);
+      const kind = typeof m.type === 'string' ? kinds.get(m.type.replace(/-(live|cancelled)$/, '')) : undefined;
+      if (kind && (m.type === 'mouse' || m.type === 'keyboard')) {
+        const entry = kind.pending.get(m.slot);
         if (!entry || entry.seq !== m.seq) return; // a late answer for a superseded association
-        mousePending.delete(m.slot);
+        kind.pending.delete(m.slot);
         if (entry.aborted) return;
         if (typeof m.error === 'string') entry.reject(new RecordedInputError(m.error));
         else entry.resolve({ dispatched: Number(m.dispatched) || 0, prevented: m.prevented === true, resynced: m.resynced === true });
         return;
       }
-      if (m.type === 'mouse-live' || m.type === 'mouse-cancelled') {
-        for (const listener of [...mouseListeners]) listener({ type: m.type, ...(typeof m.reason === 'string' ? { reason: m.reason } : {}) });
+      if (kind && /-(live|cancelled)$/.test(m.type)) {
+        for (const listener of [...kind.listeners]) listener({ type: m.type, ...(typeof m.reason === 'string' ? { reason: m.reason } : {}) });
         return;
       }
       if (p.type === 'bind') {
@@ -124,6 +136,6 @@ export function connectNativeRecordedInput(bridge: Partial<NativeRecordedInputBr
     refreshSupport() { if (consumer && !retired && !disposed) send({ type: 'support', supported: consumer.supported(), ...(consumer.stateRecords() ? { stateRecords: 1 } : {}) }); },
     acknowledgeLiveResync(identity: RecordedInputIdentity, kind: string) { acknowledge(identity, kind); },
     dispose() { if (disposed) return; retireData(); try { send({ type: 'fault', error: 'consumer-disposed' }); } catch {} disposed = true; for (const active of unsettled) active.abort('consumer-retired'); pending.clear();
-      for (const entry of mousePending.values()) if (!entry.aborted) { entry.aborted = true; entry.reject(new RecordedInputError('consumer-retired')); } mousePending.clear(); mouseListeners.clear(); },
+      for (const k of kinds.values()) { for (const entry of k.pending.values()) if (!entry.aborted) { entry.aborted = true; entry.reject(new RecordedInputError('consumer-retired')); } k.pending.clear(); k.listeners.clear(); } },
   });
 }

@@ -65,8 +65,9 @@ int main(int argc, char** argv) {
   const auto deadline = GetTickCount64() + 45000;
   // Fixture-only stdin commands stand in for the presenter (live window mouse) and app focus loss.
   HANDLE input = GetStdHandle(STD_INPUT_HANDLE); std::string pending;
-  // Fixture-only keyboard stand-ins. `kraw`/`ime-*` call the CEF routes directly (route probe only); `live-key` is the
-  // production live path (HostClient::key with a synthetic Win32 message); `focus` is the presenter focus hook.
+  // Fixture-only keyboard stand-ins. `kraw`/`ime-*` call the CEF routes directly (route probe only); `live-key` and
+  // `live-ime` are the presenter's production paths through the lane fence (HostClient::key with a synthetic Win32
+  // message; HostClient composition calls); `focus` is the presenter focus hook (and window focus loss with `value:false`).
   auto keyCommand = [&](const std::string& line) {
     const auto c = recordedinput::parseLaneJson(line); const std::string cmd = c.value("cmd", "");
     auto browser = client->browser(); if (!browser) return;
@@ -82,12 +83,36 @@ int main(int argc, char** argv) {
     } else if (cmd == "ime-set") client->imeCompose(wide(c.at("text")), -1);
     else if (cmd == "ime-commit") client->imeCommit(wide(c.at("text")));
     else if (cmd == "ime-cancel") client->imeCancel();
-    else if (cmd == "focus") client->focus(c.at("value").get<bool>());
-    else if (cmd == "live-key") {
-      const std::string type = c.at("type"); const UINT msg = type == "down" ? WM_KEYDOWN : type == "up" ? WM_KEYUP : WM_CHAR;
-      const LPARAM l = 1 | (LPARAM(c.value("scan", 0)) << 16) | (c.value("ext", false) ? (1LL << 24) : 0) | (c.value("repeat", false) ? (1LL << 30) : 0) | (type == "up" ? (3LL << 30) : 0);
-      client->key(msg, static_cast<WPARAM>(c.at("vk").get<int>()), l);
+    else if (cmd == "focus") {
+      // presenter.onFocus: window focus loss also cancels replay-owned state natively.
+      const bool value = c.at("value").get<bool>(); client->focus(value);
+      if (!value) client->recordedInputLane->inputFocusLost();
     }
+    else if (cmd == "live-key") {
+      // The presenter's production path: the lane decides (muted while gated), then HostClient::key reads modifiers
+      // through GetKeyState, so this thread's keyboard state carries the requested Shift/Ctrl/Alt (thread-local only).
+      const std::string type = c.at("type"); const bool sys = c.value("sys", false);
+      const UINT msg = type == "down" ? (sys ? WM_SYSKEYDOWN : WM_KEYDOWN) : type == "up" ? (sys ? WM_SYSKEYUP : WM_KEYUP) : (sys ? WM_SYSCHAR : WM_CHAR);
+      const LPARAM l = 1 | (LPARAM(c.value("scan", 0)) << 16) | (c.value("ext", false) ? (1LL << 24) : 0) | (c.value("repeat", false) ? (1LL << 30) : 0) | (type == "up" ? (3LL << 30) : 0);
+      BYTE keys[256] = {};
+      const auto set = [&](int vk, bool down) { keys[vk] = down ? 0x80 : 0; };
+      set(VK_SHIFT, c.value("shift", false)); set(VK_CONTROL, c.value("ctrl", false)); set(VK_MENU, c.value("alt", false));
+      SetKeyboardState(keys);
+      recordedinput::keyboard::LiveKey live;
+      live.action = type == "down" ? live.Down : type == "up" ? live.Up : live.Char;
+      live.vk = c.at("vk").get<int>(); live.scan = c.value("scan", 0) | (c.value("ext", false) ? 0xE000 : 0);
+      const bool delivered = client->recordedInputLane->liveKey(live);
+      if (delivered) client->key(msg, static_cast<WPARAM>(live.vk), l);
+      std::cout << "@fixture live-key " << (delivered ? "delivered" : "muted") << std::endl; return;
+    } else if (cmd == "live-ime") {
+      // The presenter's IME path without an OS IME: the lane decides, then the HostClient composition calls run.
+      using recordedinput::keyboard::LiveIme;
+      const std::string kind = c.at("kind");
+      const LiveIme ime = kind == "compose" ? LiveIme::Compose : kind == "commit" ? LiveIme::Commit : LiveIme::Cancel;
+      const bool delivered = client->recordedInputLane->liveIme(ime);
+      if (delivered) { if (kind == "compose") client->imeCompose(wide(c.at("text")), -1); else if (kind == "commit") client->imeCommit(wide(c.at("text"))); else client->imeCancel(); }
+      std::cout << "@fixture live-ime " << (delivered ? "delivered" : "muted") << std::endl; return;
+    } else if (cmd == "focus-lost") { client->recordedInputLane->inputFocusLost(c.value("window", true)); }
     std::cout << "@fixture " << cmd << std::endl;
   };
   auto command = [&](const std::string& line) {

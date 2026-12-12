@@ -1,5 +1,36 @@
 # Design
 
+## Parked 2026-12-12
+
+The person has deferred keyboard replay: the recorder is narrowed to mouse and hands for now, and every interface stays input-agnostic so keyboard can be added later without redesign. Work on this change stopped mid outcome 3. Nothing is thrown away; this section says where it stands.
+
+- **Moved out.** Outcome 1 (the mouse hardening F1–F3, commit `0c78727e`, approved in `C:/Users/tprokopiev/.crew/tasks/replay-keyboard-review-1/report.md`) and the mouse parts of `6f781aef` (the strengthened tests T1–T3) move to their own pull request, on branch `fix/recorder-mouse-replay-hardening`.
+- **Done: outcome 2**, the pure keyboard model (`recorded-keyboard-source.ts`), the storage projection, the normalizer refusals and the digital reconstruction, with tests.
+  - Reviewed in `C:/Users/tprokopiev/.crew/tasks/replay-keyboard-review-2/report.md`: CHANGES NEEDED for B1 and B2.
+  - Fixed in `8afa8541`, together with review follow-ups F1, F4 and F5. This fix is **not yet re-reviewed**.
+  - `c30d1e1b` adds the runtime keypress fallback for review F2 (see below), with pure tests.
+- **Half-done: outcome 3.**
+  - `08826788`: the bridge's mouse machinery generalized into one per-kind `Lane<Policy, Plan>`. All mouse CEF cases passed, including a new D1 case.
+  - `e413b53c`: the CEF-free native policy `recorded_keyboard.{h,cpp}` and `recorded-keyboard-tests`, which pass.
+  - `f459332c` (WIP): the keyboard lane in the bridge (guard observer, key facts, real `SendKeyEvent`/Ime calls, CEF logical focus ownership, live fence).
+  - The parking WIP commit adds:
+    - `main.cpp` live key/IME fence wiring (the keyboard mode is still undeclared);
+    - fixture `live-key`/`live-ime` commands through the lane;
+    - a first `createNativeKeyboardAdapter` with the per-kind `connectNativeRecordedInput` lane (`NativeMouseLane` kept as an alias) and adapter tests;
+    - the fixture page bound to the real keyboard adapter.
+  - Nothing of it has been through the real CEF keyboard cases. The producer pin is stale, so the producer test is red until it is refreshed.
+- **Route probe (pinned CEF).** Raw traces are in `C:/Users/tprokopiev/.crew/tasks/recorder-replay-keyboard/route-probe.json` and `probe-f2.json`.
+  - `RAWKEYDOWN` gives keydown; `CHAR` gives keypress, then beforeinput/input in an editable; a CHAR after a prevented keydown dispatches nothing; `KEYUP` gives keyup.
+  - `ImeSetComposition` gives trusted compositionstart/update/beforeinput/input; `ImeCommitText` and `ImeCancelComposition` dispatch `compositionend` **untrusted**.
+  - `SetFocus` gives trusted focus/blur.
+  - Enter on a `<button>` and implicit form submit happen only on the CHAR (keypress). Space activates a button on keyup, but scrolls the page only on its CHAR.
+  - `VK_PROCESSKEY` with the Backspace scan code makes no second edit.
+- **Open review follow-ups.**
+  - **F2** (`replay-keyboard-review-2/report.md`), keypress-dependent defaults: decided as a keypress fallback (a delivered keydown with no text record gets its own CHAR before the next key record). It is implemented in native (`Policy::keyChar`) and the runtime (`c30d1e1b`). This design's decision 3 and the docs are not yet updated, and there is no CEF proof yet.
+  - **F3** (same report), keys during composition: sent as `VK_PROCESSKEY` natively (tested). The differential oracle proof is missing.
+  - **D1** (`replay-keyboard-review-1/report.md`), a takeover in flight when the core lane is lost: decided in `08826788`. Lost cleanup is bounded by the shared deadline, then ownership ends; this is covered by a real CEF case.
+- The full handoff state is in `C:/Users/tprokopiev/.crew/tasks/recorder-replay-keyboard/report.md` and `report-session1.md`.
+
 ## Start here
 
 ### Goal and binding decisions

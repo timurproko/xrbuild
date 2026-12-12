@@ -1,5 +1,5 @@
 // Browser bundle for the real CEF fixture. Synthetic sinks prove mechanics, never kind fidelity.
-import { connectNativeRecordedInput, createNativeMouseAdapter, type ManagedInputKindAdapter, type NativeMouseLane } from '@app/runtime/core';
+import { connectNativeRecordedInput, createNativeKeyboardAdapter, createNativeMouseAdapter, type ManagedInputKindAdapter, type NativeKindLanes, type NativeMouseLane } from '@app/runtime/core';
 import type { RecordedInputTrack } from '@app/runtime/recorded-input';
 declare const __RECORDED_INPUT_FIXTURE_TRACKS__: RecordedInputTrack[];
 // Mouse mode binds the REAL managed mouse adapter to the real native sink; other kinds stay synthetic.
@@ -84,8 +84,10 @@ const synthetic = (track: RecordedInputTrack): ManagedInputKindAdapter => ({ kin
   async control(b) { b.assertCurrent(); effects.push({ role: 'control', action: b.request.action, kind: track.kind }); report(); return 'ready'; },
   async release(b) { b.assertCurrent(); releaseIdentity = identity(b.request); if (!unready.has(track.kind)) gates.delete(track.kind); effects.push({ role: 'release', kind: track.kind }); report(); return { resynced: !unready.has(track.kind) }; },
 });
-const adapters = (lane: NativeMouseLane): ManagedInputKindAdapter[] => tracks.map(track => mouseMode && track.kind === 'mouse'
-  ? createNativeMouseAdapter(lane, { cancel: reason => { sdkCancels.push(reason); report(); } }) : synthetic(track));
+const sdkCancel = (reason: string) => { sdkCancels.push(reason); report(); };
+// Keyboard mode binds the REAL managed keyboard adapter to the real native key/IME sink.
+const adapters = (lane: NativeMouseLane, lanes: NativeKindLanes): ManagedInputKindAdapter[] => tracks.map(track => mouseMode && track.kind === 'mouse'
+  ? createNativeMouseAdapter(lane, { cancel: sdkCancel }) : keyboardMode && track.kind === 'keyboard' ? createNativeKeyboardAdapter(lanes.keyboard, { cancel: sdkCancel }) : synthetic(track));
 const driver = connectNativeRecordedInput(host ? {
   recordedInputListen: callback => host.recordedInputListen((text: string) => { const p = JSON.parse(text); if (p.type === 'request') lastRequest = p; callback(text); }),
   recordedInputSend(message) {
