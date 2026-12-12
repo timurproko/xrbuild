@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
@@ -23,7 +24,8 @@ const globals = (html: string) => {
 };
 
 async function fixture(t: test.TestContext, versioned = false) {
-  const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(root, { recursive: true });
+  // CI runs from packages/control-panel: a cwd-relative .artifacts would be inside product sources.
+  const root = path.resolve(process.env.XRB_TEST_ROOT ?? os.tmpdir()); await fs.mkdir(root, { recursive: true });
   const workspace = await fs.realpath(await fs.mkdtemp(path.join(root, 'hp-'))), dir = path.join(workspace, 'projects/Apps/sample');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   const manifest: Manifest = { name: 'Sample', kind: 'app', entry: 'dist', display: 'desktop', inputs: ['mouse'],

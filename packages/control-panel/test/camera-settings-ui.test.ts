@@ -41,8 +41,13 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /runParameterHtml\(p, \{ dialog: true \}\)\.fields/);
   assert.match(app, /const buildSettings = !displaySurface[\s\S]*id="build-settings" class="xrb-stack/);
   assert.match(app, /const surfaceKey = \(\) => 'panel\.surface'/);
-  // The surface switch's platform is platform-state.js's decision; the page animates the render it asks for.
-  assert.match(app, /async function selectProjectSurface\(p, surface\) \{\s*await platformFlow\.switchSurface\(p, surface\);/);
+  // Preserve the untouched Headset choice through the platform flow before switching to Publish's Run platform.
+  // The switch still delegates to that flow before any per-surface publication form handling.
+  const selectSurface = app.slice(app.indexOf('async function selectProjectSurface(p, surface) {'), app.indexOf('/** Run toggles are app-level'));
+  assert.match(app, /const choosePlatform = \(p, surface, choice\) => platformFlow\.press\(p, surface, choice\);/);
+  assert.match(selectSurface, /if \(surface === 'publish' && isPackagedHeadset\(p\.manifest\) && !slotChoice\(p, 'build'\)\)\s*await choosePlatform\(p, 'build', platformChoiceOf\(p\.manifest\)\);\s*await platformFlow\.switchSurface\(p, surface\);/);
+  assert.match(selectSurface, /await platformFlow\.switchSurface\(p, surface\);[\s\S]*if \(surface === 'publish' && projectSurface\(p\) === 'publish'/);
+  assert.doesNotMatch(selectSurface, /writePlatformChoice\(|rebasePlatformChoice\(|selectPlatform\(|settingsWriter\.enqueue\(/, 'surface selection cannot bypass the platform flow');
   assert.match(app, /const renderPlatformChange = \(id, animate\) => \{[^\n]*animateDetailHeights\(\(\) => renderDetail\(true\)\)/);
   assert.match(style, /\.project-workflow-tabs \{ margin-bottom: 4px; \}/);
   assert.doesNotMatch(style, /\.project-hero-top \{/, 'the app icon and name live in the header, not a title row in the card');
