@@ -7,6 +7,8 @@
 
 using recordedinput::mouse::Json;
 using recordedinput::mouse::NativeEvent;
+using recordedinput::mouse::LiveInput;
+using recordedinput::mouse::kShift;
 using recordedinput::mouse::Plan;
 using recordedinput::mouse::Policy;
 namespace flag = recordedinput::mouse;
@@ -75,20 +77,75 @@ inline int testRecordedMouse() {
   }
   {
     // Live fencing: muted while gated, held-at-release cannot re-press, neutral evidence resyncs.
+    const LiveInput mv{LiveInput::Move, 0, 0, 10, 20}, dn{LiveInput::Down, 0, 1, 10, 20}, upL{LiveInput::Up, 0, 0, 10, 20};
     Policy p;
-    expect(p.live(false, false) && p.live(true, false) && p.live(false, true), "ungated live input flows");
+    expect(p.live(mv) && p.live(dn) && p.live(upL), "ungated live input flows");
     p.acquire();
-    expect(!p.live(false, false) && !p.live(true, false), "gated live input is muted");
+    expect(p.takeover().empty(), "no live hold at adoption: nothing to take over");
+    expect(!p.live(mv) && !p.live(dn), "gated live input is muted");
     auto down = pointer("down", 0, 1); p.action(down, down, 640, 480);
     const auto r = p.release();
     expect(!p.gated() && !r.resynced && p.awaitingResync() && r.cancel.events.size() == 2, "held live button: release cancels replay and awaits resync");
-    expect(!p.live(false, false), "moves while the muted press is held stay muted");
+    expect(!p.live(mv), "moves while the muted press is held stay muted");
     bool neutral = false;
-    expect(!p.live(false, true, &neutral) && neutral && !p.awaitingResync(), "muted up is not delivered but supplies neutral evidence");
-    expect(p.live(true, false) && p.live(false, true), "a fresh live down/up flows after resync");
+    expect(!p.live(upL, &neutral) && neutral && !p.awaitingResync(), "muted up is not delivered but supplies neutral evidence");
+    expect(p.live(dn) && p.live(upL), "a fresh live down/up flows after resync");
     p.acquire(); const auto clean = p.release();
     expect(clean.resynced && clean.cancel.empty(), "neutral release resyncs immediately");
     expect(p.release().resynced, "idempotent release when not gated");
+  }
+  {
+    // A live press the app already received when replay is adopted is cancelled, never inherited.
+    Policy p;
+    p.live({LiveInput::Down, 0, 1, 33, 44}); p.live({LiveInput::Down, 2, 3, 35, 46});
+    expect(p.liveDelivered() == 3, "delivered live buttons are tracked per button");
+    p.acquire(); const auto take = p.takeover();
+    expect(take.events.size() == 3 && take.events[0].type == NativeEvent::Up && take.events[0].button == 0 && take.events[1].button == 2
+      && take.events[1].x == 35 && take.events[1].y == 46 && take.events[1].buttons == 0 && take.events.back().type == NativeEvent::CaptureLost
+      && !take.suppress.empty() && p.held() == 0, "takeover releases each delivered live button at its live point, then capture");
+    expect(p.takeover().empty() && p.liveDelivered() == 0, "takeover happens once");
+    bool neutral = false;
+    expect(!p.live({LiveInput::Up, 0, 2, 35, 46}) && !p.live({LiveInput::Up, 2, 0, 35, 46}, &neutral), "the physical ups stay muted");
+    auto down = pointer("down", 0, 1);
+    expect(p.action(down, down, 640, 480).events.size() == 1, "replay starts from its own neutral state");
+    // A partial live up while another live button is still held is not neutral evidence.
+    Policy q; q.live({LiveInput::Down, 0, 1}); q.live({LiveInput::Down, 2, 3}); q.acquire(); (void)q.takeover();
+    const auto held = q.release();
+    expect(!held.resynced && q.awaitingResync(), "held live buttons at release await resync");
+    expect(!q.live({LiveInput::Up, 0, 2}, &neutral) && !neutral && q.awaitingResync(), "partial up is not neutral");
+    expect(!q.live({LiveInput::Up, 2, 0}, &neutral) && neutral && !q.awaitingResync(), "the last up is neutral");
+  }
+  {
+    // Back/forward state and fractional wheel deltas take the five-button DevTools route; nothing is rounded.
+    Policy p; p.acquire();
+    auto back = pointer("down", 3, 8);
+    const auto b = p.action(back, back, 640, 480);
+    expect(b.events.size() == 1 && b.events[0].devtools && b.events[0].buttons == 8, "back down");
+    auto move = pointer("move", -1, 8, .3);
+    const auto m = p.action(move, move, 640, 480);
+    expect(m.events.size() == 1 && m.events[0].devtools && m.events[0].buttons == 8, "a move keeps back held");
+    auto left = pointer("down", 0, 9, .3);
+    const auto l = p.action(left, left, 640, 480);
+    expect(l.events.size() == 1 && l.events[0].devtools && l.events[0].buttons == 9, "a left chord keeps back held");
+    auto leftUp = pointer("up", 0, 8, .3);
+    const auto lu = p.action(leftUp, leftUp, 640, 480);
+    expect(lu.events.size() == 1 && lu.events[0].devtools && lu.events[0].buttons == 8, "left up leaves back held");
+    auto backUp = pointer("up", 3, 0, .3);
+    const auto bu = p.action(backUp, backUp, 640, 480);
+    expect(bu.events.size() == 1 && bu.events[0].devtools && bu.events[0].buttons == 0, "back up ends the chord");
+    auto plain = pointer("move", -1, 0, .4);
+    expect(!p.action(plain, plain, 640, 480).events[0].devtools, "three-button state keeps the CEF route");
+    auto frac = pointer("wheel", -1, 0, .4); frac["wheelY"] = 0.25;
+    const auto f = p.action(frac, frac, 640, 480);
+    expect(f.events.size() == 1 && f.events[0].devtools && f.events[0].dy == 0.25 && f.events[0].dx == 0, "fractional wheel is delivered, not rounded away");
+    auto whole = pointer("wheel", -1, 0, .4); whole["wheelY"] = 120;
+    expect(!p.action(whole, whole, 640, 480).events[0].devtools, "integral wheel keeps the CEF route");
+    // Same point with changed modifiers is a recorded transition; same point and state is a no-op.
+    auto a = pointer("move", -1, 0, .5), same = a, shift = a; shift["modifiers"]["shift"] = true;
+    p.action(a, a, 640, 480);
+    expect(p.action(same, same, 640, 480).empty(), "same point and state is a no-op");
+    const auto s = p.action(shift, shift, 640, 480);
+    expect(s.events.size() == 1 && (s.events[0].flags & kShift), "same point with Shift is delivered");
   }
   return failures;
 }

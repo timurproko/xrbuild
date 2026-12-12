@@ -23,7 +23,7 @@ class BrowserBridge {
   void close(CefRefPtr<CefBrowser> browser = nullptr);
   bool message(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefProcessId, CefRefPtr<CefProcessMessage>);
   /** Live presenter mouse: false while replay owns the pointer (state is still tracked). */
-  bool liveMouse(bool down, bool up);
+  bool liveMouse(const mouse::LiveInput& input);
   /** App-scoped focus/capture loss: cancels replay-owned mouse state immediately, outside rendering. */
   void mouseFocusLost();
  private:

@@ -278,6 +278,75 @@ test('real CEF mouse: Stop and seek during a replayed hold release nothing into 
   assert.equal(f.state.phase, 'realtime'); assert.ok(f.snapshots.get('/root').sdkCancels.includes('release'));
 });
 
+// ---- Review regressions (managed-native-mouse-replay review 1), each on the real CEF sink. ----
+const domOf = (f: any) => (f.snapshots.get('/root')?.dom ?? []) as any[];
+test('real CEF mouse: a live press held at adoption is cancelled natively before the adoption is acknowledged', { skip: !enabled, timeout: 30000 }, async t => {
+  const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true);
+  await f.host('live-down 160 240', '@fixture live down delivered'); await wait(() => trusted(f, 'pointerdown').length === 1);
+  await f.command('clear-dom');
+  // The adoption resolves only after the app's live hold received its non-activating cancellation.
+  await f.adopt();
+  const cancel = domOf(f).find(e => e.type === 'pointercancel'); assert.ok(cancel?.tagged, 'live hold cancelled with a tagged pointercancel');
+  assert.deepEqual(domOf(f).filter(e => ['pointerup', 'mouseup', 'click'].includes(e.type)), [], 'no release activation');
+  await f.control('reconstructionComplete');
+  await f.host('live-up 160 240', '@fixture live up muted');
+  // Replay starts from its own neutral state: one fresh recorded click.
+  let seq = 0; const send = async (action: 'down' | 'up', button: number, buttons: number) => {
+    const consumed = f.state.consumedSequence; await f.send(pointer(++seq, action, .25, .5, button, buttons), 0);
+    await wait(() => { f.broker.tick(); return f.state.consumedSequence > consumed; });
+  };
+  await send('down', 0, 1); await send('up', 0, 0); await wait(() => trusted(f, 'click').length === 1);
+  await f.control('release'); assert.equal(f.state.phase, 'realtime', 'the physical up was neutral evidence: no resync wait');
+});
+
+test('real CEF mouse: core lane loss neutralizes a replayed hold natively and returns live input', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await send('down', .25, .5, 0, 1); await f.command('clear-dom');
+  f.run.close();
+  // The surviving app receives the bounded native cleanup although the core channel is gone.
+  await wait(() => domOf(f).some(e => e.type === 'pointercancel'));
+  assert.ok(domOf(f).find(e => e.type === 'pointercancel').tagged);
+  assert.deepEqual(domOf(f).filter(e => ['pointerup', 'mouseup', 'click'].includes(e.type)), []);
+  await f.host('live-move 200 200', '@fixture live move delivered');
+  await f.host('live-down 200 200', '@fixture live down delivered'); await f.host('live-up 200 200', '@fixture live up delivered');
+  await wait(() => trusted(f, 'click').some(e => e.x === 200));
+});
+
+test('real CEF mouse: back/forward stay held through moves and button chords', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await send('down', .25, .5, 3, 8); await send('move', .3, .5, -1, 8);
+  await send('down', .3, .5, 0, 9); await send('up', .3, .5, 0, 8); await send('up', .3, .5, 3, 0);
+  await wait(() => trusted(f, 'pointerup').length === 1);
+  assert.ok(trusted(f, 'pointermove').some(e => e.x === 192 && e.buttons === 8), 'a move keeps back in buttons');
+  assert.ok(trusted(f, 'mousedown').some(e => e.button === 0 && e.buttons === 9), 'the left chord keeps back held');
+  assert.ok(trusted(f, 'mouseup').some(e => e.button === 0 && e.buttons === 8), 'left up leaves back held');
+  const up = trusted(f, 'pointerup'); assert.deepEqual([up.length, up[0].button, up[0].buttons], [1, 3, 0], 'one pointerup, only when back is released');
+  const dom = domOf(f), lastUp = dom.findIndex(e => e.type === 'pointerup');
+  assert.ok(!dom.slice(0, lastUp).some(e => e.type === 'lostpointercapture'), 'capture is not lost while back is held');
+  await f.control('release');
+});
+
+test('real CEF mouse: fractional pixel wheel deltas are delivered, not rounded away', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await send('move', .75, .5, -1, 0); await send('wheel', .75, .5, -1, 0, { wheelY: .25 });
+  await wait(() => trusted(f, 'wheel').length === 1);
+  const wheel = trusted(f, 'wheel')[0]; assert.ok(wheel.deltaY > 0 && wheel.deltaY < 1, `fractional delta kept: ${wheel.deltaY}`); assert.equal(wheel.deltaMode, 0);
+  await send('wheel', .75, .5, -1, 0, { wheelY: 120 }); await wait(() => trusted(f, 'wheel').length === 2);
+  await f.control('release');
+});
+
+test('real CEF mouse: a same-position move with changed modifiers is a delivered transition', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  const shift = { modifiers: { shift: true, ctrl: false, alt: false, meta: false, capsLock: false, numLock: false } };
+  await send('move', .25, .5, -1, 0); await f.command('clear-dom');
+  // Shift changes at the same point: one delivered move; the same point and state again is a no-op.
+  await send('move', .25, .5, -1, 0, shift); await send('move', .25, .5, -1, 0, shift);
+  await send('down', .25, .5, 0, 1, shift); await wait(() => trusted(f, 'pointerdown').length === 1); // pointerdown reports the trace
+  const moves = trusted(f, 'pointermove').filter(e => e.x === 160);
+  assert.deepEqual(moves.map(e => e.shift), [true], `one shift move at the same point: ${JSON.stringify(domOf(f).map(e => e.type))}`);
+  await send('up', .25, .5, 0, 0, shift); await f.control('release');
+});
+
 // ---- Sole reader -> existing recorder backend -> real broker -> actual CEF mouse sink. ----
 // Synthetic v3 clips in the writer's storage format (core never imports recorder internals; the owner test covers the
 // writer -> reader identity). The fixture owns the recordedInputV1 capability it gives the unchanged plugin, and presents

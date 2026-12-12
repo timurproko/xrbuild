@@ -22,8 +22,18 @@ struct NativeEvent {
   int x = 0, y = 0;  // view (DIP) coordinates of the current app surface
   uint32_t flags = 0; // CEF event flags: modifiers plus held left/middle/right
   uint32_t buttons = 0; // browser `buttons` after this event (back/forward need DevTools)
-  int dx = 0, dy = 0; // signed pixel wheel deltas
+  double dx = 0, dy = 0; // signed pixel wheel deltas, DOM convention, never rounded
   bool leave = false;
+  // Route through the DevTools input dispatcher: it carries all five `buttons` bits and fractional
+  // wheel deltas, which CEF's three-button flags and integer wheel cannot represent.
+  bool devtools = false;
+};
+/** Live presenter mouse input (app window only): page coordinates and held buttons after the event. */
+struct LiveInput {
+  enum Action { Move, Down, Up, Wheel } action = Move;
+  int button = 0;            // 0..4 for Down/Up
+  uint32_t heldAfter = 0;    // browser `buttons` bits still held after this event
+  int x = 0, y = 0;
 };
 /** One bounded native transaction. `expect[i]` lists the trusted DOM types proving event i dispatched. */
 struct Plan {
@@ -53,20 +63,26 @@ class Policy {
   Plan action(const Json& recorded, const Json& effect, int viewWidth, int viewHeight);
   /** Neutralize replay-owned buttons and capture without activation. */
   Plan cancel();
+  /**
+   * After acquire(): neutralize live buttons the app already received (a press held when replay is
+   * adopted) without activation. Physical ups stay muted until neutral; replay never inherits them.
+   */
+  Plan takeover();
   /** End ownership; new live generation. Resynced only when app-scoped live state is known neutral. */
   ReleaseResult release();
   /** Live presenter input. False: muted (still tracked). Returns true for `neutral` when awaiting resync. */
-  bool live(bool down, bool up, bool* becameNeutral = nullptr);
+  bool live(const LiveInput& input, bool* becameNeutral = nullptr);
   bool awaitingResync() const { return awaiting_; }
   bool liveHeld() const { return liveDown_; }
+  uint32_t liveDelivered() const { return liveDelivered_; }
   // Pure helpers, exposed for focused tests.
   static uint32_t modifierFlags(const Json& modifiers);
   static uint32_t buttonFlags(uint32_t buttons);
  private:
   bool gated_ = false, awaiting_ = false, liveDown_ = false, mutedDown_ = false, hasLast_ = false;
   uint64_t generation_ = 0;
-  uint32_t held_ = 0;
-  int lastX_ = 0, lastY_ = 0;
+  uint32_t held_ = 0, lastFlags_ = 0, lastButtons_ = 0, liveDelivered_ = 0;
+  int lastX_ = 0, lastY_ = 0, liveX_ = 0, liveY_ = 0;
 };
 } // namespace mouse
 } // namespace recordedinput

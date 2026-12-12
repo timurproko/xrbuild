@@ -26,20 +26,31 @@ static_assert(mouse::kShift == flagOf(EVENTFLAG_SHIFT_DOWN) && mouse::kControl =
 // dispatcher (five-button support); never an untrusted DOM dispatchEvent fallback or OS injection.
 void injectMouse(CefRefPtr<CefBrowser> browser, const mouse::NativeEvent& e) {
   auto host = browser ? browser->GetHost() : nullptr; if (!host) throw std::invalid_argument("consumer-retired");
+  const bool press = e.type == mouse::NativeEvent::Down || e.type == mouse::NativeEvent::Up;
+  if (e.devtools && e.type != mouse::NativeEvent::CaptureLost) {
+    // Five-button state (`buttons` carries back/forward) and fractional wheel deltas, exactly as planned.
+    static const char* const kNames[5] = {"left", "middle", "right", "back", "forward"};
+    if (press && (e.button < 0 || e.button > 4)) throw std::invalid_argument("invalid-input");
+    auto params = CefDictionaryValue::Create();
+    params->SetString("type", e.type == mouse::NativeEvent::Move ? "mouseMoved" : e.type == mouse::NativeEvent::Down ? "mousePressed"
+      : e.type == mouse::NativeEvent::Up ? "mouseReleased" : "mouseWheel");
+    params->SetDouble("x", e.x); params->SetDouble("y", e.y);
+    params->SetString("button", press ? kNames[e.button] : "none"); params->SetInt("buttons", static_cast<int>(e.buttons)); params->SetInt("clickCount", press ? 1 : 0);
+    params->SetInt("modifiers", (e.flags & mouse::kAlt ? 1 : 0) | (e.flags & mouse::kControl ? 2 : 0) | (e.flags & mouse::kCommand ? 4 : 0) | (e.flags & mouse::kShift ? 8 : 0));
+    if (e.type == mouse::NativeEvent::Wheel) { params->SetDouble("deltaX", e.dx); params->SetDouble("deltaY", e.dy); } // DOM sign convention
+    if (!host->ExecuteDevToolsMethod(0, "Input.dispatchMouseEvent", params)) throw std::invalid_argument("mouse-sink-unavailable");
+    return;
+  }
   CefMouseEvent m; m.x = e.x; m.y = e.y; m.modifiers = e.flags;
   switch (e.type) {
     case mouse::NativeEvent::Move: host->SendMouseMoveEvent(m, e.leave); return;
-    case mouse::NativeEvent::Wheel: host->SendMouseWheelEvent(m, -e.dx, -e.dy); return; // CEF: positive = wheel forward
+    // Integral deltas only on this route (the policy plans fractional ones through DevTools). CEF: positive = wheel forward.
+    case mouse::NativeEvent::Wheel: host->SendMouseWheelEvent(m, -static_cast<int>(e.dx), -static_cast<int>(e.dy)); return;
     case mouse::NativeEvent::CaptureLost: host->SendCaptureLostEvent(); return;
     case mouse::NativeEvent::Down: case mouse::NativeEvent::Up: break;
   }
-  const bool up = e.type == mouse::NativeEvent::Up;
-  if (e.button <= 2) { host->SendMouseClickEvent(m, e.button == 0 ? MBT_LEFT : e.button == 1 ? MBT_MIDDLE : MBT_RIGHT, up, 1); return; }
-  auto params = CefDictionaryValue::Create();
-  params->SetString("type", up ? "mouseReleased" : "mousePressed"); params->SetDouble("x", e.x); params->SetDouble("y", e.y);
-  params->SetString("button", e.button == 3 ? "back" : "forward"); params->SetInt("buttons", static_cast<int>(e.buttons)); params->SetInt("clickCount", 1);
-  params->SetInt("modifiers", (e.flags & mouse::kAlt ? 1 : 0) | (e.flags & mouse::kControl ? 2 : 0) | (e.flags & mouse::kCommand ? 4 : 0) | (e.flags & mouse::kShift ? 8 : 0));
-  if (!host->ExecuteDevToolsMethod(0, "Input.dispatchMouseEvent", params)) throw std::invalid_argument("mouse-sink-unavailable");
+  if (e.button < 0 || e.button > 2) throw std::invalid_argument("mouse-sink-unavailable"); // back/forward are always DevTools
+  host->SendMouseClickEvent(m, e.button == 0 ? MBT_LEFT : e.button == 1 ? MBT_MIDDLE : MBT_RIGHT, e.type == mouse::NativeEvent::Up, 1);
 }
 void post(CefRefPtr<CefFrame> frame, const std::string& context, const Json& packet) {
   if (!frame || !frame->IsValid()) return;
@@ -92,7 +103,13 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     std::set<uint64_t> releaseOps;          // pending release controls: the native gate ends with them
   };
   // One outstanding native transaction per association: [0] data, [1] reserved cancellation.
-  struct MouseTx { std::string scope; uint64_t seq = 0, op = 0, token = 0; mouse::Plan plan; bool armed = false, release = false, resynced = false, native = false; };
+  // Consumer: runtime request (reply). Blur: native focus/capture loss. Takeover: cancel the app's live hold
+  // before the adoption is forwarded (`deferred`). Lost: native-owned cleanup after the core lane is gone.
+  struct MouseTx {
+    enum Kind { Consumer, Blur, Takeover, Lost } kind = Consumer;
+    std::string scope; uint64_t seq = 0, op = 0, token = 0; mouse::Plan plan; bool armed = false, release = false, resynced = false; Json deferred;
+    bool native() const { return kind != Consumer; }
+  };
   Session session;
   std::shared_ptr<DocumentAuthority> authority;
   CefRefPtr<CefBrowser> browser;
@@ -161,10 +178,24 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     // After an ordinary release the document stays the addressee of neutral live evidence.
     if (!keepResync || !mouse.awaitingResync()) mouseScope.clear();
   }
+  /** Without the core lane a document is still reachable for native cleanup while its frame is alive. */
+  bool reachable(const Scope& s) const {
+    return !closed && browser && s.alive && s.frame && s.frame->IsValid() && s.frame->IsMain() && browser->GetMainFrame()
+      && s.frame->GetIdentifier() == browser->GetMainFrame()->GetIdentifier();
+  }
+  void mouseFailed(const std::string& id, int slot, const MouseTx& tx, const char* code) {
+    if (tx.kind == MouseTx::Consumer) mouseReply(id, tx.seq, slot ? "cancel" : "data", {{"error", code}});
+    else if (tx.kind == MouseTx::Takeover) {
+      // The app's live hold could not be verifiably cancelled: refuse the adoption. Live stays muted until neutral.
+      if (session.pending(tx.op)) { session.finish(tx.op); session.publish({{"type", "reply"}, {"context", id}, {"id", tx.op}, {"error", "cleanup-unverified"}}); }
+      mouseAbandon(id, true);
+    }
+    // Lost: unverifiable cleanup keeps the fail-closed quarantine (live input stays muted).
+  }
   void mouseStart(const std::string& id, Scope& s, int slot, MouseTx tx) {
     if (tx.plan.empty()) {
-      if (!tx.native) mouseReply(id, tx.seq, slot ? "cancel" : "data", {{"ok", true}, {"dispatched", 0}, {"prevented", false}, {"resynced", tx.resynced}});
-      else post(s.frame, id, {{"version", 1}, {"type", "mouse-cancelled"}, {"reason", "blur"}});
+      if (tx.kind == MouseTx::Consumer) mouseReply(id, tx.seq, slot ? "cancel" : "data", {{"ok", true}, {"dispatched", 0}, {"prevented", false}, {"resynced", tx.resynced}});
+      else if (tx.kind == MouseTx::Blur) post(s.frame, id, {{"version", 1}, {"type", "mouse-cancelled"}, {"reason", "blur"}});
       return;
     }
     tx.token = ++mouseToken; tx.scope = id;
@@ -204,20 +235,39 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
   void mouseArmed(const std::string& id, Scope& s, uint64_t token) {
     const int slot = mouseSlot(id, token); if (slot < 0 || mouseTx[slot]->armed) return;
     auto& tx = *mouseTx[slot];
-    // Data input needs the exact current document; cancellation may finish on a retired one.
-    if (!current(s, slot == 1 || tx.native) || slot == 0 && !session.pending(tx.op)) {
-      if (!tx.native) mouseReply(id, tx.seq, slot ? "cancel" : "data", {{"error", "consumer-retired"}});
-      mouseTx[slot].reset(); return;
-    }
+    // Data input needs the exact current document; cancellation may finish on a retired one, and
+    // native-owned cleanup after core loss needs only the live document.
+    const bool ok = tx.kind == MouseTx::Lost ? reachable(s) : current(s, slot == 1 || tx.native()) && (slot != 0 || session.pending(tx.op));
+    if (!ok) { auto failed = std::move(tx); mouseTx[slot].reset(); mouseFailed(id, slot, failed, "consumer-retired"); return; }
     tx.armed = true;
     try { for (const auto& e : tx.plan.events) injectMouse(browser, e); }
-    catch (const std::invalid_argument& e) { if (!tx.native) mouseReply(id, tx.seq, slot ? "cancel" : "data", {{"error", e.what()}}); mouseTx[slot].reset(); }
+    catch (const std::invalid_argument& e) { auto failed = std::move(tx); mouseTx[slot].reset(); mouseFailed(id, slot, failed, e.what()); }
   }
   void mouseDone(const std::string& id, Scope& s, const Json& receipt) {
     const int slot = mouseSlot(id, receipt.at("token").get<uint64_t>()); if (slot < 0 || !mouseTx[slot]->armed) return;
     auto tx = std::move(*mouseTx[slot]); mouseTx[slot].reset();
-    if (tx.native) { post(s.frame, id, {{"version", 1}, {"type", "mouse-cancelled"}, {"reason", "blur"}}); return; }
+    switch (tx.kind) {
+      case MouseTx::Blur: post(s.frame, id, {{"version", 1}, {"type", "mouse-cancelled"}, {"reason", "blur"}}); return;
+      case MouseTx::Lost: mouseAbandon(id, true); return; // verified neutral: end ownership, live returns after resync
+      case MouseTx::Takeover:
+        // The app's live hold is cancelled; only now does the renderer see the adoption.
+        if (!session.pending(tx.op) || !current(s)) return mouseFailed(id, slot, tx, "consumer-retired");
+        s.operations.emplace(tx.op, false);
+        post(s.frame, id, {{"version", 1}, {"type", "request"}, {"id", tx.op}, {"request", tx.deferred}}); return;
+      case MouseTx::Consumer: break;
+    }
     mouseReply(id, tx.seq, slot ? "cancel" : "data", {{"ok", true}, {"dispatched", tx.plan.events.size()}, {"prevented", receipt.value("prevented", false)}, {"resynced", tx.resynced}});
+  }
+  /** Core/native lane lost while replay owns the pointer: bounded native cleanup independent of that lane. */
+  void mouseLost() {
+    if (!mouse.gated()) return;
+    auto found = scopes.find(mouseScope);
+    if (found == scopes.end() || !reachable(found->second)) { mouseAbandon(mouseScope); return; } // no document: nothing to activate
+    mouseTx[0].reset();
+    if (mouseTx[1]) { mouseTx[1]->kind = MouseTx::Lost; mouseTx[1]->deferred = nullptr; return; } // in-flight cleanup finishes natively
+    MouseTx tx; tx.kind = MouseTx::Lost; tx.plan = mouse.cancel();
+    if (tx.plan.empty()) { mouseAbandon(mouseScope, true); return; }
+    mouseStart(found->first, found->second, 1, std::move(tx));
   }
   void core(Json packet) {
     try {
@@ -264,6 +314,12 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
           // Gate native live input synchronously BEFORE the renderer sees the adoption.
           if (!mouseView || mouse.gated()) { session.finish(operation); session.publish({{"type", "reply"}, {"context", id}, {"id", operation}, {"error", mouseView ? "source-busy" : "kind-unavailable"}}); return; }
           mouse.acquire(); mouseScope = id;
+          // A live press the app already received is cancelled natively before the renderer sees the adoption.
+          if (auto take = mouse.takeover(); !take.empty()) {
+            s.mouseTracks = std::move(mouseTracks); s.mouseEvents.clear();
+            MouseTx tx; tx.kind = MouseTx::Takeover; tx.op = operation; tx.plan = std::move(take); tx.deferred = request;
+            mouseTx[0].reset(); mouseTx[1].reset(); mouseStart(id, s, 1, std::move(tx)); return;
+          }
         }
         s.mouseTracks = std::move(mouseTracks); s.mouseEvents.clear();
       }
@@ -287,7 +343,8 @@ std::shared_ptr<BrowserBridge> BrowserBridge::create(Json bootstrap, std::functi
         if (const auto p = weak.lock()) { if (!p->closed && p->session.active()) p->core(std::move(packet)); p->session.dispatched(); }
       }))) if (const auto p = weak.lock()) p->session.fail();
     };
-    p->session.onLost = [weak] { CefPostTask(TID_UI, new Task([weak] { if (const auto p = weak.lock()) { p->retireCurrent(); p->authority->retire(); } })); };
+    // Native cleanup is armed BEFORE the documents learn they are retired (renderer messages stay ordered).
+    p->session.onLost = [weak] { CefPostTask(TID_UI, new Task([weak] { if (const auto p = weak.lock()) { p->mouseLost(); p->retireCurrent(); p->authority->retire(); } })); };
     if (!p->session.start()) return {};
     return std::shared_ptr<BrowserBridge>(new BrowserBridge(p));
   } catch (...) { return {}; }
@@ -318,8 +375,8 @@ void BrowserBridge::close(CefRefPtr<CefBrowser> browser) {
   if (p_->closed || browser && !p_->owns(browser)) return;
   p_->retireCurrent(); p_->mouseAbandon(p_->mouseScope); if (p_->browser) p_->authority->close(p_->browser->GetIdentifier()); p_->closed = true; p_->session.close(); p_->scopes.clear(); p_->browser = nullptr;
 }
-bool BrowserBridge::liveMouse(bool down, bool up) {
-  bool neutral = false; const bool deliver = p_->mouse.live(down, up, &neutral);
+bool BrowserBridge::liveMouse(const mouse::LiveInput& input) {
+  bool neutral = false; const bool deliver = p_->mouse.live(input, &neutral);
   if (neutral) {
     if (auto found = p_->scopes.find(p_->mouseScope); found != p_->scopes.end()) post(found->second.frame, found->first, {{"version", 1}, {"type", "mouse-live"}, {"neutral", true}});
     if (!p_->mouse.gated()) p_->mouseScope.clear();
@@ -329,16 +386,21 @@ bool BrowserBridge::liveMouse(bool down, bool up) {
 void BrowserBridge::mouseFocusLost() {
   if (!p_->mouse.gated()) return;
   auto found = p_->scopes.find(p_->mouseScope); if (found == p_->scopes.end()) return;
-  if (p_->mouseTx[0] && !p_->mouseTx[0]->native) p_->mouseReply(found->first, p_->mouseTx[0]->seq, "data", {{"error", "focus-lost"}});
-  if (p_->mouseTx[1]) { post(found->second.frame, found->first, {{"version", 1}, {"type", "mouse-cancelled"}, {"reason", "blur"}}); return; }
-  Impl::MouseTx tx; tx.native = true; tx.plan = p_->mouse.cancel(); p_->mouseTx[0].reset();
+  if (p_->mouseTx[0] && !p_->mouseTx[0]->native()) p_->mouseReply(found->first, p_->mouseTx[0]->seq, "data", {{"error", "focus-lost"}});
+  if (p_->mouseTx[1]) {
+    // A takeover is already cancelling natively and the runtime has not seen this adoption yet.
+    if (p_->mouseTx[1]->kind != Impl::MouseTx::Takeover) post(found->second.frame, found->first, {{"version", 1}, {"type", "mouse-cancelled"}, {"reason", "blur"}});
+    return;
+  }
+  Impl::MouseTx tx; tx.kind = Impl::MouseTx::Blur; tx.plan = p_->mouse.cancel(); p_->mouseTx[0].reset();
   p_->mouseStart(found->first, found->second, 1, std::move(tx));
 }
 bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) {
   const auto name = message->GetName().ToString();
   if (name != "recorded-input-created" && name != "recorded-input-released" && name != "recorded-input-packet"
       && name != "recorded-input-mouse-armed" && name != "recorded-input-mouse-done") return false;
-  if (p_->closed || !p_->session.active() || source != PID_RENDERER || !browser || !p_->browser || browser->GetIdentifier() != p_->browser->GetIdentifier()
+  const bool guardReceipt = name == "recorded-input-mouse-armed" || name == "recorded-input-mouse-done";
+  if (p_->closed || !p_->session.active() && !guardReceipt || source != PID_RENDERER || !browser || !p_->browser || browser->GetIdentifier() != p_->browser->GetIdentifier()
       || !frame || !frame->IsMain() || !browser->GetMainFrame() || frame->GetIdentifier() != browser->GetMainFrame()->GetIdentifier()) return true;
   try {
     const auto args = message->GetArgumentList();

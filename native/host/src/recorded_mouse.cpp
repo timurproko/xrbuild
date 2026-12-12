@@ -14,12 +14,14 @@ int coordinate(double normalized, int size) {
   if (!std::isfinite(value) || std::fabs(value) > 1000000) refuse("mapping-overflow");
   return static_cast<int>(value);
 }
-int wheel(const Json& v) {
+double wheel(const Json& v) {
   if (!finite(v)) refuse("invalid-input");
-  const double value = std::round(v.get<double>());
+  const double value = v.get<double>();
   if (std::fabs(value) > 1000000) refuse("input-bound");
-  return static_cast<int>(value);
+  return value;
 }
+constexpr uint32_t kExtraButtons = 8 | 16; // back, forward: beyond CEF's three button flags
+bool integral(double v) { return std::floor(v) == v; }
 } // namespace
 
 Json Plan::guard(uint64_t token) const {
@@ -44,7 +46,7 @@ uint32_t Policy::buttonFlags(uint32_t buttons) {
 }
 uint64_t Policy::acquire() {
   if (gated_) refuse("source-busy");
-  gated_ = true; awaiting_ = false; held_ = 0; hasLast_ = false;
+  gated_ = true; awaiting_ = false; held_ = 0; hasLast_ = false; lastFlags_ = lastButtons_ = 0;
   // A live down muted from here on must not later release into the app as an orphan up.
   mutedDown_ = liveDown_;
   return ++generation_;
@@ -67,15 +69,19 @@ Plan Policy::action(const Json& recorded, const Json& effect, int viewWidth, int
   NativeEvent e; e.x = coordinate(nx, viewWidth); e.y = coordinate(ny, viewHeight);
   const bool inside = nx >= 0 && nx < 1 && ny >= 0 && ny < 1;
   Plan plan;
+  const uint32_t before = held_;
   auto push = [&](NativeEvent::Type type, std::vector<std::string> expect) {
     e.type = type; e.buttons = held_; e.flags = mods | buttonFlags(held_);
+    // Any back/forward state in this transition, or a fractional wheel, needs the five-button route.
+    e.devtools = ((before | held_) & kExtraButtons) || e.button >= 3 || (type == NativeEvent::Wheel && (!integral(e.dx) || !integral(e.dy)));
     plan.events.push_back(e); plan.expect.push_back(std::move(expect));
-    lastX_ = e.x; lastY_ = e.y; hasLast_ = true;
+    lastX_ = e.x; lastY_ = e.y; lastFlags_ = e.flags; lastButtons_ = e.buttons; hasLast_ = true;
   };
   if (action == "move") {
-    // Off-surface hover with nothing held reaches no app target; same-point/same-state moves are no-ops.
+    // Off-surface hover with nothing held reaches no app target. Only a move with the same point AND the
+    // same effective modifiers and buttons is a no-op; a changed modifier is a recorded transition.
     if (!inside && !held_) { hasLast_ = false; return plan; }
-    if (hasLast_ && lastX_ == e.x && lastY_ == e.y) return plan;
+    if (hasLast_ && lastX_ == e.x && lastY_ == e.y && lastFlags_ == (mods | buttonFlags(held_)) && lastButtons_ == held_) return plan;
     push(NativeEvent::Move, {"pointermove", "mousemove"});
   } else if (action == "down" || action == "up") {
     const int button = effect.at("button").get<int>();
@@ -105,10 +111,26 @@ Plan Policy::cancel() {
     const uint32_t bit = kButtonBits[button]; if (!(held_ & bit)) continue;
     held_ &= ~bit;
     NativeEvent e; e.type = NativeEvent::Up; e.button = button; e.x = lastX_; e.y = lastY_; e.buttons = held_; e.flags = buttonFlags(held_);
+    e.devtools = ((held_ | bit) & kExtraButtons) != 0;
     plan.events.push_back(e); plan.expect.push_back({"pointerup", "pointermove", "mouseup"});
   }
   NativeEvent lost; lost.type = NativeEvent::CaptureLost; plan.events.push_back(lost); plan.expect.push_back({});
   hasLast_ = false; ++generation_;
+  return plan;
+}
+Plan Policy::takeover() {
+  Plan plan;
+  if (!gated_ || !liveDelivered_) return plan;
+  plan.suppress = kCleanup;
+  uint32_t held = liveDelivered_; liveDelivered_ = 0;
+  for (int button = 0; button < 5; ++button) {
+    const uint32_t bit = kButtonBits[button]; if (!(held & bit)) continue;
+    held &= ~bit;
+    NativeEvent e; e.type = NativeEvent::Up; e.button = button; e.x = liveX_; e.y = liveY_; e.buttons = held; e.flags = buttonFlags(held);
+    e.devtools = ((held | bit) & kExtraButtons) != 0;
+    plan.events.push_back(e); plan.expect.push_back({"pointerup", "pointermove", "mouseup"});
+  }
+  NativeEvent lost; lost.type = NativeEvent::CaptureLost; plan.events.push_back(lost); plan.expect.push_back({});
   return plan;
 }
 ReleaseResult Policy::release() {
@@ -120,19 +142,26 @@ ReleaseResult Policy::release() {
   result.resynced = !liveDown_; awaiting_ = !result.resynced; mutedDown_ = liveDown_;
   return result;
 }
-bool Policy::live(bool down, bool up, bool* becameNeutral) {
+bool Policy::live(const LiveInput& in, bool* becameNeutral) {
   if (becameNeutral) *becameNeutral = false;
+  const bool down = in.action == LiveInput::Down, up = in.action == LiveInput::Up, neutral = up && !(in.heldAfter & 31);
+  const uint32_t bit = (down || up) && in.button >= 0 && in.button <= 4 ? kButtonBits[in.button] : 0;
   const bool wasMuted = mutedDown_;
   if (down) { liveDown_ = true; if (gated_) mutedDown_ = true; }
-  if (up) {
+  if (neutral) {
     liveDown_ = false; mutedDown_ = false;
     if (awaiting_) { awaiting_ = false; if (becameNeutral) *becameNeutral = true; }
   }
-  if (gated_) return false;
+  bool deliver = true;
+  if (gated_) deliver = false;
   // An up whose down was muted is not delivered; it only supplies neutral evidence.
-  if (up && wasMuted) return false;
-  if (!down && !up && mutedDown_) return false;
-  return true;
+  else if (up && wasMuted) deliver = false;
+  else if (!down && !up && mutedDown_) deliver = false;
+  // Only what actually reached the app is the app's live hold, cancelled if replay takes over.
+  if (deliver) { liveX_ = in.x; liveY_ = in.y; if (down) liveDelivered_ |= bit; }
+  if (up) liveDelivered_ &= ~bit;
+  if (neutral) liveDelivered_ = 0;
+  return deliver;
 }
 } // namespace mouse
 } // namespace recordedinput

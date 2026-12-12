@@ -54,7 +54,9 @@ int main(int argc, char** argv) {
     if (line == "focus-lost") { client->recordedInputLane->mouseFocusLost(); std::cout << "@fixture focus-lost" << std::endl; return; }
     if (sscanf_s(line.c_str(), "live-%15s %d %d", kind, static_cast<unsigned>(sizeof(kind)), &x, &y) != 3) return;
     const std::string k = kind; const bool down = k == "down", up = k == "up";
-    const bool delivered = client->recordedInputLane->liveMouse(down, up);
+    recordedinput::mouse::LiveInput live; live.action = down ? live.Down : up ? live.Up : live.Move; live.button = 0;
+    live.heldAfter = down ? 1 : 0; live.x = x; live.y = y;
+    const bool delivered = client->recordedInputLane->liveMouse(live);
     if (delivered) {
       nativeinput::MouseInput in; in.x = x; in.y = y; in.button = nativeinput::kLeft;
       in.action = down ? nativeinput::MouseAction::Down : up ? nativeinput::MouseAction::Up : nativeinput::MouseAction::Move;

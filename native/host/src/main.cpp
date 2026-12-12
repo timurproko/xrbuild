@@ -466,13 +466,19 @@ int main() {
     // mono or side by side. The SDK's hand pointer follows the same rule.
     presenter.onMouse = [&](nativeinput::MouseInput in) {
       if (!sel.mouse) return;
-      // Replay-owned pointer: live input only updates app-scoped resync evidence and never enters CEF.
-      // Neutral evidence is an up that leaves no button held.
-      constexpr unsigned kButtons = nativeinput::kLeftButton | nativeinput::kMiddleButton | nativeinput::kRightButton;
-      if (client->recordedInputLane && !client->recordedInputLane->liveMouse(in.action == nativeinput::MouseAction::Down,
-            in.action == nativeinput::MouseAction::Up && !(in.flags & kButtons))) return;
       if (presenter.clientW() > 0) in.x = in.x * pageW / presenter.clientW();
       if (presenter.clientH() > 0) in.y = in.y * pageH / presenter.clientH();
+      // Replay-owned pointer: live input only updates app-scoped resync evidence and never enters CEF.
+      // Delivered live presses are tracked per button so replay adoption can cancel them natively.
+      if (client->recordedInputLane) {
+        recordedinput::mouse::LiveInput live;
+        live.action = in.action == nativeinput::MouseAction::Down ? live.Down : in.action == nativeinput::MouseAction::Up ? live.Up
+          : in.action == nativeinput::MouseAction::Wheel ? live.Wheel : live.Move;
+        live.button = in.button; // left/middle/right: the same 0..2 indices as the browser `button`
+        live.heldAfter = (in.flags & nativeinput::kLeftButton ? 1u : 0u) | (in.flags & nativeinput::kRightButton ? 2u : 0u) | (in.flags & nativeinput::kMiddleButton ? 4u : 0u);
+        live.x = in.x; live.y = in.y;
+        if (!client->recordedInputLane->liveMouse(live)) return;
+      }
       client->mouse(in);
     };
     // IME composition/commit goes to the page only with app keyboard input enabled.

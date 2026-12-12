@@ -332,7 +332,9 @@ recorded pointer is bound to its exact pending consume operation; the page-side 
 asks native code to dispatch it over one data slot plus one reserved cancellation slot. Native code first arms a
 private guard installed before any app script, then sends real CEF input: `SendMouseMoveEvent`,
 `SendMouseClickEvent` (left/middle/right), `SendMouseWheelEvent`, `SendCaptureLostEvent`, and the CEF DevTools
-`Input.dispatchMouseEvent` for back/forward. It never synthesizes DOM events and never injects OS input. Success is
+`Input.dispatchMouseEvent`. DevTools carries every event of a transition involving back/forward (its `buttons` holds
+all five bits, so moves and chords keep them held) and every fractional pixel wheel delta, which is never rounded.
+It never synthesizes DOM events and never injects OS input. Success is
 reported only after the guard has seen the expected trusted events and a following task has run, so the consumer's
 applied receipt cannot come before the document's dispatch. A page reply that arrives before then fails the native
 session. Mapping uses the current view size (`round(x * width)`, device scale 1 in this windowless host).
@@ -344,15 +346,23 @@ held button, then capture loss. The guard stops `pointerup`, `mouseup`, `click`,
 source-tagged `pointercancel` on the original target, so the SDK interactor ends the gesture as `lost` and
 component-pointer drops the press. A later fresh down/up activates normally.
 
+A live press the app already received when replay is adopted gets the same native cancellation. The adoption is
+forwarded to the page only after the guard confirms it; if it cannot be confirmed, the adoption is refused with
+`cleanup-unverified`. If the core lane is lost while replay holds a button, native code runs the same bounded
+cancellation on the surviving document, armed before the document learns it is retired, then ends ownership so
+live input returns (after neutral evidence if a live button is held). Live input stays muted only when that
+cleanup cannot be verified.
+
 **Live fencing.** While replay owns the pointer, presenter mouse input is never delivered to CEF. Native code still
 tracks it, scoped to the app window. If a live button went down during the lease, release answers
 `resynced: false` and the target waits until a live up supplies neutral evidence. The adapter then acknowledges the
 resync. No OS hooks, no polling of modifiers or buttons, and no focus activation.
 
 **Coverage and limits.** The real-CEF fixture covers coordinates, all five buttons, modifiers, wheel with default
-scrolling, prevented downs, same-point no-op moves, Pause/seek/Stop/focus loss during holds, live fencing and
+scrolling and fractional deltas, back/forward chords, prevented downs, same-point moves (no-op unless modifiers
+change), a live press held at adoption, core-lane loss during a hold, Pause/seek/Stop/focus loss during holds, live fencing and
 resync, and a page-forged early receipt. Moves with nothing held that leave the surface are not delivered: there is
-no off-surface hover. A move to the same point and state is a no-op. Wheel `line`/`page` units and nonzero Z are
+no off-surface hover. A move is a no-op only when its point, modifiers and buttons are all unchanged. Wheel `line`/`page` units and nonzero Z are
 refused before adoption. Chromium drops input sent before a document's first contentful paint. Such an event never
 reaches the guard, so its consume times out and the lease fails closed rather than counting undelivered input.
 

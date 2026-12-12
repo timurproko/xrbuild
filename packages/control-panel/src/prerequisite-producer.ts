@@ -106,7 +106,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Prerequisite consumers, setup resources, dependency pins and portable recipes are unchanged.
 // Re-reviewed after merging input-recorder-desktop-capture: live replay fencing now reads the shared MouseInput (an up
 // leaving no button held is neutral evidence), and focus/capture loss reuse its onFocus/onCaptureLost presenter hooks.
-export const REVIEWED_PREREQUISITE_PRODUCER = '18631d64df5d213a6f7e7cb27d72c59614bff1f87a3a78a126549122267e15a8';
+// Re-reviewed for the mouse review fixes: recorded_mouse.{cpp,h}, recorded_input_bridge.{cpp,h}, main.cpp and the
+// recorded-input CEF fixture add five-button/fractional DevTools routing, live-hold takeover at adoption and native
+// cleanup after core-lane loss. Restoring these inputs alone reproduces 18631d64df5d213a6f7e7cb27d72c59614bff1f87a3a78a126549122267e15a8.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'ce905a2ba7d6f06429b9d0639beae36042077b55e120439b092ad5488a3b7216';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
