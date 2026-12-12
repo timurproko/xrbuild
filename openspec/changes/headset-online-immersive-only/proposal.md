@@ -8,7 +8,7 @@ First command from the existing task checkout:
 cd C:/Users/tprokopiev/.treehouse/xrbuild-cbafe8/11/xrbuild && delivery update && git status --short --branch && git fetch origin main
 ```
 
-Read design.md **Start here** for dependency/ancestor checks, the subsequent main merge, the person's exact decisions, named code seams, device evidence, checkpoints/tests, CI gates and protected behavior. Task groups match the PR's three outcomes.
+Read design.md **Start here** for dependency/ancestor checks, the subsequent main merge, the person's exact decisions, named code seams, device evidence, checkpoints/tests, CI gates and protected behavior. Task groups match the PR's two outcomes; checkpoint 3 (Run presets and mappings reaching the published page) follows in a separate pull request, as design.md “What this PR delivered / what remains” describes.
 
 ## Why
 
@@ -18,7 +18,7 @@ Headset apps need immersive XR and hand input; the local framed shell does not p
 
 - **BREAKING:** Headset packages are always Online and Immersive. Remove Headset Embedded UI, persistence/projection and packager inputs, local WebView implementation and its setup/cache requirements; ignore old stored values without errors or writes on read.
 - Require a current published HTTPS app before Headset Build, with short existing-style guidance linking to Publish for missing or outdated publication.
-- Retain declared Headset Run fields, presets and LEFT/RIGHT mapping tabs: Input Hands/Controllers, Controller models Off/Realistic/Simple ray and Hand ray, with existing defaults, conditions, Custom/reset/chips and rollback. PR #182 supplies the verified panel behavior; PR #191 supplies the shared browser/server declaration, bindings and preset projection. Keep those effective settings in the actual published page consumed by the package; add no Run option.
+- Retain declared Headset Run fields, presets and LEFT/RIGHT mapping tabs unchanged; add no Run option. Carrying the selected Headset preset and mappings into the actual published page follows separately.
 - Keep the existing Online launcher, signing, source inventory and signed-APK verification.
 
 ## Capabilities
@@ -29,7 +29,7 @@ None.
 
 ### Modified Capabilities
 
-- `platform-targets`: exclude Headset from selectable Embed, require current publication and fixed immersive online launch, and preserve declared Run settings through that delivery.
+- `platform-targets`: exclude Headset from selectable Embed, and require current publication and fixed immersive online launch.
 
 ## Impact
 
