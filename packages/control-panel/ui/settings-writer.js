@@ -29,13 +29,19 @@ export class SettingsWriter {
     let entry = this.entry(id);
     if (!entry) { entry = { edits: new Map(), error: null, running: null, base: structuredClone(before) }; this.entries.set(id, entry); }
     for (const edit of changes(before, after)) {
-      const key = JSON.stringify(edit.path), pending = entry.edits.get(key);
-      // The latest intent for a part of the manifest replaces queued edits of its parent or child paths (turning the last
-      // default off removes a whole object, turning it on again sets one key in it); replayed in order they would undo it.
-      let replaced = false;
-      for (const [other, queued] of entry.edits) if (other !== key && overlaps(queued.path, edit.path)) { entry.edits.delete(other); replaced = true; }
-      entry.edits.delete(key);
-      entry.edits.set(key, { ...edit, before: pending ? pending.before : replaced ? structuredClone(get(entry.base, edit.path)) : edit.before, rollbackOnError });
+      // An edit of a parent or child of a queued path (turning the last default off removes a whole object, turning one
+      // on again sets one key in it) merges with it: one edit at the shallower path whose value is the caller's whole
+      // intended subtree there. Replayed separately they would undo each other or drop a sibling change.
+      const overlapping = [...entry.edits.values()].filter(queued => overlaps(queued.path, edit.path));
+      const path = [edit, ...overlapping].reduce((top, other) => other.path.length < top.length ? other.path : top, edit.path);
+      const key = JSON.stringify(path), pending = entry.edits.get(key);
+      let live = rollbackOnError;
+      for (const [other, queued] of entry.edits) if (other === key || (queued.path.length > path.length && path.every((part, index) => part === queued.path[index]))) {
+        live ||= queued.rollbackOnError; entry.edits.delete(other);
+      }
+      const merged = overlapping.length > 0;
+      entry.edits.set(key, { path, before: pending ? pending.before : merged ? structuredClone(get(entry.base, path)) : edit.before,
+        after: merged ? structuredClone(get(after, path)) : edit.after, rollbackOnError: live });
     }
     entry.error = null;
     return this.drain(id, entry);

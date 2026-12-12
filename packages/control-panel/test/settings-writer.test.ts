@@ -93,3 +93,24 @@ test('an edit replaces queued edits of its parent or child paths, so quick on/of
     assert.deepEqual(current.manifest, last); assert.deepEqual(shown, last); assert.equal(writer.entry('bundled:demo').error, null);
   }
 });
+
+test('a queued parent removal merged with a later child edit keeps the sibling change (Controllers on, then Hand ray on)', async () => {
+  let current = { manifest: { name: 'Before', headset: { controllers: false } } as any, manifestRevision: '0' };
+  let release!: () => void, entered!: () => void;
+  const started = new Promise<void>(r => entered = r), gate = new Promise<void>(r => release = r);
+  let writes = 0;
+  const writer = new SettingsWriter({ read: async () => clone(current), write: async (_id: string, manifest: any) => {
+    if (++writes === 1) { entered(); await gate; }
+    current = { manifest: clone(manifest), manifestRevision: String(writes) }; return clone(current);
+  } });
+  const first = writer.enqueue('app', current.manifest, { ...clone(current.manifest), name: 'After' });
+  await started;
+  let shown = writer.overlay('app', current.manifest);
+  writer.enqueue('app', shown, { ...clone(shown), headset: undefined });   // Controllers on: the last default removes the object
+  shown = writer.overlay('app', current.manifest);
+  writer.enqueue('app', shown, { ...clone(shown), headset: { handRay: true } });   // then Hand ray on
+  assert.deepEqual(writer.overlay('app', current.manifest), { name: 'After', headset: { handRay: true } });
+  release(); await first; await writer.entry('app')?.running;
+  assert.deepEqual(current.manifest, { name: 'After', headset: { handRay: true } }, 'Controllers stay on');
+  assert.equal(writer.entry('app').error, null);
+});
