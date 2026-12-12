@@ -20,7 +20,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-12-headset-online-immersive-only/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-12-headset-online-immersive-only/acceptance.md",
   "finalizedDate": "2026-12-12",
-  "specBaseSha": "14e108fcb5573e58163b5667c9ba7d43531bd43f",
+  "specBaseSha": "6b821ccd54d0adb0913b0348dc42d82f9adbfb68",
   "acceptanceScenarios": [
     "Headset offers no Embedded choice, and old stored Embedded values are ignored without errors or rewrites on read.",
     "Headset packages contain the Online launcher for the published HTTPS page and the checked source, with no executable app assets.",
@@ -31,7 +31,7 @@ The maintainer integration decision accepts these scenarios:
     "Desktop and Station keep their Embed choice and publication behavior."
   ],
   "archiveDigest": "d0d8f4e6040a54268813a38af4c2c48492b63579d2bb4646420266dd859edecd",
-  "specDigest": "34855f20d2d26641d3f4d3634a2e2fc8665df12017267f46385279d7d9737c44",
+  "specDigest": "9406bde4c04f5fd3156e169a89af5a5a102a73595384b38d9a3cb4dec683e1b5",
   "tasksDigest": "aec91b6e5fdaf77a1ce45c250d1ae7ff9240bfe195df4dad54e06ee124593ea3",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
