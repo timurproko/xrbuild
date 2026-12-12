@@ -6,6 +6,8 @@ import { clipLimit } from './format.mjs';
 const sameTarget = (a,b) => a && b && a.targetId===b.targetId && a.targetEpoch===b.targetEpoch && a.sessionId===b.sessionId && a.headerId===b.headerId;
 const policy = t => JSON.stringify([...t.enabledKinds].sort());
 const nullClocks = () => ({captureMs:null,publishMs:null,arrivalMs:null});
+// Metadata belongs inside [0, frontier), including a take saved while paused at that frontier.
+const before = ms => { if(!(ms>0))return null;const v=new DataView(new ArrayBuffer(8));v.setFloat64(0,ms);v.setBigUint64(0,v.getBigUint64(0)-1n);return v.getFloat64(0); };
 
 /** Optional, passive until start(). The injected seams are local synthetic-test dependencies, never HTTP options. */
 export function createInputCapture({workspace,capabilities={},settings=()=>({}),signal},{adapters,capabilityReason,unsupportedReason,deferredKinds=[]},deps={}) {
@@ -70,13 +72,14 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
         t.uncertainTimer=timeout(()=>{t.uncertainTimer=null;if(t.phase==='recording'&&t.pauseUncertain)void finish('pause-unverified',now(),true);},5000);t.uncertainTimer?.unref?.();
         // The newly closed interval is half-open: its frontier and later offsets are unverified.
         if(t.readers.some(r=>r.lastOffset>=elapsed(t,wall)))void finish('pause-unverified',wall,true);
+        else if(t.phase==='recording')boundary(t,current,elapsed(t,wall));
       }
       return;
     }
     if(t.pauseUncertain||t.paused!==current.paused){
       const wall=Math.min(now(),Math.max(t.intervals.at(-1).start,current.changedAtMs));
       if(!current.paused&&t.intervals.length>=128){void finish('pause-boundary-limit',wall,true);return;}
-      if(current.paused){if(!t.paused){t.intervals.at(-1).end=wall;t.intervals.at(-1).ends=frontiers(current);}invalidate(t);}
+      if(current.paused){if(!t.paused){t.intervals.at(-1).end=wall;t.intervals.at(-1).ends=frontiers(current);boundary(t,current,elapsed(t,wall));}invalidate(t);}
       else {invalidate(t);t.intervals.push({start:Math.max(wall,current.resumeNotBeforeMs??wall),end:null,activeStart:elapsed(t,wall),index:t.intervals.length,starts:frontiers(current)});}
       t.paused=current.paused;t.pauseUncertain=false;clearUncertainty(t);
       if(!t.paused)for(const r of t.readers)r.resumeAfter=sources(current).find(s=>match(r,s))?.source.lastSequence??r.lastRead;
@@ -96,6 +99,31 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
     if(!ok)void finish(t.writer.status.terminal?.reason??'capture-overflow',now(),true);
     return ok;
   }
+  // Source callbacks may precede the async read pump: drain all pre-frontier publications first.
+  // Only metadata is queued here; payload queues and durability remain owned by the bounded writer.
+  function flushBoundaries(t,r) {
+    while(r.boundaries?.length&&r.lastRead>=r.boundaries[0].through){
+      const b=r.boundaries.shift();
+      if(!event(t,r,b.at,r.adapter.discontinuity(b.reason)))return;
+      r.discontinuous=true;r.adapter.invalidate?.(r.state);
+      if(r.adapter.checkpoint&&!event(t,r,b.at,r.adapter.checkpoint(r.state)))return;
+    }
+  }
+  function discontinuity(t,r,frontier,through,reason='capture-interval-excluded') {
+    if(!r.adapter.discontinuity||(r.discontinuous||r.lastInputOffset===undefined)&&through<=r.lastRead)return;
+    const at=before(frontier);if(at===null||r.lastOffset>at){t.lossAt=frontier;void finish('pause-unverified',now(),true);return;}
+    r.boundaries??=[];
+    if(r.boundaries.length>=128){void finish('pause-boundary-limit',now(),true);return;}
+    r.discontinuous=true;r.boundaries.push({at,through,reason});flushBoundaries(t,r);
+  }
+  function boundary(t,current,frontier) {
+    for(const r of t.readers){const entry=sources(current).find(s=>match(r,s));if(entry)discontinuity(t,r,frontier,(r.adapter.frontier?.(entry.source)?.exclusive??entry.source.lastSequence+1)-1);}
+  }
+  function exclude(t,r,e) {
+    r.adapter.invalidate?.(r.state);
+    const mapped=offset(t,e.sourceTimeMs+r.offsetMs);
+    discontinuity(t,r,Math.min(mapped?.ms??elapsed(t),elapsed(t),t.duration??t.maxMs),e.sequence);
+  }
   function arm(t,r,source) {
     if(r.handle||t.phase!=='recording')return;
     try{r.handle=r.adapter.observe(source);r.source=source;r.lastRead=r.handle.startAfterSequence;r.resumeAfter=r.lastRead;r.offsetMs=source.clockMapping.offsetMs;r.uncertaintyMs=source.clockMapping.uncertaintyMs;r.state=r.adapter.createState?.(source);r.work=pump(t,r);}
@@ -104,6 +132,7 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
   async function pump(t,r) {
     try{
       while(r.handle){
+        flushBoundaries(t,r);
         if(t.phase==='saving'&&r.lastRead>=r.through)break;
         const e=r.adapter.record(await r.handle.read());if(!e)break;
         if(e.kind==='terminal'){
@@ -120,13 +149,13 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
           void finish('input-gap',wall??now(),true);break;
         }
         if(e.kind!=='publication'){void finish('invalid-input',now(),true);break;}
-        if(e.sequence<=r.resumeAfter){r.adapter.invalidate?.(r.state);continue;}
+        if(e.sequence<=r.resumeAfter){exclude(t,r,e);continue;}
         const mappedWall=e.sourceTimeMs+r.offsetMs,mapped=offset(t,mappedWall),uncertainty=r.uncertaintyMs+(e.uncertaintyMs??0);
-        if(!mapped||mapped.ms<0||mapped.ms>=t.maxMs||t.endWall!==null&&mapped.ms>=t.duration){r.adapter.invalidate?.(r.state);continue;}
+        if(!mapped||mapped.ms<0||mapped.ms>=t.maxMs||t.endWall!==null&&mapped.ms>=t.duration){exclude(t,r,e);continue;}
         const span=t.intervals[mapped.interval],key=r.adapter.sourceKey(r.source);
-        if(mappedWall-uncertainty<span.start||span.end!==null&&mappedWall+uncertainty>=span.end||span.ends?.[key]!==undefined&&e.sequence>=span.ends[key]||span.starts?.[key]!==undefined&&e.sequence<=span.starts[key]){r.adapter.invalidate?.(r.state);continue;}
+        if(mappedWall-uncertainty<span.start||span.end!==null&&mappedWall+uncertainty>=span.end||span.ends?.[key]!==undefined&&e.sequence>=span.ends[key]||span.starts?.[key]!==undefined&&e.sequence<=span.starts[key]){exclude(t,r,e);continue;}
         const refusal=r.adapter.refusal?.(e);
-        if(refusal){t.lossAt=mapped.ms;void finish(refusal,mappedWall,true);break;}
+        if(refusal){discontinuity(t,r,mapped.ms,e.sequence,refusal);t.lossAt=mapped.ms;void finish(refusal,mappedWall,true);break;}
         if(e.sourceTimeMs+r.offsetMs>now()+r.uncertaintyMs+50){void finish('clock-discontinuity',now(),true);break;}
         if(r.lastInterval!==mapped.interval){
           r.lastInterval=mapped.interval;
@@ -134,7 +163,7 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
           if(r.adapter.checkpoint&&!event(t,r,mapped.ms,r.adapter.checkpoint(r.state)))break;
         }
         if(!event(t,r,mapped.ms,e.data,e.clocks,e.sourceSequence,uncertainty,e.origin))break;
-        r.adapter.admitted?.(r.state,e);
+        r.lastInputOffset=mapped.ms;r.discontinuous=false;r.adapter.admitted?.(r.state,e);
         if(r.adapter.checkpoint&&(r.lastStateCheckpoint===undefined||mapped.ms>=r.lastStateCheckpoint+250)){
           if(!event(t,r,mapped.ms,r.adapter.checkpoint(r.state)))break;r.lastStateCheckpoint=mapped.ms;
         }
@@ -193,6 +222,7 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
         await Promise.race([Promise.all(t.readers.map(r=>r.work)),new Promise(resolve=>{drainTimer=timeout(()=>{t.partialReason??='drain-incomplete';resolve();},1000);})]);
         cancelTimeout(drainTimer);for(const r of t.readers){r.controlClose=true;r.handle?.close();}
         await Promise.all(t.readers.map(r=>r.work));await t.checkpoint;
+        for(const r of t.readers)flushBoundaries(t,r);
         if(t.partialReason)t.writer.sealPartial(t.partialReason,t.unknownFrontier?null:t.lossAt??t.duration);
         const saved=await t.writer.finish(t.duration,reason);
         latestSavedId=saved.id;latestSavedPartialReason=t.writer.status.terminal?.reason??null;saveSerial++;t.phase='saved';

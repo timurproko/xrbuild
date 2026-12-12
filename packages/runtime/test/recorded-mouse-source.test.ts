@@ -45,6 +45,12 @@ test('whole-clip preflight refuses unrepresentable wheel units, Z, pointers and 
   assert.equal(recordedMouseRefusal(pointer('down', { button: 3, buttons: 1 })), 'unrepresentable-buttons');
   for (let button = 0; button < 5; button++) assert.equal(recordedMouseRefusal(pointer('down', { button, buttons: RECORDED_MOUSE_BUTTON_BITS[button] })), null);
 });
+test('preflight refuses delivered changed-button moves instead of silently losing chord edges', () => {
+  for(const [button,buttons] of [[2,3],[0,2],[4,17],[3,16]])assert.equal(recordedMouseRefusal(pointer('move',{button,buttons})),'unsupported-button-transition');
+  assert.equal(recordedMouseRefusal(pointer('move',{button:-1,buttons:3})),null,'ordinary movement while held remains representable');
+  assert.equal(recordedMouseRefusal(pointer('down',{button:2,buttons:3})),null,'an explicit normalized down still represents the edge');
+  assert.equal(recordedMouseRefusal(pointer('up',{button:0,buttons:2})),null,'an explicit normalized up still represents the edge');
+});
 test('CapsLock refuses only where the five-button DevTools route would drop it', () => {
   const caps = { ...mods, capsLock: true };
   assert.equal(recordedMouseRefusal(pointer('down', { modifiers: caps })), null, 'left down keeps CapsLock on the CEF route');

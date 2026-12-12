@@ -49,9 +49,13 @@ export function mouseCaptureAdapter(capabilities={}) {
       if(d.type==='wheel'&&d.wheel.unit!=='pixel')return 'unsupported-wheel-unit';
       if(d.type==='wheel'&&d.wheel.z!==0)return 'unsupported-wheel-z';
       if(d.modifiers&16&&(d.buttons&24||d.button>=3||d.type==='wheel'&&(!Number.isInteger(d.wheel.x)||!Number.isInteger(d.wheel.y))))return 'unrepresentable-modifiers';
+      // PointerEvent represents a non-first press/non-final release as a move with a changed button.
+      // The current replay route cannot reproduce that transition from a move; never silently lose it.
+      if(d.type==='move'&&d.button>=0)return 'unsupported-button-transition';
       if(['down','up'].includes(d.type)&&(d.button<0||!(d.buttons&bits[d.button])!==(d.type==='up')))return 'unrepresentable-buttons';
       return null;
     },
+    discontinuity:reason=>({type:'cancel',reason}),
     createState:s=>({value:unknown(),focus:s.focused}),
     invalidate(state){state.value=unknown();state.focus=null;},
     admitted(state,e){
