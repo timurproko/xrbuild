@@ -517,3 +517,55 @@ test('a Run drag saved, then a newer Build drag refused: both surfaces roll back
   assert.deepEqual(platformOrderFor(o.state.layout, 'build'), ['host:station', 'host:', 'webxr:headset']);
   assert.equal(o.state.pending, 0);
 });
+
+// platform-slot-rollback's 30 refusal rows above are complemented by success, network failure and a successful
+// 409 rebase across both Build and Publish. Neither switch is a newer platform press.
+for (const presses of ROLLBACK_PRESSES) for (const surface of [null, 'build', 'publish']) for (const reply of ['success', 'network', '409-rebase']) {
+  test(`migration queued platforms: ${presses.join(' > ')} / ${surface ?? 'Run'} / ${reply}`, () => {
+    const s = selection({ [SLOT]: 'desktop', 'panel.surface': 'display' }), w = saves();
+    const writeEffects: any[] = [];
+    const feed = (effects: any[]) => {
+      writeEffects.push(...effects);
+      for (const e of effects) if (e.type === 'settle') s.send({ type: 'platform-settled', request: e.request, saved: e.saved, ...(e.error ? { error: e.error } : {}) });
+    };
+    presses.forEach((choice, index) => {
+      assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice, request: `p${index}` }), [set(SLOT, ROLLBACK_SLOT[choice]), save(choice, `p${index}`)]);
+      feed(w.send({ type: 'save-request', projectId: 'a', choice, request: `p${index}` }));
+    });
+    assert.deepEqual(writeEffects, [preview(presses[0]), write(presses[0]), ...presses.slice(1).map(preview)]);
+    if (surface) {
+      const effects = s.send({ type: 'surface-switch', projectId: 'a', surface, request: 's1' }, { project: project({ current: 'webxr:headset', options: { display: ['host:', 'webxr:', 'webxr:headset'], build: ['host:', 'webxr:headset'] } }) });
+      assert.deepEqual(effects, surface === 'publish' ? [set('panel.surface', 'publish'), render, save('host:', 's1')] : [set('panel.surface', 'build'), render]);
+      // Publish chooses a playable host without replacing the shared Headset slot.
+      if (surface === 'publish') feed(w.send({ type: 'save-request', projectId: 'a', choice: 'host:', request: 's1' }));
+    }
+    const queued = [...presses.slice(1).map((_, i) => `p${i + 1}`), ...(surface === 'publish' ? ['s1'] : [])];
+    const finalChoice = surface === 'publish' ? 'host:' : 'webxr:headset';
+    writeEffects.length = 0;
+    const failed = new Error('network');
+    if (reply === 'network') {
+      feed(w.send({ type: 'save-failed', projectId: 'a', error: failed }));
+      assert.deepEqual(writeEffects, [...queued.map(request => settle(request, false)), { type: 'restore-project', projectId: 'a' }, settle('p0', false, failed)]);
+    } else if (reply === '409-rebase') {
+      feed(w.send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') }));
+      assert.deepEqual(writeEffects, [{ type: 'rebase-platform', projectId: 'a', choice: finalChoice }]);
+      writeEffects.length = 0;
+      feed(w.send({ type: 'rebase-settled', projectId: 'a' }));
+      assert.deepEqual(writeEffects, [settle('p0', finalChoice), ...queued.map(request => settle(request, finalChoice)), ...done]);
+    } else {
+      feed(w.send({ type: 'save-written', projectId: 'a' }));
+      if (!queued.length) assert.deepEqual(writeEffects, [settle('p0', 'webxr:headset'), ...done]);
+      else {
+        assert.deepEqual(writeEffects, [settle('p0', presses.length === 1 ? 'webxr:headset' : 'webxr:'), preview(finalChoice), write(finalChoice)]);
+        writeEffects.length = 0;
+        feed(w.send({ type: 'save-written', projectId: 'a' }));
+        assert.deepEqual(writeEffects, [...queued.map(request => settle(request, finalChoice)), ...done]);
+      }
+    }
+    assert.deepEqual(w.state, { writes: {} });
+    assert.deepEqual(s.state.requests, {});
+    assert.equal(s.storage[SLOT], reply === 'network' ? 'desktop' : 'headset');
+    assert.equal(s.storage['panel.surface'], surface ?? 'display');
+    assert.deepEqual(s.send({ type: 'platform-settled', request: 'p0', saved: false }), [], 'stale completion cannot undo a settled newer choice');
+  });
+}

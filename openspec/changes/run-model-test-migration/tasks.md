@@ -2,8 +2,8 @@
 
 ## 1. Pure tables preserve the inventoried Run assertions
 
-- [ ] 1.1 Reconcile the 16 U files and P/M Run logic against current model tests; record exact source case names, assertions, destinations and page/server/deferred dispositions in the PR body, with baseline browser file/case counts and targeted timing.
-- [ ] 1.2 Extend existing pure suites with independent literal tables for queued presses, switches and failures, overlapping edits, effective/offered inputs, preset save/load/compare/reset and chips; pass `pnpm --filter @xr-build/control-panel test:run-model` and the separate `run-model-boundary.test.ts` guard with browser env unset.
+- [x] 1.1 Reconcile the 16 U files and P/M Run logic against current model tests; record exact source case names, assertions, destinations and page/server/deferred dispositions in the PR body, with baseline browser file/case counts and targeted timing.
+- [x] 1.2 Extend existing pure suites with independent literal tables for queued presses, switches and failures, overlapping edits, effective/offered inputs, preset save/load/compare/reset and chips; pass `pnpm --filter @xr-build/control-panel test:run-model` and the separate `run-model-boundary.test.ts` guard with browser env unset.
 
 ## 2. Browser coverage retains only necessary or deferred integration checks
 
