@@ -1423,19 +1423,43 @@ function runButtons(p, busy) {
     ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact dev-server-toggle" data-tooltip="Run from source with live reload instead of the last build.">
         <input type="checkbox" id="act-dev" ${dev ? 'checked' : ''} ${running || busy ? 'disabled' : ''}> Dev server</label>`
     : '';
+  return { button, dev: box };
+}
+/** Desktop's Fullscreen and 2D: a 3D display always runs fullscreen, and 2D switches live only once the run can switch. */
+function desktopRunSwitches(p, busy) {
+  const running = projectRunning(p);
   const displayDisabled = (state.plugins?.disabled ?? []).some((plugin) => plugin.role === 'display' && plugin.name === p.manifest?.display);
   const desktop = displayDisabled || (p.manifest?.display ?? 'desktop') === 'desktop';
-  const flat = running ? !!state.run?.flat : flatMode(p);
   const flatLocked = running ? state.run?.phase !== 'running' || !state.run?.channelUrl || (!!state.run?.switchView && !state.run?.switchable) : busy;
-  const full = fullscreenMode(p);
-  const fullBox = desktop
-    ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Run borderless on the selected display.">
-        <input type="checkbox" id="act-fullscreen" ${full ? 'checked' : ''} ${running || busy ? 'disabled' : ''}> Fullscreen</label>`
-    : `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="3D displays always run fullscreen.">
-        <input type="checkbox" checked disabled> Fullscreen</label>`;
-  const viewBox = `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="${desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : running ? 'Switch the display and managed camera between 2D and 3D while the app runs.' : 'Start the display and managed camera in 2D.'}">
-        <input type="checkbox" id="act-flat" ${flat ? 'checked' : ''} ${flatLocked ? 'disabled' : ''}> 2D</label>`;
-  return { button, dev: box, view: `${fullBox}${viewBox}` };
+  return {
+    fullscreen: desktop ? { checked: fullscreenMode(p), disabled: running || busy, tip: 'Run borderless on the selected display.' }
+      : { checked: true, disabled: true, forced: true, tip: '3D displays always run fullscreen.' },
+    flat: { checked: running ? !!state.run?.flat : flatMode(p), disabled: flatLocked,
+      tip: desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : running ? 'Switch the display and managed camera between 2D and 3D while the app runs.' : 'Start the display and managed camera in 2D.' },
+  };
+}
+/** Browser's Fullscreen and 2D for the local preview. */
+function browserRunSwitches(p, busy) {
+  const running = projectRunning(p);
+  return {
+    fullscreen: { checked: fullscreenMode(p), disabled: running || busy, tip: 'Open the browser preview in fullscreen on the selected display.' },
+    flat: { checked: running ? !!state.run?.flat : flatMode(p), disabled: running && state.run?.phase !== 'running', tip: 'Use an Orthographic camera in the local preview; published WebXR stays Perspective.' },
+  };
+}
+/**
+ * What a Run preset holds is a field, what it does not is a chip: Fullscreen and 2D are labelled switches (as Hand ray) on
+ * the line under Display and Input, on Run and in the Run dialog. A forced value shows checked and disabled with its reason.
+ */
+function runSwitchFields(p, dialog = false) {
+  if (isPackagedHeadset(p.manifest)) return '';
+  const busy = !!state.run && state.run.phase !== 'idle';
+  const values = isHeadset(p.manifest) ? browserRunSwitches(p, busy) : desktopRunSwitches(p, busy);
+  return [['fullscreen', 'Fullscreen'], ['flat', '2D']].map(([name, label]) => {
+    const value = values[name], labelId = `${dialog ? 'dialog-' : ''}settings-run-${name}-label`;
+    // The Run tab's switches keep their ids (Run reads them); the dialog's carry data-run-option; a forced one neither.
+    const target = value.forced ? '' : dialog ? `data-run-option="${name}"` : `id="act-${name}"`;
+    return renderField(`<span id="${labelId}">${label}</span>`, `<span class="settings-debug-switch run-option-switch" data-tooltip="${esc(value.tip)}"><span class="xrb-switch"><input type="checkbox" role="switch" ${target} aria-labelledby="${labelId}" data-no-tooltip ${value.checked ? 'checked' : ''} ${value.disabled ? 'disabled' : ''}></span></span>`, { tag: 'div' });
+  }).join('');
 }
 
 /** Standalone WebXR runs in a managed browser preview; packaged headset tabs remain build-only. */
@@ -1453,15 +1477,7 @@ function headsetButtons(p, busy) {
     ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact dev-server-toggle" data-tooltip="Run from source with live reload instead of the last build.">
         <input type="checkbox" id="act-dev" ${useDev ? 'checked' : ''} ${running || busy ? 'disabled' : ''}> Dev server</label>`
     : '';
-  const flat = running ? !!state.run?.flat : flatMode(p);
-  return {
-    button,
-    dev,
-    view: `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Open the browser preview in fullscreen on the selected display.">
-        <input type="checkbox" id="act-fullscreen" ${fullscreenMode(p) ? 'checked' : ''} ${running || busy ? 'disabled' : ''}> Fullscreen</label>
-      <label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Use an Orthographic camera in the local preview; published WebXR stays Perspective.">
-        <input type="checkbox" id="act-flat" ${flat ? 'checked' : ''} ${running && state.run?.phase !== 'running' ? 'disabled' : ''}> 2D</label>`,
-  };
+  return { button, dev };
 }
 
 /**
@@ -3870,16 +3886,13 @@ function runParameterRows(dropdowns, switches = '') {
   return dropdowns + (switches ? `<div class="xrb-field-switches">${switches}</div>` : '');
 }
 function runFields(p, m, dialog = false) {
-  return isPackagedHeadset(m) ? headsetRunFields(p, m, dialog) : runParameterRows(`${displayField(m, { monitorsOnly: isHeadset(m) })}${inputField(p, m)}`);
+  return isPackagedHeadset(m) ? headsetRunFields(p, m, dialog) : runParameterRows(`${displayField(m, { monitorsOnly: isHeadset(m) })}${inputField(p, m)}`, runSwitchFields(p, dialog));
 }
+/** The Platform row's chips: only what no preset holds, Dev server, and only on Run, never in the preset editor. */
 function runOptionFields(p, dialog = false) {
-  if (isPackagedHeadset(p.manifest)) return '';
+  if (isPackagedHeadset(p.manifest) || dialog) return '';
   const busy = !!state.run && state.run.phase !== 'idle';
-  const controls = isHeadset(p.manifest) ? headsetButtons(p, busy) : runButtons(p, busy);
-  // Development-only controls stay on Run, never in the build-oriented preset editor.
-  let fields = controls.view + (dialog ? '' : controls.dev);
-  if (dialog) for (const name of ['fullscreen', 'flat']) fields = fields.replaceAll(`id="act-${name}"`, `data-run-option="${name}"`);
-  return fields;
+  return (isHeadset(p.manifest) ? headsetButtons(p, busy) : runButtons(p, busy)).dev;
 }
 function headsetRunFields(p, m, dialog = false) {
   return runParameterRows(`${headsetInputField(p, m, dialog)}${controllerModelsField(p, m, dialog)}`, headsetHandRay(p, m, dialog));

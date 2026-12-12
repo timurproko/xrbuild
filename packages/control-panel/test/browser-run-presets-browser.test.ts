@@ -28,6 +28,17 @@ test('Run > Browser has its own Run presets, RUN first and chips of the values i
     assert.equal(await evaluate(`!!document.querySelector('.project-workflow-tabs .run-presets [data-presets-button]')`), true, 'the Run presets icon sits in the upper header');
     assert.deepEqual(await chips(), [await shownDisplay(), 'Mouse'], 'chips are the monitor and inputs Browser shows, never the saved native display');
 
+    // What a preset holds is a field, what it does not is a chip: Fullscreen and 2D are labelled switches under the dropdowns.
+    const layout = () => evaluate(`(()=>{const line=document.querySelector('.runtime-settings .xrb-field-switches'),display=document.querySelector('#settings [name="display"]').closest('.dropdown').getBoundingClientRect();
+      return {switches:[...(line?.querySelectorAll('[role="switch"]')??[])].map(s=>document.getElementById(s.getAttribute('aria-labelledby')).textContent),
+        below:!!line&&line.getBoundingClientRect().top>=display.bottom, chips:[...document.querySelectorAll('.display-options label')].map(l=>l.textContent.trim())};})()`);
+    assert.deepEqual(await layout(), { switches: ['Fullscreen', '2D'], below: true, chips: ['Dev server'] }, 'Browser: switches under Display/Input, only Dev server on the Platform row');
+    await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
+    await until(`!!document.querySelector('.run-adjust-dialog [data-run-option="flat"]')`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-adjust-grid .xrb-field-switches [role="switch"]')].map(s=>s.dataset.runOption)`), ['fullscreen', 'flat'], 'the Run dialog has the same switches');
+    assert.equal(await evaluate(`!!document.querySelector('.run-adjust-dialog .xrb-toggle-pill')`), false, 'no pills in the Run dialog');
+    await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
+
     // Save a Browser preset through the shared presets menu.
     await evaluate(`document.querySelector('.run-presets [data-presets-button]').click()`);
     await until(`!!document.querySelector('.run-presets [data-preset-store]')`);
@@ -52,5 +63,9 @@ test('Run > Browser has its own Run presets, RUN first and chips of the values i
     await evaluate(`document.querySelector('[data-choice="host:"]').click()`);
     await until(`document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !!document.querySelector('.run-settings-group [name="runPreset"]')`);
     assert.deepEqual(await options(), ['Custom'], 'Desktop lists no Browser preset');
+    // Desktop uses the same switches; a 3D display keeps Fullscreen forced on with its reason.
+    assert.deepEqual(await layout(), { switches: ['Fullscreen', '2D'], below: true, chips: ['Dev server'] }, 'Desktop: the same rule');
+    assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#settings-run-fullscreen-label').closest('.xrb-field-label, div').parentElement.querySelector('[role="switch"]');return {checked:s.checked,disabled:s.disabled,id:s.id,tip:s.closest('[data-tooltip]').dataset.tooltip};})()`),
+      { checked: true, disabled: true, id: '', tip: '3D displays always run fullscreen.' }, 'the saved 3D display forces Fullscreen');
   });
 });
