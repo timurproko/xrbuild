@@ -999,6 +999,7 @@ static void testSystemRecord() {
 #include "page_channel_tests.h"
 #include "recorded_input_authority_tests.h"
 #include "recorded_input_lane_tests.h"
+#include "recorded_mouse_tests.h"
 
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "args") {
@@ -1008,6 +1009,7 @@ int main(int argc, char** argv) {
   }
   g_failures += testRecordedInputAuthority();
   g_failures += testRecordedInputLane();
+  g_failures += testRecordedMouse();
   testDebugValidation();
   testDebugRetentionAndWatch();
   testDebugCoreTopics();

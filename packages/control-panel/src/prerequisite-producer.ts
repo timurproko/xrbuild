@@ -94,13 +94,29 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // resource, dependency pin or portable verification recipe changes; restoring those inputs restores the prior pin.
 // Re-reviewed after the delivered-input review fixes: native IME-end and capture-loss evidence (delivered_input,
 // cef_client.h, main.cpp, observer), explicit overflow faults, the recorded-input CEF target link and fixture commands.
+// Reviewed after managed-native-mouse-replay (native delivery): host/src/{recorded_mouse.{cpp,h},
+// recorded_input_bridge.{cpp,h},host_info.cpp,cef_client.h,presenter.{cpp,h},main.cpp}, host/CMakeLists.txt and
+// host/tests/{host_tests.cpp,recorded_input_cef_main.cpp,recorded_mouse_tests.{cpp,h}} add the bounded native mouse
+// policy, the private pre-app dispatch guard, real CEF mouse input, live fencing and app-scoped focus/capture loss.
+// Restoring these fourteen inputs alone reproduces a4e720e81ca2160fc6cedc389f8bd0b5d637aa46d7c1ce94af464321fb1c06ec.
+// Prerequisite consumers, setup resources, dependency pins and portable recipes are unchanged.
+// Re-reviewed for production registration: host/src/main.cpp declares only the native mouse mode (mono view, Mouse
+// selected) with the current view size; recorded_input_bridge.cpp forwards only an exact runtime stateRecords:1 claim.
+// Restoring these two inputs alone reproduces 0d8a0fcbb2053fda8c8115d45723bacfb6346822d66b2bc36b3e62d470c0b674.
+// Prerequisite consumers, setup resources, dependency pins and portable recipes are unchanged.
+// Re-reviewed after merging input-recorder-desktop-capture: live replay fencing now reads the shared MouseInput (an up
+// leaving no button held is neutral evidence), and focus/capture loss reuse its onFocus/onCaptureLost presenter hooks.
+// Re-reviewed for the mouse review fixes: recorded_mouse.{cpp,h}, recorded_input_bridge.{cpp,h}, main.cpp and the
+// recorded-input CEF fixture add five-button/fractional DevTools routing, live-hold takeover at adoption and native
+// cleanup after core-lane loss. Restoring these inputs alone reproduces 18631d64df5d213a6f7e7cb27d72c59614bff1f87a3a78a126549122267e15a8.
 // Re-reviewed after the PR 189 follow-ups: private native composition start, renderer-ordered capture loss with its
 // deadline fault, new terminal reasons and fixture-only hold/delay commands. No consumer, resource, pin or recipe change.
 // Re-reviewed after applied Desktop Pause: the observer's document frame hook, kSetAppliedPause/kAppliedPauseStatus/
 // kPauseApplied host channel ids and decoders, main.cpp routing (no kPause=1 for hooked runs) and fixture commands.
 // Re-reviewed after the applied-Pause panel fixture: the delivered-input-tests target links status_report.cpp and runs a
 // loopback host channel stand-in. Production consumers, resources, pins and recipes are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'f9a53cc0c04a5fb8ee525a7468dcb30006f0beda34e8cc27bc43e1d130b60b67';
+// Re-reviewed after merging managed-native-mouse-replay into applied Desktop Pause: both sides kept unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'e4002630666c424695dd84dc29b9987f46cdeca9041c36d4d05f65b878a0b344';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
