@@ -3,7 +3,7 @@
 // (controllerModels: realistic unless stored as simple or off).
 
 export const HEADSET_INPUT_KEYS = ['hands', 'controllers', 'handRay'];
-export const CONTROLLER_MODEL_MODES = ['realistic', 'simple', 'off'];
+export const CONTROLLER_MODEL_MODES = ['off', 'realistic', 'simple'];
 export const CONTROLLER_MODEL_LABELS = { realistic: 'Realistic', simple: 'Simple ray', off: 'Off' };
 
 /** @returns {{ hands: boolean, controllers: boolean, handRay: boolean, controllerModels: 'realistic' | 'simple' | 'off' }} */
@@ -35,4 +35,11 @@ export function withControllerModels(manifest, mode) {
   const next = { ...manifest, headset };
   if (!Object.keys(headset).length) delete next.headset;
   return next;
+}
+
+/** Existing build choices become Custom run values without rewriting or losing any saved choice. */
+export function headsetRunValues(manifest) {
+  const headset = headsetInputs(manifest);
+  return { display: 'desktop', monitor: 0, inputs: [...(headset.hands ? ['hand'] : []), ...(headset.controllers ? ['controller'] : [])],
+    fullscreen: false, flat: false, headset };
 }

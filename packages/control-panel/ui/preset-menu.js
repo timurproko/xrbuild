@@ -12,7 +12,7 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp
  * `customValues: false` the menu only chooses and manages presets: no Custom row, Save preset… or Reset to defaults.
  * `confirmText(id)` words a preset's delete confirmation (default "Confirm delete").
  */
-export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', noun = '' }) {
+export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb' }) {
   const doc = slot.ownerDocument, events = new AbortController(), signal = events.signal;
   slot.innerHTML = `<button type="button" class="xrb-icon-button" data-presets-button aria-label="Presets" aria-haspopup="menu" aria-expanded="false" data-tooltip="Presets">${iconSvg('presets')}</button>
     <div class="menu xrb-preset-menu ${classPrefix}-presets-menu" role="menu" aria-label="Presets" hidden></div>
@@ -163,22 +163,25 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     saveDialog?.remove();
     const dialog = saveDialog = doc.createElement('dialog');
     dialog.className = `xrb-dialog xrb-preset-save ${classPrefix}-preset-save`;
-    const title = `Save ${noun ? `${noun} ` : ''}preset`, start = isCustom() ? origin : state.selected;
+    const title = 'Save preset', start = isCustom() ? origin : state.selected;
+    dialog.setAttribute('aria-label', title);
     dialog.innerHTML = `<form method="dialog" class="xrb-stack"><div class="xrb-dialog-header"><h3>${escapeHtml(title)}</h3><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-preset-save-close>${iconSvg('close')}</button></div>
       <label><span>Save to</span><select data-preset-save-target><option value="">New preset…</option>${state.presets.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === start ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></label>
-      <label data-preset-save-name-field><span>Name</span><input data-preset-save-name maxlength="${maxName}" autocomplete="off" value="${escapeHtml(uniqueName('Preset'))}"><span class="xrb-help field-error" data-preset-save-error hidden></span></label>
+      <label data-preset-save-name-field><span>Name</span><input data-preset-save-name maxlength="${maxName}" autocomplete="off" value=""><span class="xrb-help field-error" data-preset-save-error hidden></span></label>
       <div class="xrb-dialog-actions"><button type="button" class="action-button" data-preset-save-cancel>Cancel</button><button type="submit" class="action-button primary" data-preset-save-ok>Save</button></div></form>`;
     doc.body.append(dialog);
-    const target = dialog.querySelector('[data-preset-save-target]'), nameField = dialog.querySelector('[data-preset-save-name-field]'), name = dialog.querySelector('[data-preset-save-name]'), error = dialog.querySelector('[data-preset-save-error]');
+    const target = dialog.querySelector('[data-preset-save-target]'), nameField = dialog.querySelector('[data-preset-save-name-field]'), name = dialog.querySelector('[data-preset-save-name]'), error = dialog.querySelector('[data-preset-save-error]'), save = dialog.querySelector('[data-preset-save-ok]');
     const disposeSelect = enhanceSelect(target);
-    const showName = () => { nameField.hidden = !!target.value; };
+    const showName = () => { nameField.hidden = !!target.value; save.disabled = !target.value && !name.value.trim(); };
     const finish = () => { disposeSelect(); dialog.close(); dialog.remove(); if (saveDialog === dialog) saveDialog = null; button.focus(); };
-    target.addEventListener('change', () => { showName(); if (!target.value) name.focus(); });
+    target.addEventListener('change', () => { if (!target.value) name.value = ''; error.hidden = true; showName(); if (!target.value) name.focus(); });
+    name.addEventListener('input', () => { error.hidden = true; showName(); });
     dialog.querySelector('[data-preset-save-cancel]').addEventListener('click', finish);
     dialog.querySelector('[data-preset-save-close]').addEventListener('click', finish);
     dialog.addEventListener('cancel', event => { event.preventDefault(); finish(); });
     dialog.querySelector('form').addEventListener('submit', event => {
       event.preventDefault();
+      if (save.disabled) return;
       const id = target.value, label = name.value.trim();
       if (!id && !label) { error.textContent = 'Enter a name.'; error.hidden = false; name.focus(); return; }
       if (!id && state.presets.some(p => p.name === label)) { error.textContent = 'A preset with this name already exists.'; error.hidden = false; name.focus(); return; }

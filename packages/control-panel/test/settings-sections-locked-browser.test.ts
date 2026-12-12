@@ -30,7 +30,9 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
       if (surface !== 'display') await until(`${locked ? '' : '!'}document.querySelector('[data-locked-by-rebuild]')`, `${surface} is ${locked ? '' : 'not '}locked`);
-      await until(`!!document.querySelector('.component-settings-card .settings-section-tabs [role="tab"]')`, 'Settings is drawn');
+      // Publish has no settings card (PR #182 item 13): nothing to wait for, its sections are none, locked or not.
+      if (surface === 'publish') await until(`!document.querySelector('.component-settings-card')`, 'Publish has no settings card');
+      else await until(`!!document.querySelector('.component-settings-card .settings-section-tabs [role="tab"]')`, 'Settings is drawn');
       await sleep(250);
       return sections();
     };
@@ -42,29 +44,28 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
       await sleep(400);
     };
     // The narrow card shows Settings as tabs.
-    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`localStorage.setItem('panel.appSettingsCollapsed', '1')`);
-    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
 
     for (const [buildChoice, forgetPlugins] of [['Station', false], ['Headset', false], ['Station', true], ['Headset', true]] as const) {
       // Unlocked: Run on its default, Build on the chosen platform, Publish.
       panel.servicesPending = false; f.server.panel.packagers = packagers; f.server.panel.publishers = publishers;
-      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
-      await show('display');
-
-      const run = await sections();
       await show('build');
       await choose(buildChoice);
       const build = await sections();
       const publish = await show('publish');
+      // Run and Build share the selected platform slot (PR #182 item 30): Run shows the slot chosen on Build.
+      const run = await show('display');
 
       // Locked until rebuild: no packagers or publishers loaded yet.
       panel.servicesPending = true; f.server.panel.packagers = { found: [], problems: [] }; f.server.panel.publishers = { found: [], problems: [] } as any;
       // With no remembered plugin list either (a fresh browser, another workspace): the platforms are not known.
       if (forgetPlugins) await evaluate(`Object.keys(localStorage).filter(k => /services/i.test(k)).forEach(k => localStorage.removeItem(k))`);
-      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
       const lockedRun = await show('display');
       const lockedPublish = await show('publish', true);
@@ -74,20 +75,21 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
       assert.deepEqual(lockedBuild, build, `locked Build shows the sections Build shows unlocked on ${buildChoice}${forgetPlugins ? ', with no remembered plugin list' : ''}`);
     }
 
+    // Headset Build sections are RUN, LEFT, RIGHT, UI KIT (PR #182 items 11 and 27).
     // The person's case: the app runs on Browser (Build has no Browser), Build is saved on Headset, then locked.
     const browser = await f.get();
     const toBrowser = { ...browser.manifest, target: 'webxr' }; delete (toBrowser as any).platform;
     const put = await f.request('PUT', `/api/projects/${encodeURIComponent(browser.id)}/manifest`, { manifest: toBrowser, mtimeMs: browser.manifestMtimeMs, revision: browser.manifestRevision });
     assert.equal(put.status, 200, JSON.stringify(put.json));
-    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
-    assert.deepEqual(await show('build', true), ['controllers', 'ui kit'], 'locked Build on a Browser app keeps Build and its Headset sections');
-    assert.deepEqual(await show('build', true), ['controllers', 'ui kit'], 'and pressing Build again changes nothing');
-    assert.equal(await evaluate(`localStorage.getItem([...Object.keys(localStorage)].find(k => k.startsWith('panel.surfaceChoice.build.')))`), 'webxr:headset', 'Build keeps its saved Headset choice');
+    assert.deepEqual(await show('build', true), ['run', 'left', 'right', 'ui kit'], 'locked Build on a Browser app keeps Build and its Headset sections');
+    assert.deepEqual(await show('build', true), ['run', 'left', 'right', 'ui kit'], 'and pressing Build again changes nothing');
+    assert.equal(await evaluate(`localStorage.getItem([...Object.keys(localStorage)].find(k => k.startsWith('panel.platformSlot.')))`), 'headset', 'Build keeps the saved Headset slot');
 
     // The open section stays when switching tabs where the other tab has it too.
     panel.servicesPending = false; f.server.panel.packagers = packagers; f.server.panel.publishers = publishers;
-    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await show('display');
     await evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [data-tab="ui kit"]').click()`);

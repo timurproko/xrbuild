@@ -513,44 +513,32 @@ test('approved Design caption, gaps, log font and external help match their exis
   assert.equal((await fetch(`${ordinary.url}api/hands/postprocessing/setup-help`,{method:'POST',headers:{'content-type':'application/json',origin:ordinary.url.slice(0,-1)},body:JSON.stringify({owner:'design:prerequisite-setup'})})).status,404);
 });
 
-test('Controller map case draws both controllers, one element and anchor per slot, with lines that follow the width', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
+test('Controller map case draws both controllers with one field per slot and no leader lines', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{
     const frame=(expression:string)=>evaluate(`(()=>{const doc=document.querySelector('#preview').contentDocument,win=document.querySelector('#preview').contentWindow;return ${expression};})()`);
     await navigate(`${f.url}design?case=controller-map&state=user`,frameReady);
     f.apiRequests.length=0;
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#states [data-state]')].map(button=>button.dataset.state)`),['user','built-in','warnings']);
-    // Each editable slot: one drawn element, one callout; the right system button is reserved.
-    const slots=await frame(`[...doc.querySelectorAll('.xrb-controller-callout')].map(c=>[c.dataset.slot,doc.querySelectorAll('.xrb-controller-art [data-input="'+c.dataset.slot+'"]').length,!!c.querySelector('.dropdown')])`);
+    // Each slot: one field with a menu; the stick axes share the stick drawing; the right system button is a disabled field.
+    const slots=await frame(`[...doc.querySelectorAll('.xrb-controller-callout')].map(c=>[c.dataset.slot,doc.querySelectorAll('.xrb-controller-art [data-input="'+c.dataset.slot.replace(/stick-(vertical|horizontal)$/,'stick-press')+'"]').length,!!c.querySelector('.dropdown'),c.querySelector('.dropdown-btn').disabled])`);
     assert.equal(slots.length,16);
-    for(const [slot,elements,menu] of slots){assert.equal(elements,1,slot);assert.equal(menu,slot!=='right.system',slot);}
-    assert.equal(await frame(`doc.querySelector('[data-slot="right.system"] .xrb-controller-reserved').textContent`),'Reserved by the system');
+    for(const [slot,elements,menu,disabled] of slots){assert.equal(elements,1,slot);assert.equal(menu,true,slot);assert.equal(disabled,slot==='right.system',slot);}
+    assert.match(await frame(`doc.querySelector('[data-slot="right.system"]').textContent`),/Reserved by the system/);
     assert.equal(await frame(`doc.querySelector('[data-slot="right.face-lower"] .dropdown-btn').getAttribute('aria-label')`),'Right A button');
-    // Lines end on their anchors at three widths; none below 480 px.
-    const check=`(()=>{const lines=[...doc.querySelectorAll('.xrb-controller-line')];return lines.map(line=>{const end=line.querySelector('circle'),slot=line.dataset.slot,el=doc.querySelector('.xrb-controller-art [data-input="'+slot+'"]').getBoundingClientRect(),map=doc.querySelector('.xrb-controller-map').getBoundingClientRect();const x=+end.getAttribute('cx')+map.left,y=+end.getAttribute('cy')+map.top;return x>=el.left-12&&x<=el.right+12&&y>=el.top-12&&y<=el.bottom+12;});})()`;
-    const sized=async(width:number)=>{await evaluate(`Object.assign(document.querySelector('#preview').style,{width:'${width}px',flex:'none'})`);await sleep(300);return frame(`doc.querySelector('.xrb-controller-map').getBoundingClientRect().width`);};
-    for(const width of [1150,800,620]){
-      const mapWidth=await sized(width);
-      assert.ok(mapWidth>=480,`map ${mapWidth} wide in a ${width} px frame`);
-      const ends=await frame(check);
-      assert.equal(ends.length,16,`lines at ${width}`);
-      assert.ok(ends.every(Boolean),`every line ends on its input at ${width}`);
-    }
-    assert.equal(await frame(`doc.querySelector('.xrb-controller-map').classList.contains('is-stacked')`),true,'narrow halves stack');
-    assert.ok(await sized(420)<480);
-    assert.equal(await frame(`doc.querySelectorAll('.xrb-controller-line').length`),0,'no lines below 480 px');
+    // The approved artwork has no leader lines at any width (1a96bf1f).
+    const sized=async(width:number)=>{await evaluate(`Object.assign(document.querySelector('#preview').style,{width:'${width}px',flex:'none'})`);await sleep(300);};
+    for(const width of [1150,800,620,420]){await sized(width);assert.equal(await frame(`doc.querySelectorAll('.xrb-controller-line').length`),0,`no lines at ${width}`);assert.equal(await frame(`doc.querySelectorAll('.xrb-controller-art').length`),2,`both controllers at ${width}`);}
     await evaluate(`document.querySelector('#preview').style.cssText=''`);
-    // The frame's resize closes any open menu: let it land before opening one.
-    for(let i=0;i<50&&await frame(`doc.querySelector('.xrb-controller-map').classList.contains('is-stacked')`);i++)await sleep(50);
-    await sleep(200);
-    // Menus offer only choices of the slot's kind, the app's actions under their own group.
+    await sleep(300);
+    // Menus offer only choices of the slot's kind, None first (PR #182 item 14), the app's actions under their own group.
     await frame(`doc.querySelector('[data-slot="right.face-lower"] .dropdown-btn').click()`);
     assert.deepEqual(await frame(`[...doc.querySelectorAll('.dropdown-list [role=option], .dropdown-list .xrb-option-group')].map(o=>o.classList.contains('xrb-option-group')?'#'+o.textContent:o.textContent.trim())`),
-      ['Press / drag','Grab','Step value up','Step value down','Recenter panel','#App actions','Fire','Reload','None']);
+      ['None','Press / drag','Grab','Step value up','Step value down','Recenter panel','#App actions','Fire','Reload']);
     await frame(`[...doc.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Reload').click()`);
     assert.equal(await frame(`doc.querySelector('[data-slot="right.face-lower"] input').value`),'reload');
     await frame(`doc.querySelector('[data-slot="right.stick-vertical"] .dropdown-btn').click()`);
-    assert.deepEqual(await frame(`[...doc.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`),['Step value','Panel nearer / farther','Zoom','None']);
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`),['None','Step value','Panel nearer / farther','Zoom']);
     // Clicking the drawn input opens its menu; hovering a callout highlights its input.
     await frame(`doc.body.click()`);
     await frame(`doc.querySelector('.xrb-controller-art [data-input="left.trigger"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}))`);
@@ -570,7 +558,7 @@ test('Controller map case draws both controllers, one element and anchor per slo
     for(const theme of ['light','dark']){
       await evaluate(`document.documentElement.dataset.theme='${theme}'`);
       await frame(`doc.documentElement.dataset.theme='${theme}'`);
-      const [stroke,surface]=await frame(`(()=>{const s=win.getComputedStyle(doc.querySelector('[data-input="left.trigger"] .xrb-controller-shape'));return [s.stroke,win.getComputedStyle(doc.documentElement).getPropertyValue('--accent').trim()];})()`);
+      const [stroke,surface]=await frame(`(()=>{const s=win.getComputedStyle(doc.querySelector('[data-input="left.trigger"]').matches('path,rect,ellipse,circle,polygon')?doc.querySelector('[data-input="left.trigger"]'):doc.querySelector('[data-input="left.trigger"] :is(path,rect,ellipse,circle,polygon)'));return [s.stroke,win.getComputedStyle(doc.documentElement).getPropertyValue('--accent').trim()];})()`);
       assert.ok(stroke && stroke!=='none',`${theme}: the trigger is drawn in its colour`);
     }
   });

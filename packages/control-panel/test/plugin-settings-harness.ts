@@ -25,7 +25,7 @@ export async function createPluginSettingsHarness(options: PluginSettingsHarness
   const status = { hidden: true, textContent: '', className: '' };
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const state = { managedPlugins: [options.plugin], fieldErrors: options.fieldErrors ?? {} };
-  const code = ['esc', 'optionLabel', 'field', 'configGroupFields', 'pluginSettingControl', 'pluginSettingsForm', 'savePluginSettings'].map(declaration).join('\n');
+  const code = ['esc', 'optionLabel', 'busyFields', 'fieldBusy', 'field', 'configGroupFields', 'pluginSettingControl', 'pluginSettingsForm', 'savePluginSettings'].map(declaration).join('\n');
   const ui = new Function('state', 'renderField', 'destinationRow', 'api', 'document', 'pluginSettingsTimers', 'loadManagedPlugins', 'renderSettingsViews', `${code}\nreturn { pluginSettingControl, pluginSettingsForm, savePluginSettings };`)(
     state, renderField, () => { throw new Error('Configuration destinations are not plain plugin settings; test their config contract separately.'); }, options.request,
     { getElementById: () => status, createElement: () => status }, timers, options.loadManagedPlugins ?? (async () => {}), options.renderSettingsViews ?? (() => {}),

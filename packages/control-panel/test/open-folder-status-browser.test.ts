@@ -1,55 +1,83 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import http from 'node:http';
 import path from 'node:path';
-import { test } from 'node:test';
-import { createServer } from '../src/server.ts';
+import test from 'node:test';
 import { packager } from '@xr-build/desktop-package/testing';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('Open package folder says Opening at once, left of the icon, holds it, and the row does not move', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'open-status-browser-'));
-  const project = path.join(workspace, 'projects/Apps/open-status');
-  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
-  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Open status', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
-  await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Open status</title>');
-  const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
-  const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
-  const server = createServer({ repo, workspace, port });
-  server.panel.packagers = { found: [{ dir: repo, packager }], problems: [] };
-  server.panel.publishers = { found: [], problems: [] };
-  const opened: string[] = [];
-  server.panel.openInShell = (target: string) => { opened.push(target); };
-  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
-  try {
-    await withBrowser(async ({ navigate, evaluate, send }) => {
-      // The request is held, so the pill must come from the press itself, not from the answer.
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-        const originalFetch = window.fetch;
-        let release; const held = new Promise(r => { release = r; }); window.__release = release;
-        window.fetch = async (...args) => { if (String(args[0]).endsWith('/packages/open-folder')) await held; return originalFetch(...args); };
-      ` });
-      const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
-      await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
-      await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Open status').click()`);
-      await evaluate(`document.querySelector('[data-surface="build"]').click()`);
-      await until(`!!document.querySelector('#out-path')`, 'the Build tab offers Open package folder');
-      const before: any = await evaluate(`(() => { const r = document.querySelector('#out-path').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
-      await evaluate(`document.querySelector('#out-path').click()`);
-      const pill: any = await evaluate(`(() => { const p = document.querySelector('.xrb-action-pill.is-shown'); if (!p) return null; const r = p.getBoundingClientRect(), b = document.querySelector('#out-path').getBoundingClientRect(); return { text: p.textContent, right: r.right, left: b.left, x: b.x, y: b.y }; })()`);
-      assert.equal(pill?.text, 'Opening', 'the press is answered before the panel replies');
-      assert.ok(pill.right <= pill.left, 'the pill sits left of the icon');
-      assert.deepEqual({ x: pill.x, y: pill.y }, before, 'the icon row does not move');
-      await evaluate(`window.__release()`);
-      // Watch every frame for two seconds, through the redraw that follows the folder opening: the label never blinks out.
-      await evaluate(`window.__gaps = 0; window.__watching = true; (function watch() { const p = document.querySelector('.xrb-action-pill'); if (!p || !p.classList.contains('is-shown') || getComputedStyle(p).opacity !== '1') window.__gaps++; if (window.__watching) requestAnimationFrame(watch); })()`);
-      server.panel.hub.send('projects-changed', {});
-      await sleep(2000);
-      assert.equal(await evaluate(`(window.__watching = false, window.__gaps)`), 0, 'the label holds steady, without a flash, long enough to be noticed');
-      await until(`!document.querySelector('.xrb-action-pill.is-shown')`, 'the pill fades after the folder was opened');
-      assert.deepEqual(opened, [path.join(workspace, 'builds', 'desktop')]);
-    });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+test('silent folder opening propagates errors while the default plugin-folder feedback remains unchanged', async () => {
+  const source = app.slice(app.indexOf('async function openWithStatus('), app.indexOf('/** Puts Build\'s enabled state'));
+  const calls: unknown[][] = [];
+  const open = new Function('showActionStatus', 'performance', 'OPENING_HOLD_MS', `${source};return openWithStatus;`)((...args: unknown[]) => calls.push(args), { now: () => 1 }, 3000);
+  await open({}, async () => {}, { silent: true }); assert.deepEqual(calls, []);
+  await assert.rejects(open({}, async () => { throw Error('refused'); }, { silent: true }), /refused/); assert.deepEqual(calls, []);
+  await open({}, async () => {}); assert.deepEqual(calls.map(args => args[1]), ['Opening', 'Opening']);
+  assert.match(app, /#open-plugin-folder'\)\.addEventListener[\s\S]*openWithStatus\(e\.currentTarget, \(\) => api\('POST', `\/api\/plugins\/manage\/\$\{encodeURIComponent\(p\.id\)\}\/open-folder`\)\)\)/);
+});
+
+test('Project tools uses More, contains the surface folder first, opens silently and keeps keyboard/alignment/error behavior', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const f = await componentSettingsFixture(t);
+  f.server.panel.packagers = { found: [{ dir: f.core, packager }], problems: [] };
+  f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
+    status: async () => ({ state: 'unpublished', selectedUrl: '', deployedSlug: 'launcher' }), publish: async () => { throw Error('No publishing in UI fixture'); } } as any }], problems: [] } as any;
+  const broken = path.join(f.workspace, 'projects/unsorted/broken'); await fs.mkdir(broken, { recursive: true }); await fs.writeFile(path.join(broken, 'app.json'), '{');
+  const opened: string[] = []; f.server.panel.openInShell = target => { opened.push(target); };
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const read=fetch;window.__holdOpen=true;window.__failOpen=false;window.__openCalls=[];window.__openingSeen=false;window.fetch=async(...args)=>{if(String(args[0]).endsWith('/open-folder')&&args[1]?.method==='POST'){window.__openCalls.push({url:String(args[0]),body:args[1].body});if(window.__holdOpen)await new Promise(resolve=>window.__releaseOpen=resolve);if(window.__failOpen)return new Response(JSON.stringify({error:'fixture open refused'}),{status:500,headers:{'content-type':'application/json'}});}return read(...args);};new MutationObserver(()=>{if([...document.querySelectorAll('.xrb-action-pill')].some(p=>p.textContent.includes('Opening')))window.__openingSeen=true;}).observe(document,{subtree:true,childList:true,attributes:true});})()` });
+    const until = async (expression: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
+    await navigate(f.server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
+    await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`); await until(`!!document.querySelector('#project-tools') && !!document.querySelector('[data-run-adjust]')`);
+    assert.equal(await evaluate(`!!document.querySelector('.hero-actions #open-dir,.hero-actions #out-path')`), false);
+    assert.equal(await evaluate(`(async()=>{const {iconSvg}=await import('/design-system.js');const template=document.createElement('div');template.innerHTML=iconSvg('more-vertical');return document.querySelector('#project-tools').innerHTML===template.innerHTML;})()`), true);
+    assert.equal(await evaluate(`(async()=>{const {iconSvg}=await import('/design-system.js');const template=document.createElement('div');template.innerHTML=iconSvg('settings');return document.querySelector('[data-run-adjust]').innerHTML===template.innerHTML;})()`), true, 'lower settings gear is unchanged');
+    const labels = () => evaluate(`[...document.querySelectorAll('#project-tools-menu [role="menuitem"]')].map(e=>e.textContent)`);
+    const openMenu = async () => { await evaluate(`document.querySelector('#project-tools').click()`); await until(`!document.querySelector('#project-tools-menu').hidden`); };
+    const alignment = async () => {
+      const box = await evaluate(`(()=>{const b=document.querySelector('#project-tools').getBoundingClientRect(),m=document.querySelector('#project-tools-menu').getBoundingClientRect(),c=document.querySelector('.project-hero').getBoundingClientRect();return {right:Math.abs(m.right-b.right),top:Math.abs(m.top-b.bottom-6),inside:m.right<=c.right+1};})()`);
+      assert.ok(box.right < 1 && box.top < 1 && box.inside, JSON.stringify(box));
+    };
+    await openMenu(); assert.deepEqual(await labels(), ['Open project folder…', 'Export ZIP…', 'Open JSON…']); await alignment();
+    const toolsTop = await evaluate(`document.querySelector('#project-tools-menu').getBoundingClientRect().top`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await evaluate(`document.querySelector('.project-workflow-tabs .run-presets [data-presets-button]').click()`);
+    await until(`!!document.querySelector('.run-presets .xrb-preset-menu:not([hidden])')`);
+    const presetPlacement = await evaluate(`(()=>{const b=document.querySelector('.project-workflow-tabs .run-presets [data-presets-button]').getBoundingClientRect(),m=document.querySelector('.run-presets .xrb-preset-menu').getBoundingClientRect();return {right:Math.abs(m.right-b.right),top:m.top};})()`);
+    assert.ok(presetPlacement.right < 1); assert.ok(Math.abs(presetPlacement.top-toolsTop)<1, 'both header menus share placement and vertical offset');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await openMenu();
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown' });
+    assert.equal(await evaluate(`document.activeElement.id`), 'export-source');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' }); assert.equal(await evaluate(`document.activeElement.id`), 'project-tools');
+    await openMenu(); assert.equal(await evaluate(`document.activeElement.id`), 'open-dir');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await until(`typeof window.__releaseOpen==='function'`); assert.equal(await evaluate(`document.querySelector('#project-tools-menu').hidden`), true);
+    assert.equal(await evaluate(`window.__openingSeen`), false, 'no Opening before the reply');
+    await evaluate(`window.__holdOpen=false;window.__releaseOpen()`);
+    for (let i = 0; i < 100 && opened.length < 1; i++) await sleep(20);
+    assert.deepEqual(opened, [path.join(f.workspace, 'projects/unsorted/launcher')]);
+    await evaluate(`document.querySelector('[data-surface="build"]').click()`); await until(`document.querySelector('[data-surface="build"]')?.getAttribute('aria-selected')==='true'`);
+    await openMenu(); assert.deepEqual(await labels(), ['Open package folder…', 'Export ZIP…', 'Open JSON…']); await alignment();
+    await evaluate(`document.querySelector('#out-path').click()`);
+    for (let i = 0; i < 100 && opened.length < 2; i++) await sleep(20);
+    assert.equal(opened[1], path.join(f.workspace, 'builds/desktop')); assert.equal(await evaluate(`window.__openingSeen`), false);
+    await evaluate(`document.querySelector('[data-surface="publish"]').click()`); await until(`document.querySelector('[data-surface="publish"]')?.getAttribute('aria-selected')==='true'`);
+    await openMenu(); assert.deepEqual(await labels(), ['Export ZIP…', 'Open JSON…']); await alignment();
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await send('Emulation.setDeviceMetricsOverride', { width: 760, height: 1100, deviceScaleFactor: 1, mobile: false });
+    await openMenu(); await alignment(); await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await evaluate(`document.querySelector('[data-surface="display"]').click()`); await until(`document.querySelector('[data-surface="display"]')?.getAttribute('aria-selected')==='true'`);
+    await evaluate(`window.__failOpen=true`); await openMenu(); await evaluate(`document.querySelector('#open-dir').click()`);
+    await until(`document.querySelector('#ask[open]')?.textContent.includes('fixture open refused')`);
+    assert.equal(await evaluate(`window.__openingSeen`), false, 'failure still reports normally, without an Opening pill');
+    await evaluate(`document.querySelector('#ask-close').click();window.__failOpen=false;document.querySelector('button.proj[data-id="broken"]').click()`);
+    await until(`!!document.querySelector('.project-hero-bare #project-tools')`); await openMenu(); assert.deepEqual(await labels(), ['Open project folder…']);
+    await evaluate(`document.querySelector('#open-dir').click()`);
+    for (let i = 0; i < 100 && opened.length < 3; i++) await sleep(20);
+    assert.equal(opened[2], broken); assert.equal(await evaluate(`window.__openingSeen`), false);
+  });
 });

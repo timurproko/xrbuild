@@ -31,10 +31,10 @@ test('Platform offers standalone browser and desktop plus target-aware providers
 
 test('Display and Build expose preview and distribution choices separately', () => {
   const display = platformChoices({ kind: 'app' }, plugins, 'display');
-  assert.deepEqual(display.options, ['host:', 'webxr:']);
+  assert.deepEqual(display.options, ['host:', 'webxr:', 'webxr:headset-package']);
   const build = platformChoices({ target: 'webxr' }, plugins, 'build');
   assert.deepEqual(build.options, ['host:', 'host:native-package', 'host:station', 'webxr:headset-package']);
-  assert.equal(platformChoices({ target: 'webxr', platform: 'headset-package' }, plugins, 'display').options.includes('webxr:headset-package'), false);
+  assert.equal(platformChoices({ target: 'webxr', platform: 'headset-package' }, plugins, 'display').options.includes('webxr:headset-package'), true);
   assert.equal(platformChoices({ platform: 'station' }, plugins, 'display').options.includes('host:station'), false);
   assert.equal(platformChoices({ platform: 'station' }, plugins, 'build').options.includes('host:station'), true);
 });

@@ -588,6 +588,10 @@ button.xrb-search-close { margin-left: auto; }
 .xrb-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--xrb-space-stack); }
 .xrb-field-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .xrb-field-grid > label { min-width: 0; margin: 0; }
+/* Preserve two half-row dropdown columns, including an empty second column; only narrow containers use one. */
+.xrb-field-grid.inline { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(200px, calc((100% - var(--xrb-space-stack)) / 2))), 1fr)); gap: var(--xrb-space-stack); }
+.xrb-field-grid.inline > * { min-width: 0; }
+.xrb-field-grid.inline > .xrb-field-switches { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--xrb-space-stack); }
 .xrb-sidebar-content > .xrb-sidebar-section:first-child { margin-top: 0 !important; padding-top: 0 !important; border-top: 0 !important; }
 .xrb-sidebar-content > .xrb-sidebar-section:first-child > :first-child { margin-top: 0 !important; }
 .xrb-sidebar-content > .xrb-sidebar-section:not([hidden]) ~ .xrb-sidebar-section:not([hidden]) { margin-top: var(--xrb-space-section); padding-top: 0; border-top: 0; }
@@ -947,13 +951,14 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
   --xrb-input-face: var(--update); --xrb-input-system: var(--muted);
 }
 .xrb-controller-map { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-section); }
-.xrb-controller-half { display: grid; grid-template-columns: minmax(180px, 240px) minmax(140px, 1fr); grid-template-areas: "label label" "callouts figure"; column-gap: var(--xrb-space-section); row-gap: var(--xrb-space-stack); align-items: start; min-width: 0; }
-.xrb-controller-half[data-hand="right"] { grid-template-columns: minmax(140px, 1fr) minmax(180px, 240px); grid-template-areas: "label label" "figure callouts"; }
+.xrb-controller-half { display: grid; grid-template-areas: "label label" "callouts figure"; align-items: start; min-width: 0; }
+.xrb-controller-half:not(.settings-grid) { grid-template-columns: minmax(180px, 240px) minmax(140px, 1fr); column-gap: var(--xrb-space-section); row-gap: var(--xrb-space-stack); }
+.xrb-controller-half:not(.settings-grid)[data-hand="right"] { grid-template-columns: minmax(140px, 1fr) minmax(180px, 240px); grid-template-areas: "label label" "figure callouts"; }
 .xrb-controller-half > .xrb-section-label { grid-area: label; margin: 0; }
 .xrb-controller-half[data-hand="right"] > .xrb-section-label { text-align: right; }
 .xrb-controller-callouts { grid-area: callouts; display: grid; gap: 10px; min-width: 0; }
-.xrb-controller-figure { grid-area: figure; display: flex; justify-content: center; min-width: 0; }
-.xrb-controller-art { display: block; width: 100%; max-width: 250px; height: auto; color: var(--fg); overflow: visible; }
+.xrb-controller-figure { grid-area: figure; display: flex; justify-content: center; min-width: 0; padding-top: var(--xrb-space-section); }
+.xrb-controller-art { display: block; width: 100%; max-width: 288px; max-height: 424px; height: auto; color: var(--fg); overflow: visible; }
 .xrb-controller-body path { fill: var(--surface); stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .xrb-controller-body .xrb-controller-detail { fill: none; stroke: var(--line); stroke-width: 1.5; }
 .xrb-controller-input { --xrb-input: var(--xrb-input-system); color: var(--xrb-input); cursor: pointer; }
@@ -964,21 +969,15 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 :is(.xrb-controller-input, .xrb-controller-callout, .xrb-controller-line)[data-group="face"] { --xrb-input: var(--xrb-input-face); }
 :is(.xrb-controller-input, .xrb-controller-callout, .xrb-controller-line)[data-group="system"] { --xrb-input: var(--xrb-input-system); }
 .xrb-controller-shape { fill: color-mix(in srgb, currentColor 14%, var(--surface)); stroke: currentColor; stroke-width: 1.8; }
-.xrb-controller-cap { fill: var(--surface); stroke: currentColor; stroke-width: 1.6; }
+.xrb-controller-cap { fill: var(--surface); stroke: currentColor; stroke-width: 1.8; }
 .xrb-controller-mark { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .xrb-controller-glyph { fill: currentColor; stroke: none; font: 600 13px var(--font-sans); }
-.xrb-controller-input.is-active .xrb-controller-shape, .xrb-controller-input.is-active .xrb-controller-mark { stroke-width: 3; }
-.xrb-controller-callout { display: grid; grid-template-columns: 10px minmax(0, 1fr); grid-template-areas: "dot label" ". control"; column-gap: 8px; row-gap: var(--xrb-space-field); align-items: center; color: var(--xrb-input); }
-.xrb-controller-dot { grid-area: dot; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
-.xrb-controller-label { grid-area: label; color: var(--muted); font-size: .8rem; }
-.xrb-controller-callout > .dropdown, .xrb-controller-reserved { grid-area: control; color: var(--fg); }
+.xrb-controller-input.is-active .xrb-controller-shape, .xrb-controller-input.is-active .xrb-controller-cap, .xrb-controller-input.is-active .xrb-controller-mark { stroke-width: 3; }
+.xrb-controller-callout { min-width: 0; }
+.xrb-controller-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--xrb-input); }
+.xrb-controller-label { display: flex; align-items: center; gap: 8px; }
 .xrb-controller-reserved { color: var(--muted); font-size: .9rem; padding: 7px 0; }
 .xrb-controller-callout.is-active .xrb-controller-label { color: var(--fg); }
-.xrb-controller-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-.xrb-controller-line { color: var(--xrb-input); }
-.xrb-controller-line polyline { fill: none; stroke: currentColor; stroke-width: 1.2; opacity: .75; }
-.xrb-controller-line circle { fill: currentColor; }
-.xrb-controller-line.is-active polyline { stroke-width: 2; opacity: 1; }
 .xrb-controller-map.is-stacked { grid-template-columns: minmax(0, 1fr); }
 .xrb-controller-map.is-lineless .xrb-controller-half, .xrb-controller-map.is-lineless .xrb-controller-half[data-hand="right"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "figure" "callouts"; }
 .xrb-controller-map.is-lineless .xrb-controller-half[data-hand="right"] > .xrb-section-label { text-align: left; }
