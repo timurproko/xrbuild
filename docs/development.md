@@ -82,8 +82,11 @@ Export) receive model-projected values. The disabled-provider Fullscreen fact re
 excluded from snapshots/chips/Custom. A missing provider's field keeps `(unavailable)` while its chip keeps the
 previously cached provider name or main's raw-ID fallback; disabled providers still count as fullscreen in chips.
 Visible true switches emit only their label; false/hidden switches and Dev server never emit chips.
-No declaration means no unchecked preset list or application. Declaration-only extensibility and its bounded
-four-smoke wiring remain a separate follow-up, not evidence supplied by this migration. Compatibility exports in `run-presets.js` require the caller's checked registry rather
+No declaration means no unchecked preset list or application. The synthetic public packager in
+`test/fixtures/run-declaration-extension.ts` adds a switch and conditional dropdown without consumer edits;
+`run-declaration-extension.test.ts` covers their pure contract and `run-declaration-extension-browser.test.ts`
+covers real discovery, UI saving, workspace persistence, reload, restore, Custom and chips.
+Compatibility exports in `run-presets.js` require the caller's checked registry rather
 than inventing a platform owner. Their table tests run in about a second with no browser, server or files (the
 HTTP slot-order store case is in `test/platform-order-store.test.ts`):
 
@@ -93,6 +96,18 @@ pnpm --filter @xr-build/control-panel test:run-model
 
 `test/run-model-boundary.test.ts` (outside that set) checks that their import graph reads no page, storage, network,
 timer, clock or filesystem. CI runs all of them in the ordinary control-panel shards.
+
+The bounded browser command runs exactly one Desktop, Browser, Headset and public-declaration wiring test serially:
+
+```bash
+XRB_TEST_BROWSER='<installed browser executable>' XRB_TEST_ROOT='<absolute external scratch folder>' pnpm --filter @xr-build/control-panel test:run-wiring
+```
+
+It requires an existing installed browser and writable scratch outside product sources; missing configuration,
+failed tests or any skipped test refuse acceptance. The existing Windows public-build job runs it with installed
+browser selection and runner-temporary scratch, alongside its unchanged prerequisite, recorder and leak gates.
+The broader Browser/Headset assertions remain intact. This is page/server wiring, not a native/device launch test.
+For adding parameters, see the [declaration-only recipe](embedded-extensions.md#adding-a-run-parameter-declaration-only).
 
 ## Layout
 

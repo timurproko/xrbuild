@@ -34,6 +34,21 @@ test('shared prerequisite fixtures include real browser checks even for draft he
   for (const file of ['browser-launch.test.ts', 'user-prerequisite.test.ts', 'setup-adapters.test.ts', 'setup-help.test.ts', 'setup-file-row-browser.test.ts', 'design-gallery-browser.test.ts', 'prerequisite-view-browser.test.ts', 'prerequisite-delivery.test.ts', 'prerequisite-foundation.test.ts', 'hand-mesh-setup-browser.test.ts']) assert.ok(build.includes(file), file);
 });
 
+test('the bounded Run wiring command runs in the existing browser-capable public build job', () => {
+  const build = job('public-build');
+  const wiring = build.match(/- name: Bounded Run declaration wiring\n([\s\S]*?)(?=      - name:)/)?.[1];
+  assert.ok(wiring, 'Run wiring is an explicit step, not a new job');
+  assert.match(wiring, /timeout-minutes: 5/);
+  assert.match(wiring, /if \(-not \$browser\) \{ throw/);
+  assert.match(wiring, /\$env:XRB_TEST_BROWSER = \$browser/);
+  assert.match(wiring, /pnpm --filter @xr-build\/control-panel test:run-wiring/);
+  assert.match(wiring, /XRB_TEST_ROOT: \$\{\{ runner.temp \}\}\/run-wiring/);
+  assert.doesNotMatch(wiring, /continue-on-error|if:|--test-shard/);
+  assert.match(build, /Shared prerequisite foundation fixtures/);
+  assert.match(build, /Recorder browser regressions/);
+  assert.match(build, /test\/public-build.fixture.ts/);
+});
+
 test('only code and readiness events start PR CI; Delivery retains description edits', () => {
   const trigger = ci.match(/^  pull_request:\r?\n([\s\S]*?)(?=^  \w+:)/m)?.[1];
   assert.ok(trigger, 'missing explicit pull_request trigger');
