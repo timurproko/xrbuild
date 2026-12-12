@@ -62,7 +62,8 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false) 
     for (;;) { const at = lines.indexOf('\n'); if (at < 0) break; const line = lines.slice(0, at).trim(); lines = lines.slice(at + 1); if (line.startsWith('@recorded-input ')) run.attach(JSON.parse(line.slice(16))); }
   });
   child.stderr!.setEncoding('utf8').on('data', (data: string) => { output += data; });
-  const scope = { owner: 'fixture-recorder', workspace: path.join(root, 'workspace'), signal: new AbortController().signal }; await fs.mkdir(scope.workspace);
+  const owner = new AbortController();
+  const scope = { owner: 'fixture-recorder', workspace: path.join(root, 'workspace'), signal: owner.signal }; await fs.mkdir(scope.workspace);
   const cap = broker.capability(scope);
   const command = async (type: string, fields: object = {}, page = '/root', acknowledge = true) => {
     const id = ++commandId; commands.set(page, [...commands.get(page) ?? [], { type, id, ...fields }]);
@@ -70,7 +71,7 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false) 
   };
   t.after(async () => {
     // Join only our fixture process. Never discover/kill a tracker, host singleton or external browser.
-    await fs.writeFile(path.join(root, 'state.json'), JSON.stringify({ targets: cap.targets(), closed: (run as any).closed, generation: (run as any).generation,
+    await fs.writeFile(path.join(root, 'state.json'), JSON.stringify({ targets: broker.targets(), closed: (run as any).closed, generation: (run as any).generation,
       approvals, lifecycle, cleanup: await Promise.race([(run as any).authority?.cleanup, Promise.resolve('pending')]), documents: [...(run as any).scopes.values()].map((s: any) => ({ generation: s.document.documentGeneration, url: s.document.url, retired: s.retired, alive: s.alive, registered: s.registered })), snapshots: [...snapshots] }, null, 2));
     const exitPage = new URL([...(run as any).scopes.values()].at(-1)?.document.url ?? url).pathname;
     run.close(); await broker.close();
@@ -85,7 +86,7 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false) 
     // Fixture-only stand-in for presenter window input / focus loss; waits for the host's own echo.
     const before = output.split(expect).length; child.stdin!.write(line + '\n'); await wait(() => output.split(expect).length > before);
   };
-  return { root, run, broker, cap, command, snapshots, childUrl, url, lifecycle, host, output: () => output, target: () => cap.targets().targets[0],
+  return { root, run, broker, cap, command, snapshots, childUrl, url, lifecycle, host, abortOwner: () => owner.abort(), output: () => output, target: () => cap.targets().targets[0],
     async adopt() { const target = cap.targets().targets[0]; return state = await cap.adopt({ requestId: `fixture-${++requestId}`, targetId: target.targetId, targetEpoch: target.targetEpoch, consumerEpoch: target.consumerEpoch, clipId: 'synthetic-clip', tracks, durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: 0 }); },
     async control(action: Parameters<typeof cap.control>[0]['action'], fields: object = {}) { const s = cap.state(state.leaseId); return state = await cap.control({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, commandId: s.commandId + 1, action, ...fields }); },
     send(event: RecordedInputEvent, nextOffsetMs: number | null) { const s = cap.state(state.leaseId); return cap.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: s.consumedSequence + 1, event, nextOffsetMs, phase: 'play' }); },
@@ -321,11 +322,11 @@ test('real CEF mouse: core lane loss during unconfirmed takeover stays bounded a
   await wait(() => f.output().includes('@fixture guard-held')); // takeover is actually in flight before lane loss
   f.run.close(); await rejected;
   await new Promise(r => setTimeout(r, 2000)); // past the shortened native deadline, not the core's 5 s deadline
-  await f.host('live-move 170 240', '@fixture live move muted'); // held physical button still quarantined
+  await f.host('live-move 170 240', '@fixture live move delivered'); // unverified cleanup is fail-open, not a physical-state quarantine
   await f.host('guard-flush', '@fixture guard-flush'); await new Promise(r => setTimeout(r, 300));
   assert.ok(Number(/@fixture guard-flush (\d+)/.exec(f.output())?.[1]) >= 1);
   assert.deepEqual(domOf(f).filter(e => ['pointercancel', 'pointerup', 'mouseup', 'click', 'lostpointercapture'].includes(e.type)), [], 'late takeover receipt has no effect');
-  await f.host('live-up 160 240', '@fixture live up muted'); // neutral evidence, never an activating cleanup up
+  await f.host('live-up 160 240', '@fixture live up delivered'); // real live input, not a claimed verified cleanup
   await f.host('live-move 200 200', '@fixture live move delivered');
   await f.host('live-down 200 200', '@fixture live down delivered'); await f.host('live-up 200 200', '@fixture live up delivered');
   await wait(() => trusted(f, 'click').some(e => e.x === 200));
@@ -358,7 +359,7 @@ for (const cleanup of ['pause', 'blur', 'release', 'takeover'] as const)
       await f.host('guard-flush', '@fixture guard-flush'); await new Promise(r => setTimeout(r, 100));
       assert.ok(Number(/@fixture guard-flush (\d+)/.exec(f.output())?.[1]) >= 1);
       assert.deepEqual(domOf(f).filter(e => ['pointercancel', 'pointerup', 'mouseup', 'click'].includes(e.type)), [], 'late cleanup receipts inject nothing');
-      if (interleave !== 'live-up') await f.host('live-up 10 10', '@fixture live up muted'); // neutral evidence, not a restored press
+      // Fail-open must not require a neutral up before the next genuine press.
       await f.command('clear-dom');
       // NO intervening live move: it could settle a stale guard and mask this regression.
       await f.host('live-down 200 200', '@fixture live down delivered'); await f.host('live-up 200 200', '@fixture live up delivered');
@@ -366,6 +367,49 @@ for (const cleanup of ['pause', 'blur', 'release', 'takeover'] as const)
       assert.equal(trusted(f, 'pointerup').length, 1); assert.equal(trusted(f, 'mouseup').length, 1); assert.equal(trusted(f, 'click').length, 1);
       assert.deepEqual(domOf(f).filter(e => e.type === 'pointercancel'), [], 'fresh live input is not old cleanup');
     });
+
+for (const interrupt of ['hash', 'navigation', 'caller-abort'] as const)
+  for (const receipt of ['on-time', 'late', 'never'] as const)
+    test(`real CEF fail-open pending Pause: ${interrupt} / ${receipt}`, { skip: !enabled, timeout: 30000 }, async t => {
+      const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true);
+      await f.host('takeover-deadline 1000', '@fixture takeover-deadline'); await f.adopt(); await f.control('reconstructionComplete');
+      await f.host('live-down 10 10', '@fixture live down muted'); await f.send(pointer(1, 'down', .25, .5, 0, 1), 0);
+      await f.command('clear-dom'); await f.host('guard-hold', '@fixture guard-hold');
+      const pause = f.control('pause').then(() => {}, () => {}); await wait(() => f.output().includes('@fixture guard-held'));
+      if (receipt === 'on-time') { await f.host('guard-flush', '@fixture guard-flush'); await pause; }
+      let page = '/root';
+      if (interrupt === 'hash') await f.command('hash');
+      if (interrupt === 'navigation') { page = '/replacement'; await f.command('navigate', { url: new URL(page, f.url).href }, '/root', false); await wait(() => f.snapshots.get(page)?.painted === true); }
+      if (interrupt === 'caller-abort') f.abortOwner();
+      await pause; await new Promise(r => setTimeout(r, 1600)); // core lane deliberately stays connected
+      if (receipt === 'late') await f.host('guard-flush', '@fixture guard-flush');
+      if (receipt === 'on-time' && interrupt !== 'navigation') await f.host('live-up 10 10', '@fixture live up muted'); // normal verified Stop retains its neutral barrier
+      assert.equal((f.run as any).closed, false, 'recovery must not require losing the core lane');
+      if (receipt !== 'on-time') {
+        assert.ok(f.output().includes('recorded-input mouse: cleanup-unverified'), 'unverified replay has an explicit payload-free native diagnostic');
+        if (interrupt === 'hash') assert.equal(f.state.reason, 'cleanup-unverified');
+      }
+      await f.command('clear-dom', {}, page);
+      await f.host('live-down 200 200', '@fixture live down delivered'); await f.host('live-up 200 200', '@fixture live up delivered');
+      const dom = () => (f.snapshots.get(page)?.dom ?? []) as any[];
+      await wait(() => dom().some(e => e.type === 'click' && e.trusted && e.x === 200));
+      assert.equal(dom().filter(e => e.type === 'click' && e.trusted).length, 1);
+      assert.equal(dom().filter(e => e.type === 'pointerup' && e.trusted).length, 1);
+      assert.deepEqual(dom().filter(e => e.type === 'pointercancel'), [], 'no stale cleanup can cancel the fresh live click');
+    });
+
+test('real CEF fail-open Pause/hash with the production deadline and no receipt', { skip: !enabled, timeout: 30000 }, async t => {
+  const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true);
+  await f.adopt(); await f.control('reconstructionComplete'); await f.host('live-down 10 10', '@fixture live down muted');
+  await f.send(pointer(1, 'down', .25, .5, 0, 1), 0); await f.command('clear-dom'); await f.host('guard-hold', '@fixture guard-hold');
+  const pause = f.control('pause').then(() => {}, () => {}); await wait(() => f.output().includes('@fixture guard-held'));
+  await f.command('hash'); await pause; await new Promise(r => setTimeout(r, 5600));
+  assert.equal((f.run as any).closed, false); assert.equal(f.state.reason, 'cleanup-unverified');
+  assert.ok(f.output().includes('recorded-input mouse: cleanup-unverified'));
+  await f.command('clear-dom'); await f.host('live-down 200 200', '@fixture live down delivered'); await f.host('live-up 200 200', '@fixture live up delivered');
+  await wait(() => trusted(f, 'click').length === 1); assert.equal(trusted(f, 'pointerup').length, 1);
+  assert.deepEqual(domOf(f).filter(e => e.type === 'pointercancel'), []);
+});
 
 test('real CEF mouse: back/forward stay held through moves and button chords', { skip: !enabled, timeout: 30000 }, async t => {
   const { f, send } = await mouseLane(t);
