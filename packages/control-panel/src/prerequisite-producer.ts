@@ -113,7 +113,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // suppresses chorded cleanup moves; recorded_input_bridge.cpp gives a takeover its own token-bound deadline, abandons it
 // on adopt cancel and disarms its guard; the CEF fixture executable gains the fixture-only guard-hold command and the
 // focused policy tests grow. Restoring these four inputs alone reproduces ce905a2ba7d6f06429b9d0639beae36042077b55e120439b092ad5488a3b7216.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'f3b00ebf78a43764f8430a928a9a1d189f1f18aa0c48c33a7e2d95eca2e504cc';
+// Reviewed for PR 195 review follow-ups T1/T2: recorded_input_bridge.{h,cpp} turn the takeover deadline into a
+// per-bridge value with a fixture test seam (production stays 5000 ms); the CEF fixture executable queues withheld
+// guard receipts for a late `guard-flush`, sets the native deadline, and gains fixture-only keyboard route commands.
+// Restoring these three inputs alone reproduces f3b00ebf78a43764f8430a928a9a1d189f1f18aa0c48c33a7e2d95eca2e504cc.
+export const REVIEWED_PREREQUISITE_PRODUCER = '39d2b5760eefe689feab49a20606202871bd75c06666007f45a97dd295c1c047';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

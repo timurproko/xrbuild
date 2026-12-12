@@ -18,14 +18,18 @@ class App : public CefApp {
   IMPLEMENT_REFCOUNTING(App);
  private: CefRefPtr<HostRenderer> renderer_;
 };
-// Fixture-only: `guard-hold` withholds the private guard's receipts (a stalled renderer) to prove deadlines.
+// Fixture-only: `guard-hold` withholds the private guard's receipts (a stalled renderer) to prove deadlines;
+// `guard-flush` replays the withheld receipts late, in order (a renderer that answers after abandonment).
 class FixtureClient : public HostClient {
  public:
   using HostClient::HostClient;
   bool holdGuard = false;
+  struct Held { CefRefPtr<CefBrowser> browser; CefRefPtr<CefFrame> frame; CefProcessId source; CefRefPtr<CefProcessMessage> message; };
+  std::vector<Held> held;
+  size_t flush() { auto queue = std::move(held); held.clear(); for (auto& h : queue) HostClient::OnProcessMessageReceived(h.browser, h.frame, h.source, h.message); return queue.size(); }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
     const auto name = message->GetName().ToString();
-    if (holdGuard && (name == "recorded-input-mouse-armed" || name == "recorded-input-mouse-done")) return true;
+    if (holdGuard && name.starts_with("recorded-input-") && (name.ends_with("-armed") || name.ends_with("-done"))) { held.push_back({browser, frame, source, message->Copy()}); return true; }
     return HostClient::OnProcessMessageReceived(browser, frame, source, message);
   }
 };
@@ -60,9 +64,37 @@ int main(int argc, char** argv) {
   const auto deadline = GetTickCount64() + 45000;
   // Fixture-only stdin commands stand in for the presenter (live window mouse) and app focus loss.
   HANDLE input = GetStdHandle(STD_INPUT_HANDLE); std::string pending;
+  // Fixture-only keyboard stand-ins. `kraw`/`ime-*` call the CEF routes directly (route probe only); `live-key` is the
+  // production live path (HostClient::key with a synthetic Win32 message); `focus` is the presenter focus hook.
+  auto keyCommand = [&](const std::string& line) {
+    const auto c = recordedinput::parseLaneJson(line); const std::string cmd = c.value("cmd", "");
+    auto browser = client->browser(); if (!browser) return;
+    auto wide = [](const std::string& s) { return CefString(s).ToWString(); };
+    if (cmd == "kraw") {
+      CefKeyEvent e; const std::string type = c.at("type");
+      e.type = type == "down" ? KEYEVENT_RAWKEYDOWN : type == "up" ? KEYEVENT_KEYUP : KEYEVENT_CHAR;
+      e.windows_key_code = c.at("vk"); e.native_key_code = c.at("scan"); e.modifiers = c.value("flags", 0u); e.is_system_key = c.value("sys", false);
+      const auto ch = wide(c.value("char", std::string()));
+      if (type == "char" && !ch.empty()) e.windows_key_code = ch[0];
+      if (!ch.empty()) e.character = e.unmodified_character = ch[0];
+      browser->GetHost()->SendKeyEvent(e);
+    } else if (cmd == "ime-set") client->imeCompose(wide(c.at("text")), -1);
+    else if (cmd == "ime-commit") client->imeCommit(wide(c.at("text")));
+    else if (cmd == "ime-cancel") client->imeCancel();
+    else if (cmd == "focus") client->focus(c.at("value").get<bool>());
+    else if (cmd == "live-key") {
+      const std::string type = c.at("type"); const UINT msg = type == "down" ? WM_KEYDOWN : type == "up" ? WM_KEYUP : WM_CHAR;
+      const LPARAM l = 1 | (LPARAM(c.value("scan", 0)) << 16) | (c.value("ext", false) ? (1LL << 24) : 0) | (c.value("repeat", false) ? (1LL << 30) : 0) | (type == "up" ? (3LL << 30) : 0);
+      client->key(msg, static_cast<WPARAM>(c.at("vk").get<int>()), l);
+    }
+    std::cout << "@fixture " << cmd << std::endl;
+  };
   auto command = [&](const std::string& line) {
     int x = 0, y = 0; char kind[16] = {};
+    if (!line.empty() && line[0] == '{') { keyCommand(line); return; }
     if (line == "guard-hold" || line == "guard-release") { client->holdGuard = line == "guard-hold"; std::cout << "@fixture " << line << std::endl; return; }
+    if (line == "guard-flush") { client->holdGuard = false; std::cout << "@fixture guard-flush " << client->flush() << std::endl; return; }
+    if (int ms = 0; sscanf_s(line.c_str(), "takeover-deadline %d", &ms) == 1) { client->recordedInputLane->setTakeoverDeadline(ms); std::cout << "@fixture takeover-deadline" << std::endl; return; }
     if (line == "focus-lost") { client->recordedInputLane->mouseFocusLost(); std::cout << "@fixture focus-lost" << std::endl; return; }
     if (sscanf_s(line.c_str(), "live-%15s %d %d", kind, static_cast<unsigned>(sizeof(kind)), &x, &y) != 3) return;
     const std::string k = kind; const bool down = k == "down", up = k == "up";

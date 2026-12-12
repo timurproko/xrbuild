@@ -5,7 +5,11 @@ declare const __RECORDED_INPUT_FIXTURE_TRACKS__: RecordedInputTrack[];
 // Mouse mode binds the REAL managed mouse adapter to the real native sink; other kinds stay synthetic.
 declare const __RECORDED_INPUT_FIXTURE_MOUSE__: boolean;
 const mouseMode = __RECORDED_INPUT_FIXTURE_MOUSE__;
+// Keyboard mode: real editable fields (text, textarea, contenteditable, password) observed by ordinary app listeners.
+declare const __RECORDED_INPUT_FIXTURE_KEYBOARD__: boolean;
+const keyboardMode = __RECORDED_INPUT_FIXTURE_KEYBOARD__;
 const dom: object[] = [], sdkCancels: string[] = [];
+let preventKey = false, preventInput = false, fields: Record<string, HTMLElement> = {};
 let painted = false, preventDown = false, forgeEarly = false, lastRequest: any, surface: HTMLElement | undefined, scroller: HTMLElement | undefined;
 if (mouseMode) {
   document.documentElement.style.cssText = 'margin:0;height:100%;overflow:hidden';
@@ -15,7 +19,7 @@ if (mouseMode) {
   const tall = document.createElement('div'); tall.style.height = '20000px'; scroller.append(tall); surface.append(scroller); document.body.append(surface);
   // Chromium drops input before a document's first contentful paint: draw real content.
   surface.style.background = '#123'; tall.textContent = 'Recorded mouse fixture'; tall.style.color = '#fff';
-  for (const type of ['pointerdown','pointerup','pointermove','pointercancel','mousedown','mouseup','click','auxclick','dblclick','contextmenu','wheel','gotpointercapture','lostpointercapture']) {
+  for (const type of ['pointerdown','pointerup','pointermove','mousemove','pointercancel','mousedown','mouseup','click','auxclick','dblclick','contextmenu','wheel','gotpointercapture','lostpointercapture']) {
     surface.addEventListener(type, (e: any) => {
       if (type === 'pointerdown' && e.isTrusted) surface!.setPointerCapture(e.pointerId);
       if (preventDown && (type === 'pointerdown' || type === 'mousedown')) e.preventDefault();
@@ -29,6 +33,26 @@ if (mouseMode) {
   // Real input is hit-tested against composited frames: report once two frames have been produced.
   requestAnimationFrame(() => requestAnimationFrame(() => { painted = true; report(); }));
 }
+if (keyboardMode) {
+  document.body.style.cssText = 'margin:0;background:#123;color:#fff';
+  const make = (id: string, html: string) => { const holder = document.createElement('div'); holder.innerHTML = html; const el = holder.firstElementChild as HTMLElement; el.id = id; document.body.append(el); fields[id] = el; return el; };
+  make('text', '<input type="text" autocomplete="off">'); make('area', '<textarea></textarea>'); make('editable', '<div contenteditable="true" style="min-height:2em"></div>');
+  make('secret', '<input type="password" autocomplete="off">'); make('button', '<button type="button">Activate</button>');
+  fields.button.addEventListener('click', e => { dom.push({ type: 'activate', trusted: e.isTrusted, target: 'button' }); report(); });
+  for (const type of ['keydown', 'keyup', 'keypress', 'beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend', 'focus', 'blur']) {
+    window.addEventListener(type, (e: any) => {
+      if (type === 'keydown' && preventKey) e.preventDefault();
+      if (type === 'beforeinput' && preventInput) e.preventDefault();
+      dom.push({ type, trusted: e.isTrusted, key: e.key, code: e.code, location: e.location, repeat: e.repeat, shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey,
+        caps: typeof e.getModifierState === 'function' ? e.getModifierState('CapsLock') : undefined, inputType: e.inputType, data: e.data, composing: e.isComposing,
+        target: (e.target as HTMLElement)?.id || (e.target === window ? 'window' : (e.target as any)?.nodeName), prevented: e.defaultPrevented, tagged: e.recordedInputCancel === true });
+      if (dom.length > 600) dom.splice(0, dom.length - 600);
+      report();
+    }, { capture: false });
+  }
+  fields.text.focus();
+  requestAnimationFrame(() => requestAnimationFrame(() => { painted = true; report(); }));
+}
 const tracks = __RECORDED_INPUT_FIXTURE_TRACKS__; // injected from the published shared fixture by its Node owner
 import type { RecordedInputIdentity } from '@app/runtime/recorded-input';
 const host = (globalThis as any).__APP_HOST__;
@@ -36,6 +60,7 @@ const gates = new Set<string>(), unready = new Set<string>(), unavailable = new 
 const blocked = new Map<string, { promise: Promise<void>; resolve(): void }>();
 let releaseIdentity: RecordedInputIdentity | undefined, forge = false, foreign: boolean | undefined, polling = false, lastCommand = 0;
 const snapshot = () => ({ page: location.pathname, gates: [...gates], effects, entered, foreign, lastCommand, blocked: [...blocked.keys()], renderTicks: 0, hostKeys: Object.keys(host ?? {}),
+  values: Object.fromEntries(Object.entries(fields).map(([id, el]) => [id, el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.textContent])), active: document.activeElement?.id ?? null, hasFocus: document.hasFocus(),
   dom, sdkCancels, painted, scrollTop: scroller?.scrollTop ?? 0, view: { width: innerWidth, height: innerHeight, scale: devicePixelRatio } });
 const report = () => void fetch('/fixture-trace', { method: 'POST', body: JSON.stringify(snapshot()) }).catch(() => {});
 const identity = (r: RecordedInputIdentity) => ({ targetId: r.targetId, targetEpoch: r.targetEpoch, consumerEpoch: r.consumerEpoch, leaseId: r.leaseId, timelineEpoch: r.timelineEpoch });
@@ -83,6 +108,10 @@ setInterval(async () => {
       if (command.type === 'forge-role') forge = true;
       if (command.type === 'forge-early') forgeEarly = true;
       if (command.type === 'prevent-down') preventDown = command.value === true;
+      if (command.type === 'prevent-key') preventKey = command.value === true;
+      if (command.type === 'prevent-input') preventInput = command.value === true;
+      if (command.type === 'focus-field') fields[command.id]?.focus();
+      if (command.type === 'reset-fields') for (const el of Object.values(fields)) { if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.value = ''; else if (el.isContentEditable) el.textContent = ''; }
       if (command.type === 'clear-dom') { dom.length = 0; sdkCancels.length = 0; }
       if (command.type === 'navigate') location.href = command.url;
       if (command.type === 'hash') location.hash = 'retired-document';

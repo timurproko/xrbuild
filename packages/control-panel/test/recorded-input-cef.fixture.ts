@@ -25,13 +25,13 @@ const wait = async (predicate: () => boolean, timeout = 7000) => {
   const end = performance.now() + timeout;
   while (!predicate()) { if (performance.now() > end) throw new Error('CEF consumer boundary did not reach expected state'); await new Promise(r => setTimeout(r, 10)); }
 };
-async function setup(t: any, noModes = false, crossSite = false, mouse = false) {
+async function setup(t: any, noModes = false, crossSite = false, mouse = false, keyboard = false) {
   assert.ok(runtime, 'Native runtime is required in this explicit lane');
   // Mouse mode: one real mouse track bound to the real managed adapter and native CEF sink.
-  const tracks = mouse ? conformanceTracks.filter(t => t.kind === 'mouse') : conformanceTracks;
+  const tracks = mouse ? conformanceTracks.filter(t => t.kind === 'mouse') : keyboard ? conformanceTracks.filter(t => t.kind === 'keyboard') : conformanceTracks;
   const scratch = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'recorded-cef-'));
-  const bundle = await build({ entryPoints: [path.join(REPO, 'packages/control-panel/test/recorded-input-cef-page.ts')], bundle: true, format: 'iife', platform: 'browser', write: false, define: { __RECORDED_INPUT_FIXTURE_TRACKS__: JSON.stringify(tracks), __RECORDED_INPUT_FIXTURE_MOUSE__: JSON.stringify(mouse) } });
+  const bundle = await build({ entryPoints: [path.join(REPO, 'packages/control-panel/test/recorded-input-cef-page.ts')], bundle: true, format: 'iife', platform: 'browser', write: false, define: { __RECORDED_INPUT_FIXTURE_TRACKS__: JSON.stringify(tracks), __RECORDED_INPUT_FIXTURE_MOUSE__: JSON.stringify(mouse), __RECORDED_INPUT_FIXTURE_KEYBOARD__: JSON.stringify(keyboard) } });
   const snapshots = new Map<string, any>(), commands = new Map<string, object[]>(); let commandId = 0;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url!, 'http://127.0.0.1'); res.setHeader('cache-control', 'no-store');
@@ -348,13 +348,21 @@ test('real CEF mouse: a same-position move with changed modifiers is a delivered
 });
 
 // ---- Review follow-ups (managed-native-mouse-replay review 2), each on the real CEF sink. ----
-test('real CEF mouse: an unconfirmed takeover is abandoned at its deadline, frees the gate and keeps live resync honest', { skip: !enabled, timeout: 40000 }, async t => {
+// Each abandonment path in its own case: the core's adopt deadline (5 s, started first) and the native confirmation
+// deadline, shortened here so it fires first. Withheld guard receipts are then replayed late and must change nothing.
+async function unconfirmedTakeover(t: any, nativeDeadlineMs: number | null, reason: RegExp) {
   const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true);
+  if (nativeDeadlineMs !== null) await f.host(`takeover-deadline ${nativeDeadlineMs}`, '@fixture takeover-deadline');
   await f.host('live-down 160 240', '@fixture live down delivered'); await wait(() => trusted(f, 'pointerdown').length === 1);
-  // The renderer never confirms the takeover guard: the adoption must not hold the gate forever.
+  await f.command('clear-dom');
   await f.host('guard-hold', '@fixture guard-hold');
-  await assert.rejects(f.adopt(), /cleanup-unverified|adopt-timeout/);
-  await f.host('guard-release', '@fixture guard-release');
+  const started = Date.now();
+  await assert.rejects(f.adopt(), reason);
+  const elapsed = Date.now() - started;
+  // The late confirmation misses by token: no native up, no cancel, no capture loss.
+  await f.host('guard-flush', '@fixture guard-flush'); await new Promise(r => setTimeout(r, 400));
+  assert.ok(Number(/@fixture guard-flush (\d+)/.exec(f.output())?.[1]) >= 1, 'a withheld receipt was replayed late');
+  assert.deepEqual(domOf(f).filter(e => ['pointercancel', 'pointerup', 'mouseup', 'click', 'lostpointercapture'].includes(e.type)).map(e => e.type), [], 'the late receipt is ignored');
   // The gate is free: the next adoption is not source-busy (the abandoned takeover already consumed the live hold).
   await f.adopt(); await f.control('reconstructionComplete');
   await f.host('live-move 170 240', '@fixture live move muted');
@@ -362,6 +370,16 @@ test('real CEF mouse: an unconfirmed takeover is abandoned at its deadline, free
   await f.control('release'); assert.equal(f.state.phase, 'realtime', 'the muted physical up was the neutral evidence');
   await f.host('live-down 200 200', '@fixture live down delivered'); await f.host('live-up 200 200', '@fixture live up delivered');
   await wait(() => trusted(f, 'click').some(e => e.x === 200));
+  return elapsed;
+}
+
+test('real CEF mouse: an unconfirmed takeover is abandoned when its adopt is cancelled; a late confirmation is ignored', { skip: !enabled, timeout: 40000 }, async t => {
+  await unconfirmedTakeover(t, null, /adopt-timeout/);
+});
+
+test('real CEF mouse: an unconfirmed takeover is abandoned at its native deadline, frees the gate and keeps live resync honest', { skip: !enabled, timeout: 40000 }, async t => {
+  const elapsed = await unconfirmedTakeover(t, 1500, /cleanup-unverified/);
+  assert.ok(elapsed < 4500, `the native deadline fired before the core's adopt deadline (${elapsed} ms)`);
 });
 
 test('real CEF mouse: Stop during a back+left chord shows only the tagged cancel, never an untagged cleanup move', { skip: !enabled, timeout: 30000 }, async t => {
@@ -372,6 +390,11 @@ test('real CEF mouse: Stop during a back+left chord shows only the tagged cancel
   assert.deepEqual(dom.filter(e => e.type === 'pointercancel').map(e => e.tagged), [true], 'exactly one tagged pointercancel');
   assert.deepEqual(dom.filter(e => ['pointermove', 'mousemove', 'pointerup', 'mouseup', 'click', 'auxclick'].includes(e.type)).map(e => e.type), [], `no cleanup move or activation: ${JSON.stringify(dom.map(e => e.type))}`);
   assert.equal(f.state.phase, 'realtime');
+  // The page does observe mousemove: a live move after release reaches it, so the empty list above is meaningful.
+  // Moves do not report on their own; the click after them flushes the page's event list.
+  await f.host('live-move 170 240', '@fixture live move delivered');
+  await f.host('live-down 170 240', '@fixture live down delivered'); await f.host('live-up 170 240', '@fixture live up delivered');
+  await wait(() => trusted(f, 'click').length > 0); assert.ok(trusted(f, 'mousemove').length > 0, 'the page sees live mousemove');
 });
 
 // ---- Sole reader -> existing recorder backend -> real broker -> actual CEF mouse sink. ----

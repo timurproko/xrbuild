@@ -26,6 +26,8 @@ class BrowserBridge {
   bool liveMouse(const mouse::LiveInput& input);
   /** App-scoped focus/capture loss: cancels replay-owned mouse state immediately, outside rendering. */
   void mouseFocusLost();
+  /** Test seam: the native takeover confirmation deadline (production keeps 5000 ms; fixtures shorten it to reach it first). */
+  void setTakeoverDeadline(int64_t ms);
  private:
   struct Impl;
   explicit BrowserBridge(std::shared_ptr<Impl> p) : p_(std::move(p)) {}

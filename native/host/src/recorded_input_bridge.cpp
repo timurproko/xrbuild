@@ -210,9 +210,9 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     mouseTx[slot] = std::move(tx);
     if (s.frame && s.frame->IsValid()) s.frame->SendProcessMessage(PID_RENDERER, message);
     // A takeover has its own deadline: an unconfirmed guard must not keep the gate (and live input muted) forever.
-    if (takeover) CefPostDelayedTask(TID_UI, new Task([weak = weak_from_this(), id, token] { if (const auto p = weak.lock()) p->mouseTakeoverExpired(id, token); }), kTakeoverDeadlineMs);
+    if (takeover) CefPostDelayedTask(TID_UI, new Task([weak = weak_from_this(), id, token] { if (const auto p = weak.lock()) p->mouseTakeoverExpired(id, token); }), takeoverDeadlineMs);
   }
-  static constexpr int64_t kTakeoverDeadlineMs = 5000;
+  int64_t takeoverDeadlineMs = 5000;
   /** The takeover's adopt operation was cancelled or timed out: abandon it, keep live resync. Late receipts miss by token. */
   void mouseTakeoverAbandon(const std::string& id, bool expired) {
     if (!mouseTx[1] || mouseTx[1]->scope != id || mouseTx[1]->kind != MouseTx::Takeover) return;
@@ -405,6 +405,7 @@ bool BrowserBridge::liveMouse(const mouse::LiveInput& input) {
   }
   return deliver;
 }
+void BrowserBridge::setTakeoverDeadline(int64_t ms) { p_->takeoverDeadlineMs = ms; }
 void BrowserBridge::mouseFocusLost() {
   if (!p_->mouse.gated()) return;
   auto found = p_->scopes.find(p_->mouseScope); if (found == p_->scopes.end()) return;
