@@ -74,6 +74,7 @@ function mouseEvent(d) {
   if (wheel.z !== 0) throw Error('Mouse wheel Z is not representable');
   // The five-button/fractional-wheel route (DevTools) has no CapsLock modifier: refuse rather than drop it.
   if (d.modifiers & 16 && (d.buttons & 24 || d.button >= 3 || d.type === 'wheel' && (!Number.isInteger(wheel.x) || !Number.isInteger(wheel.y)))) throw Error('Mouse CapsLock is not representable with back/forward or a fractional wheel');
+  if (d.type === 'move' && d.button >= 0) throw Error('Mouse move button transitions are not representable');
   if (['down','up'].includes(d.type) && (d.button < 0 || !(d.buttons & MOUSE_BITS[d.button]) !== (d.type === 'up'))) throw Error('Mouse button snapshot is not representable');
   return { type: 'pointer', action: d.type, pointerId: d.pointerId, button: d.button, buttons: d.buttons,
     modifiers: { shift: !!(d.modifiers & 1), ctrl: !!(d.modifiers & 2), alt: !!(d.modifiers & 4), meta: !!(d.modifiers & 8), capsLock: !!(d.modifiers & 16), numLock: false },

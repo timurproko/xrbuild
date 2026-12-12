@@ -46,7 +46,7 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity}={
     }
     if(!existing){ demand(verifiedStaging && same(verifiedStaging,await regular(staging)),'Staging changed during publication'); await fs.link(staging,files.raw); await fs.unlink(staging); await syncDirectory(library.root); }
     await regular(files.raw); final.stage='raw-published'; await persistManifest(dir,m);
-    if(!meta) await library.writeMeta(m.id,{version:1,id:m.id,name:final.name,duration:final.header.durationMs/1000,in:0,out:final.header.durationMs/1000,createdUtc:m.createdUtc},false);
+    if(!meta) await library.writeMeta(m.id,{version:1,id:m.id,name:final.name,duration:final.header.durationMs/1000,in:0,out:final.header.durationMs/1000,createdUtc:m.createdUtc,kinds:[...new Set(m.tracks.map(t=>t.kind))]},false);
     const result=await library.entry(m.id); final.stage='metadata-published'; await persistManifest(dir,m); return result;
   },true);
   return entry;

@@ -1,5 +1,7 @@
 // Shared deterministic fixtures, not part of the application API.
 export { recordedInputConformanceV1, createRecordedInputConformanceHarness } from './recorded-input-conformance.ts';
+// Actual production mouse model/preflight for capture-owner round trips, never a parallel test oracle.
+export { RecordedMouseState, recordedMouseRefusal } from '../src/recorded-mouse-source.ts';
 export * from './fixtures.ts';
 export * from './stability.ts';
 export { pointerProvenance } from '../src/pointer.ts';

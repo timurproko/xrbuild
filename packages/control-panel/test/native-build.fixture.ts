@@ -11,7 +11,7 @@ import { freePort } from '../src/host-runner.ts';
 import { withBrowser } from './browser-fixture.ts';
 
 test('real native compiler builds cached host and both origins against selected SDK/dependencies without product writes', { skip: process.platform !== 'win32', timeout: 240_000 }, async t => {
-  const artifacts = path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
+  const artifacts = path.resolve(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts')); await fs.mkdir(artifacts, { recursive: true });
   const root = await fs.mkdtemp(path.join(artifacts, 'native-compiler-'));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const core = path.join(root, 'core'), workspace = path.join(root, 'user');

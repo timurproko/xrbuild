@@ -8,10 +8,10 @@ Provides passive, scoped identity/policy/lifecycle and source clock metadata for
 
 ### Requirement: Authoritative scoped capture targets
 
-Core SHALL publish bounded capture-target snapshots/subscriptions to the selected extension owner. Descriptors SHALL bind actual run/session epoch, header identity, enabled kinds, running state and acknowledged Pause with a monotonic transition time. Discovery SHALL NOT acquire devices, write defaults or register a replay consumer.
+Core SHALL publish bounded capture-target snapshots/subscriptions to the selected extension owner. Descriptors SHALL bind actual run/session epoch, header identity, enabled kinds, running state and acknowledged Pause with a monotonic transition time. Discovery SHALL NOT acquire devices, write defaults or register a replay consumer. Capture eligibility SHALL distinguish explicitly deferred kinds from unsupported non-deferred kinds.
 
 #### Scenario: Unsupported enabled kind
-- **WHEN** an app enables an input kind without a capture adapter
+- **WHEN** an app enables a non-deferred input kind without a capture adapter
 - **THEN** its capture eligibility is unavailable rather than silently selecting a supported subset
 
 #### Scenario: Target replacement
@@ -96,7 +96,7 @@ The producer SHALL distinguish physical code/key/location/repeat/modifiers from 
 
 ### Requirement: Observation readiness is not capture readiness
 
-Sources SHALL expose registered observation availability independently of capture readiness. A source SHALL report captureReady:true and supported controls only when registration, valid clock mapping, a genuine initial applied control state and supported enabled kinds are verified and no control is pending. Legacy echoes and fabricated receipts SHALL NOT grant readiness. Readiness SHALL NOT itself enable digital clip capture.
+Sources SHALL expose registered observation availability independently of capture readiness. A source SHALL report captureReady:true only with verified registration, mapping, genuine applied-control state, supported enabled digital kinds and no pending control. Separately supplied Hands SHALL NOT make a digital source unready or become a kind it supplies. Legacy echoes and fabricated receipts SHALL NOT grant readiness. Readiness alone SHALL NOT start recording.
 
 #### Scenario: Current idle producer
 - **WHEN** a managed source has registered with valid clock mapping but no recent input
@@ -109,6 +109,10 @@ Sources SHALL expose registered observation availability independently of captur
 #### Scenario: Pending control
 - **WHEN** a Pause or Resume is in flight or the source retired after an unconfirmed edge
 - **THEN** captureReady is false until a newer applied record restores verified state
+
+#### Scenario: Independently provided Hands
+- **WHEN** the current app enables Mouse and Hands and its digital source verifies Mouse delivery and applied control
+- **THEN** digital capture readiness can be true without advertising hand delivery, while the recorder independently requires the matching eligible hand source
 
 ### Requirement: Bounded transient observation and provenance
 
@@ -165,3 +169,15 @@ The observer SHALL keep a DOM-ended composition pending until its own native end
 #### Scenario: Down delayed past the capture-loss deadline
 - **WHEN** capture is lost and the preceding down is not dispatched before the deadline
 - **THEN** the source ends with capture-order-lost and no cancel is published before that down
+
+### Requirement: Exact delivered-source capture association
+
+A capture adapter SHALL join delivered-source identity to the actual running target, run epoch and authorized document/surface incarnation. It SHALL freeze that association for the take and retire rather than reattach after replacement. Discovery SHALL remain passive, and descriptor or policy mismatch SHALL refuse capture rather than attach another app's input.
+
+#### Scenario: Same target name with different run or document
+- **WHEN** discovery contains a stale run, foreign surface, replacement document or competing source for a similarly identified target
+- **THEN** no mismatched source becomes eligible or replaces the pinned source during the take
+
+#### Scenario: Source changes during arming
+- **WHEN** source identity or readiness changes between reservation and observer attachment
+- **THEN** start refuses with verified cleanup rather than recording an unverified source or transferring the take

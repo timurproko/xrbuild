@@ -324,7 +324,12 @@ normalized whole-surface `x/y` map to the current CSS size, then device scale on
 points are not clamped; zero/missing/stereo surfaces refuse. Held checkpoint buttons/modifiers are blocked history,
 never restored downs or capture. A neutral or partial `buttons` snapshot re-arms the buttons it no longer holds; only
 a later fresh down presses. Unknown state stays disarmed until a neutral event (which itself is not replayed). Gaps,
-blur and cancel records neutralize and continue as ordinary time.
+blur and cancel records neutralize and continue as ordinary time. Capture persists an explicit cancel before each
+exclusive excluded-interval frontier; an unknown checkpoint alone cannot clear an already-held replay button.
+Delivered chord edges represented as pointer moves with a changed `button` refuse as
+`unsupported-button-transition` at capture, whole-clip normalization and runtime preflight. Ordinary held movement
+(`button:-1`) and explicit normalized down/up transitions retain their existing semantics; this is not silent
+reinterpretation of a delivered move as a press or release.
 
 **Native delivery** (`native/host/src/recorded_mouse.{h,cpp}`, `recorded_input_bridge.cpp`). The browser process
 gates live mouse synchronously when it forwards an adoption naming a mouse track, before the renderer sees it. Each

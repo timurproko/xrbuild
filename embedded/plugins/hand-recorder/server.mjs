@@ -2,13 +2,13 @@ import { pathToFileURL } from 'node:url';
 import { RecordingLibrary, LibraryError } from './library.mjs';
 import { clipLimit } from './format.mjs';
 import { RecordingPlayback } from './playback.mjs';
-import { createHandsCapture } from './hands-capture.mjs';
+import { createRecorderCapture } from './recorder-capture.mjs';
 
 export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
   if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Input recorder needs panel extension version 1');
   let playback = null, readerModule = null, closed = false, maxDurationSeconds = 120;
-  const capture = createHandsCapture({ ...context, settings: () => ({ maxDurationSeconds }) });
+  const capture = createRecorderCapture({ ...context, settings: () => ({ maxDurationSeconds }) });
   const library = new RecordingLibrary(context.workspace, { active: () => capture.activeId ?? playback?.activeId ?? null });
   const capability = context.capabilities?.recordedInputV1;
   const currentTarget = () => {

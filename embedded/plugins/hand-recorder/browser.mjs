@@ -100,7 +100,7 @@ export function mount(host) {
       const main = doc.createElement('span'); main.className = 'main';
       const title = doc.createElement('span'); title.className = 'title';
       const button = doc.createElement('button'); button.type = 'button'; button.className = 'recorder-name'; button.textContent = entry.name; button.title = entry.name; button.setAttribute('aria-pressed', String(entry.id === selected));
-      const detail = doc.createElement('span'); detail.className = 'detail'; detail.textContent = `${time(entry.in)} – ${time(entry.out)} of ${time(entry.duration)}`;
+      const detail = doc.createElement('span'); detail.className = 'detail'; detail.textContent = `${time(entry.in)} – ${time(entry.out)} of ${time(entry.duration)}${entry.kinds?.length ? ' · ' + entry.kinds.map(k => ({ mouse: 'Mouse', hands: 'Hands', keyboard: 'Keyboard' })[k]).join(' · ') : ''}`;
       title.append(button); main.append(title, detail); row.append(stripe, main); list.append(row);
       row.onclick = () => select(entry.id);
       const openRename = event => {

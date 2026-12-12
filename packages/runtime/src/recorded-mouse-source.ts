@@ -79,6 +79,8 @@ export function recordedMouseRefusal(d: RecordedMouse): string | null {
   if (d.pointerId !== 1) return 'unsupported-pointer';
   // Back/forward state and fractional wheel deltas take the DevTools route, whose modifiers have no CapsLock bit.
   if (d.modifiers.capsLock && recordedMouseDevtoolsRoute(d)) return 'unrepresentable-modifiers';
+  // Delivered PointerEvents encode chord edges as move/button>=0; a movement effect cannot replay that edge.
+  if (d.action === 'move' && d.button >= 0) return 'unsupported-button-transition';
   if (['down', 'up'].includes(d.action)) {
     const bit = RECORDED_MOUSE_BUTTON_BITS[d.button];
     if (d.action === 'down' && !(d.buttons & bit) || d.action === 'up' && d.buttons & bit) return 'unrepresentable-buttons';

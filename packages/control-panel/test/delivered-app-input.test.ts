@@ -173,6 +173,7 @@ test('intent publishes uncertainty on both edges and only the in-band applied re
     f.event(1, key('down'));
     const command = f.producer.command(true, 'c1');
     assert.deepEqual(command, { version: 1, runEpoch: 'run', documentEpoch: 'doc', sourceEpoch: 'source-doc', commandId: 'c1', revision: 1, baseRevision: 0, paused: true });
+    assert.deepEqual(f.api.sources().sources[0].captureBoundary, { phase: 'intent', atMs: 1000, afterSequence: 1 });
     const uncertain = f.api.sources().sources[0].control; assert.ok(uncertain.supported && uncertain.known === false && uncertain.paused === true && uncertain.revision === 0);
     // Held 1.5 s: input keeps flowing inside the uncertain interval; nothing is authoritative yet.
     c.advance(1500); f.event(2, key('up'), 'keyboard', 2);
@@ -185,6 +186,7 @@ test('intent publishes uncertainty on both edges and only the in-band applied re
     // Exactly once: the uncertain publication is delivered as it was, not re-labelled after confirmation (no backfill).
     assert.equal((events[2] as any).sequence, 2); assert.equal(Object.hasOwn(events[2], 'paused'), false);
     assert.deepEqual(f.api.sources().sources[0].control, { supported: true, paused: true, known: true, revision: 1, commandId: 'c1', appliedSequence: 3 });
+    assert.deepEqual(f.api.sources().sources[0].captureBoundary, { phase: 'applied', atMs: 1001, afterSequence: 3 }, 'boundary uses original dispatch mapping, not the receipt at 2500');
     f.producer.command(false, 'c2'); f.applied(4, 2, false, { mouse: 0, keyboard: 2 });
     const resume: DeliveredEvent[] = [await h.read() as DeliveredEvent, await h.read() as DeliveredEvent];
     assert.deepEqual(resume.map(e => e.kind === 'control' && e.phase), ['intent', 'applied']);
@@ -237,7 +239,7 @@ test('captureReady truth table: mapping, genuine applied state, supported kinds,
   const c = clock();
   const ready = (f: ReturnType<typeof fixture>) => f.api.sources().sources[0]?.captureReady ?? false;
   const unmapped = fixture({ clock: false }); try { assert.equal(ready(unmapped), false, 'no clock mapping'); } finally { unmapped.close(); }
-  const hands = fixture({ kinds: ['mouse', 'hands'] }); try { assert.equal(hands.api.sources().sources[0].available, true); assert.equal(ready(hands), false, 'hands is not a delivered kind'); } finally { hands.close(); }
+  const hands = fixture({ kinds: ['mouse', 'hands'] }); try { assert.equal(hands.api.sources().sources[0].available, true); assert.equal(ready(hands), true, 'digital readiness is independent of the separately provided Hands source'); assert.deepEqual(hands.api.sources().sources[0].supportedKinds, ['mouse']); } finally { hands.close(); }
   const f = fixture({ timers: c.timers, now: c.now });
   try {
     assert.equal(ready(f), true, 'registered, mapped, genuine initial state, mouse/keyboard only');
