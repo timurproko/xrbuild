@@ -146,6 +146,13 @@ ReleaseResult Policy::release() {
   result.resynced = !liveDown_; awaiting_ = !result.resynced; mutedDown_ = liveDown_;
   return result;
 }
+void Policy::failOpen() {
+  // The app may still hold an unverified replay press. Never pretend to release it, but never
+  // suppress the owner's next real down/up either. Broker cleanup remains explicitly unverified.
+  gated_ = awaiting_ = mutedDown_ = hasLast_ = false;
+  held_ = lastFlags_ = lastButtons_ = liveDelivered_ = 0;
+  ++generation_;
+}
 bool Policy::live(const LiveInput& in, bool* becameNeutral) {
   if (becameNeutral) *becameNeutral = false;
   const bool down = in.action == LiveInput::Down, up = in.action == LiveInput::Up, neutral = up && !(in.heldAfter & 31);

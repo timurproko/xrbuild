@@ -152,7 +152,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // deadline before publishing a guard and uses transaction addresses after live resync. The pure and real-CEF
 // cleanup matrices cover pause/blur/release/takeover against live/focus interleavings. Mouse injection, the
 // delivered-source transition counter, prerequisite consumers, resources, dependencies and recipes are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'eb06eaa293d4fee9db8a542c12bc1588a659fc6bf2a1b40436de4481667b53e4';
+// Reviewed fail-open model step: recorded_lane.h centralizes terminal cleanup ownership, both slots
+// and exact-token disarm; recorded_mouse.{cpp,h} return live input on unverified cleanup without
+// synthetic release; recorded_lane_tests.cpp covers 108 cleanup/interrupt/receipt rows. Bridge wiring
+// follows separately. No prerequisite consumer, audited resource, dependency pin or recipe changes.
+export const REVIEWED_PREREQUISITE_PRODUCER = '1dcdf79675b0bfb6789161d6790ea5fdfe7aae4aae71e531aea6a79ef34b336a';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
