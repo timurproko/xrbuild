@@ -7,7 +7,8 @@ import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedP
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
 import { createPlatformAdapters } from './platform-adapters.js';
 import { runParameterTags } from './run-parameter-summary.js';
-import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceNames, runView } from './run-page-model.js';
+import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceNames, runSettingsFeatures, runView } from './run-page-model.js';
+import { settingsTabSelection } from './run-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
@@ -19,7 +20,7 @@ import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithS
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
-import { CONTROLLER_MODEL_LABELS, headsetInputs, headsetRunValues } from './headset-inputs.js';
+import { CONTROLLER_MODEL_LABELS, headsetRunValues } from './headset-inputs.js';
 import { runPresetStore, mountRunPresets, runValues, sameRunValues, runPresetKind } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
@@ -1555,9 +1556,10 @@ function applySettingsView(card) {
   const compact = card.hasAttribute('data-collapsed');
   const list = card.querySelector('.settings-section-tabs'), tabs = [...list.querySelectorAll('[role="tab"]')];
   let stored = null; try { stored = localStorage.getItem(SETTINGS_TAB_KEY); } catch { /* storage unavailable */ }
-  const current = tabs.find(tab => tab.dataset.tab === stored) ?? tabs[0];
   // A feature that disappears must not leave a remembered hidden selection that returns on the next redraw.
-  if (stored && current && current.dataset.tab !== stored) try { localStorage.setItem(SETTINGS_TAB_KEY, current.dataset.tab); } catch { /* storage unavailable */ }
+  const selection = settingsTabSelection(tabs.map(tab => tab.dataset.tab), stored);
+  const current = tabs.find(tab => tab.dataset.tab === selection.active);
+  if (selection.remember) try { localStorage.setItem(SETTINGS_TAB_KEY, selection.remember); } catch { /* storage unavailable */ }
   list.hidden = !compact;
   // Compact, the tabs take the title's place on the header row; the title still names the card for assistive tech.
   card.querySelector('#component-settings-title').classList.toggle('xrb-visually-hidden', compact);
@@ -3172,9 +3174,10 @@ function settingsManifestFor(m, choice) {
   if (choice === platformChoiceOf(m)) return m;
   try { return switchRunSettings(m, selectPlatform(m, choice), choice); } catch { return m; }
 }
-function cursorSettingsField(p, headsetBuild = buildsForHeadset(p)) {
+/** The MOUSE section; shown only where the platform's Run declaration shows the `mouse` feature (renderDetail). */
+function cursorSettingsField(p) {
   const m = p.manifest;
-  if (m?.kind !== 'app' || !currentRunValues(p).inputs.includes('mouse') || headsetBuild) return '';
+  if (m?.kind !== 'app') return '';
   if (!cursorChoices) void loadCursorChoices();
   const styles = (cursorChoices?.styles ?? []).filter((style) => style.value !== 'ring-dot');
   const label = (value) => cursorChoices?.styles.find((style) => style.value === value)?.label ?? value;
@@ -3411,22 +3414,25 @@ function renderDetail(force = false) {
   // (a packaged WebXR platform) tracks hands itself, so the panel's Hands preset does not apply and is not offered.
   // Where the platform cannot run the preset's hands (Browser with a native-only preset), the Input list has no Hands
   // and this section is not present either; a compact view that had it open shows the first remaining tab.
-  const usesHands = appInputs(sm).includes('hand') && handsRunOnPlatform(sp, sm) && !(isHeadset(sm) && !!sm.platform);
+  // Which feature sections show (MOUSE, HANDS, DEBUG, LEFT/RIGHT controllers) is the platform's Run declaration's: its
+  // tab conditions over the app's stored Run values, the page's facts and the platform's declared capabilities.
+  const features = runSettingsFeatures(projectRunView(sp, sm), { capabilities: platformCapabilities(sm, state.plugins) });
+  const usesHands = features.includes('hands');
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
   const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId)}${moreChipHtml()}${handsInUseHtml()}</span>` : '' })}</div></div>` : '';
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). DEBUG shows where
   // the selected platform declares the overlay (platform-declarations.js) and the Debug module is installed.
-  const debugApplies = m.kind === 'app' && platformCapabilities(sm, state.plugins).debugOverlay === true && activity.debug.available;
+  const debugApplies = features.includes('debug');
   const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}</div></div>` : '';
   // RUN leads every platform's settings (Desktop, Browser, Headset) and Headset Build, with that platform's own presets.
   const runField = m.kind === 'app' ? runSettingsField(sp) : '';
   // CURSOR follows RUN (Mouse is one of RUN's inputs); together they lead the card.
-  const cursorField = buildLockedByRebuild ? cursorSettingsField(sp, isHeadset(sm) && !!sm.platform) : cursorSettingsField(p);
+  const cursorField = !features.includes('mouse') ? '' : buildLockedByRebuild ? cursorSettingsField(sp) : cursorSettingsField(p);
   const leadField = runField + (runField ? cursorField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : cursorField);
   // Controllers: a Headset app's controller mapping schema, drawn on both controllers; after the app's own sections.
-  const controllersField = m.kind === 'app' && isHeadset(sm) && !!sm.platform && headsetInputs(sm).controllers ? controllerSettingsHtml(sp, { running: projectRunning(p), divider: !!(leadField || handsField || debugField) }) : '';
+  const controllersField = m.kind === 'app' && features.includes('controller-left') ? controllerSettingsHtml(sp, { running: projectRunning(p), divider: !!(leadField || handsField || debugField) }) : '';
   const appSettings = leadField || handsField || debugField || controllersField || componentFields;
   const collapsed = settingsCollapsed();
   const settingsCard = !publishSurface && appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${controllersField ? '<span class="controller-presets" data-controller-presets></span>' : ''}${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${controllersField}${leadField || handsField || debugField || controllersField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
