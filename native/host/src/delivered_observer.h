@@ -68,6 +68,10 @@ function newTransaction(route='native-default'){if(transaction>=Number.MAX_SAFE_
 // composition claimed; if every native start is already claimed, its own is still in flight: it waits (no end can
 // settle it) until that start arrives, which then discards every older end, so a stale end plus a page-forged end
 // cannot settle it meanwhile.
+// Native reports a start for every IME composition, even one composed while no editable has focus, which no DOM
+// composition ever claims. Such an orphan is dropped, with every native end, at the document's next trusted focus change
+// outside a composition: a DOM composition needs an editable focused after it, so a later composition whose own native
+// start is late still waits for that start instead of claiming the orphan and settling on its stale end.
 function takeEnd(text){
  for(let i=0;i<nativeEnds.length;i++)if(nativeEnds[i].text===text){nativeEnds=apply(slice,nativeEnds,[i+1]);return text;}
  return null;
@@ -78,6 +82,7 @@ function settle(){ while(pendingEnds.length){const first=pendingEnds[0];if(first
  const value=takeEnd(current.composed);if(value===null)return;
  inComposition=false;domEnded=false;tx=null;ended(current,value);
 }
+function focusMoved(e){if(!trusted(e)||stopped||inComposition||pendingEnds.length)return;claimedStarts=nativeStarts;nativeEnds=[];}
 function compositionBoundary(){
  if(pendingEnds.length){fail('ime-end-lost');return false;}
  if(tx&&inComposition&&domEnded)pendingEnds=[tx];
@@ -149,6 +154,7 @@ function text(e){
 for(const name of ['keydown','keyup'])listen(name,keyboard);
 for(const name of ['pointermove','pointerdown','pointerup','pointercancel','lostpointercapture','wheel'])listen(name,pointer);
 for(const name of ['beforeinput','input','compositionstart','compositionupdate','compositionend','paste'])listen(name,text);
+listen('focusin',focusMoved);listen('focusout',focusMoved);
 listen('resize',e=>{if(trusted(e)){if(generation>=Number.MAX_SAFE_INTEGER)fail('producer-overflow');else generation++;}});
 listen('pointerlockchange',e=>{if(trusted(e)&&locked(document))fail('unsupported-pointer-mode');});
 return {
@@ -169,7 +175,7 @@ return {
  captureLost(serial,after){if(stopped)return;if(losses.length>=4||!finite(after)||after<0){fail('capture-order-lost');return;}apply(push,losses,[{serial,after}]);flushLosses();},
  // At native's deadline any shortfall faults: the count is never rebased, so a cancel never precedes its down.
  captureDeadline(serial){if(stopped)return;for(let i=0;i<losses.length;i++)if(losses[i].serial===serial){fail('capture-order-lost');return;}},
- focus(value){if(stopped)return;focused=value;emit('mouse',{type:'focus',focused:value},null,true);emit('keyboard',{type:'focus',focused:value},null,true);if(!value){held=create(null);heldCount=0;tx=null;inComposition=false;nativeEnds=[];domEnded=false;pendingEnds=[];}},
+ focus(value){if(stopped)return;focused=value;emit('mouse',{type:'focus',focused:value},null,true);emit('keyboard',{type:'focus',focused:value},null,true);if(!value){held=create(null);heldCount=0;tx=null;inComposition=false;nativeEnds=[];claimedStarts=nativeStarts;domEnded=false;pendingEnds=[];}},
  stop
 };
 }))app";

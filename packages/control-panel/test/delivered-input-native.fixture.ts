@@ -418,3 +418,26 @@ test('a native composition start arriving after its DOM start: a stale end plus 
     assert.equal(after.filter(e => e.data.phase === 'commit').length, 1); assert.equal(api.sources().sources[0]?.available, true);
   } finally { await f.finish(); }
 });
+// Review N2: an IME composition while no editable has focus reports a native start (and end) no DOM composition ever
+// claims. Such an orphan is dropped at the document's next focus change, so a later composition whose own native start
+// is late still waits for it: the orphan's stale end plus a page-forged end cannot settle it, and its real commit is
+// published. The control runs the same steps without the orphan.
+const blurring = '<script>setInterval(()=>{const e=document.getElementById("edit");if(window.blockEdit===true){if(document.activeElement===e)e.blur();}else if(window.blockEdit===false&&document.activeElement!==e)e.focus();},5)</script>';
+for (const orphan of [true, false])
+  test(`a late native start after ${orphan ? 'an orphan native composition' : 'a refocus (control)'}: a stale end plus a forged end cannot settle the composition`, { skip }, async () => {
+    const f = await launch(blurring), { api, send } = f;
+    try {
+      await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+      const handle = api.observe(api.sources().sources[0]), texts = (seen: Seen[]) => seen.filter(e => e.kind === 'publication' && e.data.type === 'text');
+      send('ime'); await readUntil(handle, 'first commit', seen => seen.some(e => e.kind === 'publication' && e.data.type === 'text' && e.data.phase === 'commit'), () => f.output);
+      send('block'); await wait(() => f.output.includes('fixture:blocked'), 'Not blocked'); await new Promise(r => setTimeout(r, 100));
+      if (orphan) { send('ime-cancel'); await new Promise(r => setTimeout(r, 200)); }
+      send('unblock'); await new Promise(r => setTimeout(r, 200));
+      send('forge-on-start'); await wait(() => f.output.includes('fixture:forge-armed'), 'Forge not armed');
+      send('ime-start-late'); await new Promise(r => setTimeout(r, 250)); send('native-start'); await new Promise(r => setTimeout(r, 150)); send('ime-finish');
+      const seen = texts(await readUntil(handle, 'real commit', seen => seen.some(e => e.kind === 'terminal' || e.kind === 'publication' && e.data.type === 'text' && e.data.phase === 'commit' && e.data.text === '\u65e5\u672c'), () => f.output));
+      assert.ok(!seen.some(e => e.data.phase === 'cancel'), 'A stale end plus a forged end settled the composition: ' + JSON.stringify(seen.map(e => e.data)));
+      assert.equal(seen.filter(e => e.data.phase === 'commit' && e.data.text === '\u65e5\u672c').length, 1, JSON.stringify(seen.map(e => e.data)));
+      assert.equal(api.sources().sources[0]?.available, true);
+    } finally { await f.finish(); }
+  });
