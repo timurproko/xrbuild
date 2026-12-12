@@ -4,6 +4,8 @@
 
 **Base:** main `6b821ccd` includes foundation PR 191, behavioral-test migration PR 196 and fields/tabs/adapters PR 197. **Person-approved delivery change:** PR 200 now delivers only outcome 1 (preset menu lifecycle), implemented at `77e7d1b3`; page values/defaults and chips become two follow-up PRs. No outcome-2 implementation was started before the split. See proposal.md for the person's goal.
 
+**Target reconciliation:** the finalization run on `9d137fd0` refused a changed spec base, so main `a97f8fb2` (PRs 194 and 192) was merged explicitly. The current `platform-targets` spec retains the upstream Headset Embed exception and published-immersive/publication requirements. This delta still modifies only `Shared platform Run declaration`, whose existing text/scenarios were unchanged by those PRs; all four scenarios remain intact. No delta rewrite or policy override is needed. The merge was conflict-free, including the automatic `ui/app.js` merge; no production file was edited manually during reconciliation.
+
 Read these exact seams (paths under `packages/control-panel/` unless stated):
 
 | Files | Functions / facts to read |
