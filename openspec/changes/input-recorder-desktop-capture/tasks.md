@@ -15,6 +15,6 @@ Coordinator-approved split: real native observation and its fixture in this PR; 
 
 ## 3. Source discovery, loss and retirement stay bounded and explicitly unavailable for clip capture
 
-- [ ] 3.1 Complete native/broker/subscriber aggregate and per-record/text/state/count limits, reserved terminal handling, clock/sequence failures and cleanup; exercise limits against the real native wire plus focused synthetic faults without logging payloads or truncating input.
-- [ ] 3.2 Update public producer/type/surface documentation and the one-line typing privacy warning, with controls unsupported, captureReady:false, no new visible UI and truthful native/physical acceptance limits; cover API compatibility and unchanged digital Record refusal.
-- [ ] 3.3 Build the actual host, pass the native fixture, strict types and focused API/lifecycle/broker checks plus relevant public-build/embedded-boundary fixtures; record exact results and publish final acceptance without a full root suite or device launch.
+- [x] 3.1 Complete native/broker/subscriber aggregate and per-record/text/state/count limits, reserved terminal handling, clock/sequence failures and cleanup; exercise limits against the real native wire plus focused synthetic faults without logging payloads or truncating input.
+- [x] 3.2 Update public producer/type/surface documentation and the one-line typing privacy warning, with controls unsupported, captureReady:false, no new visible UI and truthful native/physical acceptance limits; cover API compatibility and unchanged digital Record refusal.
+- [x] 3.3 Build the actual host, pass the native fixture, strict types and focused API/lifecycle/broker checks plus relevant public-build/embedded-boundary fixtures; record exact results and publish final acceptance without a full root suite or device launch.
