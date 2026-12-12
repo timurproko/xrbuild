@@ -237,7 +237,7 @@ test('captureReady truth table: mapping, genuine applied state, supported kinds,
   const c = clock();
   const ready = (f: ReturnType<typeof fixture>) => f.api.sources().sources[0]?.captureReady ?? false;
   const unmapped = fixture({ clock: false }); try { assert.equal(ready(unmapped), false, 'no clock mapping'); } finally { unmapped.close(); }
-  const hands = fixture({ kinds: ['mouse', 'hands'] }); try { assert.equal(hands.api.sources().sources[0].available, true); assert.equal(ready(hands), false, 'hands is not a delivered kind'); } finally { hands.close(); }
+  const hands = fixture({ kinds: ['mouse', 'hands'] }); try { assert.equal(hands.api.sources().sources[0].available, true); assert.equal(ready(hands), true, 'digital readiness is independent of the separately provided Hands source'); assert.deepEqual(hands.api.sources().sources[0].supportedKinds, ['mouse']); } finally { hands.close(); }
   const f = fixture({ timers: c.timers, now: c.now });
   try {
     assert.equal(ready(f), true, 'registered, mapped, genuine initial state, mouse/keyboard only');

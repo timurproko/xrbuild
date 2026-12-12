@@ -520,7 +520,7 @@ export class Panel {
     this.repo = repo;
     this.workspace = workspace;
     this.debugTools = new DebugTools(repo, workspace);
-    this.captureTargets = new InputCaptureTargets(this.rawHandPublications, () => [this.runner.captureState(),this.handSessions?.captureState()].filter((t): t is NonNullable<typeof t> => !!t));
+    this.captureTargets = new InputCaptureTargets(this.rawHandPublications, () => [this.runner.captureState(),this.handSessions?.captureState()].filter((t): t is NonNullable<typeof t> => !!t), () => performance.now(), this.deliveredAppInputs);
     this.runner.on('state',()=>this.captureTargets.changed());
     this.extensions = new PanelExtensions(repo, workspace, scope => ({ deliveredAppInputV1: this.deliveredAppInputs.capability(scope), inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope) }));
     this.runner.rawPublications = this.rawHandPublications;

@@ -34,7 +34,7 @@ This is observation plus applied Pause/Resume, not clip capture or playback. The
 **Readiness.** `captureReady` is true only while all of these hold:
 - the source is registered with a valid clock mapping;
 - the control state is verified, either the registration's initial state or a later applied record;
-- every enabled kind is a supported mouse or keyboard kind;
+- the enabled digital subset is nonempty and supported (mouse or keyboard); separately provided Hands does not make the digital source unready and is never advertised as delivered by it;
 - no control is pending;
 - the source is not retired.
 
