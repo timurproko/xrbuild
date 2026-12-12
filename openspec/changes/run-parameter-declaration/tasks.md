@@ -1,6 +1,6 @@
 # Tasks
 
-Implementation is not authorized by this plan. After explicit approval and notification that PR #182 is on main, merge main into this branch first. Keep ports 5192–5195 untouched. Groups below map one-to-one, in order, to the draft PR's Implementation outcomes.
+The plan is approved, but implementation remains on hold until the coordinator announces that PR #182 is on main; then merge main into this branch first. Keep ports 5192–5195 untouched. Groups below map one-to-one, in order, to the draft PR's Implementation outcomes.
 
 ## 1. Public versioned Run declaration contract
 
@@ -22,7 +22,7 @@ Implementation is not authorized by this plan. After explicit approval and notif
 - [ ] 3.1 Replace Desktop/Browser/Headset field factories and dedicated switch builders with one declaration renderer used by Run and the preset modal; pass per-platform baseline assertions for option order, half-width dropdowns, switches line, immediate modal fields, menu anchoring and locks.
 - [ ] 3.2 Route generic field changes through optimistic effective values and the existing queued settings writer, including browser preferences; pass rapid-toggle, parent/child-path, delayed-save and rollback cases without busy controls remaining after completion.
 - [ ] 3.3 Declare Mouse, Hands, LEFT/RIGHT and Debug applicability once and filter through shared predicates against effective Run or selected Build values; cover immediate visibility, active-tab fallback to remembered RUN, reload and failed-save restoration in focused browser tests.
-- [ ] 3.4 Retain the Platform-row Dev server presentation, Publish's absent lower card, existing Embedded controls, Headset Run refusal and Run/Build slot selection; pass the affected PR #182 field-layout/platform-slot/capability fixtures and document any remaining launch-only platform checks outside generic consumers.
+- [ ] 3.4 Retain the Platform-row Dev server presentation, Publish's absent lower card, existing non-Headset Embedded controls, Headset Run refusal and Run/Build slot selection; pass the affected PR #182 field-layout/platform-slot/capability fixtures and document any remaining launch-only platform checks outside generic consumers.
 
 ## 4. Generic preset lifecycle, defaults and summaries
 
@@ -32,10 +32,8 @@ Implementation is not authorized by this plan. After explicit approval and notif
 - [ ] 4.4 Declare Dev server outside presets and summaries and remove remaining modal/store/summary exceptions for it; prove toggling it never changes preset selection, never enters payloads and is unaffected by preset reset, with focused browser coverage and API documentation examples.
 - [ ] 4.5 Remove obsolete Run/preset factories, chip arrays and parameter-key/platform-name branches rather than leaving dead fallbacks; inspect the inventory's affected functions and retain passing focused per-platform baseline and settings-writer regressions.
 
-## 5. Headset Start in and declaration-only platform extensibility
+## 5. Declaration-only platform extensibility and parity
 
-- [ ] 5.1 Reuse PR #190's Headset run-settings type/backend contract and keep HeadsetInputs input-only; add Start in only through the Headset declaration with Immersive/Framed, default Immersive, preset participation and always-on value summary; pass focused declaration/type tests without package/runtime startup changes.
-- [ ] 5.2 Cover Start in on Run, preset modal and Build with and without Controllers, plus Custom, save/restore, invalid mode and absent-mode read-only defaults; assert exact headset.startMode storage/request paths, dropdown layout and always-visible Immersive/Framed chip and update Headset usage docs.
-- [ ] 5.3 Extend a fixture packager only in its declaration with a new switch and dropdown and exercise real discovery plus server-backed save/reload/restore; assert fields in Run/Save preset, non-default round trip, Custom on either edit, reset, labels/chips and conditional visibility with no generic consumer changes.
-- [ ] 5.4 Execute the independent before/after parity matrix for Desktop, Browser, Headset and undeclared host/web fixtures, keeping Start in as a separate intentional addition; pass only focused affected tests, preserve slot/layout/rollback behavior and report rather than conceal inherited failures.
-- [ ] 5.5 Check the complete targeted results, public API documentation/inventory and strict OpenSpec/body validation, stop every owned disposable process and record known gaps; no full local suite, ready transition, merge or device acceptance claim belongs to this task.
+- [ ] 5.1 Extend a fixture packager only in its declaration with a new switch and dropdown and exercise real discovery plus server-backed save/reload/restore; assert fields in Run/Save preset, non-default round trip, Custom on either edit, reset, labels/chips and conditional visibility with no generic consumer changes.
+- [ ] 5.2 Execute the independent before/after parity matrix for Desktop, Browser, Headset and undeclared host/web fixtures without introducing production Run fields or altering the separately owned fixed Headset packaging policy; pass only focused affected tests, preserve slot/layout/rollback behavior and report rather than conceal inherited failures.
+- [ ] 5.3 Check the complete targeted results, public API documentation/inventory and strict OpenSpec/body validation, stop every owned disposable process and record known gaps; no full local suite, ready transition, merge or device acceptance claim belongs to this task.

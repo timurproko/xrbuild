@@ -10,7 +10,6 @@ Run presets are a shared platform contract, but adding a parameter currently req
 - Give built-in Desktop and Browser that same shape; have the Headset packager declare its own parameters through the public API, not a core Headset field factory. Undeclared plugins keep existing target-derived behavior.
 - Drive Run fields, the preset modal, client/server preset processing, Custom comparison, reset, chips, defaults and conditional tabs from the same validated declaration and effective values. Remove platform-name branches and parameter/key lists from those generic paths.
 - Preserve existing preset and Custom records, browser preference keys, unavailable/hidden selections and read-only loading. Declare Dev server as not in presets or summaries and retain its existing placement.
-- Declare Headset Start in with Immersive/Framed values, default Immersive, and an always-present value chip. Bind to `headset.startMode` and the existing PR #190 contract; do not implement or modify package/runtime startup behavior.
 - Cover pre/post-migration parity per platform and a fixture platform gaining a switch and dropdown by declaration edits alone, including actual server-backed preset save/restore.
 
 ## Capabilities
@@ -21,7 +20,7 @@ None; extend the existing platform and plugin contracts.
 
 ### Modified Capabilities
 
-- `platform-targets`: one declaration drives all Run/preset consumers, backward-compatible persistence, conditional feature tabs, generic summaries and the Headset Start in field.
+- `platform-targets`: one declaration drives all Run/preset consumers, backward-compatible persistence, conditional feature tabs and generic summaries.
 - `plugin-api`: optional public versioned Run declaration types and validation, additive package minor version, exact export inventory, documentation and conformance coverage.
 
 ## Impact
@@ -29,5 +28,5 @@ None; extend the existing platform and plugin contracts.
 - Core: `packages/control-panel/ui/platform-declarations.js`, `ui/app.js`, `ui/run-presets.js`, `ui/run-parameter-summary.js`, `src/run-presets-state.ts`, packager discovery and `/api/plugins` serialization, relevant project/run-settings validation and targeted tests.
 - Public boundary: `packages/plugin-api` types, browser-safe declaration validation entry, package minor version and `api-surface.json`; `docs/embedded-extensions.md` and pertinent README guidance.
 - Public integration: `embedded/plugins/platform-headset/packager` declaration and tests only; no private station plugin changes, tools, devices or signing changes.
-- Dependencies: planning only now. Begin implementation only after explicit approval and notification that PR #182 is on main, then merge main into this branch first. Reconcile PR #190's backend contract when available; do not duplicate or change its implementation.
+- Dependencies: the plan is approved, but implementation remains on hold until the coordinator announces that PR #182 is on main; then merge main into this branch first. Headset packaging has a fixed Online + Immersive policy owned separately, with no selectable content/startup parameter or backend dependency in this refactor.
 - Review size: several hundred changed lines plus parity/conformance tests. Design describes staged review checkpoints and a separately approved multi-PR fallback; this draft carries only this plan.

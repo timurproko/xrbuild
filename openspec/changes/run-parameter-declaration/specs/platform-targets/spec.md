@@ -85,35 +85,13 @@ Existing presets, Custom values and selected-preset preferences SHALL load uncha
 - **WHEN** a preset mutation supplies a stale revision or collides with an owned lock
 - **THEN** it is refused without replacing existing state
 
-### Requirement: Headset Start in is a declared Run parameter
-
-Headset SHALL declare Start in with Immersive and Framed options, default Immersive, always visible and included in presets and Custom. It SHALL always show its selected value chip on Run and Build. The field SHALL bind to the existing `headset.startMode` contract and SHALL NOT introduce an independent Build or application-settings value or change package/runtime startup semantics.
-
-#### Scenario: Existing record without Start in
-- **WHEN** a Headset record omits `headset.startMode`
-- **THEN** the field and summary show Immersive without rewriting it, and its other inputs remain unchanged
-
-#### Scenario: Start mode round trip
-- **WHEN** Framed is selected, saved as a preset, restored and used for Build
-- **THEN** the modal and chips show Framed, the preset stores `presets[].headset.startMode: 'framed'`, Custom uses `app.json` → `headset.startMode`, and the Build override uses `run.headset.startMode`
-- **AND** editing the field away from the selected preset makes the selection Custom
-
-#### Scenario: Dropdown placement
-- **WHEN** Controllers is selected or deselected
-- **THEN** Input and Controller models occupy the first half-width dropdown row when selected, followed by Start in on the next row; otherwise Input and Start in share the first row
-- **AND** visible Hand ray remains on the following left-aligned switches line and Controller models keeps Off first
-
-#### Scenario: Invalid mode
-- **WHEN** a changed Headset preset or Custom value supplies a mode other than immersive or framed
-- **THEN** validation reports the field rather than silently selecting a different mode
-
 ### Requirement: Declaration migration preserves platform parity
 
-The shared declaration migration SHALL retain existing Desktop, Browser and Headset field order, option order, defaults, layout, locks, preset behavior, chips, feature visibility and optimistic rollback, except for the explicit Start in addition. Shared Run/Build slot selection and ordering, Embedded controls, unsupported Headset Run and Publish presentation SHALL remain unchanged.
+The shared declaration migration SHALL retain existing Desktop, Browser and Headset field order, option order, defaults, layout, locks, preset behavior, chips, feature visibility and optimistic rollback. Shared Run/Build slot selection and ordering, non-Headset Embedded controls, unsupported Headset Run and Publish presentation SHALL remain unchanged. The refactor SHALL NOT add selectable Headset content or startup policy.
 
 #### Scenario: Before and after per-platform cases
 - **WHEN** independent baseline cases for each platform are run before and after the migration
-- **THEN** matching fields, modal values, preset payloads, Custom transitions, chips, reload behavior and feature tabs produce the same results, with Start in checked as a separate intentional addition
+- **THEN** matching fields, modal values, preset payloads, Custom transitions, chips, reload behavior and feature tabs produce the same results, without introducing production Run fields or altering separately owned Headset packaging policy
 
 #### Scenario: Rapid optimistic changes
 - **WHEN** run switches or feature selections change rapidly during delayed or failing saves

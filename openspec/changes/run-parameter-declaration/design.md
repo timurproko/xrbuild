@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for motivation. This is a plan-only follow-up to PR #182, inspected at `055d0058f9df5f793353beba8dab0043ce210466` on `fix/fixes-stream`, not an implementation on that unmerged branch. PR #190 was inspected at `d7aae25c43a458ee09b0256e40c4891607d11ad9` for the shared `headset.startMode` contract. Both were open during planning.
+See proposal.md for motivation. This is a plan-only follow-up to PR #182, inspected at `055d0058f9df5f793353beba8dab0043ce210466` on `fix/fixes-stream`, not an implementation on that unmerged branch. The plan is approved, with implementation still on hold pending the coordinator's notification that PR #182 is on main. The updated product decision fixes Headset packaging to Online + Immersive without selectable content or startup settings; that packaging work is separate from this Run/preset refactor.
 
 Observed seams in PR #182 (line numbers approximate):
 
@@ -25,7 +25,7 @@ The report's 25 platform checks include actual launch/backend decisions as well 
 
 **Goals:** One source of parameter semantics, a browser/Node-shared evaluator, compatible existing storage and demonstrable declaration-only extensibility. Effective optimistic settings must be the same input to fields, modal, chips, selected preset and feature tabs.
 
-**Non-Goals:** A new settings design, platform segment/slot changes, a new preset UX, public source promotion, private plugin edits, changing Run support, device launches, signing/toolchain work, or implementing PR #190's packaging/runtime behavior. No dependency installation or workspace writes during declaration discovery. Ports 5192–5195 remain untouched.
+**Non-Goals:** A new settings design, platform segment/slot changes, a new preset UX, public source promotion, private plugin edits, changing Run support, device launches, signing/toolchain work, or implementing/changing package content or startup policy. No dependency installation or workspace writes during declaration discovery. Ports 5192–5195 remain untouched.
 
 ## Decisions
 
@@ -79,19 +79,13 @@ One renderer iterates visible parameters in declaration order, using the existin
 
 One generic snapshot supplies Save/overwrite/duplicate/apply, Custom matching and reset. One summary builder iterates that declaration: hidden or summary-disabled fields contribute nothing; a true switch contributes only its label; a false switch contributes nothing; dropdowns and multi-selects use selected labels and declared empty text. The display option source retains existing monitor/provider label fallback without a platform chip list. Summary uses effective forced values, not stale stored flags.
 
-A shared settings-tab filter evaluates feature declarations against the very same optimistic effective settings, including selected Build preset values. Mouse/Hands and Headset LEFT/RIGHT use identical conditions, not different renderer checks. Debug also requires installed module availability and declared capability. If an active feature tab disappears, select and remember RUN immediately; failed saves roll field values and tab availability back together. Publish keeps no lower card. Existing slot mapping/order, default selection, Build Embedded controls and unsupported Headset Run remain unchanged.
-
-### 5. Headset Start in is the first declaration-only production extension
-
-After migrating existing Headset fields, add Start in to its declaration: `headset.startMode`, options `immersive` / `framed` labelled Immersive / Framed, default Immersive, always visible, in presets, `summary: 'value'`. Order dropdowns as Input, Controller models (when Controllers is selected), Start in, with Hand ray on the switches line. Thus Input + Start in share a row without Controllers; with Controllers, Start in starts the next dropdown row. Controller models keeps Off first.
-
-Reuse PR #190's Headset run-settings type and validation; keep `HeadsetInputs` input-only. Presets use `presets[].headset.startMode`, Custom uses `app.json` → `headset.startMode`, and Build uses `run.headset.startMode`. No new renderer/modal/store/chip case is allowed for this parameter. Missing mode resolves Immersive without modifying disk. Start-mode-free legacy records continue matching default-valued presets. PR #190 alone owns what that mode does to packages/runtime; if not yet integrated, stop short of duplicating its backend and report the dependency.
+A shared settings-tab filter evaluates feature declarations against the very same optimistic effective settings, including selected Build preset values. Mouse/Hands and Headset LEFT/RIGHT use identical conditions, not different renderer checks. Debug also requires installed module availability and declared capability. If an active feature tab disappears, select and remember RUN immediately; failed saves roll field values and tab availability back together. Publish keeps no lower card. Existing slot mapping/order, default selection, non-Headset Build Embedded controls and unsupported Headset Run remain unchanged. Headset's fixed packaging policy is owned separately, not represented by a Run parameter.
 
 ## Reviewable implementation sequence and size
 
-Prefer one cohesive PR with five small outcome commits/checkpoints, in the same order as tasks.md and the PR body: public contract; registry/bindings/server storage; shared fields/tabs; generic presets/summaries; Start in plus declaration-only conformance. Capture independent baseline expectations before replacing any consumer. The inventory estimates 600–900 production-line changes before added tests; treat it as an order-of-magnitude estimate, not a limit.
+Prefer one cohesive PR with five small outcome commits/checkpoints, in the same order as tasks.md and the PR body: public contract; registry/bindings/server storage; shared fields/tabs; generic presets/summaries; declaration-only extensibility and platform parity. Capture independent baseline expectations before replacing any consumer. The inventory estimates 600–900 production-line changes before added tests; treat it as an order-of-magnitude estimate, not a limit.
 
-If review size proves excessive, request approval to split before changing outcomes: (A) public contract and baseline fixtures without changing consumer behavior, (B) atomic all-platform migration of registry/store/fields/presets/tabs, (C) Start in and end-to-end extensibility acceptance. Each would have its own focused OpenSpec change and plan; do not ship a half-migrated client/server pair or claim item 17 complete at A. Keep B all-platform rather than defer Desktop or introduce a permanent Headset adapter. No split is performed by this plan-only PR.
+Only if a checkpoint proves too large to review, request approval to split before changing outcomes: (A) public contract and baseline fixtures without changing consumer behavior, (B) atomic all-platform migration of registry/store/fields/presets/tabs, (C) end-to-end extensibility acceptance and cross-platform parity. Each would have its own focused OpenSpec change and plan; do not ship a half-migrated client/server pair or claim item 17 complete at A. Keep B all-platform rather than defer Desktop or introduce a permanent Headset adapter. No split is performed by this plan-only PR.
 
 ## Parity and acceptance strategy
 
@@ -101,10 +95,10 @@ Before migration, after PR #182 lands and main is merged here, run focused fixtu
 | --- | --- |
 | Desktop | Monitor and 3D display, no/single/multiple inputs, unavailable provider, forced fullscreen and tooltip, live 2D locks, Mouse/Hands/Debug ownership, reset, Custom, saved payload and selected-key compatibility. |
 | Browser | Monitor-only Display, offered/unavailable Hands with retained hidden Desktop choice, independent preset list, Fullscreen/2D chips and fields, no overlay, Dev server exclusion and no Custom transition. |
-| Headset | None/Hands/Controllers/both, Off-first models, conditional ray/model fields and tags, immediate LEFT/RIGHT removal/restore and active-tab fallback, Run disabled, Build uses selected preset/Custom and retains Embedded. |
+| Headset | None/Hands/Controllers/both, Off-first models, conditional ray/model fields and tags, immediate LEFT/RIGHT removal/restore and active-tab fallback, Run disabled, Build uses selected preset/Custom; no selectable content/startup parameter is added. |
 | Undeclared host/web plugin | Same target-derived defaults/capabilities as before, including station-style host Debug, no source changes or private fixture required. |
 
-At each row assert Run field IDs/labels/values equal modal fields and projected preset keys (except declared development-only fields), chips equal effective selections, and switching platform/reloading leaks no other platform values. Check fixed half-row geometry and switches line, shared platform slots and first-frame selection with existing targeted tests. Start in is the only intentional visible addition and gets separate assertions, not a changed baseline hiding unrelated differences.
+At each row assert Run field IDs/labels/values equal modal fields and projected preset keys (except declared development-only fields), chips equal effective selections, and switching platform/reloading leaks no other platform values. Check fixed half-row geometry and switches line, shared platform slots and first-frame selection with existing targeted tests. No new production Run field is introduced. Separately owned Headset packaging-policy changes must not be mistaken for declaration-migration differences or restored by this refactor.
 
 Acceptance fixture: a synthetic public packager declares one additional switch and one dropdown by changing only its declaration, using existing generic binding primitives and new IDs not referenced anywhere in core. Through real plugin discovery and server-backed preset endpoints, assert both fields appear in Run and Save preset, save/reload/restore both non-default values, edit either to obtain Custom, reset to defaults, and show correct chips (true switch label only, dropdown selected label). Toggle a declared condition to check hidden fields/tabs. The test must fail if either declaration entry is removed; no renderer, modal, store validator, key list or summary edit accompanies it. The fixture proves plumbing, not execution of an arbitrary new plugin parameter by a device runtime.
 
@@ -114,7 +108,7 @@ Planned focused commands (paths introduced by this change are new tests):
 - `node --test packages/control-panel/test/run-declarations.test.ts packages/control-panel/test/run-presets-state.test.ts packages/control-panel/test/platform-capabilities.test.ts`
 - `XRB_TEST_BROWSER="C:/Program Files/Google/Chrome/Application/chrome.exe" node --test packages/control-panel/test/run-declaration-parity-browser.test.ts packages/control-panel/test/run-declaration-extension-browser.test.ts packages/control-panel/test/browser-run-presets-browser.test.ts packages/control-panel/test/headset-run-presets-browser.test.ts`
 - Focused layout/tab/rollback regressions from PR #182: `run-field-layout-browser`, `package-fullscreen-browser`, `run-switch-instant-browser`, `platform-slot-sync-browser`, and settings-writer tests; run only selected affected files, not the full suite.
-- Headset's focused declaration/start-mode tests through its existing isolated public integration fixture; do not run the full embedded lane or an APK/device build.
+- Headset's focused declaration tests through its existing isolated public integration fixture; do not run the full embedded lane or an APK/device build.
 - `delivery openspec validate run-parameter-declaration --type change --strict --no-interactive` and delivery body preflight.
 
 Browser fixtures use disposable loopback port 0 servers and owned short task-output directories; never an existing panel. Stop all owned processes before reporting. No implementation/runtime test results are claimed by this plan.
@@ -130,7 +124,7 @@ Browser fixtures use disposable loopback port 0 servers and owned short task-out
 
 ## Migration Plan
 
-1. Stop after publishing this plan. Await explicit implementation approval and notification that PR #182 is on main, then fetch and merge main into `refactor/run-parameter-declaration` before any implementation. Reconcile finalized platform specs without overwriting their scenarios.
-2. Capture per-platform baselines from that merged state; reconcile PR #190 types/backend contract when available. Introduce the optional public API before migrating consumers, with all outcomes still independently reviewable.
-3. Switch all Run/preset consumers to the normalized registry, retain legacy data/preference formats and absence behavior, then add Start in and the declaration-only fixture proof. No read-time migration or write on discovery.
+1. Stop after publishing this plan update. Approval is recorded; await the coordinator's notification that PR #182 is on main, then fetch and merge main into `refactor/run-parameter-declaration` before any implementation. Reconcile finalized platform specs without overwriting their scenarios.
+2. Capture per-platform baselines from that merged state, respecting the separately owned fixed Headset packaging policy. Introduce the optional public API before migrating consumers, with all outcomes still independently reviewable.
+3. Switch all Run/preset consumers to the normalized registry, retain legacy data/preference formats and absence behavior, then complete the declaration-only fixture proof and cross-platform parity checks. No read-time migration or write on discovery.
 4. On implementation failure, revert code commits without transforming user state; preserve original preset/manifest/preferences bytes. New owner-qualified fixture/plugin records may be unavailable to older code; do not promise downgrade compatibility for those new records or delete them silently. Existing built-in records remain in their prior shapes.
