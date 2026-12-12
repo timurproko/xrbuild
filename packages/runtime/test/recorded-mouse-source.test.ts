@@ -45,6 +45,16 @@ test('whole-clip preflight refuses unrepresentable wheel units, Z, pointers and 
   assert.equal(recordedMouseRefusal(pointer('down', { button: 3, buttons: 1 })), 'unrepresentable-buttons');
   for (let button = 0; button < 5; button++) assert.equal(recordedMouseRefusal(pointer('down', { button, buttons: RECORDED_MOUSE_BUTTON_BITS[button] })), null);
 });
+test('CapsLock refuses only where the five-button DevTools route would drop it', () => {
+  const caps = { ...mods, capsLock: true };
+  assert.equal(recordedMouseRefusal(pointer('down', { modifiers: caps })), null, 'left down keeps CapsLock on the CEF route');
+  assert.equal(recordedMouseRefusal(pointer('wheel', { modifiers: caps, wheelY: 120 })), null, 'an integral wheel keeps the CEF route');
+  assert.equal(recordedMouseRefusal(pointer('down', { modifiers: caps, button: 3, buttons: 8 })), 'unrepresentable-modifiers');
+  assert.equal(recordedMouseRefusal(pointer('up', { modifiers: caps, button: 4, buttons: 0 })), 'unrepresentable-modifiers');
+  assert.equal(recordedMouseRefusal(pointer('move', { modifiers: caps, buttons: 9 })), 'unrepresentable-modifiers');
+  assert.equal(recordedMouseRefusal(pointer('wheel', { modifiers: caps, wheelY: 0.25 })), 'unrepresentable-modifiers');
+  assert.equal(recordedMouseRefusal(pointer('wheel', { wheelY: 0.25 })), null, 'without CapsLock the fractional wheel is representable');
+});
 test('five buttons press and release in order; pause cancels without click and Resume re-arms only after neutral then fresh down', () => {
   const s = new RecordedMouseState(); s.restore({ known: true, held: [], modifiers: 0, focus: true, capture: null, composition: null });
   let buttons = 0;

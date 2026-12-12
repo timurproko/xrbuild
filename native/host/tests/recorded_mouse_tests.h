@@ -147,5 +147,45 @@ inline int testRecordedMouse() {
     const auto s = p.action(shift, shift, 640, 480);
     expect(s.events.size() == 1 && (s.events[0].flags & kShift), "same point with Shift is delivered");
   }
+  {
+    // F2: the DevTools route cannot carry CapsLock: refuse, never drop it; the CEF route keeps it.
+    Policy p; p.acquire();
+    auto caps = [](Json e) { e["modifiers"]["capsLock"] = true; return e; };
+    const auto left = caps(pointer("down", 0, 1));
+    const auto l = p.action(left, left, 640, 480);
+    expect(l.events.size() == 1 && !l.events[0].devtools && (l.events[0].flags & flag::kCapsLock), "CapsLock on the CEF route is carried");
+    const auto chord = caps(pointer("down", 3, 9));
+    expect(refusal([&] { p.action(chord, chord, 640, 480); }) == "unrepresentable-modifiers" && p.held() == 1, "CapsLock with back refuses and leaves state unchanged");
+    const auto leftUp = caps(pointer("up", 0, 0)); p.action(leftUp, leftUp, 640, 480);
+    auto frac = caps(pointer("wheel", -1, 0)); frac["wheelY"] = 0.5;
+    expect(refusal([&] { p.action(frac, frac, 640, 480); }) == "unrepresentable-modifiers", "CapsLock with a fractional wheel refuses");
+    auto whole = caps(pointer("wheel", -1, 0)); whole["wheelY"] = 120;
+    expect(!p.action(whole, whole, 640, 480).events[0].devtools, "CapsLock with an integral wheel keeps the CEF route");
+    const auto back = pointer("down", 3, 8); p.action(back, back, 640, 480);
+    const auto mv = caps(pointer("move", -1, 8, .7));
+    expect(refusal([&] { p.action(mv, mv, 640, 480); }) == "unrepresentable-modifiers", "CapsLock on a move while back is held refuses");
+  }
+  {
+    // F3: an armed cancellation or takeover suppresses the chorded cleanup move before app listeners.
+    Policy p; p.acquire();
+    const auto back = pointer("down", 3, 8), left = pointer("down", 0, 9);
+    p.action(back, back, 640, 480); p.action(left, left, 640, 480);
+    const auto c = p.cancel();
+    bool moves = false; for (const auto& s : c.suppress) moves |= s == "pointermove";
+    bool mouseMoves = false; for (const auto& s : c.suppress) mouseMoves |= s == "mousemove";
+    expect(moves && mouseMoves && c.expect[0].size() == 3, "cancel suppresses cleanup moves; the expect list is unchanged");
+    Policy q; q.live({LiveInput::Down, 0, 1, 5, 5}); q.acquire(); const auto take = q.takeover();
+    bool takeMoves = false; for (const auto& s : take.suppress) takeMoves |= s == "pointermove";
+    expect(takeMoves, "takeover suppresses cleanup moves");
+    auto data = pointer("move", -1, 0, .1); expect(q.action(data, data, 640, 480).suppress.empty(), "ordinary replay moves are never suppressed");
+  }
+  {
+    // F1: an abandoned takeover releases the gate; live input stays muted until neutral evidence.
+    Policy p; p.live({LiveInput::Down, 0, 1, 5, 5}); p.acquire(); (void)p.takeover();
+    const auto r = p.release();
+    expect(!p.gated() && !r.resynced && p.awaitingResync() && r.cancel.empty(), "abandoned takeover frees the gate and awaits resync");
+    expect(!p.live({LiveInput::Move, 0, 1, 6, 6}), "live input stays muted until neutral");
+    expect(p.acquire() > 0, "a later adoption is not source-busy");
+  }
   return failures;
 }

@@ -18,6 +18,21 @@ class App : public CefApp {
   IMPLEMENT_REFCOUNTING(App);
  private: CefRefPtr<HostRenderer> renderer_;
 };
+// Fixture-only: `guard-hold` withholds the private guard's receipts (a stalled renderer) to prove deadlines;
+// `guard-flush` replays the withheld receipts late, in order (a renderer that answers after abandonment).
+class FixtureClient : public HostClient {
+ public:
+  using HostClient::HostClient;
+  bool holdGuard = false;
+  struct Held { CefRefPtr<CefBrowser> browser; CefRefPtr<CefFrame> frame; CefProcessId source; CefRefPtr<CefProcessMessage> message; };
+  std::vector<Held> held;
+  size_t flush() { auto queue = std::move(held); held.clear(); for (auto& h : queue) HostClient::OnProcessMessageReceived(h.browser, h.frame, h.source, h.message); return queue.size(); }
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
+    const auto name = message->GetName().ToString();
+    if (holdGuard && name.starts_with("recorded-input-") && (name.ends_with("-armed") || name.ends_with("-done"))) { held.push_back({browser, frame, source, message->Copy()}); return true; }
+    return HostClient::OnProcessMessageReceived(browser, frame, source, message);
+  }
+};
 }
 int main(int argc, char** argv) {
   const auto bootstrap = recordedinput::environment();
@@ -33,7 +48,7 @@ int main(int argc, char** argv) {
   CefString(&settings.root_cache_path) = argv[2];
   if (!CefInitialize(args, settings, app, nullptr)) return 5;
   bool done = false;
-  CefRefPtr<HostClient> client(new HostClient(640, 480));
+  CefRefPtr<FixtureClient> client(new FixtureClient(640, 480));
   // The real document-owned mouse sink; the view is this fixture's own windowless surface.
   client->recordedInputLane = recordedinput::BrowserBridge::create(bootstrap, [modes] { return modes; }, [client](int& w, int& h) { return client->viewSize(w, h); });
   if (!client->recordedInputLane) return 6;
@@ -51,6 +66,9 @@ int main(int argc, char** argv) {
   HANDLE input = GetStdHandle(STD_INPUT_HANDLE); std::string pending;
   auto command = [&](const std::string& line) {
     int x = 0, y = 0; char kind[16] = {};
+    if (line == "guard-hold" || line == "guard-release") { client->holdGuard = line == "guard-hold"; std::cout << "@fixture " << line << std::endl; return; }
+    if (line == "guard-flush") { client->holdGuard = false; std::cout << "@fixture guard-flush " << client->flush() << std::endl; return; }
+    if (int ms = 0; sscanf_s(line.c_str(), "takeover-deadline %d", &ms) == 1) { client->recordedInputLane->setTakeoverDeadline(ms); std::cout << "@fixture takeover-deadline" << std::endl; return; }
     if (line == "focus-lost") { client->recordedInputLane->mouseFocusLost(); std::cout << "@fixture focus-lost" << std::endl; return; }
     if (sscanf_s(line.c_str(), "live-%15s %d %d", kind, static_cast<unsigned>(sizeof(kind)), &x, &y) != 3) return;
     const std::string k = kind; const bool down = k == "down", up = k == "up";

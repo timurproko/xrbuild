@@ -92,7 +92,9 @@ test('an undeclared host platform keeps the target capability: the host Debug ov
 // Review CP3-F1: main's per-consumer answer for a disabled display provider is kept as it is (a known inconsistency):
 // `displayUnavailable` is a fact of the fields only; the snapshot behind chips, presets and Custom never receives it.
 import { BASELINE_DISABLED_PROVIDER as DP } from './fixtures/run-model-baseline.ts';
-import { presetRecord } from '../ui/run-preset-model.js';
+import { applyPresetValues, presetRecord, presetValues, selectedRunPreset } from '../ui/run-preset-model.js';
+import { settingsTabSelection } from '../ui/run-model.js';
+import { enqueueEdits, failure, overlayManifest } from '../ui/settings-save-state.js';
 test('a disabled display provider: the switch shows the saved Fullscreen, chips and Custom count it fullscreen, as main', () => {
   const d = entryOf('desktop').declaration;
   const snap = runSnapshot(d, { manifest: DP.manifest, preferences: DP.preferences });
@@ -101,3 +103,106 @@ test('a disabled display provider: the switch shows the saved Fullscreen, chips 
   const full = runFields(d, { values: snap.values, facts: { displayUnavailable: true } }).find(f => f.id === 'fullscreen')!;
   assert.deepEqual({ value: full.value, forced: full.forced, disabled: full.disabled, tooltip: full.tooltip }, DP.switch);
 });
+
+// apps-hands-label / run-effective-inputs: literal combinations, not expectations filtered by the model.
+// The field's count label and no-hint DOM assertions stay in the browser until page consumers migrate.
+const INPUT_ROWS = [
+  { name: 'none', saved: [], available: [], unavailable: [], chip: 'No input', hiddenChip: 'No input', tabs: [], hiddenTabs: [] },
+  { name: 'mouse', saved: ['mouse'], available: ['mouse'], unavailable: ['mouse'], chip: 'Mouse', hiddenChip: 'Mouse', tabs: ['mouse'], hiddenTabs: ['mouse'] },
+  { name: 'keyboard', saved: ['keyboard'], available: ['keyboard'], unavailable: ['keyboard'], chip: 'Keyboard', hiddenChip: 'Keyboard', tabs: [], hiddenTabs: [] },
+  { name: 'hands', saved: ['hand'], available: ['hand'], unavailable: [], chip: 'Hands', hiddenChip: 'No input', tabs: ['hands'], hiddenTabs: [] },
+  { name: 'mouse keyboard', saved: ['mouse', 'keyboard'], available: ['mouse', 'keyboard'], unavailable: ['mouse', 'keyboard'], chip: 'Mouse, Keyboard', hiddenChip: 'Mouse, Keyboard', tabs: ['mouse'], hiddenTabs: ['mouse'] },
+  { name: 'mouse hands', saved: ['mouse', 'hand'], available: ['mouse', 'hand'], unavailable: ['mouse'], chip: 'Mouse, Hands', hiddenChip: 'Mouse', tabs: ['mouse', 'hands'], hiddenTabs: ['mouse'] },
+  { name: 'keyboard hands', saved: ['keyboard', 'hand'], available: ['keyboard', 'hand'], unavailable: ['keyboard'], chip: 'Keyboard, Hands', hiddenChip: 'Keyboard', tabs: ['hands'], hiddenTabs: [] },
+  { name: 'all', saved: ['mouse', 'keyboard', 'hand'], available: ['mouse', 'keyboard', 'hand'], unavailable: ['mouse', 'keyboard'], chip: 'Mouse, Keyboard, Hands', hiddenChip: 'Mouse, Keyboard', tabs: ['mouse', 'hands'], hiddenTabs: ['mouse'] },
+];
+for (const platform of ['desktop', 'browser'] as const) for (const available of [false, true]) for (const row of INPUT_ROWS) {
+  test(`migration Input ${platform}: ${row.name}, Hands ${available ? 'offered' : 'hidden'}`, () => {
+    const entry = entryOf(platform), manifest = Object.freeze({ ...MANIFEST[platform], inputs: Object.freeze([...row.saved]) });
+    const before = JSON.stringify(manifest), facts = Object.freeze({ handsAvailable: available, handsRun: available });
+    const snap = runSnapshot(entry.declaration, { manifest, facts });
+    const expected = available ? row.available : row.unavailable;
+    assert.deepEqual(snap.stored.inputs, row.saved);
+    assert.deepEqual(snap.effective.inputs, expected);
+    const input = runFields(entry.declaration, { values: snap.values, facts }).find(f => f.id === 'inputs')!;
+    assert.deepEqual(input.value, expected);
+    assert.deepEqual(input.options!.map(o => [o.value, o.label]), available
+      ? [['mouse', 'Mouse'], ['keyboard', 'Keyboard'], ['hand', 'Hands']] : [['mouse', 'Mouse'], ['keyboard', 'Keyboard']]);
+    assert.equal(runParameterTags(runChipObservations(entry.declaration, snap.effective))[1], available ? row.chip : row.hiddenChip);
+    assert.deepEqual(runFeatureTabs(entry.declaration, { values: snap.stored, facts }), available ? row.tabs : row.hiddenTabs);
+    const record = Object.freeze({ id: 'desk', name: 'Desk', ...presetRecord(entry, snap.effective) });
+    assert.deepEqual(record.inputs, expected, 'Save uses offered inputs, not retained preferences');
+    const restored = applyPresetValues(entry, presetValues(registry, entry, record), { manifest, facts });
+    assert.deepEqual(restored.manifest.inputs, row.saved, 'applying the preset retains hidden Hands exactly once');
+    const again = runSnapshot(entry.declaration, { manifest: restored.manifest, preferences: restored.preferences, facts });
+    assert.equal(selectedRunPreset({ registry, entry, presets: [record], chosen: 'desk', values: again.effective })?.id, 'desk');
+    assert.equal(JSON.stringify(manifest), before, 'reads and application never mutate saved input');
+  });
+}
+
+// live-input-browser: fields/chips/feature selection must use the same optimistic snapshot and rollback together.
+// Floating-list anchoring, Escape cancellation and reload wiring are deliberately not replaced by this trace.
+test('migration live Headset input: controllers, none, failure and preset restore share one snapshot', () => {
+  const entry = entryOf('headset'), base = Object.freeze({ headset: Object.freeze({ handRay: true }) });
+  const rows = [
+    { inputs: ['hand'], fields: ['inputs', 'handRay'], tabs: [], chips: ['Hands', 'Hand ray'] },
+    { inputs: [], fields: ['inputs'], tabs: [], chips: ['No input'] },
+  ];
+  let state: any, shown: any = base, remembered = 'controller-left';
+  for (const row of rows) {
+    const values = { ...runSnapshot(entry.declaration, { manifest: shown }).values, inputs: row.inputs };
+    const next = applyPresetValues(entry, values, { manifest: shown }).manifest;
+    state = enqueueEdits(state, shown, next, { rollbackOnError: true });
+    shown = overlayManifest(state, base);
+    const snap = runSnapshot(entry.declaration, { manifest: shown });
+    assert.deepEqual(runFields(entry.declaration, { values: snap.values }).map(f => f.id), row.fields);
+    const tabs = runFeatureTabs(entry.declaration, { values: snap.stored });
+    assert.deepEqual(tabs, row.tabs);
+    const selected = settingsTabSelection(['run', ...tabs], remembered);
+    assert.equal(selected.active, 'run');
+    remembered = selected.remember ?? remembered;
+    assert.deepEqual(runParameterTags(runChipObservations(entry.declaration, snap.effective)), row.chips);
+  }
+  const refused = failure(state, new Error('input write refused'));
+  assert.deepEqual(refused.rolledBack, base);
+  assert.equal(refused.state.edits.size, 0);
+  const restored = runSnapshot(entry.declaration, { manifest: refused.rolledBack! });
+  assert.deepEqual(runFields(entry.declaration, { values: restored.values }).map(f => f.id), ['inputs', 'handRay', 'controllerModels']);
+  const tabs = runFeatureTabs(entry.declaration, { values: restored.stored });
+  assert.deepEqual(tabs, ['controller-left', 'controller-right']);
+  assert.deepEqual(settingsTabSelection(['run', ...tabs], remembered), { active: 'run', remember: null }, 'restoring Controllers does not resurrect LEFT');
+  assert.deepEqual(runParameterTags(runChipObservations(entry.declaration, restored.effective)), ['Hands, Controllers', 'Hand ray', 'Realistic']);
+  for (const [id, record, expectedTabs] of [
+    ['no', { display: 'desktop', monitor: 0, inputs: ['hand'], fullscreen: false, flat: false, headset: { hands: true, controllers: false, handRay: false, controllerModels: 'realistic' } }, []],
+    ['yes', { display: 'desktop', monitor: 0, inputs: ['hand', 'controller'], fullscreen: false, flat: false, headset: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' } }, ['controller-left', 'controller-right']],
+  ] as const) {
+    const loaded = presetValues(registry, entry, { id, name: id, ...record });
+    const applied = applyPresetValues(entry, loaded, { manifest: base });
+    const snap = runSnapshot(entry.declaration, { manifest: applied.manifest });
+    assert.deepEqual(runFeatureTabs(entry.declaration, { values: snap.stored }), expectedTabs, `Build preset ${id}`);
+  }
+});
+
+// headset-inputs / run-switch-instant / run-field-layout: all visibility/chip combinations.
+// IDs are declaration order; real half-column layout and switches-line geometry remain page assertions.
+const HEADSET_ROWS = [
+  { name: 'both', hands: true, controllers: true, fields: ['inputs', 'handRay', 'controllerModels'], inputChip: 'Hands, Controllers', rayVisible: true, modelsVisible: true, tabs: ['controller-left', 'controller-right'] },
+  { name: 'Hands', hands: true, controllers: false, fields: ['inputs', 'handRay'], inputChip: 'Hands', rayVisible: true, modelsVisible: false, tabs: [] },
+  { name: 'Controllers', hands: false, controllers: true, fields: ['inputs', 'controllerModels'], inputChip: 'Controllers', rayVisible: false, modelsVisible: true, tabs: ['controller-left', 'controller-right'] },
+  { name: 'none', hands: false, controllers: false, fields: ['inputs'], inputChip: 'No input', rayVisible: false, modelsVisible: false, tabs: [] },
+];
+for (const row of HEADSET_ROWS) for (const [models, label] of [['off', 'Off'], ['realistic', 'Realistic'], ['simple', 'Simple ray']]) for (const ray of [false, true]) {
+  test(`migration Headset chips: ${row.name}, models ${models}, ray ${ray}`, () => {
+    const d = entryOf('headset').declaration;
+    const manifest = Object.freeze({ headset: Object.freeze({ hands: row.hands, controllers: row.controllers, handRay: ray, controllerModels: models }) });
+    const snap = runSnapshot(d, { manifest });
+    const fields = runFields(d, { values: snap.values });
+    assert.deepEqual(fields.map(f => f.id), row.fields);
+    assert.deepEqual(runFields(d, { values: snap.values, dialog: true }).map(f => f.id), row.fields, 'same fields in Run and Save preset');
+    assert.deepEqual(runFeatureTabs(d, { values: snap.stored }), row.tabs);
+    assert.deepEqual(runParameterTags(runChipObservations(d, snap.effective)), [row.inputChip, ...(row.rayVisible && ray ? ['Hand ray'] : []), ...(row.modelsVisible ? [label] : [])]);
+    assert.equal(snap.stored.handRay, ray, 'hidden saved ray is retained, not summarized');
+    assert.equal(snap.stored.controllerModels, models, 'hidden saved models are retained, not summarized');
+    if (row.modelsVisible) assert.deepEqual(fields.find(f => f.id === 'controllerModels')!.options!.map(o => [o.value, o.label]), [['off', 'Off'], ['realistic', 'Realistic'], ['simple', 'Simple ray']]);
+  });
+}

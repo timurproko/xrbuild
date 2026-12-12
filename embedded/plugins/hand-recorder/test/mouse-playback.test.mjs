@@ -53,9 +53,9 @@ const shape = e => e.data.type === 'pointer' ? `${e.data.action}@${e.offsetMs}` 
 test('writer-created mouse clip normalizes losslessly with ordered state records through the sole reader', { skip: !apiFile }, async t => {
   const api = await import(pathToFileURL(apiFile).href), m = mouseTrack(), h = { ...track('hands'), trackId: 'hands' };
   const events = [
-    record(m, 0, 1, pointer('move', { x: -0 })),
-    record(m, 5, 2, pointer('down', { button: 3, buttons: 8, modifiers: 2 | 16 })),
-    record(m, 5, 3, { type: 'checkpoint', state: { ...neutral, held: ['button:3'], modifiers: 18, capture: 'cap-1' } }, 'boundary'),
+    record(m, 0, 1, pointer('move', { x: -0, modifiers: 16 })),
+    record(m, 5, 2, pointer('down', { button: 3, buttons: 8, modifiers: 2 | 1 })),
+    record(m, 5, 3, { type: 'checkpoint', state: { ...neutral, held: ['button:3'], modifiers: 3, capture: 'cap-1' } }, 'boundary'),
     record(m, 9, 4, pointer('wheel', { buttons: 8, wheel: { x: -3, y: 120, z: 0, unit: 'pixel' } })),
     record(m, 12, 5, pointer('up', { button: 3, buttons: 0 })),
     record(m, 13, 6, pointer('lost-capture')),
@@ -71,8 +71,8 @@ test('writer-created mouse clip normalizes losslessly with ordered state records
   const out = []; for await (const e of reader.events({ trackIds: ['mouse'] })) out.push(bridge.event(e));
   assert.deepEqual(out.map(e => e.clipSequence), [1,2,3,4,5,6,7,8,9]);
   assert.deepEqual(out.map(shape), ['move@0','down@5','checkpoint@5','wheel@9','up@12','lost-capture@13','focus@20','cancel@21','gap@30']);
-  assert.ok(Object.is(out[0].data.x, -0)); assert.equal(out[0].data.mapping, 'app-surface/3'); assert.equal(out[0].data.width, 1600); assert.equal(out[0].data.scale, 1.25);
-  assert.deepEqual(out[1].data.modifiers, { shift: false, ctrl: true, alt: false, meta: false, capsLock: true, numLock: false }); assert.equal(out[1].data.buttons, 8);
+  assert.ok(Object.is(out[0].data.x, -0)); assert.equal(out[0].data.modifiers.capsLock, true, 'CapsLock is carried on the CEF route'); assert.equal(out[0].data.mapping, 'app-surface/3'); assert.equal(out[0].data.width, 1600); assert.equal(out[0].data.scale, 1.25);
+  assert.deepEqual(out[1].data.modifiers, { shift: true, ctrl: true, alt: false, meta: false, capsLock: false, numLock: false }); assert.equal(out[1].data.buttons, 8);
   assert.deepEqual([out[3].data.wheelX, out[3].data.wheelY, out[3].data.wheelZ, out[3].data.wheelUnit], [-3, 120, 0, 'pixel']);
   assert.deepEqual(out.map(e => e.origin), ['source','source','boundary','source','source','source','boundary','cleanup','boundary']);
   assert.equal(out[1].originalPublishMs, 1005); assert.equal(out[1].sourceSequence, 2); assert.equal(out[2].data.state.held[0], 'button:3');
@@ -101,6 +101,10 @@ test('incompatible mouse tracks and events refuse before any gate is acquired', 
     [pointer('wheel', { wheel: { x: 0, y: 0, z: 1, unit: 'pixel' } }), /wheel Z/],
     [pointer('move', { pointerId: 2 }), /pointer identity/],
     [pointer('down', { buttons: 0 }), /button snapshot/],
+    // CapsLock cannot cross the five-button/fractional-wheel (DevTools) route: refused, never dropped.
+    [pointer('down', { button: 3, buttons: 8, modifiers: 16 }), /CapsLock is not representable/],
+    [pointer('move', { buttons: 16, modifiers: 16 }), /CapsLock is not representable/],
+    [pointer('wheel', { modifiers: 16, wheel: { x: 0, y: 0.5, z: 0, unit: 'pixel' } }), /CapsLock is not representable/],
     [{ type: 'checkpoint', state: { ...neutral, held: ['button:7'] } }, /checkpoint state/],
   ];
   for (const [data, error] of eventRefusals) {

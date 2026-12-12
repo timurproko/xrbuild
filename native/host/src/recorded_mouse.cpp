@@ -5,7 +5,9 @@
 namespace recordedinput {
 namespace mouse {
 namespace {
-const std::vector<std::string> kCleanup = {"pointerup", "mouseup", "click", "auxclick", "dblclick", "contextmenu", "drop", "dragend"};
+// Cleanup activation, plus the chorded pointermove/mousemove a cleanup up produces: live mouse is gated while a
+// cancellation or takeover plan is armed, so such moves are cleanup artifacts, never app input.
+const std::vector<std::string> kCleanup = {"pointerup", "mouseup", "click", "auxclick", "dblclick", "contextmenu", "drop", "dragend", "pointermove", "mousemove"};
 [[noreturn]] void refuse(const char* code) { throw std::invalid_argument(code); }
 bool finite(const Json& v) { return v.is_number() && std::isfinite(v.get<double>()); }
 int coordinate(double normalized, int size) {
@@ -74,6 +76,8 @@ Plan Policy::action(const Json& recorded, const Json& effect, int viewWidth, int
     e.type = type; e.buttons = held_; e.flags = mods | buttonFlags(held_);
     // Any back/forward state in this transition, or a fractional wheel, needs the five-button route.
     e.devtools = ((before | held_) & kExtraButtons) || e.button >= 3 || (type == NativeEvent::Wheel && (!integral(e.dx) || !integral(e.dy)));
+    // The DevTools `modifiers` field has no CapsLock bit: refuse instead of silently dropping it (state unchanged).
+    if (e.devtools && (mods & kCapsLock)) { held_ = before; refuse("unrepresentable-modifiers"); }
     plan.events.push_back(e); plan.expect.push_back(std::move(expect));
     lastX_ = e.x; lastY_ = e.y; lastFlags_ = e.flags; lastButtons_ = e.buttons; hasLast_ = true;
   };
