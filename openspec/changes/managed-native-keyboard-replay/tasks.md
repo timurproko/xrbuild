@@ -4,9 +4,9 @@ The four task groups match the four PR Implementation outcomes one-for-one, in t
 
 ## 1. Mouse replay hardening from the PR 193 review (F1–F3)
 
-- [ ] 1.1 Abandon a mouse takeover when its adopt operation is cancelled or misses a five-second native deadline bound to its token, keeping live resync. Add a policy regression and a real CEF regression using the fixture-only guard-hold command: the gate frees, the next adoption is not source-busy, and live input returns after neutral.
-- [ ] 1.2 Refuse CapsLock on mouse events that take the DevTools route (back/forward state or fractional wheel) in whole-clip preflight, in `recordedMouseRefusal` and in the native policy. Add owner, pure and native regressions, and document the refusal.
-- [ ] 1.3 Make the guard suppress cleanup `pointermove`/`mousemove` while a cancellation or takeover plan is armed. Add a real CEF regression: Stop during a back+left hold shows exactly one tagged pointercancel, no untagged pointermove, and no up, click or auxclick.
+- [x] 1.1 Abandon a mouse takeover when its adopt operation is cancelled or misses a five-second native deadline bound to its token, keeping live resync. Add a policy regression and a real CEF regression using the fixture-only guard-hold command: the gate frees, the next adoption is not source-busy, and live input returns after neutral.
+- [x] 1.2 Refuse CapsLock on mouse events that take the DevTools route (back/forward state or fractional wheel) in whole-clip preflight, in `recordedMouseRefusal` and in the native policy. Add owner, pure and native regressions, and document the refusal.
+- [x] 1.3 Make the guard suppress cleanup `pointermove`/`mousemove` while a cancellation or takeover plan is armed. Add a real CEF regression: Stop during a back+left hold shows exactly one tagged pointercancel, no untagged pointermove, and no up, click or auxclick.
 
 ## 2. Keyboard model, storage projection and reconstruction
 

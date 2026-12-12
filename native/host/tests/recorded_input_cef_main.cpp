@@ -18,6 +18,17 @@ class App : public CefApp {
   IMPLEMENT_REFCOUNTING(App);
  private: CefRefPtr<HostRenderer> renderer_;
 };
+// Fixture-only: `guard-hold` withholds the private guard's receipts (a stalled renderer) to prove deadlines.
+class FixtureClient : public HostClient {
+ public:
+  using HostClient::HostClient;
+  bool holdGuard = false;
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
+    const auto name = message->GetName().ToString();
+    if (holdGuard && (name == "recorded-input-mouse-armed" || name == "recorded-input-mouse-done")) return true;
+    return HostClient::OnProcessMessageReceived(browser, frame, source, message);
+  }
+};
 }
 int main(int argc, char** argv) {
   const auto bootstrap = recordedinput::environment();
@@ -33,7 +44,7 @@ int main(int argc, char** argv) {
   CefString(&settings.root_cache_path) = argv[2];
   if (!CefInitialize(args, settings, app, nullptr)) return 5;
   bool done = false;
-  CefRefPtr<HostClient> client(new HostClient(640, 480));
+  CefRefPtr<FixtureClient> client(new FixtureClient(640, 480));
   // The real document-owned mouse sink; the view is this fixture's own windowless surface.
   client->recordedInputLane = recordedinput::BrowserBridge::create(bootstrap, [modes] { return modes; }, [client](int& w, int& h) { return client->viewSize(w, h); });
   if (!client->recordedInputLane) return 6;
@@ -51,6 +62,7 @@ int main(int argc, char** argv) {
   HANDLE input = GetStdHandle(STD_INPUT_HANDLE); std::string pending;
   auto command = [&](const std::string& line) {
     int x = 0, y = 0; char kind[16] = {};
+    if (line == "guard-hold" || line == "guard-release") { client->holdGuard = line == "guard-hold"; std::cout << "@fixture " << line << std::endl; return; }
     if (line == "focus-lost") { client->recordedInputLane->mouseFocusLost(); std::cout << "@fixture focus-lost" << std::endl; return; }
     if (sscanf_s(line.c_str(), "live-%15s %d %d", kind, static_cast<unsigned>(sizeof(kind)), &x, &y) != 3) return;
     const std::string k = kind; const bool down = k == "down", up = k == "up";

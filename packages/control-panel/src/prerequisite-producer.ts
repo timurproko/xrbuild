@@ -109,7 +109,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Re-reviewed for the mouse review fixes: recorded_mouse.{cpp,h}, recorded_input_bridge.{cpp,h}, main.cpp and the
 // recorded-input CEF fixture add five-button/fractional DevTools routing, live-hold takeover at adoption and native
 // cleanup after core-lane loss. Restoring these inputs alone reproduces 18631d64df5d213a6f7e7cb27d72c59614bff1f87a3a78a126549122267e15a8.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'ce905a2ba7d6f06429b9d0639beae36042077b55e120439b092ad5488a3b7216';
+// Re-reviewed for the mouse review follow-ups F1-F3: recorded_mouse.cpp refuses CapsLock on the DevTools route and
+// suppresses chorded cleanup moves; recorded_input_bridge.cpp gives a takeover its own token-bound deadline, abandons it
+// on adopt cancel and disarms its guard; the CEF fixture executable gains the fixture-only guard-hold command and the
+// focused policy tests grow. Restoring these four inputs alone reproduces ce905a2ba7d6f06429b9d0639beae36042077b55e120439b092ad5488a3b7216.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'f3b00ebf78a43764f8430a928a9a1d189f1f18aa0c48c33a7e2d95eca2e504cc';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
