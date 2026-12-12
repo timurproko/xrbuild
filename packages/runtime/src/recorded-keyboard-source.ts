@@ -65,7 +65,8 @@ export function recordedKeyboardCharText(text: string): boolean {
 }
 const clipboard = (d: KeyRecord) => {
   const m = d.modifiers;
-  return (m.ctrl || m.meta) && ['KeyC', 'KeyV', 'KeyX'].includes(d.code) || d.code === 'Insert' && (m.shift || m.ctrl) || d.code === 'Delete' && m.shift;
+  // Ctrl+Alt is AltGr (ordinary typing), never a clipboard shortcut.
+  return (m.ctrl && !m.alt || m.meta) && ['KeyC', 'KeyV', 'KeyX'].includes(d.code) || d.code === 'Insert' && (m.shift || m.ctrl) || d.code === 'Delete' && m.shift;
 };
 /** Whole-clip preflight for one record; refusals happen before any gate. Replay never touches the OS clipboard. */
 export function recordedKeyboardRefusal(d: RecordedKeyboard): string | null {
@@ -77,6 +78,8 @@ export function recordedKeyboardRefusal(d: RecordedKeyboard): string | null {
     return null;
   }
   if (d.compositionId === null && d.route === 'text' && d.inputType !== 'insertText') return 'unsupported-text-edit';
+  // Lone surrogates refuse in every text record, evidence-only included (the normalizer's rule).
+  if (loneSurrogate(d.text)) return 'unrepresentable-text';
   const route = recordedKeyboardTextRoute(d);
   if (route === 'char' && !recordedKeyboardCharText(d.text)) return 'unrepresentable-text';
   if (['commit-text', 'ime-commit'].includes(route) && (d.text.length === 0 || loneSurrogate(d.text))) return 'unrepresentable-text';
@@ -101,11 +104,15 @@ export class RecordedKeyboardState {
   private digital = new RecordedDigitalState(); private codecs = new RecordedInputCodecs();
   private current = 0; private started = false; private textDone = false; private composing = false;
   private keydown = false; private prevented = false; private mods = neutral();
+  /** The restored checkpoint had an open composition: it is history, so no transaction may open until a fresh start. */
+  private historicalComposition = false;
   snapshot() { return { ...this.digital.snapshot(), transaction: this.current, started: this.started, composing: this.composing }; }
   /** Storage checkpoint (bridge convention) as blocked history. */
-  restore(state: CheckpointState) { const { composition: _, ...cp } = recordedKeyboardCheckpoint(state); this.restoreDigital(cp); }
+  restore(state: CheckpointState) {
+    const { composition, ...cp } = recordedKeyboardCheckpoint(state); this.restoreDigital(cp); this.historicalComposition = composition;
+  }
   /** Already-translated digital checkpoint (shared conformance traces). */
-  restoreDigital(cp: RecordedDigitalCheckpoint) { this.digital.restore(cp); this.current = 0; this.reset(); }
+  restoreDigital(cp: RecordedDigitalCheckpoint) { this.digital.restore(cp); this.current = 0; this.reset(); this.historicalComposition = false; }
   neutralize(reason: string) { const effects = this.digital.neutralize(reason); this.reset(); return effects as RecordedKeyboardEffect[]; }
   /** The guard reported the last delivered keydown as default-prevented: its CHAR is suppressed, as the browser would. */
   keyPrevented() { if (this.keydown) this.prevented = true; }
@@ -132,8 +139,14 @@ export class RecordedKeyboardState {
     }
     const before = this.digital.snapshot();
     this.digital.apply(d, silent); // route-conflict and commit bookkeeping; its text effects are superseded by the table below
-    if (silent) { this.open(d.transactionId, false); return []; }
-    if (d.transactionId !== this.current) this.open(d.transactionId, d.phase === 'start' && before.known && before.focused && d.transactionId > before.lastCommitted);
+    const closesComposition = d.compositionId !== null && (d.phase === 'commit' || d.phase === 'cancel');
+    if (silent) { this.open(d.transactionId, false); if (closesComposition) this.historicalComposition = false; return []; }
+    // Only a real start opens a deliverable transaction: a composition only at compositionstart, never inside a
+    // composition the restored checkpoint left open (its later records are history, never committed).
+    const fresh = d.phase === 'start' && (d.compositionId === null ? !this.historicalComposition : d.inputType === 'compositionstart');
+    if (d.transactionId !== this.current) this.open(d.transactionId, fresh && before.known && before.focused && d.transactionId > before.lastCommitted);
+    if (d.transactionId !== this.current) return []; // an older transaction's record is evidence, whatever the current state
+    if (closesComposition) this.historicalComposition = false;
     if (!this.started) return [];
     const route = recordedKeyboardTextRoute(d), id = d.transactionId;
     const closing = d.phase === 'commit' || d.phase === 'cancel';
@@ -151,5 +164,5 @@ export class RecordedKeyboardState {
     if (id < this.current) return;
     if (id > this.current) { this.current = id; this.started = deliverable; this.textDone = false; this.composing = false; }
   }
-  private reset() { this.started = false; this.textDone = false; this.composing = false; this.keydown = false; this.prevented = false; this.mods = neutral(); }
+  private reset() { this.historicalComposition = false; this.started = false; this.textDone = false; this.composing = false; this.keydown = false; this.prevented = false; this.mods = neutral(); }
 }

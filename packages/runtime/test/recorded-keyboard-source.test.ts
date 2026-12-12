@@ -98,6 +98,27 @@ test('seek into an open composition or a minute-long hold never sends history; n
   assert.equal(new RecordedKeyboardState().snapshot().known, true);
 });
 
+test('silent history blocks every transaction it touches: a composition seeked at any record never types', () => {
+  // Reconstructed history is applied to the keyboard model itself, then the live tail (review B2).
+  const records: RecordedKeyboard[] = [key('down', 'KeyN', { key: 'Process' }), ime('start', 1, 'compositionstart'), ime('update', 1, 'compositionupdate', 'に'),
+    ime('update', 1, 'insertCompositionText', 'に'), ime('update', 1, 'compositionupdate', 'にほ'), key('up', 'KeyN', { key: 'Process' }), ime('commit', 1, 'compositionend', '日本')];
+  for (let cut = 2; cut < records.length; cut++) {
+    const s = fresh(); const out: RecordedKeyboardEffect[] = [];
+    records.forEach((r, i) => { const e = s.apply(r, i < cut); if (i < cut) assert.deepEqual(e, [], 'history sends nothing'); else out.push(...e); });
+    assert.deepEqual(kinds(out).filter(k => k.startsWith('ime-')), [], `cut ${cut}`);
+  }
+  // A key-route start seen only as history is blocked too, so its live commit types nothing.
+  const s = fresh(); s.apply(key('down'), true); s.apply(text('start', 1, 'insertText', { route: 'text' }), true);
+  assert.deepEqual(s.apply(text('commit', 1, 'insertText', { route: 'text' })), []);
+  // A checkpoint that leaves a composition open blocks its later records even when the first live one looks like a start.
+  const open = new RecordedKeyboardState(); open.restore({ ...neutral, composition: 'に' } as any);
+  assert.deepEqual([...open.apply(ime('start', 1, 'insertCompositionText', 'に')), ...open.apply(ime('update', 1, 'compositionupdate', 'にほ')), ...open.apply(ime('commit', 1, 'compositionend', '日本'))], []);
+  // A live checkpoint during a delivered composition is not a restore: the composition still commits once.
+  const live = fresh(); live.apply(ime('start', 1, 'compositionstart'));
+  live.state({ action: 'checkpoint', state: { ...neutral, composition: 'に' } } as any);
+  assert.deepEqual(kinds(live.apply(ime('commit', 1, 'compositionend', '日本'))), ['ime-commit:日本']);
+});
+
 test('recorded blur, cancel and gap neutralize and block open transactions; focus re-arms only fresh input', () => {
   const s = fresh();
   s.apply(key('down')); s.apply(ime('start', 1, 'compositionstart')); s.apply(ime('update', 1, 'compositionupdate', 'k'));

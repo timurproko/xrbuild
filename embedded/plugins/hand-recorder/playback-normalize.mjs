@@ -110,8 +110,9 @@ const modifiers = bits => ({ shift: !!(bits & 1), ctrl: !!(bits & 2), alt: !!(bi
 function keyboardKey(d) {
   if (!KEY_CODES.has(d.code)) throw Error('Keyboard code is not representable');
   const m = modifiers(d.modifiers);
-  // Replay never reads or writes the OS clipboard: clipboard shortcuts are refused, not reproduced.
-  if (d.type === 'down' && ((m.ctrl || m.meta) && ['KeyC','KeyV','KeyX'].includes(d.code) || d.code === 'Insert' && (m.shift || m.ctrl) || d.code === 'Delete' && m.shift)) throw Error('Keyboard clipboard shortcut is not replayable');
+  // Replay never reads or writes the OS clipboard: clipboard shortcuts are refused, not reproduced. Ctrl+Alt is AltGr
+  // (ordinary typing such as Polish c-acute), never a clipboard shortcut.
+  if (d.type === 'down' && ((m.ctrl && !m.alt || m.meta) && ['KeyC','KeyV','KeyX'].includes(d.code) || d.code === 'Insert' && (m.shift || m.ctrl) || d.code === 'Delete' && m.shift)) throw Error('Keyboard clipboard shortcut is not replayable');
   return { type: 'key', action: d.type, code: d.code, key: d.key, location: d.location, repeat: d.repeat, modifiers: m, transactionId: null, route: 'key' };
 }
 const loneSurrogate = text => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
@@ -120,9 +121,14 @@ function keyboardText(d) {
   const route = d.route === 'native-default' ? 'key' : 'text';
   // Paste, drop and replacement edits (and any other keyless edit) are refused in this slice.
   if (!composition && route === 'text' && d.inputType !== 'insertText') throw Error('Keyboard text edit is not replayable');
-  const phase = d.phase === 'intent' ? (d.isComposing ? 'update' : 'start') : d.phase === 'composition' ? (d.inputType === 'compositionstart' ? 'start' : 'update') : d.phase === 'character' ? 'update' : d.phase;
+  // In the composition family only compositionstart starts a transaction: a seek into an open composition can then
+  // never open its later records as a new deliverable transaction.
+  const phase = d.phase === 'intent' ? (composition ? 'update' : 'start') : d.phase === 'composition' ? (d.inputType === 'compositionstart' ? 'start' : 'update') : d.phase === 'character' ? 'update' : d.phase;
   if (!composition && route === 'key' && phase === 'start' && d.inputType === 'insertText'
     && (d.text.length === 0 || d.text.length > 32 || /[\u0000-\u001f\u007f-\u009f]/.test(d.text) || loneSurrogate(d.text))) throw Error('Keyboard character text is not representable');
   if (loneSurrogate(d.text)) throw Error('Keyboard text is not representable');
+  // The same whole-clip refusals as the runtime: a delivered commit needs text (no refusal can first appear after the gate).
+  if (d.text.length === 0 && phase === 'commit' && (composition ? d.inputType === 'compositionend' : route === 'text' && d.inputType === 'insertText')
+    || d.text.length === 0 && !composition && route === 'text' && phase === 'start') throw Error('Keyboard text is not representable');
   return { type: 'text', phase, transactionId: d.transactionSequence, text: d.text, inputType: d.inputType, compositionId: composition ? `ime-${d.transactionSequence}` : null, route };
 }

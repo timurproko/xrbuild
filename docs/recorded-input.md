@@ -394,7 +394,7 @@ track refuses as mixed until the mixed-transport slice. The recorder normalizer 
 | key `layout` | not transported: provenance in the immutable file; the native receipt check is the layout guard |
 | text `transactionSequence` | `transactionId` (positive, increasing, the same for every record of the transaction) |
 | text `route` `native-default` / `committed-edit` | `route` `key` / `text` |
-| text `phase` | `intent` → `start` (`update` when `isComposing`); `composition` → `start` for `compositionstart`, else `update`; `character` → `update`; `commit`/`cancel` unchanged |
+| text `phase` | `intent` → `start` (`update` in the composition family); `composition` → `start` for `compositionstart`, else `update`; `character` → `update`; `commit`/`cancel` unchanged |
 | composition family (`inputType` starting with `composition`, `insertCompositionText`, `deleteCompositionText`, or `isComposing`) | `compositionId: 'ime-<transactionSequence>'`, otherwise `null` |
 | checkpoint, focus, cancel, gap, clock-segment | ordered state records, as for mouse |
 
@@ -425,20 +425,23 @@ and `NumpadEnter`. The normalizer's `KEYBOARD_CODES` and the runtime's `RECORDED
 
 Other `route: key` edits (`delete*`, `history*`, `format*`) come from the replayed keydown's own native default. A
 transaction delivers only when its start was delivered in the current timeline generation (a delivered keydown that
-carries its `transactionId` also starts it); its text is sent once, so a duplicate record never types again. A `CHAR`
+carries its `transactionId` also starts it); its text is sent once, so a duplicate record never types again. In the
+composition family only `compositionstart` starts a transaction, and a record of an older transaction is evidence. A `CHAR`
 needs the latest keydown of the generation to have been delivered. When the guard reports that keydown as
 default-prevented, the `CHAR` is planned empty and reported as suppressed, as Chromium drops it.
 
 **Refused before any gate.** Whole-clip preflight (normalizer, `recordedKeyboardRefusal`, and the native policy)
 refuses paste, drop, replacement and other keyless edits (`route: text` other than composition or plain
-`insertText`); clipboard shortcuts (Ctrl or Meta with `KeyC`/`KeyV`/`KeyX`, Shift+Insert, Ctrl+Insert, Shift+Delete);
+`insertText`); clipboard shortcuts (Ctrl or Meta with `KeyC`/`KeyV`/`KeyX`, Shift+Insert, Ctrl+Insert, Shift+Delete;
+Ctrl+Alt is AltGr typing, never a clipboard shortcut); a keyless commit with empty text; a lone surrogate in any text record;
 codes outside the admitted list (including `NumLock`); `CHAR` text that is empty, longer than 32 UTF-16 units, a
 control character or a lone surrogate; NumLock modifiers; more than one keyboard track; and a mixed supported kind.
 
 **Reconstruction.** Keyboard uses the same digital branch as mouse: the latest checkpoint strictly before the
 position, then every later record silently, including the checkpoint's whole equal-offset group, within 65,536
 records and five wall seconds. Silent history blocks held keys and modifiers and every transaction it sees, and sends
-no key, character or IME call. A historically open composition therefore never commits. Unknown state stays disarmed
+no key, character or IME call. A historically open composition therefore never commits: a restored checkpoint whose
+`composition` is non-null blocks its later records until it closes, whatever the first live record is. Unknown state stays disarmed
 until a known checkpoint arrives. Recorded blur, cancel and gap records neutralize and block open transactions.
 
 **Pure evidence only.** `packages/runtime/test/recorded-keyboard-source.test.ts` binds the published `keyboard`
