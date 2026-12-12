@@ -19,7 +19,7 @@ import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
 import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionReservation } from './hand-acquisition.ts';
 import type { RawHandPublicationBroker, RawProducer, RawSource } from './raw-hand-publications.ts';
 import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
-import type { DeliveredAppInputBroker, DeliveredProducer, DeliveredRoute } from './delivered-app-input.ts';
+import type { AppliedPauseCommand, AppliedPauseResult, DeliveredAppInputBroker, DeliveredProducer, DeliveredRoute } from './delivered-app-input.ts';
 import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorded-input-native.ts';
 import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
@@ -248,6 +248,33 @@ export function sendSetPause(channelUrl: string, paused: boolean, Socket: typeof
   });
 }
 
+export const SET_APPLIED_PAUSE = 108, APPLIED_PAUSE_STATUS = 109, PAUSE_APPLIED = 20;
+export function encodeAppliedPause(type: typeof SET_APPLIED_PAUSE | typeof APPLIED_PAUSE_STATUS, value: object): Uint8Array {
+  const text = Buffer.from(JSON.stringify(value)); if (text.length > 4096) throw new Error('Pause command too large');
+  const b = new Uint8Array(16 + text.length); b[0] = type; b[1] = 2; b.set(text, 16); return b;
+}
+/** One applied-Pause exchange on a short-lived host channel client: resolves with the first kPauseApplied result that
+ * `match` accepts (older retained or other commands' results are ignored), rejects when none arrives in time. */
+export type AppliedPauseExchange = (channelUrl: string, type: typeof SET_APPLIED_PAUSE | typeof APPLIED_PAUSE_STATUS, value: object, match: (result: AppliedPauseResult) => boolean) => Promise<AppliedPauseResult>;
+export function exchangeAppliedPause(channelUrl: string, type: typeof SET_APPLIED_PAUSE | typeof APPLIED_PAUSE_STATUS, value: object, match: (result: AppliedPauseResult) => boolean, Socket: typeof WebSocket = WebSocket, ms = 3000): Promise<AppliedPauseResult> {
+  return new Promise((resolve, reject) => {
+    const ws = new Socket(channelUrl);
+    const timer = setTimeout(() => { ws.close(); reject(new Error('the host did not report the Pause result within 3 s')); }, ms);
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => { ws.send(encodeAppliedPause(type, value)); };
+    ws.onmessage = event => {
+      if (!(event.data instanceof ArrayBuffer)) return; const bytes = new Uint8Array(event.data);
+      if (bytes.length < 17 || bytes.length > 16 + 32768 || bytes[0] !== PAUSE_APPLIED || bytes[1] !== 2) return;
+      let result: AppliedPauseResult; try { result = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(16))); } catch { return; }
+      if (!result || typeof result !== 'object' || result.kind !== 'control' || !match(result)) return;
+      clearTimeout(timer); ws.close(); resolve(result);
+    };
+    ws.onerror = () => { clearTimeout(timer); ws.close(); reject(new Error('cannot reach the host channel')); };
+  });
+}
+/** Host-applied Pause for a run whose delivered-input observer hook owns Pause. State changes only from receipts. */
+interface AppliedPauseRun { producer: DeliveredProducer; runEpoch: string; documentEpoch: string | null; sourceEpoch: string | null; revision: number; commandId: string | null; paused: boolean; pending: AppliedPauseCommand | null }
+
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const s = net.createServer();
@@ -346,6 +373,7 @@ export class HostRunner extends EventEmitter {
   rawPublications: RawHandPublicationBroker | null = null;
   deliveredInputs: DeliveredAppInputBroker | null = null;
   private deliveredObserver: DeliveredProducer | null = null;
+  private appliedPause: AppliedPauseRun | null = null;
   recordedInputs: RecordedInputBroker | null = null;
   private nativeInput: ManagedNativeInputRun | null = null;
   private rawObserver: RawProducer | null = null;
@@ -556,7 +584,7 @@ export class HostRunner extends EventEmitter {
         const marker = line.indexOf('@delivered ');
         if (marker >= 0) {
           if (marker > 0) this.onHostLine(line.slice(0, marker));
-          try { if (line.length - marker > 4096) throw new Error(); delivered?.attach(JSON.parse(line.slice(marker + 11))); }
+          try { if (line.length - marker > 4096) throw new Error(); delivered?.attach(JSON.parse(line.slice(marker + 11))); if (delivered && this.deliveredObserver === delivered) this.adoptAppliedPause(delivered); }
           catch { delivered?.close('runtime-unsupported'); }
           return;
         }
@@ -586,7 +614,7 @@ export class HostRunner extends EventEmitter {
       current();
       if (this.host === host && host.exitCode === null) { this.set({ phase: 'running' }); this.rawObserver?.running(); }
     } catch (e) {
-      this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null;
+      this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null; this.appliedPause = null;
       this.nativeInput?.close(); this.nativeInput = null;
       this.rawObserver?.close('source-retired'); this.rawObserver = null;
       // Join this launch's child, not whatever a later launch may have installed. A kill
@@ -631,7 +659,7 @@ export class HostRunner extends EventEmitter {
     out.flush();
     if (this.host !== host) return;
     this.host = null;
-    this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null;
+    this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null; this.appliedPause = null;
     this.nativeInput?.close(); this.nativeInput = null;
     this.rawObserver?.close('source-retired'); this.rawObserver = null;
     this.stopDev();
@@ -663,7 +691,7 @@ export class HostRunner extends EventEmitter {
     const input = this.nativeInput, observation = this.rawObserver, reservation = this.handReservation;
     const preview = this.preview, host = this.host, closed = this.hostClosed, dev = this.dev, projectId = this.s.projectId!;
     this.nativeInput = null; this.rawObserver = null; this.handReservation = null;
-    this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null;
+    this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null; this.appliedPause = null;
     await input?.stop(); // actual cleanup while the old document and live producer still exist
     observation?.close('source-retired');
     await reservation?.close();
@@ -753,9 +781,59 @@ export class HostRunner extends EventEmitter {
     this.set({ cameraView: enabled });
   }
 
+  /** The host printed its observer receipt: from now on its document hook owns Pause (the host never sends kPause=1). */
+  adoptAppliedPause(producer: DeliveredProducer): void {
+    const run: AppliedPauseRun = { producer, runEpoch: producer.info.runEpoch, documentEpoch: null, sourceEpoch: null, revision: 0, commandId: null, paused: false, pending: null };
+    this.appliedPause = run;
+    // The document's own in-band record confirms an edge even when the host result is lost or held.
+    producer.onControl = event => { if (this.appliedPause === run && event.phase === 'applied') this.settleAppliedPause(run, { kind: 'control', runEpoch: run.runEpoch, phase: 'applied', commandId: event.commandId, revision: event.revision, paused: event.paused, documentEpoch: event.documentEpoch, sequence: event.sequence }); };
+  }
+  private settleAppliedPause(run: AppliedPauseRun, result: AppliedPauseResult): void {
+    const pending = run.pending; if (!pending || this.appliedPause !== run || result.runEpoch !== run.runEpoch) return;
+    const own = result.commandId === pending.commandId && result.revision === pending.revision;
+    if (result.phase === 'applied' && own && result.paused === pending.paused) { run.revision = pending.revision; run.commandId = pending.commandId; run.paused = pending.paused; }
+    else if ((result.phase === 'refused' && own) || (result.phase === 'status' && result.status === 'unknown' && result.commandId === pending.commandId)) {
+      // Not applied: the host's own applied state stays authoritative (a refusal consumes no state).
+      const applied = result.applied; if (!applied || typeof applied.paused !== 'boolean' || !Number.isSafeInteger(applied.revision)) return;
+      run.revision = applied.revision; run.commandId = applied.commandId; run.paused = applied.paused;
+    } else return;
+    run.pending = null; if (result.phase !== 'status') run.producer.receipt(result);
+    this.addLog(`[panel] ${run.paused ? 'paused' : 'resumed'} the app (applied revision ${run.revision})`);
+    this.set({ paused: run.paused, ...(this.s.capture ? { capture: { ...this.s.capture, pauseKnown: true, changedAtMs: performance.now() } } : {}) });
+  }
+  private async reconcileAppliedPause(run: AppliedPauseRun, url: string, exchange: AppliedPauseExchange): Promise<void> {
+    const pending = run.pending; if (!pending) return;
+    // One status query keyed by the command: never a resend.
+    try { this.settleAppliedPause(run, await exchange(url, APPLIED_PAUSE_STATUS, { commandId: pending.commandId }, r => r.runEpoch === run.runEpoch && r.commandId === pending.commandId)); } catch { /* still unknown */ }
+  }
+  private async setAppliedPaused(run: AppliedPauseRun, paused: boolean, exchange: AppliedPauseExchange): Promise<void> {
+    const epoch = this.startEpoch, url = this.s.channelUrl!;
+    const current = () => this.startEpoch === epoch && this.s.phase === 'running' && this.s.channelUrl === url && this.appliedPause === run;
+    if (run.pending) { await this.reconcileAppliedPause(run, url, exchange); if (!current()) throw new Error('Pause target retired'); if (run.pending) throw new Error('Previous Pause application is unverified'); }
+    let command: AppliedPauseCommand;
+    try { command = run.producer.command(paused); }
+    catch (error) {
+      if ((error as Error).message === 'control-uncertain') throw new Error('Previous Pause application is unverified');
+      // Observation retired: the hook still owns Pause for the same document; its receipts still decide the state.
+      if (!run.documentEpoch || !run.sourceEpoch) throw new Error('the app has no registered document yet');
+      command = { version: 1, runEpoch: run.runEpoch, documentEpoch: run.documentEpoch, sourceEpoch: run.sourceEpoch, commandId: randomUUID(), revision: run.revision + 1, baseRevision: run.revision, paused };
+    }
+    run.documentEpoch = command.documentEpoch; run.sourceEpoch = command.sourceEpoch; run.revision = command.baseRevision; run.pending = command;
+    // Uncertainty is published at intent, before anything is sent.
+    if (this.s.capture) this.set({ capture: { ...this.s.capture, pauseKnown: false, changedAtMs: performance.now() } });
+    let result: AppliedPauseResult | null = null;
+    try { result = await exchange(url, SET_APPLIED_PAUSE, command, r => r.runEpoch === run.runEpoch && r.commandId === command.commandId && r.revision === command.revision && (r.phase === 'applied' || r.phase === 'refused')); }
+    catch { if (current()) await this.reconcileAppliedPause(run, url, exchange); }
+    if (!current()) throw new Error('Pause target retired');
+    if (result) this.settleAppliedPause(run, result);
+    if (run.pending === command) throw new Error('Pause application was not confirmed');
+    if (result?.phase === 'refused') throw new Error(`Pause refused: ${result.reason ?? 'refused'}`);
+  }
+
   /** Pause holds the running app's frame loop; the last frame stays on screen until Resume. */
-  async setPaused(paused: boolean, send = sendSetPause): Promise<void> {
+  async setPaused(paused: boolean, send = sendSetPause, exchange: AppliedPauseExchange = exchangeAppliedPause): Promise<void> {
     if (this.s.phase !== 'running' || !this.s.channelUrl) throw new Error('no native app is running');
+    if (this.appliedPause) return this.setAppliedPaused(this.appliedPause, paused, exchange);
     const epoch=this.startEpoch,url=this.s.channelUrl;
     const current=()=>this.startEpoch===epoch&&this.s.phase==='running'&&this.s.channelUrl===url;
     const work=this.pauseWork.catch(()=>{}).then(async()=>{

@@ -98,7 +98,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // deadline fault, new terminal reasons and fixture-only hold/delay commands. No consumer, resource, pin or recipe change.
 // Re-reviewed after applied Desktop Pause: the observer's document frame hook, kSetAppliedPause/kAppliedPauseStatus/
 // kPauseApplied host channel ids and decoders, main.cpp routing (no kPause=1 for hooked runs) and fixture commands.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'eda52ec46bd96d95e84122f4f348bebdb744a61f7b638dae647f0155233050f0';
+// Re-reviewed after the applied-Pause panel fixture: the delivered-input-tests target links status_report.cpp and runs a
+// loopback host channel stand-in. Production consumers, resources, pins and recipes are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'f9a53cc0c04a5fb8ee525a7468dcb30006f0beda34e8cc27bc43e1d130b60b67';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

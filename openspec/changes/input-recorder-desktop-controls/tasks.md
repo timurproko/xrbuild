@@ -15,9 +15,9 @@ Read design.md "Start here" first. Synthetic events only; no clip writing, recor
 
 ## 3. The panel publishes uncertainty at intent, reconciles lost or held results and retires unconfirmed authority after five seconds
 
-- [ ] 3.1 Add `DeliveredProducer.control` with intent watermark, `known:false`, handle intent events, broker validation of `control` records, duplicate/conflicting command handling, stale/newer/replacement fences and status reconciliation without resend.
-- [ ] 3.2 Route `host-runner.setPaused` through it for bootstrapped runs, derive capture `paused`/`pauseKnown` only from receipts, and retire the source with `control-unconfirmed` after 5000 monotonic ms while the run keeps going.
-- [ ] 3.3 Unit tests with an injected clock for both edges (lost result, held 1.5 s then confirmed without backfill, held past 5 s, newer refused while uncertain, stale ignored, duplicate cached, replacement) and the authenticated host-runner plus native-fixture panel test.
+- [x] 3.1 Add `DeliveredProducer.control` with intent watermark, `known:false`, handle intent events, broker validation of `control` records, duplicate/conflicting command handling, stale/newer/replacement fences and status reconciliation without resend.
+- [x] 3.2 Route `host-runner.setPaused` through it for bootstrapped runs, derive capture `paused`/`pauseKnown` only from receipts, and retire the source with `control-unconfirmed` after 5000 monotonic ms while the run keeps going.
+- [x] 3.3 Unit tests with an injected clock for both edges (lost result, held 1.5 s then confirmed without backfill, held past 5 s, newer refused while uncertain, stale ignored, duplicate cached, replacement) and the authenticated host-runner plus native-fixture panel test.
 
 ## 4. Sources report captureReady:true only with verified applied-control participation
 

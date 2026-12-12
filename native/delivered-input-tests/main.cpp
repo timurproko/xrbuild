@@ -6,6 +6,10 @@
 #include "cef_client.h"
 #include "app_scheme.h"
 #include "native_input.h"
+#include "status_report.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
+#include "include/base/cef_callback.h"
 
 class FixtureApp : public CefApp {
  public:
@@ -52,8 +56,21 @@ int main(int argc, char** argv) {
   client->onConsole = [](const std::string& line) { std::cerr << "[fixture page] " << line << '\n'; };
   client->onLoadError = [](const std::string& line) { std::cerr << "[fixture load] " << line << '\n'; };
   client->deliveredInput = std::make_shared<deliveredinput::Browser>(bootstrap);
-  // The fixture's stand-in for the host channel: the same results the host publishes as kPauseApplied.
-  client->deliveredInput->onControl = [](const nlohmann::json& result) { std::cout << "@control " << result.dump() << '\n'; };
+  // A real loopback host channel carrying the production command/result messages, routed as main.cpp routes them, so
+  // the panel's own exchange reaches the observer hook. Results are also printed for direct fixture commands.
+  channel::Server hostChannel;
+  hostChannel.onMessage = [&client](const uint8_t* d, size_t n) {
+    for (const uint8_t type : {uint8_t(channel::kSetAppliedPause), uint8_t(channel::kAppliedPauseStatus)}) {
+      std::string text; if (!decodeAppliedPause(d, n, type, &text)) continue;
+      CefPostTask(TID_UI, CefCreateClosureTask(base::BindOnce([](CefRefPtr<FixtureClient> client, uint8_t type, std::string text) {
+        if (!client->deliveredInput) return; const auto json = nlohmann::json::parse(text, nullptr, false);
+        if (type == channel::kSetAppliedPause) client->deliveredInput->setAppliedPause(json); else client->deliveredInput->appliedPauseStatus(json);
+      }, client, type, std::move(text)))); return;
+    }
+  };
+  if (!hostChannel.start()) return 7;
+  client->deliveredInput->onControl = [&hostChannel](const nlohmann::json& result) { const auto text = result.dump(); std::cout << "@control " << text << '\n'; hostChannel.publish(channel::kPauseApplied, text.data(), text.size()); };
+  std::cout << "@channel " << hostChannel.url() << '\n';
   if (!client->deliveredInput->start()) return 5;
   client->focus(true); // Virtual browser focus only: no foreground activation or OS input injection.
   std::cout << "@delivered " << client->deliveredInput->receipt().dump() << '\n';
@@ -133,6 +150,6 @@ int main(int argc, char** argv) {
     Sleep(2);
   }
   client->close(); for (int i = 0; i < 500 && !client->closed(); ++i) { CefDoMessageLoopWork(); Sleep(2); }
-  client->clearTrace(); client->deliveredInput.reset(); client = nullptr; app = nullptr; CefShutdown();
+  hostChannel.stop(); client->clearTrace(); client->deliveredInput.reset(); client = nullptr; app = nullptr; CefShutdown();
   return done ? 0 : 6;
 }

@@ -10,6 +10,7 @@ import { LineSplitter } from '../src/jobs.ts';
 import { connectRawObserver } from '../src/raw-hand-socket.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
+import { HostRunner } from '../src/host-runner.ts';
 // The ordinary managed host build produces this harness next to the host; no second build recipe.
 const exe = process.env.XRB_DELIVERED_INPUT_FIXTURE ?? (process.platform === 'win32' && process.env.XRB_TEST_NATIVE_WORKSPACE ? path.join((await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE)).releaseDir, 'delivered-input-tests.exe') : undefined);
 const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/delivered-input-native');
@@ -25,9 +26,9 @@ async function launch() {
   const broker = new DeliveredAppInputBroker(undefined, (url, boot, callbacks, now) => connectRawObserver(url, boot, { ...callbacks, packet(bytes) { const text = bytes.subarray(80).toString(); if (trace.length < 32 || text.includes('"kind":"register"') && trace.length < 64) trace.push(text); callbacks.packet(bytes); } }, now)), owner = new AbortController(), api = broker.capability({ signal: owner.signal });
   const producer = broker.createProducer({ targetId: 'fixture', runEpoch: 'native-run', surfaceId: 'root', url: 'https://app.local/index.html', enabledKinds: ['mouse', 'keyboard'], origin: 'http://127.0.0.1:5180', routes: [{ surfaceId: 'root', url: 'https://app.local/index.html', enabledKinds: ['mouse', 'keyboard'] }, { surfaceId: 'child', url: 'https://app.local/child.html', enabledKinds: ['keyboard'] }] });
   const child = spawn(exe!, [app, path.join(home, 'cache')], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, APP_DELIVERED_INPUT: JSON.stringify(producer.bootstrap) } });
-  let loaded = 0, output = '', ended = false; const controls: any[] = [];
+  let loaded = 0, output = '', ended = false, channelUrl = ''; const controls: any[] = [];
   const closed = once(child, 'close'); child.once('close', () => { ended = true; });
-  const split = new LineSplitter(line => { if (line.startsWith('@delivered ')) producer.attach(JSON.parse(line.slice(11))); else if (line === '@loaded') loaded++; else if (line.startsWith('@control ')) controls.push(JSON.parse(line.slice(9))); else output += line + '\n'; });
+  const split = new LineSplitter(line => { if (line.startsWith('@delivered ')) producer.attach(JSON.parse(line.slice(11))); else if (line === '@loaded') loaded++; else if (line.startsWith('@control ')) controls.push(JSON.parse(line.slice(9))); else if (line.startsWith('@channel ')) channelUrl = line.slice(9); else output += line + '\n'; });
   child.stdout.setEncoding('utf8').on('data', data => split.push(data)); child.stderr.setEncoding('utf8').on('data', data => { output += data; });
   child.on('error', error => { output += error.message; });
   const send = (command: string) => child.stdin.write(command + '\n');
@@ -37,13 +38,13 @@ async function launch() {
     owner.abort(); broker.close(); split.flush();
     assert.equal(ended, true, output); assert.equal(child.exitCode, 0, output);
   };
-  return { api, send, trace, finish, controls, get output() { return output; }, get loaded() { return loaded; }, get ended() { return ended; } };
+  return { api, send, trace, finish, controls, producer, get channelUrl() { return channelUrl; }, get output() { return output; }, get loaded() { return loaded; }, get ended() { return ended; } };
 }
 test('real native document registers, delivers typing and fences document replacement', { skip }, async () => {
   const f = await launch(), { api, send, trace } = f;
   try {
     await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
-    const source = api.sources().sources[0]; assert.equal(source.runEpoch, 'native-run'); assert.equal(source.captureReady, false); assert.deepEqual(source.control, { supported: false }); assert.equal(source.focused, true);
+    const source = api.sources().sources[0]; assert.equal(source.runEpoch, 'native-run'); assert.equal(source.captureReady, false); assert.deepEqual(source.control, { supported: true, paused: false, known: true, revision: 0, commandId: null, appliedSequence: null }); assert.equal(source.focused, true);
     assert.equal(api.sources().sources.length, 1); send('forged'); await wait(() => f.output.includes('@forged-done'), 'No wrong-frame receipt'); assert.equal(api.sources().sources[0].sourceId, source.sourceId);
     const handle = api.observe(source);
     type Seen = DeliveredPublication & { data: Record<string, any> };
@@ -191,12 +192,16 @@ test('the document frame hook applies Pause/Resume with in-band frontiers, fence
   try {
     await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
     const source = api.sources().sources[0], handle = api.observe(source);
-    const command = (commandId: string, revision: number, paused: boolean, extra = {}) => send('pause ' + JSON.stringify({ version: 1, runEpoch: 'native-run', documentEpoch: source.documentEpoch, sourceEpoch: source.sourceEpoch, commandId, revision, baseRevision: revision - 1, paused, ...extra }));
+    // A real edge goes through the producer (intent first); fenced probes are crafted directly and must change nothing.
+    const command = (commandId: string, revision: number, paused: boolean, extra?: object) => {
+      if (!extra) { const c = f.producer.command(paused, commandId); assert.equal(c.revision, revision); send('pause ' + JSON.stringify(c)); return; }
+      send('pause ' + JSON.stringify({ version: 1, runEpoch: 'native-run', documentEpoch: source.documentEpoch, sourceEpoch: source.sourceEpoch, commandId, revision, baseRevision: revision - 1, paused, ...extra }));
+    };
     assert.ok(f.trace.some(t => t.includes('"kind":"register"') && t.includes('"control":{"commandId":null,"paused":false,"revision":0}')), f.trace.join('\n'));
     const before = await frames(); await settle(); assert.ok(await frames() > before, 'Frames are not running before Pause');
     send('key'); const typed = await readUntil(handle, 'key before pause', seen => seen.some(e => e.kind === 'publication' && e.data.type === 'up'), () => f.output);
     command('p1', 1, true);
-    const paused = await readUntil(handle, 'applied pause', seen => seen.some(e => e.kind === 'control'), () => f.output);
+    const paused = await readUntil(handle, 'applied pause', seen => seen.some(e => e.kind === 'control' && (e as any).phase === 'applied'), () => f.output);
     const edge = paused.at(-1) as any; assert.equal(edge.kind, 'control'); assert.equal(edge.paused, true); assert.equal(edge.revision, 1);
     const lastKey = [...typed, ...paused].filter(e => e.kind === 'publication' && e.inputKind === 'keyboard').at(-1)!;
     assert.equal(edge.sourceSequences.keyboard, lastKey.sourceSequence); assert.ok(lastKey.sequence < edge.sequence);
@@ -208,11 +213,11 @@ test('the document frame hook applies Pause/Resume with in-band frontiers, fence
     // Fences: other document, revision gap, conflicting reuse; an identical duplicate gets the cached receipt.
     command('x1', 2, false, { documentEpoch: 'other' }); assert.equal((await result('x1')).reason, 'stale-document');
     command('x2', 5, false, { baseRevision: 1 }); assert.equal((await result('x2')).reason, 'revision');
-    command('p1', 1, false); assert.equal((await result('p1', 'refused')).reason, 'conflict');
-    const count = controls.length; command('p1', 1, true); await wait(() => controls.length > count, 'No duplicate answer'); assert.deepEqual(controls.at(-1), receipt);
+    command('p1', 1, false, {}); assert.equal((await result('p1', 'refused')).reason, 'conflict');
+    const count = controls.length; command('p1', 1, true, {}); await wait(() => controls.length > count, 'No duplicate answer'); assert.deepEqual(controls.at(-1), receipt);
     send('status ' + JSON.stringify({ commandId: 'p1' })); await wait(() => controls.length > count + 1, 'No status answer'); assert.deepEqual(controls.at(-1), receipt);
     command('p2', 2, false);
-    const resumed = await readUntil(handle, 'applied resume', seen => seen.some(e => e.kind === 'control'), () => f.output);
+    const resumed = await readUntil(handle, 'applied resume', seen => seen.some(e => e.kind === 'control' && (e as any).phase === 'applied'), () => f.output);
     const resume = resumed.at(-1) as any; assert.equal(resume.paused, false); assert.ok(resume.sequence > edge.sequence); assert.equal((await result('p2', 'applied')).sequence, resume.sequence);
     const running = await frames(); await settle(); assert.ok(await frames() > running, 'Frames did not resume');
     // Navigation while paused: the new document gets the applied state before it registers, as its only initial receipt.
@@ -220,8 +225,34 @@ test('the document frame hook applies Pause/Resume with in-band frontiers, fence
     await wait(() => f.loaded > previous && api.sources().sources[0]?.available && api.sources().sources[0].documentEpoch !== source.documentEpoch, 'No re-registration: ' + f.output);
     assert.ok(f.trace.some(t => t.includes('"kind":"register"') && t.includes('"control":{"commandId":"p3","paused":true,"revision":3}')), f.trace.join('\n'));
     const held = await frames(); await settle(); assert.equal(await frames(), held, 'A new document ran frames while the run was paused');
-    command('p4', 4, false); assert.equal((await result('p4')).reason, 'stale-document');
-    const next = api.sources().sources[0]; send('pause ' + JSON.stringify({ version: 1, runEpoch: 'native-run', documentEpoch: next.documentEpoch, sourceEpoch: next.sourceEpoch, commandId: 'p5', revision: 4, baseRevision: 3, paused: false }));
+    command('p4', 4, false, {}); assert.equal((await result('p4')).reason, 'stale-document');
+    const next = api.sources().sources[0]; assert.deepEqual(next.control, { supported: true, paused: true, known: true, revision: 3, commandId: 'p3', appliedSequence: null }); command('p5', 4, false);
     assert.equal((await result('p5', 'applied')).paused, false); const after = await frames(); await settle(); assert.ok(await frames() > after, 'Frames did not resume in the new document');
+  } finally { await f.finish(); }
+});
+
+test('authenticated panel fixture: HostRunner applies both edges through the host channel and the document hook', { skip }, async () => {
+  const f = await launch(), { api, send } = f;
+  const frames = async () => { const mark = f.output.length; send('frames'); return Number(await wait(() => /fixture:frames:(\d+)/.exec(f.output.slice(mark))?.[1], 'No frame count: ' + f.output)); };
+  const settle = () => new Promise(r => setTimeout(r, 300));
+  try {
+    await wait(() => f.loaded > 0 && f.channelUrl && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    const runner: any = new HostRunner(async () => [], async () => {});
+    runner.set({ projectId: 'fixture', phase: 'running', startedMs: 1, channelUrl: f.channelUrl, paused: false, capture: { epoch: 'native-run', enabledKinds: ['mouse', 'keyboard'], changedAtMs: performance.now() } });
+    runner.adoptAppliedPause(f.producer);
+    const handle = api.observe(api.sources().sources[0]);
+    const pausing = runner.setPaused(true); assert.equal(runner.captureState().pauseKnown, false, 'Uncertainty is published at intent');
+    await pausing; assert.equal(runner.state().paused, true); assert.equal(runner.captureState().pauseKnown, true);
+    const edge = await readUntil(handle, 'pause frontier', seen => seen.some(e => e.kind === 'control' && (e as any).phase === 'applied'), () => f.output);
+    assert.deepEqual(edge.filter(e => e.kind === 'control').map(e => (e as any).phase), ['intent', 'applied']);
+    const applied = edge.at(-1) as any; assert.equal(applied.paused, true); assert.deepEqual(api.sources().sources[0].control, { supported: true, paused: true, known: true, revision: 1, commandId: applied.commandId, appliedSequence: applied.sequence });
+    const held = await frames(); await settle(); assert.equal(await frames(), held, 'Frames advanced while paused');
+    send('key'); const typed = await readUntil(handle, 'key while paused', seen => seen.some(e => e.kind === 'publication' && e.data.type === 'up'), () => f.output);
+    assert.ok(typed.every(e => e.kind !== 'publication' || e.sequence > applied.sequence));
+    await runner.setPaused(false); assert.equal(runner.state().paused, false);
+    const resumed = (await readUntil(handle, 'resume frontier', seen => seen.some(e => e.kind === 'control' && (e as any).phase === 'applied'), () => f.output)).at(-1) as any;
+    assert.equal(resumed.paused, false); assert.equal(resumed.revision, 2); assert.ok(resumed.sequence > applied.sequence);
+    const running = await frames(); await settle(); assert.ok(await frames() > running, 'Frames did not resume');
+    assert.equal(f.producer.staleReceipts <= 2, true); assert.equal(api.sources().sources[0].available, true);
   } finally { await f.finish(); }
 });
