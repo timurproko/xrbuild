@@ -30,7 +30,7 @@ test('headset pipeline embeds the source-export bytes before signing, through it
   await fs.writeFile(path.join(source.sourceDir, '_parts/helper.js'), 'export const helper = true;');
   const packageFile = path.join(source.sourceDir, 'package.json'), declaration = JSON.parse(await fs.readFile(packageFile, 'utf8'));
   declaration.imports = { '#hidden': './.hidden/required.js', '#helper': './_parts/helper.js' }; await fs.writeFile(packageFile, JSON.stringify(declaration));
-  let exported: { files: Record<string, string> };
+  let exported: { files: Record<string, string> }, targetProject: any;
   const app = path.join(root, 'built-app'); await fs.mkdir(path.join(app, '_chunks'), { recursive: true }); await fs.writeFile(path.join(app, 'index.html'), '<html>Headset</html>');
   await fs.writeFile(path.join(app, '_chunks/code.js'), 'export const chunk = true;');
   const icon = path.join(root, 'icon.png'), png = Buffer.alloc(24); Buffer.from('89504e470d0a1a0a', 'hex').copy(png); await fs.writeFile(icon, png);
@@ -50,7 +50,7 @@ test('headset pipeline embeds the source-export bytes before signing, through it
     buildApk: async (o: any, toolchain: any) => buildApk(o, toolchain, async (_command: string, dir: string, env: NodeJS.ProcessEnv) => {
       assert.equal(signed, false, 'embedding must precede signing');
       for (const [name, expected] of Object.entries(exported.files)) assert.equal(hash(await fs.readFile(path.join(dir, 'app/src/main/assets/source', name))), expected, name);
-      assert.equal(await fs.readFile(path.join(dir, 'app/src/main/assets/app/index.html'), 'utf8'), '<html>Headset</html>');
+      await assert.rejects(fs.access(path.join(dir, 'app/src/main/assets/app')), 'a published-only APK carries no executable app assets');
       const unsigned = path.join(dir, 'app/build/outputs/apk/release/app-release-unsigned.apk');
       await fs.mkdir(path.dirname(unsigned), { recursive: true });
       assert.equal(env.ANDROID_AAPT_IGNORE, '!.');
@@ -60,21 +60,29 @@ test('headset pipeline embeds the source-export bytes before signing, through it
       await new Promise<void>((resolve, reject) => execFile(process.execPath, ['-e', `require('node:fs').writeFileSync(${JSON.stringify(unsigned)}, Buffer.from(${JSON.stringify(apk.toString('base64'))}, 'base64'))`], { cwd: dir, env, windowsHide: true }, error => error ? reject(error) : resolve()));
     }, async (o: any) => (await library.AndroidSdkTools.create()).apksigner(o.keystore, o.password, o.alias, o.password, o.aligned, o.signed)) });
   const options = { app, runtimeDir: '', plugins: [], selection: { input: 'none', display: 'desktop', platform: '' }, source, icon,
-    identity: { id: 'com.example.app', title: 'Headset fixture', version: '1.0.0' }, projectName: 'Headset fixture', launchUrl: 'https://example.test/apps/fixture/',
+    identity: { id: 'com.example.app', title: 'Headset fixture', version: '1.0.0' }, projectName: 'Headset fixture', content: 'published' as const, launchUrl: 'https://example.test/apps/fixture/',
     out: path.join(workspace, 'output'), workDir: path.join(workspace, 'work'), log() {} };
   // Observe the canonical source at the published target boundary in a separate pipeline run.
   // Stop before any target work; no private source-staging API or alternate exporter is used.
   const observed = new Error('source observed');
   await assert.rejects(buildDelivery({ name: 'source-probe', needs: { built: true, source: true },
-    async prepare(input: any) { exported = input.source; throw observed; }, async build() { throw observed; },
+    async prepare(input: any) { exported = input.source; targetProject = input.project; throw observed; }, async build() { throw observed; },
   }, options, path.join(root, 'source-probe')), (error: unknown) => error === observed);
   assert.ok(exported!);
+  assert.equal(Object.hasOwn(targetProject, 'embed'), false, 'a published-only target input carries no Embedded member');
+  assert.equal(targetProject.launchUrl, 'https://example.test/apps/fixture/');
+  // An obsolete Embedded value from an old caller does not resurrect the member or the local app path.
+  await assert.rejects(buildDelivery({ name: 'legacy-probe', needs: { built: true, source: true },
+    async prepare(input: any) { assert.equal(Object.hasOwn(input.project, 'embed'), false); throw observed; }, async build() { throw observed; },
+  }, { ...options, embed: true }, path.join(root, 'legacy-probe')), (error: unknown) => error === observed);
+  await assert.rejects(buildDelivery({ name: 'unpublished-probe', needs: { built: true, source: true }, async build() { throw observed; } },
+    { ...options, launchUrl: undefined }, path.join(root, 'unpublished-probe')), /Publish the app first/);
   const result = await buildDelivery(packager, options, path.join(root, 'staged'));
   assert.equal(signed, true);
   // Inspect the delivered APK, independently of the pre-compilation copy and production verifier.
   assert.equal(await readZipEntry(result.file, 'assets/source/.hidden/required.js'), 'export const hidden = true;');
   assert.equal(await readZipEntry(result.file, 'assets/source/_parts/helper.js'), 'export const helper = true;');
-  assert.equal(await readZipEntry(result.file, 'assets/app/_chunks/code.js'), 'export const chunk = true;');
+  assert.deepEqual(unzipFixture(await fs.readFile(result.file)).filter(([entry]: [string, Buffer]) => entry.startsWith('assets/app/')), [], 'no executable built-app assets in the APK');
   for (const mode of ['missing', 'changed']) {
     const badPackager = await createPackager(context, { loadToolchain: async () => ({}), buildApk: async (o: any) => {
       await fs.mkdir(o.projectDir); const file = path.join(o.projectDir, 'bad.apk'), entries = await assetEntries(o.assets);
