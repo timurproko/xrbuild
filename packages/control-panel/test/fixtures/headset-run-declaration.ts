@@ -1,0 +1,34 @@
+// The public Headset packager's Run declaration as its owner publishes it (embedded/plugins/platform-headset/packager/
+// src/run-declaration.mjs), written out for pure tests that cannot import another package's source. The HTTP test in
+// headset-run-presets.test.ts checks that real discovery serves exactly this checked declaration.
+import { admitRunDeclaration, type CheckedRunDeclarationV1 } from '../../src/run-declarations.ts';
+import { runRegistryOf } from '../../src/run-declarations.ts';
+
+const RUNNING = [{ when: { equals: [{ fact: 'running' }, true] }, reason: 'Stop the app to change its Run values.' }];
+const HANDS = { includes: [{ param: 'inputs' }, 'hand'] }, CONTROLLERS = { includes: [{ param: 'inputs' }, 'controller'] };
+export const HEADSET_RUN = {
+  version: 1, platform: 'headset',
+  presets: { kind: 'headset', legacy: { marker: 'headset', constants: { display: 'desktop', monitor: 0, fullscreen: false, flat: false } } },
+  capabilities: {},
+  parameters: [
+    { id: 'inputs', label: 'Input', control: 'multi-select', emptyLabel: 'No input', default: ['hand', 'controller'], disabledWhen: RUNNING,
+      options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],
+      binding: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, elideDefault: true },
+      record: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, list: 'inputs' } },
+    { id: 'handRay', label: 'Hand ray', control: 'switch', default: false, visibleWhen: HANDS, disabledWhen: RUNNING,
+      binding: { path: 'headset.handRay', elideDefault: true }, record: { path: 'headset.handRay' } },
+    { id: 'controllerModels', label: 'Controller models', control: 'dropdown', default: 'realistic', visibleWhen: CONTROLLERS, disabledWhen: RUNNING,
+      tooltip: 'How controllers look in the headset: realistic models with their buttons moving, a simple ray, or no ray (only the cursor where it points).',
+      options: [{ value: 'off', label: 'Off' }, { value: 'realistic', label: 'Realistic' }, { value: 'simple', label: 'Simple ray' }],
+      binding: { path: 'headset.controllerModels', elideDefault: true }, record: { path: 'headset.controllerModels' } },
+  ],
+  tabs: [
+    { feature: 'controller-left', visibleWhen: CONTROLLERS },
+    { feature: 'controller-right', visibleWhen: CONTROLLERS },
+  ],
+};
+const admitted = admitRunDeclaration(HEADSET_RUN, { pluginKey: 'bundled:platform-headset', platform: 'headset', where: 'fixture' });
+if (!admitted.declaration) throw new Error(admitted.problem ?? 'Headset fixture declaration refused');
+export const HEADSET_DECLARATION: Readonly<CheckedRunDeclarationV1> = admitted.declaration;
+/** Built-ins plus the bundled Headset owner, as a panel with the Headset plugin discovers them. */
+export const headsetRegistry = () => runRegistryOf([{ packager: { name: 'headset', target: 'webxr' }, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' } }]);

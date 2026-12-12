@@ -11,7 +11,8 @@ export function sameRunValues(a, b) {
     && sorted(a.inputs) === sorted(b.inputs) && (a.display !== 'desktop' || a.fullscreen === b.fullscreen);
 }
 /** Which Run platform a preset or a set of Run values belongs to: every platform lists only its own presets. */
-export const runPresetKind = values => values?.headset ? 'headset' : values?.platform === 'browser' ? 'browser' : 'desktop';
+// An owner-qualified record (a declared plugin platform's) is its own kind, never a built-in list's.
+export const runPresetKind = values => values?.runPlatform ? String(values.runPlatform) : values?.headset ? 'headset' : values?.platform === 'browser' ? 'browser' : 'desktop';
 export const runValues = p => ({ ...(p.platform ? { platform: p.platform } : {}), display: p.display, monitor: p.monitor, inputs: [...p.inputs], fullscreen: p.fullscreen, flat: p.flat, ...(p.headset ? { headset: { ...p.headset } } : {}) });
 
 async function request(method, suffix = '', body) {

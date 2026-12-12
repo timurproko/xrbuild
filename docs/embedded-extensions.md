@@ -244,6 +244,52 @@ mounts without stopping a valid backend operation. Disable/owner change/shutdown
 under a five-second cleanup allowance; no late request may publish a result for a retired instance. Raw observation
 and recorded-input capabilities are independent and are not advertised by this initial hosting contract.
 
+## Platform Run declarations (optional, version 1)
+
+A platform packager may add `run` to its metadata: one passive JSON declaration of its Run parameters, capabilities and
+feature-owned settings tabs. Import the types (`PlatformRunDeclarationV1` and its parts), `RUN_DECLARATION_VERSION`,
+`RUN_DECLARATION_LIMITS` and `validateRunDeclaration(value)` from `@xr-build/plugin-api`; the browser-safe
+`@xr-build/plugin-api/browser` entry exports the same check, which imports nothing and reads only its argument. The
+additive package version is 1.5; `PLUGIN_API_VERSION` remains 1.
+
+```js
+run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: { debugOverlay: false },
+  parameters: [
+    { id: 'quality', label: 'Quality', control: 'dropdown', options: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }], default: 'high' },
+    { id: 'lowPower', label: 'Low power', control: 'switch', visibleWhen: { equals: [{ param: 'quality' }, 'low'] } },
+  ],
+  tabs: [{ feature: 'mouse' }] }
+```
+
+- `platform` must be the packager's own `name`. Parameters are ordered; `control` is `dropdown`, `multi-select` or
+  `switch`, with ordered `{ value, label }` options (or a core option source) and a default of the control's type.
+  Undeclared policies default to: in presets, shown as a chip, in the Run fields. A forced value must be one the
+  parameter accepts (its options, distinct); `defaultSource` is only a switch's. `tooltipWhen` replaces the tooltip
+  while its condition holds; a `live` switch shows the running app's reported value while it runs.
+- Conditions (`visibleWhen`, `disabledWhen`, `forced`, `tooltipWhen`, option `availableWhen`, tab `visibleWhen`) are data only:
+  `equals`, `includes`, `all`, `any`, `not` over declared parameters, core-registered facts and declared capabilities.
+  References must exist and must not form a cycle.
+- A plugin's values are stored in its own namespace; bindings into other manifest paths, browser preferences or
+  existing preset record shapes are reviewed compatibility data that core admits per owner (today the bundled Headset
+  keeps its `headset` settings). A workspace plugin cannot claim them.
+- Limits: 64 parameters, 200 options per parameter, 16 tabs, 8 condition levels and 64 KiB of JSON.
+
+Core checks the declaration at discovery and serves only the checked copy (`platformRuns` in `GET /api/plugins`).
+Discovery never starts devices, installs dependencies or writes settings. An invalid or unsupported declaration is
+reported as an owner-qualified packager problem; the packager stays available with its target's behavior, as does a
+packager that declares nothing. A declaration that omits `capabilities` takes the earlier top-level `capabilities`
+metadata, else its target's, when it is checked: the served declaration is the platform's one capability answer.
+Forced values see each other's forced values, whatever the parameter order.
+
+Values are stored by their owner. In an app manifest a plugin parameter lives under `plugins.<platform>.run.<id>`; in
+the workspace's `config/run/presets.json` (still version 1) a plugin platform's preset is
+`{ "id", "name", "runPlatform": "<origin key>/<platform>", "parameters": { "<id>": value } }`. Development-only parameters
+(`preset: false`) are never stored in a preset. Desktop, Browser and Headset presets keep their existing record shapes,
+and reading never rewrites the file. A preset whose platform is not available now (plugin disabled or removed) is kept
+exactly as stored through rename, reorder and delete of presets, but cannot be overwritten or used to build until its
+owner is back. Owner-qualified records are new: an older XR Build reports a store holding one as invalid, so downgrading
+after saving a plugin platform preset is not supported (delete that preset first).
+
 ## Raw hand publications (optional server capability version 1)
 
 Plugin API package 1.2 adds `RawHandPublicationsV1`, `RAW_HAND_PUBLICATIONS_VERSION`,

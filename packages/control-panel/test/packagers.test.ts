@@ -645,3 +645,30 @@ test('a Build during a running or queued host Rebuild waits for it and packages 
   assert.equal(two.state, 'done', two.error ?? '');
   assert.equal(Buffer.from(await shipped('1.0.1'), 'base64').toString(), 'exe-newer', 'the queued Build packages the host the queued Rebuild made');
 });
+
+test('a packager may declare its Run parameters: a valid declaration is admitted, an invalid one is reported and ignored', async () => {
+  const { repo, core } = await fixture(false);
+  const declare = async (name: string, run: unknown, extra = '') => {
+    await fs.mkdir(path.join(repo, 'plugins', name), { recursive: true });
+    await fs.writeFile(path.join(repo, 'plugins', name, 'xrb-plugin.json'), JSON.stringify({ title: name, type: 'platform', version: '0.1.0' }));
+    await fs.writeFile(path.join(repo, 'plugins', name, 'package.json'), JSON.stringify({ xrBuild: { packager: './p.mjs' } }));
+    await fs.writeFile(path.join(repo, 'plugins', name, 'p.mjs'), `export const packager = { name: ${JSON.stringify(name)}, ${run === undefined ? '' : `run: ${JSON.stringify(run)},`} ${extra} identityFields: [], validate: () => [], build: async () => ({}) };`);
+  };
+  const run = (platform: string, parameters: unknown[]) => ({ version: 1, platform, presets: { kind: platform }, parameters });
+  await declare('visor', run('visor', [{ id: 'lowPower', label: 'Low power', control: 'switch' }]));
+  await declare('kiosk', run('kiosk', [{ id: 'a', label: 'A', control: 'switch' }, { id: 'a', label: 'A again', control: 'switch' }]));
+  await declare('mirror', run('other', []));
+  await declare('escape', run('escape', [{ id: 'x', label: 'X', control: 'switch', binding: { path: 'headset.handRay' } }]));
+  await declare('plain', undefined, 'capabilities: { debugOverlay: false },');
+  const d = await discoverPackagers(core, repo);
+  const by = (name: string) => d.found.find(f => f.packager.name === name);
+  assert.deepEqual(d.found.map(f => f.packager.name).sort(), ['escape', 'kiosk', 'mirror', 'plain', 'visor'], 'a refused declaration never makes its packager unavailable');
+  assert.equal(by('visor')!.run!.parameters[0].default, false);
+  assert.ok(Object.isFrozen(by('visor')!.run));
+  for (const name of ['kiosk', 'mirror', 'escape', 'plain']) assert.equal(by(name)!.run, undefined, name);
+  const runProblems = d.problems.filter(p => /Run declaration/.test(p));
+  assert.equal(runProblems.length, 3);
+  assert.ok(runProblems.some(p => /kiosk/.test(p) && /duplicate parameter a/.test(p)));
+  assert.ok(runProblems.some(p => /mirror/.test(p) && /names platform "other"/.test(p)));
+  assert.ok(runProblems.some(p => /escape/.test(p) && /outside this owner's admitted bindings/.test(p)), 'a workspace plugin cannot claim the Headset namespace');
+});
