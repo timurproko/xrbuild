@@ -49,7 +49,7 @@ async function fixture(t: test.TestContext, versioned = false) {
   };
   const publisher: any = { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => ({ state: 'published', selectedUrl: 'https://example.test/apps/sample/', deployedSlug: 'sample' }), publish, unpublish: async () => ({}),
-    ...(versioned ? { releases: { catalog: async () => ({ revision: 'r1', releases: [], requestedReleaseId: null, liveReleaseId: null, legacyLive: false }),
+    ...(versioned ? { releases: { catalog: async () => ({ revision: 'r1', releases: [{ releaseId: 'rel-0', version: '0.0.1', digest: 'a'.repeat(64), createdMs: 1 }], requestedReleaseId: 'rel-0', liveReleaseId: 'rel-0', legacyLive: false }),
       publish, activate: async () => ({}), delete: async () => ({}) } } : {}) };
   server.panel.publishers = { found: [{ dir: workspace, publisher }], problems: [] };
   server.panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' },
@@ -83,6 +83,7 @@ for (const versioned of [false, true]) test(`actual ${versioned ? 'versioned' : 
     { hands: false, controllers: false, handRay: false, controllerModels: 'off' },
   ]) {
     const run = custom(expected), published = await f.publishPage({ run });
+    assert.equal(published.job.operation, versioned ? 'update' : 'publish');
     assert.deepEqual(published.page.__APP_XR_INPUTS__, expected);
     assert.equal(published.page.__APP_HAND_POLICY__, expected.hands ? 'webxr' : 'off');
     assert.equal(headsetInputs(published.page.__APP_HAND_POLICY__, published.page.__APP_XR_INPUTS__).handRay, expected.hands && expected.handRay);

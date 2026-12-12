@@ -82,10 +82,13 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       assert.match(String(direct), /^409 .*Publish the app first/);
       assert.equal(server.panel.jobs.list().length, jobsBefore, 'a refused Build starts no job');
 
+      // An untouched default Headset choice has no preference yet. Going to Publish must retain it for reloads.
+      await evaluate(`for (const key of ['panel.platformSlot.glasses', 'panel.surfaceChoice.display.glasses', 'panel.surfaceChoice.build.glasses']) localStorage.removeItem(key)`);
       // Go to Publish opens this app's Publish tab and starts nothing.
       await evaluate(`document.querySelector('[data-go-publish]').click()`);
       await until(`document.querySelector('[data-surface="publish"]')?.getAttribute('aria-selected') === 'true'`);
       assert.equal(server.panel.jobs.list().length, jobsBefore, 'Go to Publish starts no job');
+      assert.equal(await evaluate(`localStorage.getItem('panel.platformSlot.glasses')`), 'headset', 'default Headset choice is retained before the Publish switch');
       assert.equal(await evaluate(`window.__dialogs + document.querySelectorAll('dialog[open]').length`), 0, 'no new dialog');
 
       // Published (from the Publish tab, where the app sits on its Run platform): Build > Headset proceeds.
@@ -127,6 +130,9 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
       await until(`fetch('/api/projects/glasses').then(r=>r.json()).then(p=>p.manifest.headset.hands===false&&p.manifest.headset.controllers===true)`);
       await open(); // full page load restores both the shared slot and the Headset preset preference
+      await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
+      await until(`!!document.querySelector('#act-publish:not(:disabled)')`);
+      await navigate(server.url, `!!document.querySelector('#act-publish:not(:disabled)')`); // cold Publish loads no Run preset menu
       await publishFromUi(1); // request capture is document-local and reset by reload
       await pageCount(3);
       await until(`!document.querySelector('#job-progress-close').hidden`);

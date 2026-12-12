@@ -2208,8 +2208,8 @@ function reportPublicationFailure(job) {
 }
 
 /** Publish's Run platform is not its Build slot: snapshot that slot without changing the saved platform. */
-function publicationRunRequest(p) {
-  const choice = slotChoice(p, 'build');
+async function publicationRunRequest(p) {
+  const choice = slotChoice(p, 'build') ?? (isPackagedHeadset(p.manifest) ? platformChoiceOf(p.manifest) : null);
   if (!choice) return {};
   const manifest = settingsManifestFor(p.manifest, choice);
   if (!isPackagedHeadset(manifest)) return {};
@@ -2217,7 +2217,7 @@ function publicationRunRequest(p) {
   if (!entry) throw new Error('Headset Run settings are unavailable; enable its platform before publishing.');
   const run = recordOf(entry, runSnapshot(entry.declaration, { manifest, ownerKey: entry.ownerKey }).effective);
   const id = localStorage.getItem(runPresetKey({ ...p, manifest }));
-  const preset = runPresets.get()?.presets.find(candidate => candidate.id === id);
+  const preset = id ? (await runPresets.ensure()).presets.find(candidate => candidate.id === id) : null;
   return { ...(preset && sameRunValues(preset, run) ? { runPreset: preset.id } : {}), run };
 }
 
@@ -2234,7 +2234,7 @@ async function startPublicationJob(p, operation, body) {
       await platformFlow.settled(p.id);
       p = await freshProject(p);
       if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
-      body = { ...body, ...publicationRunRequest(p) };
+      body = { ...body, ...await publicationRunRequest(p) };
     }
     const job = await api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true, publisher: target } : body);
     view.jobId = job.id;
@@ -2853,6 +2853,10 @@ const releaseRunSurfacePins = () => platformFlow.releasePins();
 /** The surface shown: a Run pin's, else the stored tab where it still fits the app's platform, else the platform's own. */
 const projectSurface = (p) => platformFlow.surface(p);
 async function selectProjectSurface(p, surface) {
+  // An untouched Headset app can be the default Build choice without a stored slot yet. Remember that existing
+  // choice before Publish moves its manifest to the Run platform, so reload/publication cannot lose it.
+  if (surface === 'publish' && isPackagedHeadset(p.manifest) && !slotChoice(p, 'build'))
+    await choosePlatform(p, 'build', platformChoiceOf(p.manifest));
   await platformFlow.switchSurface(p, surface);
   // Publish: persist an unambiguous default publisher only on this explicit action, never on startup/re-render.
   if (surface === 'publish' && projectSurface(p) === 'publish' && !platformFlow.saving(p.id) && !p.manifest.publication?.publisher && p.publication?.publishers.length === 1) {
