@@ -268,7 +268,8 @@ run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: 
   while its condition holds; a `live` switch shows the running app's reported value while it runs.
 - Conditions (`visibleWhen`, `disabledWhen`, `forced`, `tooltipWhen`, option `availableWhen`, tab `visibleWhen`) are data only:
   `equals`, `includes`, `all`, `any`, `not` over declared parameters, core-registered facts and declared capabilities.
-  References must exist and must not form a cycle.
+  References must exist and must not form a cycle. The `surface` fact is the tab the app's settings are shown on:
+  `run`, `build` or `publish`.
 - A plugin's values are stored in its own namespace; bindings into other manifest paths, browser preferences or
   existing preset record shapes are reviewed compatibility data that core admits per owner (today the bundled Headset
   keeps its `headset` settings). A workspace plugin cannot claim them.

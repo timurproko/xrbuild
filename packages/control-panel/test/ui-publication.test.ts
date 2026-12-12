@@ -7,7 +7,7 @@ const ui = path.resolve(import.meta.dirname, '..', 'ui');
 test('Publish and Build separate publication from package actions without a standalone web build button', async () => {
   const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
   const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
-  const platformSave = app.slice(app.indexOf('async function writePlatformChoice'), app.indexOf('const platform = createPlatformAdapters'));
+  const platformSave = app.slice(app.indexOf('async function writePlatformChoice'), app.indexOf('const platformFlow = createPlatformAdapters'));
   // Platform presses, queued writes and rebases are decided by platform-state.js; platform-adapters.js performs them.
   const [platformState, platformAdapters] = await Promise.all(['platform-state.js', 'platform-adapters.js'].map((file) => fs.readFile(path.join(ui, file), 'utf8')));
   assert.match(app, /id="act-\$\{actionName\}" class="action-button"/, 'Publish and Unpublish share one compact action button');
@@ -121,7 +121,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /pkg\.channel === channel && \(pkg\.id === packageId \|\| pkg\.id === null\)/, 'package history follows the current package channel and identity, and keeps a package whose identity cannot be read');
   assert.match(app, /packages\.closest\('\.package-history'\)\.hidden = rows\.length === 0/, 'empty package history and its divider are hidden');
   assert.match(app, /if \(!p\.packaging\?\.setupSupported\) return \{ state: 'ready' \}/, 'legacy packagers keep the normal action');
-  assert.match(app, /if \(platform\.saving\(p\.id\)\) return \{ state: 'checking' \}/, 'an unsaved Platform selection does not check the previous packager');
+  assert.match(app, /if \(platformFlow\.saving\(p\.id\)\) return \{ state: 'checking' \}/, 'an unsaved Platform selection does not check the previous packager');
   assert.match(app, /state\.packageSetupChecks\.get\(key\) !== request\) return null/, 'outdated prerequisite responses cannot repaint the selected Platform');
   assert.match(app, /const isSetup = !recheckingReady && \(setupNeeded \|\| recheckingSetup\);[\s\S]*id="act-\$\{setupNeeded \|\| recheckingSetup \? 'package-setup' : 'package'\}"[\s\S]*\$\{isSetup \? 'Setup' : 'Build'\}<\/button>\$\{working \? busyAfter\(isSetup \? 'Setting up…' : 'Building…'\) : ''\}/, 'Setup replaces Build until tools are ready, and stays during a re-check');
   assert.match(app, /if \(acceptTerms && !\(await ask\([\s\S]*link: status\.termsUrl[\s\S]*Accept and install/, 'third-party terms require explicit consent and a link');

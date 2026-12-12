@@ -42,7 +42,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const buildSettings = !displaySurface[\s\S]*id="build-settings" class="xrb-stack/);
   assert.match(app, /const surfaceKey = \(\) => 'panel\.surface'/);
   // The surface switch's platform is platform-state.js's decision; the page animates the render it asks for.
-  assert.match(app, /async function selectProjectSurface\(p, surface\) \{\s*await platform\.switchSurface\(p, surface\);/);
+  assert.match(app, /async function selectProjectSurface\(p, surface\) \{\s*await platformFlow\.switchSurface\(p, surface\);/);
   assert.match(app, /const renderPlatformChange = \(id, animate\) => \{[^\n]*animateDetailHeights\(\(\) => renderDetail\(true\)\)/);
   assert.match(style, /\.project-workflow-tabs \{ margin-bottom: 4px; \}/);
   assert.doesNotMatch(style, /\.project-hero-top \{/, 'the app icon and name live in the header, not a title row in the card');
