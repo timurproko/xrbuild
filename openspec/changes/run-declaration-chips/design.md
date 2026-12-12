@@ -67,3 +67,13 @@ Fixtures must create writable workspaces outside product sources or CI refuses t
 - [A fallback label is accidentally improved rather than preserved] → literal per-consumer baselines take precedence over generic option labels.
 
 No storage migration. Rollback reverts code, never presets, preferences or manifests. Synthetic extensibility and its four-smoke lane remain explicitly undelivered by this slice.
+
+## Delivered / evidence
+
+- `55351ff0` fixes both review follow-ups. Both new adapter regressions failed against the previous page, then passed with the fixes; the cursor observes backend model values even when a plugin declares a similarly named flag.
+- `96c99dc8` is the separately pushed, passing old-renderer baseline: 123 targeted tests before any summary production edit. Literal fixtures include all three platforms, missing/cached/loading providers and monitors, disabled Fullscreen, hidden Hands, switches and Dev server. `5205b7c9` switches to the model while retaining those expected answers; the baseline suite now uses the real summary model instead of a transcript of old arrays.
+- Actual seven-file browser coverage passed 13 tests, no skips. It asserts Desktop switch chips, owner-qualified model labels with Run/Build visibility, and distinct unavailable field/chip wording, retaining Browser/Headset and Save preset title/focus cases. An earlier cursor-only run failed once at the unchanged ring-preview no-tile assertion, then passed 2/2 on rerun and in the full targeted run.
+- Main's PR 202 (`3574170c`) was merged conflict-free in `c728ef2c`; inspected app.js retains `publicationRunRequest`, its callers and the Build re-publish hint. After merge: 239 focused model/adapter/preset/API/publication tests and 8 publication/preset browser tests passed, zero skips.
+- Unchanged seven-file pure fast set: 205 passed, 461.841 ms Node-reported duration after merge; page adapter/file-reading tests remain outside it. Types/names passed. Module boundaries and prerequisite-producer-pin passed 6 tests without exceptions or pin refresh.
+- Public-build fixtures passed 17 tests; applicable embedded-boundary fixtures passed 22. Owned `XRB_TEST_ROOT` and build-report paths were outside product sources in the assigned task folder; no short alias was needed. Fixture payloads do not establish native/device acceptance.
+- CI/Node shards/embedded/public-build lanes remain unchanged. No full local suite, native/device run or dev panel was started; disposable browser/server fixtures use cleanup. Remaining work is the explicitly separate declaration-only extensibility/four-smoke slice, not missing chip migration.
