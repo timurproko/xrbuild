@@ -167,7 +167,7 @@ WebXR publisher in `embedded/plugins/publisher-webxr/`, the Azure publisher (off
 `embedded/plugins/input-hands/`, plus the explicitly configured launcher packager in `embedded/plugins/platform-headset/`.
 Eight product project groups under `embedded/projects/` include the launcher, UI showcase, starter and archived diagnostics.
 Their defaults are desktop/no input, without publication/signing/machine identity. Rebuild uses user cache; editing needs Copy to workspace.
-Publisher has local and explicitly configured production destinations. Optional headset tools and existing signing keys are user-provisioned, never global discoveries or automatic downloads.
+Publisher has local and explicitly configured production destinations. Optional headset tools are explicitly provisioned, never globally discovered or automatically downloaded. A first headset Build creates a private per-app local-development signing identity automatically when none exists; complete identities are reused unchanged and partial/invalid identities still block. The existing build log gives its location and backup advice; no signing setup action or prompt is needed. Keep both identity files privately backed up: a lost key prevents installed-app updates. Import UI and store/release signing remain separate follow-ups.
 User configuration, certificates, history, hand calibration/preferences and recordings stay in the selected workspace.
 Hands has no generated preview or automatic source fallback; the optional native Synthetic source is an ordinary provider.
 The core [Hands page](docs/hands.md) keeps recording playback and global settings; camera calibration is extracted separately.

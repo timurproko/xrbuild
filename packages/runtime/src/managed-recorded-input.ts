@@ -39,6 +39,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
   private tail: Promise<unknown> = Promise.resolve();
   private pending = 0;
   private generation = 0;
+  private retired = false; // One shared lifetime fence also covers already-completed callbacks.
   private work?: AbortController;
   private workRequest?: RecordedInputConsumerRequest;
   constructor(binding: Binding, adapters: readonly ManagedInputKindAdapter[], codecs = new RecordedInputCodecs()) {
@@ -63,9 +64,15 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
     }
     return recordedInputCopy(result, 32768);
   }
+  /** Irreversibly revoke data immediately; only owned cleanup/live resync may outlive this document. */
+  retire(): void {
+    this.retired = true;
+    if (this.workRequest?.role !== 'control' || this.workRequest.action !== 'release') this.work?.abort('consumer-retired');
+  }
   request(value: RecordedInputConsumerRequest, signal: AbortSignal): Promise<RecordedInputConsumerAck> {
     try {
       const r = recordedInputCopy(value);
+      check(!this.retired || r.role === 'control' && r.action === 'release', 'consumer-retired');
       check(['targetId','targetEpoch','consumerEpoch'].every(k => (r as any)[k] === (this.binding as any)[k]), 'consumer-retired');
       check(token(r.leaseId) && Number.isSafeInteger(r.timelineEpoch) && r.timelineEpoch > 0 && Number.isSafeInteger(r.sequence) && r.sequence >= 0 && Array.isArray(r.tracks) && r.tracks.length > 0 && r.tracks.length <= RECORDED_INPUT_LIMITS.tracks && r.tracks.every(token) && new Set(r.tracks).size === r.tracks.length, 'invalid-consumer-request');
       const revoke = r.role === 'control' && ['seek','range','release'].includes(r.action ?? '');
@@ -94,10 +101,10 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
     if (active.resync.size) return false;
     this.generation++; this.active = undefined; return true;
   }
-  private boundary(r: RecordedInputConsumerRequest, group: Group, signal: AbortSignal): ManagedInputBoundary {
+  private boundary(r: RecordedInputConsumerRequest, group: Group, signal: AbortSignal, cleanup = false): ManagedInputBoundary {
     const generation = this.generation;
     return Object.freeze({ request: r, tracks: Object.freeze([...group.tracks]), signal,
-      assertCurrent: () => { check(!signal.aborted && generation === this.generation, 'operation-retired'); } });
+      assertCurrent: () => { check((!this.retired || cleanup) && !signal.aborted && generation === this.generation, 'operation-retired'); } });
   }
   private receipt(r: RecordedInputConsumerRequest, fields: Partial<RecordedInputConsumerAck> = {}): RecordedInputConsumerAck {
     return recordedInputCopy({ targetId: r.targetId, targetEpoch: r.targetEpoch, consumerEpoch: r.consumerEpoch, leaseId: r.leaseId, timelineEpoch: r.timelineEpoch, role: r.role, sequence: r.sequence, tracks: [...r.tracks], ...fields }, 8192);
@@ -109,7 +116,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
     // Attempt every selected kind even if one cleanup fails. Keep ownership on ANY unverified cleanup.
     for (const group of [...active.owned].reverse()) {
       try {
-        const ctx = this.boundary(r, group, signal); ctx.assertCurrent();
+        const ctx = this.boundary(r, group, signal, true); ctx.assertCurrent();
         const result = await group.adapter.release(ctx); ctx.assertCurrent();
         check(result && typeof result.resynced === 'boolean', 'cleanup-unverified');
         resynced = result.resynced && resynced;
@@ -123,7 +130,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
     return resynced;
   }
   private async apply(r: RecordedInputConsumerRequest, signal: AbortSignal): Promise<RecordedInputConsumerAck> {
-    check(!signal.aborted, 'operation-retired');
+    check(!signal.aborted && (!this.retired || r.role === 'control' && r.action === 'release'), 'operation-retired');
     if (r.role === 'adopt') {
       check(!this.active && r.sequence === 0 && Array.isArray(r.trackDescriptors) && r.trackDescriptors.length === r.tracks.length, 'source-busy');
       this.generation++;

@@ -288,6 +288,36 @@ test('document revocation fences pending work and withholds new registration on 
   assert.throws(() => f.broker.activities.capability(f.scope).reserveCapture(), /activity-busy/);
 });
 
+test('core approves a bounded exact next route only after retirement and cannot mutate root policy', async t => {
+  const f = await setup(t);
+  assert.throws(() => f.authority.approveNextDocument(childRoute), /consumer-not-retired/);
+  await f.authority.loseDocument(1);
+  assert.throws(() => f.authority.approveNextDocument({ ...rootRoute, enabledKinds: ['mouse'] }), /invalid-managed-route/);
+  const approved = { ...childRoute, url: `${childRoute.url}?owned-handoff=1` };
+  f.authority.approveNextDocument(approved);
+  const next = f.authority.observeDocument({ ...observation, documentGeneration: 2, url: approved.url })!;
+  const consumer = f.bind(next); await f.authority.registerConsumer(next, consumer.supported(), consumer);
+  assert.deepEqual(next.enabledKinds, ['hands']); assert.equal(f.cap.targets().targets[0].surfaceId, childRoute.surfaceId);
+});
+test('actual consumer loss fails pending resync cleanup and rejects old live proof without freeing activity', async t => {
+  const f = await setup(t); await f.adopt(); for (const kind of rootRoute.enabledKinds) f.unready.add(kind);
+  const cleanup = f.authority.loseDocument(1)!; await flush(); const old = f.state;
+  assert.equal(old.phase, 'awaiting-live-resync');
+  f.authority.unreachableConsumer(f.permit.consumerEpoch);
+  assert.equal(await cleanup, false); assert.equal(f.state.reason, 'cleanup-unverified'); assert.ok(f.state.timelineEpoch > old.timelineEpoch);
+  assert.throws(() => f.broker.acknowledgeLiveResync(old.targetId, old.consumerEpoch, old.leaseId, old.timelineEpoch), /consumer-ack-invalid/);
+  assert.throws(() => f.broker.activities.capability(f.scope).reserveCapture(), /activity-busy/);
+  const next = f.authority.observeDocument({ ...observation, documentGeneration: 2 })!;
+  const consumer = f.bind(next); await assert.rejects(f.authority.registerConsumer(next, consumer.supported(), consumer), /cleanup-unverified/);
+});
+test('late unreachable notice for a verified old consumer cannot retire its replacement', async t => {
+  const f = await setup(t); await f.adopt();
+  const next = f.authority.observeDocument({ ...observation, documentGeneration: 2 })!, consumer = f.bind(next);
+  await f.authority.registerConsumer(next, consumer.supported(), consumer);
+  f.authority.unreachableConsumer(f.permit.consumerEpoch);
+  assert.equal(f.cap.targets().targets[0].consumerEpoch, next.consumerEpoch);
+});
+
 test('shared global-order oracle drives the real managed consumer boundary', async t => {
   const f = await setup(t); await f.adopt(); await f.control('reconstructionComplete'); let index = 0;
   const harness = createRecordedInputConformanceHarness({ async dispatch(_op, payload) { await f.send(payload as RecordedInputEvent, ++index < 3 ? 0 : null); }, drive() { f.broker.tick(); }, snapshot() { return { delivered: f.delivered }; } });

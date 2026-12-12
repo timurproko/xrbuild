@@ -52,7 +52,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     blockedReason = !active && !cleanupPending ? unavailable : '';
     if (!blockedReason) closeToast('hands-start-blocked');
     // The header is the run's lifecycle; how tracking is going (waiting, no hands, stalled, dropped) shows in Display.
-    const TRACKING = { waiting: ['Waiting', 'busy'], running: ['Running', 'ok'], 'no-hands': ['No hands', 'neutral'], stalled: ['Stalled', 'busy'], rejected: ['Dropped', 'busy'], paused: ['Paused', 'busy'] };
+    const TRACKING = { waiting: ['Waiting', 'busy'], running: ['Running', 'ok'], 'no-hands': ['No hands', 'neutral'], stalled: ['Stalled', 'busy'], rejected: ['Dropped', 'busy'], replay: ['Recorded input', 'neutral'], paused: ['Paused', 'busy'] };
     const tracking = active && !stoppingNow ? TRACKING[phase] : null;
     onTracking(tracking ? { text: tracking[0], tone: tracking[1] } : null);
     let label = lifecycleStatusLabel(tracking ? (phase === 'paused' ? 'paused' : 'running') : phase);

@@ -168,6 +168,35 @@ test('selected package identity reaches setup status and blocks Build before pip
   await assert.rejects(fs.access(path.join(repo, 'builds')));
 });
 
+test('explicit Build preparation receives frozen identity and stops failure or cancellation before staging', async t => {
+  const { repo, core, panel, projects } = await fixture(true);
+  t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const found = panel.packagers.found.find(item => item.packager.name === 'headset')!;
+  let calls = 0;
+  found.packager = { ...found.packager, async prepareBuild({ identity, log, signal }) {
+    calls++; assert.ok(Object.isFrozen(identity)); assert.equal(identity.id, 'glasses'); assert.equal(identity.version, '0.2.0');
+    assert.ok(signal); assert.equal(signal.aborted, false);
+    await assert.rejects(fs.access(path.join(repo, 'build/package-inputs')));
+    log('synthetic identity preparation'); throw Error('preserve invalid synthetic identity');
+  }, async build() { assert.fail('refused preparation must not enter the target'); } };
+  assert.deepEqual(await panel.packageSetupStatus(projects.glasses), { state: 'ready' }); assert.equal(calls, 0);
+  const job = await panel.packageBuild(projects.glasses, {});
+  const result = await finished(panel, job.id); assert.equal(result.state, 'failed'); assert.equal(calls, 1);
+  assert.match(result.error!, /preserve invalid synthetic identity/);
+  assert.ok(result.lines.some(line => line.includes('synthetic identity preparation')));
+  await assert.rejects(fs.access(path.join(repo, 'build/package-inputs')));
+  await assert.rejects(fs.access(path.join(repo, 'builds')));
+  let entered!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  found.packager.prepareBuild = async ({ signal }) => {
+    entered(); await new Promise<void>(resolve => { signal!.addEventListener('abort', () => resolve(), { once: true }); });
+  };
+  const cancelled = await panel.packageBuild(projects.glasses, {}); await started; panel.jobs.cancel(cancelled.id);
+  for (let i = 0; i < 100 && !['cancelled', 'failed'].includes(panel.jobs.get(cancelled.id)!.state); i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(['cancelled', 'failed'].includes(panel.jobs.get(cancelled.id)!.state));
+  await assert.rejects(fs.access(path.join(repo, 'build/package-inputs')));
+});
+
 async function finished(panel: Panel, id: string) {
   for (let i = 0; i < 200; i++) {
     const j = panel.jobs.list().find((x) => x.id === id);
@@ -495,6 +524,15 @@ test('an explicitly online Headset package requires publication and gets its can
     assert.equal(identity.slug, 'glasses');
     return { state: 'published', selectedUrl: 'https://stale.test/', deployedUrl: 'https://stale.test/', deployedSlug: 'glasses' };
   };
+  let compatible = false;
+  t.mock.method(globalThis, 'fetch', async (address, init) => {
+    assert.equal(address, 'https://example.test/apps/glasses/');
+    assert.equal(init?.headers.accept, 'text/html');
+    return new Response(compatible ? '<meta name="app-xr-start-policy" content="1">' : '<title>Old runtime</title>');
+  });
+  await assert.rejects(panel.packageBuild(project, {}), /Update the app runtime, rebuild and republish/);
+  assert.equal(panel.jobs.list().length, 0, 'incompatible publications never reach a build job');
+  compatible = true;
   const done = await finished(panel, (await panel.packageBuild(project, {})).id);
   assert.equal(done.state, 'done', done.error ?? '');
   const out = JSON.parse(await fs.readFile((done.result as { zip: string }).zip, 'utf8'));

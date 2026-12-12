@@ -31,6 +31,7 @@ import { MouseCursor } from './interaction/core/cursor.ts';
 import { watchAppCursor } from './app-cursor-client.ts';
 import { OneEuro } from './one-euro.ts';
 import { DEFAULT_DISPLAY, getHostInfo, type DisplayInfo, type HostInfo } from './host.ts';
+import { connectNativeRecordedInput } from './recorded-input-native.ts';
 import { iconReady, iconRender, iconServing, serveIconCapture, type IconRequest } from './icon.ts';
 import { iconControls, IconStage, type IconFactory } from './icon-object.ts';
 import { appLaunchContextFromLocation, appResumeProjectionFromLocation, type CameraProjection, type LaunchLocationLike } from './launch-context.ts';
@@ -258,6 +259,7 @@ export class Runtime {
   get handMeshStatus(): string { return this.meshClient?.status ?? 'None'; }
   get handMeshState() { return this.meshClient?.state ?? null; }
   private handProfileTransport: ReturnType<typeof subscribeHandProfile> | null = null;
+  private nativeRecordedInput: ReturnType<typeof connectNativeRecordedInput> = null;
   private readonly managedHandPolicy: boolean;
   private handProblemNotice: { remove(): void } | null = null;
   /** parent of the XR camera: reference space -> scene, so the virtual panel lands where the mapping puts the panel */
@@ -270,6 +272,8 @@ export class Runtime {
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
     this.renderer = renderer;
     this.host = getHostInfo();
+    // Kind adapters stay empty until their independent implementations land.
+    this.nativeRecordedInput = connectNativeRecordedInput(this.host);
     const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
     this.managedHandPolicy = launch.has('app-hand') || (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__ !== undefined;
     this.mouseEnabled = options.mouse !== false && this.host?.mouseEnabled !== false && launch.get('app-mouse') !== '0';
@@ -1132,6 +1136,7 @@ export class Runtime {
     if (this.disposed) return;
     this.disposed = true;
     this.xrStartupCleanup?.(); this.xrStartupCleanup = null;
+    this.nativeRecordedInput?.dispose();
     this.offIconControls?.(); this.offIconServing?.();
     if (this.iconStage) disposeObject(this.iconStage.scene);
     this.iconStage = null;

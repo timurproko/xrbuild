@@ -63,6 +63,24 @@ test('source producer vendors only the frozen app closure and does not change so
   await assert.rejects(prepareSourceDelivery(f.options, f.folder), /EEXIST/);
 });
 
+test('source producer excludes whole signing storage without reading private generations and refuses declared entries into it', async t => {
+  const f = await sourceFixture(t), signing = 'config/plugins/platform-neutral/signing';
+  for (const name of ['com.example.app/android.keystore', 'com.example.app/secret.json', '.app.preparing-123/neutral.bin']) await f.put(`app/${signing}/${name}`, 'synthetic-private-sentinel');
+  const originalOpen = fs.open.bind(fs), originalRead = fs.readFile.bind(fs);
+  t.mock.method(fs, 'open', (...args: any[]) => {
+    assert.ok(!String(args[0]).replaceAll('\\', '/').includes('/'+signing), 'private signing data must not be opened'); return (originalOpen as any)(...args);
+  });
+  t.mock.method(fs, 'readFile', (...args: any[]) => {
+    assert.ok(!String(args[0]).replaceAll('\\', '/').includes('/'+signing), 'private signing data must not be read'); return (originalRead as any)(...args);
+  });
+  const tree = await prepareSourceDelivery(f.options, f.folder);
+  assert.ok(!Object.keys(tree.files).some(name => name.includes('/signing/')));
+  const declaration = JSON.parse(await originalRead(path.join(f.source, 'package.json'), 'utf8'));
+  declaration.imports = { '#private': `./${signing}/.app.preparing-123/neutral.bin` };
+  await f.put('app/package.json', JSON.stringify(declaration));
+  await assert.rejects(prepareSourceDelivery(f.options, f.folder+'-blocked'), /excluded from source payload/i);
+});
+
 test('source target archives verified input and refuses changed trees', { skip: process.platform !== 'win32' }, async t => {
   const f = await sourceFixture(t);
   const tree = await prepareSourceDelivery(f.options, f.folder);

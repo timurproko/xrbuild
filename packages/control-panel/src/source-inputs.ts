@@ -4,11 +4,14 @@ import path from 'node:path';
 import { plainPath } from './package-content.ts';
 import { buildInventory } from './embedded-inputs.ts';
 import { sourcePayloadPath } from './source-payload.ts';
+import { signingFileIndex, copyCheckedInput, type SigningFileIndex } from './private-signing-files.ts';
 
 export { assertSourceEntries } from './source-entries.ts';
 
 export function sourceInputs(source: string, owner: string) {
   const packages = new Map<string, string[]>();
+  let signing: Promise<SigningFileIndex> | undefined;
+  const privateInputs = () => signing ??= signingFileIndex([source, owner]);
   const canonical = (file: string) => process.platform === 'win32' ? file.toLowerCase() : file;
   const missing = (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; };
   const registerPackage = async (root: string, name: string, version?: string) => {
@@ -34,6 +37,7 @@ export function sourceInputs(source: string, owner: string) {
     await plainPath(path.dirname(file));
     const stat = await fs.lstat(file, { bigint: true });
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`${file}: source input must be a regular file`);
+    (await privateInputs()).assertNotSigning(file, stat);
     if (stat.nlink === 1n) return;
     const names = new Set([canonical(await fs.realpath(file))]);
     for (const [root, mirrors] of packages) {
@@ -57,11 +61,15 @@ export function sourceInputs(source: string, owner: string) {
     try {
       const opened = await handle.stat({ bigint: true });
       if (opened.ino !== before.ino || opened.dev !== before.dev || opened.nlink !== before.nlink) throw new Error('Source metadata changed while opening');
+      (await privateInputs()).assertNotSigning(file, opened);
       const text = await handle.readFile('utf8'), after = await handle.stat({ bigint: true });
       await validateLinkedFile(file);
       if (after.ino !== before.ino || after.dev !== before.dev || after.nlink !== before.nlink || after.size !== before.size || after.mtimeNs !== before.mtimeNs) throw new Error('Source metadata changed while reading');
       return JSON.parse(text);
     } finally { await handle.close(); }
   };
-  return { registerPackage, readJson, inventory: (root: string, excluded: string[]) => buildInventory(root, true, excluded, validateLinkedFile, sourcePayloadPath) };
+  const copy = async (file: string, target: string, signal?: AbortSignal) => copyCheckedInput(file, target, async stat => {
+    (await privateInputs()).assertNotSigning(file, stat); await validateLinkedFile(file);
+  }, signal);
+  return { registerPackage, readJson, copy, inventory: (root: string, excluded: string[]) => buildInventory(root, true, excluded, validateLinkedFile, sourcePayloadPath) };
 }

@@ -859,6 +859,23 @@ test('off: no model and no beam, the hit cursor shows and the trigger still clic
   await simple.runtime.exitXR();
 });
 
+test('dispose releases both XR startup and native recorded input exactly once', async () => {
+  const requests = setXr(['immersive-vr']);
+  const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+  await tick();
+  const internals = runtime as unknown as { xrStartupCleanup: (() => void) | null; nativeRecordedInput: { dispose(): void } | null };
+  const cleanup = internals.xrStartupCleanup;
+  assert.equal(typeof cleanup, 'function');
+  let xrClosed = 0, nativeClosed = 0;
+  internals.xrStartupCleanup = () => { xrClosed++; cleanup!(); };
+  internals.nativeRecordedInput = { dispose() { nativeClosed++; } };
+  runtime.dispose(); runtime.dispose();
+  currentXr!.dispatchEvent(new Event('sessiongranted')); await tick();
+  assert.equal(xrClosed, 1); assert.equal(nativeClosed, 1);
+  assert.equal(internals.xrStartupCleanup, null);
+  assert.equal(requests.length, 0);
+});
+
 test('Framed suppresses source auto-entry and sessiongranted but retains explicit Enter', async () => {
   const previous = g.location;
   g.location = { search: '?app-xr=framed' };

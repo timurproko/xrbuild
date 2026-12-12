@@ -106,8 +106,10 @@ cancels and a blank keeps the previous name. The toolbar Delete action asks **De
 selected name and offers **Cancel / Delete**. Revisions protect edits against other clients.
 
 For a nonempty library, one fixed transport below the toolbar holds position and non-destructive In/Out. Play/Stop
-have visible labels and no tooltip. **Play and Stop are unavailable**
-until later current-target recorded-input support; there is no separate player or recorded-profile application.
+have visible labels and no tooltip. **Play and Stop use acknowledged backend state** for a selected recording and the supported current standalone
+Hands target; Play remains unavailable without that target. Selection releases old replay without auto-Play,
+Stop retains position/acquisition, and Play at Out restarts In while retaining target Pause. There is no separate
+player or recorded-profile application. A held position/range draft survives polling and cannot retarget another clip.
 The round Record control is immediately after Pause but remains disabled grey. Core now exposes a passive,
 bounded before-drop publication capability for managed native Hand runs and Hands sessions through the
 [versioned plugin contract](embedded-extensions.md#raw-hand-publications-optional-server-capability-version-1),
@@ -117,7 +119,7 @@ capture commands or simulated progress.
 Opening this UI never starts hardware. Ready remains visible in the fixed shared status slot; adding Record never
 moves Play/Pause or recenters the pill when captions change. Record has the one-word tooltip **Record**, even disabled. Closed/restarting panel sessions pause polling quietly;
 unreachable reads back off without toasts, persistent errors never repeat per poll, and shared recovery reloads the page
-automatically. A failed reachable user action may still report once. **Settings → Hand recorder → Max clip duration (seconds)** uses normal
+automatically. A failed reachable user action may still report once. **Settings → Input recorder → Max clip duration (seconds)** uses normal
 revision-safe plugin config, default **120**, integer range **5–600**, step **1**; it is not part of a hand preset.
 
 The library belongs to the server-resolved integration home's `recordings` directory, not the projects or model-runtime
@@ -162,6 +164,27 @@ Legacy CSV/RGB/RGB-D/paired files use their unchanged readers and original space
 The optional `hands-recordings` export is a contained checked component, not a second page.
 Its exact asset allowlist serves only legacy reader helpers through `/hands/tools/`; bounded same-origin
 storage operations use `/api/hands/tools/`. No device/model/inference/fusion module is started by loading it.
+
+## Current-processing recorded input
+
+A running standalone Hands page can acknowledge the core recorded-input protocol. Only that live page/session/
+epoch becomes a hands-kind target; idle pages, other owners, legacy replay and managed app documents do not.
+Adoption retains the existing worker, acquisition lease, socket, clock exchange, profile/correction, mesh runtime
+and view. It switches only viewport ingress to the published `RecordedHandSource`. The current pipeline and
+geometry are applied once; no captured settings or legacy `mode: replay` are loaded. Optional mesh failure is
+still skeleton fallback, not input-consumption failure.
+
+Controls and ordered ACKs use the authenticated session channel independently of RAF. Muted native packets
+are validated/drained/ACKed in a bounded slot for source health, never viewport/capture/interaction/mesh evidence.
+The replay input clock is bounded by the core ACK frontier; CPU/transport/control deadlines stay wall based.
+Discontinuities reset hand/target contact barriers. A visible later neutral/exit/front-side capture must re-arm;
+preview, repeated drawing and hidden warm-up cannot activate a test target.
+
+Drawer Stop releases replay, not acquisition. Return to live discards pending input and requires both a later
+source sequence and mapped capture strictly after release (after Resume when target Pause is retained), with
+the existing 250-ms freshness/uncertainty/future checks. Missing input stays Waiting/Stalled. Actual Hands Stop,
+owner loss, heartbeat expiry and worker death retire both the target and acquisition through existing teardown.
+Synthetic adapter/session tests are not physical driver/gesture/mesh acceptance.
 
 ## Data
 

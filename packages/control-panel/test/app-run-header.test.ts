@@ -74,7 +74,9 @@ test('Pause holds a native run and every run control shows it',async()=>{
   assert.match(app,/api\('POST', '\/api\/run\/pause', \{ paused: !r\.paused \}\)/);
   assert.match(debug,/id="debug-start-stop"[\s\S]*?data-run-pause[\s\S]*?id="debug-live-state"/);
   assert.match(hands,/session\.setPaused\(!session\.paused\)/);
-  assert.match(session,/Paused: keep the provider's credit and freshness, draw nothing new/);
+  assert.match(session,/if \(s\.muted \|\| s\.paused\) drainMuted\(s\);/, 'paused acquisition drains instead of entering the viewport branch');
+  assert.match(session,/s\.clock\.admit\(s\.pending\)[\s\S]*?s\.lastHealthy = now\(\); discardPending\(s\);/, 'drain validates freshness and returns producer credit');
+  assert.match(session,/s\.paused = status\.paused; view\.setFrozen\?\.\(s\.paused\); clearTimeout\(s\.freshness\);/, 'authenticated Pause freezes drawing without a stale-clear timer');
   assert.match(runner,/if \(patch\.phase === 'idle' \|\| patch\.phase === 'starting'\) patch = \{ \.\.\.patch, paused: false \};/);
   assert.match(panel,/case 'POST run\/pause':/);
 });

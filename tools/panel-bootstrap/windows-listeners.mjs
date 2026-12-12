@@ -1,57 +1,56 @@
-// Dependency-free Windows IP Helper query: avoid cold NetTCPIP/CIM module discovery on startup.
-const nativeQuery = String.raw`Add-Type -TypeDefinition @'
-using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Net;
-using System.Runtime.InteropServices;
-public static class PanelTcpOwners {
-  [DllImport("iphlpapi.dll", SetLastError=true)]
-  private static extern uint GetExtendedTcpTable(IntPtr table, ref uint size, bool order, int family, int tableClass, uint reserved);
-  public static int[] Find(int port) {
-    var owners = new List<int>();
-    foreach (int family in new int[] { 2, 23 }) {
-      uint size = 0;
-      uint error = GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, 3, 0);
-      if (error != 0 && error != 122) throw new Win32Exception((int)error);
-      bool complete = false;
-      for (int attempt = 0; attempt < 3; attempt++) {
-        if (size < 4) throw new InvalidOperationException("Invalid TCP table size");
-        uint capacity = size;
-        IntPtr buffer = Marshal.AllocHGlobal(checked((int)capacity));
-        try {
-          error = GetExtendedTcpTable(buffer, ref size, false, family, 3, 0);
-          if (error == 122) continue;
-          if (error != 0) throw new Win32Exception((int)error);
-          int count = Marshal.ReadInt32(buffer), stride = family == 2 ? 24 : 56;
-          if (size > capacity || count < 0 || count > ((long)capacity - 4) / stride) throw new InvalidOperationException("Invalid TCP table contents");
-          for (int i = 0; i < count; i++) {
-            IntPtr row = IntPtr.Add(buffer, checked(4 + i * stride));
-            int portOffset = family == 2 ? 8 : 20;
-            int localPort = (Marshal.ReadByte(row, portOffset) << 8) | Marshal.ReadByte(row, portOffset + 1);
-            if (localPort != port || Marshal.ReadInt32(row, family == 2 ? 0 : 48) != 2) continue;
-            if (family == 23 && Marshal.ReadInt32(row, 16) != 0) continue;
-            var bytes = new byte[family == 2 ? 4 : 16];
-            Marshal.Copy(IntPtr.Add(row, family == 2 ? 4 : 0), bytes, 0, bytes.Length);
-            var address = new IPAddress(bytes);
-            bool allowed = family == 2 ? address.Equals(IPAddress.Any) || address.Equals(IPAddress.Loopback)
-              : address.Equals(IPAddress.IPv6Any) || address.Equals(IPAddress.Parse("::ffff:127.0.0.1"));
-            int pid = Marshal.ReadInt32(row, family == 2 ? 20 : 52);
-            if (allowed && pid > 0 && !owners.Contains(pid)) owners.Add(pid);
-          }
-          complete = true;
-          break;
-        } finally { Marshal.FreeHGlobal(buffer); }
-      }
-      if (!complete) throw new InvalidOperationException("TCP listener table kept changing");
-    }
-    return owners.ToArray();
-  }
-}
-'@;
+// Dependency-free Windows IP Helper query, without cold C#/NetTCPIP/CIM compilation or discovery.
+// Emit only the fixed P/Invoke signature in memory; no compiler process, generated file or private runtime.
+const nativeQuery = String.raw`
+$assembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName('PanelTcpOwners')), [Reflection.Emit.AssemblyBuilderAccess]::Run);
+$module = $assembly.DefineDynamicModule('Native');
+$builder = $module.DefineType('PanelTcpOwners', [Reflection.TypeAttributes]::Public);
+$signature = [Type[]]@([IntPtr], [UInt32].MakeByRefType(), [Int32], [Int32], [Int32], [UInt32]);
+$method = $builder.DefinePInvokeMethod('GetExtendedTcpTable', 'iphlpapi.dll', [Reflection.MethodAttributes]'Public,Static,PinvokeImpl', [Reflection.CallingConventions]::Standard, [UInt32], $signature, [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Auto);
+$method.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig);
+$native = $builder.CreateType().GetMethod('GetExtendedTcpTable');
+$owners = New-Object 'System.Collections.Generic.HashSet[int]';
+foreach ($family in @(2, 23)) {
+  $arguments = [Object[]]@([IntPtr]::Zero, [UInt32]0, [Int32]0, [Int32]$family, [Int32]3, [UInt32]0);
+  $resultCode = $native.Invoke($null, $arguments);
+  if ($resultCode -ne 0 -and $resultCode -ne 122) { throw 'Cannot query TCP owner table' };
+  $size = [UInt32]$arguments[1]; $complete = $false;
+  for ($attempt = 0; $attempt -lt 3; $attempt++) {
+    if ($size -lt 4 -or $size -gt [Int32]::MaxValue) { throw 'Invalid TCP table size' };
+    $capacity = $size; $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal([Int32]$capacity);
+    try {
+      $arguments[0] = $buffer; $arguments[1] = [UInt32]$capacity;
+      $resultCode = $native.Invoke($null, $arguments); $size = [UInt32]$arguments[1];
+      if ($resultCode -eq 122) { continue };
+      if ($resultCode -ne 0) { throw 'Cannot read TCP owner table' };
+      $count = [Runtime.InteropServices.Marshal]::ReadInt32($buffer);
+      $stride = if ($family -eq 2) { 24 } else { 56 };
+      if ($size -gt $capacity -or $count -lt 0 -or $count -gt ([Int64]$capacity - 4) / $stride) { throw 'Invalid TCP table contents' };
+      for ($i = 0; $i -lt $count; $i++) {
+        $row = [IntPtr]::Add($buffer, 4 + $i * $stride);
+        $portOffset = if ($family -eq 2) { 8 } else { 20 };
+        $localPort = ([Int32][Runtime.InteropServices.Marshal]::ReadByte($row, $portOffset) -shl 8) -bor [Int32][Runtime.InteropServices.Marshal]::ReadByte($row, $portOffset + 1);
+        $stateOffset = if ($family -eq 2) { 0 } else { 48 };
+        if ($localPort -ne $panelPort -or [Runtime.InteropServices.Marshal]::ReadInt32($row, $stateOffset) -ne 2) { continue };
+        if ($family -eq 23 -and [Runtime.InteropServices.Marshal]::ReadInt32($row, 16) -ne 0) { continue };
+        $bytes = New-Object byte[] $(if ($family -eq 2) { 4 } else { 16 });
+        $addressOffset = if ($family -eq 2) { 4 } else { 0 };
+        [Runtime.InteropServices.Marshal]::Copy([IntPtr]::Add($row, $addressOffset), $bytes, 0, $bytes.Length);
+        $address = New-Object Net.IPAddress -ArgumentList (,$bytes);
+        $allowed = if ($family -eq 2) { $address.Equals([Net.IPAddress]::Any) -or $address.Equals([Net.IPAddress]::Loopback) }
+          else { $address.Equals([Net.IPAddress]::IPv6Any) -or $address.Equals([Net.IPAddress]::Parse('::ffff:127.0.0.1')) };
+        $pidOffset = if ($family -eq 2) { 20 } else { 52 };
+        $ownerPid = [Runtime.InteropServices.Marshal]::ReadInt32($row, $pidOffset);
+        if ($allowed -and $ownerPid -gt 0) { [void]$owners.Add($ownerPid) };
+      };
+      $complete = $true; break;
+    } finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer) };
+  };
+  if (!$complete) { throw 'TCP listener table kept changing' };
+};
+$ids = @($owners);
 `;
 
 export function windowsListenerQuery(port) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid panel port');
-  return nativeQuery + `$ids=@([PanelTcpOwners]::Find(${port})); `;
+  return `$panelPort = ${port}; ` + nativeQuery;
 }
