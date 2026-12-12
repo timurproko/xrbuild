@@ -60,6 +60,8 @@ class Browser : public std::enable_shared_from_this<Browser> {
   uint32_t wire_ = 0;
   uint64_t ipc_ = 0, sequence_ = 0;
   bool focused_ = false, registered_ = false;
+  // The document's hook registered with this run's applied state: it accepts edges even after observation faulted.
+  bool hooked_ = false;
   // Focus as the document itself declared it in sequence (focus boundaries). Native blur and in-flight input race
   // across separate IPC channels; ordering against the serialized boundary is exact, wall-clock comparison is not.
   bool documentFocused_ = false;

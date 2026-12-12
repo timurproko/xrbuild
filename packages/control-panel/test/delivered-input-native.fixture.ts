@@ -10,17 +10,17 @@ import { LineSplitter } from '../src/jobs.ts';
 import { connectRawObserver } from '../src/raw-hand-socket.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
-import { HostRunner } from '../src/host-runner.ts';
+import { HostRunner, exchangeAppliedPause } from '../src/host-runner.ts';
 // The ordinary managed host build produces this harness next to the host; no second build recipe.
 const exe = process.env.XRB_DELIVERED_INPUT_FIXTURE ?? (process.platform === 'win32' && process.env.XRB_TEST_NATIVE_WORKSPACE ? path.join((await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE)).releaseDir, 'delivered-input-tests.exe') : undefined);
 const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/delivered-input-native');
 async function wait<T>(read: () => T | undefined | false, message: string, ms = 15000): Promise<T> { const end = performance.now() + ms; for (;;) { const value = read(); if (value) return value; if (performance.now() > end) throw new Error(message); await new Promise(r => setTimeout(r, 10)); } }
 const skip = !exe ? 'Set XRB_TEST_NATIVE_WORKSPACE or XRB_DELIVERED_INPUT_FIXTURE to the built native host' : false;
 // One real fixture process: production renderer/client/transport and the ordinary authenticated broker.
-async function launch() {
+async function launch(frameHtml = '<iframe name="fixture-child" src="child.html"></iframe>') {
   await fs.mkdir(root, { recursive: true }); const home = await fs.mkdtemp(path.join(root, 'case-')), app = path.join(home, 'app'); await fs.mkdir(app);
   const html = '<!doctype html><meta charset="utf-8"><textarea id="edit"></textarea><script>if(window===top)document.getElementById("edit").focus();document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("beforeinput",e=>{if(window.blockEdit)e.preventDefault()});window.frameCount=0;(function f(){window.frameCount++;requestAnimationFrame(f)})();document.addEventListener("compositionstart",()=>{if(window.forgeOnStart){window.forgeOnStart=false;document.getElementById("edit").dispatchEvent(new CompositionEvent("compositionend",{data:"",bubbles:true}))}});</script>';
-  await fs.writeFile(path.join(app, 'index.html'), html + '<iframe name="fixture-child" src="child.html"></iframe>');
+  await fs.writeFile(path.join(app, 'index.html'), html + frameHtml);
   for (const file of ['child.html', 'foreign.html']) await fs.writeFile(path.join(app, file), html);
   const trace: string[] = [];
   const broker = new DeliveredAppInputBroker(undefined, (url, boot, callbacks, now) => connectRawObserver(url, boot, { ...callbacks, packet(bytes) { const text = bytes.subarray(80).toString(); if (trace.length < 32 || text.includes('"kind":"register"') && trace.length < 64) trace.push(text); callbacks.packet(bytes); } }, now)), owner = new AbortController(), api = broker.capability({ signal: owner.signal });
@@ -38,7 +38,9 @@ async function launch() {
     owner.abort(); broker.close(); split.flush();
     assert.equal(ended, true, output); assert.equal(child.exitCode, 0, output);
   };
-  return { api, send, trace, finish, controls, producer, get channelUrl() { return channelUrl; }, get output() { return output; }, get loaded() { return loaded; }, get ended() { return ended; } };
+  const frames = async () => { const mark = output.length; send('frames'); return Number(await wait(() => /fixture:frames:(\d+)/.exec(output.slice(mark))?.[1], 'No frame count: ' + output)); };
+  const running = async () => { const before = await frames(); await new Promise(r => setTimeout(r, 300)); return (await frames()) > before; };
+  return { api, send, trace, finish, controls, producer, frames, running, get channelUrl() { return channelUrl; }, get output() { return output; }, get loaded() { return loaded; }, get ended() { return ended; } };
 }
 test('real native document registers, delivers typing and fences document replacement', { skip }, async () => {
   const f = await launch(), { api, send, trace } = f;
@@ -254,5 +256,43 @@ test('authenticated panel fixture: HostRunner applies both edges through the hos
     assert.equal(resumed.paused, false); assert.equal(resumed.revision, 2); assert.ok(resumed.sequence > applied.sequence);
     const running = await frames(); await settle(); assert.ok(await frames() > running, 'Frames did not resume');
     assert.equal(f.producer.staleReceipts <= 2, true); assert.equal(api.sources().sources[0].available, true);
+  } finally { await f.finish(); }
+});
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+const outcome = (work: Promise<unknown>) => work.then(() => 'resolved', (error: Error) => 'rejected: ' + error.message);
+function runnerFor(f: Awaited<ReturnType<typeof launch>>) {
+  const runner: any = new HostRunner(async () => [], async () => {});
+  runner.set({ projectId: 'fixture', phase: 'running', startedMs: 1, channelUrl: f.channelUrl, paused: false, capture: { epoch: 'native-run', enabledKinds: ['mouse', 'keyboard'], changedAtMs: performance.now() } });
+  runner.adoptAppliedPause(f.producer); return runner;
+}
+test('control outlives observation: an edge held past five seconds still gets a receipt and later edges work', { skip }, async () => {
+  const f = await launch();
+  try {
+    await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+    const runner = runnerFor(f); assert.equal(await f.running(), true);
+    // The first command is held in transit past the producer's five-second deadline, then delivered for real.
+    const held = (url: string, type: any, value: any, match: any) => type === 108 && value.revision === 1 ? sleep(5500).then(() => exchangeAppliedPause(url, type, value, match)) : exchangeAppliedPause(url, type, value, match);
+    const first = outcome(runner.setPaused(true, undefined, held)); assert.equal(runner.captureState().pauseKnown, false);
+    await sleep(5200); assert.equal(f.producer.descriptor?.reason, 'control-unconfirmed'); assert.equal(f.api.sources().sources.length, 0);
+    assert.equal(await first, 'resolved', 'The late edge was applied by the hook: its receipt has no frontier but still decides the state');
+    assert.equal(runner.state().paused, true); assert.equal(runner.captureState().pauseKnown, true); assert.equal(await f.running(), false);
+    assert.equal(f.controls.at(-1).phase, 'applied'); assert.equal(f.controls.at(-1).sequence, null);
+    assert.equal(await outcome(runner.setPaused(false)), 'resolved'); assert.equal(runner.state().paused, false); assert.equal(await f.running(), true);
+    assert.equal(await outcome(runner.setPaused(true)), 'resolved'); assert.equal(await f.running(), false);
+    assert.equal(await outcome(runner.setPaused(false)), 'resolved'); assert.equal(await f.running(), true); assert.equal(runner.captureState().pauseKnown, true);
+  } finally { await f.finish(); }
+});
+test('control outlives observation: after any retirement Pause and then Resume are both applied and confirmed', { skip }, async () => {
+  const f = await launch();
+  try {
+    await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+    const runner = runnerFor(f);
+    assert.equal(await outcome(runner.setPaused(true)), 'resolved'); await sleep(300); assert.equal(await outcome(runner.setPaused(false)), 'resolved'); await sleep(300);
+    f.producer.close('invalid-input'); await sleep(300);
+    assert.equal(await outcome(runner.setPaused(true)), 'resolved'); assert.equal(await f.running(), false); assert.equal(runner.state().paused, true);
+    assert.equal(await outcome(runner.setPaused(false)), 'resolved'); assert.equal(await f.running(), true);
+    assert.equal(runner.state().paused, false); assert.equal(runner.captureState().pauseKnown, true);
+    assert.equal(f.controls.filter(c => c.phase === 'applied' && c.sequence === null).length, 2, 'Edges after retirement carry no frontier');
   } finally { await f.finish(); }
 });

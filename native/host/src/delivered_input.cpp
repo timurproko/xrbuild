@@ -47,14 +47,14 @@ Json environment() {
 }
 Browser::Browser(Json bootstrap) : boot_(std::move(bootstrap)), authority_(boot_.at("runEpoch"), routes(boot_), randomId) {
   authority_.onGrant = [this](const auto&) {
-    document_ = randomId(); source_ = randomId(); ipc_ = sequence_ = 0; registered_ = false; grantTransitions_ = sentTransitions_; losses_.clear();
+    document_ = randomId(); source_ = randomId(); ipc_ = sequence_ = 0; registered_ = hooked_ = false; grantTransitions_ = sentTransitions_; losses_.clear();
     // An edge sent to a replaced document is never applied here; the new document starts from the applied state.
     if (command_) { const auto old = *command_; command_.reset(); controlSequence_ = 0; refuse(old, "document-replaced", false); }
   };
   authority_.onRetire = [this](const auto&) {
     if (registered_) append({{"kind", "terminal"}, {"documentEpoch", document_}, {"reason", "document-retired"}}, true);
     if (frame_ && !binding_.empty()) { auto m = CefProcessMessage::Create("app-delivered-revoke"); m->GetArgumentList()->SetString(0, binding_); frame_->SendProcessMessage(PID_RENDERER, m); }
-    binding_.clear(); registered_ = false;
+    binding_.clear(); registered_ = hooked_ = false;
     if (command_) { const auto old = *command_; command_.reset(); controlSequence_ = 0; refuse(old, "document-retired", false); }
     std::lock_guard lock(mutex_); data_.clear(); bytes_ = 0;
   };
@@ -165,7 +165,9 @@ void Browser::setAppliedPause(const Json& command) {
   // Duplicate id: identical content gets the cached receipt, anything else is a conflict (never re-applied).
   for (const auto& [known, entry] : receipts_) if (known == id) { if (entry.at("command") == command) reply(entry.at("receipt")); else refuse(command, "conflict", false); return; }
   if (command_) { if (*command_ != command) refuse(command, (*command_)["commandId"] == command["commandId"] ? "conflict" : "pending", false); return; }
-  const bool live = registered_ && command["documentEpoch"] == document_ && command["sourceEpoch"] == source_;
+  // Control outlives observation: the document's hook (it registered with this run's applied state) is what applies the
+  // edge, so a faulted or retired observation does not make the document unreachable for Pause.
+  const bool live = hooked_ && command["documentEpoch"] == document_ && command["sourceEpoch"] == source_;
   if (!live || !frame_ || binding_.empty()) { refuse(command, "stale-document", false); return; }
   if (command["baseRevision"].get<uint64_t>() != applied_.revision || command["revision"].get<uint64_t>() != applied_.revision + 1) { refuse(command, "revision", true); return; }
   command_ = command; controlSequence_ = 0;
@@ -195,10 +197,14 @@ bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, 
     // The hook's own report. Valid only for the edge sent to this document; with an in-band record it must name it.
     const auto report = Json::parse(args->GetString(4).ToString(), nullptr, false);
     if (!command_ || !report.is_object() || Json(report.value("commandId", "")) != command_->at("commandId") || report.value("revision", Json()) != (*command_)["revision"] || report.value("paused", Json()) != (*command_)["paused"] || !report.contains("sequence") || !report["sequence"].is_number_unsigned()) return true;
-    const auto sequence = report["sequence"].get<uint64_t>(); if (sequence != controlSequence_) { fault("invalid-input"); return true; }
+    // The hook applied the edge whatever happened to observation, so there is always a receipt and command_ always
+    // clears. The frontier is the in-band record only when native accepted it; a record refused because observation
+    // already faulted or retired (or a stopped observer's 0) yields a receipt without a frontier.
+    const auto sequence = report["sequence"].get<uint64_t>(); const bool frontier = sequence && sequence == controlSequence_;
+    if (sequence && !frontier && !fault_) fault("invalid-input");
     const auto command = *command_; command_.reset(); controlSequence_ = 0;
     applied_ = {command["paused"].get<bool>(), command["revision"].get<uint64_t>(), command["commandId"].get<std::string>()};
-    Json receipt{{"phase", "applied"}, {"commandId", command["commandId"]}, {"revision", command["revision"]}, {"paused", command["paused"]}, {"documentEpoch", document_}, {"sourceEpoch", source_}, {"sequence", sequence ? Json(sequence) : Json(nullptr)}, {"kind", "control"}, {"runEpoch", boot_.at("runEpoch")}};
+    Json receipt{{"phase", "applied"}, {"commandId", command["commandId"]}, {"revision", command["revision"]}, {"paused", command["paused"]}, {"documentEpoch", document_}, {"sourceEpoch", source_}, {"sequence", frontier ? Json(sequence) : Json(nullptr)}, {"kind", "control"}, {"runEpoch", boot_.at("runEpoch")}};
     if (receipts_.size() >= 16) receipts_.pop_front();
     receipts_.emplace_back(command["commandId"].get<std::string>(), Json{{"command", command}, {"receipt", receipt}}); reply(receipt); return true;
   }
@@ -210,9 +216,10 @@ bool Browser::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, 
     auto m = Json::parse(text, nullptr, false); if (!m.is_object()) throw std::runtime_error("shape");
     const auto kind = m.value("kind", "");
     if (kind == "fault") { fault(m.value("reason", "producer-overflow").c_str()); }
-    else if (kind == "register" && !registered_) {
+    else if (kind == "register" && !hooked_) {
       // The initial applied state must be exactly what this grant carried: the hook applied it before registering.
       if (!m.contains("control") || m["control"] != appliedJson()) throw std::runtime_error("control");
+      hooked_ = true;  // the hook holds this run's applied state even if observation can no longer publish
       m["documentEpoch"] = document_; m["sourceEpoch"] = source_; m["documentGeneration"] = g->generation; m["runEpoch"] = g->runEpoch; m["surfaceId"] = g->route.surfaceId; m["url"] = g->route.url; m["focused"] = documentFocused_;
       accepted = append(std::move(m), true); registered_ = accepted;
     } else if (kind == "control" && registered_ && command_ && !controlSequence_ && m.value("phase", "") == "applied" && m.contains("sequence") && m["sequence"].is_number_unsigned() && m["sequence"].get<uint64_t>() == sequence_ + 1
