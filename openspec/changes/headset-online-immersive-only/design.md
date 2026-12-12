@@ -70,29 +70,26 @@ Add optional packager metadata for a published-only content policy, separate fro
 
 Delete Headset Embedded toolbar/persistence/projection, `embedded-webview.mjs`/its test, local-origin selection, built-app asset copying, dual-template warmup and embedded-version setup gate. Leave old installed cache files and unknown config values alone. Retain the current generator options/versions, `launcherRoute` HTTPS restrictions, icon-only ephemeral loopback server, source assets, no-op asset-ignore pattern `!.`, signing identity lifecycle and post-signing CRC/SHA-256 membership checks. Source files are archival, never served as app content.
 
-### Publication states and freshness
+### Publication states
+
+**Simplified after review (2026-12-12):** the input-fingerprint freshness check had four blocking defects, and an Online package only opens whatever is live at its URL, so "changed since publishing" is a reminder, not a correctness need. It was removed; Build > Headset has two states.
 
 | State | Build > Headset |
 | --- | --- |
-| Never published / no live selected route | Disabled; “Publish this app before building for Headset.” + **Go to Publish**. |
-| Published and current | No publication warning; ordinary Build/Setup subject to tools/signing/job gates. |
-| Published but changed since | Disabled; “App changed since publishing. Publish again before building for Headset.” + **Go to Publish**. |
+| No live publication (never published, not live, no usable route) | Disabled; “Publish this app before building for Headset.” + **Go to Publish**. The server refuses a direct Build with 409 before any job. |
+| Live HTTPS publication | No publication warning; Build packages the launcher for that URL, subject to tools/signing/job gates. |
 
-Use existing inline help/detail styling, normal text action and disabled-button wrapper/tooltip. The action selects the same app's Publish surface/destination and starts no job. Checking/unavailable/failed status uses existing pending/unavailable presentation, fails closed and offers Publish recovery; a non-HTTPS route cannot enable Build. No local Embedded fallback.
-
-Add narrowly scoped workspace-local receipt code (planned `packages/control-panel/src/headset-publication.ts`, with its owner tests). Key it by stable project identity, publisher, publication ID, canonical route and published release ID/digest, or a trustworthy legacy published revision/time. Store bounded versioned receipts under the selected workspace's `config/publication/headset/`, named by a hash of the stable project/publisher/publication/route key (never a raw slug/path). Reuse owned-path validation, exclusive mutation locking and atomic replacement patterns from `run-presets-state.ts`; malformed records fail closed with preservation guidance, not silent deletion. Store the normalized input snapshot in the **successful explicit Publish job**, never during reads/discovery. A receipt is only a candidate until fresh live status/catalog matches it: pending/requested release is not live. Async deployment becoming live must require no second Publish or read-time write. A legacy publisher unable to establish a matching deployment token is unverifiable, not silently current. A failed publish cannot replace the last successful receipt.
-
-Snapshot app source/dependency closure and selected runtime content, publication-relevant app metadata, normalized declared Headset values and resolved mapping bindings. Record both pre-publish input identity and the final stamped app-tree digest; require unchanged inputs after the publisher consumes those bytes. Runtime fingerprints must cover the selected runtime bytes/version and dependency/lock contents, not a local checkout path. Exclude package-only ID/title/version, obsolete embed, generated build/cache files and editor/preferences unrelated to published bytes. Reuse safe inventory/closure producers; do not hash a whole workspace or manifest, depend on mtimes, or treat a matching semantic version as freshness. Cover ordinary user apps and effective embedded working copies separately. Recheck inputs around Publish, and at server Build admission before signing/staging; recheck captured inputs/live identity before committing output. Preserve prior packages on races. For selected presets/Custom, add a read-only `POST /api/projects/<id>/package-publication-status` in `Panel.projectRoute`, accepting only the existing `{runPreset?, run?}` shape, resolved server-side like Build. Return the bounded freshness state/reason for that snapshot; no caller URL/currentness flag is accepted and this POST starts no job or writes. `describeProject` may carry the saved-manifest initial state, but it cannot certify a different browser-selected preset. Refresh on preset/Custom/project/publication changes and discard late responses for older selections. UI and final Build admission use the same helper.
+The state is the publication status the panel already knows for the Publish tab (`packagePublicationReady` in `ui/package-embed.js`; `packagePublication` in `src/package-embed.ts` at Build admission). No new store, receipts or status route. Use the existing inline help style, text-button action and disabled-button wrapper/tooltip; the action opens the same app's Publish tab and starts no job. A non-HTTPS route cannot enable Build. **Deferred** to the later publishing-workflow work: warn when the published page is older than the local source.
 
 ### Actual Run propagation
 
-Use #191's generic binding/effective-value path for both Publish and Build. Send the existing selected preset reference or Custom snapshot through the Publish request (validated/resolved server-side), without adding settings UI on Publish. Resolve mapping IDs to bindings/revision before stamping. `publicationApp` must stamp the exact values/mappings in the page actually passed to the publisher; stamping only unused local built assets is insufficient. A different effective preset or mapping is “changed since”; publish again. Do not add query parameters or override remote settings in a new launcher. The canonical launch URL plus existing XR-entry request stays unchanged.
+Use #191's generic binding/effective-value path for both Publish and Build. Send the existing selected preset reference or Custom snapshot through the Publish request (validated/resolved server-side), without adding settings UI on Publish. Resolve mapping IDs to bindings/revision before stamping. `publicationApp` must stamp the exact values/mappings in the page actually passed to the publisher; stamping only unused local built assets is insufficient. Do not add query parameters or override remote settings in a new launcher. The canonical launch URL plus existing XR-entry request stays unchanged.
 
 ## What this PR delivered / what remains
 
-**Delivered here (PR #192):** checkpoint 1 (Headset packages only the existing Online immersive launcher; Embedded removed from UI, storage projection, target input, WebView code and setup) and checkpoint 2 (Headset Build requires a current HTTPS publication: workspace-local publication receipts in `packages/control-panel/src/headset-publication.ts`, the read-only `POST /api/projects/<id>/package-publication-status`, Build admission and in-job rechecks in `src/panel.ts`, and the Build > Headset guard with its three states and Go to Publish in `ui/app.js`).
+**Delivered here (PR #192):** checkpoint 1 (Headset packages only the existing Online immersive launcher; Embedded removed from UI, storage projection, target input, WebView code and setup) and checkpoint 2 in its simplified two-state form (Build > Headset refused without a live publication, with one line and Go to Publish in `ui/app.js` `packageAction`; server refusal in `src/panel.ts` `packageBuild` via `packagePublication`). The freshness fingerprint, receipts and `package-publication-status` route were built, reviewed, and removed (see “Publication states”).
 
-**Remains, for a follow-up pull request (checkpoint 3), self-contained:** Publish does not yet carry the Headset Run choice. The Publish tab switches the app to its Run platform (`useRunPlatform` in `ui/app.js`), so `preparePublish` resolves `effectiveSelection(m, 'webxr')` without Headset values (`isHeadsetBuild(m)` is false) and stamps none into the page, while Build > Headset compares the Headset values. Until this lands, a Publish from the Publish tab records a receipt that Build > Headset reads as “changed”. Fix it as below: send the Headset Build choice with Publish, resolve it on the server as Build does (projecting the saved Headset platform settings, since the app is on its Run platform when it publishes), stamp it into the published page and record the receipt from those values. Use C3 and the common test environment above. The tasks, verbatim from the original plan:
+**Remains, for a follow-up pull request (checkpoint 3), self-contained:** Publish does not yet carry the Headset Run choice. The Publish tab switches the app to its Run platform (`useRunPlatform` in `ui/app.js`), so `preparePublish` resolves `effectiveSelection(m, 'webxr')` without Headset values (`isHeadsetBuild(m)` is false) and stamps none into the page. Send the Headset Build choice with Publish, resolve it on the server as Build does (projecting the saved Headset platform settings, since the app is on its Run platform when it publishes) and stamp it into the published page. Use C3 and the common test environment above. The tasks below are verbatim from the original plan; their freshness parts (receipts, “matching Build admission”, “requires republish”) no longer apply after the simplification. Also carry here any FOLLOW-UP review findings on PR #192.
 
 ### 3. Declared Headset Run presets and mappings reach the launched page
 
@@ -101,10 +98,6 @@ Use #191's generic binding/effective-value path for both Publish and Build. Send
 - [ ] 3.3 Preserve the merged generic declaration/preset renderer/store, Input defaults, Off-first models, conditional ray/model fields, LEFT/RIGHT visibility and active-tab fallback, Custom/reset/chips and instant rollback. Extend `test/headset-run-presets.test.ts`, `test/headset-run-presets-browser.test.ts` and #191's declaration parity fixture with literal expected values and reload/preset switches; run C3 and affected `test/run-switch-instant-browser.test.ts` without weakening baseline expectations.
 - [ ] 3.4 Update Headset input documentation in owner `README.md` and `docs/controller-mappings.md` where propagation wording changes, keeping all existing mappings/input semantics; reconcile the `platform-targets` delta against merged prerequisite specs, especially “existing Embedded controls” → non-Headset, preserving scenarios. Verify docs match publisher-page assertions and pinned strict delta validation.
 - [ ] 3.5 Run strict types/names, module-boundary, prerequisite producer/resource pin and public-build fixture checks listed in design.md against the completed implementation. If shared `ui/design-system.js`/CSS changes alter setup resources, review exact generated bytes and update only affected `src/prerequisite-resources.ts` audit triples with rationale; keep native producer pin unchanged. Record targeted results, optional skips and remaining device acceptance; validate PR body/final delta, not the full local suite.
-
-## Final person-only device acceptance
-
-After implementation and automated verification, use **one normal UI Kit app** (`embedded/projects/core/ui-kit/app.json`, through its ordinary selected writable workspace) with Hands enabled: Publish, Build for Headset, install APK and open it. It must open straight in immersive XR with hands. No diagnostic app and no adb requirement beyond installation. Record this at the very end; do not invent a result or delay code-completion ticks for device evidence.
 
 ### Final person-only device acceptance
 
@@ -134,16 +127,14 @@ Extend `launch-contract.test.mjs` with generated Online manifest/helper activity
 
 ### Checkpoint 2 — live publication guard
 
-Done: all three states, action navigation and pending/unavailable handling match the table; source/dependency/runtime/Run/mapping changes, missing receipts, route changes and stale requests fail closed before packaging. Async live confirmation enables Build without rerecording state. Failed/racing jobs preserve receipts/artifacts; direct requests cannot bypass UI.
+Done (simplified): the two states, action navigation and server refusal of direct requests match “Publication states”; Desktop/Browser/Station Embed behavior is unchanged.
 
 C2:
 
 ```bash
-node --test packages/control-panel/test/package-embed.test.ts packages/control-panel/test/headset-publication.test.ts
-node --test packages/control-panel/test/headset-publication-browser.test.ts
+node --test packages/control-panel/test/package-embed.test.ts packages/control-panel/test/packagers.test.ts
+node --test packages/control-panel/test/headset-publication-browser.test.ts packages/control-panel/test/package-embed-browser.test.ts
 ```
-
-Create the two Headset-publication files and extend package admission/publisher fixtures as needed; document publish/republish and legacy evidence behavior in docs/packager-setup.md. No improved publishing workflow.
 
 ### Checkpoint 3 — declaration/preset parity and real page stamping
 
@@ -202,4 +193,4 @@ Root core and embedded are **separate pnpm workspaces**: never enroll `embedded/
 
 Only after implementation/automated checks, ask the person for **one normal UI Kit app** (`embedded/projects/core/ui-kit/app.json`, through its ordinary writable selected workspace): Hands enabled, Publish, Build for Headset, install APK, open it; it must open straight in immersive XR with hands. No diagnostic app and no adb requirement beyond installation. Record that result at the very end. Synthetic APKs cannot establish it.
 
-Rollback code without deleting old project state, receipts, caches or signing identities. Store/release signing and improved Publish workflow remain separate follow-ups. All facts needed for implementation are in this change; no external task folder is an input.
+Rollback code without deleting old project state, caches or signing identities. Store/release signing and improved Publish workflow remain separate follow-ups. All facts needed for implementation are in this change; no external task folder is an input.

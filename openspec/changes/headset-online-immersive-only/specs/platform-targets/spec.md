@@ -30,36 +30,23 @@ Headset SHALL package only the app's canonical published HTTPS page using the ex
 - **THEN** reading it neither rewrites storage nor reports an error, and its effective policy is Online plus Immersive
 - **AND** an explicit settings or preset save omits that obsolete Headset choice without dropping other settings, and no Embedded input reaches the Headset target
 
-### Requirement: Headset Build requires current publication
+### Requirement: Headset Build requires a live publication
 
-Headset Build SHALL require a live canonical HTTPS publication matching the current app inputs and effective declared Headset Run settings and controller mappings. Missing or outdated publication SHALL disable Build with a short message and an existing-style Go to Publish action. The server SHALL independently refuse noncurrent requests before packaging, without publishing automatically or accepting a caller-provided launch URL.
+Headset Build SHALL require a live canonical HTTPS publication of the app, read from the publication status the panel already shows for Publish. Without one, Build SHALL be disabled with a short message and an existing-style Go to Publish action, and the server SHALL refuse a direct Build request before any job starts, without publishing automatically or accepting a caller-provided launch URL. With one, Build SHALL package the launcher for that URL.
 
-#### Scenario: Never published
+#### Scenario: Not published
 - **WHEN** the app has no live publication at its selected route
-- **THEN** Build is disabled and shows "Publish this app before building for Headset." with Go to Publish
+- **THEN** Build is disabled and shows "Publish this app before building for Headset." with Go to Publish, which opens the app's Publish tab and starts no job
 
-#### Scenario: Published and current
-- **WHEN** the selected HTTPS route is live and its recorded published snapshot matches current app inputs, effective Headset Run settings and mappings
+#### Scenario: Published
+- **WHEN** the app's selected HTTPS route is live
 - **THEN** no publication warning is shown and Build is available subject to existing toolchain, signing and job checks
+- **AND** the package opens whatever is live at that URL, with no check that it matches the local source
 
-#### Scenario: Published but changed since
-- **WHEN** the route remains live but app inputs, effective Headset Run settings or mappings differ from its published snapshot
-- **THEN** Build is disabled and shows "App changed since publishing. Publish again before building for Headset." with Go to Publish
-- **AND** the same message is used when an old publication has no matching freshness evidence
+#### Scenario: Request bypasses the page
+- **WHEN** a Build request for an unpublished app reaches the server directly
+- **THEN** it is refused with 409 before any job starts and the project is not rewritten
 
-#### Scenario: Status is not established
-- **WHEN** publication status is checking, unavailable or failed, or the route is not usable HTTPS
-- **THEN** Build stays disabled with the existing pending or unavailable presentation and Publish recovery action rather than claiming current publication
-
-#### Scenario: Asynchronous publication becomes live
-- **WHEN** a successful Publish is pending and its exact recorded release later becomes live with matching current inputs
-- **THEN** Headset Build becomes available subject to existing gates without a second Publish or read-time storage mutation
-- **AND** a requested but not live release cannot enable Build
-
-#### Scenario: Packaging-only changes
-- **WHEN** only the APK identity or package version changes without changing published content or effective Headset settings
-- **THEN** a matching current publication remains current
-
-#### Scenario: Status changes after the page was shown
-- **WHEN** a direct Build request races an app change, publication replacement or unpublish
-- **THEN** server admission rechecks current inputs and publication identity and refuses a mismatch without starting packaging or replacing previous output
+#### Scenario: Other platforms
+- **WHEN** an app is built for Desktop, Browser or Station
+- **THEN** their Embed choice and publication behavior are unchanged
