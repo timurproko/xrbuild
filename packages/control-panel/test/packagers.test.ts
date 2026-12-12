@@ -519,7 +519,7 @@ test('an explicitly online Headset package requires publication and gets its can
   const original = projects.glasses;
   await saveManifest(original.dir, { ...original.manifest!, plugins: { headset: { ...original.manifest!.plugins?.headset, embed: 'false' } } }, original.manifestMtimeMs);
   const project = (await discoverAll(repo)).find(p => p.id === 'glasses')!;
-  await assert.rejects(panel.packageBuild(project, {}), /Publish the app first/);
+  await assert.rejects(panel.packageBuild(project, {}), /Publish the app first|Publish this app before building/);
   panel.publishers.found[0]!.publisher.status = async identity => {
     assert.equal(identity.slug, 'glasses');
     return { state: 'published', selectedUrl: 'https://stale.test/', deployedUrl: 'https://stale.test/', deployedSlug: 'glasses' };
@@ -547,10 +547,12 @@ test('a published-only packager is discovered with its policy, ignores stored Em
     await saveManifest(original.dir, { ...original.manifest!, plugins: { headset: settings } }, original.manifestMtimeMs);
     const project = (await discoverAll(repo)).find(p => p.id === 'glasses')!;
     const stored = await fs.readFile(path.join(project.dir, 'xrb-project.json'), 'utf8');
-    await assert.rejects(panel.packageBuild(project, {}), /Publish the app first/);
+    await assert.rejects(panel.packageBuild(project, {}), /Publish the app first|Publish this app before building/);
     assert.equal(await fs.readFile(path.join(project.dir, 'xrb-project.json'), 'utf8'), stored, 'refusal never rewrites the project');
   }
   panel.publishers.found[0]!.publisher.status = async () => ({ state: 'published', selectedUrl: 'https://example.test/apps/glasses/', deployedSlug: 'glasses' });
+  // Publication freshness has its own tests (headset-publication.test.ts); here the live page counts as current.
+  panel.packagePublicationState = async () => ({ state: 'current', launchUrl: 'https://example.test/apps/glasses/', publication: { publisher: panel.publishers.found[0]!.publisher.name, id: 'glasses' }, token: { kind: 'legacy', publishedMs: 1 }, inputs: 'fixed' }) as any;
   const project = (await discoverAll(repo)).find(p => p.id === 'glasses')!;
   assert.equal(project.manifest!.plugins!.headset!.embed, 'false');
   const done = await finished(panel, (await panel.packageBuild(project, { version: '0.3.0' })).id);

@@ -16,7 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { defaultIcon } from '@xr-build/app-icon';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
 import { projectFile } from './embedded-projects.ts';
-import { checkPublishedAddress, packagePublication, withoutObsoleteEmbed } from './package-embed.ts';
+import { checkPublishedAddress, packagePublication, withoutObsoleteEmbed, type PackagePublication } from './package-embed.ts';
+import { headsetInputIdentity, headsetPublicationState, publicationProjectKey, livePublication, liveToken, publicationMessages, recordReceipt, type HeadsetEffective, type LiveToken, type PublicationState } from './headset-publication.ts';
 import { staticSourcesMatchBaseline, trackSourceFinalization } from './embedded-source-refresh.ts';
 import { prepareEmbeddedProject, refreshEmbeddedProject, embeddedSourcesChanged, workingCopyPreparedWithOneFingerprint, prepareEmbeddedDependencies, projectWritableRoot, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
 import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutput, markEffectiveBuildFailed } from './embedded-project-output.ts';
@@ -97,7 +98,7 @@ import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions,
 import type { XrInputs } from './hand-policy-document.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
 import { discoverPublishers, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
-import { appVersionDocument, compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
+import { appVersionDocument, compareVersions as compareReleaseVersions, digestTree, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
 
@@ -1943,6 +1944,9 @@ ${target.identity.slug}`;
     if (errors.length) throw new HttpError(400, errors.map((e) => e.message).join('; '), { errors });
     const selection = await this.effectiveSelection(m, 'webxr');
     const controllers = await this.appControllerMapping(m);
+    const effective: HeadsetEffective = { headsetInputs: selection.headsetInputs, controllerMapping: controllers ? stampedControllerMapping(controllers) : null, handPolicy: selection.handPolicy, handProfile: selection.handProfile };
+    // Headset packages open this page: after a successful publish, record what it published (see headset-publication).
+    let before = '';
     const build = async (ctx: JobContext) => {
       if (selection.handSkipped) ctx.line(selection.handSkipped);
       if (controllers) for (const line of controllerMappingLog(controllers)) ctx.line(line);
@@ -1950,12 +1954,17 @@ ${target.identity.slug}`;
         ctx.line('Building current source before publishing.');
         await this.rebuildBrowserOutput(p, m, ctx);
       } else await this.ensureBrowserBuild(p, m, ctx, true);
+      // The inputs of the bytes about to be published (after the build finished writing its output).
+      before = await this.publicationInputs(p, m, effective).catch(() => '');
     };
     if (!publisher.releases) {
       if (body.version !== undefined) throw new HttpError(409, `publisher "${publisher.name}" has no versioned release support`);
       return this.startJob('publication', p.id, `build and publish (${publisher.name}): ${m.name}`, async (ctx) => {
         await build(ctx);
-        return publisher.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, undefined, selection.headsetInputs, controllers), publication: identity, card: await this.cardOf(p, m), log: ctx.line });
+        const app = await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, undefined, selection.headsetInputs, controllers), stamped = (await digestTree(app)).digest;
+        const result = await publisher.publish({ app, publication: identity, card: await this.cardOf(p, m), log: ctx.line });
+        await this.recordHeadsetPublication(p, m, effective, before, stamped, null, ctx);
+        return result;
       }, 'publish', snapshot);
     }
     const version = body.version;
@@ -1972,8 +1981,34 @@ ${target.identity.slug}`;
     const release = { version: version as string, expectedRevision: catalog.revision };
     return this.startJob('publication', p.id, `build and ${operation} ${version} (${publisher.name}): ${m.name}`, async (ctx) => {
       await build(ctx);
-      return releases.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, release.version, selection.headsetInputs, controllers), publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line });
+      const app = await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, release.version, selection.headsetInputs, controllers), stamped = (await digestTree(app)).digest;
+      const result = await releases.publish({ app, publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line });
+      await this.recordHeadsetPublication(p, m, effective, before, stamped, result.releaseId, ctx);
+      return result;
     }, operation, snapshot, release);
+  }
+
+  /**
+   * After a successful Publish only: remember which release (or legacy deployment) carries these app inputs, so a
+   * Headset Build can tell the live page is current. Nothing is recorded when the app changed while it was published,
+   * the deployment can't be identified or the record can't be written; the publish itself still succeeded, and Build
+   * then asks to publish again. Never called from reads.
+   */
+  private async recordHeadsetPublication(p: Project, m: Manifest, effective: HeadsetEffective, before: string, stamped: string, releaseId: string | null, ctx: JobContext): Promise<void> {
+    try {
+      const after = await this.publicationInputs(p, m, effective);
+      if (!before || after !== before) { ctx.line('The app changed while it was being published: publish again before building for Headset.'); return; }
+      const publication = m.publication!, found = publisherFor(this.publishers, publication.publisher)!;
+      const key = { project: publicationProjectKey(p), publisher: publication.publisher, publication: publication.id, route: publicationUrl(found.publisher, publication.slug) };
+      // A release is known by its ID even while it deploys; it counts once the publisher reports it live.
+      let token: LiveToken | 'pending' | null = releaseId ? { kind: 'release', releaseId } : null;
+      if (!token) {
+        const live = await livePublication(key.project, m, this.publishers);
+        token = 'state' in live ? null : await liveToken(live.live).catch(() => null);
+      }
+      if (!token || token === 'pending') { ctx.line('Headset publication not recorded: this deployment can\'t be identified yet. Publish again before building for Headset.'); return; }
+      await recordReceipt(this.repo, this.workspace, key, { token, inputs: after, app: stamped, recordedMs: Date.now() });
+    } catch (error) { ctx.line(`Headset publication not recorded: ${(error as Error).message}`); }
   }
 
   /** Make a retained release live: exact retained bytes at the canonical route, no rebuild, after confirmation. */
@@ -2233,6 +2268,30 @@ ${target.identity.slug}`;
    * selection needs, and the host configuration with the Run values' fullscreen, 2D and display fallback. The platform is
    * the app's own (its Build tab: Desktop has none, Station is `station`); it is never taken from a Run preset.
    */
+  /**
+   * Whether a published-only platform (Headset) can build from the app's live publication now, for the Build request's
+   * Run preset or Custom values, resolved here as Build resolves them. Read-only: no job, no receipt or project write.
+   */
+  async packagePublicationState(p: Project, body: { runPreset?: unknown; run?: unknown } = {}): Promise<PublicationState | { state: 'not-required' }> {
+    const own = this.manifestOf(p);
+    if (!own) return { state: 'unavailable', reason: 'the manifest has errors' };
+    const { m, selection, controllers, packaging } = await this.packageRunInputs(own, body);
+    const found = packaging.available ? packagerFor(this.packagers, packaging.platform) : null;
+    if (!found || !publishedOnly(found.packager)) return { state: 'not-required' };
+    return headsetPublicationState({ core: this.repo, workspace: this.workspace, projectKey: publicationProjectKey(p), manifest: m, publishers: this.publishers,
+      label: found.packager.label ?? found.packager.name, inputs: () => this.publicationInputs(p, own, { headsetInputs: selection.headsetInputs, controllerMapping: controllers ? stampedControllerMapping(controllers) : null, handPolicy: selection.handPolicy, handProfile: selection.handProfile }) });
+  }
+  private async currentPublicationOrRefuse(p: Project, body: { runPreset?: unknown; run?: unknown }) {
+    const state = await this.packagePublicationState(p, body);
+    if (state.state === 'current') return state;
+    if (state.state === 'not-required') throw new HttpError(409, 'packaging unavailable');
+    throw new HttpError(409, state.reason, { publication: state.state });
+  }
+  /** What decides the published page's bytes; the app's own manifest (not its Run values) plus the effective values. */
+  private publicationInputs(p: Project, own: Manifest, effective: HeadsetEffective): Promise<string> {
+    return headsetInputIdentity(this.repo, p.workingRoot ?? this.projects, p, own, effective);
+  }
+
   private async packageRunInputs(own: Manifest, body: { runPreset?: unknown; run?: unknown }, appCursor: AppCursor = {}) {
     const run = buildTargetOf(own) === 'webxr' && !own.platform ? null : await this.packageRun(body);
     const m = withPackageRun(own, run?.values, this.runRegistry());
@@ -2293,10 +2352,14 @@ ${target.identity.slug}`;
     if (this.changingPlugins || this.preparingRebuild) throw this.servicesRefusal('Plugin services are changing; retry after the update');
     const own = this.manifestOf(p), manifest = own ? withPackageRun(own, run?.values, this.runRegistry()) : own;
     if (manifest) {
-      const platform = this.packagingOf(manifest).platform;
+      const platform = this.packagingOf(manifest).platform, found = packagerFor(this.packagers, platform);
       await this.checkHandPackageSupport(manifest);
-      try { await packagePublication(manifest, platform, this.publishers, packagerFor(this.packagers, platform)?.packager.content); }
-      catch (error) { throw new HttpError(409, (error as Error).message); }
+      // A published-only platform (Headset) needs the live page to be the app as it is now, with these Run values.
+      if (publishedOnly(found?.packager)) await this.currentPublicationOrRefuse(p, body);
+      else {
+        try { await packagePublication(manifest, platform, this.publishers, found?.packager.content); }
+        catch (error) { throw new HttpError(409, (error as Error).message); }
+      }
     }
     // Read before preparing: a bundled app keeps its cursor as a personal choice of the original project.
     const cursor = await this.appCursorOf(p);
@@ -2375,9 +2438,14 @@ ${target.identity.slug}`;
     if (!headset && !this.jobs.active().some(job => job.kind === 'host-rebuild')) await hostInputs();
     const mesh = !headset && selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined;
     const debug = headset ? undefined : await this.debugTools.packageSnapshot(body.debugPreset);
-    let publication: Awaited<ReturnType<typeof packagePublication>>;
-    try { publication = await packagePublication(m, packaging.platform, this.publishers, packager.content); }
-    catch (error) { throw new HttpError(409, (error as Error).message); }
+    let publication: PackagePublication;
+    // Published-only: the same freshness check the page shows, again now that the job is admitted.
+    const fixedPublication = publishedOnly(packager) ? await this.currentPublicationOrRefuse(p, body) : null;
+    if (fixedPublication) publication = { embed: false, content: 'published', launchUrl: fixedPublication.launchUrl, publication: fixedPublication.publication };
+    else {
+      try { publication = await packagePublication(m, packaging.platform, this.publishers, packager.content); }
+      catch (error) { throw new HttpError(409, (error as Error).message); }
+    }
     const { embed, launchUrl } = publication;
     const selectedMesh = meshChoice(mesh?.choice);
     if (!embed && launchUrl && mesh && selectedMesh.selected && selectedMesh.enabled !== false) {
@@ -2430,9 +2498,22 @@ ${target.identity.slug}`;
         handPolicy: selection.handPolicy, handProfile: selection.handProfile, headsetInputs: selection.headsetInputs, controllerMapping: options.controllerMapping, log: options.log };
       // What the package needs that was never prepared on this machine: runtimes, then declared plugin dependencies, by their plugins.
       if (!headset) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(options) }, DELIVERY_PREPARATIONS);
+      // The publication and app checked at admission must still be live and unchanged now and when the package is done.
+      const recheck = fixedPublication ? async (when: string) => {
+        const now = await this.packagePublicationState(p, body);
+        if (now.state !== 'current' || now.launchUrl !== fixedPublication.launchUrl || now.inputs !== fixedPublication.inputs || JSON.stringify(now.token) !== JSON.stringify(fixedPublication.token))
+          throw new HttpError(409, `${now.state === 'current' || now.state === 'not-required' ? publicationMessages(packager.label ?? packager.name).changed : now.reason} (checked ${when})`);
+      } : async () => {};
+      await recheck('before packaging');
       // A build that publishes nothing leaves no empty version folder behind; one holding anything stays.
       const r = await buildDelivery(packager, options, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir))
         .catch(async (error) => { await fs.rmdir(out).catch(() => {}); throw error; });
+      try { await recheck('after packaging'); }
+      catch (error) {
+        // Only this job's own new package goes; earlier packages stay untouched.
+        await fs.rm(r.file, { force: true }); await fs.rmdir(out).catch(() => {});
+        throw error;
+      }
       await this.updateManifest(p.id, (cur) => ({ ...cur, plugins: { ...cur.plugins, [platform]: { ...cur.plugins?.[platform], ...identity, lastPackaged: version, version: nextVersion(version) } } }));
       ctx.line(`package ${label} ${version}: ${r.file} (${(r.sizeBytes / 1e9).toFixed(2)} GB). Next version: ${nextVersion(version)}`);
       return { zip: r.file, sizeBytes: r.sizeBytes, version };
@@ -3060,6 +3141,16 @@ ${target.identity.slug}`;
       case 'package':
         sendJson(res, 202, jobSummary(await this.packageBuild(p, await readJson(req))));
         return true;
+      case 'package-publication-status': {
+        // Read-only, for the page: the Build request's own Run choice, resolved here. No address or verdict is accepted.
+        const body = await readJson<Record<string, unknown>>(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => key !== 'runPreset' && key !== 'run'))
+          throw new HttpError(400, 'only runPreset and run are accepted');
+        if (body.runPreset !== undefined && body.runPreset !== null && typeof body.runPreset !== 'string') throw new HttpError(400, 'runPreset must be a string');
+        const status = await this.packagePublicationState(p, { runPreset: body.runPreset, run: body.run });
+        sendJson(res, 200, { state: status.state, ...('reason' in status ? { reason: status.reason } : {}) });
+        return true;
+      }
       case 'package-setup': {
         const body = await readJson<{ acceptTerms?: unknown; step?: unknown }>(req);
         if (body.acceptTerms !== undefined && typeof body.acceptTerms !== 'boolean') throw new HttpError(400, 'acceptTerms must be a boolean');

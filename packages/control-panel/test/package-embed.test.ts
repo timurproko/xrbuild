@@ -124,6 +124,8 @@ test('an old stored Headset Embed choice never reaches either target contract in
     assert.equal(found.packager.content, 'published', 'the real discovered Headset policy');
     panel.publishers = { found: [{ dir: root, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', status: async () => ({ state: 'published', deployedSlug: 'demo' }) } as any }], problems: [] };
     const project = (await discoverAll(root)).find(entry => entry.id === 'demo')!;
+    // Publication freshness has its own tests (headset-publication.test.ts); here the live page counts as current.
+    panel.packagePublicationState = async () => ({ state: 'current', launchUrl: 'https://example.test/apps/demo/', publication: { publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111' }, token: { kind: 'legacy', publishedMs: 1 }, inputs: 'fixed' }) as any;
     const real = found.packager;
     // Modern (needs.built) and previous (no needs) target contracts: both stop at the target, before any native tool.
     for (const [contract, contractShape] of [
