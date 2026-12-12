@@ -378,8 +378,9 @@ const offered = (option, context) => !option.availableWhen || evaluateCondition(
  * @param {{ manifest?: object, preferences?: Record<string, boolean|undefined>, runDefaults?: Record<string, boolean>|null, ownerKey?: string, facts?: Record<string, unknown> }} source
  */
 export function runSnapshot(declaration, source = {}) {
-  const facts = source.facts ?? {}, stored = {};
-  for (const p of declaration.parameters) stored[p.id] = readParameter(p, source);
+  // A plugin's own values live under its logical key, which admission bound to the declaration's platform name.
+  const facts = source.facts ?? {}, stored = {}, read = { ...source, ownerKey: source.ownerKey ?? declaration.platform };
+  for (const p of declaration.parameters) stored[p.id] = readParameter(p, read);
   const context = { values: stored, facts: valueFacts(declaration, stored, facts), capabilities: declaration.capabilities };
   const values = { ...stored };
   for (const p of declaration.parameters) {

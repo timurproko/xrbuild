@@ -212,16 +212,25 @@ export function platformSaveReducer(state, event, context = {}) {
     case 'save-failed': {
       if (!write) return { state, effects: [] };
       if (event.status === 409 && !event.needsConfirm && !write.rebasing) {
-        const rebasing = write.queued?.choice ?? write.choice;
-        return { state: { writes: { ...state.writes, [projectId]: { ...write, rebasing } } }, effects: [{ type: 'rebase-platform', projectId, choice: rebasing }] };
+        // The rebase carries the write's presses and those queued so far; presses arriving during it queue afresh.
+        const rebasing = write.queued?.choice ?? write.choice, carried = write.queued?.requests ?? [];
+        return { state: { writes: { ...state.writes, [projectId]: { ...write, carried, queued: null, rebasing } } }, effects: [{ type: 'rebase-platform', projectId, choice: rebasing }] };
       }
       return failWrite(state, projectId, write, event);
     }
     case 'rebase-settled': {
       if (!write?.rebasing) return { state, effects: [] };
-      if (event.error) return failWrite(state, projectId, write, event);
+      // Refused: the presses queued before and during the rebase learn they were not saved; the write's own get its error.
+      if (event.error) return failWrite(state, projectId, { ...write, queued: { requests: [...write.carried, ...(write.queued?.requests ?? [])] } }, event);
+      const done = [...settle(write.requests, write.rebasing), ...settle(write.carried, write.rebasing)], queued = write.queued;
+      // A newer choice pressed during the rebase is written next, never reported as saved by the older rebase.
+      if (queued && queued.choice !== write.rebasing) {
+        if (context.projectExists === false) return { state: { writes: without(state.writes, projectId) }, effects: [...done, ...settle(queued.requests, false)] };
+        const next = startWrite(state, projectId, queued.choice, queued.requests);
+        return { state: next.state, effects: [...done, ...next.effects] };
+      }
       return { state: { writes: without(state.writes, projectId) },
-        effects: [...settle(write.requests, write.rebasing), ...settle(write.queued?.requests, write.rebasing), { type: 'refresh-package-setup', projectId }, render(projectId)] };
+        effects: [...done, ...settle(queued?.requests, write.rebasing), { type: 'refresh-package-setup', projectId }, render(projectId)] };
     }
     default: return { state, effects: [] };
   }

@@ -14,7 +14,7 @@ export function presetMenuView<T extends StoredRunPreset>(input: { registry: Run
 export function resetValues(entry: Entry, options?: { runDefaults?: Record<string, boolean> | null }): RunValues;
 export function presetValues(registry: RunRegistry, entry: Entry, record: RunRecord): RunValues;
 export function duplicateRecord(registry: RunRegistry, entry: Entry, record: RunRecord): RunRecord;
-export function applyPresetValues<T extends object>(entry: Entry, values: RunValues, target: { manifest: T; facts?: Record<string, unknown>; ownerKey?: string; runDefaults?: Record<string, boolean> | null }):
+export function applyPresetValues<T extends object>(entry: Entry, values: RunValues, target: { manifest: T; facts?: Record<string, unknown>; runDefaults?: Record<string, boolean> | null }):
   { manifest: T; preferences: Record<string, boolean> };
 export function reorderedPresetIds(presets: ReadonlyArray<{ id: string }>, listed: readonly string[], id: string, index: number): string[];
 export function uniquePresetName(base: string, presets: ReadonlyArray<{ name: string }>, max: number): string;

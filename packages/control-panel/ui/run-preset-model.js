@@ -69,11 +69,12 @@ export const duplicateRecord = (registry, entry, record) => recordOf(entry, pres
  * the platform that runs it. Development-only parameters (`preset: false`) are untouched.
  * @param {object} entry
  * @param {Record<string, unknown>} values
- * @param {{ manifest: object, facts?: Record<string, unknown>, ownerKey?: string, runDefaults?: Record<string, boolean>|null }} target
+ * @param {{ manifest: object, facts?: Record<string, unknown>, runDefaults?: Record<string, boolean>|null }} target
  * @returns {{ manifest: object, preferences: Record<string, boolean> }}
  */
-export function applyPresetValues(entry, values, { manifest, facts = {}, ownerKey, runDefaults } = {}) {
-  const d = entry.declaration, preferences = {};
+export function applyPresetValues(entry, values, { manifest, facts = {}, runDefaults } = {}) {
+  // The owner is the checked registry entry's: a caller never chooses (or forgets) where a plugin's values live.
+  const d = entry.declaration, ownerKey = entry.ownerKey, preferences = {};
   const stored = Object.fromEntries(d.parameters.map(p => [p.id, readParameter(p, { manifest, runDefaults, ownerKey })]));
   const context = { values: stored, facts: valueFacts(d, stored, facts), capabilities: d.capabilities };
   let next = manifest;

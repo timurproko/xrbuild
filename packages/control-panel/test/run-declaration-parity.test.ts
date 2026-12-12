@@ -88,3 +88,16 @@ test('an undeclared host platform keeps the target capability: the host Debug ov
   const d = runEntryFor(registry, { target: 'host', platform: 'station' })!.declaration;
   assert.deepEqual(runFeatureTabs(d, { values: runSnapshot(d, {}).stored, facts: { debugAvailable: true } }), ['mouse', 'debug']);
 });
+
+// Review CP3-F1: main's per-consumer answer for a disabled display provider is kept as it is (a known inconsistency):
+// `displayUnavailable` is a fact of the fields only; the snapshot behind chips, presets and Custom never receives it.
+import { BASELINE_DISABLED_PROVIDER as DP } from './fixtures/run-model-baseline.ts';
+import { presetRecord } from '../ui/run-preset-model.js';
+test('a disabled display provider: the switch shows the saved Fullscreen, chips and Custom count it fullscreen, as main', () => {
+  const d = entryOf('desktop').declaration;
+  const snap = runSnapshot(d, { manifest: DP.manifest, preferences: DP.preferences });
+  assert.deepEqual(presetRecord(entryOf('desktop'), snap.effective), DP.current);
+  assert.deepEqual(runParameterTags(runChipObservations(d, snap.effective, { labels: { display: (v: any) => displayChipLabel(v).label } })), DP.chips);
+  const full = runFields(d, { values: snap.values, facts: { displayUnavailable: true } }).find(f => f.id === 'fullscreen')!;
+  assert.deepEqual({ value: full.value, forced: full.forced, disabled: full.disabled, tooltip: full.tooltip }, DP.switch);
+});
