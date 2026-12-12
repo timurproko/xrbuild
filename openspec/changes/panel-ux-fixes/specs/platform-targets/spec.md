@@ -51,9 +51,9 @@ The upper Project tools trigger SHALL use the existing three-dots icon without c
 - **THEN** folder access remains available in a single-item menu and failures use the normal error message
 - **AND** no project or package Opening pill appears
 
-### Requirement: One declaration owns effective run settings
+### Requirement: Run settings agree across fields, modal, presets and tags
 
-Built-in Browser/Desktop and declaring platform plugins SHALL use one run declaration for field labels, controls, ordered choices, defaults, visibility, preset/development flags, summaries and supported tools. The approved public API SHALL be typed, versioned and documented; absent declarations SHALL retain compatible behavior.
+Each platform's Run fields, preset modal, saved preset values and summary tags SHALL reflect the same effective selections. Development-only fields SHALL stay out of presets and Custom comparison.
 
 #### Scenario: Compare fields, modal, presets and tags
 - **WHEN** any supported platform's fields are edited and its preset modal is opened
@@ -91,18 +91,9 @@ Headset Run SHALL be disabled with an unsupported-run explanation and refused be
 - **THEN** the UI respectively refuses headset launch, offers saved build run settings, exposes only supported Debug tools, or omits lower settings
 - **AND** Browser/Desktop launch availability and existing Embedded controls remain intact
 
-### Requirement: Headset Start in preserves its scalar everywhere
-
-Headset run settings SHALL declare Start in with immersive and framed values, defaulting to immersive when absent, and always show the selected value tag. Presets, Custom and build requests SHALL preserve headset.startMode. The input-only type SHALL not acquire this run-setting scalar.
-
-#### Scenario: Save and apply start mode
-- **WHEN** the person selects Framed and saves or applies a headset run preset
-- **THEN** the modal, Custom comparison, summary and run.headset.startMode agree with presets[].headset.startMode and app.json headset.startMode
-- **AND** this UI contract does not add packaging or runtime behavior
-
 ### Requirement: Feature-owned tabs follow effective selections
 
-Settings tabs SHALL exist only while their owning input or feature is selected in effective run settings, using the same declared mechanism on all platforms. Hiding an active tab SHALL select and remember RUN. Failed saves SHALL restore tab visibility with the field value.
+Settings tabs SHALL exist only while their owning input or feature is selected in effective run settings, using the same mechanism on all platforms. Hiding an active tab SHALL select and remember RUN. Failed saves SHALL restore tab visibility with the field value.
 
 #### Scenario: Edit headset Input while a mapping tab is active
 - **WHEN** Controllers is unticked on Run while LEFT or RIGHT is active
@@ -116,7 +107,7 @@ Settings tabs SHALL exist only while their owning input or feature is selected i
 
 #### Scenario: Other platforms use the same feature rule
 - **WHEN** Mouse or Hands is not selected in a platform's effective inputs
-- **THEN** its MOUSE or HANDS settings tab is absent through the same declaration mechanism
+- **THEN** its MOUSE or HANDS settings tab is absent through the same mechanism
 
 ### Requirement: Run and Build share the selected platform slot
 Run and Build SHALL show one selected platform per project, matched by slot of the shared slot table: Desktop with Desktop, Headset with Headset, Browser on Run with Station on Build. The selection SHALL apply when switching surface without showing the old one, persist across reloads, and be stored once in place of the per-surface choices, read from the Run choice first until first set.
