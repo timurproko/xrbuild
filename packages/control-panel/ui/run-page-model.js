@@ -3,7 +3,8 @@
 // observations (manifest, preferences, facts, monitors, providers) are supplied; no DOM, storage, network or clock.
 // Platform knowledge lives only in declarations; the page renders these answers with its existing widgets.
 import { BUILTIN_RUN_ENTRIES, RESERVED_RUN_MARKERS } from './platform-declarations.js';
-import { displayOptions, runEntryFor, runFeatureTabs, runFields, runProjection, runRegistry, runSnapshot, writeParameter } from './run-model.js';
+import { displayChipLabel, displayOptions, runChipObservations, runEntryFor, runFeatureTabs, runFields, runProjection, runRegistry, runSnapshot, writeParameter } from './run-model.js';
+import { runParameterTags } from './run-parameter-summary.js';
 
 /**
  * The panel's Run registry: the built-in entries and each platform's checked declaration with the owner identity the
@@ -69,6 +70,27 @@ export function runOptionSources(view, observed) {
     if (source) sources[p.optionSource] = displayOptions({ ...observed, value: view.snapshot.values[p.id], monitorsOnly: source.monitorsOnly });
   }
   return sources;
+}
+
+/** Display identities whose summary label may have been cached, selected by declared option source, not parameter id. */
+export function runSummaryDisplays(view) {
+  return [...new Set(view.entry.declaration.parameters.filter(p => p.summary && Object.hasOwn(OPTION_SOURCES, p.optionSource ?? ''))
+    .map(p => view.snapshot.effective[p.id].display).filter(display => display !== 'desktop'))];
+}
+
+/**
+ * Snapshot-based chips, never live field values or field-only availability labels. The page supplies cached names and
+ * executes the returned remember effects; source-specific label policy and declared order/visibility remain pure.
+ */
+export function runSummary(view, observed = {}) {
+  const labels = {}, remember = [];
+  for (const p of view.entry.declaration.parameters) {
+    if (!p.summary || !Object.hasOwn(OPTION_SOURCES, p.optionSource ?? '')) continue;
+    const resolved = displayChipLabel(view.snapshot.effective[p.id], observed);
+    labels[p.id] = () => resolved.label;
+    if (resolved.remember) remember.push(resolved.remember);
+  }
+  return { tags: runParameterTags(runChipObservations(view.entry.declaration, view.snapshot.effective, { facts: view.valueFacts, labels })), remember };
 }
 
 const capitalized = id => id.charAt(0).toUpperCase() + id.slice(1);

@@ -8,8 +8,7 @@ import * as presetModel from '../ui/run-preset-model.js';
 import * as runModel from '../ui/run-model.js';
 import { validateRunDeclaration } from '../ui/run-declaration.js';
 import { runValues, sameRunValues, runPresetKind } from '../ui/run-presets.js';
-import { headsetRunValues, CONTROLLER_MODEL_LABELS } from '../ui/headset-inputs.js';
-import { runParameterTags } from '../ui/run-parameter-summary.js';
+import { headsetRunValues } from '../ui/headset-inputs.js';
 import { logicalInputNames } from '../ui/provider-choice.js';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { BASELINE_CHIPS, BASELINE_PAGE_CHIPS, BASELINE_DISABLED_PROVIDER, BASELINE_RESET } from './fixtures/run-model-baseline.ts';
@@ -23,7 +22,7 @@ const between = (start: string, end: string) => {
 const seams = between('/** Run toggles', '/** Launch backend: what the running app reports') +
   between('// Run presets (workspace-wide)', '// The runtime\'s cursor styles') +
   between('const autoCursorFor =', '/**\n * The cursor itself');
-const models = { ...pageModel, ...presetModel, ...runModel, runValues, sameRunValues, runPresetKind, headsetRunValues, CONTROLLER_MODEL_LABELS, runParameterTags };
+const models = { ...pageModel, ...presetModel, ...runModel, runValues, sameRunValues, runPresetKind, headsetRunValues };
 
 function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
   const p: any = { id: 'app-id', manifest: structuredClone(manifest), entryExists: true, runDefaults: options.runDefaults };

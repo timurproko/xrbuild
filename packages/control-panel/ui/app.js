@@ -6,8 +6,7 @@ import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.j
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
 import { createPlatformAdapters } from './platform-adapters.js';
-import { runParameterTags } from './run-parameter-summary.js';
-import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from './run-page-model.js';
+import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runSummary, runSummaryDisplays, runView } from './run-page-model.js';
 import { runEntryFor, settingsTabSelection } from './run-model.js';
 import { applyPresetValues, platformPresets, presetRecord, presetValues, selectedPresetKey, selectedRunPreset } from './run-preset-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
@@ -21,7 +20,6 @@ import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithS
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
-import { CONTROLLER_MODEL_LABELS } from './headset-inputs.js';
 import { runPresetStore, mountRunPresets, runValues } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
@@ -3058,32 +3056,19 @@ async function chooseRunPreset(projectId, id) {
   localStorage.setItem(key, id);
   await applyRunValues(projectId, runValues(preset, panelRunRegistry()));
 }
-const runValueChips = (values) => {
-  const inputs = { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands', controller: 'Controllers' };
-  const input = { control: 'multi', value: values.inputs, optionLabels: inputs, emptyLabel: 'No input' };
-  if (values.headset) {
-    const h = values.headset;
-    return runParameterTags([input,
-      { control: 'switch', label: 'Hand ray', value: h.handRay, visible: h.hands },
-      { control: 'select', value: h.controllerModels, optionLabels: CONTROLLER_MODEL_LABELS, visible: h.controllers }]);
+/** Summary policy is model-owned; this adapter only reads cached provider names and keeps returned names for later. */
+function runSummaryChips(p) {
+  const view = projectRunView(p);
+  if (!view) return [];
+  const known = {};
+  for (const display of runSummaryDisplays(view)) {
+    try { const label = localStorage.getItem(`panel.displayLabel.${display}`); if (label !== null) known[display] = label; } catch { /* this view only */ }
   }
-  // Desktop and Browser: their fields in field order, Display, Input, then the Fullscreen and 2D switches.
-  return runParameterTags([{ control: 'select', value: runDisplayLabel(values) }, input,
-    { control: 'switch', label: 'Fullscreen', value: values.fullscreen },
-    { control: 'switch', label: '2D', value: values.flat }]);
-};
-function runDisplayLabel(values) {
-  if (values.display === 'desktop') return state.monitors.find((screen) => screen.index === values.monitor)?.name ?? (values.monitor ? `Monitor ${values.monitor + 1}` : 'Primary monitor');
-  const provider = (state.plugins?.providers ?? []).find((candidate) => candidate.role === 'display' && candidate.name === values.display);
-  // The host's provider list is not loaded before a rebuild (or for a moment after the page opens): the display's
-  // last known name stands in, so the chip never falls back to its id once it has been seen.
-  const key = `panel.displayLabel.${values.display}`;
-  if (provider) {
-    const label = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
-    try { localStorage.setItem(key, label); } catch { /* this view only */ }
-    return label;
+  const summary = runSummary(view, { monitors: state.monitors, providers: state.plugins?.providers ?? [], known });
+  for (const { display, label } of summary.remember) {
+    try { localStorage.setItem(`panel.displayLabel.${display}`, label); } catch { /* this view only */ }
   }
-  try { return localStorage.getItem(key) ?? values.display; } catch { return values.display; }
+  return summary.tags;
 }
 /** Settings' RUN section, first on every tab: the app's Run preset (or Custom) with its values as chips beside it, like
  * the Hands preset's Ready chip; the gear opens the Run dialog. */
@@ -3093,8 +3078,7 @@ function runSettingsField(p) {
   const context = runPresetContext(p);
   if (!context) return '';
   const preset = appRunPreset(p), presets = platformPresets(context.registry, context.entry, store?.presets ?? []);
-  // The legacy chip renderer remains until the summary slice; owner-qualified parameter records are not its format.
-  const tags = context.entry.declaration.presets.legacy ? runValueChips(currentRunValues(p)) : [];
+  const tags = runSummaryChips(p);
   const chips = `<span class="status-chips run-chips" aria-label="Run values">${tags.map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}${moreChipHtml()}</span>`;
   const choice = field('Preset', 'runPreset', preset?.id ?? 'custom', { options: ['custom', ...presets.map((item) => item.id)], optionLabels: { custom: 'Custom', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, busyLabel: store ? null : 'Loading', disabled: projectRunning(p), after: chips });
   const heading = `<div class="component-settings-heading"><h2>Run</h2><button type="button" class="xrb-icon-button" data-run-adjust="${esc(p.id)}" aria-label="Adjust Run" data-tooltip="Adjust Run">${iconSvg('settings')}</button></div>`;
