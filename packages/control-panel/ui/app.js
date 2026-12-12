@@ -2948,24 +2948,40 @@ function sharedPlatformSlot(p) {
 /** The platform the shared slot selects on this surface, or null when no slot is chosen yet. */
 const slotChoice = (p, surface) => { const slot = sharedPlatformSlot(p); return slot ? platformSlotMapping()[slot]?.[slotSurface(surface)] ?? null : null; };
 /** Counts platform intents (a platform press or a surface switch): only the latest one may roll the shared slot back. */
-let platformIntent = 0;
+/**
+ * Per project: the latest platform press, surface switches since then, and the slot last confirmed before the pending
+ * presses. Only the latest press rolls the shared slot back; a surface switch that follows it keeps that ownership
+ * for a failed save, but a platform the switch itself saved is not a reason to roll back.
+ */
+const platformPresses = new Map(), platformSwitches = new Map(), pressConfirmedSlots = new Map();
 /**
  * Choose a platform on a surface: the shared slot follows at once (both surfaces show it). When its save settles without
  * that platform saved (failed or refused) and nothing was chosen since, the slot goes back too, so both surfaces do.
  */
 async function choosePlatform(p, surface, choice) {
-  const key = platformSlotKey(p), previous = localStorage.getItem(key), slot = slotOfChoice(choice, surface), intent = ++platformIntent;
+  const key = platformSlotKey(p), slot = slotOfChoice(choice, surface);
+  const press = (platformPresses.get(p.id) ?? 0) + 1, switches = platformSwitches.get(p.id) ?? 0;
+  platformPresses.set(p.id, press);
+  if (!pressConfirmedSlots.has(p.id)) pressConfirmedSlots.set(p.id, localStorage.getItem(key));
   if (slot) localStorage.setItem(key, slot);
+  let failed = false;
   try {
-    await savePlatformChoice(p, choice);
+    failed = (await savePlatformChoice(p, choice)) === false;
     // Queued behind an earlier save: settle with it (it saves this choice last).
     if (state.savingPlatform === p.id) await state.platformSaveDone;
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
-    const saved = allProjects().find((project) => project.id === p.id)?.manifest;
-    if (intent === platformIntent && (!saved || platformChoiceOf(saved) !== choice)) {
-      if (previous === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, previous);
-      if (selected()?.id === p.id) renderDetail(true);
+    if (platformPresses.get(p.id) === press) {
+      const saved = allProjects().find((project) => project.id === p.id)?.manifest;
+      const switched = (platformSwitches.get(p.id) ?? 0) !== switches, confirmed = pressConfirmedSlots.get(p.id);
+      pressConfirmedSlots.delete(p.id);
+      if (failed || (!switched && (!saved || platformChoiceOf(saved) !== choice))) {
+        if (confirmed === null || confirmed === undefined) localStorage.removeItem(key);
+        else localStorage.setItem(key, confirmed);
+        if (selected()?.id === p.id) renderDetail(true);
+      }
     }
   }
 }
@@ -3026,7 +3042,7 @@ async function useRunPlatform(p) {
 }
 async function selectProjectSurface(p, surface) {
   runSurfacePins.delete(p.id);
-  platformIntent++;
+  platformSwitches.set(p.id, (platformSwitches.get(p.id) ?? 0) + 1);
   if (surface === 'publish') {
     if (!publishTabShown(p)) return;
     localStorage.setItem(surfaceKey(), surface);
@@ -3096,7 +3112,8 @@ function currentRunValues(p) {
   if (isPackagedHeadset(m)) return headsetRunValues(m);
   // Browser: exactly what its fields show, the monitor and the inputs it offers, never the host's display choice.
   if (isHeadset(m)) return { platform: 'browser', display: 'desktop', monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: offeredInputs(p, m), fullscreen: fullscreenMode(p), flat: flatMode(p) };
-  return { display, monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: appInputs(m), fullscreen: display === 'desktop' ? fullscreenMode(p) : true, flat: flatMode(p) };
+  // The inputs its Input field offers (a saved Hands with no hand provider stays saved, not shown, run or put in presets).
+  return { display, monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: offeredInputs(p, m), fullscreen: display === 'desktop' ? fullscreenMode(p) : true, flat: flatMode(p) };
 }
 /** Write Run values to the app: Display, monitor and Input to its manifest, Fullscreen and 2D to this browser. */
 async function applyRunValues(id, values) {
@@ -3109,9 +3126,10 @@ async function applyRunValues(id, values) {
   if (kind === 'headset') m.headset = { ...m.headset, ...values.headset };
   else {
     setAppRunOption('fullscreen', p, values.fullscreen); setAppRunOption('flat', p, values.flat);
-    // Browser shares the app's monitor and inputs with Desktop but never its display; a Hands choice Browser cannot run stays for Desktop.
+    // Browser shares the app's monitor and inputs with Desktop but never its display; a saved Hands choice this platform
+    // cannot run (no hand provider here) stays saved for where it can.
     if (kind === 'desktop') m.display = values.display;
-    const kept = kind === 'browser' && !handsOffered(p, previousManifest) && appInputs(previousManifest).includes('hand') && !values.inputs.includes('hand') ? ['hand'] : [];
+    const kept = !handsOffered(p, previousManifest) && appInputs(previousManifest).includes('hand') && !values.inputs.includes('hand') ? ['hand'] : [];
     m.plugins = { ...m.plugins, desktop: { ...m.plugins?.desktop, monitor: values.monitor } };
     m.inputs = [...values.inputs, ...kept]; delete m.input;
   }
@@ -4022,7 +4040,7 @@ async function runPlatformSave(p, choice) {
     if (error instanceof ApiError && error.status === 409) {
       state.dirty = false;
       await loadProjects();
-      return;
+      return false;
     }
     if (selected() === p) {
       p.manifest = previous;
@@ -4033,7 +4051,7 @@ async function runPlatformSave(p, choice) {
     if (error instanceof ApiError && error.status === 400 && error.data?.fields) {
       state.fieldErrors = Object.fromEntries(error.data.fields.map((field) => [field.field, field.message]));
       showFieldErrors();
-      return;
+      return false;
     }
     throw error;
   }
