@@ -291,6 +291,15 @@ exactly as stored through rename, reorder and delete of presets, but cannot be o
 owner is back. Owner-qualified records are new: an older XR Build reports a store holding one as invalid, so downgrading
 after saving a plugin platform preset is not supported (delete that preset first).
 
+The page now consumes that same checked declaration for fields, feature tabs, preset lifecycle, current values,
+application, defaults, selected/Custom state and summary chips. Summaries use effective values in declaration order:
+visible true switches show their label, false or hidden switches show nothing, choices use their selected labels,
+and `summary: false` excludes a parameter (Dev server stays outside presets and chips). A plugin's owner-qualified
+record does not need a separate chip renderer. Display source chips retain existing monitor/provider names and cached
+loading fallbacks; unavailable field wording and the disabled-provider Fullscreen difference remain per-consumer
+compatibility behavior. Actual launch guards and backend dispatch remain explicit; this does not add Headset Run
+support or change packaging/publication policy. The declaration-only extensibility acceptance suite is separate work.
+
 ## Raw hand publications (optional server capability version 1)
 
 Plugin API package 1.2 adds `RawHandPublicationsV1`, `RAW_HAND_PUBLICATIONS_VERSION`,

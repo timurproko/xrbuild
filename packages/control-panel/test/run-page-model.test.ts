@@ -3,9 +3,9 @@
 // pins one), never computed by the model under test. Pure: no DOM, server or browser.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BASELINE_DISABLED_PROVIDER } from './fixtures/run-model-baseline.ts';
+import { BASELINE_DISABLED_PROVIDER, BASELINE_PAGE_CHIPS } from './fixtures/run-model-baseline.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
-import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from '../ui/run-page-model.js';
+import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runSummary, runSummaryDisplays, runView } from '../ui/run-page-model.js';
 import { BUILTIN_RUN_DECLARATIONS, RESERVED_RUN_MARKERS } from '../ui/platform-declarations.js';
 import { RESERVED_RUN_MARKERS as SERVER_MARKERS, runRegistryOf } from '../src/run-declarations.ts';
 
@@ -14,6 +14,28 @@ const registry = pageRunRegistry(plugins);
 const DESKTOP = { kind: 'app', display: 'desktop' }, BROWSER = { kind: 'app', target: 'webxr' }, HEADSET = { kind: 'app', target: 'webxr', platform: 'headset' };
 const view = (manifest: object, over: any = {}) => runView(registry, { manifest, preferences: {}, runDefaults: null, facts: { handsAvailable: true, devAvailable: true }, ...over })!;
 const shape = (fields: any[]) => fields.map(f => [f.id, f.group, f.value, f.disabled, f.tooltip, f.dom]);
+
+test('summary composition preserves literal page chip contexts and returns cache effects as data', () => {
+  for (const row of BASELINE_PAGE_CHIPS) {
+    const prefs = (row as any).prefs ?? {};
+    const preferences = Object.fromEntries(['fullscreen', 'flat', 'dev'].filter(name => Object.hasOwn(prefs, `panel.${name}.pref-id`)).map(name => [name, prefs[`panel.${name}.pref-id`] === '1']));
+    const known = Object.fromEntries(Object.entries(prefs).filter(([key]) => key.startsWith('panel.displayLabel.')).map(([key, value]) => [key.slice('panel.displayLabel.'.length), value])) as Record<string, string>;
+    const v = view(row.manifest, { preferences, facts: { handsAvailable: (row as any).hands !== false, displayUnavailable: !!(row as any).disabled?.length } });
+    const observed = { monitors: (row as any).monitors, providers: (row as any).providers, known };
+    const before = JSON.stringify([v, observed]);
+    const summary = runSummary(v, observed);
+    assert.deepEqual(summary.tags, row.chips, row.name);
+    assert.deepEqual(runSummary(v, observed), summary, 'deterministic');
+    assert.equal(JSON.stringify([v, observed]), before, 'does not mutate inputs');
+  }
+  const v = view({ display: 'stereo-panel' });
+  assert.deepEqual(runSummaryDisplays(v), ['stereo-panel']);
+  assert.deepEqual(runSummaryDisplays(view(BROWSER)), []);
+  assert.deepEqual(runSummaryDisplays(view(HEADSET)), []);
+  assert.deepEqual(runSummary(v, { providers: [{ role: 'display', name: 'stereo-panel', screenName: 'Wall', displayMode: '3D' }] }), {
+    tags: ['Wall (3D)', 'Mouse, Keyboard', 'Fullscreen'], remember: [{ display: 'stereo-panel', label: 'Wall (3D)' }],
+  });
+});
 
 test('preference decisions preserve literal keys, precedence and compatibility-copy effects without IO', () => {
   const keys = runPreferenceKeys('fullscreen', { preferenceId: 'pref', projectId: 'app', platformChoice: 'webxr:' });

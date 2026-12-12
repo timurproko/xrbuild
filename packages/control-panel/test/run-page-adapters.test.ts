@@ -11,7 +11,7 @@ import { runValues, sameRunValues, runPresetKind } from '../ui/run-presets.js';
 import { headsetRunValues } from '../ui/headset-inputs.js';
 import { logicalInputNames } from '../ui/provider-choice.js';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
-import { BASELINE_DISABLED_PROVIDER, BASELINE_RESET } from './fixtures/run-model-baseline.ts';
+import { BASELINE_CHIPS, BASELINE_PAGE_CHIPS, BASELINE_DISABLED_PROVIDER, BASELINE_RESET } from './fixtures/run-model-baseline.ts';
 
 const source = await readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
 const between = (start: string, end: string) => {
@@ -20,7 +20,8 @@ const between = (start: string, end: string) => {
   return source.slice(a, b);
 };
 const seams = between('/** Run toggles', '/** Launch backend: what the running app reports') +
-  between('// Run presets (workspace-wide)', 'const runValueChips');
+  between('// Run presets (workspace-wide)', '// The runtime\'s cursor styles') +
+  between('const autoCursorFor =', '/**\n * The cursor itself');
 const models = { ...pageModel, ...presetModel, ...runModel, runValues, sameRunValues, runPresetKind, headsetRunValues };
 
 function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
@@ -28,7 +29,7 @@ function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
   const trace: any[] = [], prefs = new Map<string, string>(Object.entries(options.prefs ?? {}));
   let pending: any, settle!: () => void, reject!: (e: Error) => void;
   const saving = new Promise<void>((yes, no) => { settle = yes; reject = no; });
-  const plugins: any = { platformRuns: { headset: HEADSET_DECLARATION }, platformRunOwners: { headset: { runPlatform: 'bundled:platform-headset/headset', builds: { target: 'webxr' } } }, providers: [], disabled: [] };
+  const plugins: any = { platformRuns: { headset: HEADSET_DECLARATION }, platformRunOwners: { headset: { runPlatform: 'bundled:platform-headset/headset', builds: { target: 'webxr' } } }, providers: options.providers ?? [], disabled: options.disabled ?? [] };
   const io = {
     localStorage: { getItem: (key: string) => prefs.get(key) ?? null, setItem: (key: string, v: string) => { trace.push(['set', key, v]); prefs.set(key, v); }, removeItem: (key: string) => { trace.push(['remove', key]); prefs.delete(key); } },
     preferenceId: () => 'pref-id', platformChoiceOf: (m: any) => m.target === 'webxr' ? `webxr:${m.platform ?? ''}` : `host:${m.platform ?? ''}`,
@@ -37,8 +38,10 @@ function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
     handsOffered: () => options.hands !== false, handsRunOnPlatform: () => options.hands !== false,
     offeredInputs: (_: any, m: any) => io.appInputs(m).filter((v: string) => options.hands !== false || v !== 'hand'),
     projectRunning: () => !!options.running, projectSurface: () => options.surface ?? 'display', buildsForHeadset: () => false,
-    state: { projects: [p], archived: [], plugins, run: { phase: 'idle' } }, activity: { debug: { available: false } }, pluginsView: () => plugins,
-    runPresetStore: () => ({ get: () => ({ presets: options.presets ?? [], revision: 'v1' }) }),
+    state: { projects: [p], archived: [], plugins, monitors: options.monitors ?? [], pluginsLoaded: options.loaded !== false, monitorsLoaded: options.loaded !== false, run: { phase: 'idle' } }, activity: { debug: { available: false } }, pluginsView: () => plugins,
+    runPresetStore: () => ({ get: () => options.loadingPresets ? null : ({ presets: options.presets ?? [], revision: 'v1' }), ensure: async () => {} }),
+    selected: () => null, esc: (s: any) => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
+    field: (_label: string, _name: string, _value: string, opts: any) => opts.after ?? '', moreChipHtml: () => '', iconSvg: () => '',
     allProjects: () => [p], settingsWriter: {
       enqueue: (id: string, previous: any, next: any) => { pending = next; trace.push(['enqueue', id, structuredClone(previous), structuredClone(next)]); return saving; },
       overlay: () => pending,
@@ -46,7 +49,7 @@ function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
     renderDetail: () => trace.push(['render']), loadProjects: async () => { trace.push(['reload']); }, report: () => {},
   };
   const api = new Function('io', 'model', `const {${Object.keys(io)}}=io; const {${Object.keys(models)}}=model; ${seams}
-    return { currentRunValues, applyRunValues, appRunOption, setAppRunOption, runPresetKey, appRunPreset, runPresetOptions, chooseRunPreset, projectRunView };`)(io, models);
+    return { currentRunValues, applyRunValues, appRunOption, setAppRunOption, runPresetKey, appRunPreset, runPresetOptions, chooseRunPreset, projectRunView, autoCursorFor, runSettingsField };`)(io, models);
   return { p, api, trace, prefs, plugins, settle, reject };
 }
 
@@ -116,10 +119,13 @@ test('literal failure: choose happens before apply, failed save keeps preference
   assert.equal(f.trace.some(row => row[0] === 'reload'), false);
 });
 
-test('literal wrong-owner and running refusals happen before any write', async () => {
-  const f = fixture({ target: 'webxr' });
+test('literal wrong-owner and running refusals happen before any write, even with legacy-only preferences', async () => {
+  const f = fixture({ target: 'webxr' }, { prefs: { 'panel.fullscreen.app-id': '1', 'panel.flat.app-id.webxr:': '1' } });
+  const before = structuredClone(f.p.manifest), prefs = [...f.prefs];
   await assert.rejects(f.api.applyRunValues(f.p.id, BASELINE_RESET.desktop), /^Error: Choose a Run preset for the selected platform$/);
   assert.deepEqual(f.trace, []);
+  assert.deepEqual(f.p.manifest, before);
+  assert.deepEqual([...f.prefs], prefs);
   const running = fixture({}, { running: true });
   await assert.rejects(running.api.applyRunValues(running.p.id, BASELINE_RESET.desktop), /^Error: Stop the app to change its Run values$/);
   assert.deepEqual(running.trace, []);
@@ -141,6 +147,43 @@ test('the actual page binds a plugin preset to its served owner, not the legacy 
   const before = structuredClone(f.p.manifest), length = f.trace.length;
   await assert.rejects(f.api.applyRunValues(f.p.id, { ...preset, runPlatform: 'workspace:other/visor' }), /Choose a Run preset for the selected platform/);
   assert.deepEqual(f.p.manifest, before); assert.equal(f.trace.length, length);
+});
+
+// Read rendered chip spans from the ACTUAL page seam, not a second chip renderer or model-derived expectation.
+const chips = (f: ReturnType<typeof fixture>) => [...f.api.runSettingsField(f.p).matchAll(/<span class="state neutral">(.*?)<\/span>/g)].map((m: RegExpMatchArray) => m[1]);
+for (const row of BASELINE_CHIPS) test(`literal page chips: ${row.platform} ${row.chips.join(' / ')}`, () => {
+  const v: any = row.values;
+  const manifest = { kind: 'app', ...(row.platform !== 'desktop' ? { target: 'webxr' } : {}), ...(row.platform === 'headset' ? { platform: 'headset', headset: v.headset } : { display: v.display, inputs: v.inputs, plugins: { desktop: { monitor: v.monitor } } }) };
+  const f = fixture(manifest, { prefs: { 'panel.fullscreen.pref-id': v.fullscreen ? '1' : '0', 'panel.flat.pref-id': v.flat ? '1' : '0' } });
+  assert.deepEqual(chips(f), row.chips);
+});
+for (const row of BASELINE_PAGE_CHIPS) test(`literal page chip context: ${row.name}`, () => {
+  for (const loadingPresets of [false, true]) {
+    const f = fixture({ kind: 'app', ...row.manifest }, { ...row, loadingPresets });
+    assert.deepEqual(chips(f), row.chips, `presets loading=${loadingPresets}`);
+  }
+});
+test('literal provider label cache: remember a known name, then keep it while providers load', () => {
+  const f = fixture({ display: 'stereo-panel' }, { providers: [{ role: 'display', name: 'stereo-panel', screenName: 'Wall', displayMode: '3D' }] });
+  assert.deepEqual(chips(f), ['Wall (3D)', 'Mouse, Keyboard', 'Fullscreen']);
+  assert.deepEqual(f.trace, [['set', 'panel.displayLabel.stereo-panel', 'Wall (3D)']]);
+  f.plugins.providers = [];
+  assert.deepEqual(chips(f), ['Wall (3D)', 'Mouse, Keyboard', 'Fullscreen']);
+});
+
+test('Auto cursor preview uses backend model values, not an owner-qualified preset or similarly named plugin parameter', () => {
+  const checked = validateRunDeclaration({ version: 1, platform: 'visor', presets: { kind: 'visor' }, parameters: [{ id: 'flat', label: 'Plugin flag', control: 'switch', default: true }], tabs: [{ feature: 'mouse' }] });
+  assert.ok(checked.ok);
+  for (const [platform, display, flat, expected] of [
+    [undefined, 'desktop', false, 'system'], [undefined, 'stereo-panel', false, 'arrow'], [undefined, 'stereo-panel', true, 'system'],
+    ['visor', 'desktop', false, 'system'], ['visor', 'stereo-panel', false, 'arrow'], ['visor', 'stereo-panel', true, 'system'],
+  ] as const) {
+    const f = fixture({ kind: 'app', platform, display, inputs: ['mouse'] }, { prefs: { 'panel.flat.pref-id': flat ? '1' : '0' } });
+    f.plugins.platformRuns.visor = checked.declaration;
+    f.plugins.platformRunOwners.visor = { runPlatform: 'workspace:packager/visor', builds: { target: 'host' } };
+    if (platform) assert.deepEqual(f.api.currentRunValues(f.p), { runPlatform: 'workspace:packager/visor', parameters: { flat: true } });
+    assert.equal(f.api.autoCursorFor(f.p), expected, `${platform ?? 'Desktop'} ${display} flat=${flat}`);
+  }
 });
 
 test('literal selected/Custom comparison: sets, forced fullscreen and Dev server exclusion', () => {

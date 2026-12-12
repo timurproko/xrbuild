@@ -9,7 +9,7 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 // A saved Display whose provider is not installed keeps main's wording, "<id> (unavailable)", in the Run field and in
 // the Run dialog, and is never offered in either menu (the renderer carries the field's selected-value label).
 test('a missing display provider reads "(unavailable)" in Run and the Run dialog without being offered', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const artifacts = path.resolve(import.meta.dirname, '../../../.artifacts'); await fs.mkdir(artifacts, { recursive: true });
+  const artifacts = process.env.XRB_TEST_ROOT ?? path.resolve(import.meta.dirname, '../../../.artifacts'); await fs.mkdir(artifacts, { recursive: true });
   const root = await fs.mkdtemp(path.join(artifacts, 'missing-display-')), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(repo); await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist', display: 'missing-display' }));
@@ -24,6 +24,7 @@ test('a missing display provider reads "(unavailable)" in Run and the Run dialog
     const run = await evaluate(field('#settings')) as any;
     assert.equal(run.label, 'missing-display (unavailable)', 'Run names the missing provider as main does');
     assert.equal(run.offered.includes('missing-display'), false, 'the missing provider is not offered');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent)`), ['missing-display', 'Mouse, Keyboard', 'Fullscreen'], 'chips retain their own fallback text and forced Fullscreen, not the unavailable field label');
     await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
     await until(`!!${field('.run-adjust-dialog')}`);
     const dialog = await evaluate(field('.run-adjust-dialog')) as any;

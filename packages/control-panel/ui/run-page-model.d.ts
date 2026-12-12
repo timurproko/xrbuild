@@ -20,6 +20,14 @@ export interface RunView {
 export function runView(registry: RunRegistry, source: { manifest: object | null | undefined; preferences?: Record<string, boolean | undefined>; runDefaults?: Record<string, boolean> | null; facts?: Record<string, unknown> }): RunView | null;
 export function runOptionSources(view: RunView, observed: { monitors?: object[]; providers?: object[]; disabled?: string[]; loaded?: boolean }): Record<string, RunOptionSource>;
 
+export interface RunSummaryObserved {
+  monitors?: Array<{ index: number; name: string }>;
+  providers?: Array<{ name: string; role?: string; screenName?: string; displayMode?: string }>;
+  known?: Record<string, string>;
+}
+export function runSummaryDisplays(view: RunView): string[];
+export function runSummary(view: RunView, observed?: RunSummaryObserved): { tags: string[]; remember: Array<{ display: string; label: string }> };
+
 export interface RunFieldDom { name?: string; id?: string; labelId?: string; attributes: Record<string, string> }
 export function runFieldDom(entry: Readonly<RunRegistryEntry>, field: Pick<RunFieldDescriptor, 'id' | 'control' | 'group' | 'forced'>, options?: { dialog?: boolean }): RunFieldDom;
 export interface RunFieldView extends RunFieldDescriptor { dom: RunFieldDom }

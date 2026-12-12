@@ -303,7 +303,7 @@ Run and Build SHALL show one selected platform per project, matched by slot of t
 
 ### Requirement: Shared platform Run declaration
 
-Each supported platform SHALL have one ordered, checked Run declaration covering parameters, controls, options, defaults, conditions, presets, summaries, safe bindings, capabilities and feature tabs in an owner-bound registry. Page fields, snapshots, preset application, selected-preset and preference keys, defaults, feature sections, preset lifecycle and server presets SHALL consume that declaration without per-platform factories or copied parameter lists.
+Each supported platform SHALL have one ordered, checked Run declaration covering parameters, controls, options, defaults, conditions, presets, summaries, safe bindings, capabilities and feature tabs in an owner-bound registry. Page fields, snapshots, preset application, selected-preset and preference keys, defaults, summaries, feature sections, preset lifecycle and server presets SHALL consume that declaration without per-platform factories or copied parameter lists.
 
 #### Scenario: Desktop and Browser use the public shape
 - **WHEN** either built-in platform's Run declaration is read from the registry
@@ -337,6 +337,26 @@ Each supported platform SHALL have one ordered, checked Run declaration covering
 - **WHEN** the page resolves a selected-preset key or a Run preference with current, legacy or absent saved values
 - **THEN** selected-preset suffixes and preference keys remain exact, current values take precedence over legacy aliases, and legacy preference copying keeps main's existing timing
 - **AND** missing Fullscreen preferences fall back to run defaults and the manifest as before, while explicit false wins and ordinary default resolution does not rewrite user state
+
+#### Scenario: Page summary consumes declared observations
+- **WHEN** Desktop, Browser or Headset Run values are summarized
+- **THEN** the checked owner's effective values and declaration determine chip text, order and visibility without per-platform chip lists
+- **AND** true visible switches emit only their label, false or hidden switches emit nothing, selected choice labels and empty-input wording remain exact, and Dev server never emits a chip
+
+#### Scenario: Summary and field availability remain consumer-specific
+- **WHEN** a saved display is unavailable, providers are loading or unavailable Hands is retained in the manifest
+- **THEN** main's per-consumer wording remains unchanged, including unavailable field suffixes and cached provider names or existing raw-ID and monitor fallbacks in chips
+- **AND** unavailable Hands remains excluded from chips, while a disabled external display with Fullscreen saved off still contributes Fullscreen to chips without changing its saved-false field
+
+#### Scenario: Auto cursor preview does not depend on preset record shape
+- **WHEN** a declared host platform uses owner-qualified parameter records and the cursor style is Auto
+- **THEN** the preview follows the model-resolved backend display and 2D state, showing the system pointer except for a 3D external display's arrow
+- **AND** an absent legacy record field does not force the arrow
+
+#### Scenario: Wrong-owner refusal precedes preference effects
+- **WHEN** a preset for another platform is applied while only legacy Run preference keys exist
+- **THEN** application refuses with "Choose a Run preset for the selected platform" before copying preferences or writing any manifest or settings
+- **AND** the refusal causes no render or reload effects
 
 ### Requirement: Headless deterministic Run behavior
 
