@@ -2706,8 +2706,12 @@ function packageAction(p) {
     button: `<span data-build-hand-guard data-tooltip="${esc(handReason)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${handReason}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${handReason}`)}">Build</button></span>`, details: '',
   };
   // Not an error: the disabled Build says on hover what makes it available (a disabled button gets no hover itself).
-  if (!packageEmbedded(p.manifest, pk.platform) && !packagePublicationReady(p)) return {
-    button: `<span data-package-publication data-tooltip="${esc(PUBLICATION_NEEDED)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${PUBLICATION_NEEDED}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${PUBLICATION_NEEDED}`)}">Build</button></span>`, details: '',
+  // A published-only platform (Headset) has no Embed choice: it always needs the app's live publication.
+  const publicationNeeded = pk.publishedOnly ? `Publish this app before building for ${state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager}.` : PUBLICATION_NEEDED;
+  if ((pk.publishedOnly || !packageEmbedded(p.manifest, pk.platform)) && !packagePublicationReady(p)) return {
+    button: `<span data-package-publication data-tooltip="${esc(publicationNeeded)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${publicationNeeded}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${publicationNeeded}`)}">Build</button></span>`,
+    // Published-only: the same line in the existing help style, with the way to publish (it starts nothing).
+    details: pk.publishedOnly ? `<span class="xrb-help" data-package-publication-text>${esc(publicationNeeded)}</span> <button type="button" class="ghost" data-go-publish>Go to Publish</button>` : '',
   };
   const setup = packageSetupStatus(p);
   const setupNeeded = setup.state === 'setup-required' || setup.state === 'unavailable';
@@ -3405,7 +3409,7 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? runParameters.row
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
+    : surface === 'build' && p.packaging?.available && !p.packaging.publishedOnly ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
   // An app's own Custom values (`p.handCustomPreset`, made by an edit in its Hands dialog) show as Custom too.
@@ -3507,6 +3511,8 @@ function renderDetail(force = false) {
     placeMenu($('#display-menu'), e.clientX, e.clientY);
   });
   wireVersionField($('#act-version'));
+  // The publication line's action opens this app's Publish tab, as its tab does.
+  $('[data-go-publish]')?.addEventListener('click', () => document.querySelector('#detail [data-surface="publish"]')?.click());
   renderPackages();
   $('#act-package')?.addEventListener('click', action(async (event) => {
     // The press always answers at once: Build disables and the progress dialog opens; what the build has to wait for

@@ -834,8 +834,8 @@ its direct compatibility API also enters the pipeline, never using compiled-in d
 The fixed archive capability accepts checked paths, not commands. Optional trusted `prepare` hooks can bind reviewed,
 zero-argument external-tool operations with explicit read resources and exact lock-file grants. Only those operations
 may start native tools; they do not grant ordinary build code subprocess or machine-file access. The bundled headset
-operation embeds the built app and the shared staged source into generated assets before signing, without reading
-plugin folders or include files. See the [target and capability contract](packager-setup.md#pipeline-target-contract).
+operation embeds only the shared staged source into generated assets before signing (never built-app files: the package
+opens the published page), without reading plugin folders or include files. See the [target and capability contract](packager-setup.md#pipeline-target-contract).
 Preparation/tool libraries/native processes are trusted installed code, not a hostile-code or OS filesystem sandbox;
 reviewed operations must bind commands, output paths and credentials, preserve user state and never activate devices
 implicitly.

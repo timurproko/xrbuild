@@ -32,7 +32,7 @@ export function createHandsCapture({workspace,capabilities={},settings=()=>({}),
     if(closed||signal?.aborted)return 'Recorder is closed.';
     if(!t?.running)return 'Start this target before recording.';
     if(!Array.isArray(t.enabledKinds)||!t.enabledKinds.length)return 'Enabled input policy is unavailable.';
-    if(t.enabledKinds.some(k=>k!=='hands'))return 'This app enables input kinds whose recording adapters are not available yet.';
+    if(t.enabledKinds.some(k=>k!=='hands'))return 'Digital clip integration unavailable: this app enables mouse or keyboard input, which recordings cannot hold yet.';
     if(t.pauseKnown===false)return 'The target Pause application is unverified.';
     if(t.paused)return 'Resume this target before recording.';
     if(!t.sources.length||t.sources.length>Math.min(INPUT_LIMITS.tracks,raw.limits?.handles??8))return 'No supported bounded hand source set is available.';

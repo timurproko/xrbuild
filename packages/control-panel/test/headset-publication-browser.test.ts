@@ -1,0 +1,87 @@
+// Build > Headset has two states: the app has no live publication (Build refused, one line and Go to Publish) or it
+// has one (Build proceeds). The state is the publication status the Publish tab shows; the server refuses on its own.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createServer } from '../src/server.ts';
+import { readProject } from '../src/projects.ts';
+import { writeBuildReceipt } from '../src/publication.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+const UNPUBLISHED = 'Publish this app before building for Headset.';
+
+test('Build > Headset is refused until the app is published, says so with Go to Publish, and proceeds once it is', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async () => {
+  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(scratch, 'headset-pub-browser-'));
+  const dir = path.join(workspace, 'projects/Apps/glasses');
+  const write = async (file: string, value: string) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, value); };
+  await write(path.join(dir, 'app.json'), JSON.stringify({ name: 'Glasses', kind: 'app', entry: 'dist', target: 'webxr', platform: 'headset',
+    plugins: { headset: { id: 'com.example.glasses', version: '0.2.0' } }, publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'glasses' } }));
+  await write(path.join(dir, 'dist/index.html'), '<html><head></head><body>glasses</body></html>');
+  const project = (await readProject(dir, 'glasses', 'Apps'))!;
+  await writeBuildReceipt(workspace, 'glasses', project.manifestMtimeMs, path.join(dir, 'dist'));
+  const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
+  const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
+  const server = createServer({ repo, workspace, port });
+  let status: any = { state: 'unpublished', selectedUrl: '' };
+  const publisher: any = { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [], status: async () => status,
+    publish: async () => { status = { state: 'published', selectedUrl: 'https://example.test/apps/glasses/', deployedSlug: 'glasses', publishedMs: 1000 }; return {}; }, unpublish: async () => ({}) };
+  server.panel.publishers = { found: [{ dir: workspace, publisher }], problems: [] };
+  server.panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' }, packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published',
+    identityFields: [{ key: 'id', label: 'Package ID', kind: 'text', required: true, hidden: true }, { key: 'title', label: 'Title', kind: 'text', required: false }, { key: 'version', label: 'Version', kind: 'version', required: true }],
+    validate: () => [], build: async () => { throw new Error('not built in this test'); } } } as any], problems: [] };
+  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  try {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        // The page opens the app it had selected: this one, not the bundled apps.
+        localStorage.setItem('panel.view', 'projects'); localStorage.setItem('panel.selected', 'glasses');
+        window.__dialogs = 0; for (const name of ['alert', 'confirm', 'prompt']) window[name] = () => { window.__dialogs++; };
+      ` });
+      const until = async (expression: string, tries = 150) => { for (let i = 0; i < tries; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(`${expression}: ${await evaluate(`document.querySelector('#act-package')?.parentElement?.outerHTML`)}`); };
+      const open = async () => {
+        await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
+        if (!await evaluate(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected') === 'true' && !!document.querySelector('#act-package')`)) {
+          await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+        }
+        await until(`!!document.querySelector('[data-choice="webxr:headset"]')`);
+        if (!await evaluate(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`)) await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
+        await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]') && !!document.querySelector('#act-package')`);
+      };
+      const jobsBefore = server.panel.jobs.list().length;
+
+      // Not published: Build is refused with one line and Go to Publish, in the existing styles.
+      await open();
+      await until(`!!document.querySelector('[data-package-publication]')`);
+      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text]').textContent`), UNPUBLISHED);
+      assert.equal(await evaluate(`document.querySelector('[data-package-publication]').dataset.tooltip`), UNPUBLISHED);
+      assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true);
+      assert.equal(await evaluate(`document.querySelector('[data-go-publish]').textContent.trim()`), 'Go to Publish');
+      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text]').classList.contains('xrb-help') && document.querySelector('[data-go-publish]').classList.contains('ghost')`), true, 'existing help and text-button styles');
+      assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), false, 'no Embedded choice');
+
+      // The server refuses on its own when the page is bypassed, before any job.
+      for (let i = 0; i < 100 && JSON.parse(await fs.readFile(path.join(dir, 'app.json'), 'utf8')).platform !== 'headset'; i++) await sleep(100);
+      const direct = await evaluate(`fetch('/api/projects/glasses/package', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version: '0.2.1' }) }).then(async r => r.status + ' ' + await r.text())`);
+      assert.match(String(direct), /^409 .*Publish the app first/);
+      assert.equal(server.panel.jobs.list().length, jobsBefore, 'a refused Build starts no job');
+
+      // Go to Publish opens this app's Publish tab and starts nothing.
+      await evaluate(`document.querySelector('[data-go-publish]').click()`);
+      await until(`document.querySelector('[data-surface="publish"]')?.getAttribute('aria-selected') === 'true'`);
+      assert.equal(server.panel.jobs.list().length, jobsBefore, 'Go to Publish starts no job');
+      assert.equal(await evaluate(`window.__dialogs + document.querySelectorAll('dialog[open]').length`), 0, 'no new dialog');
+
+      // Published (from the Publish tab, where the app sits on its Run platform): Build > Headset proceeds.
+      const done = await server.panel.jobs.wait(await server.panel.publish((await readProject(dir, 'glasses', 'Apps'))!));
+      assert.equal(done.state, 'done', done.error ?? '');
+      await open();
+      await until(`!document.querySelector('[data-package-publication]') && !document.querySelector('#act-package').disabled`);
+      assert.equal(await evaluate(`!!document.querySelector('[data-package-publication-text], [data-go-publish]')`), false);
+    });
+  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+});

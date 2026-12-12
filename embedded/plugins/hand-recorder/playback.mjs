@@ -20,7 +20,7 @@ export class RecordingPlayback {
   core() { if (this.lease) { const next = this.capability.state(this.lease.leaseId); if (next.revision !== this.lease.revision || next.positionMs !== this.lease.positionMs) this.revision++; this.lease = next; this.positionMs = this.lease.positionMs; this.lastIntegrity = this.lease.integrity; this.lastAdmitted = this.lease.admitted; this.lastUnsupported = this.lease.unsupported; } return this.lease; }
   state() {
     const s = this.lease;
-    return { revision: this.revision, selected: this.selected, phase: s?.phase ?? 'realtime', busy: !!this.activeId,
+    return { revision: this.revision, selected: this.selected, phase: s?.phase ?? 'realtime', busy: this.busy,
       positionMs: this.positionMs, inMs: s?.inMs ?? (this.selected?.in ?? 0) * 1000, outMs: s?.outMs ?? Math.min(this.lastIntegrity?.endMs ?? Infinity, (this.selected?.out ?? 0) * 1000),
       durationMs: s?.durationMs ?? this.lastIntegrity?.endMs ?? (this.selected?.duration ?? 0) * 1000, paused: s?.paused ?? this.currentTarget()?.paused ?? false,
       integrity: s?.integrity ?? this.lastIntegrity, admitted: s?.admitted ?? this.lastAdmitted, unsupported: s?.unsupported ?? this.lastUnsupported, reason: this.reason || s?.reason || '', metrics: { ...this.metrics, readerOpen: !!this.reader, iteratorOpen: !!this.iterator, readPending: !!this.readWork, commandQueue: this.queued ?? 0 } };

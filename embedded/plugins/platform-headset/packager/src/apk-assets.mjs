@@ -6,16 +6,18 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const crcTable=Uint32Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
 const crc32=bytes=>{let crc=0xffffffff;for(const byte of bytes)crc=crcTable[(crc^byte)&255]^(crc>>>8);return(crc^0xffffffff)>>>0;};
 
+/** A Headset APK carries the verified source archive only: the app runs from its published page, never from local
+ * app files, so any built inventory is refused rather than copied. */
+export function sourceAssets(assets){
+ if(!assets?.source)throw Error('Headset build requires the verified source assets');
+ if(Object.keys(assets.built?.files??{}).length)throw Error('Headset packages carry no local app files');
+ return assets.source;
+}
 export function assetInventory(assets){
- if(!assets?.built||!assets.source)throw Error('Headset build requires verified built and source assets');
- const files=new Map();
- for(const[tree,prefix,base]of[[assets.built,'app/','app'],[assets.source,'','source']]){
-  for(const[relative,digest]of Object.entries(tree.files)){
-   if(!relative.startsWith(prefix))continue;
-   const name=relative.slice(prefix.length);
-   if(!name||name.includes('\\')||name.includes('\0')||name.includes(':')||name.split('/').some(p=>!p||p==='.'||p==='..')||!/^[a-f0-9]{64}$/.test(digest))throw Error('Invalid verified asset path or digest');
-   files.set(`assets/${base}/${name}`,{tree,relative,hash:digest});
-  }
+ const tree=sourceAssets(assets),files=new Map();
+ for(const[relative,digest]of Object.entries(tree.files)){
+  if(!relative||relative.includes('\\')||relative.includes('\0')||relative.includes(':')||relative.split('/').some(p=>!p||p==='.'||p==='..')||!/^[a-f0-9]{64}$/.test(digest))throw Error('Invalid verified asset path or digest');
+  files.set(`assets/source/${relative}`,{tree,relative,hash:digest});
  }
  return files;
 }

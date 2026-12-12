@@ -23,6 +23,11 @@ bool decodeSetCameras(const uint8_t* data, size_t size, bool* enabled);
 bool decodeSetProjection(const uint8_t* data, size_t size, bool* orthographic);
 // Parses a complete kSetPause message: true holds the page's frame loop, false resumes it.
 bool decodeSetPause(const uint8_t* data, size_t size, bool* paused);
+// Parses a kSetAppliedPause / kAppliedPauseStatus message (type), at most 4096 bytes of JSON text; false otherwise.
+bool decodeAppliedPause(const uint8_t* data, size_t size, uint8_t type, std::string* json);
+// The legacy kPause value to publish for a kSetPause request, or -1 when the run's observer hook owns Pause
+// (then the page's runtime hold must stay released: a second, unwitnessed hold is never created).
+int legacyPauseValue(bool paused, bool hookOwnsPause);
 
 struct HostStatus {
   double uptimeS = 0;

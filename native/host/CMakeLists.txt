@@ -161,7 +161,7 @@ target_include_directories(mesh-prerequisite-tests PRIVATE src "${THIRD_PARTY}/n
 target_link_libraries(mesh-prerequisite-tests PRIVATE bcrypt userenv ole32 advapi32 ws2_32)
 
 # Actual delivered-document source, driven only by this isolated windowless fixture.
-add_executable(delivered-input-tests ../delivered-input-tests/main.cpp src/delivered_input.cpp src/host_info.cpp src/mesh_page_bridge.cpp src/recorded_input_session.cpp src/recorded_input_bridge.cpp src/recorded_mouse.cpp
+add_executable(delivered-input-tests ../delivered-input-tests/main.cpp src/delivered_input.cpp src/status_report.cpp src/host_info.cpp src/mesh_page_bridge.cpp src/recorded_input_session.cpp src/recorded_input_bridge.cpp src/recorded_mouse.cpp
   src/app_scheme.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp src/packaged_mesh.cpp
   src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)
 SET_EXECUTABLE_TARGET_PROPERTIES(delivered-input-tests)

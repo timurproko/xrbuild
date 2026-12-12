@@ -45,11 +45,17 @@ enum MessageType : uint8_t {
   kDebugImage = 10,  // 10..17: streams 0..7
   kDebugOverlay = 18, // u8 visible: host-owned overlay state, starts hidden; retained for reconnects
   kPause = 19,        // u8 paused: the page holds its frame loop while 1; starts 0, retained for reconnects
+                      // (never 1 for a run whose delivered-input observer applies Pause itself)
+  kPauseApplied = 20, // utf8 JSON: an applied/refused/status result of kSetAppliedPause (see deliveredinput::Browser)
   kPageFrame = 100,  // page -> host: f64 pageTimeMs, f32 fps
   kSetView = 101,    // page -> host: u8 stereo  asks for 3D (1) or 2D (0); the host answers with kView
   kSetCameras = 102, // control panel -> host: u8 enabled; stream input debug images without restarting
   kSetProjection = 103, // control panel -> host: u8 orthographic; the host answers with kProjection
   kSetPause = 107,      // control panel -> host: u8 paused; the host answers with kPause
+  kSetAppliedPause = 108,    // control panel -> host: utf8 JSON command bound to run/document/source/id/revision, plus
+                             // authority; without it there is no effect and no reply
+  kAppliedPauseStatus = 109, // control panel -> host: utf8 JSON {authority, commandId?}; answered with kPauseApplied to
+                             // the sender only (without commandId: the current document and applied state)
   kDebugControl = 106,  // client -> host: utf8 JSON, "watch" (replaces this client's watch list) or a page's
                         // own "declare" / "data" (app.* and core.* topics); handled by the Server itself
 };
@@ -164,6 +170,11 @@ class Server {
   std::string url() const;  // ws://127.0.0.1:<port>/?token=<token>
   int clientCount() const { return (int)clientCount_.load(); }
 
+  // The connection whose message onMessage is handling: valid only during that call on its reader thread, empty
+  // elsewhere. Lets a handler answer the sender alone (sendTo) instead of broadcasting.
+  std::weak_ptr<void> sender() const;
+  // Queues one message for one connection only: never retained, never shown to any other client. False when gone.
+  bool sendTo(const std::weak_ptr<void>& to, MessageType type, const void* payload, size_t size);
   // Queues `payload` (header excluded) as the newest message of `type` for all clients.
   // Returns the complete message (header + payload) as sent, e.g. for recording.
   std::vector<uint8_t> publish(MessageType type, const void* payload, size_t size);

@@ -34,9 +34,14 @@ export async function checkPublishedAddress(address: string, fetchAddress: typeo
   }
 }
 
-/** Resolve from the selected publisher, never a caller-supplied URL or an old destination. */
-export async function packagePublication(m: Manifest, platform: string, publishers: PublisherDiscovery) {
-  const embed = m.plugins?.[platform]?.embed !== 'false';
+/**
+ * Resolve from the selected publisher, never a caller-supplied URL or an old destination. A published-only platform
+ * (`content: 'published'`) ignores any stored Embed choice and always needs the live HTTPS route.
+ */
+export interface PackagePublication { embed: boolean; content?: 'published'; launchUrl?: string; publication?: { publisher: string; id: string } }
+export async function packagePublication(m: Manifest, platform: string, publishers: PublisherDiscovery, content?: 'published'): Promise<PackagePublication> {
+  const published = content === 'published';
+  const embed = !published && m.plugins?.[platform]?.embed !== 'false';
   if (embed) return { embed };
   const publication = m.publication;
   const found = publication && publisherFor(publishers, publication.publisher);
@@ -46,5 +51,17 @@ export async function packagePublication(m: Manifest, platform: string, publishe
   const launchUrl = publicationUrl(found.publisher, publication.slug);
   const url = new URL(launchUrl);
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Published app requires an HTTPS address');
-  return { embed, launchUrl, publication: { publisher: publication.publisher, id: publication.id } };
+  return { embed: false, ...(published ? { content: 'published' as const } : {}), launchUrl, publication: { publisher: publication.publisher, id: publication.id } };
+}
+
+/**
+ * An explicit save drops the obsolete Embed choice of each published-only platform, and nothing else. Reads never
+ * call this: an old stored value is ignored where it is read, without rewriting the project.
+ */
+export function withoutObsoleteEmbed(m: Manifest, platforms: readonly string[]): Manifest {
+  const stale = platforms.filter(platform => m.plugins?.[platform] && Object.hasOwn(m.plugins[platform]!, 'embed'));
+  if (!stale.length) return m;
+  const plugins = { ...m.plugins };
+  for (const platform of stale) { const { embed: _obsolete, ...rest } = plugins[platform]!; plugins[platform] = rest; }
+  return { ...m, plugins };
 }

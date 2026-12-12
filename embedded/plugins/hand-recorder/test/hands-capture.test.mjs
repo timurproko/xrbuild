@@ -41,7 +41,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
 test('discovery is inert; stale, unsupported and shared-busy targets cannot reserve or create files',async t=>{
   const f=await fixture(t);assert.equal(f.capture.status().targets[0].eligible,true);await assert.rejects(fs.stat(path.join(f.home,'recordings')),{code:'ENOENT'});
   f.source.eligible=false;await assert.rejects(f.start(),/fresh/);f.source.eligible=true;
-  f.target={...f.target,enabledKinds:['hands','keyboard']};await assert.rejects(f.start(),/input kinds/);
+  f.target={...f.target,enabledKinds:['hands','keyboard']};await assert.rejects(f.start(),/Digital clip integration unavailable/);
   f.target={...f.target,enabledKinds:['hands']};f.externalBusy=true;await assert.rejects(f.start(),/playback/);f.externalBusy=false;
   assert.equal(f.reservations,0);await assert.rejects(fs.stat(path.join(f.home,'recordings')),{code:'ENOENT'});
 });
