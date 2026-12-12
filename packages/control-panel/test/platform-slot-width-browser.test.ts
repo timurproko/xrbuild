@@ -23,7 +23,10 @@ test('paired slot width uses only min-width; main geometry survives surfaces, na
       const run = await metrics(); await surface('build'); await until(`!!document.querySelector('[data-choice="host:station"]')?.style.minWidth`);
       const build = await metrics(), browser = run.buttons.find((b: any) => b.id === 'webxr:'), station = build.buttons.find((b: any) => b.id === 'host:station');
       assert.equal(browser.width, Math.ceil(Math.max(browser.natural, station.natural)));
-      assert.ok(Math.abs(browser.width - station.width) <= .5); assert.equal(run.total, build.total); assert.equal(run.next, build.next);
+      assert.ok(Math.abs(browser.width - station.width) <= .5); assert.equal(run.total, build.total);
+      // Platform-row tools start at the same place where both surfaces have some (item 5 moved Fullscreen/2D off the row,
+      // so a Desktop Run without a dev script has none).
+      if (run.next !== undefined && build.next !== undefined) assert.equal(run.next, build.next);
       for (const row of [run, build]) for (const b of row.buttons) {
         assert.equal(b.height, 36); assert.deepEqual(b.padding, ['6px', '12px', '6px', '12px']); assert.ok(Math.abs(b.centre) <= 1); assert.equal(b.children, 0);
         const paired = ['webxr:', 'host:station'].includes(b.id);

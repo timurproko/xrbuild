@@ -50,7 +50,7 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
       assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`), original);
     };
     // The minimal core has no runtime plugin metadata; declare Browser's capability in this browser fixture only.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch=fetch;window.fetch=async(...args)=>{const response=await originalFetch(...args);if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return new Response(JSON.stringify({...data,standaloneTargets:['webxr']}),{headers:{'content-type':'application/json'}});}return response;};` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch=fetch;window.__manifestWrites=0;window.fetch=async(...args)=>{const write=args[1]?.method==='PUT'&&String(args[0]).endsWith('/manifest');if(write)window.__manifestWrites++;let response;try{response=await originalFetch(...args);}finally{if(write)window.__manifestWrites--;}if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return new Response(JSON.stringify({...data,standaloneTargets:['webxr']}),{headers:{'content-type':'application/json'}});}return response;};` });
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
     await until(`!!document.querySelector('#settings [name="headsetInputs"]')`);
@@ -157,6 +157,9 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
         assert.equal(await evaluate(`document.querySelector('.run-adjust-dialog [data-headset-input="handRay"]').getAttribute('role')`), 'switch');
         await assertMultiAnchored('.run-adjust-dialog [name="headsetDialogInputs"]');
         assert.equal(await evaluate(`(()=>{const grid=document.querySelector('.run-adjust-grid'),input=grid.querySelector('[name="headsetDialogInputs"]').closest('.dropdown').getBoundingClientRect(),ray=grid.querySelector('[data-headset-input="handRay"]').closest('.xrb-field-label').getBoundingClientRect();return ray.top>input.bottom&&Math.abs(ray.left-input.left)<1;})()`), true, 'modal uses the same following left-packed switches line');
+        // The anchoring check above toggles every Input option: let its queued saves finish so the held write is this change's.
+        for (let quiet = 0, i = 0; quiet < 8 && i < 200; i++) { quiet = await evaluate(`window.__manifestWrites===0`) ? quiet + 1 : 0; await sleep(50); }
+        await until(`window.__manifestWrites===0`);
         await evaluate(`window.__modalFetch=window.fetch;window.__holdModalWrite=true;window.fetch=async(...args)=>{if(window.__holdModalWrite&&args[1]?.method==='PUT'&&String(args[0]).endsWith('/manifest'))await new Promise(resolve=>window.__releaseModalWrite=resolve);return window.__modalFetch(...args);};`);
         try {
           assert.equal(await evaluate(`(()=>{const input=document.querySelector('.run-adjust-dialog [name="headsetDialogInputs"]');input.value='["hand","controller"]';input.dispatchEvent(new Event('change',{bubbles:true}));return !!document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]');})()`), true, 'Controller models appears synchronously, before the manifest write finishes');

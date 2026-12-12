@@ -39,15 +39,17 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
     ` });
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };
     const open = async (surface: 'build' | 'display' | 'publish', openTab?: string) => {
-      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
       await evaluate(`localStorage.setItem('panel.surface', '${surface}'); Object.keys(localStorage).filter(k => (k.startsWith('panel.surfaceChoice.') || k.startsWith('panel.platformSlot.'))).forEach(k => localStorage.removeItem(k))`);
       if (openTab) await evaluate(`localStorage.setItem('panel.appSettingsTab', '${openTab}'); localStorage.setItem('panel.appSettingsCollapsed', '1')`);
-      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
       await until(`!!document.querySelector('[data-surface="${surface}"]') && !document.querySelector('[data-surface="${surface}"]').disabled`, `${surface} is offered`);
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
-      await until(`!!document.querySelector('[data-settings-section="ui kit"]')`, 'Settings is drawn');
+      // Publish has no settings card (PR #182 item 13).
+      if (surface === 'publish') await until(`!document.querySelector('.component-settings-card')`, 'Publish has no settings card');
+      else await until(`!!document.querySelector('[data-settings-section="ui kit"]')`, 'Settings is drawn');
       await sleep(300);
     };
     const view = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
@@ -55,14 +57,15 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
         stacked: [...card.querySelectorAll('#component-settings > .component-settings-group')].map(g => g.dataset.settingsSection),
         open: card.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab ?? null }; })()`) as Promise<any>;
 
-    // Browser (WebXR, no platform): no HANDS on Run or Publish (Build has no Browser platform: Desktop, Station, Headset).
+    // Browser (WebXR, no platform): no HANDS on Run (Build has no Browser platform: Desktop, Station, Headset; Publish has
+    // no settings card at all, PR #182 item 13).
     await choose('webxr', undefined);
-    for (const surface of ['display', 'publish'] as const) {
-      await open(surface);
-      const v = await view();
-      assert.ok(!v.tabs.includes('hands') && !v.stacked.includes('hands'), `Browser ${surface}: no HANDS (${v.tabs.join(', ')})`);
-      assert.ok(v.tabs.includes('ui kit'), `Browser ${surface}: the other sections stay`);
-    }
+    await open('display');
+    const v = await view();
+    assert.ok(!v.tabs.includes('hands') && !v.stacked.includes('hands'), `Browser Run: no HANDS (${v.tabs.join(', ')})`);
+    assert.ok(v.tabs.includes('ui kit'), 'Browser Run: the other sections stay');
+    await open('publish');
+    assert.equal(await evaluate(`!!document.querySelector('.component-settings-card')`), false, 'Publish has no settings card');
     // HANDS was the open tab: the first remaining tab shows instead.
     await open('display', 'hands');
     const fallback = await view();
