@@ -77,7 +77,7 @@ test('real AAPT2 asset filtering is caught by final signed-APK verification',{sk
  await assert.rejects(buildApk({projectDir:path.join(f.root,'configured'),assets:f.assets,packageId:'com.example.fixture',title:'Fixture',host:'example.test',scopePath:'/',iconUrl:'http://127.0.0.1:1/icon.png',version:'1.0.0',versionCode:10000,keystore:'test-only',alias:'test',password:'test-only',log(){}},{library,jdkPath:f.root,sdkPath:f.root,gradleCommand:aapt2,manifestOptions:{}},async(_command,dir,env)=>{
   assert.equal(env.ANDROID_AAPT_IGNORE,ASSET_IGNORE_PATTERN);assert.match(await fs.readFile(path.join(dir,'app/build.gradle'),'utf8'),/ignoreAssetsPattern = "!\."/);
   const unsigned=path.join(dir,'app/build/outputs/apk/release/app-release-unsigned.apk');await fs.mkdir(path.dirname(unsigned),{recursive:true});await run(dir,unsigned,env);
- }),/missing verified asset/);
+ },async o=>(await library.AndroidSdkTools.create()).apksigner(o.keystore,o.password,o.alias,o.password,o.aligned,o.signed)),/missing verified asset/);
  assert.equal(signed,true);
  t.diagnostic('Actual AAPT2 -A output loses hidden entries and is rejected after pass-through signing. Its CLI hardcoded filter differs from the configured Gradle asset-merger path; no full Gradle compilation, real key or device was used.');
 });

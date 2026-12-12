@@ -987,6 +987,8 @@ static void testSystemRecord() {
 }
 
 #include "page_channel_tests.h"
+#include "recorded_input_authority_tests.h"
+#include "recorded_input_lane_tests.h"
 
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "args") {
@@ -994,6 +996,8 @@ int main(int argc, char** argv) {
     std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "argument tests passed", g_failures);
     return g_failures ? 1 : 0;
   }
+  g_failures += testRecordedInputAuthority();
+  g_failures += testRecordedInputLane();
   testDebugValidation();
   testDebugRetentionAndWatch();
   testDebugCoreTopics();

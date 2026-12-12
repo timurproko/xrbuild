@@ -6,6 +6,8 @@
 // its device in a bad state.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { compatibleLaunchUrl } from '@app/runtime/core';
+import { randomUUID } from 'node:crypto';
+import type { InputCaptureTargetState } from './capture-targets.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -17,6 +19,9 @@ import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
 import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionReservation } from './hand-acquisition.ts';
 import type { RawHandPublicationBroker, RawProducer, RawSource } from './raw-hand-publications.ts';
 import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
+import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorded-input-native.ts';
+import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
+import type { RecordedInputBroker } from './recorded-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
 import type { CursorStyle } from '@app/runtime';
 
@@ -46,6 +51,7 @@ export interface ForeignHost {
 }
 
 export interface RunState {
+  capture?: { epoch: string; enabledKinds: string[]; changedAtMs: number; pauseKnown?: boolean };
   projectId: string | null;
   /** Display name captured at launch, used to group the app's debug topics. */
   projectName?: string;
@@ -76,6 +82,7 @@ export interface RunState {
 }
 
 export interface PreviewRequest {
+  captureInputKinds?: string[];
   projectId: string;
   /** Panel notices shown first in this run's log (for example Hand input skipped on this platform). */
   notices?: string[];
@@ -90,6 +97,7 @@ export interface PreviewRequest {
 }
 
 export interface RunRequest {
+  captureInputKinds?: string[];
   projectId: string;
   projectName?: string;
   debugPreset?: string;
@@ -106,6 +114,8 @@ export interface RunRequest {
   handProfileRunId?: string;
   /** Core-resolved provider identities, never inferred from a page/channel or run caption. */
   rawSources?: RawSource[];
+  /** Trusted Panel policy only; never inferred from host info or page launch flags. */
+  recordedInput?: Pick<ManagedNativeInputOptions, 'approveDocument'> & { enabledKinds: string[] };
   /** Required by managed native Hand launches; never passed to browser previews or Hand-off runs. */
   acquisitionHelper?: string;
   cursor?: CursorStyle;
@@ -130,7 +140,7 @@ export interface RunRequest {
 }
 
 export function devProcessEnvironment(env?: Record<string, string>, isolated = false): NodeJS.ProcessEnv {
-  return withoutRawObserverEnvironment(isolated ? { ...env } : { ...process.env, ...env });
+  return withoutRecordedInputEnvironment(withoutRawObserverEnvironment(isolated ? { ...env } : { ...process.env, ...env }));
 }
 
 export function rawObservationLaunch(req: Pick<RunRequest, 'projectId' | 'handPolicy' | 'rawSources' | 'panelUrl'>) {
@@ -224,11 +234,14 @@ export function sendSetPause(channelUrl: string, paused: boolean, Socket: typeof
   return new Promise((resolve, reject) => {
     const ws = new Socket(channelUrl);
     const timer = setTimeout(() => { ws.close(); reject(new Error('the host channel did not answer within 3 s')); }, 3000);
-    ws.onopen = () => {
-      ws.send(encodeSetPause(paused));
-      setTimeout(() => { clearTimeout(timer); ws.close(); resolve(); }, 50);
+    ws.binaryType='arraybuffer';
+    ws.onopen = () => { ws.send(encodeSetPause(paused)); };
+    ws.onmessage = event => {
+      if(!(event.data instanceof ArrayBuffer))return;const bytes=new Uint8Array(event.data);
+      if(bytes.length!==17||bytes[0]!==19||bytes[1]!==2||bytes[2]||bytes[3]||bytes[16]!==Number(paused))return;
+      clearTimeout(timer);ws.close();resolve();
     };
-    ws.onerror = () => { clearTimeout(timer); reject(new Error('cannot reach the host channel')); };
+    ws.onerror = () => { clearTimeout(timer);ws.close();reject(new Error('cannot reach the host channel')); };
   });
 }
 
@@ -326,7 +339,10 @@ export class HostRunner extends EventEmitter {
   private hostClosed: Promise<void> | null = null;
   private handReservation: HandAcquisitionReservation | null = null;
   private startEpoch = 0;
+  private pauseWork: Promise<void> = Promise.resolve();
   rawPublications: RawHandPublicationBroker | null = null;
+  recordedInputs: RecordedInputBroker | null = null;
+  private nativeInput: ManagedNativeInputRun | null = null;
   private rawObserver: RawProducer | null = null;
   reserveAcquisition = reserveHandAcquisition;
   checkAcquisitionHost = checkHandAcquisitionHost;
@@ -364,6 +380,10 @@ export class HostRunner extends EventEmitter {
   state(): RunState {
     return { ...this.s };
   }
+  captureState(): InputCaptureTargetState | null {
+    const s=this.s,c=s.capture;if(!c||!s.projectId||s.projectId===DEBUG_SESSION_ID)return null;
+    return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',running:s.phase==='running',paused:!!s.paused,pauseKnown:c.pauseKnown!==false,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
+  }
 
   logLines(): string[] {
     return [...this.log];
@@ -377,7 +397,11 @@ export class HostRunner extends EventEmitter {
   private set(patch: Partial<RunState>): void {
     // A new or ended run is never paused.
     if (patch.phase === 'idle' || patch.phase === 'starting') patch = { ...patch, paused: false };
+    if(patch.capture&&patch.capture.epoch!==this.s.capture?.epoch)this.pauseWork=Promise.resolve();
+    const capture=patch.capture??this.s.capture;
+    if(capture&&((patch.phase!==undefined&&patch.phase!==this.s.phase)||(patch.paused!==undefined&&patch.paused!==this.s.paused)))patch={...patch,capture:{...capture,changedAtMs:performance.now()}};
     this.s = { ...this.s, ...patch };
+    if (typeof patch.paused === 'boolean') this.nativeInput?.setPaused(patch.paused);
     this.emit('state', this.state());
   }
 
@@ -422,7 +446,7 @@ export class HostRunner extends EventEmitter {
     this.startEpoch++;
     this.log = [];
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
-    this.set({ projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       const devUrl = mode === 'dev' ? await this.startDev(req) : null;
       const browser = await launch(devUrl);
@@ -474,7 +498,7 @@ export class HostRunner extends EventEmitter {
     let host: ChildProcess | null = null;
     let closed: Promise<void> | null = null;
     this.log = [];
-    this.set({ projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: req.debugPreset, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: req.debugPreset, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       if (req.acquisitionHelper && req.handPolicy === 'native') {
         await this.checkAcquisitionHost(req.hostExe); current();
@@ -503,16 +527,28 @@ export class HostRunner extends EventEmitter {
       }
       current();
       this.addLog(`[panel] ${path.basename(req.hostExe)} ${args.join(' ')}`);
-      const { APP_HAND_LEASE_TICKET: _ambientTicket, ...hostEnvironment } = withoutRawObserverEnvironment(process.env);
+      const { APP_HAND_LEASE_TICKET: _ambientTicket, ...hostEnvironment } = withoutRecordedInputEnvironment(withoutRawObserverEnvironment(process.env));
       if (this.rawPublications && rawObservationLaunch(req)) {
-        try { this.rawObserver = this.rawPublications.createProducer({ targetId: req.projectId, sessionId: req.handProfileRunId ?? String(epoch), kind: 'app', origin: new URL(req.panelUrl!).origin, sources: req.rawSources! }); }
+        try { this.rawObserver = this.rawPublications.createProducer({ targetId: req.projectId, sessionId: this.s.capture!.epoch, kind: 'app', origin: new URL(req.panelUrl!).origin, sources: req.rawSources! }); }
         catch { /* Optional observation cannot prevent ordinary acquisition. */ }
       }
+      if (this.recordedInputs && req.recordedInput && req.panelUrl && req.projectId !== DEBUG_SESSION_ID) {
+        const url = args.filter(a => a.startsWith('--url=')).at(-1)?.slice(6) ?? 'https://app.local/index.html';
+        const label = (req.projectName ?? req.projectId).replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 160).trim() || 'App';
+        this.nativeInput = new ManagedNativeInputRun(this.recordedInputs, { origin: new URL(req.panelUrl).origin,
+          root: { url, appId: req.projectId, surfaceId: 'native-main', label, enabledKinds: req.recordedInput.enabledKinds }, approveDocument: req.recordedInput.approveDocument });
+      }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
-      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}) } });
+      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}) } });
       this.host = host;
-      const observation = this.rawObserver;
+      const observation = this.rawObserver, input = this.nativeInput;
       const out = new LineSplitter(line => {
+        const inputAt = line.indexOf('@recorded-input ');
+        if (inputAt >= 0) {
+          if (inputAt > 0) this.onHostLine(line.slice(0, inputAt));
+          try { if (line.length - inputAt > 4096) throw new Error(); input?.attach(JSON.parse(line.slice(inputAt + 16))); } catch { input?.close(); }
+          return;
+        }
         const at = line.indexOf('@rawhands ');
         if (at < 0) { this.onHostLine(line); return; }
         if (at > 0) this.onHostLine(line.slice(0, at));
@@ -533,6 +569,7 @@ export class HostRunner extends EventEmitter {
       current();
       if (this.host === host && host.exitCode === null) { this.set({ phase: 'running' }); this.rawObserver?.running(); }
     } catch (e) {
+      this.nativeInput?.close(); this.nativeInput = null;
       this.rawObserver?.close('source-retired'); this.rawObserver = null;
       // Join this launch's child, not whatever a later launch may have installed. A kill
       // request is not proof of exit, including failed spawn and concurrent Stop paths.
@@ -576,6 +613,7 @@ export class HostRunner extends EventEmitter {
     out.flush();
     if (this.host !== host) return;
     this.host = null;
+    this.nativeInput?.close(); this.nativeInput = null;
     this.rawObserver?.close('source-retired'); this.rawObserver = null;
     this.stopDev();
     const projectId = this.s.projectId!;
@@ -600,36 +638,39 @@ export class HostRunner extends EventEmitter {
 
   /** Clean stop; forced only if the host is still there after the grace period. */
   async stop(graceMs = STOP_GRACE_MS): Promise<void> {
-    this.rawObserver?.close('source-retired'); this.rawObserver = null;
-    this.startEpoch++;
-    const reservation = this.handReservation; this.handReservation = null;
+    const epoch = ++this.startEpoch;
+    // Snapshot the complete owned shutdown transaction before its first await. An old host
+    // may exit and a replacement may start while applied lane cleanup is still pending.
+    const input = this.nativeInput, observation = this.rawObserver, reservation = this.handReservation;
+    const preview = this.preview, host = this.host, closed = this.hostClosed, dev = this.dev, projectId = this.s.projectId!;
+    this.nativeInput = null; this.rawObserver = null; this.handReservation = null;
+    await input?.stop(); // actual cleanup while the old document and live producer still exist
+    observation?.close('source-retired');
     await reservation?.close();
-    const preview = this.preview;
+    const current = () => this.startEpoch === epoch;
+    if (!current()) { if (host && closed) await closed; return; }
     if (preview?.pid) {
-      const projectId = this.s.projectId!;
       this.previewStopping = true;
       this.set({ phase: 'stopping' });
       const exited = new Promise<void>((resolve) => preview.once('close', () => resolve()));
       await this.kill(preview.pid, true);
       const done = await Promise.race([exited.then(() => true), sleep(Math.min(graceMs, 5_000)).then(() => false)]);
-      if (!done && this.preview === preview) {
+      if (!done && current() && this.preview === preview) {
         this.preview = null;
         this.previewStopping = false;
         this.stopDev();
         this.addLog('[panel] preview browser stopped');
         this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: true } });
       }
-      while (this.s.phase !== 'idle') await sleep(20);
+      while (current() && this.preview === preview && this.s.phase !== 'idle') await sleep(20);
       return;
     }
-    const host = this.host;
     if (!host?.pid) {
-      const dev = this.dev;
       if (dev?.pid && dev.exitCode === null) {
-        const projectId = this.s.projectId!;
         this.set({ phase: 'stopping' });
         this.dev = null;
         await this.kill(dev.pid, true);
+        if (!current()) return;
         this.addLog('[panel] dev preview stopped');
         this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: false } });
       } else {
@@ -638,7 +679,7 @@ export class HostRunner extends EventEmitter {
       }
       return;
     }
-    await this.stopHost(host, this.hostClosed!, graceMs);
+    await this.stopHost(host, closed!, graceMs);
   }
 
   /** Keep ownership until the designated child's close handler has finished. */
@@ -695,9 +736,15 @@ export class HostRunner extends EventEmitter {
   /** Pause holds the running app's frame loop; the last frame stays on screen until Resume. */
   async setPaused(paused: boolean, send = sendSetPause): Promise<void> {
     if (this.s.phase !== 'running' || !this.s.channelUrl) throw new Error('no native app is running');
-    await send(this.s.channelUrl, paused);
-    this.addLog(`[panel] ${paused ? 'paused' : 'resumed'} the app's frame loop`);
-    this.set({ paused });
+    const epoch=this.startEpoch,url=this.s.channelUrl;
+    const current=()=>this.startEpoch===epoch&&this.s.phase==='running'&&this.s.channelUrl===url;
+    const work=this.pauseWork.catch(()=>{}).then(async()=>{
+      if(!current())throw new Error('Pause target retired');const sentAt=performance.now();
+      try{await send(url,paused);}catch(error){if(current()&&this.s.capture)this.set({capture:{...this.s.capture,pauseKnown:false,changedAtMs:sentAt}});throw error;}
+      if(!current())throw new Error('Pause target retired');
+      this.addLog(`[panel] ${paused ? 'paused' : 'resumed'} the app's frame loop`);
+      this.set({paused,...(this.s.capture?{capture:{...this.s.capture,pauseKnown:true,changedAtMs:performance.now()}}:{})});
+    });this.pauseWork=work;await work;
   }
 
   /** Stops a host the panel did not start, the clean way. */

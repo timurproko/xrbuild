@@ -30,9 +30,13 @@ test('enrolled native source and recipe identity is explicit and copied metadata
     const file=path.join(copy,'native/host/src',name);await fs.writeFile(file,(await fs.readFile(file,'utf8')).replace(/\r?\n/g,'\r\n'));
   }
   assert.equal(await prerequisiteProducerFingerprint(copy),REVIEWED_PREREQUISITE_PRODUCER,'Windows resource, manifest and C++ checkout line endings retain the reviewed identity');
-  await fs.appendFile(path.join(copy,'native/host/src/main.cpp'),'\n// Changed producer input\n');
-  assert.notEqual(await prerequisiteProducerFingerprint(copy),REVIEWED_PREREQUISITE_PRODUCER);
-  await assert.rejects(assertManagedPrerequisiteProducer(copy,root,REVIEWED_PREREQUISITE_PRODUCER),/Unreviewed/,'current source drift cannot be covered by an old receipt');
+  for (const name of ['main.cpp', 'cef_client.h', 'host_info.cpp', 'recorded_input_authority.h', 'recorded_input_bridge.cpp', 'recorded_input_bridge.h', 'recorded_input_session.cpp', 'recorded_input_session.h', 'recorded_input_lane.h']) {
+    const file = path.join(copy, 'native/host/src', name), before = await fs.readFile(file);
+    await fs.appendFile(file, '\n// Changed producer input\n');
+    assert.notEqual(await prerequisiteProducerFingerprint(copy), REVIEWED_PREREQUISITE_PRODUCER, `${name} remains a reviewed producer input`);
+    await assert.rejects(assertManagedPrerequisiteProducer(copy, root, REVIEWED_PREREQUISITE_PRODUCER), /Unreviewed/, `${name} drift cannot be covered by an old receipt`);
+    await fs.writeFile(file, before);
+  }
 });
 
 // Rebuild ends with this step (host-build.ts): once the source pin matches, it also builds the audited setup resources, so

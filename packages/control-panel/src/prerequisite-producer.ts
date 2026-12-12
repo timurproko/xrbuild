@@ -72,7 +72,23 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // its CEF-free fixtures. These seven files alone reproduce the identity delta from the previous reviewed tree.
 // No prerequisite consumer, setup resource, admission policy or portable recipe changes. The unchanged
 // Rebuild metadata test still requires both the reviewed producer and audited setup resources to agree.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'e076f0de69a63402b7477ba8fcf6195448320cfaf7188d30b1060204dc3650f3';
+// Reviewed after managed-recorded-input-authority: host/{CMakeLists.txt,src/cef_client.h,
+// src/recorded_input_authority.h,tests/host_tests.cpp,tests/recorded_input_authority_tests.{cpp,h}}
+// add a core-configured document policy, optional lifecycle hooks and CEF-free policy tests. No production
+// route instantiates the authority. Restoring these six inputs alone reproduces the previous reviewed identity.
+// Prerequisite consumers, setup resources, dependency pins and portable recipes are unchanged; the Rebuild
+// metadata test still requires both the reviewed producer and audited setup resources to agree.
+// Reviewed after managed-recorded-input-native-lane: nine existing host source/test/CMake inputs plus
+// eight new bridge/session/bounded-lane/fixture inputs add the owned authenticated CEF consumer lane.
+// Restoring those seventeen inputs alone reproduces the slice-A identity. Core/dev bootstrap stripping,
+// per-context nonces, role/run/counter HMAC, separate transaction capacities and empty compiled kind modes
+// do not change prerequisite consumers, setup resources, dependency pins or portable verification recipes.
+// The dedicated real-CEF target has synthetic test-only modes; production has no kind adapters or test flags.
+// Re-reviewed after native-lane lifecycle fixes: cef_client.h, host_info.cpp and recorded_input_bridge.{cpp,h}
+// separate renderer-local context serials from the browser-owned run-wide observation counter. Exact main-frame,
+// nonce/serial release fences, finite context bounds and cryptographic bootstrap remain unchanged. Restoring
+// these four inputs alone reconstructs the prior B producer; resources, dependency pins and recipes are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'a4e720e81ca2160fc6cedc389f8bd0b5d637aa46d7c1ce94af464321fb1c06ec';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

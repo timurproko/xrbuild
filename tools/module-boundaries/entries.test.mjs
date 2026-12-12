@@ -7,7 +7,7 @@ import { repo } from './scan.mjs';
 
 test('published entries resolve from their declared consumers', () => {
   const consumers = {
-    'packages/control-panel': ['@app/runtime/core', '@app/runtime/testing', '@xr-build/sdk/testing', '@xr-build/charts/testing', '@xr-build/ui-kit/testing', '@xr-build/app-icon', '@xr-build/desktop-package', '@xr-build/desktop-package/testing', '@xr-build/dev-panel', '@xr-build/embedded-tools'],
+    'packages/control-panel': ['@xr-build/control-panel/managed-recorded-input', '@app/runtime/core', '@app/runtime/testing', '@xr-build/sdk/testing', '@xr-build/charts/testing', '@xr-build/ui-kit/testing', '@xr-build/app-icon', '@xr-build/desktop-package', '@xr-build/desktop-package/testing', '@xr-build/dev-panel', '@xr-build/embedded-tools'],
     'packages/ui-kit': ['@xr-build/react/testing'],
     'packages/desktop-package': ['@xr-build/control-panel/packaging', '@xr-build/control-panel/testing'],
     'tools/dev-panel': ['@xr-build/control-panel/dev'],

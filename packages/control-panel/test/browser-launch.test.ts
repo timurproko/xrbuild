@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { browserArguments, waitForBrowserPort, BROWSER_STARTUP_MS, BROWSER_STDERR_BYTES } from './browser-launch.ts';
+import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STARTUP_MS, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 
 const alive = () => ({ exitCode: null, signalCode: null });
 const ready = '4567\n/devtools/browser/fixture-owned\n';
@@ -17,13 +17,13 @@ test('isolated browser arguments retain process ownership on elevated Windows ru
   assert.ok(args.includes('--user-data-dir=C:/test owner/profile'));
 });
 
-test('cold browser readiness can arrive after the previous ten-second cutoff', async () => {
+test('cold browser readiness can arrive after the previous thirty-second cutoff', async () => {
   const time = clock(); let reads = 0;
   const port = await waitForBrowserPort({ ...time, state: alive, stderr: () => '', readPort: async () => {
-    reads++; if (time.elapsed() < 12000) throw Object.assign(new Error('not ready'), { code: 'ENOENT' });
+    reads++; if (time.elapsed() < 35000) throw Object.assign(new Error('not ready'), { code: 'ENOENT' });
     return ready;
   } });
-  assert.equal(port, '4567'); assert.equal(time.elapsed(), 12000); assert.equal(reads, 121);
+  assert.equal(port, '4567'); assert.equal(time.elapsed(), 35000); assert.equal(reads, 351);
 });
 
 test('empty, partial and malformed endpoint files never count as a started browser', async () => {
@@ -35,7 +35,7 @@ test('empty, partial and malformed endpoint files never count as a started brows
 
 test('browser startup has one finite deadline, even when endpoint publication keeps changing', async () => {
   const time = clock(); let reads = 0;
-  await assert.rejects(waitForBrowserPort({ ...time, state: alive, stderr: () => '', readPort: async () => `${1000 + reads++}\n` }), /not ready within 30000 ms.*incomplete or invalid/);
+  await assert.rejects(waitForBrowserPort({ ...time, state: alive, stderr: () => '', readPort: async () => `${1000 + reads++}\n` }), /not ready within 60000 ms.*incomplete or invalid/);
   assert.equal(time.elapsed(), BROWSER_STARTUP_MS);
 });
 
@@ -65,7 +65,30 @@ test('an endpoint arriving after the absolute startup deadline is not admitted',
   const time = clock();
   await assert.rejects(waitForBrowserPort({ ...time, state: alive, stderr: () => '',
     readPort: async () => { await time.wait(BROWSER_STARTUP_MS + 1); return ready; },
-  }), /not ready within 30000 ms/);
+  }), /not ready within 60000 ms/);
+});
+
+test('port, slow target creation and connection share one absolute startup deadline', async () => {
+  const time = clock(), budget = browserStartupBudget(time);
+  await time.wait(2000); // Process spawn/setup already spends part of the allowance.
+  const port = await waitForBrowserPort({ ...time, deadlineMs: budget.deadlineMs, state: alive, stderr: () => '', readPort: async () => {
+    if (time.elapsed() < 35000) throw Object.assign(new Error('cold browser'), { code: 'ENOENT' });
+    return ready;
+  } });
+  assert.equal(port, '4567'); assert.equal(budget.remaining('target creation'), 25000);
+  await time.wait(8000); // A healthy cold target need not finish within the old five-second fetch cap.
+  assert.equal(budget.remaining('debugging connection'), 17000);
+  await time.wait(2000); assert.equal(budget.remaining('Page.enable'), 15000);
+  await time.wait(15000);
+  assert.throws(() => budget.remaining('Page.enable'), /Page.enable exceeded the shared 60000 ms deadline/);
+  assert.equal(time.elapsed(), BROWSER_STARTUP_MS);
+});
+
+test('port polling cannot restart the startup allowance after slow process setup', async () => {
+  const time = clock(), budget = browserStartupBudget(time);
+  await time.wait(BROWSER_STARTUP_MS - 1000);
+  await assert.rejects(waitForBrowserPort({ ...time, deadlineMs: budget.deadlineMs, state: alive, stderr: () => '', readPort: async () => '' }), /not ready within 60000 ms/);
+  assert.equal(time.elapsed(), BROWSER_STARTUP_MS);
 });
 
 test('spawn errors and signals fail promptly without restarting or accepting stale port files', async () => {

@@ -59,6 +59,10 @@ import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
 import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, MeshSetupUnavailable, receiveMeshSetupInput } from './hand-mesh-setup.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
+import { InputCaptureTargets } from './capture-targets.ts';
+import { RecordedInputBroker } from './recorded-input.ts';
+import { nativeInputDocumentPolicy, nativeInputKinds } from './recorded-input-policy.ts';
+import type { ManagedInputRoute } from './managed-recorded-input.ts';
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
@@ -420,6 +424,8 @@ export class Panel {
   private readonly settingsWrites = new Set<string>();
   readonly runner = new HostRunner();
   readonly rawHandPublications = new RawHandPublicationBroker();
+  readonly recordedInputs = new RecordedInputBroker();
+  readonly captureTargets: InputCaptureTargets;
   desktopSetup: DesktopSetup;
   /** Test seams for Update (a stubbed Git runner or rebuild); production uses Git and rebuildHost. */
   updateDeps: Partial<UpdateDeps> = {};
@@ -504,8 +510,11 @@ export class Panel {
     this.repo = repo;
     this.workspace = workspace;
     this.debugTools = new DebugTools(repo, workspace);
-    this.extensions = new PanelExtensions(repo, workspace, scope => ({ rawHandPublicationsV1: this.rawHandPublications.capability(scope) }));
+    this.captureTargets = new InputCaptureTargets(this.rawHandPublications, () => [this.runner.captureState(),this.handSessions?.captureState()].filter((t): t is NonNullable<typeof t> => !!t));
+    this.runner.on('state',()=>this.captureTargets.changed());
+    this.extensions = new PanelExtensions(repo, workspace, scope => ({ inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope) }));
     this.runner.rawPublications = this.rawHandPublications;
+    this.runner.recordedInputs = this.recordedInputs;
     this.desktopSetup = new DesktopSetup(repo, workspace);
     this.projects = projects;
     this.bootstrapPackageLock = bootstrapPackageLock;
@@ -513,7 +522,7 @@ export class Panel {
     this.activity = new ActivityLog(entry => hub.send('activity', entry));
     // Core and plugin code raise toasts on every open page through this one path.
     setPanelNotifier(toast => this.hub.send('toast', toast));
-    this.handSessions = new HandSessions({ origin: () => new URL(this.panelUrl!).origin, meshRetirement: this.meshRetirement, rawPublications: this.rawHandPublications,
+    this.handSessions = new HandSessions({ origin: () => new URL(this.panelUrl!).origin, meshRetirement: this.meshRetirement, rawPublications: this.rawHandPublications, recordedInputs: this.recordedInputs, captureChanged:()=>this.captureTargets.changed(),
       activity: (level, text) => { this.activity.append({ source: 'hands', level, text }); },
       prepare: async request => {
         const prepared = await prepareHandSession(this.repo, this.workspace, request, this.nativeProviders);
@@ -2085,7 +2094,7 @@ ${target.identity.slug}`;
     const packager = packagerFor(this.packagers, packaging.platform)!.packager;
     if (!packager.setupStatus) return { state: 'ready' };
     let status: unknown;
-    try { status = await packager.setupStatus(); }
+    try { status = await packager.setupStatus({ identity: Object.freeze(packageIdentityOf(this.manifestOf(p), packaging.platform, packager.identityFields)) }); }
     catch { return { state: 'unavailable', reason: 'Could not check packaging prerequisites. Try again later.' }; }
     if (!validSetupStatus(status)) return { state: 'unavailable', reason: 'Packager returned an invalid prerequisite status.' };
     // Only the documented fields reach the browser.
@@ -2360,6 +2369,10 @@ ${target.identity.slug}`;
     const label = str('id') ?? m.name;
     const platform = packaging.platform;
     return { title: `build and package (${packager.name}): ${label} ${version}`, work: async (ctx: JobContext) => {
+      throwIfJobCancelled(ctx);
+      // Explicit Build only: private machine resources are ready before staging or replacing old output.
+      await packager.prepareBuild?.({ identity: Object.freeze({ ...identity }), log: line => ctx.line(line), signal: ctx.signal });
+      throwIfJobCancelled(ctx);
       const { runtimeDir, pluginDirs, pluginPayloads } = headset ? { runtimeDir: '', pluginDirs: {} as Record<string, string>, pluginPayloads: {} } : await hostInputs();
       // Confirmed: the existing package of this version goes first, then the same version is built.
       for (const pkg of replaced) {
@@ -2624,7 +2637,7 @@ ${target.identity.slug}`;
       { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
     let href = '';
     try {
-      await this.runner.startPreview({ projectId: p.id, projectName: m.name, ...(selection.handSkipped ? { notices: [selection.handSkipped] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat }, mode, async (devUrl) => {
+      await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(selection.handSkipped ? { notices: [selection.handSkipped] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat }, mode, async (devUrl) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
         if (devUrl) url.searchParams.set('app-resume', '1');
         url.searchParams.set('app-preview-token', token);
@@ -2696,6 +2709,27 @@ ${target.identity.slug}`;
     finally { this.preparingNativeRun = false; }
   }
 
+  private async nativeRecordedDocument(url: string, root: ManagedInputRoute): Promise<ManagedInputRoute | null> {
+    if (!this.panelUrl) return null;
+    const origin = new URL(this.panelUrl).origin;
+    const ownRoot = nativeInputDocumentPolicy(url, root, origin, []); if (ownRoot) return ownRoot;
+    const page = new URL(url); if (page.origin !== origin || !page.pathname.startsWith('/preview/')) return null;
+    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects);
+    const children = [];
+    for (const { project: p } of catalog.projects) {
+      if (isArchivedId(p.id) || !p.manifest || p.stateProblem || buildTargetOf(p.manifest) === 'webxr') continue;
+      const prefix = projectPreviewRoute(p);
+      let enabledKinds: string[] = [], label = p.manifest.name;
+      if (page.pathname.startsWith(prefix)) {
+        const effective = p.readOnly ? withRunSettings(p, await readProjectRunSettings(this.repo, this.workspace, p)) : p;
+        const m = this.manifestOf(effective); enabledKinds = nativeInputKinds(selectionOf(m).inputs ?? []); label = m.name;
+      }
+      children.push({ prefix, generations: p.origin === 'bundled', appId: p.id,
+        label: label.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 160).trim() || 'App', enabledKinds });
+    }
+    return nativeInputDocumentPolicy(url, root, origin, children);
+  }
+
   private async runNative(p: Project, mode: RunMode, flat: boolean, cameraView: boolean, desktop?: { fullscreen: boolean; monitor: number }, debugPreset?: string): Promise<void> {
     const m = this.manifestOf(p);
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
@@ -2744,7 +2778,7 @@ ${target.identity.slug}`;
         rawSources = (selection.inputs ?? []).filter(name => !['none', 'mouse', 'keyboard'].includes(name)).map(runtimeName => {
           const rows = registry.providers.filter(row => row.available && row.runtimeName === runtimeName);
           if (rows.length !== 1) throw new Error('Unresolved raw source');
-          const row = rows[0]; return { owner: row.owner, id: row.id, runtimeName, label: row.label };
+          const row = rows[0]; return { owner: row.owner, id: row.id, runtimeName, label: row.label, version: row.version };
         });
       } catch { /* Missing optional source proof leaves observation unavailable, never substitutes a provider. */ }
     }
@@ -2753,6 +2787,8 @@ ${target.identity.slug}`;
         projectId: p.id, projectName: m.name, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         rawSources,
+        recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
+        captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
         builtUrl: mode === 'built' && this.panelUrl
           ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
         devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, flat, switchView: selection.display !== 'desktop', cameraView,
@@ -3812,13 +3848,13 @@ ${target.identity.slug}`;
     for (const job of maintenance) this.jobs.cancel(job.id);
     await Promise.all(maintenance.map(job => this.jobs.wait(job)));
     // Start both retirements before awaiting optional verification. Input owners stop independently.
-    const extensions = this.extensions.close();
-    this.rawHandPublications.close();
+    const extensions = this.extensions.close(), recorded = this.recordedInputs.close();
+    this.captureTargets.close(); this.rawHandPublications.close();
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
     this.stopPackageWatch();
     if (this.runner.busy) await this.runner.stop();
     await this.remoteUpdates.close();
-    await Promise.all([hands, mesh, extensions]);
+    await Promise.all([hands, mesh, extensions, recorded]);
   }
 }

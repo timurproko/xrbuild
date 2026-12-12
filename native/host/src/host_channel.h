@@ -139,6 +139,9 @@ class Server {
   // Optional headless-session mode: no credentials in URL, exact browser Origin, first-message
   // authentication, one receiver and consumption-acknowledged newest-frame delivery.
   std::string sessionToken, sessionOrigin;
+  // Selected by an owned session, never a page URL; existing observer defaults remain unchanged.
+  std::string sessionPath = "/hands";
+  size_t sessionIncomingMaxBytes = 16384;
   // Optional stronger first-message binding for a separate ordered observer connection.
   std::string sessionAuthentication;
   // Produces one complete channel message only after the previous message is acknowledged.

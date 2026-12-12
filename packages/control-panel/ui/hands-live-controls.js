@@ -28,7 +28,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     widest = Math.max(widest, document.getElementById('hands-view-reset')?.getBoundingClientRect().width ?? 0);
     setRunButtonLabel(button, current); if (widest) button.style.minWidth = `${widest}px`; };
   provider.title = 'Provider changes are saved for the next Start or app launch; the active session is not switched.';
-  let status = { phase: 'not-started' }, data = null, supported = true, starting = false, stopping = false, closed = false, polling = false, generation = 0, blockedReason = '';
+  let status = { phase: 'not-started' }, data = null, supported = true, starting = false, stopping = false, closed = false, polling = false, generation = 0, blockedReason = '', pausing = false;
   const rates = document.getElementById('hands-tracking-fps');
   // Synthetic hands' clip: shown only for that provider, remembered per browser; a change restarts a running session.
   const animation = document.getElementById('hands-animation') ?? document.createElement('select'), animationField = document.getElementById('hands-animation-field');
@@ -52,14 +52,14 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     blockedReason = !active && !cleanupPending ? unavailable : '';
     if (!blockedReason) closeToast('hands-start-blocked');
     // The header is the run's lifecycle; how tracking is going (waiting, no hands, stalled, dropped) shows in Display.
-    const TRACKING = { waiting: ['Waiting', 'busy'], running: ['Running', 'ok'], 'no-hands': ['No hands', 'neutral'], stalled: ['Stalled', 'busy'], rejected: ['Dropped', 'busy'], paused: ['Paused', 'busy'] };
+    const TRACKING = { waiting: ['Waiting', 'busy'], running: ['Running', 'ok'], 'no-hands': ['No hands', 'neutral'], stalled: ['Stalled', 'busy'], rejected: ['Dropped', 'busy'], replay: ['Recorded input', 'neutral'], paused: ['Paused', 'busy'] };
     const tracking = active && !stoppingNow ? TRACKING[phase] : null;
     onTracking(tracking ? { text: tracking[0], tone: tracking[1] } : null);
     let label = lifecycleStatusLabel(tracking ? (phase === 'paused' ? 'paused' : 'running') : phase);
     const running = active && status.source && key(status.source) !== provider.value ? status.source.label : '';
     setRunControlTarget(root, status.sessionId ? `hands:${status.sessionId}` : null, session.active && !stoppingNow && !cleanupPending);
     setRunStatus(state, label, running);
-    setPauseButton(pause, { paused: !!session.paused, enabled: session.active && !stoppingNow && !cleanupPending });
+    setPauseButton(pause, { paused: !!session.paused, enabled: session.active && !stoppingNow && !cleanupPending && !pausing });
     const fps = Number.isFinite(status.trackingFps) && ['running', 'no-hands'].includes(phase) ? headerRateText(status.trackingFps) : IDLE_RATE;
     if (rates.textContent !== fps) rates.textContent = fps;
     globalThis.xrbRateTone?.(rates, fps, 45, 25);
@@ -112,7 +112,11 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   };
   animation.addEventListener('change', animationChanged);
   provider.addEventListener('change', showAnimation); showAnimation();
-  const togglePause = () => { if (!pause.disabled && session.active) { session.setPaused(!session.paused); render(); } };
+  const togglePause = async () => {
+    if(pause.disabled||!session.active||pausing)return;pausing=true;render();
+    try{await session.setPaused(!session.paused);}catch(error){toast({id:'hands-pause-error',title:'Hands',message:error.message,tone:'err'});}
+    finally{pausing=false;render();}
+  };
   pause.addEventListener('click', togglePause);
   const poll = async () => {
     if (closed || polling || starting || stopping || session.active) return; polling = true; const own = generation;

@@ -47,6 +47,34 @@ public static class HiddenHostFixture {
   }
 });
 
+for (const held of ['lane', 'reservation']) test(`Stop pending old ${held} cleanup cannot touch replacement host or owned resources`, { timeout: 15000 }, async t => {
+  const scratch = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(scratch, { recursive: true });
+  const root = await fs.mkdtemp(path.join(scratch, 'native-stop-')), end = path.join(root, 'end-old');
+  await fs.writeFile(path.join(root, 'index.html'), 'fixture');
+  const old = path.join(root, 'old.mjs'), fresh = path.join(root, 'fresh.mjs');
+  await fs.writeFile(old, `import fs from 'node:fs'; setInterval(() => { if (fs.existsSync(${JSON.stringify(end)})) process.exit(0); }, 10);`);
+  await fs.writeFile(fresh, 'setInterval(() => {}, 1000);');
+  const kills: number[] = [], closed: string[] = [];
+  const runner = new HostRunner(async () => [], async pid => { kills.push(pid); process.kill(pid); });
+  let finish!: () => void; const cleanup = new Promise<void>(resolve => { finish = resolve; });
+  t.after(async () => { finish(); await runner.stop(10); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  const start = (id: string, script: string) => runner.start({ projectId: id, mode: 'built', hostExe: process.execPath, projectDir: root, entryDir: root, hostArgs: [script] });
+  await start('old-run', old);
+  const owned = runner as any;
+  owned.nativeInput = { stop: () => held === 'lane' ? cleanup : Promise.resolve(), close() {}, setPaused() {} };
+  owned.rawObserver = { close() { closed.push('old-observer'); } };
+  owned.handReservation = { async close() { closed.push('old-reservation'); if (held === 'reservation') await cleanup; } };
+  const stopping = runner.stop(1000), oldExit = new Promise(resolve => runner.once('exit', resolve));
+  await fs.writeFile(end, 'exit'); await oldExit;
+  await start('new-run', fresh); const pid = runner.state().pid!;
+  owned.rawObserver = { close() { closed.push('new-observer'); } };
+  owned.handReservation = { async close() { closed.push('new-reservation'); } };
+  finish(); await stopping;
+  assert.deepEqual(closed, ['old-observer', 'old-reservation']);
+  assert.ok(!kills.includes(pid), 'old Stop never kills the replacement PID');
+  assert.equal(runner.state().phase, 'running'); assert.equal(runner.state().pid, pid); assert.equal(runner.state().projectId, 'new-run');
+});
+
 test('parses host stdout: channel, status, log', () => {
   assert.deepEqual(parseHostLine('@channel ws://127.0.0.1:5000/?token=ab'), { kind: 'channel', url: 'ws://127.0.0.1:5000/?token=ab' });
   const s = parseHostLine('@status {"uptimeS":3.2,"pageFps":60.0,"frameMs":16.6,"latencyMs":null,"eyeW":1920,"eyeH":1080,"pageAgeMs":120,"handsHz":55.4,"handState":"running","hands":2,"clients":1}');

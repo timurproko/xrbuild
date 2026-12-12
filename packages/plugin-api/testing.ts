@@ -1,4 +1,6 @@
 // Test-only plugin helpers. These are deliberately absent from the production entry.
+// Replay-owned conformance block; capture helpers remain separate.
+export { recordedInputConformanceV1, createRecordedInputConformanceHarness } from '@app/runtime/testing';
 export { peFixture, vendorPE, vendorBuildFixture, reviewFixture, peImports, effectiveSettings, summarizePathFindings, generateVendorPathReviews, systemLibrary, neededKind, meshPackageReason, CPU_PACKAGE_REASON,
   handMeshRegistry, legacyDeliveryDecision, resolveMeshPackageArguments, manifestFile, createPluginSettingsHarness, meshArchiveTarget, withBrowser } from '@xr-build/control-panel/testing';
 export { recordingReaderSource } from '@app/runtime/testing';

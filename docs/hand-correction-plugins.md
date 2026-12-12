@@ -179,10 +179,16 @@ and provenance. Stale/retired/bypassed pairs are unavailable. The faint overlay 
 never feeds input, gestures, pointers or mesh; those continue to use the final sampled corrected skeleton.
 The comparison is against capture-time provider data, not independent truth or matched display-time prediction.
 
-## Live-only boundary
+## Current standalone replay and portable boundary
+
+The new core recorded-input Hands target uses the current running ingress/correction and local replay input
+clock, with causal bounded warm-up and reset-owned contact barriers. It never loads a captured correction
+snapshot or enters the legacy frozen-profile replay path. Correction wall budgets remain wall based; optional
+mesh observes only the final current sample, not muted acquisition or historical reconstruction.
+
 
 Recording/replay of corrected frames and frozen correction snapshots in Desktop/headset packages, source exports
-and web publications remain later slices. Existing raw packets/readers are untouched and retained replay is
+and web publications remain later slices. Existing raw packets/readers are untouched and legacy frozen-profile replay is
 correction-off. Portable output contains no live correction descriptor, author path or credential. Rebuilds do
 not promise correction in those outputs. The full refiner temporal adapter and broad performance/physical-quality
 acceptance remain separate work. Mesh retention now follows the shared runtime policy in both apps and Hands,

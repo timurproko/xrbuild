@@ -73,6 +73,7 @@ export interface TargetBuildOptions {
   readonly project: Readonly<Pick<PackagerBuildOptions, 'projectName' | 'identity' | 'selection' | 'config' | 'embed' | 'launchUrl' | 'iconColor'>>;
   readonly out: string;
   readonly tools?: import('./target-access.ts').TargetTools;
+  readonly signal?: AbortSignal;
   log(msg: string): void;
 }
 
@@ -233,8 +234,10 @@ export interface PackagerMetadata {
   capabilities?: { debugOverlay?: boolean };
   identityFields: IdentityField[];
   validate(identity: Record<string, unknown>): IdentityError[];
+  /** Job-only machine preparation before content staging. Never runs from status/discovery or accepts target paths. */
+  prepareBuild?(o: { identity: Readonly<Record<string, string>>; log(msg: string): void; signal?: AbortSignal }): Promise<void>;
   /** Read-only check; never installs tools or generates signing keys. Required when setup is exposed. */
-  setupStatus?(): Promise<PackagerSetupStatus>;
+  setupStatus?(options?: { identity: Readonly<Record<string, string>> }): Promise<PackagerSetupStatus>;
   /** Explicit opt-in tool installation. Must be idempotent and keep secrets out of log output. */
   /** `step` installs one checklist step; without it, the packager's whole setup runs. */
   setup?(o: { log(msg: string): void; acceptTerms: boolean; step?: string; signal?: AbortSignal }): Promise<void>;
@@ -278,6 +281,7 @@ function isPackager(p: unknown): p is Packager {
     && (!('prepare' in o) || o.needs !== undefined && typeof o.prepare === 'function')
     && (o.target === undefined || BUILD_TARGETS.includes(o.target)) && (o.standalone === undefined || typeof o.standalone === 'boolean')
     && (o.fullscreen === undefined || typeof o.fullscreen === 'boolean')
+    && (o.prepareBuild === undefined || typeof o.prepareBuild === 'function')
     && ((o.setup === undefined && o.setupStatus === undefined) || (typeof o.setup === 'function' && typeof o.setupStatus === 'function'));
 }
 

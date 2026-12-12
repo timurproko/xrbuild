@@ -38,3 +38,5 @@ export * from './stereo.ts';
 export * from './ui-sound.ts';
 export * from './webxr.ts';
 export * from './hand-correction-loader.ts';
+export * from './managed-recorded-input.ts';
+export * from './recorded-input-native.ts';

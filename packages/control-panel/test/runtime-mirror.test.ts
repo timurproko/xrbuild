@@ -16,7 +16,8 @@ const read = (file: string) => fs.readFile(file, 'utf8').catch(() => null);
 
 /** A fake core with packages/runtime, and a generation copy of it. */
 async function fixture() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'runtime-mirror-'));
+  const parent = process.env.XRB_TEST_ROOT ?? os.tmpdir(); await fs.mkdir(parent, { recursive: true });
+  const root = await fs.mkdtemp(path.join(parent, 'runtime-mirror-'));
   const source = path.join(root, 'core', 'packages', 'runtime'), target = path.join(root, 'gen', '.app-runtime');
   await fs.mkdir(path.join(source, 'src', 'ui'), { recursive: true });
   await fs.mkdir(path.join(source, 'test'), { recursive: true });
@@ -92,6 +93,52 @@ test('app copies and live mirrors omit checkout-only testing exports without wea
     await until(async () => JSON.parse((await read(path.join(f.target, 'package.json')))!).version === '1.0.1');
     assert.equal(JSON.parse((await read(path.join(f.target, 'package.json')))!).exports['./testing'], undefined);
     await assertAppRuntime(f.core, f.target);
+  } finally { mirror?.stop(); await mirror?.settled(); await fs.rm(f.root, { recursive: true, force: true }); }
+});
+
+test('mirror publishes complete filtered manifests by replacement, never by truncating the live file', async t => {
+  const f = await fixture(), manifestFile = path.join(f.target, 'package.json');
+  const manifest = { name: '@app/runtime', version: '1.0.0', exports: { '.': './src/index.ts', './testing': './test/x.test.ts' } };
+  let mirror: ReturnType<typeof mirrorRuntime> | undefined;
+  try {
+    await fs.writeFile(path.join(f.source, 'package.json'), JSON.stringify(manifest));
+    await copyAppRuntime(f.core, f.root, f.target);
+    await fs.writeFile(path.join(f.source, 'package.json'), JSON.stringify({ ...manifest, version: '1.0.1' }));
+    const snapshots: { live: string | null; staged: string | null }[] = [];
+    const rename = fs.rename.bind(fs);
+    t.mock.method(fs, 'rename', async (from, to) => {
+      if (to === manifestFile) snapshots.push({ live: await read(manifestFile), staged: await read(String(from)) });
+      return rename(from, to);
+    });
+    mirror = mirrorRuntime({ source: f.source, target: f.target, debounceMs: 20 });
+    await mirror.settled();
+    assert.equal(snapshots.length, 1, 'one complete file must be published through rename');
+    assert.equal(JSON.parse(snapshots[0].live!).version, '1.0.0', 'old live manifest stays readable until replacement');
+    const staged = JSON.parse(snapshots[0].staged!);
+    assert.equal(staged.version, '1.0.1'); assert.equal(staged.exports['./testing'], undefined);
+    assert.equal(JSON.parse((await read(manifestFile))!).version, '1.0.1');
+    await assertAppRuntime(f.core, f.target);
+    assert.ok(!(await fs.readdir(f.target)).some(name => name.includes('.mirror-')));
+  } finally { mirror?.stop(); await mirror?.settled(); await fs.rm(f.root, { recursive: true, force: true }); }
+});
+
+test('failed mirror replacement preserves the previous live bytes and removes its staging file', async t => {
+  const f = await fixture(), manifestFile = path.join(f.target, 'package.json');
+  let mirror: ReturnType<typeof mirrorRuntime> | undefined;
+  try {
+    await copyAppRuntime(f.core, f.root, f.target); const original = await read(manifestFile);
+    await fs.writeFile(path.join(f.source, 'package.json'), '{"name":"@app/runtime","version":"2.0.0"}');
+    const rename = fs.rename.bind(fs), lines: string[] = []; let attempted = false;
+    t.mock.method(fs, 'rename', async (from, to) => {
+      if (to === manifestFile) { attempted = true; throw Object.assign(new Error('fixture replacement refused'), { code: 'EPERM' }); }
+      return rename(from, to);
+    });
+    mirror = mirrorRuntime({ source: f.source, target: f.target, log: line => lines.push(line), debounceMs: 20 });
+    await mirror.settled();
+    assert.equal(attempted, true); assert.equal(await read(manifestFile), original);
+    assert.ok(lines.some(line => line.includes('package.json not mirrored: fixture replacement refused')));
+    assert.ok(!(await fs.readdir(f.target)).some(name => name.includes('.mirror-')));
+    await assert.rejects(assertAppRuntime(f.core, f.target), /runtime is missing or changed/);
   } finally { mirror?.stop(); await mirror?.settled(); await fs.rm(f.root, { recursive: true, force: true }); }
 });
 

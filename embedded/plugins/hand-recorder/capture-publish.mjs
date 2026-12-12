@@ -1,0 +1,53 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { RecordingLibrary } from './library.mjs';
+import { rawJSON } from './format.mjs';
+import { demand, validateInputHeader, validateTrack } from './input-format.mjs';
+import { openRecording } from './input-reader.mjs';
+import { regular, same, writeAll } from './input-json.mjs';
+import { atomicJSON, journalPath, journalRecord, syncDirectory, JOURNAL_MAX } from './capture-journal.mjs';
+export const persistManifest = (dir,m) => atomicJSON(path.join(dir,'manifest.json'),m);
+export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity}={}) {
+  const final=m.final; demand(final,'Take is not sealed'); validateInputHeader(final.header); m.tracks.forEach(validateTrack);
+  const library=new RecordingLibrary(home), files=library.paths(m.id), staging=path.join(dir,'assembled.json');
+  // Reconcile our exact hardlink alias if interrupted between link and unlink.
+  const rawStat=await fs.lstat(files.raw).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+  if(rawStat?.nlink===2 && final.hash){ const own=await fs.lstat(staging); demand(own.isFile()&&!own.isSymbolicLink()&&rawStat.ino===own.ino&&rawStat.dev===own.dev,'Foreign raw link'); await fs.unlink(staging); }
+  if(!rawStat && final.hash===null){
+    const old=await fs.lstat(staging).catch(e=>{if(e.code==='ENOENT')return null;throw e;}); if(old){ await regular(staging); await fs.unlink(staging); }
+    const output=await fs.open(staging,'wx');
+    try {
+      await writeAll(output,Buffer.from(rawJSON(final.header).slice(0,-1)+',\n  "tracks": [\n'));
+      for(let index=0;index<m.tracks.length;index++){
+        const track=m.tracks[index]; await writeAll(output,Buffer.from((index?',\n':'')+rawJSON(track).slice(0,-1)+',\n  "events": [\n'));
+        const journal=journalPath(dir,index); await regular(journal, JOURNAL_MAX); const h=await fs.open(journal,'r'); let at=0, count=0;
+        try { while(at<m.checkpoint.sizes[index]) { const record=await journalRecord(h,at,m.checkpoint.sizes[index]); at=record.end;
+          if(record.event.clipSequence>maxClipSequence||record.event.offsetMs>=final.header.durationMs) continue;
+          await writeAll(output,Buffer.from((count++?',\n':'')+rawJSON(record.event)));
+        } } finally { await h.close(); }
+        await writeAll(output,Buffer.from('\n]}'));
+      }
+      await writeAll(output,Buffer.from('\n]\n}\n')); await output.sync();
+    } finally { await output.close(); }
+    const reader=await openRecording(staging); final.hash=reader.hash; await reader.close(); final.stage='assembled'; await persistManifest(dir,m);
+  }
+  const verify=async file=>{ const r=await openRecording(file); try { demand(r.header.id===m.id&&r.hash===final.hash&&rawJSON(r.header)===rawJSON(final.header),'Published recording hash conflict'); } finally { await r.close(); } };
+  if(!rawStat) await verify(staging); else { demand(final.hash,'Unowned raw file conflict'); await verify(files.raw); }
+  const verifiedRaw = rawStat ? await regular(files.raw) : null;
+  const verifiedStaging = !rawStat ? await regular(staging) : null;
+  const entry=await library.locked(async()=>{
+    const existing=await fs.lstat(files.raw).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+    if(existing) demand(verifiedRaw && same(verifiedRaw,existing),'Raw changed during publication');
+    const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+    if(meta){
+      demand(existing&&verifiedRaw&&['raw-published','metadata-published'].includes(final.stage),'Unrelated recording metadata conflict');
+      const entry=await library.entry(m.id);
+      demand(entry.duration===final.header.durationMs/1000&&entry.createdUtc===m.createdUtc,'Published recording metadata conflict');
+    }
+    if(!existing){ demand(verifiedStaging && same(verifiedStaging,await regular(staging)),'Staging changed during publication'); await fs.link(staging,files.raw); await fs.unlink(staging); await syncDirectory(library.root); }
+    await regular(files.raw); final.stage='raw-published'; await persistManifest(dir,m);
+    if(!meta) await library.writeMeta(m.id,{version:1,id:m.id,name:final.name,duration:final.header.durationMs/1000,in:0,out:final.header.durationMs/1000,createdUtc:m.createdUtc},false);
+    const result=await library.entry(m.id); final.stage='metadata-published'; await persistManifest(dir,m); return result;
+  },true);
+  return entry;
+}

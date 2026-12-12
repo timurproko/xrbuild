@@ -1,0 +1,61 @@
+{
+  "kind": "xrbuild-input-session", "version": 3,
+  "id": "11111111-1111-4111-8111-111111111111",
+  "createdUtc": "2026-12-11T12:00:00.000Z",
+  "durationMs": 1000, "complete": true, "stopReason": "user",
+  "integrity": { "endMs": 1000, "reason": null },
+  "timeline": { "clock": "active-monotonic", "pausedTime": "excluded", "latenessMs": 100 },
+  "tracks": [
+    {
+      "trackId": "hands-0", "kind": "hands", "schema": { "id": "provider-hands-v1", "version": 1 },
+      "source": { "owner": "bundled:tracker", "id": "native", "sourceEpoch": "source-1", "trackEpoch": "track-1" },
+      "capture": { "stage": "provider-publication", "fidelity": "before-live-coalescing" },
+      "units": "panel-metres:x-right,y-up,z-viewer",
+      "clock": { "domain": "windows-qpc-ms", "mappings": [ { "segment": 0, "sourceOriginMs": 1000, "offsetOriginMs": 0, "scale": 1, "uncertaintyMs": 0.1 } ] },
+      "initialState": { "known": false },
+      "bounds": { "eventBytes": 2097152, "stateItems": 255, "textBytes": 0 },
+      "events": [
+        {
+          "trackId": "hands-0", "trackSequence": 1, "clipSequence": 1, "offsetMs": 0, "sourceSequence": 1,
+          "clocks": { "captureMs": 1000, "publishMs": 1002, "arrivalMs": 1003 }, "uncertaintyMs": 0.1, "origin": "physical",
+          "data": { "type": "publication", "sample": {
+            "sequence": 1, "captureTimeMs": 1000, "publishTimeMs": 1002,
+            "frame": { "type": 2, "version": 2, "seq": 1, "hostTimeMs": 1002, "captureTimeMs": 1000, "trackingHz": 60,
+              "capabilities": { "pinch": false, "grab": false, "palm": false }, "hands": [] }
+          } }
+        }
+      ]
+    },
+    {
+      "trackId": "mouse-0", "kind": "mouse", "schema": { "id": "app-mouse-v1", "version": 1 },
+      "source": { "owner": "core:app-input", "id": "mouse", "sourceEpoch": "document-1", "trackEpoch": "mouse-1" },
+      "capture": { "stage": "accepted-app-ingress", "fidelity": "window-delivered" }, "units": "normalized-surface",
+      "clock": { "domain": "windows-qpc-ms", "mappings": [ { "segment": 0, "sourceOriginMs": 1000, "offsetOriginMs": 0, "scale": 1, "uncertaintyMs": 0.1 } ] },
+      "initialState": { "known": false },
+      "bounds": { "eventBytes": 16384, "stateItems": 32, "textBytes": 0 },
+      "events": [
+        {
+          "trackId": "mouse-0", "trackSequence": 1, "clipSequence": 2, "offsetMs": 10, "sourceSequence": 1,
+          "clocks": { "captureMs": null, "publishMs": 1010, "arrivalMs": 1011 }, "uncertaintyMs": 0.1, "origin": "physical",
+          "data": { "type": "move", "pointerId": 1, "button": -1, "buttons": 0, "modifiers": 0, "mode": "absolute", "x": 0.5, "y": 0.5,
+            "viewport": { "width": 800, "height": 600, "scale": 1, "generation": 1 } }
+        }
+      ]
+    },
+    {
+      "trackId": "keyboard-0", "kind": "keyboard", "schema": { "id": "app-keyboard-v1", "version": 1 },
+      "source": { "owner": "core:app-input", "id": "keyboard", "sourceEpoch": "document-1", "trackEpoch": "keyboard-1" },
+      "capture": { "stage": "accepted-app-ingress", "fidelity": "document-delivered" }, "units": "utf16",
+      "clock": { "domain": "page-monotonic-ms", "mappings": [ { "segment": 0, "sourceOriginMs": 300, "offsetOriginMs": 0, "scale": 1, "uncertaintyMs": 0.1 } ] },
+      "initialState": { "known": false },
+      "bounds": { "eventBytes": 131072, "stateItems": 256, "textBytes": 65536 },
+      "events": [
+        {
+          "trackId": "keyboard-0", "trackSequence": 1, "clipSequence": 3, "offsetMs": 20, "sourceSequence": 1,
+          "clocks": { "captureMs": null, "publishMs": 320, "arrivalMs": 321 }, "uncertaintyMs": 0.1, "origin": "physical",
+          "data": { "type": "text", "transactionId": "edit-1", "transactionSequence": 1, "phase": "commit", "route": "committed-edit", "text": "a", "inputType": "insertText", "isComposing": false }
+        }
+      ]
+    }
+  ]
+}

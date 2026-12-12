@@ -170,7 +170,7 @@ test('panel-bootstrap runs alone before the recursive run, which still reports w
   assert.ok(node.indexOf('- run: corepack install') < alone, 'Corepack is ready before the timed suite');
   // The step runs the package's own test command, so every panel-bootstrap test still runs once.
   const script = JSON.parse(readFileSync(new URL('../panel-bootstrap/package.json', import.meta.url), 'utf8')).scripts.test;
-  assert.equal(script, 'node --test "test/*.test.mjs"');
+  assert.equal(script, 'node --test --test-concurrency=1 "test/*.test.mjs"');
 });
 
 test('public targets run even on drafts and docs-only PRs and cannot silently skip the aggregate', () => {

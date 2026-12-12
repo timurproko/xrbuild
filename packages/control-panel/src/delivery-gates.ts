@@ -9,6 +9,7 @@ import { checkedPrerequisiteResources } from './prerequisite-resources.ts';
 import { archivedMeshFiles, rangeDigest, MESH_ARCHIVE, type ArchivedMeshFile } from './mesh-archive.ts';
 export { HOST_IMAGE } from './delivery-scan.ts';
 import type { ProgressSink } from './progress-report.ts';
+import { privateSigningPath } from './private-signing-path.ts';
 
 export interface DeliveryFinding { path: string; reason: string; severity?: 'warning' }
 export class DeliveryGateError extends Error {
@@ -42,6 +43,7 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
     for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
       signal?.throwIfAborted();
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name, file = path.join(directory, entry.name);
+      if (privateSigningPath(relative) || /(?:^|\/)(?:secret\.json|[^/]*\.(?:keystore|jks))$/i.test(relative)) { steps.push({ finding: { path: relative, reason: 'private signing storage is not delivery content' } }); continue; }
       if (!entry.isDirectory()) { steps.push({ relative, file }); continue; }
       try { await plainPath(file); entries?.set(relative, 'd'); await visit(file, relative); }
       catch (error) { signal?.throwIfAborted(); steps.push({ finding: { path: relative, reason: (error as Error).message } }); }
