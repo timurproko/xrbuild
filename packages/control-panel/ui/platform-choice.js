@@ -18,7 +18,8 @@ export function platformChoices(manifest, plugins = {}, surface = 'all') {
   const webxrPackagers = new Set(plugins.headsetPlatforms ?? []);
   const hostPackagers = new Set([...packagers].filter((name) => !webxrPackagers.has(name)));
   const host = surface === 'display' ? new Set() : surface === 'build' ? hostPackagers : new Set([...runtime, ...hostPackagers]);
-  const webxr = surface === 'display' ? new Set() : webxrPackagers;
+  // Headset is configurable on Run even though transport launch remains unavailable.
+  const webxr = webxrPackagers;
   const label = (name) => plugins.packagerLabels?.[name] || labelOf(name);
   const standaloneTargets = new Set(plugins.standaloneTargets ?? []);
   // The core desktop packager makes the default host target distributable as well as runnable.

@@ -15,19 +15,23 @@ import { ManagedNativeInputRun } from '../src/recorded-input-native.ts';
 import { nativeInputDocumentPolicy } from '../src/recorded-input-policy.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
+import { PanelExtensions } from '../src/panel-extensions.ts';
+import { randomUUID } from 'node:crypto';
 const runtime = process.env.XRB_TEST_RECORDED_INPUT_HOST ?? process.env.XRB_TEST_PUBLISHED_HOST ?? (process.env.XRB_TEST_NATIVE_WORKSPACE ? (await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE)).releaseDir : undefined);
 const enabled = process.platform === 'win32' && !!runtime;
-const tracks = recordedInputConformanceV1.tracks, order = recordedInputConformanceV1.cases.find(c => c.id === 'global-equal-time-order')!;
+const conformanceTracks = recordedInputConformanceV1.tracks, order = recordedInputConformanceV1.cases.find(c => c.id === 'global-equal-time-order')!;
 const events = order.steps.map(s => s.payload as RecordedInputEvent);
 const wait = async (predicate: () => boolean, timeout = 7000) => {
   const end = performance.now() + timeout;
   while (!predicate()) { if (performance.now() > end) throw new Error('CEF consumer boundary did not reach expected state'); await new Promise(r => setTimeout(r, 10)); }
 };
-async function setup(t: any, noModes = false, crossSite = false) {
+async function setup(t: any, noModes = false, crossSite = false, mouse = false) {
   assert.ok(runtime, 'Native runtime is required in this explicit lane');
+  // Mouse mode: one real mouse track bound to the real managed adapter and native CEF sink.
+  const tracks = mouse ? conformanceTracks.filter(t => t.kind === 'mouse') : conformanceTracks;
   const scratch = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'recorded-cef-'));
-  const bundle = await build({ entryPoints: [path.join(REPO, 'packages/control-panel/test/recorded-input-cef-page.ts')], bundle: true, format: 'iife', platform: 'browser', write: false, define: { __RECORDED_INPUT_FIXTURE_TRACKS__: JSON.stringify(tracks) } });
+  const bundle = await build({ entryPoints: [path.join(REPO, 'packages/control-panel/test/recorded-input-cef-page.ts')], bundle: true, format: 'iife', platform: 'browser', write: false, define: { __RECORDED_INPUT_FIXTURE_TRACKS__: JSON.stringify(tracks), __RECORDED_INPUT_FIXTURE_MOUSE__: JSON.stringify(mouse) } });
   const snapshots = new Map<string, any>(), commands = new Map<string, object[]>(); let commandId = 0;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url!, 'http://127.0.0.1'); res.setHeader('cache-control', 'no-store');
@@ -51,7 +55,7 @@ async function setup(t: any, noModes = false, crossSite = false) {
   const lifecycle: object[] = []; const receive = (run as any).receive.bind(run);
   (run as any).receive = (bytes: Buffer) => { const p = JSON.parse(bytes.toString()); lifecycle.push({ type: p.type, generation: p.documentGeneration, frameId: p.frameId, error: p.error, reason: p.reason, supported: p.supported }); receive(bytes); };
   const modes = path.join(root, 'fixture-modes.json'); await fs.writeFile(modes, JSON.stringify(noModes ? [] : tracks.map(t => ({ kind: t.kind, schema: t.schema, mode: t.mode, available: true, reason: '' }))));
-  const child = spawn(path.join(runtime!, 'recorded-input-cef-tests.exe'), [url, path.join(root, 'cache'), modes], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, APP_RECORDED_INPUT: JSON.stringify(run.bootstrap) } });
+  const child = spawn(path.join(runtime!, 'recorded-input-cef-tests.exe'), [url, path.join(root, 'cache'), modes], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, APP_RECORDED_INPUT: JSON.stringify(run.bootstrap) } });
   let output = '', lines = ''; const exited = new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
   child.stdout!.setEncoding('utf8').on('data', (data: string) => {
     output += data; lines += data;
@@ -77,9 +81,13 @@ async function setup(t: any, noModes = false, crossSite = false) {
   });
   await wait(() => snapshots.has('/root')); if (!noModes) await wait(() => cap.targets().targets.length === 1);
   let requestId = 0, state: RecordedInputState;
-  return { root, run, broker, cap, command, snapshots, childUrl, url, lifecycle, target: () => cap.targets().targets[0],
+  const host = async (line: string, expect: string) => {
+    // Fixture-only stand-in for presenter window input / focus loss; waits for the host's own echo.
+    const before = output.split(expect).length; child.stdin!.write(line + '\n'); await wait(() => output.split(expect).length > before);
+  };
+  return { root, run, broker, cap, command, snapshots, childUrl, url, lifecycle, host, output: () => output, target: () => cap.targets().targets[0],
     async adopt() { const target = cap.targets().targets[0]; return state = await cap.adopt({ requestId: `fixture-${++requestId}`, targetId: target.targetId, targetEpoch: target.targetEpoch, consumerEpoch: target.consumerEpoch, clipId: 'synthetic-clip', tracks, durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: 0 }); },
-    async control(action: Parameters<typeof cap.control>[0]['action']) { const s = cap.state(state.leaseId); return state = await cap.control({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, commandId: s.commandId + 1, action }); },
+    async control(action: Parameters<typeof cap.control>[0]['action'], fields: object = {}) { const s = cap.state(state.leaseId); return state = await cap.control({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, commandId: s.commandId + 1, action, ...fields }); },
     send(event: RecordedInputEvent, nextOffsetMs: number | null) { const s = cap.state(state.leaseId); return cap.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: s.consumedSequence + 1, event, nextOffsetMs, phase: 'play' }); },
     advance(ms: number) { wall += ms; broker.tick(); }, get state() { return cap.state(state.leaseId); },
   };
@@ -127,9 +135,9 @@ test('real CEF cross-site child and return use browser-owned generations and rej
   await f.command('navigate', { url: f.url }, '/preview/child/index.html', false);
   await wait(() => f.target()?.label === original.label && f.target()?.consumerEpoch !== original.consumerEpoch);
   const returned = f.target(); assert.notEqual(returned.consumerEpoch, child.consumerEpoch);
-  assert.deepEqual(returned.supported.filter(s => s.enabled).map(s => s.kind), tracks.map(t => t.kind));
+  assert.deepEqual(returned.supported.filter(s => s.enabled).map(s => s.kind), conformanceTracks.map(t => t.kind));
   for (const [index, old] of [original, child].entries()) await assert.rejects(f.cap.adopt({ requestId: `stale-${index}`, targetId: old.targetId,
-    targetEpoch: old.targetEpoch, consumerEpoch: old.consumerEpoch, clipId: 'old-context', tracks, durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: null }), /target-unavailable/);
+    targetEpoch: old.targetEpoch, consumerEpoch: old.consumerEpoch, clipId: 'old-context', tracks: conformanceTracks, durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: null }), /target-unavailable/);
   const documents = f.lifecycle.filter((p: any) => p.type === 'document') as { generation: number; frameId: string }[];
   assert.equal(documents.length, 3); assert.notEqual(documents[0].frameId, documents[1].frameId, 'actual cross-process main frame replacement');
   assert.ok(documents.every((p, i) => !i || p.generation > documents[i - 1].generation), 'run-wide observations do not restart with renderer-local counters');
@@ -148,7 +156,7 @@ test('real CEF supported-kind refusal is atomic and actual peer loss fails pendi
   await assert.rejects(f.adopt(), /kind-unavailable/); assert.deepEqual(f.snapshots.get('/root').gates, []);
   // A fresh admitted inventory containing only implemented available kinds is a separate synthetic clip.
   const target = f.target(); const adopted = await f.cap.adopt({ requestId: 'live-loss', targetId: target.targetId, targetEpoch: target.targetEpoch, consumerEpoch: target.consumerEpoch,
-    clipId: 'hands-only-fixture', tracks: tracks.filter(t => t.kind === 'hands'), durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: null });
+    clipId: 'hands-only-fixture', tracks: conformanceTracks.filter(t => t.kind === 'hands'), durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: null });
   await f.command('unready'); await f.command('hash'); await wait(() => f.cap.state(adopted.leaseId).phase === 'awaiting-live-resync');
   const before = f.cap.state(adopted.leaseId); await f.command('done', {}, '/root', false);
   await wait(() => f.cap.state(adopted.leaseId).reason === 'cleanup-unverified');
@@ -161,4 +169,253 @@ test('real CEF transport/codecs and a page declaration do not advertise absent c
   const f = await setup(t, true); await new Promise(r => setTimeout(r, 200));
   assert.deepEqual(f.cap.targets().targets, []); const keys = f.snapshots.get('/root').hostKeys;
   assert.ok(keys.includes('recordedInputListen')); assert.ok(!keys.includes('recordedInputEnabled')); assert.ok(!keys.includes('token')); assert.ok(!keys.includes('nonce'));
+});
+
+// ---- Managed native mouse: real CEF input into the leased document, observed by real DOM listeners. ----
+const pointer = (seq: number, action: 'down' | 'up' | 'move' | 'wheel', x: number, y: number, button: number, buttons: number, extra: object = {}): RecordedInputEvent => ({
+  trackId: 'mouse', trackSequence: seq, clipSequence: seq, offsetMs: 0, sourceSequence: seq, originalCaptureMs: 0, originalPublishMs: 0, arrivalMs: 0, uncertaintyMs: 0, origin: 'source',
+  data: { type: 'pointer', action, pointerId: 1, button, buttons, modifiers: { shift: false, ctrl: false, alt: false, meta: false, capsLock: false, numLock: false }, x, y, width: 640, height: 480, scale: 1,
+    mapping: 'app-surface/1', mode: 'absolute', wheelX: 0, wheelY: 0, wheelZ: 0, wheelUnit: 'pixel', captureGeneration: 0, ...extra } as any,
+});
+const seqOf = (f: any) => f.state.consumedSequence as number;
+const trusted = (f: any, type: string) => (f.snapshots.get('/root')?.dom ?? []).filter((e: any) => e.type === type && e.trusted);
+async function mouseLane(t: any) {
+  const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true); await f.adopt(); await f.control('reconstructionComplete'); let seq = 0;
+  const send = async (action: 'down' | 'up' | 'move' | 'wheel', x: number, y: number, button: number, buttons: number, extra: object = {}) => {
+    const consumed = f.state.consumedSequence; await f.send(pointer(++seq, action, x, y, button, buttons, extra), 0);
+    await wait(() => { f.broker.tick(); return f.state.consumedSequence > consumed; });
+  };
+  return { f, send };
+}
+
+test('real CEF mouse: trusted native down/up activate once, with the applied receipt after document dispatch', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await send('move', .25, .5, -1, 0); await send('down', .25, .5, 0, 1);
+  // The applied receipt is credited only after the guard observed the trusted dispatch.
+  const down = trusted(f, 'pointerdown'); assert.equal(down.length, 1); assert.deepEqual([down[0].x, down[0].y, down[0].button], [160, 240, 0]);
+  assert.equal(trusted(f, 'mousedown').length, 1);
+  await send('up', .25, .5, 0, 0); await wait(() => trusted(f, 'click').length === 1);
+  assert.equal(trusted(f, 'pointerup').length, 1); assert.equal(f.snapshots.get('/root').sdkCancels.length, 1, 'only the adoption cancel');
+  // Right button: trusted contextmenu from real input. Back button: the five-button DevTools sink.
+  await send('down', .25, .5, 2, 2); await send('up', .25, .5, 2, 0); await wait(() => trusted(f, 'contextmenu').length === 1);
+  await send('down', .25, .5, 3, 8); assert.equal(trusted(f, 'pointerdown').at(-1).button, 3); await send('up', .25, .5, 3, 0);
+  await f.control('release'); assert.equal(f.state.credit, 0);
+});
+
+test('real CEF mouse: wheel reaches the hovered scroller and its default scroll', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await send('move', .75, .5, -1, 0); await send('wheel', .75, .5, -1, 0, { wheelY: 120 });
+  await wait(() => f.snapshots.get('/root').scrollTop > 0);
+  const wheel = trusted(f, 'wheel'); assert.equal(wheel.length, 1); assert.ok(wheel[0].deltaY > 0); assert.equal(wheel[0].target, 'scroller');
+  await f.control('release');
+});
+
+test('real CEF mouse: Pause cancels a replayed hold source-scoped, without a release activation', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await send('down', .25, .5, 0, 1); await f.command('clear-dom');
+  await f.control('pause');
+  // Native cleanup release is suppressed before app listeners; the app sees one tagged cancel instead.
+  await wait(() => (f.snapshots.get('/root').dom ?? []).some((e: any) => e.type === 'pointercancel'));
+  const dom = f.snapshots.get('/root').dom;
+  assert.deepEqual(dom.filter((e: any) => ['pointerup','mouseup','click'].includes(e.type)), []);
+  assert.ok(dom.find((e: any) => e.type === 'pointercancel').tagged); assert.ok(f.snapshots.get('/root').sdkCancels.includes('pause'));
+  // The cancelled recorded button stays blocked: its later recorded up activates nothing.
+  await f.control('resume'); await send('up', .25, .5, 0, 0);
+  assert.deepEqual(f.snapshots.get('/root').dom.filter((e: any) => ['pointerup','click'].includes(e.type)), []);
+  await send('down', .25, .5, 0, 1); await send('up', .25, .5, 0, 0);
+  await wait(() => trusted(f, 'click').length === 1); await f.control('release');
+});
+
+test('real CEF mouse: live window mouse is fenced while leased and returns only after a neutral resync', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await f.host('live-down 10 10', '@fixture live down'); assert.match(f.output(), /@fixture live down muted/);
+  await send('down', .25, .5, 0, 1); await send('up', .25, .5, 0, 0);
+  const leaseId = f.state.leaseId; await f.control('release');
+  // The live button went down while muted: control stays fenced until a neutral live observation.
+  await wait(() => f.cap.state(leaseId).phase === 'awaiting-live-resync');
+  assert.equal(trusted(f, 'pointerdown').filter((e: any) => e.x === 10).length, 0);
+  await f.host('live-up 10 10', '@fixture live up'); assert.match(f.output(), /@fixture live up muted/);
+  await wait(() => f.cap.state(leaseId).phase !== 'awaiting-live-resync');
+  await f.host('live-down 20 20', '@fixture live down delivered'); await f.host('live-up 20 20', '@fixture live up delivered');
+  await wait(() => trusted(f, 'click').some((e: any) => e.x === 20));
+});
+
+test('real CEF mouse: focus loss cancels the hold natively and a page-forged early receipt fails closed', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await send('down', .25, .5, 0, 1); await f.command('clear-dom');
+  await f.host('focus-lost', '@fixture focus-lost');
+  await wait(() => f.snapshots.get('/root').sdkCancels.includes('blur'));
+  assert.deepEqual((f.snapshots.get('/root').dom ?? []).filter((e: any) => e.type === 'click'), []);
+  await f.command('forge-early'); const consumed = f.state.consumedSequence;
+  await assert.rejects(f.send(pointer(seqOf(f) + 1, 'move', .5, .5, -1, 0), 0));
+  await wait(() => f.state.phase === 'failed'); assert.equal(f.state.reason, 'cleanup-unverified', 'the native session ended: consumer lost'); assert.equal(f.state.consumedSequence, consumed);
+});
+
+
+test('real CEF mouse: modifiers, a prevented down and same-point moves are exact native input', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  const shift = { modifiers: { shift: true, ctrl: true, alt: false, meta: false, capsLock: false, numLock: false } };
+  await send('move', .5, .5, -1, 0); const moves = trusted(f, 'pointermove').length;
+  await send('move', .5, .5, -1, 0); assert.equal(trusted(f, 'pointermove').length, moves, 'same point and state: nothing to dispatch');
+  await f.command('prevent-down', { value: true });
+  await send('down', .5, .5, 0, 1, shift); const down = trusted(f, 'pointerdown').at(-1); assert.ok(down.shift && down.ctrl && !down.alt);
+  // A prevented pointerdown suppresses compatibility mousedown; the receipt still completes from pointerdown.
+  assert.equal(trusted(f, 'mousedown').length, 0);
+  await f.command('prevent-down', { value: false }); await send('up', .5, .5, 0, 0, shift); await wait(() => trusted(f, 'click').length === 1);
+  assert.ok(trusted(f, 'click')[0].shift); await f.control('release');
+});
+
+test('real CEF mouse: Stop and seek during a replayed hold release nothing into the app', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await send('down', .25, .5, 2, 2); await f.command('clear-dom');
+  await f.control('seek', { positionMs: 0, firstOffsetMs: 0 }); await wait(() => (f.snapshots.get('/root').dom ?? []).some((e: any) => e.type === 'pointercancel'));
+  assert.deepEqual(f.snapshots.get('/root').dom.filter((e: any) => ['pointerup','mouseup','click','auxclick','contextmenu'].includes(e.type)), []);
+  // Without a checkpoint the seek leaves state unknown: a recorded down is withheld until neutral evidence.
+  await f.control('reconstructionComplete'); await send('down', .25, .5, 0, 1); assert.equal(trusted(f, 'pointerdown').length, 0);
+  await send('up', .25, .5, 0, 0); await send('down', .25, .5, 0, 1); assert.equal(trusted(f, 'pointerdown').length, 1); await f.command('clear-dom');
+  await f.control('release'); await wait(() => (f.snapshots.get('/root').dom ?? []).some((e: any) => e.type === 'pointercancel'));
+  assert.deepEqual(f.snapshots.get('/root').dom.filter((e: any) => ['pointerup','mouseup','click'].includes(e.type)), []);
+  assert.equal(f.state.phase, 'realtime'); assert.ok(f.snapshots.get('/root').sdkCancels.includes('release'));
+});
+
+// ---- Review regressions (managed-native-mouse-replay review 1), each on the real CEF sink. ----
+const domOf = (f: any) => (f.snapshots.get('/root')?.dom ?? []) as any[];
+test('real CEF mouse: a live press held at adoption is cancelled natively before the adoption is acknowledged', { skip: !enabled, timeout: 30000 }, async t => {
+  const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true);
+  await f.host('live-down 160 240', '@fixture live down delivered'); await wait(() => trusted(f, 'pointerdown').length === 1);
+  await f.command('clear-dom');
+  // The adoption resolves only after the app's live hold received its non-activating cancellation.
+  await f.adopt();
+  const cancel = domOf(f).find(e => e.type === 'pointercancel'); assert.ok(cancel?.tagged, 'live hold cancelled with a tagged pointercancel');
+  assert.deepEqual(domOf(f).filter(e => ['pointerup', 'mouseup', 'click'].includes(e.type)), [], 'no release activation');
+  await f.control('reconstructionComplete');
+  await f.host('live-up 160 240', '@fixture live up muted');
+  // Replay starts from its own neutral state: one fresh recorded click.
+  let seq = 0; const send = async (action: 'down' | 'up', button: number, buttons: number) => {
+    const consumed = f.state.consumedSequence; await f.send(pointer(++seq, action, .25, .5, button, buttons), 0);
+    await wait(() => { f.broker.tick(); return f.state.consumedSequence > consumed; });
+  };
+  await send('down', 0, 1); await send('up', 0, 0); await wait(() => trusted(f, 'click').length === 1);
+  await f.control('release'); assert.equal(f.state.phase, 'realtime', 'the physical up was neutral evidence: no resync wait');
+});
+
+test('real CEF mouse: core lane loss neutralizes a replayed hold natively and returns live input', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await send('down', .25, .5, 0, 1); await f.command('clear-dom');
+  f.run.close();
+  // The surviving app receives the bounded native cleanup although the core channel is gone.
+  await wait(() => domOf(f).some(e => e.type === 'pointercancel'));
+  assert.ok(domOf(f).find(e => e.type === 'pointercancel').tagged);
+  assert.deepEqual(domOf(f).filter(e => ['pointerup', 'mouseup', 'click'].includes(e.type)), []);
+  await f.host('live-move 200 200', '@fixture live move delivered');
+  await f.host('live-down 200 200', '@fixture live down delivered'); await f.host('live-up 200 200', '@fixture live up delivered');
+  await wait(() => trusted(f, 'click').some(e => e.x === 200));
+});
+
+test('real CEF mouse: back/forward stay held through moves and button chords', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await send('down', .25, .5, 3, 8); await send('move', .3, .5, -1, 8);
+  await send('down', .3, .5, 0, 9); await send('up', .3, .5, 0, 8); await send('up', .3, .5, 3, 0);
+  await wait(() => trusted(f, 'pointerup').length === 1);
+  assert.ok(trusted(f, 'pointermove').some(e => e.x === 192 && e.buttons === 8), 'a move keeps back in buttons');
+  assert.ok(trusted(f, 'mousedown').some(e => e.button === 0 && e.buttons === 9), 'the left chord keeps back held');
+  assert.ok(trusted(f, 'mouseup').some(e => e.button === 0 && e.buttons === 8), 'left up leaves back held');
+  const up = trusted(f, 'pointerup'); assert.deepEqual([up.length, up[0].button, up[0].buttons], [1, 3, 0], 'one pointerup, only when back is released');
+  const dom = domOf(f), lastUp = dom.findIndex(e => e.type === 'pointerup');
+  assert.ok(!dom.slice(0, lastUp).some(e => e.type === 'lostpointercapture'), 'capture is not lost while back is held');
+  await f.control('release');
+});
+
+test('real CEF mouse: fractional pixel wheel deltas are delivered, not rounded away', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  await send('move', .75, .5, -1, 0); await send('wheel', .75, .5, -1, 0, { wheelY: .25 });
+  await wait(() => trusted(f, 'wheel').length === 1);
+  const wheel = trusted(f, 'wheel')[0]; assert.ok(wheel.deltaY > 0 && wheel.deltaY < 1, `fractional delta kept: ${wheel.deltaY}`); assert.equal(wheel.deltaMode, 0);
+  await send('wheel', .75, .5, -1, 0, { wheelY: 120 }); await wait(() => trusted(f, 'wheel').length === 2);
+  await f.control('release');
+});
+
+test('real CEF mouse: a same-position move with changed modifiers is a delivered transition', { skip: !enabled, timeout: 30000 }, async t => {
+  const { f, send } = await mouseLane(t);
+  const shift = { modifiers: { shift: true, ctrl: false, alt: false, meta: false, capsLock: false, numLock: false } };
+  await send('move', .25, .5, -1, 0); await f.command('clear-dom');
+  // Shift changes at the same point: one delivered move; the same point and state again is a no-op.
+  await send('move', .25, .5, -1, 0, shift); await send('move', .25, .5, -1, 0, shift);
+  await send('down', .25, .5, 0, 1, shift); await wait(() => trusted(f, 'pointerdown').length === 1); // pointerdown reports the trace
+  const moves = trusted(f, 'pointermove').filter(e => e.x === 160);
+  assert.deepEqual(moves.map(e => e.shift), [true], `one shift move at the same point: ${JSON.stringify(domOf(f).map(e => e.type))}`);
+  await send('up', .25, .5, 0, 0, shift); await f.control('release');
+});
+
+// ---- Sole reader -> existing recorder backend -> real broker -> actual CEF mouse sink. ----
+// Synthetic v3 clips in the writer's storage format (core never imports recorder internals; the owner test covers the
+// writer -> reader identity). The fixture owns the recordedInputV1 capability it gives the unchanged plugin, and presents
+// the real managed target through the server's current standalone-Hands filter: fixture injection, not drawer selection.
+const neutralState = { known: true, held: [], modifiers: 0, focus: true, capture: null, composition: null };
+function mouseClip(events: [number, string, object, string?][], complete: boolean, extraHands = false) {
+  const id = randomUUID(), clock = { domain: 'fixture-ms', mappings: [{ segment: 0, sourceOriginMs: 1000, offsetOriginMs: 0, scale: 1, uncertaintyMs: 0 }] };
+  const source = (kind: string) => ({ owner: 'fixture', id: kind, sourceEpoch: 'source-1', trackEpoch: 'track-1', sessionId: 'session', providerVersion: '1' });
+  const mouse = { trackId: 'mouse', kind: 'mouse', schema: { id: 'app-mouse-v1', version: 1 }, source: source('mouse'), capture: { stage: 'accepted-app-input', fidelity: 'app-delivered' },
+    units: 'normalized-surface', clock, initialState: neutralState, bounds: { eventBytes: 8192, stateItems: 256, textBytes: 0 },
+    events: events.map(([offset, type, more, origin], i) => ({ trackId: 'mouse', trackSequence: i + 1, clipSequence: i + 1, offsetMs: offset, sourceSequence: origin ? null : i + 1,
+      clocks: { captureMs: null, publishMs: origin ? null : 1000 + offset, arrivalMs: origin ? null : 1000 + offset }, uncertaintyMs: 0, origin: origin ?? 'physical',
+      data: origin ? { type, ...more } : { type, pointerId: 1, button: ['down','up'].includes(type) ? 0 : -1, buttons: 0, modifiers: 0, mode: 'absolute', x: .25, y: .5, viewport: { width: 1600, height: 900, scale: 1.25, generation: 3 }, ...more } })) };
+  const hands = { trackId: 'hands', kind: 'hands', schema: { id: 'provider-hands-v1', version: 1 }, source: source('hands'), capture: { stage: 'provider-publication', fidelity: 'provider-published' },
+    units: 'panel-metres:x-right,y-up,z-viewer', clock, initialState: { known: false }, bounds: { eventBytes: 2097152, stateItems: 255, textBytes: 0 }, events: [] };
+  return { kind: 'xrbuild-input-session', version: 3, id, createdUtc: '2026-12-12T12:00:00Z', durationMs: 100, complete, stopReason: 'synthetic',
+    integrity: { endMs: 100, reason: complete ? null : 'verified-prefix' }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 }, tracks: extraHands ? [mouse, hands] : [mouse] };
+}
+async function recorder(t: any, f: Awaited<ReturnType<typeof setup>>, clip: ReturnType<typeof mouseClip>) {
+  const home = await fs.mkdtemp(path.join(f.root, 'recorder-')); await fs.mkdir(path.join(home, 'recordings'));
+  await fs.writeFile(path.join(home, 'recordings', clip.id + '.json'), JSON.stringify(clip));
+  await fs.writeFile(path.join(home, 'recordings', clip.id + '.meta.json'), JSON.stringify({ version: 1, id: clip.id, name: 'Synthetic mouse', duration: .1, in: 0, out: .1, createdUtc: clip.createdUtc }));
+  const extensions = new PanelExtensions(REPO, home, scope => {
+    const cap = f.broker.capability(scope);
+    return { recordedInputV1: { ...cap, targets: () => { const v = cap.targets(); return { ...v, targets: v.targets.map(target => ({ ...target, kind: 'hands' })) }; } }, inputActivityV1: f.broker.activities.capability(scope) };
+  });
+  const server = http.createServer((req, res) => { void extensions.handle(req, res).catch(e => { res.writeHead(e.status ?? 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); }); });
+  server.listen(0, '127.0.0.1'); await once(server, 'listening'); const origin = `http://127.0.0.1:${(server.address() as any).port}`;
+  t.after(async () => { await extensions.close(); server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); });
+  const inventory = await extensions.status(); assert.deepEqual(inventory.problems, []); const route = inventory.extensions.find(e => e.key.endsWith(':hand-recorder'))!.api;
+  const call = async (action = 'state', body?: object) => {
+    const response = await fetch(origin + route + action, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const value = await response.json(); if (!response.ok) throw new Error(value.error); return value;
+  };
+  const entry = (await call()).entries[0]; await call('select', entry);
+  return { call, command: (action: string, fields = {}) => call(action, { id: entry.id, revision: entry.revision, ...fields }), state: async () => (await call()).playback };
+}
+const drive = async (f: any, until: () => boolean | Promise<boolean>, label: string) => {
+  for (let n = 0; n < 400 && !await until(); n++) { f.advance(5); await new Promise(r => setTimeout(r, 10)); }
+  assert.ok(await until(), label);
+};
+
+test('real CEF mouse round trip: complete clip plays through the sole reader and backend with one activation; Hands stays reported', { skip: !enabled, timeout: 40000 }, async t => {
+  const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true);
+  assert.equal(f.target().stateRecords, 1, 'the native mouse consumer negotiated ordered state records');
+  const r = await recorder(t, f, mouseClip([[0, 'move', {}], [10, 'down', { buttons: 1 }], [20, 'move', { x: .3, buttons: 1 }], [30, 'up', { x: .3 }]], true, true));
+  const s = await r.command('play'); assert.deepEqual(s.unsupported, ['hands']); assert.equal(s.integrity.complete, true);
+  await drive(f, () => trusted(f, 'click').length === 1, 'the recorded down/up became exactly one trusted click');
+  const down = trusted(f, 'pointerdown'), up = trusted(f, 'pointerup');
+  assert.deepEqual([down.length, down[0].x, down[0].y, up.length, up[0].x], [1, 160, 240, 1, 192]);
+  await drive(f, async () => { const p = await r.state(); return p.positionMs === 100 && !p.busy; }, 'Out releases the lease');
+  assert.equal(trusted(f, 'click').length, 1);
+});
+
+test('real CEF mouse round trip: verified-incomplete clip, paused seek into a hold and Stop never activate history', { skip: !enabled, timeout: 40000 }, async t => {
+  const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true);
+  const held = { known: true, held: ['button:0'], modifiers: 0, focus: true, capture: null, composition: null };
+  const r = await recorder(t, f, mouseClip([[0, 'move', {}], [10, 'down', { buttons: 1 }], [15, 'checkpoint', { state: held }, 'boundary'], [40, 'up', {}], [60, 'down', { buttons: 1 }], [70, 'up', {}]], false));
+  let s = await r.command('play'); assert.equal(s.integrity.complete, false);
+  await drive(f, () => trusted(f, 'pointerdown').length === 1, 'the live part of the hold was replayed');
+  f.run.setPaused(true); await drive(f, () => f.cap.targets().targets[0]?.paused === true, 'paused'); await new Promise(r2 => setTimeout(r2, 200));
+  await wait(() => (f.snapshots.get('/root').dom ?? []).some((e: any) => e.type === 'pointercancel'));
+  assert.equal(trusted(f, 'click').length + trusted(f, 'pointerup').length, 0, 'Pause cancelled the replayed hold without a release');
+  await f.command('clear-dom');
+  s = await r.command('seek', { positionMs: 30 });
+  // The seek reconstructs from the checkpoint strictly before 30 (button 0 held): blocked history, never re-pressed.
+  assert.equal(s.positionMs, 30); assert.equal(s.paused, true); f.run.setPaused(false);
+  await drive(f, () => trusted(f, 'click').length === 1, 'only the later fresh gesture clicks');
+  const dom = f.snapshots.get('/root').dom;
+  assert.equal(dom.filter((e: any) => e.type === 'pointerdown' && e.trusted).length, 1, 'the historical down is never reissued');
+  await r.call('stop', {}); await drive(f, async () => !(await r.state()).busy, 'Stop released');
 });

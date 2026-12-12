@@ -6,6 +6,10 @@
 //   * sub-processes are this same exe: CefExecuteProcess first thing in main
 //   * release every CefRefPtr before CefShutdown, or it fails fast (0xC0000409)
 //   * windowsx.h macros must not reach the CEF headers
+#include <windows.h>
+#include <imm.h>
+#pragma comment(lib, "imm32.lib")  // IME composition of the app window
+#include <algorithm>
 #include <functional>
 #include <set>
 #include <string>
@@ -25,6 +29,7 @@
 #include "include/cef_request_handler.h"
 #include "mesh_page_bridge.h"
 #include "recorded_input_authority.h"
+#include "delivered_input.h"
 #include "recorded_input_bridge.h"
 #include "prerequisite_dialog.h"
 
@@ -45,6 +50,7 @@ class HostRenderer : public CefRenderProcessHandler {
   }
   void OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) override;
   void OnContextReleased(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) override {
+    if (frame->IsMain() && input_ && input_->owns(context)) { input_->release(); input_ = nullptr; }
     if (frame->IsMain() && mesh_ && mesh_->owns(context)) { mesh_->release(); mesh_ = nullptr; }
     for (auto it = recordedInputs_.begin(); it != recordedInputs_.end();) {
       if ((*it)->owns(context)) { (*it)->release("v8-context-released"); it = recordedInputs_.erase(it); } else ++it;
@@ -52,6 +58,7 @@ class HostRenderer : public CefRenderProcessHandler {
   }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
     if (source != PID_BROWSER || !frame || !frame->IsMain()) return false;
+    if (input_ && input_->ownsFrame(frame) && input_->message(message)) return true;
     if (mesh_ && mesh_->ownsFrame(frame) && mesh_->message(message)) return true;
     for (auto it = recordedInputs_.rbegin(); it != recordedInputs_.rend(); ++it) if ((*it)->ownsFrame(frame) && (*it)->message(message)) return true;
     return false;
@@ -60,6 +67,7 @@ class HostRenderer : public CefRenderProcessHandler {
 
  private:
   CefRefPtr<meshpage::RendererBridge> mesh_;
+  CefRefPtr<deliveredinput::Renderer> input_;
   std::vector<CefRefPtr<recordedinput::RendererBridge>> recordedInputs_;
   std::set<int> recordedInputBrowsers_;
   uint64_t recordedContextSerial_ = 0; // Process-local only; the browser assigns observation generations.
@@ -137,31 +145,37 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
   std::shared_ptr<meshpage::BrowserBridge> meshPage;
   // Configured only by the owned managed native lane, never ordinary host/page flags.
   std::shared_ptr<recordedinput::DocumentAuthority> recordedInput;
+  std::shared_ptr<deliveredinput::Browser> deliveredInput;
   std::shared_ptr<recordedinput::BrowserBridge> recordedInputLane;
 
   bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest>, bool, bool) override {
+    if (frame && frame->IsMain() && deliveredInput) deliveredInput->retire();
     if (frame && frame->IsMain() && meshPage) meshPage->retire();
     if (recordedInputLane) recordedInputLane->beforeBrowse(browser, frame);
     else if (recordedInput && browser && frame) recordedInput->beforeBrowse(browser->GetIdentifier(), frame->IsMain());
     return false;
   }
   void OnAddressChange(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const CefString& url) override {
+    if (deliveredInput) deliveredInput->address(browser, frame, url.ToString());
     if (frame && frame->IsMain() && meshPage) meshPage->address(url.ToString());
     if (recordedInputLane) recordedInputLane->address(browser, frame, url.ToString());
     else if (recordedInput && browser && frame) recordedInput->address(browser->GetIdentifier(), frame->GetIdentifier().ToString(), frame->IsMain(), url.ToString());
   }
   void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser, TerminationStatus, int, const CefString&) override {
+    if (deliveredInput) deliveredInput->retire();
     if (meshPage) meshPage->retire();
     if (recordedInputLane) recordedInputLane->rendererLost(browser);
     else if (recordedInput && browser) recordedInput->rendererLost(browser->GetIdentifier());
   }
   void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType) override {
     if (frame && frame->IsMain()) { shell_.reset(); if (meshPage) meshPage->loaded(browser, frame); if (onCursorStyle) onCursorStyle("ring-dot"); }
+    if (deliveredInput && browser && frame) deliveredInput->loaded(browser, frame);
     if (recordedInputLane) recordedInputLane->loaded(browser, frame);
     else if (recordedInput && browser && frame) recordedInput->loaded(browser->GetIdentifier(), frame->GetIdentifier().ToString(), frame->IsMain(), frame->GetURL().ToString());
   }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
                                CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
+    if (deliveredInput && deliveredInput->message(browser, frame, source, message)) return true;
     if (recordedInputLane && recordedInputLane->message(browser, frame, source, message)) return true;
     if (meshPage && meshPage->message(browser, frame, source, message)) return true;
     const std::string name = message->GetName().ToString();
@@ -212,17 +226,19 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
   bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString&, const CefString&,
                      CefLifeSpanHandler::WindowOpenDisposition, bool, const CefPopupFeatures&, CefWindowInfo&, CefRefPtr<CefClient>&,
                      CefBrowserSettings&, CefRefPtr<CefDictionaryValue>&, bool*) override {
-    return meshPage != nullptr || recordedInput != nullptr;  // Admitted surfaces cannot open another browser.
+    return deliveredInput != nullptr || meshPage != nullptr || recordedInput != nullptr;  // Admitted surfaces cannot open another browser.
   }
   void OnAfterCreated(CefRefPtr<CefBrowser> b) override {
     browser_ = b;
+    if (deliveredInput) deliveredInput->bind(b);
     if (meshPage) meshPage->bind(b);
     if (recordedInputLane) recordedInputLane->bind(b);
     else if (recordedInput) recordedInput->bind(b->GetIdentifier());
-    b->GetHost()->SetFocus(true);  // off-screen browsers only get key events while focused
+    b->GetHost()->SetFocus(deliveredInput ? focused_ : true);  // off-screen browsers only get key events while focused
   }
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
     if (meshPage) meshPage->retire();
+    if (deliveredInput) deliveredInput->close();
     if (recordedInputLane) recordedInputLane->close(browser);
     else if (recordedInput && browser) recordedInput->close(browser->GetIdentifier());
     browser_ = nullptr;
@@ -255,14 +271,85 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     h_ = h;
     if (browser_) browser_->GetHost()->WasResized();
   }
-  void mouse(int x, int y, bool down, bool up) {
+  /** Current app-surface view size (DIP; device scale is 1 in this windowless host). */
+  bool viewSize(int& w, int& h) const { w = w_; h = h_; return browser_ && w_ > 0 && h_ > 0; }
+  /** Absolute page-pixel mouse input from the app window: move, left/middle/right buttons and wheel. */
+  void mouse(const nativeinput::MouseInput& in) {
     if (!browser_) return;
+    static_assert(nativeinput::kShift == unsigned(EVENTFLAG_SHIFT_DOWN) && nativeinput::kControl == unsigned(EVENTFLAG_CONTROL_DOWN) &&
+                  nativeinput::kAlt == unsigned(EVENTFLAG_ALT_DOWN) && nativeinput::kLeftButton == unsigned(EVENTFLAG_LEFT_MOUSE_BUTTON) &&
+                  nativeinput::kMiddleButton == unsigned(EVENTFLAG_MIDDLE_MOUSE_BUTTON) && nativeinput::kRightButton == unsigned(EVENTFLAG_RIGHT_MOUSE_BUTTON));
     CefMouseEvent e;
-    e.x = x;
-    e.y = y;
-    e.modifiers = down ? EVENTFLAG_LEFT_MOUSE_BUTTON : 0;
-    if (down || up) browser_->GetHost()->SendMouseClickEvent(e, MBT_LEFT, up, 1);
-    else browser_->GetHost()->SendMouseMoveEvent(e, false);
+    e.x = in.x;
+    e.y = in.y;
+    e.modifiers = in.flags;
+    const auto button = in.button == nativeinput::kRight ? MBT_RIGHT : in.button == nativeinput::kMiddle ? MBT_MIDDLE : MBT_LEFT;
+    switch (in.action) {
+      case nativeinput::MouseAction::Down:
+      case nativeinput::MouseAction::Up:
+        browser_->GetHost()->SendMouseClickEvent(e, button, in.action == nativeinput::MouseAction::Up, 1);
+        if (deliveredInput) deliveredInput->mouseTransitionSent();
+        break;
+      case nativeinput::MouseAction::Wheel: browser_->GetHost()->SendMouseWheelEvent(e, in.wheelX, in.wheelY); break;
+      default: browser_->GetHost()->SendMouseMoveEvent(e, false);
+    }
+  }
+  /** IME composition in progress: the page shows it as an uncommitted composition. */
+  void imeCompose(const std::wstring& text, int cursor) {
+    if (!browser_) return;
+    CefCompositionUnderline line;
+    line.range = CefRange(0, static_cast<uint32_t>(text.size()));
+    line.style = CEF_CUS_SOLID;
+    const auto at = static_cast<uint32_t>(cursor < 0 ? text.size() : (std::min)(static_cast<size_t>(cursor), text.size()));
+    browser_->GetHost()->ImeSetComposition(text, {line}, CefRange::InvalidRange(), CefRange(at, at));
+    composing_ = true;
+  }
+  void imeCommit(const std::wstring& text) {
+    if (!browser_) return;
+    browser_->GetHost()->ImeCommitText(text, CefRange::InvalidRange(), 0);
+    // Only the native lane knows a composition really ended; the page's compositionend is untrusted.
+    if (composing_ && deliveredInput) deliveredInput->compositionEnded(text);
+    composing_ = false;
+  }
+  void imeCancel() {
+    if (browser_ && composing_) {
+      browser_->GetHost()->ImeCancelComposition();
+      if (deliveredInput) deliveredInput->compositionEnded(L"");
+    }
+    composing_ = false;
+  }
+  /** The app window lost mouse capture: CEF hears it, and observation gets an explicit boundary (no invented up). */
+  void captureLost() {
+    if (browser_) browser_->GetHost()->SendCaptureLostEvent();
+    if (deliveredInput) deliveredInput->captureLost();
+  }
+  /** Win32 IME messages of the app window; true when consumed (no default composition UI or IME chars). */
+  bool ime(HWND window, UINT msg, LPARAM l) {
+    if (!browser_) return false;
+    if (msg == WM_IME_STARTCOMPOSITION) return true;
+    if (msg == WM_IME_ENDCOMPOSITION) { imeCancel(); return true; }
+    if (msg != WM_IME_COMPOSITION) return false;
+    HIMC context = ImmGetContext(window);
+    if (!context) return false;
+    const auto read = [&](DWORD index) {
+      const LONG bytes = ImmGetCompositionStringW(context, index, nullptr, 0);
+      std::wstring text(bytes > 0 ? static_cast<size_t>(bytes) / sizeof(wchar_t) : 0, L'\0');
+      if (bytes > 0) ImmGetCompositionStringW(context, index, text.data(), bytes);
+      return text;
+    };
+    if (l & GCS_RESULTSTR) imeCommit(read(GCS_RESULTSTR));
+    if (l & GCS_COMPSTR) {
+      const auto text = read(GCS_COMPSTR);
+      const int cursor = (l & GCS_CURSORPOS) ? LOWORD(ImmGetCompositionStringW(context, GCS_CURSORPOS, nullptr, 0)) : -1;
+      if (text.empty()) imeCancel(); else imeCompose(text, cursor);
+    }
+    ImmReleaseContext(window, context);
+    return true;
+  }
+  void focus(bool focused) {
+    focused_ = focused;
+    if (deliveredInput) deliveredInput->focus(focused);
+    if (browser_) browser_->GetHost()->SetFocus(focused);
   }
   void close() {
     if (browser_) browser_->GetHost()->CloseBrowser(true);
@@ -272,7 +359,8 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     if (!browser_) return;
     CefKeyEvent e;
     e.windows_key_code = (int)w;
-    e.native_key_code = (int)l;
+    // Native key code is the scan code (with its extended prefix), not packed message flags.
+    e.native_key_code = int((l >> 16) & 0xff) | ((l & (1LL << 24)) ? 0xe000 : 0);
     e.is_system_key = msg == WM_SYSCHAR || msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP;
     e.type = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) ? KEYEVENT_RAWKEYDOWN
            : (msg == WM_KEYUP || msg == WM_SYSKEYUP)     ? KEYEVENT_KEYUP
@@ -290,6 +378,6 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
  private:
   int w_, h_;
   CefRefPtr<CefBrowser> browser_;
-  bool closed_ = false;
+  bool closed_ = false, focused_ = true, composing_ = false;
   PageShell shell_;
 };

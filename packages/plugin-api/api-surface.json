@@ -96,6 +96,9 @@
       "kind": "function",
       "length": 0
     },
+    "DELIVERED_INPUT_LIMITS": {
+      "kind": "object"
+    },
     "DELIVERY_MANIFEST": {
       "kind": "string"
     },
@@ -553,6 +556,12 @@
       "kind": "function",
       "length": 0
     },
+    "RUN_DECLARATION_LIMITS": {
+      "kind": "object"
+    },
+    "RUN_DECLARATION_VERSION": {
+      "kind": "number"
+    },
     "RUNTIME_MANIFEST": {
       "kind": "string"
     },
@@ -595,6 +604,10 @@
     "validateManifest": {
       "kind": "function",
       "length": 2
+    },
+    "validateRunDeclaration": {
+      "kind": "function",
+      "length": 1
     },
     "validateSettings": {
       "kind": "function",
@@ -762,6 +775,16 @@
     },
     "PANEL_EXTENSION_VERSION": {
       "kind": "number"
+    },
+    "RUN_DECLARATION_LIMITS": {
+      "kind": "object"
+    },
+    "RUN_DECLARATION_VERSION": {
+      "kind": "number"
+    },
+    "validateRunDeclaration": {
+      "kind": "function",
+      "length": 1
     }
   }
 }

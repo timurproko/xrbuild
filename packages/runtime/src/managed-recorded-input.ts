@@ -15,6 +15,8 @@ export interface ManagedInputKindAdapter {
   readonly kind: string;
   /** Only implemented modes; codecs alone are not delivery capabilities. */
   support(): { schema: string; mode: string; available: boolean; reason: string }[];
+  /** Implements ordered state/gap records (checkpoint, focus, cancel, gap); absent means source observations only. */
+  readonly stateRecords?: 1;
   /** Pure preflight: validate mapping, units, bounds and availability without changing any source gate. */
   prepare(boundary: ManagedInputBoundary): undefined;
   /** Synchronously gate/fence this kind. ALL selected gates run in one turn before any reset awaits. */
@@ -51,6 +53,11 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
       this.adapters.set(adapter.kind, adapter);
     }
     this.supported();
+  }
+  /** Explicit negotiation: 1 only when every adapter implements ordered state records. */
+  stateRecords(): 1 | undefined {
+    const adapters = [...this.adapters.values()];
+    return adapters.length > 0 && adapters.every(a => a.stateRecords === 1) ? 1 : undefined;
   }
   supported(): RecordedInputTarget['supported'] {
     const result: RecordedInputTarget['supported'] = [], seen = new Set<string>();
@@ -138,6 +145,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
       for (let i = 0; i < tracks.length; i++) {
         const t = tracks[i], s = supported.find(s => s.kind === t.kind && s.schema === t.schema && s.mode === t.mode);
         check(t.trackId === r.tracks[i] && s, 'unsupported-schema'); check(s.enabled && s.available, s.enabled ? 'kind-unavailable' : 'kind-disabled');
+        check(!t.stateRecords || this.stateRecords() === 1, 'state-records-unavailable');
         const group = groups.get(t.kind) ?? { adapter: this.adapters.get(t.kind)!, tracks: [] }; group.tracks.push(t); groups.set(t.kind, group);
       }
       for (const group of groups.values()) { const ctx = this.boundary(r, group, signal); ctx.assertCurrent(); check(group.adapter.prepare(ctx) === undefined, 'invalid-adapter'); ctx.assertCurrent(); }
@@ -177,7 +185,11 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
     if (r.role === 'consume') {
       check(r.event && r.sequence === active.consumed + 1, 'delivery-order');
       const track = active.tracks.find(t => t.trackId === r.event!.trackId); check(track, 'track-unavailable');
-      const event = this.codecs.event(r.event, track); check(event.origin === 'source', 'origin-refused');
+      const event = this.codecs.event(r.event, track);
+      // The broker's exact whitelist: source observations, plus boundary state/gap records (and cleanup cancel) only
+      // on negotiated state-record tracks. Derived/replay/cleanup observations never become actions.
+      check(event.origin === 'source' || track.stateRecords === 1 && (event.data.type === 'gap' && event.origin === 'boundary'
+        || event.data.type === 'state' && (event.origin === 'boundary' || event.origin === 'cleanup' && event.data.action === 'cancel')), 'origin-refused');
       const group = active.groups.find(g => g.adapter.kind === track.kind)!;
       const ctx = this.boundary(r, group, signal); ctx.assertCurrent(); const status = await group.adapter.consume(ctx); ctx.assertCurrent();
       check(['ready','gap','awaiting-resync'].includes(status), 'consumer-ack-invalid'); active.consumed = r.sequence;

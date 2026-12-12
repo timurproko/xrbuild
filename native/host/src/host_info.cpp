@@ -81,6 +81,12 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<Cef
   if (prerequisite::dialogContextCreated(browser, frame, context)) return;
   if (!info_ || !frame->IsMain()) return;
   auto pageInfo = info_->Copy(false);
+  if (info_->HasKey("deliveredInputRun")) {
+    if (input_) input_->release();
+    input_ = new deliveredinput::Renderer(frame, context, info_->GetString("deliveredInputRun").ToString(), "");
+    if (!input_->install()) { input_->release(); input_ = nullptr; }
+  }
+  pageInfo->Remove("deliveredInputRun");
   if (pageInfo->HasKey("meshOwnerUrl") && pageInfo->GetString("meshOwnerUrl") != frame->GetURL()) pageInfo->Remove("handMeshRuntimeJson");
   pageInfo->Remove("meshOwnerUrl");
   const bool publishedMesh = pageInfo->HasKey("meshPublishedUrl") && pageInfo->GetString("meshPublishedUrl") == frame->GetURL();
@@ -97,6 +103,7 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<Cef
       host->SetValue("recordedInputListen", CefV8Value::CreateFunction("recordedInputListen", input), kFrozen);
       host->SetValue("recordedInputSend", CefV8Value::CreateFunction("recordedInputSend", input), kFrozen);
       input->registerPage();
+      input->installGuard(); // before any app script: trusted input observation and cleanup suppression
     } catch (...) { /* No nonce/context bridge means no eligible consumer, never a fallback grant. */ }
   }
   if (publishedChannel) {

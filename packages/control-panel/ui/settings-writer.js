@@ -1,37 +1,18 @@
-const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const get = (object, path) => path.reduce((value, key) => value?.[key], object);
-function put(object, path, value) {
-  let at = object;
-  for (const key of path.slice(0, -1)) at = at[key] ??= {};
-  if (value === undefined) delete at[path.at(-1)]; else at[path.at(-1)] = structuredClone(value);
-}
-function changes(before, after, path = [], out = []) {
-  if (equal(before, after)) return out;
-  if (after && typeof after === 'object' && !Array.isArray(after) && (before === undefined || before && typeof before === 'object' && !Array.isArray(before))) {
-    for (const key of new Set([...Object.keys(before ?? {}), ...Object.keys(after)])) changes(before?.[key], after[key], [...path, key], out);
-  } else out.push({ path, before: structuredClone(before), after: structuredClone(after) });
-  return out;
-}
+import { acknowledge, emptySaveState, enqueueEdits, failure, overlayManifest, prepareWrite, retryBase, shouldRetry, withBase, withError, writeBatch } from './settings-save-state.js';
 
 /** One queue per logical project. Only explicit field intent is replayed, never a stale whole form. */
+// The decisions live in settings-save-state.js; this adapter reads, writes, keeps one running writer per project and
+// reports to its callbacks. An entry is { base, edits, error, running }, updated in place so callers holding it see it.
 export class SettingsWriter {
-  constructor({ read, write, saved = () => {}, changed = () => {} }) {
-    this.read = read; this.write = write; this.saved = saved; this.changed = changed; this.entries = new Map();
+  constructor({ read, write, saved = () => {}, changed = () => {}, rolledBack = () => {} }) {
+    this.read = read; this.write = write; this.saved = saved; this.changed = changed; this.rolledBack = rolledBack; this.entries = new Map();
   }
   entry(id) { return this.entries.get(id); }
-  overlay(id, manifest) {
-    const next = structuredClone(manifest);
-    for (const edit of this.entry(id)?.edits.values() ?? []) put(next, edit.path, edit.after);
-    return next;
-  }
-  enqueue(id, before, after) {
+  overlay(id, manifest) { return overlayManifest(this.entry(id), manifest); }
+  enqueue(id, before, after, { rollbackOnError = false } = {}) {
     let entry = this.entry(id);
-    if (!entry) { entry = { edits: new Map(), error: null, running: null }; this.entries.set(id, entry); }
-    for (const edit of changes(before, after)) {
-      const key = JSON.stringify(edit.path), pending = entry.edits.get(key);
-      entry.edits.set(key, { ...edit, before: pending ? pending.before : edit.before });
-    }
-    entry.error = null;
+    if (!entry) { entry = { ...emptySaveState(before), running: null }; this.entries.set(id, entry); }
+    settle(entry, enqueueEdits(entry, before, after, { rollbackOnError }));
     return this.drain(id, entry);
   }
   drain(id, entry) {
@@ -40,29 +21,24 @@ export class SettingsWriter {
     entry.running = Promise.resolve().then(async () => {
       try {
         while (entry.edits.size) {
-          const batch = [...entry.edits.entries()].map(([key, edit]) => [key, structuredClone(edit)]);
+          const batch = writeBatch(entry);
           let result;
-          for (let attempt = 0; attempt < 3; attempt++) {
-            const latest = await this.read(id), next = structuredClone(latest.manifest);
-            for (const [, edit] of batch) {
-              const current = get(next, edit.path);
-              if (!equal(current, edit.before) && !equal(current, edit.after)) {
-                const error = new Error(`Not saved: ${edit.path.join('.')} changed in another editor. Retry to apply your choice, or Reload to use saved settings.`);
-                error.field = edit.path.join('.'); throw error;
-              }
-              put(next, edit.path, edit.after);
-            }
-            try { result = await this.write(id, next, latest); break; }
-            catch (error) { if (error.status !== 409 || error.data?.details?.stale !== 'manifest' || attempt === 2) throw error; }
+          for (let attempt = 0; ; attempt++) {
+            const latest = await this.read(id);
+            settle(entry, withBase(entry, latest.manifest));
+            const prepared = prepareWrite(batch, latest.manifest);
+            if (prepared.conflict) throw Object.assign(new Error(prepared.conflict.message), { field: prepared.conflict.field });
+            try { result = await this.write(id, prepared.manifest, latest); break; }
+            catch (error) { if (!shouldRetry(error, attempt)) throw error; }
           }
-          for (const [key, edit] of batch) {
-            const pending = entry.edits.get(key);
-            if (equal(pending?.after, edit.after)) entry.edits.delete(key);
-            else if (pending) pending.before = structuredClone(get(result.manifest, pending.path));
-          }
+          settle(entry, acknowledge(entry, batch, result.manifest));
           this.saved(id, result);
         }
-      } catch (error) { entry.error = error; }
+      } catch (error) {
+        const { state, rolledBack } = failure(entry, error);
+        settle(entry, state);
+        if (rolledBack) this.rolledBack(id, rolledBack, error);
+      }
       finally { entry.running = null; this.changed(id); }
     });
     this.changed(id);
@@ -72,10 +48,12 @@ export class SettingsWriter {
     const entry = this.entry(id); if (!entry || entry.running) return;
     try {
       const latest = await this.read(id);
-      for (const edit of entry.edits.values()) edit.before = structuredClone(get(latest.manifest, edit.path));
-      entry.error = null;
+      settle(entry, retryBase(entry, latest.manifest));
       return this.drain(id, entry);
-    } catch (error) { entry.error = error; this.changed(id); }
+    } catch (error) { settle(entry, withError(entry, error)); this.changed(id); }
   }
   discard(id) { const entry = this.entry(id); if (entry && !entry.running) { this.entries.delete(id); this.changed(id); } }
 }
+
+/** Applies a pure transition's state to the live entry; running stays the adapter's own. */
+function settle(entry, { base, edits, error }) { entry.base = base; entry.edits = edits; entry.error = error; }

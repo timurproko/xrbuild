@@ -7,6 +7,7 @@
 import { KP, type Hand } from './hands.ts';
 import type { DisplayInfo } from './host.ts';
 import type { Vec3 } from './protocol.ts';
+import { markPointerProvenance } from './pointer-provenance.ts';
 
 /** Fingertip -> normalized position on the panel (u right, v down, 0..1), seen from `eye`. */
 export function projectToPanel(eye: Vec3, tip: Vec3, display: DisplayInfo): { u: number; v: number } | null {
@@ -28,10 +29,7 @@ export function choosePointerHand(hands: Hand[], current: number | null): Hand |
   return hands.reduce((a, b) => (a.keypoints[KP.INDEX_TIP][2] < b.keypoints[KP.INDEX_TIP][2] ? a : b));
 }
 
-/** Internal provenance avoids treating SDK-emulated hand events as a second physical mouse. */
-export interface PointerProvenance { handId: number | null; captured: boolean; cancelled: boolean }
-const provenance = new WeakMap<Event, PointerProvenance>();
-export function pointerProvenance(event: Event): PointerProvenance | undefined { return provenance.get(event); }
+export { pointerProvenance, type PointerProvenance } from './pointer-provenance.ts';
 
 export interface PointerTarget {
   getBoundingClientRect(): { left: number; top: number; width: number; height: number };
@@ -170,7 +168,7 @@ export class PointerEmulation {
     const make = this.opts.createEvent ?? ((ty: string, i: Record<string, unknown>) =>
       ty === 'click' || ty.startsWith('mouse') ? new MouseEvent(ty, i) : new PointerEvent(ty, i));
     const dispatch = (event: Event) => {
-      provenance.set(event, { handId: this.state.handId, captured: this.capturedGesture, cancelled: this.cancelling });
+      markPointerProvenance(event, { handId: this.state.handId, captured: this.capturedGesture, cancelled: this.cancelling });
       t.dispatchEvent(event);
     };
     dispatch(make(type, init));

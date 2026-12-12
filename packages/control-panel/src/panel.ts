@@ -40,18 +40,11 @@ import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, valida
 import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
 import { DEFAULT_SCHEMA_ID } from '@app/runtime';
-import { readRunPresets, mutateRunPresets, runPresetValues, type RunPresetValues } from './run-presets-state.ts';
+import { readRunPresets, mutateRunPresets, runPresetValues, withRunPresetValues as withPackageRun, type RunPresetValues } from './run-presets-state.ts';
 
 /** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
 const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 
-/** The app as a package runs it: display with its monitor and inputs from the Run values Build uses. */
-function withPackageRun(m: Manifest, run: RunPresetValues | undefined): Manifest {
-  if (!run) return m;
-  const next: Manifest = { ...m, display: run.display, inputs: [...run.inputs], plugins: { ...m.plugins, desktop: { ...(m.plugins?.desktop as Record<string, unknown> | undefined), monitor: run.monitor } } };
-  delete (next as { input?: unknown }).input;
-  return next;
-}
 import { launchBlocker, restartBlocker, type LaunchState } from './launch-blockers.ts';
 import { log } from './env.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
@@ -67,6 +60,7 @@ import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, Mesh
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
 import { InputCaptureTargets } from './capture-targets.ts';
+import { DeliveredAppInputBroker } from './delivered-app-input.ts';
 import { RecordedInputBroker } from './recorded-input.ts';
 import { nativeInputDocumentPolicy, nativeInputKinds } from './recorded-input-policy.ts';
 import type { ManagedInputRoute } from './managed-recorded-input.ts';
@@ -80,6 +74,7 @@ import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, thro
 import { runUpdate, updateStatus, type UpdateDeps, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
+import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
 import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
 import { compatibleLaunchUrl, launchParameters } from '@app/runtime/core';
@@ -431,6 +426,7 @@ export class Panel {
   private readonly settingsWrites = new Set<string>();
   readonly runner = new HostRunner();
   readonly rawHandPublications = new RawHandPublicationBroker();
+  readonly deliveredAppInputs = new DeliveredAppInputBroker();
   readonly recordedInputs = new RecordedInputBroker();
   readonly captureTargets: InputCaptureTargets;
   desktopSetup: DesktopSetup;
@@ -519,8 +515,9 @@ export class Panel {
     this.debugTools = new DebugTools(repo, workspace);
     this.captureTargets = new InputCaptureTargets(this.rawHandPublications, () => [this.runner.captureState(),this.handSessions?.captureState()].filter((t): t is NonNullable<typeof t> => !!t));
     this.runner.on('state',()=>this.captureTargets.changed());
-    this.extensions = new PanelExtensions(repo, workspace, scope => ({ inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope) }));
+    this.extensions = new PanelExtensions(repo, workspace, scope => ({ deliveredAppInputV1: this.deliveredAppInputs.capability(scope), inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope) }));
     this.runner.rawPublications = this.rawHandPublications;
+    this.runner.deliveredInputs = this.deliveredAppInputs;
     this.runner.recordedInputs = this.recordedInputs;
     this.desktopSetup = new DesktopSetup(repo, workspace);
     this.projects = projects;
@@ -1765,7 +1762,7 @@ export class Panel {
     this.packagers = await discoverPackagers(this.repo, this.workspace);
     await this.acceptExplicitServiceLoad();
     for (const f of this.packagers.found) log(`[panel] packager ${f.packager.name} from ${f.dir}`);
-    for (const problem of this.packagers.problems) log(`[panel] packager not loaded: ${problem}`);
+    for (const problem of this.packagers.problems) log(`[panel] packager problem: ${problem}`);
   }
 
   async loadPublishers(): Promise<void> {
@@ -2225,8 +2222,8 @@ ${target.identity.slug}`;
    * the app's own (its Build tab: Desktop has none, Station is `station`); it is never taken from a Run preset.
    */
   private async packageRunInputs(own: Manifest, body: { runPreset?: unknown; run?: unknown }, appCursor: AppCursor = {}) {
-    const run = buildTargetOf(own) === 'webxr' ? null : await this.packageRun(body);
-    const m = withPackageRun(own, run?.values);
+    const run = buildTargetOf(own) === 'webxr' && !own.platform ? null : await this.packageRun(body);
+    const m = withPackageRun(own, run?.values, this.runRegistry());
     const packaging = this.packagingOf(m);
     const found = packaging.available ? packagerFor(this.packagers, packaging.platform)?.packager : undefined;
     const headset = buildTargetOf(m) === 'webxr';
@@ -2253,11 +2250,13 @@ ${target.identity.slug}`;
     const personal = p.readOnly && p.origin === 'bundled' && p.manifest ? (await readProjectRunSettings(this.repo, this.workspace, p).catch(() => null))?.values : undefined;
     return { cursor: personal?.cursor ?? p.manifest?.cursor, cursorScale: personal?.cursorScale ?? p.manifest?.cursorScale };
   }
+  /** The Run declarations of the platforms discovered now: the built-ins and each available owner's checked one. */
+  runRegistry(): RunRegistry { return runRegistryOf(this.packagers.found); }
   private async packageRun(body: { runPreset?: unknown; run?: unknown }): Promise<{ values: RunPresetValues; source: string; warning?: string } | null> {
-    const current = body.run === undefined || body.run === null ? null : runPresetValues(body.run);
+    const registry = this.runRegistry(), current = body.run === undefined || body.run === null ? null : runPresetValues(body.run, registry);
     if (typeof body.runPreset === 'string' && body.runPreset) {
-      const preset = (await readRunPresets(this.repo, this.workspace)).presets.find(entry => entry.id === body.runPreset);
-      if (preset) return { values: runPresetValues(preset), source: `Run preset "${preset.name}"` };
+      const preset = (await readRunPresets(this.repo, this.workspace, registry)).presets.find(entry => entry.id === body.runPreset);
+      if (preset) return { values: runPresetValues(preset, registry), source: `Run preset "${preset.name}"` };
       if (current) return { values: current, source: 'current Run values', warning: 'The chosen Run preset no longer exists; packaging the current Run values instead.' };
       throw new HttpError(409, 'The chosen Run preset no longer exists; choose another one');
     }
@@ -2271,7 +2270,7 @@ ${target.identity.slug}`;
       const cursor = await this.appCursorOf(p), name = this.manifestOf(p)?.name ?? p.id;
       return this.startJob('package', p.id, `build package: ${name}`, async ctx => this.withPluginServices(async () => {
         const run = await this.packageRun(body), own = this.manifestOf(p);
-        if (own) await this.checkHandPackageSupport(buildTargetOf(own) !== 'webxr' ? withPackageRun(own, run?.values) : own);
+        if (own) await this.checkHandPackageSupport(withPackageRun(own, run?.values, this.runRegistry()));
         const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, cursor);
         return recipe.work(ctx);
       }));
@@ -2280,7 +2279,7 @@ ${target.identity.slug}`;
     // During refresh the service catalogs are deliberately empty: refuse admission before
     // inspecting project or publication state, just as the other service consumers do.
     if (this.changingPlugins || this.preparingRebuild) throw this.servicesRefusal('Plugin services are changing; retry after the update');
-    const own = this.manifestOf(p), manifest = own && buildTargetOf(own) !== 'webxr' ? withPackageRun(own, run?.values) : own;
+    const own = this.manifestOf(p), manifest = own ? withPackageRun(own, run?.values, this.runRegistry()) : own;
     if (manifest) {
       const platform = this.packagingOf(manifest).platform;
       await this.checkHandPackageSupport(manifest);
@@ -2562,6 +2561,7 @@ ${target.identity.slug}`;
 
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. */
   async preview(p: Project, mode: RunMode, flat: boolean | undefined, token: string, options: { fullscreen?: boolean; monitor?: number; clientPort: number }, prepared?: JobContext): Promise<string | Job> {
+    if (p.manifest?.target === 'webxr' && p.manifest.platform) throw new HttpError(409, 'Running on a headset is not supported yet. Build a package instead.');
     if (!prepared && await this.preparationNeeded({ action: 'browser' }))
       return this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await this.preview(p, mode, flat, token, options, ctx) })));
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
@@ -3099,6 +3099,8 @@ ${target.identity.slug}`;
         sendJson(res, 200, { opened: true });
         return true;
       case 'preview': {
+        const selected = this.manifestOf(p);
+        if (selected.target === 'webxr' && selected.platform) throw new HttpError(409, 'Running on a headset is not supported yet. Build a package instead.');
         const { mode, flat, fullscreen, token, monitor } = await readJson<{ mode?: RunMode; flat?: boolean; fullscreen?: boolean; token?: string; monitor?: number }>(req);
         if (p.readOnly) validateRunOverrides(Object.fromEntries(Object.entries({ flat, fullscreen, monitor }).filter(([, value]) => value !== undefined)));
         if (mode !== 'dev' && mode !== 'built') throw new HttpError(400, 'standalone preview mode must be built or dev');
@@ -3307,20 +3309,22 @@ ${target.identity.slug}`;
     }
     if (api[0] === 'controllers' && api[1] === 'mappings') {
       if (method === 'GET' && api.length === 2) { sendJson(res, 200, await controllerMappingsPayload(this.repo, this.workspace, await this.controllerMappingUsage())); return true; }
-      const action = api.length === 2 && method === 'POST' ? 'duplicate' : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
+      const action = api.length === 2 && method === 'POST' ? 'duplicate' : api.length === 3 && method === 'POST' && api[2] === 'custom' ? 'custom'
+        : api.length === 3 && method === 'POST' && api[2] === 'save' ? 'save' : api.length === 3 && method === 'POST' && api[2] === 'reset' ? 'reset'
+        : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
         : api.length === 4 && api[3] === 'bindings' && method === 'PUT' ? 'bindings' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
       if (!action) return false;
-      const saved = await mutateControllerMappings(this.repo, this.workspace, action, action === 'duplicate' || action === 'reorder' ? undefined : api[2], await readJson<Record<string, unknown>>(req));
+      const saved = await mutateControllerMappings(this.repo, this.workspace, action, ['duplicate', 'reorder', 'custom', 'save', 'reset'].includes(action) ? undefined : api[2], await readJson<Record<string, unknown>>(req));
       this.hub.send('controller-mappings-changed', {});
       sendJson(res, 200, { ...(await controllerMappingsPayload(this.repo, this.workspace, await this.controllerMappingUsage())), ...(saved.id ? { id: saved.id } : {}) });
       return true;
     }
     if (api[0] === 'run' && api[1] === 'presets') {
-      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await readRunPresets(this.repo, this.workspace)); return true; }
+      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await readRunPresets(this.repo, this.workspace, this.runRegistry())); return true; }
       const action = api.length === 2 && method === 'POST' ? 'add' : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
         : api.length === 4 && api[3] === 'values' && method === 'PUT' ? 'overwrite' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
       if (!action) return false;
-      const saved = await mutateRunPresets(this.repo, this.workspace, action, action === 'add' || action === 'reorder' ? undefined : api[2], await readJson<Record<string, unknown>>(req));
+      const saved = await mutateRunPresets(this.repo, this.workspace, action, action === 'add' || action === 'reorder' ? undefined : api[2], await readJson<Record<string, unknown>>(req), this.runRegistry());
       this.hub.send('run-presets-changed', {});
       sendJson(res, 200, saved);
       return true;
@@ -3639,7 +3643,15 @@ ${target.identity.slug}`;
             .map((provider) => [`${provider.role}:${provider.name}`, provider])).values()],
           packagers: platformsFor(this.packagers, 'host'), headsetPlatforms: platformsFor(this.packagers, 'webxr'), standaloneTargets,
           packagerLabels: Object.fromEntries(this.packagers.found.filter(({ packager }) => packager.label)
-            .map(({ packager }) => [packager.name, packager.label])), packagerProblems: this.packagers.problems, pluginProblems: catalog.problems });
+            .map(({ packager }) => [packager.name, packager.label])),
+          // Declared platform capabilities only (booleans); a platform that declares none has its target's.
+          platformCapabilities: Object.fromEntries(this.packagers.found.flatMap(({ packager, run }) => {
+            const capabilities = declaredCapabilities(packager, run ?? null);
+            return capabilities ? [[packager.name, capabilities]] : [];
+          })),
+          // Checked Run declarations only: never the packager's own object, so nothing unchecked reaches the panel.
+          platformRuns: Object.fromEntries(this.packagers.found.flatMap(({ packager, run }) => run ? [[packager.name, run]] : [])),
+          packagerProblems: this.packagers.problems, pluginProblems: catalog.problems });
         return true;
       }
       case 'GET plugins/cache':
@@ -3848,7 +3860,7 @@ ${target.identity.slug}`;
     await Promise.all(maintenance.map(job => this.jobs.wait(job)));
     // Start both retirements before awaiting optional verification. Input owners stop independently.
     const extensions = this.extensions.close(), recorded = this.recordedInputs.close();
-    this.captureTargets.close(); this.rawHandPublications.close();
+    this.captureTargets.close(); this.rawHandPublications.close(); this.deliveredAppInputs.close();
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
     this.stopPackageWatch();

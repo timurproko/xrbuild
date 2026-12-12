@@ -1,6 +1,7 @@
 #pragma once
 #include "recorded_input_session.h"
 #include "recorded_input_authority.h"
+#include "recorded_mouse.h"
 #include "include/cef_browser.h"
 #include "include/cef_process_message.h"
 #include "include/cef_v8.h"
@@ -9,7 +10,8 @@ namespace recordedinput {
 class BrowserBridge {
  public:
   // Modes come from compiled native kind backends, never JS/launch flags. Empty means unavailable.
-  static std::shared_ptr<BrowserBridge> create(Json bootstrap, std::function<Json()> modes = {});
+  // `mouseView` reports the current app-surface view size; empty means no native mouse sink.
+  static std::shared_ptr<BrowserBridge> create(Json bootstrap, std::function<Json()> modes = {}, std::function<bool(int&, int&)> mouseView = {});
   ~BrowserBridge();
   std::shared_ptr<DocumentAuthority> authority() const;
   std::string url() const;
@@ -20,6 +22,10 @@ class BrowserBridge {
   void rendererLost(CefRefPtr<CefBrowser>);
   void close(CefRefPtr<CefBrowser> browser = nullptr);
   bool message(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefProcessId, CefRefPtr<CefProcessMessage>);
+  /** Live presenter mouse: false while replay owns the pointer (state is still tracked). */
+  bool liveMouse(const mouse::LiveInput& input);
+  /** App-scoped focus/capture loss: cancels replay-owned mouse state immediately, outside rendering. */
+  void mouseFocusLost();
  private:
   struct Impl;
   explicit BrowserBridge(std::shared_ptr<Impl> p) : p_(std::move(p)) {}
@@ -33,6 +39,8 @@ class RendererBridge : public CefV8Handler {
   bool ownsBrowser(int) const;
   bool ownsFrame(CefRefPtr<CefFrame>) const;
   void registerPage();
+  /** Private pre-app document guard; held only in a closure, never published on the page. */
+  void installGuard();
   void release(const char* reason = "context-released");
   bool message(CefRefPtr<CefProcessMessage>);
   bool Execute(const CefString&, CefRefPtr<CefV8Value>, const CefV8ValueList&, CefRefPtr<CefV8Value>&, CefString&) override;
@@ -42,12 +50,13 @@ class RendererBridge : public CefV8Handler {
   void deliver(const std::string&);
   CefRefPtr<CefFrame> frame_;
   CefRefPtr<CefV8Context> context_;
-  CefRefPtr<CefV8Value> listener_;
+  CefRefPtr<CefV8Value> listener_, guardArm_;
   std::string key_, url_, pendingBind_;
   uint64_t serial_; // Renderer-local incarnation fence, never a run-wide observation generation.
   int browserId_;
   std::string frameId_;
   std::set<uint64_t> pending_;
   bool released_ = false, bound_ = false, readySent_ = false, supportPending_ = false, resyncAllowed_ = false, faultSent_ = false;
+  bool mouseData_ = false, mouseCancel_ = false; // one data and one reserved cancellation association
 };
 } // namespace recordedinput

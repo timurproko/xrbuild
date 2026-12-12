@@ -5,10 +5,11 @@ is bound to an action. The runtime defines the inputs and core actions (see
 [the runtime README](../packages/runtime/README.md#controllers-in-a-headset-session)); this page covers the schemas the
 workspace keeps, how an app chooses one and declares its own actions, and how the choice reaches a build.
 
-## Built-in schemas
+## Shipped presets
 
-Three schemas ship with the runtime (`BUILT_IN_SCHEMAS` in `packages/runtime/src/controller-schemas.ts`). They are
-read-only; **Duplicate** makes an editable copy.
+Three presets ship with the runtime (`BUILT_IN_SCHEMAS` in `packages/runtime/src/controller-schemas.ts`). The store
+holds them as ordinary presets: they can be edited, renamed, deleted and reordered like any other, and restoring
+defaults brings the shipped three back.
 
 | Id | Name | Left hand | Right hand |
 | --- | --- | --- | --- |
@@ -20,20 +21,26 @@ An app with no choice uses Default. The right controller's system button is rese
 
 ## The workspace store
 
-User schemas live in `config/controllers/mappings.json` of the workspace:
+Presets live in `config/controllers/mappings.json` of the workspace; without that file the three shipped presets are
+listed. An app's own **Custom** mapping is stored with its `owner` and is not listed as a preset:
 
 ```json
-{ "version": 1, "schemas": [
+{ "version": 2, "schemas": [
+  { "id": "default", "name": "Default", "bindings": { "left": { "trigger": "press" }, "right": { "trigger": "press" } } },
   { "id": "c-0f6c…", "name": "Default copy", "basedOn": "default",
-    "bindings": { "left": { "trigger": "press" }, "right": { "trigger": "press", "button-a": "fire" } } }
+    "bindings": { "left": { "trigger": "press" }, "right": { "trigger": "press", "button-a": "fire" } } },
+  { "id": "c-91a2…", "name": "Custom", "owner": "my-app", "bindings": { "left": {}, "right": { "trigger": "fire" } } }
 ] }
 ```
 
-- Ids are `c-` followed by a lowercase UUID; names are 1 to 40 characters, unique, and never a built-in's name.
-- At most 64 schemas and 128 KB. Writes are serialized, atomic and carry the store's revision: a stale revision is
+A version 1 store (user schemas only) is read with the shipped presets ahead of its schemas.
+
+- New ids are `c-` followed by a lowercase UUID; preset names are 1 to 40 characters and unique.
+- At most 64 presets beyond the shipped three, one Custom per app, and 512 KB. Writes are serialized, atomic and carry the store's revision: a stale revision is
   refused with 409 and the panel reads the store again.
-- The panel's REST routes are `GET /api/controllers/mappings`, `POST` (duplicate), `PUT …/order`,
-  `PUT …/:id/bindings`, `PATCH …/:id` (rename) and `DELETE …/:id`. Each change sends the
+- The panel's REST routes are `GET /api/controllers/mappings`, `POST` (duplicate), `POST …/custom` (an app's
+  Custom), `POST …/save` (Save preset), `POST …/reset` (restore defaults), `PUT …/order`, `PUT …/:id/bindings`,
+  `PATCH …/:id` (rename) and `DELETE …/:id`. Each change sends the
   `controller-mappings-changed` event to every open panel page.
 - An invalid store is reported in the Controllers section and left untouched; an app that chose a user schema then
   builds with Default and a warning.
@@ -48,7 +55,7 @@ User schemas live in `config/controllers/mappings.json` of the workspace:
                          { "id": "zoom", "label": "Zoom", "kind": "axis" } ] }
 ```
 
-- `controllerMapping` names a built-in or a user schema. A schema that no longer exists builds with Default and a
+- `controllerMapping` names a preset or the app's Custom. A schema that no longer exists builds with Default and a
   warning.
 - `controllerActions` lists up to 32 actions the app handles. Ids match `^[A-Za-z][A-Za-z0-9._:-]{0,63}$` and must not
   be a core action or repeat; labels are 1 to 40 characters. A `button` action fits buttons and a stick direction; an
@@ -82,11 +89,21 @@ A schema edit reaches an app at its next build or preview; a running app keeps t
 
 Headset apps (a WebXR target with a platform) show **Controllers** in their Settings card:
 
-- **Schema** chooses the app's schema. Built-ins come first, marked Built-in. Its presets menu offers Duplicate,
-  Rename, Delete and drag-to-reorder for user schemas; Delete names how many apps fall back to Default.
-- Below it, both controllers are drawn with a callout per input. Each callout's menu lists only the choices that fit
-  the input (button or axis) and this app's own actions; an edit saves to the schema at once.
-- A built-in is read-only, with **Duplicate** beside Schema; the copy is selected for the app. Everything is locked
-  while the app runs.
+- The **presets icon in the Settings header**, immediately before its chevron, chooses the app's schema. It stays
+  available in compact Settings too; there is no separate Schema dropdown in the content. The menu opens immediately
+  from the section's cached schemas while any background refresh runs silently. Schemas and rendering dependencies
+  load alongside project data before Settings first renders; cold startup uses the normal page loader, not a
+  separate controller-loading section. A failed schema read shows a local error without hiding the project list.
+- Right-click a preset in that menu for **Rename**, **Duplicate** and **Delete**; presets can also be dragged to
+  reorder. The shipped presets (Default, Left-handed mirror, Trigger only) are ordinary editable presets stored with
+  the others, and the menu can restore the shipped defaults. Delete names how many apps fall back to Default.
+- Editing an input while a preset is chosen makes it the app's own **Custom** mapping; a preset is overwritten only
+  through Save preset.
+- **Left controller** and **Right controller** are separate Settings sections, stacked when expanded and separate
+  header tabs in compact Settings, alongside the app's other sections. There are no extra dark controller heading
+  bands. Each has a drawing with a field per input, listing None first and then only the choices that fit that input
+  (button or axis) and this app's own actions; an edit saves at once.
+- The presets icon and binding edits are locked while the app runs. No extra Duplicate button or read-only
+  instructional text is shown in the content; missing-schema and store-error diagnostics are retained.
 
 The drawing and callouts are the shared `controller-map.js` component; see [UI components](ui-components.md#controller-map).

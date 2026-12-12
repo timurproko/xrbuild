@@ -2,11 +2,18 @@
 import { fileURLToPath } from 'node:url';
 export const runtimeEntry = (): string => fileURLToPath(import.meta.resolve('@app/runtime'));
 export const PLUGIN_API_VERSION = 1;
+export { DELIVERED_INPUT_LIMITS } from '@xr-build/control-panel/delivered-app-input';
+export type { DeliveredAppInputV1, DeliveredIdentity, DeliveredSource, DeliveredControl, DeliveredPublication, DeliveredTerminal, DeliveredEvent, DeliveredHandle } from './delivered-input.ts';
 export type { InputCaptureTargetsV1, InputCaptureTarget, InputCaptureTargetState, InputCaptureSnapshot } from '@xr-build/control-panel/capture-targets';
 // Replay foundation: keep independent of capture-format exports for additive merges.
 export * from './recorded-input.ts';
 export { InputActivityRegistry } from '@xr-build/control-panel/recorded-input';
 export type { InputActivityV1, RecordedInputConsumer, RecordedInputConsumerRequest, RecordedInputConsumerAck } from '@xr-build/control-panel/recorded-input';
+// Platform Run declarations: passive data checked by the same browser-safe module the panel uses.
+export { RUN_DECLARATION_VERSION, RUN_DECLARATION_LIMITS, validateRunDeclaration } from '@xr-build/control-panel/run-declarations';
+export type { PlatformRunDeclarationV1, CheckedRunDeclarationV1, RunParameterV1, RunSwitchParameterV1, RunDropdownParameterV1, RunMultiSelectParameterV1,
+  RunOptionV1, RunConditionV1, RunOperandV1, RunStorageV1, RunPresetIdentityV1, RunDeclarationResult, RunParameterControlV1, RunFeatureTabV1,
+  RunContextFactV1, RunOptionSourceV1, RunDefaultSourceV1, RunCapabilityV1 } from '@xr-build/control-panel/run-declarations';
 export { PANEL_EXTENSION_VERSION, PanelExtensionError } from '@xr-build/control-panel/extensions';
 export type { PanelExtensionContext, PanelExtensionInstance, PanelExtensionCapabilityScope, PanelExtensionCapabilities } from '@xr-build/control-panel/extensions';
 export { RAW_HAND_PUBLICATIONS_VERSION, RAW_HAND_PUBLICATION_LIMITS, RAW_HAND_PUBLICATION_FORMAT, validRawHandPublication } from '@xr-build/control-panel/raw-hand-publications';

@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { playbackNormalizer } from './playback-normalize.mjs';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Immediately preceding finite double: the reader's inclusive checkpoint lookup must stay strictly before P.
+const before = p => { const v = new DataView(new ArrayBuffer(8)); v.setFloat64(0, p); v.setBigUint64(0, v.getBigUint64(0) - 1n); return v.getFloat64(0); };
+const MOUSE_HISTORY_RECORDS = 65536;
 const superseded = () => Object.assign(Error('Playback request superseded'), { superseded: true });
 /** Backend orchestration only: no parsing/indexing, provider control, renderer or per-track payload queues. */
 export class RecordingPlayback {
@@ -141,19 +144,30 @@ export class RecordingPlayback {
     if (this.readerClose) await this.readerClose; this.check(generation);
     if (!this.reader) { this.reader = await this.openRecording(this.library.paths(this.selected.id).raw); this.readerClose = null; if (this.reader.hash !== this.pinnedHash) throw Error('Recording changed while pinned'); this.check(generation); }
     const checkpoints = [];
-    for (const trackId of this.normalizer.admitted) { const checkpoint = await this.reader.checkpoint(trackId, positionMs); this.check(generation); checkpoints.push({ trackId, state: checkpoint.state }); }
+    for (const trackId of this.normalizer.admitted) { const checkpoint = await this.historyCheckpoint(trackId, positionMs); this.check(generation); checkpoints.push({ trackId, state: checkpoint.state }); }
     const firstOffsetMs = await this.peek(generation, positionMs, outMs);
     this.check(generation); await this.control(action, { positionMs, inMs, outMs, firstOffsetMs, checkpoints }, generation);
     if (this.pump) await this.pump.catch(() => {}); this.check(generation);
     await this.reconstruct(generation, positionMs, outMs);
   }
+  /** Hands keeps its inclusive lookup; mouse history starts at the latest checkpoint strictly before P. */
+  async historyCheckpoint(trackId, positionMs) {
+    if (this.normalizer.kind !== 'mouse') return this.reader.checkpoint(trackId, positionMs);
+    if (positionMs <= 0) return { offsetMs: 0, state: this.reader.tracks.find(t => t.trackId === trackId).initialState };
+    return this.reader.checkpoint(trackId, before(positionMs));
+  }
   async reconstruct(generation, positionMs, outMs) {
     await this.settleIterator(); this.check(generation);
-    this.iterator = this.reader.events({ trackIds: this.normalizer.admitted, fromMs: Math.max(0, positionMs - 1000), toMs: positionMs })[Symbol.asyncIterator]();
+    const mouse = this.normalizer.kind === 'mouse';
+    let fromMs = Math.max(0, positionMs - 1000);
+    if (mouse) { fromMs = positionMs; for (const trackId of this.normalizer.admitted) { fromMs = Math.min(fromMs, (await this.historyCheckpoint(trackId, positionMs)).offsetMs); this.check(generation); } }
+    // Mouse replays every transition from its checkpoint (including the whole equal-offset group) silently.
+    this.iterator = this.reader.events({ trackIds: this.normalizer.admitted, fromMs, toMs: positionMs })[Symbol.asyncIterator]();
     let count = 0; const deadline = this.now() + 5000;
     try {
       for (;;) {
         const event = await this.next(generation); if (!event) break;
+        if (mouse && (this.now() > deadline || ++count > MOUSE_HISTORY_RECORDS)) throw Error('Mouse reconstruction exceeds its bounded history');
         if (this.now() > deadline || event.data.type === 'hands' && ++count > 2000) throw Error('Hand reconstruction exceeds its bounded allowance');
         const s = this.core(); this.lease = await this.capability.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: s.consumedSequence + 1, event, nextOffsetMs: null, phase: 'reconstruct' });
         this.check(generation);
@@ -165,17 +179,28 @@ export class RecordingPlayback {
     this.pump = this.deliver(generation, first); void this.pump.catch(() => {});
   }
   async receipt(request, generation) {
-    try { return await this.capability.send(request); }
-    catch (error) {
-      // An uncertain return is not permission to resend/skip: reconcile only the exact committed sequence.
-      const deadline = this.now() + 5000;
-      for (;;) {
+    const refusedUntil = this.now() + 5000;
+    for (;;) {
+      try { return await this.capability.send(request); }
+      catch (error) {
+        // Explicit pre-application refusal while a target control (such as its Pause ACK) owns the control slot:
+        // nothing was delivered, so the identical request is retried within the same five-second deadline.
+        if (error.code !== 'source-unavailable' || this.now() >= refusedUntil) { await this.reconcile(request, generation, error); return this.core(); }
         this.check(generation); const s = this.core();
-        if (s.timelineEpoch !== request.timelineEpoch || s.consumedSequence > request.deliverySequence) throw error;
-        if (s.consumedSequence === request.deliverySequence) return s;
-        if (!['playing','paused','buffering'].includes(s.phase) || this.now() >= deadline || s.credit) throw error;
+        if (!s || s.timelineEpoch !== request.timelineEpoch || !['playing','paused','buffering'].includes(s.phase)) throw error;
         await delay(10);
       }
+    }
+  }
+  async reconcile(request, generation, error) {
+    // An uncertain return is not permission to resend/skip: reconcile only the exact committed sequence.
+    const deadline = this.now() + 5000;
+    for (;;) {
+      this.check(generation); const s = this.core();
+      if (s.timelineEpoch !== request.timelineEpoch || s.consumedSequence > request.deliverySequence) throw error;
+      if (s.consumedSequence === request.deliverySequence) return;
+      if (!['playing','paused','buffering'].includes(s.phase) || this.now() >= deadline || s.credit) throw error;
+      await delay(10);
     }
   }
   async deliver(generation, current) {

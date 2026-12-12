@@ -99,6 +99,7 @@ static std::string fileUrl(const std::wstring& path) {
 }
 
 int main() {
+  const auto deliveredBootstrap = deliveredinput::environment();
   const auto rawBootstrap = rawhands::environment(); // Clear before any browser/provider child can inherit it.
   const auto recordedBootstrap = recordedinput::environment();
   int argc = 0;
@@ -412,8 +413,15 @@ int main() {
     client->fullscreen = fullscreen;
     if (!iconRender && recordedBootstrap.is_object() && recordedBootstrap.at("root").contains("url")
         && recordedBootstrap.at("root").at("url").is_string() && recordedBootstrap.at("root").at("url").get<std::string>() == url) {
-      // Backend mode registry stays empty until kind implementations land; transport is not fidelity.
-      client->recordedInputLane = recordedinput::BrowserBridge::create(recordedBootstrap);
+      // Compiled Desktop backend: only the real native mouse sink. Keyboard and hands registries stay empty.
+      // It is available only on a mono page with Mouse selected; the runtime adapter must also report a bound surface.
+      client->recordedInputLane = recordedinput::BrowserBridge::create(recordedBootstrap,
+        [&] {
+          const bool available = sel.mouse && !stereo;
+          return nlohmann::json::array({{{"kind", "mouse"}, {"schema", "app-mouse-v1"}, {"mode", "default"}, {"available", available},
+            {"reason", available ? "" : !sel.mouse ? "mouse-disabled" : "stereo-view"}}});
+        },
+        [&](int& w, int& h) { return sel.mouse && !stereo && client->viewSize(w, h); });
       if (client->recordedInputLane) {
         client->recordedInput = client->recordedInputLane->authority();
         const auto receipt = nlohmann::json{{"version", 1}, {"url", client->recordedInputLane->url()}}.dump();
@@ -421,6 +429,15 @@ int main() {
       }
     }
     client->onShellClose = [&] { quit = true; };
+    // App-scoped focus/capture loss also cancels replay-owned mouse state natively; nothing is polled or activated.
+    presenter.onFocus = [client](bool focused) {
+      client->focus(focused);
+      if (!focused && client->recordedInputLane) client->recordedInputLane->mouseFocusLost();
+    };
+    presenter.onCaptureLost = [client] {
+      client->captureLost();
+      if (client->recordedInputLane) client->recordedInputLane->mouseFocusLost();
+    };
     client->onCursorStyle = [&](const std::string& style) {
       sceneCursor = style != "system";
       presenter.hideCursor = !sel.mouse || sceneCursor;
@@ -447,12 +464,25 @@ int main() {
     // Mouse on the window -> page pixels across the whole page, so that
     // (clientX - rect.left) / rect.width is the position on the panel for any canvas,
     // mono or side by side. The SDK's hand pointer follows the same rule.
-    presenter.onMouse = [&](int x, int y, bool down, bool up) {
+    presenter.onMouse = [&](nativeinput::MouseInput in) {
       if (!sel.mouse) return;
-      int px = presenter.clientW() > 0 ? x * pageW / presenter.clientW() : x;
-      int py = presenter.clientH() > 0 ? y * pageH / presenter.clientH() : y;
-      client->mouse(px, py, down, up);
+      if (presenter.clientW() > 0) in.x = in.x * pageW / presenter.clientW();
+      if (presenter.clientH() > 0) in.y = in.y * pageH / presenter.clientH();
+      // Replay-owned pointer: live input only updates app-scoped resync evidence and never enters CEF.
+      // Delivered live presses are tracked per button so replay adoption can cancel them natively.
+      if (client->recordedInputLane) {
+        recordedinput::mouse::LiveInput live;
+        live.action = in.action == nativeinput::MouseAction::Down ? live.Down : in.action == nativeinput::MouseAction::Up ? live.Up
+          : in.action == nativeinput::MouseAction::Wheel ? live.Wheel : live.Move;
+        live.button = in.button; // left/middle/right: the same 0..2 indices as the browser `button`
+        live.heldAfter = (in.flags & nativeinput::kLeftButton ? 1u : 0u) | (in.flags & nativeinput::kRightButton ? 2u : 0u) | (in.flags & nativeinput::kMiddleButton ? 4u : 0u);
+        live.x = in.x; live.y = in.y;
+        if (!client->recordedInputLane->liveMouse(live)) return;
+      }
+      client->mouse(in);
     };
+    // IME composition/commit goes to the page only with app keyboard input enabled.
+    presenter.onIme = [&](UINT m, WPARAM, LPARAM l) { return sel.keyboard && client->ime(presenter.hwnd(), m, l); };
     auto debugShortcut = DebugShortcut::fromConfig(fileCfg);
     presenter.onKey = [&](UINT m, WPARAM w, LPARAM l) {
       const bool character = m == WM_CHAR || m == WM_SYSCHAR;
@@ -578,6 +608,23 @@ int main() {
     CefRefPtr<CefDictionaryValue> info = CefDictionaryValue::Create();
     info->SetInt("version", 1);
     info->SetBool("recordedInputEnabled", client->recordedInputLane != nullptr);
+    if (!deliveredBootstrap.is_null() && display.name == "desktop" && !iconRender) {
+      bool admitted = false, supported = true;
+      for (const auto& route : deliveredBootstrap.at("routes")) {
+        if (route.at("url") == url) admitted = true;
+        for (const auto& kind : route.at("enabledKinds")) if ((kind == "mouse" && !sel.mouse) || (kind == "keyboard" && !sel.keyboard)) supported = false;
+      }
+      if (admitted && supported) {
+        try {
+          auto observer = std::make_shared<deliveredinput::Browser>(deliveredBootstrap);
+          if (observer->start()) {
+            client->deliveredInput = observer; client->focus(GetFocus() == presenter.hwnd());
+            info->SetString("deliveredInputRun", deliveredBootstrap.at("runEpoch").get<std::string>());
+            printf("@delivered %s\n", observer->receipt().dump().c_str()); fflush(stdout);
+          }
+        } catch (...) { LOGI("[host] Optional input observation unavailable"); }
+      }
+    }
     {
     std::lock_guard<std::mutex> g(handProfileMutex);
     if (!handProfileState.current.is_null()) {
@@ -933,9 +980,13 @@ int main() {
     }
     // CefShutdown still pumps window messages: a mouse move must not reach the released client.
     presenter.onMouse = nullptr;
+    presenter.onIme = nullptr;
+    presenter.onFocus = nullptr;
+    presenter.onCaptureLost = nullptr;
     presenter.onKey = nullptr;
     presenter.onResize = nullptr;
     presenter.onQuit = nullptr;
+    client->deliveredInput.reset();
     client->meshPage.reset();  // drain page-owned work before CEF shutdown
     client = nullptr;
     // The full-client native child installs observers on its parent HWND. Retire
