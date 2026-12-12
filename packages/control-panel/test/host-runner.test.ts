@@ -55,7 +55,16 @@ for (const held of ['lane', 'reservation']) test(`Stop pending old ${held} clean
   await fs.writeFile(old, `import fs from 'node:fs'; setInterval(() => { if (fs.existsSync(${JSON.stringify(end)})) process.exit(0); }, 10);`);
   await fs.writeFile(fresh, 'setInterval(() => {}, 1000);');
   const kills: number[] = [], closed: string[] = [];
-  const runner = new HostRunner(async () => [], async pid => { kills.push(pid); process.kill(pid); });
+  const runner = new HostRunner(async () => [], async pid => {
+    kills.push(pid);
+    const child = (runner as any).host;
+    assert.equal(child?.pid, pid, 'the fixture killer targets exactly the owned child');
+    const childClosed = new Promise<void>(resolve => child.once('close', resolve));
+    process.kill(pid);
+    // Windows can terminate the process before Node receives close. Await that event so the
+    // teardown's 10 ms grace does not issue a second process.kill against an already-gone PID.
+    await childClosed;
+  });
   let finish!: () => void; const cleanup = new Promise<void>(resolve => { finish = resolve; });
   t.after(async () => { finish(); await runner.stop(10); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
   const start = (id: string, script: string) => runner.start({ projectId: id, mode: 'built', hostExe: process.execPath, projectDir: root, entryDir: root, hostArgs: [script] });
