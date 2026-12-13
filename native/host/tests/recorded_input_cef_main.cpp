@@ -24,12 +24,20 @@ class App : public CefApp {
 class FixtureClient : public HostClient {
  public:
   using HostClient::HostClient;
-  bool holdGuard = false;
+  bool holdGuard = false, holdReplies = false;
   struct Held { CefRefPtr<CefBrowser> browser; CefRefPtr<CefFrame> frame; CefProcessId source; CefRefPtr<CefProcessMessage> message; };
   std::vector<Held> held;
   size_t flush() { auto queue = std::move(held); held.clear(); for (auto& h : queue) HostClient::OnProcessMessageReceived(h.browser, h.frame, h.source, h.message); return queue.size(); }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
     const auto name = message->GetName().ToString();
+    if (holdReplies && name == "recorded-input-packet") {
+      const auto args = message->GetArgumentList();
+      try {
+        if (args->GetSize() == 4 && recordedinput::parseLaneJson(args->GetString(3).ToString()).value("type", "") == "reply") {
+          held.push_back({browser, frame, source, message->Copy()}); std::cout << "@fixture consumer-held" << std::endl; return true;
+        }
+      } catch (...) {} // malformed packets still reach the real protocol validator
+    }
     if (holdGuard && name.starts_with("recorded-input-") && (name.ends_with("-armed") || name.ends_with("-done"))) {
       held.push_back({browser, frame, source, message->Copy()}); std::cout << "@fixture guard-held" << std::endl; return true;
     }
@@ -88,7 +96,8 @@ int main(int argc, char** argv) {
       std::cout << "@fixture " << line << std::endl; return;
     }
     if (line == "guard-hold" || line == "guard-release") { client->holdGuard = line == "guard-hold"; std::cout << "@fixture " << line << std::endl; return; }
-    if (line == "guard-flush") { client->holdGuard = false; std::cout << "@fixture guard-flush " << client->flush() << std::endl; return; }
+    if (line == "consumer-hold" || line == "consumer-release") { client->holdReplies = line == "consumer-hold"; std::cout << "@fixture " << line << std::endl; return; }
+    if (line == "guard-flush") { client->holdGuard = client->holdReplies = false; std::cout << "@fixture guard-flush " << client->flush() << std::endl; return; }
     if (int ms = 0; sscanf_s(line.c_str(), "takeover-deadline %d", &ms) == 1) { client->recordedInputLane->setTakeoverDeadline(ms); std::cout << "@fixture takeover-deadline" << std::endl; return; }
     if (line == "focus-lost") { client->recordedInputLane->inputFocusLost(); std::cout << "@fixture focus-lost" << std::endl; return; }
     if (sscanf_s(line.c_str(), "live-%15s %d %d", kind, static_cast<unsigned>(sizeof(kind)), &x, &y) != 3) return;

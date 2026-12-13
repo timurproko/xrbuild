@@ -165,7 +165,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // CMake links the policy into each existing bridge target. Prerequisite resources/recipes stay unchanged.
 // Reviewed fixture-only live HANDS channel and stereo metadata in recorded_input_cef_main.cpp:
 // synthetic stdin publications, no provider, unchanged production bridge/resources/recipes.
-export const REVIEWED_PREREQUISITE_PRODUCER = '710c235daa7a73696919f14bdc31a52cbb1b18f158b0521a74ab75ff2b727a54';
+// Re-reviewed fixture-only delayed consumer replies in recorded_input_cef_main.cpp: the real
+// four-field renderer envelope is retained and flushed through HostClient's ordinary validator.
+// This tests absent/late applied hand receipts without changing production input or native recipes.
+export const REVIEWED_PREREQUISITE_PRODUCER = '14bf7f41d0363e6c8120ec2f185530c7a36a75ab9b344b255ee91de6bd26cf12';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
