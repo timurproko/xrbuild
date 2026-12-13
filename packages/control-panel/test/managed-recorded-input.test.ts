@@ -20,7 +20,7 @@ const observation = { runEpoch: 'managed-run-1', browserId: 7, frameId: 'main-fr
 async function setup(t: any, options: { kinds?: string[]; enabled?: string[]; register?: boolean; paused?: boolean; first?: number | null } = {}) {
   let wall = 1000;
   const broker = new RecordedInputBroker({ now: () => wall });
-  const root = resolve('.artifacts/managed-recorded-input-tests'); mkdirSync(root, { recursive: true });
+  const root = resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/managed-recorded-input-tests'); mkdirSync(root, { recursive: true });
   const scope = { owner: 'fixture-recorder', workspace: mkdtempSync(join(root, 'home-')), signal: new AbortController().signal };
   const authority = new ManagedRecordedInputAuthority(broker, 7, { runEpoch: observation.runEpoch, root: { ...rootRoute, enabledKinds: options.enabled ?? rootRoute.enabledKinds }, children: [childRoute], paused: options.paused });
   const permit = authority.observeDocument(observation)!;
@@ -142,6 +142,27 @@ test('unverified rollback retains ownership, fails closed and never claims live 
   assert.throws(() => f.broker.activities.capability(f.scope).reserveCapture(), /activity-busy/);
   await assert.rejects(f.adopt(), /source-busy/);
 });
+for (const failing of ['mouse','hands']) for (const action of ['pause','release'] as const) {
+  test(`mixed ${action} starts both kinds independently and reports the ${failing} failure without losing healthy cleanup`, async t => {
+    const f = await setup(t, { kinds: ['mouse','hands'] }); await f.adopt(); await f.control('reconstructionComplete');
+    const healthy = failing === 'mouse' ? 'hands' : 'mouse', gate = defer();
+    t.after(() => gate.resolve());
+    f.hooks.set(`${failing}:${action === 'release' ? 'release' : 'control'}`, async () => { await gate.promise; throw Error('named-kind-failed'); });
+    const pending = f.control(action);
+    const rejected = action === 'pause' ? assert.rejects(pending, /named-kind-failed/) : undefined;
+    await flush();
+    assert.ok(f.trace.includes(`${action}:${healthy}`), 'the named operation actually applied to the healthy sink before the other receipt');
+    assert.equal(f.state.kindResults!.find(k => k.kind === healthy)!.status, 'applied');
+    assert.equal(f.state.kindResults!.find(k => k.kind === failing)!.status, 'pending');
+    if (action === 'release') assert.equal(f.gates.has(healthy), false, 'healthy live gate returns independently');
+    gate.resolve();
+    if (rejected) await rejected; else assert.equal((await pending).reason, 'cleanup-unverified');
+    assert.equal(f.state.phase, 'failed'); assert.ok(f.state.failedKinds!.includes(failing));
+    assert.equal(f.state.kindResults!.find(k => k.kind === healthy)!.status, 'applied');
+    assert.equal(f.gates.has(healthy), false, 'shared failure promptly cleans up the other kind');
+    assert.equal(f.state.credit, 0, 'an incomplete clip cannot continue');
+  });
+}
 test('release with unverified producer state remains awaiting live resync', async t => {
   const f = await setup(t); await f.adopt(); f.unready.add('keyboard');
   const s = await f.control('release'); assert.equal(s.phase, 'awaiting-live-resync'); assert.ok(f.gates.has('keyboard'));

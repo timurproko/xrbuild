@@ -181,6 +181,12 @@ outside normalized bounds refuses before adoption, including a supported kind wi
 The existing recorder strip uses that backend rather than a renderer-owned clock; the runtime seam
 alone registers no production target. Only the authenticated, currently running standalone Hands consumer does.
 
+Core consumers can report bounded per-kind applied progress while a shared control is pending. `kindResults`
+records pending, applied, awaiting-live-resync or cleanup-unverified facts; `failedKinds` retains which kinds failed
+even if later cleanup succeeds. This is not event credit. Managed controls and releases start every admitted kind
+without waiting for another kind's receipt; aggregate success still requires all applied results. An admitted-kind
+failure fails the whole playback and promptly requests all-kind cleanup, never continuing an incomplete clip.
+
 ## Managed authority and atomic adoption (slices A/B)
 
 Core-managed native runs connect actual CEF documents to the common broker/consumer through an ordered lane.

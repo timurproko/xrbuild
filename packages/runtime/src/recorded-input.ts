@@ -83,11 +83,15 @@ export interface RecordedInputConsumerAck extends RecordedInputIdentity {
   /** Only a release/resync ACK can claim the actual live producer state is ready. */
   resynced?: boolean;
 }
-export interface RecordedInputConsumer { request(request: RecordedInputConsumerRequest, signal: AbortSignal): Promise<RecordedInputConsumerAck> }
+export interface RecordedInputKindResult { kind: string; status: 'pending' | 'applied' | 'awaiting-live-resync' | 'cleanup-unverified' }
+/** Core-only applied progress; not event credit or an extension operation. */
+export interface RecordedInputConsumer { request(request: RecordedInputConsumerRequest, signal: AbortSignal, progress?: (result: RecordedInputKindResult) => void): Promise<RecordedInputConsumerAck> }
 export interface RecordedInputState extends RecordedInputIdentity {
   version: 1; revision: number; phase: 'adopting' | 'reconstructing' | 'playing' | 'paused' | 'buffering' | 'releasing' | 'awaiting-live-resync' | 'realtime' | 'failed';
   reason: string; paused: boolean; positionMs: number; inMs: number; outMs: number; durationMs: number; integrity: RecordedInputIntegrity;
   admitted: string[]; unsupported: string[]; consumedSequence: number; commandId: number; credit: number;
+  kindResults?: RecordedInputKindResult[];
+  failedKinds?: string[];
   tracks: { trackId: string; sequence: number; clipSequence: number; status: 'reconstructing' | 'ready' | 'gap' | 'awaiting-resync' }[];
 }
 export interface RecordedInputV1 {

@@ -99,7 +99,7 @@ export class RecordingPlayback {
     } finally { await this.settleIterator(); }
   }
   async start(generation) {
-    const target = this.currentTarget(); if (!target) throw Error('Start a supported standalone Hands session first');
+    const target = this.currentTarget(); if (!target) throw Error('Start one supported running input target first');
     // Commands are serialized: this preflight owns all installed IO/lease resources until
     // reconstruction commits them to the pump. Even supersession must await that cleanup.
     let committed = false;

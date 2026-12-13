@@ -5,7 +5,7 @@ import { realpathSync, lstatSync, mkdirSync, openSync, writeFileSync, fsyncSync,
 import { RecordedInputClock } from '@app/runtime/recorded-input-source';
 import { RecordedInputCodecs, RecordedInputError, RECORDED_INPUT_LIMITS, recordedInputAssert as check, recordedInputCopy, recordedInputTrack,
   type RecordedInputIdentity, type RecordedInputTarget, type RecordedInputAdopt, type RecordedInputSend, type RecordedInputControl, type RecordedInputState, type RecordedInputV1, type RecordedInputTrack,
-  type RecordedInputConsumer, type RecordedInputConsumerRequest, type RecordedInputConsumerAck } from '@app/runtime/recorded-input';
+  type RecordedInputConsumer, type RecordedInputConsumerRequest, type RecordedInputConsumerAck, type RecordedInputKindResult } from '@app/runtime/recorded-input';
 export type { RecordedInputConsumer, RecordedInputConsumerRequest, RecordedInputConsumerAck } from '@app/runtime/recorded-input';
 
 export interface InputActivityScope { owner: string; workspace: string; signal: AbortSignal }
@@ -53,7 +53,7 @@ interface Lease {
   scope: InputActivityScope; target: Target; id: string; timeline: number; revision: number; phase: RecordedInputState['phase']; reason: string; paused: boolean;
   integrity: RecordedInputState['integrity']; duration: number; inMs: number; outMs: number; clock: RecordedInputClock; admitted: RecordedInputTrack[]; unsupported: string[];
   progress: Map<string, { sequence: number; clipSequence: number; status: RecordedInputState['tracks'][number]['status'] }>;
-  consumed: number; lastClip: number; lastOffset: number; command: number; inputOffsets?: Record<string, number>;
+  consumed: number; lastClip: number; lastOffset: number; command: number; inputOffsets?: Record<string, number>; kindResults: Map<string, RecordedInputKindResult['status']>; failedKinds: Set<string>;
   lastReceipt?: { fingerprint: string; state: RecordedInputState }; lastControl?: { fingerprint: string; state: RecordedInputState };
   pending?: Pending; operations: Set<{ abort: AbortController; deadline: number }>; controlBusy: boolean; dueSince: number | null; reconstructDeadline: number | null;
   freeActivity(): void; removeOwner(): void; releaseWork?: Promise<RecordedInputState>;
@@ -145,7 +145,7 @@ export class RecordedInputBroker {
     return l;
   }
   private identity(l: Lease): RecordedInputIdentity { const d = l.target.descriptor; return { targetId: d.targetId, targetEpoch: d.targetEpoch, consumerEpoch: d.consumerEpoch, leaseId: l.id, timelineEpoch: l.timeline }; }
-  private state(l: Lease): RecordedInputState { return recordedInputCopy({ ...this.identity(l), version: 1 as const, revision: l.revision, phase: l.phase, reason: l.reason, paused: l.paused, positionMs: l.clock.position(), inMs: l.inMs, outMs: l.outMs, durationMs: l.duration, integrity: l.integrity, admitted: l.admitted.map(t => t.trackId), unsupported: l.unsupported, consumedSequence: l.consumed, commandId: l.command, credit: !l.pending && !l.controlBusy && ['reconstructing','playing','paused','buffering'].includes(l.phase) ? 1 : 0, tracks: [...l.progress].map(([trackId,p]) => ({ trackId, ...p })) }); }
+  private state(l: Lease): RecordedInputState { return recordedInputCopy({ ...this.identity(l), version: 1 as const, revision: l.revision, phase: l.phase, reason: l.reason, paused: l.paused, positionMs: l.clock.position(), inMs: l.inMs, outMs: l.outMs, durationMs: l.duration, integrity: l.integrity, admitted: l.admitted.map(t => t.trackId), unsupported: l.unsupported, kindResults: [...l.kindResults].map(([kind, status]) => ({ kind, status })), failedKinds: [...l.failedKinds], consumedSequence: l.consumed, commandId: l.command, credit: !l.pending && !l.controlBusy && ['reconstructing','playing','paused','buffering'].includes(l.phase) ? 1 : 0, tracks: [...l.progress].map(([trackId,p]) => ({ trackId, ...p })) }); }
   private offsets(tracks: RecordedInputTrack[], value: Record<string, number> | undefined, next: number | null, position: number, out: number) {
     if (value === undefined) return undefined;
     const kinds = new Set(tracks.map(t => t.kind));
@@ -163,9 +163,15 @@ export class RecordedInputBroker {
   private transaction(l: Lease, role: RecordedInputConsumerRequest['role'], sequence: number): RecordedInputConsumerRequest { return { ...this.identity(l), role, sequence, tracks: l.admitted.map(t => t.trackId), positionMs: l.clock.position(), inMs: l.inMs, outMs: l.outMs, ...this.frontiers(l, l.clock.due) }; }
   private async ask(l: Lease, tx: RecordedInputConsumerRequest, controller = new AbortController()) {
     const op = { abort: controller, deadline: this.now() + RECORDED_INPUT_LIMITS.deadlineMs }; l.operations.add(op);
+    if (tx.role !== 'consume') for (const kind of new Set(l.admitted.map(t => t.kind))) l.kindResults.set(kind, 'pending');
+    const progress = (result: RecordedInputKindResult) => {
+      if (controller.signal.aborted || l.timeline !== tx.timelineEpoch) return;
+      check(tx.role !== 'consume' && result && Object.keys(result).length === 2 && l.admitted.some(t => t.kind === result.kind) && ['applied','awaiting-live-resync','cleanup-unverified'].includes(result.status), 'consumer-ack-invalid');
+      l.kindResults.set(result.kind, result.status); if (result.status === 'cleanup-unverified') l.failedKinds.add(result.kind); this.changed(l);
+    };
     let timer: ReturnType<typeof setTimeout> | undefined, abort = () => {};
     try {
-      const ack = await Promise.race([Promise.resolve().then(() => { check(!controller.signal.aborted, 'operation-retired'); return l.target.consumer.request(recordedInputCopy(tx), controller.signal); }), new Promise<never>((_, reject) => {
+      const ack = await Promise.race([Promise.resolve().then(() => { check(!controller.signal.aborted, 'operation-retired'); return l.target.consumer.request(recordedInputCopy(tx), controller.signal, progress); }), new Promise<never>((_, reject) => {
         abort = () => reject(new RecordedInputError(controller.signal.reason === 'deadline' ? `${tx.role}-timeout` : 'operation-retired'));
         controller.signal.addEventListener('abort', abort, { once: true }); if (controller.signal.aborted) abort();
         timer = setTimeout(() => controller.abort('deadline'), RECORDED_INPUT_LIMITS.deadlineMs);
@@ -173,7 +179,13 @@ export class RecordedInputBroker {
       const a = recordedInputCopy(ack, 8192);
       check(l.timeline === tx.timelineEpoch && (this.targetsById.get(tx.targetId) === l.target || l.target.retired && tx.role === 'control' && tx.action === 'release') && Object.keys(this.identity(l)).every(k => (a as any)[k] === (tx as any)[k]) && a.role === tx.role && a.sequence === tx.sequence && Array.isArray(a.tracks) && canonical(a.tracks) === canonical(tx.tracks), 'consumer-ack-invalid');
       if (tx.role === 'consume') check(a.trackId === tx.event!.trackId && a.clipSequence === tx.event!.clipSequence && a.trackSequence === tx.event!.trackSequence, 'consumer-ack-invalid');
-      check((a.resynced === undefined || typeof a.resynced === 'boolean') && (a.trackState === undefined || ['ready','gap','awaiting-resync'].includes(a.trackState)) && (a.trackStates === undefined || Array.isArray(a.trackStates) && a.trackStates.length <= tx.tracks.length && new Set(a.trackStates.map(s => s.trackId)).size === a.trackStates.length && a.trackStates.every(s => tx.tracks.includes(s.trackId) && ['ready','gap','awaiting-resync'].includes(s.status))), 'consumer-ack-invalid'); return a;
+      check((a.resynced === undefined || typeof a.resynced === 'boolean') && (a.trackState === undefined || ['ready','gap','awaiting-resync'].includes(a.trackState)) && (a.trackStates === undefined || Array.isArray(a.trackStates) && a.trackStates.length <= tx.tracks.length && new Set(a.trackStates.map(s => s.trackId)).size === a.trackStates.length && a.trackStates.every(s => tx.tracks.includes(s.trackId) && ['ready','gap','awaiting-resync'].includes(s.status))), 'consumer-ack-invalid');
+      check(tx.role === 'consume' || ![...l.kindResults.values()].includes('cleanup-unverified'), 'cleanup-unverified');
+      if (tx.role !== 'consume') for (const [kind, status] of l.kindResults) if (status === 'pending') l.kindResults.set(kind, tx.action === 'release' && a.resynced !== true ? 'awaiting-live-resync' : 'applied');
+      return a;
+    } catch (error) {
+      if (l.timeline === tx.timelineEpoch && tx.role !== 'consume') for (const [kind, status] of l.kindResults) if (status === 'pending') { l.kindResults.set(kind, 'cleanup-unverified'); l.failedKinds.add(kind); }
+      throw error;
     } finally { clearTimeout(timer); controller.signal.removeEventListener('abort', abort); l.operations.delete(op); }
   }
   private async adopt(scope: InputActivityScope, value: RecordedInputAdopt) {
@@ -198,7 +210,7 @@ export class RecordedInputBroker {
     check(target.descriptor.inputFrontiers !== 1 || new Set(admitted.map(t => t.kind)).size === 1 || inputOffsets !== undefined, 'input-frontier');
     if (this.leases.size >= 64) { const old = [...this.leases].find(([, v]) => v.phase === 'realtime' || v.phase === 'failed' && !this.owners.has(v.target)); check(old, 'lease-bound'); this.leases.delete(old[0]); }
     const freeActivity = this.activities.acquire(scope);
-    const l: Lease = { scope, target, id: randomUUID(), timeline: 1, revision: 1, phase: 'adopting', reason: '', paused: target.descriptor.paused, integrity, duration: r.durationMs, inMs: r.inMs, outMs: r.outMs, clock, admitted, unsupported, progress: new Map(admitted.map(t => [t.trackId, { sequence: 0, clipSequence: 0, status: 'reconstructing' }])), consumed: 0, lastClip: 0, lastOffset: -1, command: 0, inputOffsets, operations: new Set(), controlBusy: true, dueSince: null, reconstructDeadline: null, freeActivity, removeOwner: () => {} };
+    const l: Lease = { scope, target, id: randomUUID(), timeline: 1, revision: 1, phase: 'adopting', reason: '', paused: target.descriptor.paused, integrity, duration: r.durationMs, inMs: r.inMs, outMs: r.outMs, clock, admitted, unsupported, progress: new Map(admitted.map(t => [t.trackId, { sequence: 0, clipSequence: 0, status: 'reconstructing' }])), consumed: 0, lastClip: 0, lastOffset: -1, command: 0, inputOffsets, kindResults: new Map(), failedKinds: new Set(), operations: new Set(), controlBusy: true, dueSince: null, reconstructDeadline: null, freeActivity, removeOwner: () => {} };
     this.leases.set(l.id, l); this.owners.set(target, l);
     const retired = () => { void this.release(l, 'owner-retired'); }; scope.signal.addEventListener('abort', retired, { once: true }); l.removeOwner = () => scope.signal.removeEventListener('abort', retired);
     try {
@@ -280,7 +292,7 @@ export class RecordedInputBroker {
     const l = this.leases.get(leaseId); check(l && this.owners.get(l.target) === l && l.target.descriptor.targetId === targetId && l.target.descriptor.consumerEpoch === consumerEpoch && l.timeline === timelineEpoch && ['awaiting-live-resync','failed'].includes(l.phase), 'consumer-ack-invalid');
     try { l.freeActivity(); }
     catch (error) { l.phase = 'failed'; l.reason = 'cleanup-unverified'; this.changed(l); throw error; }
-    l.phase = l.reason ? 'failed' : 'realtime'; this.owners.delete(l.target); this.changed(l);
+    l.phase = l.reason ? 'failed' : 'realtime'; for (const kind of l.kindResults.keys()) l.kindResults.set(kind, 'applied'); this.owners.delete(l.target); this.changed(l);
   }
   /** Core consumer clock snapshot, never an extension capability or a new timeline. */
   consumerClock(targetId: string, consumerEpoch: string) {
