@@ -168,7 +168,13 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Re-reviewed fixture-only delayed consumer replies in recorded_input_cef_main.cpp: the real
 // four-field renderer envelope is retained and flushed through HostClient's ordinary validator.
 // This tests absent/late applied hand receipts without changing production input or native recipes.
-export const REVIEWED_PREREQUISITE_PRODUCER = '14bf7f41d0363e6c8120ec2f185530c7a36a75ab9b344b255ee91de6bd26cf12';
+// Reviewed for mixed per-kind applied progress in recorded_input_bridge.{cpp,h}: bounded
+// operation/kind receipts end each kind's original cleanup independently, ignore late results,
+// and initiate surviving-kind cleanup on shared playback failure. Negotiated bind support
+// preserves older single-kind peers. Fixture-only selective receipt faults and the two-active-
+// kind lane matrix exercise independent deadlines; prerequisite consumers/resources/recipes
+// and production input injection remain unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'b2b643c404352f9a9f517f55ab2c7a5a834af365a88dd34bc40ee8a14577e75f';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

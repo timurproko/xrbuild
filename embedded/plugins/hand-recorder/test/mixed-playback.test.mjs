@@ -12,7 +12,7 @@ import { RecordingLibrary } from '../library.mjs';
 const apiFile = process.env.XRB_PLUGIN_API;
 const h = () => ({ ...track(), capture: { stage: 'provider-publication', fidelity: 'provider-published' } });
 const m = () => ({ ...track('mouse'), capture: { stage: 'accepted-app-input', fidelity: 'app-delivered' }, bounds: { eventBytes: 8192, stateItems: 256, textBytes: 0 } });
-const target = { inputFrontiers: 1, stateRecords: 1, supported: [
+const target = { inputFrontiers: 1, kindResults: 1, stateRecords: 1, supported: [
   { kind: 'hands', schema: 'provider-hands-v1', mode: 'raw', enabled: true, available: true },
   { kind: 'mouse', schema: 'app-mouse-v1', mode: 'default', enabled: true, available: true },
 ] };

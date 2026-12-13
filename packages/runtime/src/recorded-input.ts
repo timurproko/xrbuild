@@ -44,6 +44,8 @@ export interface RecordedInputTarget {
   stateRecords?: 1;
   /** Additive consumer-clock frontier protocol; capability version remains 1. */
   inputFrontiers?: 1;
+  /** Independent native kind-result receipts; required for mixed production playback. */
+  kindResults?: 1;
   supported: { kind: string; schema: string; mode: string; enabled: boolean; available: boolean; reason: string }[];
 }
 export interface RecordedInputIdentity { targetId: string; targetEpoch: string; consumerEpoch: string; leaseId: string; timelineEpoch: number }

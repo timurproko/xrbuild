@@ -29,7 +29,7 @@ export interface ManagedInputKindAdapter {
   release(boundary: ManagedInputBoundary): Promise<{ resynced: boolean }>;
 }
 interface Group { adapter: ManagedInputKindAdapter; tracks: RecordedInputTrack[] }
-interface Active { identity: RecordedInputIdentity; tracks: RecordedInputTrack[]; groups: Group[]; owned: Group[]; consumed: number; command: number; awaiting: boolean; resync: Set<string> }
+interface Active { identity: RecordedInputIdentity; tracks: RecordedInputTrack[]; groups: Group[]; owned: Group[]; consumed: number; command: number; awaiting: boolean; cleanupFailed: boolean; resync: Set<string> }
 const token = (s: unknown) => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f\x7f]/.test(s);
 
 /** Actual serialized adapter-driving seam. Rendering never supplies an ACK. */
@@ -105,7 +105,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
     const active = this.active;
     check(active?.awaiting && Object.keys(active.identity).every(k => (active.identity as any)[k] === (identity as any)[k]) && active.resync.has(kind), 'consumer-ack-invalid');
     active.resync.delete(kind);
-    if (active.resync.size) return false;
+    if (active.resync.size || active.cleanupFailed) return false;
     this.generation++; this.active = undefined; return true;
   }
   private boundary(r: RecordedInputConsumerRequest, group: Group, signal: AbortSignal, cleanup = false): ManagedInputBoundary {
@@ -131,6 +131,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
         progress?.({ kind: group.adapter.kind, status: result.resynced ? 'applied' : 'awaiting-live-resync' });
       } catch { failed = true; progress?.({ kind: group.adapter.kind, status: 'cleanup-unverified' }); }
     }));
+    active.cleanupFailed = failed; active.awaiting = active.resync.size > 0;
     check(!failed, 'cleanup-unverified');
     if (resynced) this.active = undefined;
     else active.awaiting = true;
@@ -151,7 +152,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
       }
       for (const group of groups.values()) { const ctx = this.boundary(r, group, signal); ctx.assertCurrent(); check(group.adapter.prepare(ctx) === undefined, 'invalid-adapter'); ctx.assertCurrent(); }
       const identity = { targetId: r.targetId, targetEpoch: r.targetEpoch, consumerEpoch: r.consumerEpoch, leaseId: r.leaseId, timelineEpoch: r.timelineEpoch };
-      const active: Active = { identity, tracks, groups: [...groups.values()], owned: [], consumed: 0, command: 0, awaiting: false, resync: new Set() }; this.active = active;
+      const active: Active = { identity, tracks, groups: [...groups.values()], owned: [], consumed: 0, command: 0, awaiting: false, cleanupFailed: false, resync: new Set() }; this.active = active;
       try {
         // No await here: unrelated event-loop work cannot observe a partly acquired kind set.
         for (const group of active.groups) {

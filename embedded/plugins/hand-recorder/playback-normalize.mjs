@@ -70,7 +70,7 @@ export function playbackNormalizer(api, reader, target, policies = playbackPolic
     if (admitted.filter(id => descriptors.get(id).kind === policy.kind).length > policy.maxTracks) throw Error(policy.trackLimit);
   }
   const kinds = new Set(admitted.map(id => descriptors.get(id).kind));
-  if (kinds.size > 1 && target.inputFrontiers !== 1) throw Error('Mixed supported input kinds require negotiated frontiers');
+  if (kinds.size > 1 && (target.inputFrontiers !== 1 || target.kindResults !== 1)) throw Error('Mixed supported input kinds require negotiated frontiers and kind results');
   function event(record) {
     const track = descriptors.get(record.trackId); if (!track || !admitted.includes(record.trackId)) throw Error('Unadmitted recording event');
     const stored = reader.tracks.find(t => t.trackId === record.trackId);

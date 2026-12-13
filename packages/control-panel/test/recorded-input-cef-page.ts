@@ -72,7 +72,7 @@ const driver = __RECORDED_INPUT_FIXTURE_HANDS__ ? null : connectNativeRecordedIn
     return sent;
   },
 } : null, adapters);
-if (__RECORDED_INPUT_FIXTURE_HANDS__) realHands = handsRuntime(report);
+if (__RECORDED_INPUT_FIXTURE_HANDS__) realHands = handsRuntime(report, mouseMode);
 report();
 setInterval(async () => {
   if (polling) return; polling = true;
