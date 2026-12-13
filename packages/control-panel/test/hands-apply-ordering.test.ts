@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { saveHandsState, readHandsState } from '../src/hands-state.ts';
@@ -11,9 +9,10 @@ import { LiveHands } from '../src/hands-live.ts';
 import { handProfile } from '@app/runtime/core';
 import { MSG_HAND_PROFILE_ACK, MSG_SET_HAND_PROFILE, decodeProfileControl, encodeProfileControl } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-async function fixture() {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hands-ordering-'));
+async function fixture(t: TestContext) {
+  const root = await temporaryDirectory(t, { prefix: 'hands-ordering' });
   const core = path.resolve(import.meta.dirname, '../../..'), workspace = path.join(root, 'workspace');
   const state = await saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);
   const port = await freePort(), app = createServer({ repo: core, workspace, port }), panel = app.panel as any;
@@ -22,7 +21,7 @@ async function fixture() {
   const base = `http://127.0.0.1:${port}`;
   const get = () => fetch(base + '/api/hands').then(r => r.json());
   const apply = async (x: number) => { const current = await get(); return fetch(base + '/api/hands/apply', { method: 'POST', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ revision: current.revision, profile: { offsetMm: { x } } }) }); };
-  return { core, workspace, panel, app, base, state, get, apply, close: async () => { await app.close(); await fs.rm(root, { recursive: true, force: true }); } };
+  return { core, workspace, panel, app, base, state, get, apply, close: async () => { await app.close(); } };
 }
 async function until(evaluate: (expression: string) => Promise<any>, expression: string) {
   for (let i = 0; i < 240; i++) { if (await evaluate(expression)) return; await sleep(25); }
@@ -38,8 +37,8 @@ class AckSocket {
 }
 
 test('own notifications before/after autosave preserve quiet success and failed-delivery retry', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  for (const ordering of ['before', 'after']) for (const delivery of ['failed', 'applied', 'old-native-bundle']) await t.test(`${ordering} response, ${delivery} delivery`, async () => {
-    const f = await fixture();
+  for (const ordering of ['before', 'after']) for (const delivery of ['failed', 'applied', 'old-native-bundle']) await t.test(`${ordering} response, ${delivery} delivery`, async t => {
+    const f = await fixture(t);
     f.panel.liveHands = new LiveHands(handProfile(), f.state.revision); f.panel.nativeHandPolicy = 'native'; f.panel.runner.s.phase = 'running';
     class NoAckSocket extends AckSocket { send(_data: ArrayBuffer) {} }
     f.panel.nativeHandSocket = delivery === 'old-native-bundle' ? NoAckSocket : AckSocket; f.panel.runner.s.channelUrl = delivery === 'failed' ? null : 'ws://fixture/?token=owned';
@@ -59,8 +58,8 @@ test('own notifications before/after autosave preserve quiet success and failed-
   });
 });
 
-test('browser delivery without a consumer times out, matches late ACK and retires deadlines', { timeout: 15000 }, async () => {
-  const f = await fixture(), session = 'browser-session-12345678', token = 'browser-token-1234567890';
+test('browser delivery without a consumer times out, matches late ACK and retires deadlines', { timeout: 15000 }, async t => {
+  const f = await fixture(t), session = 'browser-session-12345678', token = 'browser-token-1234567890';
   f.panel.liveHands = new LiveHands(handProfile(), f.state.revision, session); f.panel.nativeHandPolicy = null; f.panel.runner.s.phase = 'running';
   f.panel.previewProjection = { token, session, route: '/preview/fake/', projectId: 'fake', handPolicy: 'webxr' };
   try {
@@ -85,8 +84,8 @@ test('browser delivery without a consumer times out, matches late ACK and retire
   } finally { await f.close(); }
 });
 
-test('foreign edits during delayed responses refresh clean controls but an older-hash reversion conflicts with unfinished input', { skip: !process.env.XRB_TEST_BROWSER, timeout: 25000 }, async () => {
-  const f = await fixture();
+test('foreign edits during delayed responses refresh clean controls but an older-hash reversion conflicts with unfinished input', { skip: !process.env.XRB_TEST_BROWSER, timeout: 25000 }, async t => {
+  const f = await fixture(t);
   try {
     await withBrowser(async ({ send, navigate, evaluate }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(args[0]==='/api/hands/apply')await new Promise(resolve=>setTimeout(resolve,600));return r;};` });
@@ -110,8 +109,8 @@ test('foreign edits during delayed responses refresh clean controls but an older
   } finally { await f.close(); }
 });
 
-test('old browser bundle exposes unchanged retry and late acknowledgement recovers quietly', { skip: !process.env.XRB_TEST_BROWSER, timeout: 20000 }, async () => {
-  const f = await fixture(), session = 'browser-session-12345678', token = 'browser-token-1234567890';
+test('old browser bundle exposes unchanged retry and late acknowledgement recovers quietly', { skip: !process.env.XRB_TEST_BROWSER, timeout: 20000 }, async t => {
+  const f = await fixture(t), session = 'browser-session-12345678', token = 'browser-token-1234567890';
   f.panel.setLiveHands(new LiveHands(handProfile(), f.state.revision, session)); f.panel.nativeHandPolicy = null; f.panel.runner.s.phase = 'running';
   f.panel.previewProjection = { token, session, route: '/preview/fake/', projectId: 'fake', handPolicy: 'webxr' };
   try {
@@ -133,8 +132,8 @@ test('old browser bundle exposes unchanged retry and late acknowledgement recove
   } finally { await f.close(); }
 });
 
-test('an old delivery poll cannot overwrite a newer retry at the same saved revision', { skip: !process.env.XRB_TEST_BROWSER, timeout: 15000 }, async () => {
-  const f = await fixture();
+test('an old delivery poll cannot overwrite a newer retry at the same saved revision', { skip: !process.env.XRB_TEST_BROWSER, timeout: 15000 }, async t => {
+  const f = await fixture(t);
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(f.base + '/hands/', `document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);

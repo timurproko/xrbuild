@@ -3,13 +3,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { routeRepositoryPaths, remoteIdentity, provisionTaskPrivate, verifyTaskCore, verifyPrivateRepository, repositoryInventory, recordTestedRepositories, verifyTestedRepositories, publicRepositorySummary } from './repository-task.mjs';
-const REPO = path.resolve(import.meta.dirname, '../..');
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
 async function fixture(t) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/repository-task-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'repository-task' });
   const seed = path.join(root, 'seed'), privateSeed = path.join(root, 'private-seed'), coreRemote = path.join(root, 'core-origin'), privateRemote = path.join(root, 'private-origin');
   for (const dir of [seed, privateSeed]) {
     await fs.mkdir(dir); git(dir, 'init', '-b', 'main'); git(dir, 'config', 'user.name', 'Fixture'); git(dir, 'config', 'user.email', 'fixture@example.test');

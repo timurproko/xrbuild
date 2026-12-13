@@ -4,9 +4,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { REPO } from '../src/env.ts';
 import { validateToolLinks } from '../src/navigation.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('independentView is a bounded neutral managed capability', () => {
   const tool = { id: 'viewer', label: 'Viewer', route: '/viewer/', module: 'tool.mjs', independentView: true };
@@ -16,15 +16,14 @@ test('independentView is a bounded neutral managed capability', () => {
 });
 
 test('unavailable independent view retains shared header and inline explicit setup instead of a Retry wall', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/independent-view-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'independent-view' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const plugin = path.join(core, 'embedded/plugins/viewer');
   await fs.mkdir(plugin, { recursive: true }); await fs.mkdir(workspace);
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Viewer', type: 'plugin', version: '1.0.0', panel: { tools: [{ id: 'viewer', label: 'Viewer', route: '/viewer/', module: 'tool.mjs', independentView: true }] } }));
   await fs.writeFile(path.join(plugin, 'tool.mjs'), `export function createWorkspaceTool(){throw new Error('Current browser build is unavailable. Explicit public setup is required.');}`);
   const port = await freePort(), panel = createServer({ repo: core, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, () => panel.close());
   let setups = 0;
   panel.panel.setupBundledServices = () => { setups++;return panel.panel.jobs.start('tool-setup', null, 'Mocked public setup', async ctx => ctx.line('Checked public setup fixture complete')); };
   const mutations: string[] = [];

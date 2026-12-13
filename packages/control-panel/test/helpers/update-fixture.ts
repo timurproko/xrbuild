@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runGit, type GitRunner } from '../../src/update.ts';
 import type { JobContext } from '../../src/jobs.ts';
 
@@ -12,8 +12,7 @@ export const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c'
 
 export async function fixture(t: TestContext, branch = 'main') {
   // Windows TEMP may use an 8.3 alias; match the canonical paths used by build ownership checks.
-  const root = await fs.realpath(await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'xrb-default-update-')));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'xrb-default-update' }));
   const calls: Array<{ args: string[]; cwd: string }> = [], lines: string[] = [];
   const runner: GitRunner = async (args, cwd, opts) => {
     calls.push({ args, cwd });

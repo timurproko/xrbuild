@@ -6,10 +6,10 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { JobRunner } from '../src/jobs.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: { after(fn: () => Promise<void>): void }) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'source-ui-')), workspace = path.join(root, 'workspace'), core = path.join(root, 'core');
+  const root = await temporaryDirectory(t, { prefix: 'source-ui' }), workspace = path.join(root, 'workspace'), core = path.join(root, 'core');
   await fs.mkdir(core);
   const put = async (name: string, text: string) => { const file = path.join(workspace, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, text); };
   await put('package.json', JSON.stringify({ private: true, packageManager: 'pnpm@9.15.9' }));
@@ -22,7 +22,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const server = createServer({ repo: core, workspace, port: await freePort() });
   const opened: string[] = []; server.panel.openInShell = target => { opened.push(target); };
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  t.after(async () => { await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   return { server, root, workspace, opened, put };
 }
 

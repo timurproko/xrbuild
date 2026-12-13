@@ -2,14 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { createHandsCapture } from '../hands-capture.mjs';
 import { createCaptureWriter } from '../capture-writer.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { RecordingLibrary } from '../library.mjs';
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory, onTeardown } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
 async function fixture(t,options={}){
-  const base=process.env.XRB_TEST_ROOT??os.tmpdir();await fs.mkdir(base,{recursive:true});const home=await fs.mkdtemp(path.join(base,'hands-capture-'));
+  const home=await temporaryDirectory(t,{prefix:'hands-capture'});
   let now=1000,held=false,reservations=0,releases=0,finishes=0,max=5,nextTimer=0;
   const timers=new Map(),intervals=new Set(),listeners=new Set(),handles=new Set(),abort=new AbortController();
   const source={version:1,sourceId:'source',sourceEpoch:'source-epoch',observationEpoch:'observation-epoch',targetId:'app',sessionId:'session',owner:'workspace:example',provider:'native',providerVersion:'1.2.3',kind:'app',eligible:true,reason:'',lastSequence:1,clockMapping:{offsetMs:900,uncertaintyMs:0}};
@@ -24,7 +27,7 @@ async function fixture(t,options={}){
   }};
   const writer=options.createWriter??(async(...args)=>{const w=await createCaptureWriter(...args),finish=w.finish;w.finish=(...args)=>{finishes++;return finish(...args);};return w;});
   const capture=createHandsCapture({workspace:home,capabilities:{inputCaptureTargetsV1:capability,rawHandPublicationsV1:raw,inputActivityV1:activity},settings:()=>({maxDurationSeconds:max}),signal:abort.signal},{now:()=>now,createWriter:writer,setInterval:fn=>{intervals.add(fn);return fn;},clearInterval:fn=>intervals.delete(fn),setTimeout:(fn,delay)=>{const id=++nextTimer;timers.set(id,{fn,at:now+delay});return id;},clearTimeout:id=>timers.delete(id)});
-  t.after(async()=>{await capture.close();await fs.rm(home,{recursive:true,force:true,maxRetries:5});});
+  onTeardown(t,()=>capture.close());
   const broadcast=()=>{for(const fn of listeners)fn(snapshot());};
   const advance=ms=>{now+=ms;for(const fn of intervals)fn();for(const [id,timer]of [...timers])if(timer.at<=now){timers.delete(id);timer.fn();}};
   const emit=(sequence,captureTimeMs,frame={})=>{

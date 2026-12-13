@@ -4,9 +4,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { defaultProjectSlug, hasProjectPublishers } from '../ui/project-workflow.js';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('default publication slugs exclude catalog origin and archive prefixes', () => {
   for (const id of ['launcher', 'archive/launcher', 'bundled:launcher', 'bundled:archive/launcher', 'workspace:launcher', 'workspace:archive/launcher']) {
@@ -23,15 +23,13 @@ test('Publish visibility uses installed publishers, not configured/stale destina
 });
 
 test('empty capability UI hides Publish/All and workflow switches retain the title without flicker', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const artifacts = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'workflow-ui-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'workflow-ui' });
   const project = path.join(workspace, 'projects/unsorted/sample'); await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Stable Sample', kind: 'app', entry: 'dist' }));
   const core = path.join(workspace, 'core'); await fs.mkdir(core);
   const port = await freePort(), panel = createServer({ repo: core, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); });
+  onTeardown(t, () => panel.close());
   const publisher = { dir: workspace, publisher: { name: 'fixture', origin: 'https://example.test', validate: () => [], status: async () => ({ state: 'unpublished' as const, selectedUrl: '' }), publish: async () => ({}) } };
   await withBrowser(async ({ evaluate, navigate }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };

@@ -2,18 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 test('core Hands opens the real SDK scene without optional tools, generated data, capture or setup', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.resolve(import.meta.dirname, '../../../.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'hands-view-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-view' });
   await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'], settings: {} }));
   const port = await freePort(), panel = createServer({ repo: REPO, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); });
+  onTeardown(t, () => panel.close());
   const mutations: string[] = []; panel.server.on('request', req => { if (!['GET', 'HEAD'].includes(req.method!)) mutations.push(req.method + ' ' + req.url); });
   await withBrowser(async ({ send, navigate, evaluate }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('Camera forbidden')};` });

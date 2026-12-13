@@ -8,8 +8,9 @@ import type { PluginCatalog } from '../src/extension-catalog.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, resolveMeshRuntime, meshUserRoot, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { MESH_CAPABILITIES } from '@app/runtime/core';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 async function fixture(t: any) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? '.artifacts', 'mesh-runtime-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'mesh-runtime' });
   const sourceRoot = path.join(root, 'source'), userRoot = path.join(root, 'user'), runtime = path.join(userRoot, 'plugins', 'surface-runtime', 'g1');
   await fs.mkdir(sourceRoot); await fs.mkdir(runtime, { recursive: true });
   await fs.writeFile(path.join(sourceRoot, 'source.txt'), 'source');

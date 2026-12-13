@@ -1,14 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import type { TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 
 export async function componentSettingsFixture(t: TestContext) {
-  const artifacts = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'component-settings-'));
+  const root = await temporaryDirectory(t, { prefix: 'component-settings' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const writeProject = async (owner: string, name: string, extra = {}) => {
     const dir = path.join(owner, 'projects/unsorted', name);
@@ -33,7 +32,7 @@ export async function componentSettingsFixture(t: TestContext) {
   }
   const port = await freePort(), server = createServer({ repo: core, workspace, port });
   await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   const request = async (method: string, route: string, body?: unknown) => {
     const response = await fetch(new URL(route, server.url), { method, headers: { origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, json: await response.json() as any };

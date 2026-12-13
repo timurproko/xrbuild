@@ -4,12 +4,14 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {test} from 'node:test';
 import {createRequire} from 'node:module';
-const core=process.env.XRB_CORE,scratch=process.env.XRB_TEST_ROOT??path.join(core,'.artifacts');
+const core=process.env.XRB_CORE;
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 const coreModules=createRequire(path.join(core,'packages/plugin-api/index.ts'));
 const {componentApp}=await import(pathToFileURL(coreModules.resolve('@xr-build/react/testing')));
 const {createProject}=await import(pathToFileURL(coreModules.resolve('@xr-build/control-panel/dev')));
 test('a separate consumer mounts exported app scenes under one runtime and releases removed subtrees',async t=>{
- await fs.mkdir(scratch,{recursive:true});const workspace=await fs.mkdtemp(path.join(scratch,'cross-app-consumer-'));t.after(()=>fs.rm(workspace,{recursive:true,force:true}));
+ const workspace=await temporaryDirectory(t,{prefix:'cross-app-consumer'});
  await createProject(core,workspace,'library','Library','combined');const root=path.join(workspace,'consumer');await fs.mkdir(path.join(root,'src'),{recursive:true});
  await fs.writeFile(path.join(root,'src/main.tsx'),`import React from 'react';
 import {mountApp} from '@app/runtime/react';

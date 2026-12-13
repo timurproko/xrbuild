@@ -2,21 +2,21 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import test from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import test, { type TestContext } from 'node:test';
 import { createServer } from '@xr-build/control-panel/dev';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { DebugTools } from '../src/debug-tools.ts';
 import { validateRunOverrides } from '../src/project-run-settings.ts';
 import { navigationItems } from '../ui/navigation.js';
-const parent = process.env.XRB_TEST_ROOT ?? path.resolve(REPO, '.artifacts');
-async function scratch(name: string) { await fs.mkdir(parent, { recursive: true }); return fs.mkdtemp(path.join(parent, `${name}-`)); }
-async function panel(disabled: boolean, run: (base: string, root: string) => Promise<void>) {
-  const root = await scratch('debug-panel'), port = await freePort();
+async function scratch(t: TestContext, name: string) { return temporaryDirectory(t, { prefix: name }); }
+async function panel(t: TestContext, disabled: boolean, run: (base: string, root: string) => Promise<void>) {
+  const root = await scratch(t, 'debug-panel'), port = await freePort();
   if (disabled) await fs.writeFile(path.join(root, 'xrb-plugins.json'), JSON.stringify({ disabled: ['debug'], settings: {} }));
   const app = createServer({ repo: REPO, workspace: root, port });
   await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
-  try { await run(`http://127.0.0.1:${port}`, root); } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  try { await run(`http://127.0.0.1:${port}`, root); } finally { await app.close(); }
 }
 test('per-app run overrides validate preset identities independently of the provider', () => {
   assert.deepEqual(validateRunOverrides({ debugPreset: 'cameras' }), { debugPreset: 'cameras' });
@@ -24,12 +24,12 @@ test('per-app run overrides validate preset identities independently of the prov
   assert.throws(() => validateRunOverrides({ debugPreset: 'Bad Id' }), /unsupported/);
   assert.throws(() => validateRunOverrides({ debugPreset: 3 }), /unsupported/);
 });
-test('Debug page, menu entry, modules and workspace presets with the plugin enabled', async () => {
+test('Debug page, menu entry, modules and workspace presets with the plugin enabled', async t => {
   const items = navigationItems('http://127.0.0.1:5180', [{ id: 'debug', label: 'Debug', url: 'http://127.0.0.1:5180/debug/' }], 'debug');
   assert.deepEqual(items.slice(0, 3).map((i: any) => i.id), ['projects', 'hands', 'debug']);
   assert.equal(items.find((i: any) => i.id === 'debug').current, true);
   assert.equal(navigationItems('http://127.0.0.1:5180', [], 'projects').some((i: any) => i.id === 'debug'), false);
-  await panel(false, async (base, root) => {
+  await panel(t, false, async (base, root) => {
     const status = await fetch(base + '/api/debug').then(r => r.json());
     assert.equal(status.available, true, status.reason);
     assert.equal((await fetch(base + '/debug/')).status, 200);
@@ -62,16 +62,16 @@ test('Debug page, menu entry, modules and workspace presets with the plugin enab
     assert.deepEqual(reset.document.presets[0].cards, ['core.frame', 'core.renderer', 'core.session', 'core.machine']);
   });
 });
-test('with the Debug plugin disabled or absent there is no page module, menu entry or preset API', async () => {
-  await panel(true, async base => {
+test('with the Debug plugin disabled or absent there is no page module, menu entry or preset API', async t => {
+  await panel(t, true, async base => {
     const status = await fetch(base + '/api/debug').then(r => r.json()); assert.equal(status.available, false); assert.match(status.reason, /disabled/);
     const navigation = await fetch(base + '/api/navigation').then(r => r.json()); assert.equal(navigation.tools.some((t: any) => t.id === 'debug'), false);
     for (const route of ['/api/debug/presets', '/api/debug/topics', '/debug/tools/cards.mjs']) assert.equal((await fetch(base + route)).status, 404);
     assert.equal((await fetch(base + '/charts/index.js')).status, 200, 'charts do not depend on the Debug module');
   });
-  const empty = await scratch('debug-absent');
-  try {
+  const empty = await scratch(t, 'debug-absent');
+  {
     const tools = new DebugTools(empty, empty), status = await tools.status();
     assert.equal(status.available, false); assert.match(String(status.reason), /not installed/); await tools.close();
-  } finally { await fs.rm(empty, { recursive: true, force: true }); }
+  }
 });

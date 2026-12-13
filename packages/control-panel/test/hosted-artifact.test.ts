@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { buildDelivery, prepareDelivery } from '../src/build-pipeline.ts';
 import { artifactInventory, reconcileArtifact, publishArtifact, MAX_INSTALLED_BYTES } from '../src/hosted-artifact.ts';
 import { inspectZip } from '../src/artifact-zip.ts';
@@ -12,8 +12,7 @@ import { zipFixture } from './helpers/zip-fixture.mjs';
 import type { TargetBuildOptions, PackagerBuildOptions } from '../src/packagers.ts';
 const hash = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 async function fixture(t: TestContext) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hosted-artifact-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'hosted-artifact' });
   await fs.mkdir(path.join(root, 'app')); await fs.mkdir(path.join(root, 'runtime'));
   await fs.writeFile(path.join(root, 'app/index.html'), 'APP'); await fs.writeFile(path.join(root, 'runtime/app-host.exe'), 'HOST');
   const selection = { input: 'simulated', inputs: ['simulated'], display: 'desktop', platform: '' };

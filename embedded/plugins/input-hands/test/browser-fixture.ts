@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
 /** Opt-in real-browser checks use isolated profiles and task-owned scratch. */
-export async function withBrowser(run: (browser: { send(method: string, params?: object): Promise<any>; evaluate(expression: string): Promise<any>; navigate(url: string, ready: string, options?: { loading?: boolean }): Promise<void> }) => Promise<void>) {
-  const artifacts = process.env.XRB_TEST_ROOT ?? path.resolve(import.meta.dirname, '../../../.artifacts');
-  await mkdir(artifacts, { recursive: true });
-  const profile = await mkdtemp(path.join(artifacts, 'shell-browser-'));
+export async function withBrowser(t: any, run: (browser: { send(method: string, params?: object): Promise<any>; evaluate(expression: string): Promise<any>; navigate(url: string, ready: string, options?: { loading?: boolean }): Promise<void> }) => Promise<void>) {
+  const profile = await temporaryDirectory(t, { prefix: 'shell-browser' });
   const startup = browserStartupBudget();
   const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile), { stdio: ['ignore', 'ignore', 'pipe'] });
   let socket: WebSocket | undefined, launchError: Error | undefined, stderr = Buffer.alloc(0);
@@ -80,6 +82,5 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
     let timer: ReturnType<typeof setTimeout> | undefined;
     try { await Promise.race([exited, new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); })]); }
     finally { if (timer) clearTimeout(timer); }
-    await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 }

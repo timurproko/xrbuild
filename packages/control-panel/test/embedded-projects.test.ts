@@ -26,10 +26,10 @@ import { assertWritablePath } from '../src/project-access.ts';
 import type { Manifest } from '../src/projects.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { defaultIcon } from '@xr-build/app-icon';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const artifacts = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'project-origins-'));
+  const root = await temporaryDirectory(t, { prefix: 'project-origins' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'integration'), projects = path.join(root, 'editable');
   for (const dir of [core, workspace, projects]) await fs.mkdir(dir);
   async function write(base: string, relative: string, data: unknown) {
@@ -52,7 +52,7 @@ async function fixture(t: TestContext) {
     try { json = JSON.parse(text); } catch { /* asset */ }
     return { status: response.status, text, json };
   };
-  t.after(async () => { await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 3 }); });
+  onTeardown(t, () => server.close());
   const bundled = async (id: string) => (await discoverProjectCatalog(core, workspace, projects)).projects.find(p => p.project.id === `bundled:${id}`)!.project;
   return { root, core, workspace, projects, embedded, write, project, request, panel: server.panel, url: server.url, bundled };
 }
@@ -346,7 +346,7 @@ test('packaged browser preview and icons are read-only, skip scripts/finalizatio
   await f.write(dir, 'icon.png', Buffer.from('89504e470d0a1a0a', 'hex'));
   const before = await snapshot(f.core);
   const locked = path.join(dir, 'dist/index.html'); await fs.chmod(locked, 0o444);
-  t.after(() => fs.chmod(locked, 0o644).catch(() => {}));
+  onTeardown(t, () => fs.chmod(locked, 0o644).catch(() => {}));
   const page = await f.request('GET', '/preview/bundled%3Aarchive/demo/');
   // A WebXR app's preview also carries its controller mapping (Default here), before its hand policy and the app.
   const controllers = stampedControllerMapping({ id: 'default', name: 'Default', revision: schemaRevision(DEFAULT_CONTROLLER_MAPPING.bindings), mapping: DEFAULT_CONTROLLER_MAPPING, notices: [], appActions: 0 });

@@ -2,17 +2,14 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { cleanupLedgerFile, recordCleanupOutcomes, type PendingCleanupSummary } from '../src/cleanup-pending.ts';
-import { REPO } from '../src/env.ts';
 
 const cli = createRequire(import.meta.url).resolve('@xr-build/dev-panel/cleanup-pending');
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const base = await fs.mkdtemp(path.join(scratch, 'pending-cli-'));
-  t.after(() => fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const base = await temporaryDirectory(t, { prefix: 'pending-cli' });
   const home = path.join(base, 'home'), boundary = path.join(base, 'owned');
   const run = (...args: string[]) => spawnSync(process.execPath, [cli, `--home=${home}`, ...args], { encoding: 'utf8', env: { ...process.env, XRB_HOME: path.join(base, 'not-this-home') } });
   return { base, home, boundary, run };

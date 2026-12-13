@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import childProcess from 'node:child_process';
 import { test, type TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { handMeshDeclaration, handMeshSettings } from '../src/hand-mesh-contract.ts';
 import { discoverHandMeshPlugins } from '../src/hand-mesh-plugins.ts';
 
@@ -13,11 +14,8 @@ const declaration = () => ({ version: 1, id: 'surface', label: 'Example mesh', p
     { key: 'normals', label: 'Normals', type: 'boolean', default: true },
   ] });
 async function fixture(t: TestContext) {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts');
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'hand-mesh-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'hand-mesh' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   await fs.mkdir(core); await fs.mkdir(workspace);
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
   const install = async (origin = 'user', program = 'runtime/sidecar.mjs', extra: object = {}) => {
     const base = path.join(root, origin, 'plugins/example');
     await fs.mkdir(path.dirname(path.join(base, program)), { recursive: true });

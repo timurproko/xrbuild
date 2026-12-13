@@ -8,15 +8,14 @@ import { freePort } from '../src/host-runner.ts';
 import { createProject, isWorkspace } from '../src/workspace.ts';
 import { copyAppRuntime } from '../src/app-runtime.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 type Seed = 'missing' | 'empty' | 'uninitialized' | 'initialized';
 async function fixture(t: TestContext, seed: Seed = 'missing', embedded = false, split = false) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'workspace-onboarding-'));
+  const root = await temporaryDirectory(t, { prefix: 'workspace-onboarding' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'user'), projects = split ? path.join(root, 'projects-home') : workspace;
   let close = async () => {};
-  t.after(async () => { await close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  onTeardown(t, () => close());
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   for (const template of ['workspace', 'projects', 'app']) await fs.cp(path.join(REPO, 'templates', template), path.join(core, 'templates', template), { recursive: true });
   await fs.mkdir(path.join(core, 'packages'), { recursive: true });

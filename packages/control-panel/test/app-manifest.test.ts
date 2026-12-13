@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { readProject, saveManifest, discoverAll, unregisteredApps, MANIFEST } from '../src/projects.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('neutral manifest wins, while legacy apps are read and saved without implicit migration', async t => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'app-manifest-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'app-manifest' });
   const dir = path.join(root, 'projects/unsorted/example'); await fs.mkdir(dir, { recursive: true });
   const legacy = JSON.stringify({ name: 'Legacy', kind: 'app' });
   await fs.writeFile(path.join(dir, 'xrb-project.json'), legacy);

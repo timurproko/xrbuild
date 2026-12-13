@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { REPO } from '../src/env.ts';
 import { HOST_LOCALE, hostContent } from '../src/package-content.ts';
 
 test('packages ship only the locale the host pins, with its gendered variants', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-host-locales-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'xrb-host-locales' });
   await fs.writeFile(path.join(root, 'app-host.exe'), 'host');
   await fs.mkdir(path.join(root, 'locales'));
   const names = ['af.pak', 'af_FEMININE.pak', 'de.pak', 'en-GB.pak', 'en-GB_NEUTER.pak', 'en-US.pak', 'en-US_FEMININE.pak',

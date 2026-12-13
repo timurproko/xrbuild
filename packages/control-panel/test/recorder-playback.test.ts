@@ -9,6 +9,7 @@ import { RecordedInputBroker } from '../src/recorded-input.ts';
 import { REPO } from '../src/env.ts';
 import { HandInput, HandFrameIngress } from '@app/runtime/core';
 import { RecordedHandSource } from '@app/runtime/recorded-hand-source';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 const wait = (ms = 5) => new Promise(r => setTimeout(r, ms));
 async function until(check: () => boolean | Promise<boolean>) { for (let n = 0; n < 300; n++) { if (await check()) return; await wait(); } assert.fail('Playback did not settle'); }
 function recording(id = randomUUID(), complete = false, mouse = false) {
@@ -21,8 +22,7 @@ function recording(id = randomUUID(), complete = false, mouse = false) {
   return { kind: 'xrbuild-input-session', version: 3, id, createdUtc: '2026-12-11T12:00:00Z', durationMs: 100, complete, stopReason: 'synthetic', integrity: { endMs: 100, reason: complete ? null : 'verified-prefix' }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 }, tracks };
 }
 async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; supportMouse?: boolean; resynced?: boolean; legacy?: boolean; uncertain?: boolean; pauseDelay?: number; targetKind?: string } = {}) {
-  const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/playback-tests'); await fs.mkdir(root, { recursive: true });
-  const home = await fs.mkdtemp(path.join(root, 'home-')); await fs.mkdir(path.join(home, 'recordings'));
+  const home = await temporaryDirectory(t, { prefix: 'playback-home' }); await fs.mkdir(path.join(home, 'recordings'));
   const doc = recording(undefined, false, options.mouse), raw = path.join(home, 'recordings', doc.id + '.json');
   // JSON.parse retains the signed-zero token; no production reader/codec is duplicated here.
   const stored = options.legacy ? { kind: 'xrbuild-hand-session', version: 2, id: doc.id, source: { owner: 'fixture', id: 'hands', version: '1' }, sessionId: 'legacy-session', epoch: 'legacy-epoch', frameSpace: 'panel-metres', axes: 'x-right,y-up,z-viewer', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms', samples: doc.tracks[0].events.filter((e: any) => e.data.type === 'publication').map((e: any) => e.data.sample) } : doc;
@@ -49,7 +49,7 @@ async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; sup
   });
   const server = http.createServer((req, res) => { void extensions.handle(req, res).catch(e => { res.writeHead(e.status ?? 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); }); });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r)); const origin = `http://127.0.0.1:${(server.address() as any).port}`;
-  t.after(async () => { registration.retire(); await extensions.close(); await broker.close(); source.release(); ingress.close(); await new Promise<void>(r => server.close(() => r())); await fs.rm(home, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, async () => { registration.retire(); await extensions.close(); await broker.close(); source.release(); ingress.close(); await new Promise<void>(r => server.close(() => r())); });
   const inventory = await extensions.status(); assert.deepEqual(inventory.problems, []); const route = inventory.extensions.find(e => e.key.endsWith(':hand-recorder'))!.api;
   const call = async (action = 'state', body?: any) => { const response = await fetch(origin + route + action, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); const value = await response.json(); if (!response.ok) throw Error(value.error); return value; };
   const entry = (await call()).entries[0]; const select = () => call('select', entry), command = (action: string, fields = {}) => call(action, { id: entry.id, revision: entry.revision, ...fields });

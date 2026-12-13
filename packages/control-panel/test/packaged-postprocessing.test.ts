@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { prepareDelivery } from '../src/build-pipeline.ts';
 import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
 import { publishedMeshAdmission } from '../src/published-mesh-admission.ts';
@@ -14,10 +14,7 @@ import { packager, stageDesktopPackage } from '@xr-build/desktop-package/testing
 import { inspectZip } from '../src/artifact-zip.ts';
 
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'mesh-package-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'mesh-package' });
   const write = async (file: string, value: any) => { const target = path.join(root, file); await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, typeof value === 'string' ? value : JSON.stringify(value)); return target; };
   await write('app/index.html', '<html>Hand app</html>');
   await write('host/app-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'CONTAINMENT');

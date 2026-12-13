@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runProcess, type JobContext } from '../src/jobs.ts';
 import { embeddedWorkspacePlan, runEmbeddedWorkspace, embeddedStateRoot, EMBEDDED_LOCK, EMBEDDED_RECEIPT } from '../src/embedded-workspace.ts';
 import { buildInventory, inheritedTestRun } from '../src/embedded-inputs.ts';
@@ -13,10 +14,7 @@ import { rebuildBundledProject, resolveProjectOutput, projectBuildRoot } from '.
 import { parseEmbeddedArgs } from '@xr-build/embedded-tools';
 
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'embedded-operations-')), core = path.join(root, 'core'), user = path.join(root, 'user'), embedded = path.join(core, 'embedded');
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'embedded-operations' }), core = path.join(root, 'core'), user = path.join(root, 'user'), embedded = path.join(core, 'embedded');
   const write = async (relative: string, value: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); return file; };
   await write('core/embedded/package.json', { name: 'embedded-fixture', private: true, packageManager: 'pnpm@9.15.9', scripts: { prepare: 'node -e "process.exit(71)"', build: 'node -e "process.exit(72)"', test: 'node -e "process.exit(73)"' } });
   await write('core/embedded/pnpm-workspace.yaml', "packages:\n  - 'projects/*/*'\n  - 'plugins/*'\n  - 'plugins/*/*'\n");

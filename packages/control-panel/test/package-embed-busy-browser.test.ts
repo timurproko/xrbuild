@@ -6,11 +6,11 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Embedded spins while its choice saves and ignores presses until it is saved', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'embed-busy-browser-'));
+test('Embedded spins while its choice saves and ignores presses until it is saved', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'embed-busy-browser' });
   const project = path.join(workspace, 'projects/Apps/embed-busy');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Embed busy', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
@@ -59,5 +59,5 @@ test('Embedded spins while its choice saves and ignores presses until it is save
       const saved = JSON.parse(await fs.readFile(path.join(project, 'app.json'), 'utf8'));
       assert.equal(saved.plugins?.['desktop-package']?.embed, 'false');
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await server.close(); }
 });

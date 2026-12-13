@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { once } from 'node:events';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { LiveHands, sendHandProfile } from '../src/hands-live.ts';
 import { handProfile } from '@app/runtime/core';
 import { MSG_HAND_PROFILE_ACK, MSG_SET_HAND_PROFILE, decodeProfileControl, encodeProfileControl, HandProfileReceiver } from '@app/runtime/core';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('native controller waits for matching SDK ack, not a host send; stale ack cannot claim success', async () => {
   const live = new LiveHands(handProfile(), 'a'.repeat(64)), applied: number[] = [];
@@ -28,8 +28,8 @@ test('native controller waits for matching SDK ack, not a host send; stale ack c
   assert.equal(live.delivery, 'Applying'); assert.equal(live.acknowledge(live.envelope), true); assert.equal(live.delivery, 'Applied');
 });
 
-test('isolated browser run receives Apply through scoped endpoint, ignores stale ack and retires on stop', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hands-delivery-'));
+test('isolated browser run receives Apply through scoped endpoint, ignores stale ack and retires on stop', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'hands-delivery' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace'); await fs.mkdir(core);
   const port = await freePort(), app = createServer({ repo: core, workspace, port }); app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
   const base = `http://127.0.0.1:${port}`, panel = app.panel as any;
@@ -54,5 +54,5 @@ test('isolated browser run receives Apply through scoped endpoint, ignores stale
     endpoint.searchParams.set('ack', String(message.sequence)); await fetch(endpoint); assert.equal((await get()).delivery, 'Applied');
     const next = await get(); assert.equal(next.profile.offsetMm.x, 20);
     (panel.runner as any).s.phase = 'idle'; assert.equal((await fetch(endpoint)).status, 404);
-  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

@@ -12,11 +12,10 @@ import { buildInventory } from '../src/embedded-inputs.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { canonicalFuturePath } from '../src/plugin-artifacts.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/service-runtime-')), core = path.join(root, 'core'), user = path.join(root, 'user'), embedded = path.join(core, 'embedded');
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'service-runtime' }), core = path.join(root, 'core'), user = path.join(root, 'user'), embedded = path.join(core, 'embedded');
   const write = async (relative: string, value: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); return file; };
   await write('core/embedded/package.json', { name: 'service-fixture', private: true, packageManager: 'pnpm@9.15.9' });
   await write('core/embedded/pnpm-workspace.yaml', "packages:\n  - 'projects/*/*'\n  - 'plugins/*'\n");
@@ -182,7 +181,7 @@ test('a lock left by an interrupted rebuild is recovered by Rebuild; a live or u
   await assert.rejects(fs.access(lock), 'Rebuild removed the leftover and finished');
   assert.ok(f.lines.some(line => /Removed a leftover lock .* is no longer running/.test(line)), 'the output says it was removed');
   // A running process still owns its lock.
-  const live = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)']); t.after(() => live.kill());
+  const live = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)']); onTeardown(t, () => live.kill());
   await fs.writeFile(lock, JSON.stringify({ pid: live.pid, started: new Date().toISOString() }));
   await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx), /Another XR Build panel is rebuilding; wait, then choose Retry$/);
   // An unreadable lock is left alone and named, with what to do.

@@ -3,14 +3,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { hostCachePaths, rebuildHost, resolvedHostPaths } from '../src/host-build.ts';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import type { JobContext } from '../src/jobs.ts';
 
 // A host rebuild with a fake compiler: `--build` writes `output` into the cache's Release folder, as MSBuild would.
 async function fixture(t: TestContext) {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'host-reuse-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'host-reuse' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(path.join(core, 'native/host/src'), { recursive: true });
   await fs.writeFile(path.join(core, 'native/host/CMakeLists.txt'), 'fixture, never compiled\n');
   await fs.writeFile(path.join(core, 'native/host/src/main.cpp'), 'int main() { return 0; }\n');

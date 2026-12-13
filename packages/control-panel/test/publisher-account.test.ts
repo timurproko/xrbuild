@@ -6,11 +6,10 @@ import { REPO } from '../src/env.ts';
 import { EventHub } from '../src/http.ts';
 import { Panel } from '../src/panel.ts';
 import { discoverPublishers, normalizeAccountStatus, normalizeSetupStatus, publisherUnconfigured } from '../src/publishers.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function workspace(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/publisher-account-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'publisher-account' });
   await fs.mkdir(path.join(root, 'projects'), { recursive: true });
   return root;
 }

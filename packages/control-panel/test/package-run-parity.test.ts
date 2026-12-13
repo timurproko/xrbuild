@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { REPO } from '../src/env.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
@@ -13,14 +14,13 @@ type Recorded = { config: any; plugins: string[]; selection: any };
 // Build and Export package what the RUN section shows: the same Run preset (or Custom values) gives the same display,
 // inputs, fullscreen, monitor, 2D/3D, display fallback, the app's cursor and its scale and plugin set, through both entry points.
 test('Build and Export package the same run configuration from the same Run preset or Custom values', async t => {
-  const artifacts = path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'run-parity-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'run-parity' });
   const dir = path.join(workspace, 'projects/unsorted/sample'); await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
   await fs.writeFile(path.join(dir, 'dist/index.html'), '<title>sample</title>');
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  t.after(async () => { await server.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   const panel = server.panel as any;
   // No workspace dependencies to prepare here: each entry point goes straight to resolving what it packages.
   panel.preparationNeeded = async () => false;

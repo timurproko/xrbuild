@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { PORTABLE_VERIFIER, PORTABLE_VERIFIER_FILES } from '../src/portable-scan.ts';
 import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 /**
  * A host receipt records the key its runtime's portable verification used (portableVerificationKey: PORTABLE_VERIFIER,
@@ -34,10 +35,7 @@ test('the portable verifier version and the hash of its rule files were decided 
 });
 
 test('the verifier hash ignores checkout line endings and changes with any rule file', async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const copy = await fs.mkdtemp(path.join(scratch, 'verifier-'));
-  t.after(() => fs.rm(copy, { recursive: true, force: true }));
+  const copy = await temporaryDirectory(t, { prefix: 'verifier' });
   for (const relative of PORTABLE_VERIFIER_FILES) {
     await fs.mkdir(path.dirname(path.join(copy, relative)), { recursive: true });
     await fs.writeFile(path.join(copy, relative), (await fs.readFile(path.join(REPO, relative), 'utf8')).replace(/\r?\n/g, '\r\n'));

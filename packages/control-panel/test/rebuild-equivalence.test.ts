@@ -3,12 +3,12 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { runProcess, type JobContext } from '../src/jobs.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { buildInventory } from '../src/embedded-inputs.ts';
 import { embeddedServiceReadiness, embeddedServiceRuntime, setupEmbeddedServices } from '../src/service-artifacts.ts';
 import { rebuildBundledProject, resolveProjectOutput } from '../src/project-build.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 /**
  * Results prepared for the changed part equal a build from zero (design D6). For each benchmark case the same core is
@@ -80,10 +80,7 @@ async function results(core: string, user: string) {
 }
 
 test('per-package rebuilds give the same plugin components and app outputs as a build from zero', { timeout: 600000 }, async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'rebuild-equivalence-')), core = path.join(root, 'core'), user = path.join(root, 'units');
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'rebuild-equivalence' }), core = path.join(root, 'core'), user = path.join(root, 'units');
   await writeCore(core); await fs.mkdir(user);
   const lines: string[] = [], ctx: JobContext = { line(line) { lines.push(line); }, async run(command, args, options) {
     const code = await runProcess(command, args, line => lines.push(line), options); assert.equal(code, 0, lines.join('\n'));

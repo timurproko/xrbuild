@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('a tab action added or grown after mount makes the tabs compact instead of being pushed out', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'tab-action-'));
+test('a tab action added or grown after mount makes the tabs compact instead of being pushed out', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'tab-action' });
   const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const server = createServer({ repo, workspace, port });
@@ -38,6 +37,5 @@ test('a tab action added or grown after mount makes the tabs compact instead of 
     });
   } finally {
     await new Promise<void>(r => server.server.close(() => r())); server.server.closeAllConnections?.();
-    await fs.rm(workspace, { recursive: true, force: true });
   }
 });

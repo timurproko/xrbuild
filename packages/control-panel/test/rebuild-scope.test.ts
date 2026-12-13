@@ -7,6 +7,7 @@ import { embeddedWorkspacePlan } from '../src/embedded-workspace.ts';
 import { canonicalFuturePath } from '../src/plugin-artifacts.ts';
 import { containedPath } from '../src/extension-catalog.ts';
 import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 /** The one fingerprint as it was computed before per-package fingerprints, kept here to hold `whole` to it. */
 async function legacyFingerprint(core: string, excluded: string | string[] = []) {
@@ -32,10 +33,7 @@ const PACKAGES: InputPackage[] = [
 ];
 
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const core = await fs.mkdtemp(path.join(scratch, 'rebuild-scope-'));
-  t.after(() => fs.rm(core, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const core = await temporaryDirectory(t, { prefix: 'rebuild-scope' });
   const write = async (relative: string, text: string) => { const file = path.join(core, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, text); };
   for (const [relative, text] of Object.entries({
     'embedded/package.json': '{"private":true}', 'embedded/pnpm-lock.yaml': 'lockfileVersion: 9.0\n', 'embedded/README.md': '# Embedded\n',

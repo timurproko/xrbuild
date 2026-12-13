@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import test from 'node:test';
@@ -9,6 +8,7 @@ import { freePort } from '../src/host-runner.ts';
 import { logicalInputNames } from '../ui/provider-choice.js';
 import { navigationItems } from '../ui/navigation.js';
 import { validateToolLinks } from '../src/navigation.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('input presentation has only logical kinds and Hands is always a core destination', () => {
   assert.deepEqual(logicalInputNames(['mouse', 'tracker', 'old-alias', 'simulated', 'replay', 'keyboard']), ['mouse', 'hand', 'keyboard']);
@@ -16,8 +16,8 @@ test('input presentation has only logical kinds and Hands is always a core desti
   assert.throws(() => validateToolLinks({ tools: [{ id: 'shadow', label: 'Shadow', route: '/hands/', module: 'tool.mjs' }] }), /overlap/);
 });
 
-test('core Hands opens without optional plugins or state creation; retired routes are not found without starting tools', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hands-http-'));
+test('core Hands opens without optional plugins or state creation; retired routes are not found without starting tools', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'hands-http' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'missing');
   await fs.mkdir(core);
   const port = await freePort(), app = createServer({ repo: core, workspace, port }); app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
@@ -43,5 +43,5 @@ test('core Hands opens without optional plugins or state creation; retired route
     assert.equal(response.status, 409);
     assert.equal((await fetch(base + '/api/hands', { method: 'PUT', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ provider: { owner: 'core', id: 'webxr' }, revision: state.revision, registryRevision: state.registryRevision }) })).status, 200);
     const saved = await fetch(base + '/api/hands').then(r => r.json()); assert.deepEqual(saved.selected, { owner: 'core', id: 'webxr' });
-  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

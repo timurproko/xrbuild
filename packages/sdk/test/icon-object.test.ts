@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import * as THREE from 'three';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { fitIcon, IconStage, loadAppIcon, updateIcon } from '../src/icon-object.ts';
 
 const box = (w: number, h: number, d: number, at: [number, number, number]) => {
@@ -88,18 +88,14 @@ test('updateIcon calls the idle motion only when the object has one', () => {
   assert.deepEqual(seen, [2.5]);
 });
 
-test('loadAppIcon imports icon.js from the app route and returns the fitted object, else null', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sdk-icon-'));
-  try {
-    const three = import.meta.resolve('three');
-    await fs.writeFile(path.join(dir, 'icon.js'), `import * as THREE from ${JSON.stringify(three)};
+test('loadAppIcon imports icon.js from the app route and returns the fitted object, else null', async t => {
+  const dir = await temporaryDirectory(t, { prefix: 'sdk-icon' });
+  const three = import.meta.resolve('three');
+  await fs.writeFile(path.join(dir, 'icon.js'), `import * as THREE from ${JSON.stringify(three)};
 export default function createIcon() { return new THREE.Mesh(new THREE.SphereGeometry(3), new THREE.MeshBasicMaterial()); }`);
-    const route = `${pathToFileURL(dir).href}/`;
-    const icon = await loadAppIcon(route, 2);
-    assert.ok(icon);
-    assert.ok(Math.abs(icon.scale.x - 1 / 3) < 1e-6, 'the radius-3 sphere fitted to diameter 2 by its vertices, not its box corners');
-    assert.equal(await loadAppIcon(`${pathToFileURL(path.join(dir, 'missing')).href}/`), null, 'no icon.js: null');
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
+  const route = `${pathToFileURL(dir).href}/`;
+  const icon = await loadAppIcon(route, 2);
+  assert.ok(icon);
+  assert.ok(Math.abs(icon.scale.x - 1 / 3) < 1e-6, 'the radius-3 sphere fitted to diameter 2 by its vertices, not its box corners');
+  assert.equal(await loadAppIcon(`${pathToFileURL(path.join(dir, 'missing')).href}/`), null, 'no icon.js: null');
 });

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { pathToFileURL } from 'node:url';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { resolvePrerequisites, type DeliveryOwner } from '../src/delivery-prerequisites.ts';
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from '../src/delivery-runtime-setup.ts';
 
@@ -32,8 +32,7 @@ export async function write(options) {
 }`;
 
 async function fixture(t: TestContext, body = 'await write(options);', exported = true) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'runtime-setup-')); t.after(() => fs.rm(root, { force: true, recursive: true }));
+  const root = await temporaryDirectory(t, { prefix: 'runtime-setup' });
   const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'tracker');
   const write = async (name: string, value: unknown) => { const file = path.join(plugin, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   await write('xrb-plugin.json', { title: 'Tracker', type: 'input', version: '1.0.0', ...(exported ? { exports: { 'delivery-runtime-setup': './package/prepare.mjs' } } : {}) });

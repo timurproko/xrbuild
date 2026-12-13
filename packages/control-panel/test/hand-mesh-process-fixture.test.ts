@@ -3,7 +3,6 @@ import { test, type TestContext } from 'node:test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { meshFixtureDirectory, meshFixtureOutput, stopMeshFixture } from './helpers/mesh-process-fixture.ts';
 function child(t: TestContext, code: string, executable = process.execPath) {
@@ -11,11 +10,11 @@ function child(t: TestContext, code: string, executable = process.execPath) {
   t.after(() => stopMeshFixture(fixture)); return fixture;
 }
 test('fixture root resolves default/configured relative paths before crossing the process boundary', async t => {
-  const base = await meshFixtureDirectory('mesh-path-test-'); t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const base = await meshFixtureDirectory(t, 'mesh-path-test');
   const relative = path.relative(process.cwd(), base);
-  const root = await meshFixtureDirectory('relative-', relative);
+  const root = await meshFixtureDirectory(t, 'relative', relative);
   assert.equal(path.isAbsolute(root), true); assert.equal(path.dirname(root), path.resolve(base));
-  const absolute = await meshFixtureDirectory('absolute-', base);
+  const absolute = await meshFixtureDirectory(t, 'absolute', base);
   assert.equal(path.isAbsolute(absolute), true); assert.equal(path.dirname(absolute), path.resolve(base));
 });
 test('fixture output waits for a complete fragmented line and releases its startup listeners', async t => {

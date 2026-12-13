@@ -1,15 +1,17 @@
 // Synthetic published capabilities, deterministic time, real capture writer/reader. No native input/device.
-import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { createRecorderCapture } from '../recorder-capture.mjs';
 import { createCaptureWriter } from '../capture-writer.mjs';
 import { openRecording } from '../input-reader.mjs';
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory, onTeardown } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 export const flush=()=>new Promise(resolve=>setImmediate(resolve));
 export const pointer=(type='move',more={})=>({type,pointerId:1,button:['down','up'].includes(type)?0:-1,buttons:type==='down'?1:0,modifiers:0,mode:'absolute',x:.25,y:.75,viewport:{width:800,height:600,scale:1.25,generation:2},...more});
 export const mouseTarget={targetId:'desktop',targetEpoch:'run',consumerEpoch:'doc',kind:'desktop',stateRecords:1,paused:true,supported:[{kind:'mouse',schema:'app-mouse-v1',mode:'default',enabled:true,available:true,reason:''}]};
 export async function captureFixture(t,options={}){
-  const base=process.env.XRB_TEST_ROOT;if(!base)throw new Error('Tests require XRB_TEST_ROOT');await fs.mkdir(base,{recursive:true});
-  const home=await fs.mkdtemp(path.join(base,'mouse-'));let now=1000,held=false,reservations=0,releases=0,finishes=0,nextTimer=0,mouseSequence=0,keySequence=0;
+  const home=await temporaryDirectory(t,{prefix:'mouse'});let now=1000,held=false,reservations=0,releases=0,finishes=0,nextTimer=0,mouseSequence=0,keySequence=0;
   const listeners=new Set(),handles=new Set(),intervals=new Set(),timers=new Map(),abort=new AbortController();
   const source={sourceId:'digital',sourceEpoch:'source',documentEpoch:'doc',runEpoch:'run',targetId:'app',surfaceId:'approved',captureReady:true,captureStage:'document-dispatch',supportedKinds:['mouse','keyboard'],documentGeneration:1,initialState:{known:false},documentClock:{offsetMs:2000,uncertaintyMs:0},enabledKinds:options.kinds??['mouse','keyboard'],available:true,reason:'',focused:true,lastSequence:0,clockMapping:{offsetMs:-1100,uncertaintyMs:0},control:{supported:true,known:true,paused:false,revision:0,commandId:null,appliedSequence:null}};
   const hand={sourceId:'hand',sourceEpoch:'hand-source',observationEpoch:'hand-track',targetId:'app',sessionId:'run',owner:'fixture:provider',provider:'native',providerVersion:'1',kind:'app',eligible:true,lastSequence:0,clockMapping:{offsetMs:900,uncertaintyMs:0}};
@@ -23,7 +25,7 @@ export async function captureFixture(t,options={}){
   const capabilities={inputCaptureTargetsV1:{version:1,snapshot,subscribe(fn){listeners.add(fn);fn(snapshot());return()=>listeners.delete(fn);}},inputActivityV1:{version:1,available:()=>!held,reserveCapture(){if(held)throw Error('busy');held=true;reservations++;return{release(){held=false;releases++;}};}},deliveredAppInputV1:{version:1,observe:s=>open('mouse',s)},rawHandPublicationsV1:{version:1,limits:{handles:8},observe:s=>open('hands',s)}};
   const deps={now:()=>now,createWriter:options.createWriter??(async(...args)=>{const writer=await createCaptureWriter(...args),finish=writer.finish;writer.finish=(...args)=>{finishes++;return finish(...args);};return writer;}),setInterval:fn=>{intervals.add(fn);return fn;},clearInterval:fn=>intervals.delete(fn),setTimeout:(fn,delay)=>{const id=++nextTimer;timers.set(id,{fn,at:now+delay});return id;},clearTimeout:id=>timers.delete(id)};
   const capture=createRecorderCapture({workspace:home,capabilities,settings:()=>({maxDurationSeconds:5}),signal:abort.signal},deps);
-  t.after(async()=>{await capture.close();await fs.rm(home,{recursive:true,force:true,maxRetries:5});});
+  onTeardown(t,()=>capture.close());
   const deliver=e=>{for(const h of handles)if(h.kind==='mouse')h.deliver(e);};
   const emit=(data=pointer(),o={})=>{const inputKind=o.inputKind??'mouse',sequence=++source.lastSequence,sourceSequence=inputKind==='mouse'?++mouseSequence:++keySequence;
     const e={...source,kind:'publication',inputKind,sequence,sourceSequence,sourceTimeMs:o.dispatch??now-900,eventTimeMs:o.eventTimeMs??77,observedMs:now+1100,arrivalMs:now,uncertaintyMs:o.uncertaintyMs??0,data};broadcast();deliver(e);return e;};

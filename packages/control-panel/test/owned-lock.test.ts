@@ -3,15 +3,11 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { readOwnedLock, takeOwnedLock } from '../src/owned-lock.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function scratch(t: test.TestContext) {
-  const root = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(root, { recursive: true });
-  const dir = await fs.mkdtemp(path.join(root, 'owned-lock-'));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  return dir;
+  return temporaryDirectory(t, { prefix: 'owned-lock' });
 }
 
 test('a lock appears with its owner already recorded and leaves no other file behind', async t => {
@@ -33,7 +29,7 @@ test('a reader racing lock creation in another process sees an active lock, neve
     await new Promise(resolve => process.stdin.once('data', resolve));`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', script, dir, String(rounds)], { stdio: ['pipe', 'ignore', 'inherit'] });
   const exited = new Promise(resolve => child.once('exit', resolve));
-  t.after(async () => { child.stdin.end('\n'); await exited; });
+  onTeardown(t, async () => { child.stdin.end('\n'); await exited; });
   const seen: Record<string, number> = {};
   for (let i = 0; i < rounds; i++) {
     const file = path.join(dir, `operation-${i}.lock`), deadline = Date.now() + 10_000;

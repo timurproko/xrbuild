@@ -5,9 +5,9 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { readPluginPrefs, updatePluginPrefs } from '../src/plugin-manager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
@@ -18,9 +18,7 @@ function deferred() {
 }
 
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'plugin-sources-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'plugin-sources' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (relative: string, data: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof data === 'string' ? data : JSON.stringify(data)); return file; };
   for (const [owner, origin] of [['core/embedded', 'Bundled'], ['user', 'Workspace']]) {
     await write(`${owner}/plugins/shared/xrb-plugin.json`, { title: `${origin} fixture`, type: 'publisher', version: '1.0.0', config: [{ key: 'active', label: 'Active', type: 'boolean', default: false }] });
@@ -33,7 +31,7 @@ async function fixture(t: TestContext) {
   const port = await freePort(), server = createServer({ repo: core, workspace, port });
   await Promise.all([server.panel.loadPublishers(), server.panel.loadPackagers()]);
   await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { delete (globalThis as any).__sourceGate; await server.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, async () => { delete (globalThis as any).__sourceGate; await server.close(); });
   const request = async (method: string, url: string, body?: unknown) => {
     const response = await fetch(`${server.url}${url}`, { method, headers: { origin: server.url.slice(0, -1), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, data: await response.json() };

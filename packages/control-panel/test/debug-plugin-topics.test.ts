@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import test from 'node:test';
 import { debugTopicDeclarations, selectedPluginDebugTopics, pluginDebugLibrary } from '../src/debug-topic-contract.ts';
 import { pluginMeta } from '../src/plugin-manager.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { portableHostConfig } from '../src/package-content.ts';
 const topic = { topic: 'device', title: 'Device', group: 'Input', kind: 'metrics' as const, fields: [{ key: 'hz', label: 'Rate', unit: 'Hz' }] };
-const parent = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts');
-test('manifest debug declarations skip invalid entries, preserve features and surface warnings', async () => {
-  await fs.mkdir(parent, { recursive: true }); const workspace = await fs.mkdtemp(path.join(parent, 'plugin-topics-'));
-  try {
+test('manifest debug declarations skip invalid entries, preserve features and surface warnings', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'plugin-topics' });
+  {
     const root = path.join(workspace, 'plugins', 'tracker'); await fs.mkdir(root, { recursive: true });
     const manifest = { title: 'Tracker', type: 'input', version: '1.0.0', debugTopics: [topic, { ...topic, topic: 'bad', kind: 'chart' }], settings: [{ key: 'rate', label: 'Rate', type: 'number' }] };
     await fs.writeFile(path.join(root, 'xrb-plugin.json'), JSON.stringify(manifest));
@@ -31,7 +31,7 @@ test('manifest debug declarations skip invalid entries, preserve features and su
     assert.equal(pluginDebugLibrary(catalog)[0].enabled, false);
     await fs.writeFile(path.join(root, 'xrb-plugin.json'), JSON.stringify({ ...manifest, debugTopics: undefined }));
     assert.deepEqual((await pluginMeta(workspace, 'tracker')).debugTopics, []);
-  } finally { await fs.rm(workspace, { recursive: true, force: true }); }
+  }
 });
 test('local topic names must be strings, never missing or coerced from other JSON types', () => {
   const { topic: _local, ...missing } = topic;

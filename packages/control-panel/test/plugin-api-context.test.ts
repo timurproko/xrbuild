@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pluginApiPath, pluginEnvironment } from '../src/plugin-api-location.ts';
 import { discoverPackagers } from '../src/packagers.ts';
 import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('running core overrides stale shell values and supplies an importable plugin API', async () => {
   const env = pluginEnvironment(REPO, { XRB_CORE: 'stale', XRB_PLUGIN_API: 'stale', KEEP: 'value' });
@@ -16,8 +16,7 @@ test('running core overrides stale shell values and supplies an importable plugi
   assert.equal((await import(pathToFileURL(env.XRB_PLUGIN_API!).href)).PLUGIN_API_VERSION, 1);
 });
 test('legacy and factory packagers receive the same plugin API context before build', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'plugin-api-context-'));
-  t.after(() => fs.rm(root, { force: true, recursive: true }));
+  const root = await temporaryDirectory(t, { prefix: 'plugin-api-context' });
   for (const kind of ['legacy', 'factory']) {
     const dir = path.join(root, 'plugins', kind); await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: kind, type: 'platform', version: '1.0.0' }));

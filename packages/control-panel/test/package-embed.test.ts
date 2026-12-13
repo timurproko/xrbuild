@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from '../ui/package-embed.js';
 import { checkPublishedAddress, packagePublication, withoutObsoleteEmbed } from '../src/package-embed.ts';
 
@@ -104,11 +105,11 @@ test('an explicit save drops only the obsolete Embedded choice of published-only
   assert.equal(withoutObsoleteEmbed({ name: 'Sample' } as any, ['headset']).plugins, undefined);
 });
 
-test('an old stored Headset Embed choice never reaches either target contract inside the package identity', async () => {
-  const fs = await import('node:fs/promises'), path = await import('node:path'), os = await import('node:os');
+test('an old stored Headset Embed choice never reaches either target contract inside the package identity', async t => {
+  const fs = await import('node:fs/promises'), path = await import('node:path');
   const { Panel } = await import('../src/panel.ts'), { EventHub } = await import('../src/http.ts'), { discoverAll } = await import('../src/projects.ts');
   const repo = path.resolve(import.meta.dirname, '../../..');
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'headset-identity-'));
+  const root = await temporaryDirectory(t, { prefix: 'headset-identity' });
   const file = path.join(root, 'projects/Apps/demo/app.json');
   await fs.mkdir(path.join(path.dirname(file), 'dist'), { recursive: true });
   await fs.writeFile(path.join(path.dirname(file), 'dist/index.html'), '<html><title>demo</title></html>');
@@ -143,5 +144,5 @@ test('an old stored Headset Embed choice never reaches either target contract in
       assert.equal(delivered.launchUrl, 'https://example.test/apps/demo/');
     }
     assert.equal(await fs.readFile(file, 'utf8'), original, 'reading and building never rewrite stored settings');
-  } finally { await panel.dispose(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await panel.dispose(); }
 });

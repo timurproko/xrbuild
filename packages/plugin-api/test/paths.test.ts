@@ -1,17 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { coreNativeDependencyRoot, pluginSdkRoot, pluginCmakeVariables, coreVersion, runtimeEntry, panelBrowserFile, hostRuntimeDirectory } from '../index.ts';
 import { nativeDependencyRoot, resolvedPluginCmakeVars, nativeDependencyPaths, installNativeDependencies } from '@xr-build/control-panel/packaging';
 import { hostPaths } from '@xr-build/control-panel/testing';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('path questions follow their owners for a checkout and prepared dependency cache', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'plugin-api-paths-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const root = await temporaryDirectory(t, { prefix: 'plugin-api-paths' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (name: string, value: string | object) => { const f = path.join(core, name); await fs.mkdir(path.dirname(f), { recursive: true }); await fs.writeFile(f, typeof value === 'string' ? value : JSON.stringify(value)); };
   const header = 'synthetic header';

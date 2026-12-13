@@ -19,11 +19,10 @@ import { reviewWorkingCache, cleanWorkingCache } from '../src/cache-maintenance.
 import { readProjectRunSettings, saveProjectRunSettings } from '../src/project-run-settings.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import type { Manifest } from '../src/projects.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const artifacts = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'embedded-workflows-'));
+  const root = await temporaryDirectory(t, { prefix: 'embedded-workflows' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace'), projects = path.join(root, 'projects-home');
   for (const dir of [core, workspace, projects]) await fs.mkdir(dir);
   const write = async (file: string, value: unknown) => {
@@ -40,7 +39,7 @@ async function fixture(t: TestContext) {
   await project(path.join(core, 'embedded'), 'archive', 'archived');
   const port = await freePort(), server = createServer({ repo: core, workspace, projects, port });
   await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   const request = async (method: string, route: string, body?: unknown) => {
     const response = await fetch(new URL(route, server.url), { method, headers: { origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: body === undefined ? undefined : Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body) });
     const text = await response.text(); let json: any; try { json = JSON.parse(text); } catch { /* static content */ }

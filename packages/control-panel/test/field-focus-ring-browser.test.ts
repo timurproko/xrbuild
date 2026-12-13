@@ -3,14 +3,14 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('a focused field and an open dropdown keep one selection ring while hovered, and a chosen platform answers hover', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'focus-ring-browser-'));
+test('a focused field and an open dropdown keep one selection ring while hovered, and a chosen platform answers hover', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'focus-ring-browser' });
   const project = path.join(workspace, 'projects/Apps/focus-ring');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Focus ring', kind: 'app', entry: 'dist', display: 'desktop', inputs: [], plugins: { 'desktop-package': { id: 'FocusRing' } } }));
@@ -65,5 +65,5 @@ test('a focused field and an open dropdown keep one selection ring while hovered
       await hover(embedded); await sleep(200);
       assert.equal(await fill(embedded), selectedHover, 'a hovered checked Embedded takes the hover fill of the selected app');
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await server.close(); }
 });

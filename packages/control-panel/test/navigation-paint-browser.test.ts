@@ -5,12 +5,11 @@ import http from 'node:http';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('every module paints its correct shell before slow APIs and remote fonts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('every module paints its correct shell before slow APIs and remote fonts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../..');
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(root, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'navigation-paint-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'navigation-paint' });
   await fs.mkdir(path.join(workspace, 'plugins/settings-fixture'), {recursive:true});
   await fs.writeFile(path.join(workspace, 'plugins/settings-fixture/xrb-plugin.json'), JSON.stringify({title:'Settings fixture',type:'input',version:'0.1.0',settings:[{key:'enabled',label:'Enabled',type:'boolean',default:false}]}));
   const reserve = http.createServer();
@@ -18,6 +17,7 @@ test('every module paints its correct shell before slow APIs and remote fonts', 
   const port = (reserve.address() as {port:number}).port;
   await new Promise<void>(resolve => reserve.close(() => resolve()));
   const panel = createServer({ repo: root, workspace, port, developerMode: true });
+  onTeardown(t, () => panel.close());
   const listeners = panel.server.listeners('request');
   panel.server.removeAllListeners('request');
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -49,7 +49,5 @@ test('every module paints its correct shell before slow APIs and remote fonts', 
     });
   } finally {
     for (const timer of timers) clearTimeout(timer);
-    await panel.close();
-    await fs.rm(workspace, {recursive:true,force:true});
   }
 });

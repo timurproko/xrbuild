@@ -1,23 +1,22 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { benchmarkFiles, benchmarkRecording, DEFAULT_RECORDINGS, renderTable, type BenchReport } from './stability-bench.ts';
 import { BUILTIN_VARIANTS, type Variant } from './stability.ts';
 import { readHandsRecording } from './recording.ts';
+import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
 
 const CLI = fileURLToPath(new URL('./stability-bench.ts', import.meta.url));
 const TOUCH = DEFAULT_RECORDINGS[1];
 const invoke = (args: string[]) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', timeout: 60000, maxBuffer: 10 * 1024 * 1024 });
-function scratch<T>(run: (dir: string) => T): T {
-  const dir = mkdtempSync(join(process.env.STABILITY_TEST_TMP ?? tmpdir(), 'stability-'));
-  try { return run(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
+function scratch<T>(t: TestContext, run: (dir: string) => T): T {
+  return run(temporaryDirectorySync(t, { prefix: 'stability' }));
 }
 
-test('default CLI writes both fixtures, readable variant columns and parseable matching JSON', () => scratch((dir) => {
+test('default CLI writes both fixtures, readable variant columns and parseable matching JSON', t => scratch(t, (dir) => {
   const path = join(dir, 'results.json'), result = invoke(['--json', path]);
   assert.equal(result.status, 0, result.stderr); assert.equal(result.stderr, '');
   const report: BenchReport = JSON.parse(readFileSync(path, 'utf8'));
@@ -47,7 +46,7 @@ test('JSON-only stdout is deterministic, path-neutral and configurable', () => {
   assert.equal(report.recordings[0].variants[0].metrics.lag.rms, 0);
 });
 
-test('same correction in multiple configurations appears as independent columns through explicit module loading', () => scratch((dir) => {
+test('same correction in multiple configurations appears as independent columns through explicit module loading', t => scratch(t, (dir) => {
   const module = join(dir, 'variants.mjs');
   writeFileSync(module, `
     const step = (frame, state, configuration) => {
@@ -85,7 +84,7 @@ test('programmatic extra configurations share schedules and start with fresh sta
   assert.ok(starts.length >= 28); // one clean + 13 independent fault runs, per configuration
 });
 
-test('invalid options, unsafe output and bad modules fail nonzero without JSON contamination', () => scratch((dir) => {
+test('invalid options, unsafe output and bad modules fail nonzero without JSON contamination', t => scratch(t, (dir) => {
   for (const args of [['--seed', '-1'], ['--lead=NaN'], ['--lead=1001'], ['--drops=0'], ['--drops=1,'],
     ['--unknown=1'], ['--seed'], ['--seed=1', '--seed=2'], [TOUCH, '--json', TOUCH]]) {
     const result = invoke(args);

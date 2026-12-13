@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { pathToFileURL } from 'node:url';
 import { DebugTools } from '../src/debug-tools.ts';
 import { REPO } from '../src/env.ts';
@@ -10,7 +11,6 @@ import { buildDelivery } from '../src/build-pipeline.ts';
 import { stageDesktopPackage } from '@xr-build/desktop-package/testing';
 import type { PackagerBuildOptions } from '../src/packagers.ts';
 import { assertDebugAssets, portableDebugConfig } from '../src/package-content.ts';
-import { debugScratchRoot } from './helpers/debug-scratch.ts';
 
 /** The built-in Cameras preset: the cameras card, then a second one showing the IR stream. */
 const CAMERAS_CARDS = ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }];
@@ -43,9 +43,8 @@ test('portable Debug configs preserve independent instance settings and binary w
   ]) assert.throws(()=>portableDebugConfig({...source,preset:{cards}} as any),/preset/);
 });
 
-test('host packages freeze the app preset and ship only the standalone card/client/chart inventory; None ships none', async () => {
-  const parent = debugScratchRoot(); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'overlay-package-')), tools = new DebugTools(REPO, path.join(root, 'workspace'));
+test('host packages freeze the app preset and ship only the standalone card/client/chart inventory; None ships none', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'overlay-package' }), tools = new DebugTools(REPO, path.join(root, 'workspace'));
   try {
     const app = path.join(root, 'web'), runtime = path.join(root, 'runtime');
     await fs.mkdir(app); await fs.mkdir(runtime);
@@ -100,5 +99,5 @@ test('host packages freeze the app preset and ship only the standalone card/clie
     await fs.mkdir(path.join(app, 'xrb-debug')); await fs.writeFile(path.join(app, 'xrb-debug/cards.mjs'), 'collision');
     await assert.rejects(stagePackagerInputs({ ...options, debug }, path.join(root, 'collision')), /collides/);
     await assert.rejects(stagePackagerInputs(options, path.join(root, 'none-collision')), /disagree/);
-  } finally { await tools.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await tools.close(); }
 });

@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { test } from 'node:test';
 import { bindTargetTools, withTargetAccess, type TargetTools } from '../src/target-access.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: { after(fn: () => Promise<void>): void }) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'target-tools-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'target-tools' });
   const input = path.join(root, 'verified'), out = path.join(root, 'out'), resource = path.join(root, 'key'), lock = path.join(root, 'operation.lock');
   await fs.mkdir(input); await fs.mkdir(out); await fs.writeFile(path.join(input, 'app.txt'), 'verified'); await fs.writeFile(resource, 'test-key');
   const scope = (tools: TargetTools, run: () => Promise<unknown>) => withTargetAccess('station', input, [out], run, tools);

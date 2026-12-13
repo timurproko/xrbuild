@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { Panel } from '../src/panel.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -13,18 +12,19 @@ import { readHandsState, saveHandsState, saveHandAdjustments, validHandProviderK
 import { readProject } from '../src/projects.ts';
 import { writeBuildReceipt } from '../src/publication.ts';
 import { portableHostConfig } from '../src/package-content.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-async function fixture() {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hand-review-')));
+async function fixture(t: TestContext) {
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'hand-review' }));
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(core); await fs.mkdir(workspace);
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   const choose = async (provider: { owner: string; id: string }) => saveHandsState(core, workspace, provider, (await readHandsState(core, workspace)).revision);
-  return { root, core, workspace, write, choose, close: () => fs.rm(root, { recursive: true, force: true }) };
+  return { root, core, workspace, write, choose };
 }
 
-test('preview stamps effective bundled inputs in both directions and retains the authenticated launch snapshot', async () => {
-  const f = await fixture(), dir = path.join(f.core, 'embedded/projects/core/demo');
+test('preview stamps effective bundled inputs in both directions and retains the authenticated launch snapshot', async t => {
+  const f = await fixture(t), dir = path.join(f.core, 'embedded/projects/core/demo');
   let server: ReturnType<typeof createServer> | undefined;
   try {
     const original = { name: 'Demo', kind: 'app', target: 'webxr', entry: 'dist', inputs: ['mouse'] };
@@ -59,12 +59,12 @@ test('preview stamps effective bundled inputs in both directions and retains the
     await setInputs(['hand']); await f.choose({ owner: 'core', id: 'webxr' });
     assert.match(await document(offRun), /__APP_HAND_POLICY__="off"/, 'the off snapshot cannot be enabled by later settings either');
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'xrb-project.json'), 'utf8')), original);
-  } finally { await server?.close(); await f.close(); }
+  } finally { await server?.close(); }
 });
 
-test('publication always resolves browser context even when the selected package target is desktop', async () => {
-  const f = await fixture();
-  try {
+test('publication always resolves browser context even when the selected package target is desktop', async t => {
+  const f = await fixture(t);
+  {
     const dir = path.join(f.workspace, 'projects/unsorted/demo'), plugin = path.join(f.workspace, 'plugins/input-example');
     await f.write(path.join(plugin, 'xrb-plugin.json'), { title: 'Native source', type: 'input', version: '1.0.0', handProviders: [{ version: 1, id: 'live', transport: 'native', runtimeName: 'live', purpose: 'tracked' }] });
     await f.write(path.join(plugin, 'bin/example.dll'), 'fake; never loaded');
@@ -99,11 +99,11 @@ test('publication always resolves browser context even when the selected package
     const versioned = await panel.publish(p, { version: '1.0.0', expectedRevision: 'fixture' });
     assert.equal((await panel.jobs.wait(versioned)).state, 'done'); assert.match(published, /"sizeFactor":1.1/);
     assert.equal(await fs.readFile(path.join(dir, 'dist/index.html'), 'utf8'), sourceBeforeVersioned);
-  } finally { await f.close(); }
+  }
 });
 
-test('implicit native identities preserve underscores, capitals, dots and long names through picker, profile and launch', async () => {
-  const f = await fixture(); let server: ReturnType<typeof createServer> | undefined;
+test('implicit native identities preserve underscores, capitals, dots and long names through picker, profile and launch', async t => {
+  const f = await fixture(t); let server: ReturnType<typeof createServer> | undefined;
   try {
     const plugin = path.join(f.workspace, 'plugins/input-example');
     await f.write(path.join(plugin, 'xrb-plugin.json'), { title: 'Existing native source', type: 'input', version: '1.0.0' });
@@ -130,5 +130,5 @@ test('implicit native identities preserve underscores, capitals, dots and long n
       assert.deepEqual(portableHostConfig({ plugins: [name], selection: config, config }).inputs, [name]);
     }
     for (const id of ['../escape', 'with/slash', 'bad\\path', 'x'.repeat(129)]) assert.equal(validHandProviderKey({ owner: 'workspace:input-example', id }), false);
-  } finally { await server?.close(); await f.close(); }
+  } finally { await server?.close(); }
 });

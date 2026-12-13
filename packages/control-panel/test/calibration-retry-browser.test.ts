@@ -6,10 +6,10 @@ import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Calibration refreshes after the shared progress dialog Retry succeeds', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'cal-retry-')), port = await freePort();
+test('Calibration refreshes after the shared progress dialog Retry succeeds', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'cal-retry' }), port = await freePort();
   const app = createServer({ repo: REPO, workspace, port });
   await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
   try { await withBrowser(async browser => {
@@ -57,5 +57,5 @@ test('Calibration refreshes after the shared progress dialog Retry succeeds', { 
     await shot('retry-completed-refreshed-page');
     assert.equal(app.panel.jobs.list().length, 0);
     await assert.rejects(fs.stat(path.join(workspace, 'config')), /ENOENT/);
-  }); } finally { await app.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  }); } finally { await app.close(); }
 });

@@ -2,21 +2,18 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { spawnSync } from 'node:child_process';
 import {
   acknowledgeCleanupEscalation, cleanupActionCommand, cleanupLedgerFile, CleanupLedgerError, formatPendingCleanup, pendingCleanupSummary,
   readCleanupLedger, recordCleanupOutcome, recordCleanupOutcomes, retryPendingCleanup, shellQuote, TOMBSTONE_LIMIT, type CleanupOutcome,
 } from '../src/cleanup-pending.ts';
-import { REPO } from '../src/env.ts';
 import { takeExclusiveLock } from '../src/private-storage.ts';
 
 const DAY = 86_400_000, GIB = 1024 ** 3;
 // The ledger lives in an injected sibling state root, never inside the candidate boundary and never the real home.
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const base = await fs.mkdtemp(path.join(scratch, 'pending-'));
-  t.after(() => fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const base = await temporaryDirectory(t, { prefix: 'pending' });
   const boundary = path.join(base, 'owned'), ledger = cleanupLedgerFile(path.join(base, 'home'));
   await fs.mkdir(boundary);
   let clock = Date.parse('2026-12-01T00:00:00Z');

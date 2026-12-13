@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { verifyDelivery } from '../src/delivery-gates.ts';
 // @ts-expect-error plain JavaScript module without type declarations
 import { NOTICE, stageVendored } from '@xr-build/vendored/stage';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // A made-up vendored package staged into a package tree: the unchanged package leak gate must accept it.
 test('vendored files staged with their licence and notice pass the package leak gate', async t => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'vendored-staging-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'vendored-staging' });
   const repo = path.join(root, 'core'), pkg = path.join(root, 'package');
   const files: Record<string, Buffer> = {
     'LICENSE.md': Buffer.from('Copyright (c) Example Authors\nPermission is hereby granted...\n'),

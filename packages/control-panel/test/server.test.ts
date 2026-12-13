@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
-import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { DEFAULT_PORT, EXPLICIT_WORKSPACE_PORT, panelPort, shortcutWorkspace, workspaceDir } from '../src/env.ts';
 import { checkRequest } from '../src/http.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -56,7 +56,7 @@ function request(method: string, urlPath: string, opts: { host?: string; origin?
 }
 
 before(async () => {
-  repo = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-server-'));
+  repo = await temporaryDirectory(undefined, { prefix: 'panel-server' });
   await write('projects/Apps/demo/xrb-project.json', JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist', platform: 'station', plugins: { station: { id: 'Demo', title: 'Demo', version: '0.1.0' } } }));
   await write('projects/Apps/demo/dist/index.html', '<h1>demo</h1>');
   await write('projects/Apps/demo/secret.txt', 'outside the entry folder');
@@ -75,14 +75,14 @@ after(async () => {
   await panel.close();
 });
 
-test('launch prepares configured managed tools and their runtime before opening the browser',async()=>{
-  const workspace=await fs.mkdtemp(path.join(os.tmpdir(),'panel-tool-prepare-')),plugin=path.join(workspace,'plugins','fixture'),testPort=await freePort(),opened:string[]=[];await fs.mkdir(plugin,{recursive:true});await fs.writeFile(path.join(plugin,'xrb-plugin.json'),JSON.stringify({title:'Fixture',type:'plugin',version:'0.1.0',panel:{tools:[{id:'fixture',label:'Fixture',route:'/fixture/',module:'tool.mjs'}]}}));await fs.writeFile(path.join(plugin,'tool.mjs'),`export function createWorkspaceTool(){globalThis.__xrbFixtureRuntimeReady=true;return{handle(_req,res){res.end('ready')}}}`);
+test('launch prepares configured managed tools and their runtime before opening the browser',async t=>{
+  const workspace=await temporaryDirectory(t,{prefix:'panel-tool-prepare'}),plugin=path.join(workspace,'plugins','fixture'),testPort=await freePort(),opened:string[]=[];await fs.mkdir(plugin,{recursive:true});await fs.writeFile(path.join(plugin,'xrb-plugin.json'),JSON.stringify({title:'Fixture',type:'plugin',version:'0.1.0',panel:{tools:[{id:'fixture',label:'Fixture',route:'/fixture/',module:'tool.mjs'}]}}));await fs.writeFile(path.join(plugin,'tool.mjs'),`export function createWorkspaceTool(){globalThis.__xrbFixtureRuntimeReady=true;return{handle(_req,res){res.end('ready')}}}`);
   const original=Panel.prototype.prepareManagedTools;let prepared=false;Panel.prototype.prepareManagedTools=async function(){await new Promise(resolve=>setTimeout(resolve,10));prepared=true;};let started:PanelServer|null=null;(globalThis as any).__xrbFixtureRuntimeReady=false;
-  try{const result=await launch({port:testPort,open:true,workspace,browser:url=>{assert.equal(prepared,true);assert.equal((globalThis as any).__xrbFixtureRuntimeReady,true);opened.push(url);}});assert.equal(result.result,'started');started=result.server!;assert.equal(opened.length,1);assert.equal(await fetch(`http://127.0.0.1:${testPort}/fixture/`).then((response)=>response.text()),'ready');}finally{delete (globalThis as any).__xrbFixtureRuntimeReady;Panel.prototype.prepareManagedTools=original;await started?.close();await fs.rm(workspace,{recursive:true,force:true});}
+  try{const result=await launch({port:testPort,open:true,workspace,browser:url=>{assert.equal(prepared,true);assert.equal((globalThis as any).__xrbFixtureRuntimeReady,true);opened.push(url);}});assert.equal(result.result,'started');started=result.server!;assert.equal(opened.length,1);assert.equal(await fetch(`http://127.0.0.1:${testPort}/fixture/`).then((response)=>response.text()),'ready');}finally{delete (globalThis as any).__xrbFixtureRuntimeReady;Panel.prototype.prepareManagedTools=original;await started?.close();}
 });
 
-test('managed tools share one dependency preparation at startup', async () => {
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-tool-shared-'));
+test('managed tools share one dependency preparation at startup', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'panel-tool-shared' });
   const plugin = path.join(workspace, 'plugins', 'fixture'), testPort = await freePort();
   await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Fixture', type: 'plugin', version: '0.1.0', panel: { tools: [
@@ -103,22 +103,17 @@ test('managed tools share one dependency preparation at startup', async () => {
   } finally {
     Panel.prototype.prepareManagedTools = original;
     await started?.close();
-    await fs.rm(workspace, { recursive: true, force: true });
   }
 });
 
-test('repository panels reconcile their workspace lock while explicit panels stay frozen', async () => {
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-repository-workspace-'));
-  try {
-    assert.equal(createServer({ workspace, workspaceKind: 'repository' }).panel.bootstrapPackageLock, true);
-    assert.equal(createServer({ workspace, workspaceKind: 'explicit' }).panel.bootstrapPackageLock, false);
-  } finally {
-    await fs.rm(workspace, { recursive: true, force: true });
-  }
+test('repository panels reconcile their workspace lock while explicit panels stay frozen', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'panel-repo-workspace' });
+  assert.equal(createServer({ workspace, workspaceKind: 'repository' }).panel.bootstrapPackageLock, true);
+  assert.equal(createServer({ workspace, workspaceKind: 'explicit' }).panel.bootstrapPackageLock, false);
 });
 
-test('managed tool setup failure does not prevent panel startup', async () => {
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-tool-failure-'));
+test('managed tool setup failure does not prevent panel startup', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'panel-tool-failure' });
   const plugin = path.join(workspace, 'plugins', 'fixture'), testPort = await freePort();
   await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Fixture', type: 'plugin', version: '0.1.0', panel: { tools: [{ id: 'fixture', label: 'Fixture', route: '/fixture/', module: 'tool.mjs' }] } }));
@@ -133,7 +128,6 @@ test('managed tool setup failure does not prevent panel startup', async () => {
   } finally {
     Panel.prototype.prepareManagedTools = original;
     await started?.close();
-    await fs.rm(workspace, { recursive: true, force: true });
   }
 });
 
@@ -498,45 +492,41 @@ test('package setup checks tools before building, requires consent, streams logs
   }
 });
 
-test('auto routing re-evaluates the selected workspace without mutating the current panel', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-auto-refresh-'));
+test('auto routing re-evaluates the selected workspace without mutating the current panel', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'panel-auto-refresh' });
   const home = path.join(root, 'home');
   const user = path.join(home, '.xrbuild');
   const checkout = path.join(root, 'checkout');
   const dev = path.join(checkout, '.xrbuild');
   const env = { USERPROFILE: home };
   await fs.mkdir(dev, { recursive: true });
-  try {
-    const ordinaryBeforeSetup = autoRouteSelection(env, checkout);
-    assert.deepEqual(ordinaryBeforeSetup, { workspace: user, projects: user, port: DEFAULT_PORT, kind: 'user' });
-    await fs.mkdir(user, { recursive: true });
-    const ordinary = autoRouteSelection(env, checkout);
-    assert.deepEqual(ordinary, ordinaryBeforeSetup);
-    const repository = { workspace: dev, projects: dev, port: EXPLICIT_WORKSPACE_PORT, kind: 'repository' as const };
-    let starts = 0;
-    let probes = 0;
-    const destination = await ensureAutoRouteTarget(
-      { workspace: repository.workspace, projects: repository.projects, port: repository.port }, ordinary,
-      { start: () => { starts += 1; }, probe: async () => ++probes === 1 ? { state: 'free' } : { state: 'panel', workspace: user, projects: user }, timeoutMs: 500 },
-    );
-    assert.equal(destination, `http://127.0.0.1:${DEFAULT_PORT}/`);
-    assert.equal(starts, 1);
-    assert.equal(await ensureAutoRouteTarget(
-      { workspace: ordinary.workspace, projects: ordinary.projects, port: ordinary.port }, ordinary,
-      { start: () => { throw new Error('must not start'); } },
-    ), null);
-    await assert.rejects(ensureAutoRouteTarget(
-      { workspace: repository.workspace, projects: repository.projects, port: repository.port }, ordinary,
-      { start: () => {}, probe: async () => ({ state: 'panel', workspace: dev, projects: dev }) },
-    ), /does not serve the selected workspace/);
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
+  const ordinaryBeforeSetup = autoRouteSelection(env, checkout);
+  assert.deepEqual(ordinaryBeforeSetup, { workspace: user, projects: user, port: DEFAULT_PORT, kind: 'user' });
+  await fs.mkdir(user, { recursive: true });
+  const ordinary = autoRouteSelection(env, checkout);
+  assert.deepEqual(ordinary, ordinaryBeforeSetup);
+  const repository = { workspace: dev, projects: dev, port: EXPLICIT_WORKSPACE_PORT, kind: 'repository' as const };
+  let starts = 0;
+  let probes = 0;
+  const destination = await ensureAutoRouteTarget(
+    { workspace: repository.workspace, projects: repository.projects, port: repository.port }, ordinary,
+    { start: () => { starts += 1; }, probe: async () => ++probes === 1 ? { state: 'free' } : { state: 'panel', workspace: user, projects: user }, timeoutMs: 500 },
+  );
+  assert.equal(destination, `http://127.0.0.1:${DEFAULT_PORT}/`);
+  assert.equal(starts, 1);
+  assert.equal(await ensureAutoRouteTarget(
+    { workspace: ordinary.workspace, projects: ordinary.projects, port: ordinary.port }, ordinary,
+    { start: () => { throw new Error('must not start'); } },
+  ), null);
+  await assert.rejects(ensureAutoRouteTarget(
+    { workspace: repository.workspace, projects: repository.projects, port: repository.port }, ordinary,
+    { start: () => {}, probe: async () => ({ state: 'panel', workspace: dev, projects: dev }) },
+  ), /does not serve the selected workspace/);
 });
 
-test('auto-routed document refresh redirects to the newly selected panel root', async () => {
-  const source = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-auto-source-'));
-  const target = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-auto-target-'));
+test('auto-routed document refresh redirects to the newly selected panel root', async t => {
+  const source = await temporaryDirectory(t, { prefix: 'panel-auto-source' });
+  const target = await temporaryDirectory(t, { prefix: 'panel-auto-target' });
   const sourcePort = await freePort();
   const targetPort = await freePort();
   const selection = { workspace: target, projects: target, port: targetPort, kind: 'user' as const };
@@ -551,46 +541,40 @@ test('auto-routed document refresh redirects to the newly selected panel root', 
     assert.equal((await fetch(`http://127.0.0.1:${sourcePort}/api/workspace`).then((r) => r.json()) as any).path, source, 'the current server stays on its workspace');
   } finally {
     await started.server?.close();
-    await fs.rm(source, { recursive: true, force: true });
-    await fs.rm(target, { recursive: true, force: true });
   }
 });
 
-test('auto routes serve only the selected workspace and keep separate defaults', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-auto-live-'));
+test('auto routes serve only the selected workspace and keep separate defaults', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'panel-auto-live' });
   const home = path.join(root, 'home');
   const user = path.join(home, '.xrbuild');
   const checkout = path.join(root, 'checkout');
   const dev = path.join(checkout, '.xrbuild');
   const env = { USERPROFILE: home };
   await fs.mkdir(dev, { recursive: true });
-  try {
-    for (const hasUser of [false, true]) {
-      if (hasUser) await fs.mkdir(user, { recursive: true }); // Exists but is not initialized.
-      const selected = shortcutWorkspace(env, checkout);
-      assert.equal(selected, undefined);
-      assert.equal(panelPort(selected, env), DEFAULT_PORT);
-      assert.equal(panelPort(selected, { ...env, XRB_PANEL_PORT: '5192' }), 5192);
-      const chosen = selected ?? workspaceDir(env);
-      const livePort = await freePort(); // Avoid altering a real panel on 5180 or 5181.
-      const opened: string[] = [];
-      const started = await launch({ port: livePort, open: false, workspace: chosen });
-      assert.equal(started.result, 'started');
-      try {
-        assert.equal((await fetch(`http://127.0.0.1:${livePort}/api/ping`).then((r) => r.json())).workspace, chosen);
-        assert.equal((await fetch(`http://127.0.0.1:${livePort}/api/workspace`).then((r) => r.json())).exists, false, 'missing and empty roots remain uninitialized without forcing setup');
-        const reused = await launch({ port: livePort, open: true, workspace: chosen, browser: (u) => opened.push(u) });
-        assert.equal(reused.result, 'already-running');
-        const refused = await launch({ port: livePort, open: true, workspace: dev, browser: (u) => opened.push(u) });
-        assert.equal(refused.result, 'workspace-mismatch');
-        assert.deepEqual(opened, [`http://127.0.0.1:${livePort}/`]);
-        assert.equal((await fetch(`http://127.0.0.1:${livePort}/api/ping`).then((r) => r.json())).workspace, chosen);
-      } finally {
-        await started.server?.close();
-      }
+  for (const hasUser of [false, true]) {
+    if (hasUser) await fs.mkdir(user, { recursive: true }); // Exists but is not initialized.
+    const selected = shortcutWorkspace(env, checkout);
+    assert.equal(selected, undefined);
+    assert.equal(panelPort(selected, env), DEFAULT_PORT);
+    assert.equal(panelPort(selected, { ...env, XRB_PANEL_PORT: '5192' }), 5192);
+    const chosen = selected ?? workspaceDir(env);
+    const livePort = await freePort(); // Avoid altering a real panel on 5180 or 5181.
+    const opened: string[] = [];
+    const started = await launch({ port: livePort, open: false, workspace: chosen });
+    assert.equal(started.result, 'started');
+    try {
+      assert.equal((await fetch(`http://127.0.0.1:${livePort}/api/ping`).then((r) => r.json())).workspace, chosen);
+      assert.equal((await fetch(`http://127.0.0.1:${livePort}/api/workspace`).then((r) => r.json())).exists, false, 'missing and empty roots remain uninitialized without forcing setup');
+      const reused = await launch({ port: livePort, open: true, workspace: chosen, browser: (u) => opened.push(u) });
+      assert.equal(reused.result, 'already-running');
+      const refused = await launch({ port: livePort, open: true, workspace: dev, browser: (u) => opened.push(u) });
+      assert.equal(refused.result, 'workspace-mismatch');
+      assert.deepEqual(opened, [`http://127.0.0.1:${livePort}/`]);
+      assert.equal((await fetch(`http://127.0.0.1:${livePort}/api/ping`).then((r) => r.json())).workspace, chosen);
+    } finally {
+      await started.server?.close();
     }
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
   }
 });
 
@@ -675,9 +659,9 @@ test('shortcut launch markers are explicit and validated', () => {
   assert.throws(() => shortcutLaunchFromArgs(['--shortcut-launch=user', '--shortcut-launch=auto']), /only once/);
 });
 
-test('a second start never opens a panel running another workspace', async () => {
+test('a second start never opens a panel running another workspace', async t => {
   const opened: string[] = [];
-  const other = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-other-workspace-'));
+  const other = await temporaryDirectory(t, { prefix: 'panel-other-workspace' });
   const r = await launch({ port, open: true, workspace: other, browser: (u) => opened.push(u), shortcutRecovery: {
     marker: 'repository', find: async () => { throw new Error('another workspace must not be recovered'); },
   } });
@@ -714,8 +698,8 @@ test('a panel with no projects identity is not reused as the selected workspace'
   }
 });
 
-test('different workspace panels on separate ports stay independent', async () => {
-  const other = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-parallel-workspace-'));
+test('different workspace panels on separate ports stay independent', async t => {
+  const other = await temporaryDirectory(t, { prefix: 'panel-parallel-workspace' });
   const otherPort = await freePort();
   const opened: string[] = [];
   let second: PanelServer | null = null;
@@ -733,7 +717,6 @@ test('different workspace panels on separate ports stay independent', async () =
     assert.equal((await request('GET', '/api/ping')).json.workspace, repo);
   } finally {
     await second?.close();
-    await fs.rm(other, { recursive: true, force: true });
   }
 });
 
@@ -842,11 +825,11 @@ test('icon upload: PNG only, written to the project and recorded in the manifest
   await assert.rejects(fs.access(path.join(repo, 'projects/Apps/demo/icon.png')));
 });
 
-test('delete moves the project folder to the Recycle Bin; node_modules links never reach their target', { skip: process.platform !== 'win32' }, async () => {
+test('delete moves the project folder to the Recycle Bin; node_modules links never reach their target', { skip: process.platform !== 'win32' }, async t => {
   await write('projects/Tests/scratch/xrb-project.json', JSON.stringify({ name: 'Scratch', kind: 'test', entry: '.' }));
   await write('projects/Tests/scratch/index.html', 'x');
   // pnpm-style node_modules: a junction into a shared store outside the project
-  const store = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-store-'));
+  const store = await temporaryDirectory(t, { prefix: 'panel-store' });
   await fs.writeFile(path.join(store, 'keep.txt'), 'shared');
   await fs.mkdir(path.join(repo, 'projects/Tests/scratch/node_modules'), { recursive: true });
   await fs.symlink(store, path.join(repo, 'projects/Tests/scratch/node_modules/pkg'), 'junction');
@@ -921,9 +904,9 @@ test('unknown routes are 404, bad JSON is 400', async () => {
 
 test('reports the workspace and creates a new project from the core template', async t => {
   // Lazy scaffolding changes the package graph: keep it out of the shared app-script fixtures.
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-template-')), templatePort = await freePort();
+  const workspace = await temporaryDirectory(t, { prefix: 'panel-template' }), templatePort = await freePort();
   let templatePanel: PanelServer | undefined;
-  t.after(async () => { await templatePanel?.close(); await fs.rm(workspace, { recursive: true, force: true }); });
+  onTeardown(t, async () => { await templatePanel?.close(); });
   await fs.mkdir(path.join(workspace, 'projects/Apps/demo'), { recursive: true });
   await fs.writeFile(path.join(workspace, 'projects/Apps/demo/xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: '.' }));
   const started = await launch({ port: templatePort, open: false, workspace });
@@ -948,9 +931,9 @@ test('reports the workspace and creates a new project from the core template', a
   assert.equal((await api('POST', '/api/projects/new', { folder: '../x' })).status, 409);
 });
 
-test('separate project and integration roots keep project discovery out of the private workspace', async () => {
-  const integration = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-split-integration-'));
-  const projects = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-split-projects-'));
+test('separate project and integration roots keep project discovery out of the private workspace', async t => {
+  const integration = await temporaryDirectory(t, { prefix: 'panel-split-integration' });
+  const projects = await temporaryDirectory(t, { prefix: 'panel-split-projects' });
   const splitPort = await freePort();
   await fs.mkdir(path.join(projects, 'projects', 'Apps', 'public-app'), { recursive: true });
   await fs.writeFile(path.join(projects, 'projects', 'Apps', 'public-app', 'xrb-project.json'), JSON.stringify({ name: 'Public app', kind: 'app', entry: '.' }));
@@ -988,8 +971,6 @@ test('separate project and integration roots keep project discovery out of the p
     assert.equal(started.server!.panel.projects, projects);
   } finally {
     await started.server!.close();
-    await fs.rm(integration, { recursive: true, force: true });
-    await fs.rm(projects, { recursive: true, force: true });
   }
 });
 

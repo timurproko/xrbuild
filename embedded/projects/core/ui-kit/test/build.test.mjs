@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { build } from 'vite';
 import config from '../vite.config.js';
 
 const sampleRoot = fileURLToPath(new URL('../', import.meta.url));
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
 test('production app keeps relative assets/icon entry and import-only consumer bundles components without bootstrapping', async (t) => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(process.env.XRB_CORE, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'ui-kit-component-build-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'ui-kit-component-build' });
   const app = path.join(root, 'app');
   await build({ ...config, configFile: false, root: sampleRoot, logLevel: 'silent',
     build: { ...config.build, outDir: app } });

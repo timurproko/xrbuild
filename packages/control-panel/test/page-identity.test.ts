@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO, PANEL_DIR } from '../src/env.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser } from './browser-fixture.ts';
 
 const pages = [['hands', 'Hands', 'input-hands'], ['debug', 'Debug', 'debug']] as const;
@@ -21,11 +22,10 @@ test('Hands and Debug shell identities use their existing public plugin glyphs a
 });
 
 test('Hands and Debug browser favicons match their plugin glyphs and track light, dark and system themes', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'page-identity-'));
+  const root = await temporaryDirectory(t, { prefix: 'page-identity' });
   const panel = createServer({ repo: REPO, workspace: path.join(root, 'workspace'), port: await freePort(), developerMode: true });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
     for (const [page, title, plugin] of pages) {
       const manifest = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/plugins', plugin, 'xrb-plugin.json'), 'utf8'));

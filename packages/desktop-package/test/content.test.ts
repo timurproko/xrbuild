@@ -8,13 +8,10 @@ import { test, type TestContext } from 'node:test';
 import { packager, stageDesktopPackage } from '../src/packager.ts';
 import { peFixture } from '@xr-build/control-panel/testing';
 import { portableHostConfig, RUNTIME_MANIFEST } from '@xr-build/control-panel/packaging';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-const REPO = path.resolve(import.meta.dirname, '../../..');
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'package-content-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'package-content' });
   const write = async (relative: string, data: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof data === 'string' || Buffer.isBuffer(data) ? data : JSON.stringify(data)); return file; };
   const runtime = path.join(root, 'runtime'), app = path.join(root, 'app'), plugin = path.join(root, 'tracker'), stage = path.join(root, 'stage');
   for (const file of ['app-host.exe', 'libcef.dll', 'libEGL.dll', 'resources.pak', 'locales/en-US.pak', 'LICENSE.txt']) await write(`runtime/${file}`, file);

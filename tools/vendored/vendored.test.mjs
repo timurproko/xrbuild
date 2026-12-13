@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { deflateRawSync, gzipSync } from 'node:zlib';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { readArchive } from './archive.mjs';
 import { LIMITS, globRegex, manifestProblems, sha256, verifyArea } from './manifest.mjs';
 import { NOTICE, stageVendored } from './stage.mjs';
@@ -139,8 +139,8 @@ test('globs match path segments', () => {
   assert.ok(!globRegex('profiles/*.glb').test('profiles/sample/left.glb'));
 });
 
-async function repoFixture() {
-  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'vendored-'));
+async function repoFixture(t) {
+  const repo = await temporaryDirectory(t, { prefix: 'vendored' });
   execFileSync('git', ['init', '-q'], { cwd: repo });
   execFileSync('git', ['-c', 'user.email=t@example.org', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'base'], { cwd: repo });
   await fs.mkdir(path.join(repo, 'third_party'));
@@ -149,8 +149,8 @@ async function repoFixture() {
 }
 const quiet = () => {};
 
-test('add, verify against upstream, update and remove round trip', async () => {
-  const repo = await repoFixture();
+test('add, verify against upstream, update and remove round trip', async t => {
+  const repo = await repoFixture(t);
   const cacheDir = path.join(repo, '.cache', 'vendored');
   const opts = { cacheDir, fetchFn: fakeFetch({ [ARCHIVE_URL]: ARCHIVE }), log: quiet };
   const m = await vendor(repo, 'sample-assets', parseArgs(['--archive', ARCHIVE_URL, '--root', 'package/', '--include', 'profiles/**/*.json',
@@ -195,8 +195,8 @@ test('add, verify against upstream, update and remove round trip', async () => {
   assert.equal(await fs.stat(path.join(repo, 'third_party/sample-assets')).then(() => true, () => false), false);
 });
 
-test('add refuses a disallowed licence or a missing licence file and writes nothing', async () => {
-  const repo = await repoFixture();
+test('add refuses a disallowed licence or a missing licence file and writes nothing', async t => {
+  const repo = await repoFixture(t);
   const opts = { cacheDir: path.join(repo, '.cache', 'vendored'), fetchFn: fakeFetch({ [ARCHIVE_URL]: ARCHIVE }), log: quiet };
   const base = ['--archive', ARCHIVE_URL, '--root', 'package/', '--name', 'example', '--home', 'https://example.org/', '--version', '1.0.0'];
   await assert.rejects(vendor(repo, 'sample-assets', parseArgs([...base, '--licence-id', 'GPL-3.0-only']), opts), /is not allowed/);
@@ -204,8 +204,8 @@ test('add refuses a disallowed licence or a missing licence file and writes noth
   assert.equal(await fs.stat(path.join(repo, 'third_party/sample-assets')).then(() => true, () => false), false);
 });
 
-test('changed packages are found since a base ref', async () => {
-  const repo = await repoFixture();
+test('changed packages are found since a base ref', async t => {
+  const repo = await repoFixture(t);
   const opts = { cacheDir: path.join(repo, '.cache', 'vendored'), fetchFn: fakeFetch({ [ARCHIVE_URL]: ARCHIVE }), log: quiet };
   await vendor(repo, 'sample-assets', parseArgs(['--archive', ARCHIVE_URL, '--root', 'package/', '--licence-id', 'MIT', '--name', 'example', '--home', 'https://example.org/', '--version', '1.0.0']), opts);
   execFileSync('git', ['add', '-A'], { cwd: repo });
@@ -214,8 +214,8 @@ test('changed packages are found since a base ref', async () => {
   assert.deepEqual(await changedPackages(repo, 'HEAD'), []);
 });
 
-test('staging copies the selection, the licence and a notice, and refuses tampered packages', async () => {
-  const repo = await repoFixture();
+test('staging copies the selection, the licence and a notice, and refuses tampered packages', async t => {
+  const repo = await repoFixture(t);
   const opts = { cacheDir: path.join(repo, '.cache', 'vendored'), fetchFn: fakeFetch({ [ARCHIVE_URL]: ARCHIVE }), log: quiet };
   await vendor(repo, 'sample-assets', parseArgs(['--archive', ARCHIVE_URL, '--root', 'package/', '--licence-id', 'MIT', '--name', 'example', '--home', 'https://example.org/', '--version', '1.0.0']), opts);
   const out = path.join(repo, 'out', 'app', 'models');

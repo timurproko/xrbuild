@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { saveHandsState, readHandsState, saveHandAdjustments } from '../src/hands-state.ts';
 import { HAND_APPEARANCE_DEFAULTS } from '@app/runtime/core';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 const numeric = [
@@ -22,8 +22,8 @@ async function until(evaluate: (s: string) => Promise<any>, expression: string) 
   assert.fail(expression);
 }
 
-test('all numeric adjustments pair with sliders, retain commit timing and fit narrow themed sidebars', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const scratch = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'adjustment-layout-'));
+test('all numeric adjustments pair with sliders, retain commit timing and fit narrow themed sidebars', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const scratch = await temporaryDirectory(t, { prefix: 'adjustment-layout' });
   const core = path.resolve(import.meta.dirname, '../../..'), workspace = path.join(scratch, 'workspace');
   const state = await saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);
   await saveHandAdjustments(core, workspace, { appearance: HAND_APPEARANCE_DEFAULTS }, state.revision);
@@ -72,5 +72,5 @@ test('all numeric adjustments pair with sliders, retain commit timing and fit na
         assert.deepEqual(layout.rows, Array(numeric.length).fill(true), `${theme}/${width}: paired alignment and swatches`);
       }
     });
-  } finally { await app.close(); await fs.rm(scratch, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

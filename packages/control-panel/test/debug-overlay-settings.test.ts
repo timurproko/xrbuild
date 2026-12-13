@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { validShortcut, shortcutFromEvent, installShortcutCapture, formatShortcut, mountShortcutRecorder } from '../ui/shortcut.js';
 import { validateSettings, effectiveSettings, type PluginSetting } from '../src/plugin-manager.ts';
 import { DebugTools } from '../src/debug-tools.ts';
@@ -52,9 +53,8 @@ test('button shortcut capture displays readable keys while retaining canonical s
   assert.deepEqual(saved,['Ctrl+KeyX']);assert.equal(button.textContent,'Ctrl+X');dispose();assert.equal(button.listenerCount(),0);
 });
 
-test('launch resolution freezes the chosen preset, None omits it, and the shortcut is read afresh', async () => {
-  const parent = debugScratchRoot(); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'overlay-settings-'));
+test('launch resolution freezes the chosen preset, None omits it, and the shortcut is read afresh', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'overlay-settings' });
   const tools = new DebugTools(REPO, root);
   try {
     const config = await tools.resolve('cameras', 'http://127.0.0.1:1234');
@@ -68,5 +68,5 @@ test('launch resolution freezes the chosen preset, None omits it, and the shortc
     assert.equal((await tools.status()).shortcut, 'Alt+F3');
     assert.equal((await tools.resolve('deleted', 'http://127.0.0.1'))?.shortcut, 'Alt+F3');
     assert.deepEqual(config?.preset.cards, CAMERAS_CARDS, 'an earlier snapshot does not change');
-  } finally { await tools.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await tools.close(); }
 });

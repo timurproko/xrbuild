@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { runEmbeddedWorkspace, embeddedStateRoot, EMBEDDED_LOCK } from '../src/embedded-workspace.ts';
 import { setupEmbeddedServices } from '../src/service-artifacts.ts';
 import { reviewWorkingCache, cleanWorkingCache } from '../src/cache-maintenance.ts';
@@ -13,11 +12,10 @@ import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { rebuildBundledProject, requireProjectOutput, projectPreviewRoute } from '../src/project-build.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/cache-maintenance-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'cache-maintenance' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, data: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof data === 'string' ? data : JSON.stringify(data)); };
   await write(path.join(core, 'embedded/package.json'), { name: 'cache-fixture', private: true, packageManager: 'pnpm@9.15.9' });
   await write(path.join(core, 'embedded/pnpm-workspace.yaml'), "packages:\n  - 'projects/*/*'\n");

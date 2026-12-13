@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runProcess, type JobContext } from '../src/jobs.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { UPGRADE_NOTE } from '../src/embedded-inputs.ts';
@@ -17,10 +17,7 @@ async function inScope<T>(scope: 'units' | 'whole', work: () => Promise<T>): Pro
 
 /** Apps `demo` (depends on the app library `ui`) and `other`, a plugin package `lib`, and a static app `still` with no package. */
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'app-scope-')), core = path.join(root, 'core'), user = path.join(root, 'user'), projects = path.join(root, 'projects-home'), embedded = path.join(core, 'embedded');
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'app-scope' }), core = path.join(root, 'core'), user = path.join(root, 'user'), projects = path.join(root, 'projects-home'), embedded = path.join(core, 'embedded');
   const write = async (relative: string, value: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   await write('core/embedded/package.json', { name: 'app-scope-fixture', private: true, packageManager: 'pnpm@9.15.9' });
   await write('core/embedded/pnpm-workspace.yaml', "packages:\n  - 'projects/*/*'\n  - 'plugins/*'\n");

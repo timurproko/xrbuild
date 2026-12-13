@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
 import test from 'node:test';
@@ -7,14 +6,14 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { readHandsState } from '../src/hands-state.ts';
 import { readHandPreset } from '../src/hands-presets-state.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('source, adjustments and mesh saves stay bound to the request preset across selection and deletion', async t => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'preset-editor-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'preset-editor' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [{ name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'fake' }], rejected: [], error: null });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
-  t.after(async () => { await app.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, () => app.close());
   const origin = `http://127.0.0.1:${port}`;
   const request = async (route: string, method = 'GET', body?: unknown) => {
     const r = await fetch(`${origin}/api/hands${route}`, { method, headers: { origin, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });

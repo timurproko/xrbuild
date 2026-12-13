@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createHash } from 'node:crypto';
 import { nativeBuildRootLeak, portableNativeFiles, verifyPortableNativeRuntime } from '../src/portable-native.ts';
 import { PORTABLE_VERIFIER, portableFileLeaks, portableVerificationKey, RootScanPool, rootLeak } from '../src/portable-scan.ts';
@@ -11,13 +12,12 @@ import { SCAN_WINDOW, scanOverlap } from '../src/portable-scan-worker.ts';
 import { containsProtectedAuthorPath } from '../src/vendor-path-reviews.ts';
 import { digest, plainPath } from '../src/package-content.ts';
 
-async function scratch() {
-  const base = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(base, { recursive: true });
-  return fs.mkdtemp(path.join(base, 'portable-runtime-'));
+async function scratch(t: TestContext) {
+  return temporaryDirectory(t, { prefix: 'portable-runtime' });
 }
 
 test('native producer checks full encoded roots across chunks without treating retained branding as a root', async t => {
-  const root = await scratch(); t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const root = await scratch(t);
   const file = path.join(root, 'sample.dll'), author = 'C:/Users/Build-Author/checkouts/engine';
   for (const [encoding, value, shift] of [
     ['utf8', 'c:\\USERS\\build-author\\checkouts\\engine\\object.cpp', 0],
@@ -39,7 +39,7 @@ test('native producer checks full encoded roots across chunks without treating r
 });
 
 test('native producer scans package selection, not development/test output, with no authored-path exception', async t => {
-  const root = await scratch(); t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const root = await scratch(t);
   await fs.writeFile(path.join(root, 'app-host.exe'), 'retained development identity XR Build');
   await fs.writeFile(path.join(root, 'host-tests.exe'), 'C:\\Users\\build-author\\tests\\source.cpp');
   await verifyPortableNativeRuntime(root, [REPO]);
@@ -78,10 +78,10 @@ function noise(size: number, seed: number) {
 }
 
 test('the windowed search, inline and on workers, gives the previous loop\'s verdict at every window boundary and decoding', async t => {
-  const root = await scratch(); t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const root = await scratch(t);
   const author = 'C:/Users/Build-Author/checkouts/engine', unicode = 'C:/Users/Exämple/checkouts', roots = [author, unicode];
   const overlap = scanOverlap(roots), size = 6 * SCAN_WINDOW + 4321, pool = new RootScanPool(3);
-  t.after(() => pool.close());
+  onTeardown(t, () => pool.close());
   const spellings: [string, Buffer][] = [
     ['utf8', Buffer.from('c:\\USERS\\build-author\\checkouts\\engine\\object.cpp', 'utf8')],
     ['latin1', Buffer.from(unicode + '/source.cpp', 'latin1')],
@@ -121,10 +121,10 @@ test('the windowed search, inline and on workers, gives the previous loop\'s ver
 });
 
 test('a worker search stops on cancellation and on a read error, leaving no worker running', async t => {
-  const root = await scratch(); t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const root = await scratch(t);
   const file = path.join(root, 'large.dll'), roots = ['C:/Users/Build-Author/checkouts/engine'];
   await fs.writeFile(file, noise(8 * SCAN_WINDOW, 11));
-  const pool = new RootScanPool(2); t.after(() => pool.close());
+  const pool = new RootScanPool(2); onTeardown(t, () => pool.close());
   const cancelled = new AbortController(); setTimeout(() => cancelled.abort(new Error('stop native scan')), 20);
   await assert.rejects(rootLeak(file, roots, cancelled.signal, pool), /stop native scan/);
   assert.equal(pool.workers, 0, 'cancellation ends the workers');
@@ -136,7 +136,7 @@ test('a worker search stops on cancellation and on a read error, leaving no work
 });
 
 test('a reviewed supplier hash still allows its marker-scan path, never a root', async t => {
-  const root = await scratch(); t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const root = await scratch(t);
   const file = path.join(root, 'libcef.dll'), relative = 'runtime/libcef.dll';
   await fs.writeFile(file, 'C:\\Users\\supplier-builder\\chromium\\src\\base.cc');
   const hash = await digest(file);
@@ -146,7 +146,7 @@ test('a reviewed supplier hash still allows its marker-scan path, never a root',
 });
 
 test('verification skips only files verified with the same path, bytes, roots, reviewed hashes and verifier', async t => {
-  const root = await scratch(); t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const root = await scratch(t);
   const runtime = path.join(root, 'r-second'), rootA = 'C:/Users/Build-Author/checkouts/engine', rootB = 'D:/Dependencies/third_party';
   await fs.mkdir(runtime);
   await fs.writeFile(path.join(runtime, 'app-host.exe'), 'host bytes v2');

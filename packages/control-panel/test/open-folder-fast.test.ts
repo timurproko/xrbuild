@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('opening a folder answers at once: it never waits for the plugin discovery scan other writes start with', async t => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'open-folder-')); t.after(() => fs.rm(workspace, { recursive: true, force: true }));
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'open-folder' });
   const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const server = createServer({ repo, workspace, port });
-  t.after(() => server.close());
+  onTeardown(t, () => server.close());
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   const synced: boolean[] = [], opened: string[] = [];
   server.panel.synchronizePluginServices = async (force = false) => { synced.push(force); await new Promise(r => setTimeout(r, 1000)); };

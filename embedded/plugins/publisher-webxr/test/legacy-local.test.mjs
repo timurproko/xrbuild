@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import {tree} from '../src/local-service.mjs';
 import {reviewLegacyLocal,importLegacyLocal} from '../src/legacy-local.mjs';
 const candidate=path.resolve(import.meta.dirname,'..'),scratch=process.env.XRB_TEST_ROOT;
 if(!path.isAbsolute(scratch??''))throw Error('Explicit private test scratch required');
 const id='11111111-1111-4111-8111-111111111111';
-async function fixture(t){await fs.mkdir(scratch,{recursive:true});const root=await fs.mkdtemp(path.join(scratch,'legacy-import-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));const workspace=path.join(root,'user'),configRoot=path.join(workspace,'config/plugins/publisher-webxr');await fs.mkdir(configRoot,{recursive:true});const context={workspace,plugin:{id:'publisher-webxr',key:'bundled:publisher-webxr',sourceRoot:candidate},config:{file:path.join(configRoot,'config.json'),values:{localPort:8443}}};
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
+async function fixture(t){const root=await temporaryDirectory(t,{prefix:'legacy-import'});const workspace=path.join(root,'user'),configRoot=path.join(workspace,'config/plugins/publisher-webxr');await fs.mkdir(configRoot,{recursive:true});const context={workspace,plugin:{id:'publisher-webxr',key:'bundled:publisher-webxr',sourceRoot:candidate},config:{file:path.join(configRoot,'config.json'),values:{localPort:8443}}};
   const source=path.join(workspace,'.xrb/local-publication'),route=path.join(source,'site/apps/demo');await fs.mkdir(route,{recursive:true});await fs.writeFile(path.join(route,'index.html'),'retained');const content=await tree(route),releaseId='abc-'+content.digest.slice(0,12),release=path.join(source,'releases',id,releaseId);await fs.mkdir(path.dirname(release),{recursive:true});await fs.cp(route,release,{recursive:true});const record={id,slug:'demo',publishedMs:10,releaseId,version:'1.0.0'};
   await fs.writeFile(path.join(source,'inventory.json'),JSON.stringify({publications:[record]}));await fs.writeFile(path.join(source,'releases',id,'catalog.json'),JSON.stringify({releases:[{releaseId,version:'1.0.0',digest:content.digest,createdMs:9}],requested:{releaseId,at:10}}));return{root,workspace,context,source,route,release,releaseId,target:path.join(workspace,'.xrb/publication/publisher-webxr/local')};
 }

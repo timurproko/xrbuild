@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs/promises';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import http from 'node:http';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
@@ -10,10 +11,9 @@ import { createServer } from '../src/server.ts';
 import { appLaunchUrl } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('real browser Escape only returns; explicit close relay rejects foreign sources', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const root = path.resolve(import.meta.dirname, '../../..'), artifacts = path.join(root, '.artifacts');
-  await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'preview-shell-'));
+test('real browser Escape only returns; explicit close relay rejects foreign sources', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const root = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'preview-shell' });
   for (const id of ['launcher', 'child']) {
     const project = path.join(workspace, 'projects/Apps', id), dist = path.join(project, 'dist');
     await fs.mkdir(dist, { recursive: true });
@@ -74,5 +74,5 @@ test('real browser Escape only returns; explicit close relay rejects foreign sou
       for (let i = 0; i < 30 && panel.panel.runner.state().phase !== 'idle'; i++) await sleep(100);
       assert.equal(panel.panel.runner.state().phase, 'idle', 'an explicit validated close still targets only its owned runner');
     });
-  } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });

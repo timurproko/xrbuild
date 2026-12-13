@@ -4,11 +4,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { sourceInputs, assertSourceEntries } from '../src/source-inputs.ts';
 import { buildInventory } from '../src/embedded-inputs.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function entryFixture(t: { after(fn: () => Promise<void>): void }, files: string[]) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'source-entries-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'source-entries' });
   for (const name of files) { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, 'export {};'); }
   return root;
 }
@@ -62,9 +61,7 @@ test('unprovable entry forms fail with package and manifest-field diagnostics', 
 });
 
 test('only fully accounted local-package mirror hardlinks receive the source-only exception', async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const owner = await fs.mkdtemp(path.join(scratch, 'source-links-'));
-  t.after(() => fs.rm(owner, { recursive: true, force: true }));
+  const owner = await temporaryDirectory(t, { prefix: 'source-links' });
   const source = path.join(owner, 'app'), helper = path.join(owner, 'helper');
   const mirror = path.join(source, 'node_modules/.pnpm/helper@file+..+helper/node_modules/helper');
   await fs.mkdir(helper); await fs.mkdir(mirror, { recursive: true });
@@ -80,9 +77,7 @@ test('only fully accounted local-package mirror hardlinks receive the source-onl
 });
 
 test('nested selected package mirrors are counted together without permitting unknown aliases', async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const owner = await fs.mkdtemp(path.join(scratch, 'source-nested-'));
-  t.after(() => fs.rm(owner, { recursive: true, force: true }));
+  const owner = await temporaryDirectory(t, { prefix: 'source-nested' });
   const source = path.join(owner, 'app'), helper = path.join(owner, 'helper'), child = path.join(helper, '.hidden/child');
   const parentMirror = path.join(source, 'node_modules/.pnpm/helper@file+..+helper/node_modules/helper/.hidden/child');
   const childMirror = path.join(source, 'node_modules/.pnpm/child@file+..+helper+.hidden+child/node_modules/child');
@@ -97,9 +92,7 @@ test('nested selected package mirrors are counted together without permitting un
 });
 
 test('a mirror-shaped location without a locked file dependency cannot authorize links', async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const owner = await fs.mkdtemp(path.join(scratch, 'source-unproven-'));
-  t.after(() => fs.rm(owner, { recursive: true, force: true }));
+  const owner = await temporaryDirectory(t, { prefix: 'source-unproven' });
   const source = path.join(owner, 'app'), helper = path.join(owner, 'helper');
   const mirror = path.join(source, 'node_modules/.pnpm/helper@file+..+helper/node_modules/helper');
   await fs.mkdir(helper); await fs.mkdir(mirror, { recursive: true });

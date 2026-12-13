@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { COMPONENT_RECIPE, COMPONENT_RECIPE_FILES } from '../src/embedded-inputs.ts';
 import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 /**
  * Per-package fingerprints carry COMPONENT_RECIPE instead of the panel's own build source files. When one of those
@@ -51,10 +52,7 @@ test('the build recipe version and the hash of the panel build source files were
 });
 
 test('the recipe hash ignores checkout line endings and changes with any recipe file', async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const copy = await fs.mkdtemp(path.join(scratch, 'recipe-'));
-  t.after(() => fs.rm(copy, { recursive: true, force: true }));
+  const copy = await temporaryDirectory(t, { prefix: 'recipe' });
   for (const relative of COMPONENT_RECIPE_FILES) {
     await fs.mkdir(path.dirname(path.join(copy, relative)), { recursive: true });
     await fs.writeFile(path.join(copy, relative), (await fs.readFile(path.join(REPO, relative), 'utf8')).replace(/\r?\n/g, '\r\n'));

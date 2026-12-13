@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runProcess, type JobContext } from '../src/jobs.ts';
 import { embeddedSnapshotRunner, embeddedStateRoot, embeddedTestEnvironment, inheritedTestRun, packageStoreKey, PACKAGE_STORE_COMPLETE } from '../src/embedded-inputs.ts';
 
@@ -17,9 +17,7 @@ const corepack = (args: string[], cwd: string, env: NodeJS.ProcessEnv = process.
  * network. Each `generation` copies it into a new working generation, as prepareEmbeddedSnapshot does.
  */
 async function fixture(t: TestContext) {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'package-store-')), core = path.join(root, 'core'), workspace = path.join(root, 'user'), template = path.join(root, 'template');
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'package-store' }), core = path.join(root, 'core'), workspace = path.join(root, 'user'), template = path.join(root, 'template');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   await write(path.join(core, 'embedded/package.json'), { private: true, packageManager: MANAGER });
   const dependency = path.join(root, 'dependency');

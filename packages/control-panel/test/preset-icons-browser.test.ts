@@ -5,20 +5,20 @@ import { test } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 // Every presets icon opens its menu on a real mouse press: the Run tab, the Run and Hands dialogs from Settings, and the
 // Hands and Debug pages. The menu must show on screen, not only exist hidden behind a page-wide close.
 test('every presets icon opens its menu on a real click', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
-  const artifacts = path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'preset-icons-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'preset-icons' });
   const dir = path.join(workspace, 'projects/unsorted/sample'); await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
   await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name: 'sample', kind: 'app', entry: 'dist', target: 'host', display: 'desktop', inputs: ['mouse', 'keyboard', 'hand'] }));
   await fs.writeFile(path.join(dir, 'dist/index.html'), '<title>sample</title>');
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  t.after(async () => { await server.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   const post = (url: string, body: object, method = 'POST') => fetch(server.url + url, { method, headers: { origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
   // A Hands preset for the app, so its Settings show Hands with the gear enabled.
   const hands = await fetch(server.url + 'api/hands/presets').then(r => r.json());

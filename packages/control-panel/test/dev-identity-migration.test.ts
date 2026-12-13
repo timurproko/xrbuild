@@ -5,15 +5,12 @@ import path from 'node:path';
 import { IdentityProvenanceRefusal, MIGRATION_RECEIPT, preserveLegacyDevIdentities, recoverDevelopmentIdentityStore } from '../src/dev-identity-migration.ts';
 import { developmentIdentityRoot, developmentLineage, developmentStoreReference, privateRestriction, readDevelopmentIdentityIndex, type PrivateRestriction } from '../src/dev-identity-store.ts';
 import { prepareDevSnapshot } from '../src/dev-workspace.ts';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const SIGNING = path.join('workspace', 'config', 'plugins', 'platform-headset', 'signing');
 // Synthetic material only. Fixtures stay under this checkout's ignored scratch, so the store adds no exclude rule.
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const base = await fs.realpath(await fs.mkdtemp(path.join(scratch, 'dev-migrate-')));
-  t.after(() => fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const base = await fs.realpath(await temporaryDirectory(t, { prefix: 'dev-migrate' }));
   const home = path.join(base, 'home'), restrict: PrivateRestriction = async () => {};
   const sandbox = async (name: string, receipt: object, keys: Record<string, Record<string, string>>) => {
     const root = path.join(base, name);

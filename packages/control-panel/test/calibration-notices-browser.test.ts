@@ -6,6 +6,7 @@ import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const cases = {
   'plugin-missing': { available: false, reason: 'Calibration plugin is not installed or is disabled; enable it in Plugins.', recovery: 'plugins' },
@@ -22,9 +23,8 @@ const cases = {
   ready: { available: true, reason: 'Connect to check depth cameras.' },
 };
 
-test('Calibration prerequisite notices retain result access and use shared explicit Rebuild recovery', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async () => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'cal-notices-')), port = await freePort();
+test('Calibration prerequisite notices retain result access and use shared explicit Rebuild recovery', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'cal-notices' }), port = await freePort();
   const app = createServer({ repo: REPO, workspace, port });
   await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
   try { await withBrowser(async browser => {
@@ -91,5 +91,5 @@ test('Calibration prerequisite notices retain result access and use shared expli
     await shot('two-cameras-required'); await browser.evaluate('disposeMock()');
     assert.equal(app.panel.jobs.list().length, 0, 'all browser maintenance was simulated');
     await assert.rejects(fs.stat(path.join(workspace, 'config')), /ENOENT/);
-  }); } finally { await app.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  }); } finally { await app.close(); }
 });

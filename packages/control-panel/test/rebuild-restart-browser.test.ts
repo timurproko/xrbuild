@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('Rebuild refuses browser restart/preflight races without a failed dialog and wraps real failure summaries', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'rebuild-restart-browser-'));
+  const root = await temporaryDirectory(t, { prefix: 'rebuild-restart-browser' });
   const panel = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/design', panel.url).href, `!!document.xrbStatusBar`);

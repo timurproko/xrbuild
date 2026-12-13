@@ -13,13 +13,14 @@ import { decodeMessage } from '@app/runtime';
 import { handsMessage, openHand } from '@xr-build/sdk/testing';
 import { poseAt } from '@xr-build/sdk/testing';
 import { summarizeMotion, rejectionReason, percentiles } from '@xr-build/sdk/testing';
+import { drainProcessScope, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from '../browser-fixture.ts';
 const out = process.env.XRB_PROOF_DIR;
 if (!out || !process.env.XRB_TEST_MESH_SUPERVISOR || !process.env.XRB_TEST_BROWSER) throw new Error('Explicit owned proof/test paths, fake supervisor and disposable browser required');
 await fs.mkdir(out, { recursive: true });
 const profile = process.env.XRB_BENCH_PROFILE ?? 'heavy', omissions = process.env.XRB_BENCH_OMISSIONS ?? 'none';
 const seconds = Number(process.env.XRB_BENCH_SECONDS ?? 5);
-const core = path.resolve(import.meta.dirname, '../../../..'), workspace = await fs.mkdtemp(path.join(out, 'wall-workspace-')), port = await freePort();
+const core = path.resolve(import.meta.dirname, '../../../..'), workspace = await temporaryDirectory(undefined, { prefix: 'wall-workspace' }), port = await freePort();
 const app = createServer({ repo: core, workspace, port }); app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
 const runs = Array.from({ length: 3 }, () => new HandMeshRun(() => [new URL(app.url).origin], () => {}, { supervisor: process.env.XRB_TEST_MESH_SUPERVISOR }));
 // Bench-only observation around actual dispatch/completion; no product telemetry or wire extension.
@@ -111,7 +112,7 @@ try {
   });
 } finally {
   const stopped = await Promise.allSettled(runs.map(r => r.stop()));
-  await app.close(); await fs.rm(workspace, { recursive: true, force: true });
+  await app.close(); await drainProcessScope();
   const failure = stopped.find(r => r.status === 'rejected');
   if (failure?.status === 'rejected') throw failure.reason;
 }

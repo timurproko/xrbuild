@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { discoverProjects } from '../src/projects.ts';
 import { projectIconSource } from '../src/project-icons.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { embeddedWorkspacePlan } from '../src/embedded-workspace.ts';
 import { createProject, createProjectWorkspace, createWorkspace, importPluginSample, isWorkspace, PLUGIN_PROJECTS_SECTION, ProjectRefused, STARTER_APP, writeEditorConfig } from '../src/workspace.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-const tmp = () => fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'xrb-ws-'));
+const tmp = (t: TestContext) => temporaryDirectory(t, { prefix: 'xrb-ws' });
 
-test('a new workspace gets the standard layout and a starter app the panel lists', async () => {
-  const ws = await tmp();
+test('a new workspace gets the standard layout and a starter app the panel lists', async t => {
+  const ws = await tmp(t);
   assert.equal(await isWorkspace(ws), false);
   const added = await createWorkspace(REPO, ws);
   assert.ok(added.includes('.gitignore') && added.includes('pnpm-workspace.yaml') && added.includes(`projects/unsorted/${STARTER_APP}/app.json`));
@@ -41,8 +41,8 @@ test('a new workspace gets the standard layout and a starter app the panel lists
   assert.doesNotMatch(vite, /XRB_CAMERA_PROJECTION|__XRB_CAMERA_PROJECTION__/);
 });
 
-test('a separate project repository omits private integration folders', async () => {
-  const ws = await tmp();
+test('a separate project repository omits private integration folders', async t => {
+  const ws = await tmp(t);
   const added = await createProjectWorkspace(REPO, ws);
   assert.ok(added.includes('pnpm-workspace.yaml'));
   assert.ok(added.includes(`projects/unsorted/${STARTER_APP}/app.json`));
@@ -50,8 +50,8 @@ test('a separate project repository omits private integration folders', async ()
   assert.deepEqual((await fs.readFile(path.join(ws, 'pnpm-workspace.yaml'), 'utf8')).trim().split(/\r?\n/), ['packages:', '  - projects/*/*', "  - '!projects/archive/**'"]);
 });
 
-test('creating into an existing folder only adds what is missing', async () => {
-  const ws = await tmp();
+test('creating into an existing folder only adds what is missing', async t => {
+  const ws = await tmp(t);
   await fs.writeFile(path.join(ws, '.gitignore'), 'mine\n');
   await fs.mkdir(path.join(ws, 'projects', 'unsorted', STARTER_APP), { recursive: true });
   await fs.writeFile(path.join(ws, 'projects', 'unsorted', STARTER_APP, 'notes.txt'), 'keep');
@@ -62,8 +62,8 @@ test('creating into an existing folder only adds what is missing', async () => {
   assert.equal(await fs.readFile(path.join(ws, 'projects', 'unsorted', STARTER_APP, 'notes.txt'), 'utf8'), 'keep');
 });
 
-test('a new project takes its name, and an existing folder or a bad name is refused', async () => {
-  const ws = await tmp();
+test('a new project takes its name, and an existing folder or a bad name is refused', async t => {
+  const ws = await tmp(t);
   await createProject(REPO, ws, 'globe', 'Globe <Demo>');
   const m = JSON.parse(await fs.readFile(path.join(ws, 'projects', 'unsorted', 'globe', 'app.json'), 'utf8'));
   assert.equal(m.name, 'Globe <Demo>');
@@ -73,10 +73,7 @@ test('a new project takes its name, and an existing folder or a bad name is refu
 });
 
 test('New project retains the canonical template after embedded starter retirement and never cleans personal state', async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const ws = await fs.mkdtemp(path.join(scratch, 'new-template-'));
-  t.after(() => fs.rm(ws, { recursive: true, force: true }));
+  const ws = await temporaryDirectory(t, { prefix: 'new-template' });
   const preserved = path.join(ws, '.xrb/embedded-projects/retired/recording.txt');
   await fs.mkdir(path.dirname(preserved), { recursive: true }); await fs.writeFile(preserved, 'preserve personal state');
   await createProject(REPO, ws, 'test', 'Test', 'combined');
@@ -104,7 +101,7 @@ test('New project retains the canonical template after embedded starter retireme
 });
 
 test('a plugin sample imports as an independent project in the plugins section', async t => {
-  const ws = await tmp(), source = path.join(ws, 'source');
+  const ws = await tmp(t), source = path.join(ws, 'source');
   await fs.mkdir(path.join(source, 'src'), { recursive: true });
   await fs.mkdir(path.join(source, 'node_modules', 'linked'), { recursive: true });
   await fs.mkdir(path.join(source, 'dist'), { recursive: true });
@@ -150,8 +147,8 @@ test('a plugin sample imports as an independent project in the plugins section',
   assert.ok(!(await fs.readdir(path.join(ws, 'projects', PLUGIN_PROJECTS_SECTION))).some((name) => name.startsWith('.broken.')));
 });
 
-test('the editor config maps the SDK names to the core sources', async () => {
-  const ws = await tmp();
+test('the editor config maps the SDK names to the core sources', async t => {
+  const ws = await tmp(t);
   assert.equal(await writeEditorConfig(REPO, ws), true);
   const c = JSON.parse(await fs.readFile(path.join(ws, 'jsconfig.json'), 'utf8'));
   const sdk = c.compilerOptions.paths['@xr-build/sdk'][0];

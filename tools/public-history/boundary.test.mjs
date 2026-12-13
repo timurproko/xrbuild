@@ -4,13 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
 
 const core = fileURLToPath(new URL('../../', import.meta.url));
 test('ordinary core staging excludes an independent private clone and has no LFS-only hook requirement', (t) => {
-  const scratch = path.join(core, '.artifacts');
-  fs.mkdirSync(scratch, { recursive: true });
-  const root = fs.mkdtempSync(path.join(scratch, 'boundary-test-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const root = temporaryDirectorySync(t, { prefix: 'boundary-test' });
   const g = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim();
   g('init', '--quiet');
   fs.copyFileSync(path.join(core, '.gitignore'), path.join(root, '.gitignore'));

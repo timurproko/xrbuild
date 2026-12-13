@@ -2,15 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { Panel } from '../src/panel.ts';
 import { EventHub } from '../src/http.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('Rebuild clears the dev server dependency cache, so the next dev start uses current dependencies', { timeout: 120000 }, async t => {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/rebuild-dev-cache-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'rebuild-dev-cache' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace'), dir = path.join(workspace, 'projects/Unsorted/demo');
   await fs.mkdir(core, { recursive: true });
   await fs.mkdir(path.join(dir, 'node_modules/.vite/deps'), { recursive: true });
@@ -27,9 +25,7 @@ test('Rebuild clears the dev server dependency cache, so the next dev start uses
 });
 
 test('Rebuild refreshes a local file: dependency whose files were replaced since the last install', { timeout: 180000 }, async t => {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/rebuild-local-dep-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'rebuild-local-dep' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace'), dir = path.join(workspace, 'projects/Unsorted/demo'), lib = path.join(dir, 'lib');
   await fs.mkdir(core, { recursive: true }); await fs.mkdir(lib, { recursive: true });
   await fs.writeFile(path.join(workspace, 'package.json'), JSON.stringify({ name: 'ws', private: true, packageManager: 'pnpm@9.15.9' }));

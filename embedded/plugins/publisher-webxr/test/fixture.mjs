@@ -1,8 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createProductionPublisher } from '../src/production.mjs';
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
 /** Disposable bare repository, seeded site, simulated public origin and a publisher wired to them. */
 export const config = { origin: 'https://example.test', repository: 'example/site', branch: 'apps', seedBranch: 'gh-pages', routePrefix: 'apps', verifyTimeoutMs: 15 };
@@ -13,9 +16,7 @@ export async function fixture(t, options = {}) {
   const fixtureConfig = options.config ?? config;
   const scratch = process.env.XRB_TEST_ROOT;
   if (!scratch || !path.isAbsolute(scratch)) throw new Error('Explicit private test scratch required');
-  await fs.mkdir(scratch, {recursive:true});
-  const root = await fs.mkdtemp(path.join(scratch, 'publisher-pages-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'publisher-pages' });
   const remote = path.join(root, 'remote.git'), seed = path.join(root, 'seed');
   await fs.mkdir(seed);
   git(root, 'init', '--bare', remote);

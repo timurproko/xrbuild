@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { Readable } from 'node:stream';
 import { meshSetupOwners, meshSetupPlan, installMeshSetup, MeshSetupUnavailable, setupProgress, formatSetupProgress, neededKind, receiveMeshSetupInput, meshSetupInputRoot } from '../src/hand-mesh-setup.ts';
 import { handMeshRegistry } from '../src/hand-mesh-plugins.ts';
@@ -21,8 +21,8 @@ export function plan(options) { globalThis.fixturePlan = options; return { conse
 export async function status(options) { globalThis.fixtureStatus = options; return { cpu: { installed: false } }; }
 export async function install(options) { globalThis.fixtureInstall = options; options.onProgress({ step: 'download', done: 1048576, total: 2097152 }); options.onProgress({ step: 'self-check' }); }`;
 
-test('post-processing plugins offer their prerequisite setup and stay selectable before it runs', async () => {
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-mesh-setup-')), plugin = path.join(workspace, 'plugins', 'fixture-mesh');
+test('post-processing plugins offer their prerequisite setup and stay selectable before it runs', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'xrb-mesh-setup' }), plugin = path.join(workspace, 'plugins', 'fixture-mesh');
   try {
     await fs.mkdir(path.join(plugin, 'setup'), { recursive: true });
     await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Fixture mesh', type: 'plugin', version: '1.0.0', exports: { 'mesh-runtime-setup': './setup/runtime-setup.mjs' }, handMesh }));
@@ -52,7 +52,6 @@ test('post-processing plugins offer their prerequisite setup and stay selectable
     assert.match(restartBlocker(['mesh-setup']) ?? '', /post-processing install/);
   } finally {
     delete (globalThis as any).fixtureInstall;
-    await fs.rm(workspace, { recursive: true, force: true });
   }
 });
 
@@ -78,8 +77,8 @@ test('a setup with install kinds needs the kind its saved settings call for', as
   assert.equal(await neededKind({ plan: () => ({}) as any, install: async () => {} }, {}), null, 'no declared kinds: the single setup');
 });
 
-test('a runtime prepared for an older plugin version needs setup, and Install re-checks it without downloading', async () => {
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-mesh-stale-')), plugin = path.join(workspace, 'plugins', 'fixture-mesh'), userRoot = path.join(workspace, 'user');
+test('a runtime prepared for an older plugin version needs setup, and Install re-checks it without downloading', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'xrb-mesh-stale' }), plugin = path.join(workspace, 'plugins', 'fixture-mesh'), userRoot = path.join(workspace, 'user');
   const runtime = path.join(userRoot, 'plugins', 'fixture-mesh', 'g1');
   try {
     await fs.mkdir(path.join(plugin, 'setup'), { recursive: true }); await fs.mkdir(path.join(runtime, 'python'), { recursive: true });
@@ -107,12 +106,11 @@ test('a runtime prepared for an older plugin version needs setup, and Install re
     assert.match(lines.at(-1) ?? '', /ready/);
   } finally {
     delete (globalThis as any).fixtureRefresh; delete (globalThis as any).fixtureInstall;
-    await fs.rm(workspace, { recursive: true, force: true });
   }
 });
 
-test('a setup can ask for a local file: the plan names it, the copy stays private and reaches install as from', async () => {
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-mesh-input-')), plugin = path.join(workspace, 'plugins', 'fixture-mesh'), userRoot = path.join(workspace, 'user');
+test('a setup can ask for a local file: the plan names it, the copy stays private and reaches install as from', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'xrb-mesh-input' }), plugin = path.join(workspace, 'plugins', 'fixture-mesh'), userRoot = path.join(workspace, 'user');
   try {
     await fs.mkdir(path.join(plugin, 'setup'), { recursive: true });
     await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Fixture mesh', type: 'plugin', version: '1.0.0', exports: { 'mesh-runtime-setup': './setup/runtime-setup.mjs' }, handMesh }));
@@ -130,7 +128,6 @@ test('a setup can ask for a local file: the plan names it, the copy stays privat
     assert.deepEqual(await fs.readdir(meshSetupInputRoot(userRoot)), [path.basename(received.file)], 'a rejected copy leaves nothing behind');
   } finally {
     delete (globalThis as any).fixtureInstall;
-    await fs.rm(workspace, { recursive: true, force: true });
   }
 });
 

@@ -13,9 +13,11 @@ const ready = !!process.env.XRB_TEST_BROWSER && !!process.env.XRB_PLUGIN_API;
 
 test('real library UI: empty/list, singular selection, actual name editor, persistent range, named confirmation and unavailable Play', { skip: !ready, timeout: 90000 }, async t => {
   const base = process.env.XRB_TEST_ROOT; if (!base) throw new Error('Tests require XRB_TEST_ROOT');
-  await fs.mkdir(base, { recursive: true }); const home = await fs.mkdtemp(path.join(base, 'recorder-ui-'));
+  await fs.mkdir(base, { recursive: true });
+  const { temporaryDirectory, onTeardown } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
+  const home = await temporaryDirectory(t, { prefix: 'recorder-ui' });
   const library = new RecordingLibrary(home), server = await panelFixture(home);
-  t.after(async () => { await server.close(); await fs.rm(home, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   const { withBrowser } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing')).href);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async expression => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await pause(40); } assert.fail(`Timed out: ${expression}`); };

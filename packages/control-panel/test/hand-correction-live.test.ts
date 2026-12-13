@@ -16,17 +16,17 @@ import { readHandsState } from '../src/hands-state.ts';
 import { readHandPreset, readHandPresetsState, mutateHandPresets } from '../src/hands-presets-state.ts';
 import { correctionChoice } from '../src/hand-correction-state.ts';
 import { portableHostConfig } from '../src/package-content.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 const selected = { owner: 'core', id: 'experimental-refiner' };
 async function fixture(t: import('node:test').TestContext) {
-  const parent = process.env.XRB_TEST_ROOT ?? '.artifacts'; await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'correction-live-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'correction-live' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   await fs.mkdir(core); await fs.mkdir(workspace);
-  return { root, core, workspace, cleanup: () => fs.rm(root, { force: true, recursive: true, maxRetries: 20, retryDelay: 100 }) };
+  return { root, core, workspace };
 }
 test('correction defaults, preset copies and revision-safe API edits preserve independent state and route only to bound consumers', async t => {
   const f = await fixture(t), port = await freePort(), app = createServer({ repo: f.core, workspace: f.workspace, port }), panel = app.panel as any;
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
-  t.after(async () => { panel.runner.s.phase = 'idle'; await app.close(); await f.cleanup(); });
+  onTeardown(t, async () => { panel.runner.s.phase = 'idle'; await app.close(); });
   const origin = `http://127.0.0.1:${port}`;
   const request = async (method = 'GET', suffix = '', body?: object) => { const r = await fetch(origin + '/api/hands/correction' + suffix, { method, headers: { origin, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, data: await r.json() as any }; };
   let snapshot = (await request()).data; assert.equal(snapshot.choice.selected, null); assert.equal(snapshot.plugins[0].label, 'Corrective skeleton');
@@ -52,7 +52,7 @@ test('correction defaults, preset copies and revision-safe API edits preserve in
   assert.throws(() => correctionChoice({ version: 1, selected, settings: { '../bad': {} } }));
 });
 test('checked plugin bundles are immutable working artifacts, retire with run and do not evaluate discovery code', async t => {
-  const f = await fixture(t), plugin = path.join(f.workspace, 'plugins/example'); t.after(f.cleanup); await fs.mkdir(path.join(plugin, 'dist'), { recursive: true });
+  const f = await fixture(t), plugin = path.join(f.workspace, 'plugins/example'); await fs.mkdir(path.join(plugin, 'dist'), { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Example', type: 'plugin', version: '1.0.0', handCorrection: { version: 1, id: 'clean', label: 'Clean', module: 'dist/main.js', filteringPolicy: 'pre-filter', settingsVersion: 1, settings: [] } }));
   await fs.writeFile(path.join(plugin, 'dist/main.js'), `import { policy } from './helper.js'; export default { filteringPolicy: policy, create(){ throw Error('not evaluated'); } };`);
   await fs.writeFile(path.join(plugin, 'dist/helper.js'), `export const policy = 'pre-filter';`);

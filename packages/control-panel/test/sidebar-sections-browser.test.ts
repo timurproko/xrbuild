@@ -4,12 +4,11 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('sidebar combines origins, hides empty groups and retains section action indices', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(REPO, '.artifacts/sidebar-sections-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'sidebar-sections' });
   const core = path.join(workspace, 'core');
   const project = async (root: string, rel: string) => {
     const dir = path.join(root, 'projects', rel);
@@ -27,7 +26,7 @@ test('sidebar combines origins, hides empty groups and retains section action in
   ] }));
   const port = await freePort(), panel = createServer({ repo: core, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); });
+  onTeardown(t, () => panel.close());
   const library = async () => (await (await fetch(`${panel.url}api/projects`)).json()) as any;
   await withBrowser(async ({ evaluate, navigate }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };

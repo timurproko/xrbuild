@@ -21,6 +21,7 @@ import { REPO } from '../src/env.ts';
 import { PanelExtensions } from '../src/panel-extensions.ts';
 import { randomUUID } from 'node:crypto';
 import { finishRecordedInputFixture } from './recorded-input-fixture-cleanup.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 const runtime = process.env.XRB_TEST_RECORDED_INPUT_HOST ?? process.env.XRB_TEST_PUBLISHED_HOST ?? (process.env.XRB_TEST_NATIVE_WORKSPACE ? (await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE)).releaseDir : undefined);
 const enabled = process.platform === 'win32' && !!runtime;
 const conformanceTracks = recordedInputConformanceV1.tracks, order = recordedInputConformanceV1.cases.find(c => c.id === 'global-equal-time-order')!;
@@ -33,8 +34,7 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false, 
   assert.ok(runtime, 'Native runtime is required in this explicit lane');
   // Mouse mode: one real mouse track bound to the real managed adapter and native CEF sink.
   const tracks = hands ? conformanceTracks.filter(t => t.kind === 'hands' || mouse && t.kind === 'mouse').map(t => t.kind === 'hands' ? ({ ...t, mode: 'raw', stage: 'provider-publication', stateRecords: 1 as const }) : t) : mouse ? conformanceTracks.filter(t => t.kind === 'mouse') : conformanceTracks;
-  const scratch = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'recorded-cef-'));
+  const root = await temporaryDirectory(t, { prefix: 'recorded-cef' });
   const bundle = await build({ entryPoints: [path.join(REPO, 'packages/control-panel/test/recorded-input-cef-page.ts')], bundle: true, format: 'iife', platform: 'browser', write: false, alias: { three: path.dirname(path.dirname(createRequire(createRequire(import.meta.url).resolve('@app/runtime')).resolve('three'))) }, define: { __RECORDED_INPUT_FIXTURE_TRACKS__: JSON.stringify(tracks), __RECORDED_INPUT_FIXTURE_MOUSE__: JSON.stringify(mouse), __RECORDED_INPUT_FIXTURE_HANDS__: JSON.stringify(!!hands) } });
   const snapshots = new Map<string, any>(), commands = new Map<string, object[]>(); let commandId = 0;
   const server = http.createServer((req, res) => {
@@ -83,7 +83,7 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false, 
     const id = ++commandId; commands.set(page, [...commands.get(page) ?? [], { type, id, ...fields }]);
     if (acknowledge) await wait(() => (snapshots.get(page)?.lastCommand ?? 0) >= id);
   };
-  t.after(async () => {
+  onTeardown(t, async () => {
     // Join only our fixture process. Never discover/kill a tracker, host singleton or external browser.
     let exitPage = '/root';
     await finishRecordedInputFixture([
@@ -744,7 +744,7 @@ function mouseClip(events: [number, string, object, string?][], complete: boolea
     integrity: { endMs: 100, reason: complete ? null : 'verified-prefix' }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 }, tracks: extraHands ? [mouse, hands] : [mouse] };
 }
 async function recorder(t: any, f: Awaited<ReturnType<typeof setup>>, clip: ReturnType<typeof mouseClip>, writer = false) {
-  const home = await fs.mkdtemp(path.join(f.root, 'recorder-'));
+  const home = await temporaryDirectory(t, { prefix: 'recorder' });
   if (writer) {
     const plan = path.join(f.root, 'writer-plan.json'); await fs.writeFile(plan, JSON.stringify(clip));
     await promisify(execFile)(process.execPath, [path.join(REPO, 'embedded/plugins/hand-recorder/test/write-v3-fixture.mjs'), home, plan]);
@@ -759,7 +759,7 @@ async function recorder(t: any, f: Awaited<ReturnType<typeof setup>>, clip: Retu
   });
   const server = http.createServer((req, res) => { void extensions.handle(req, res).catch(e => { res.writeHead(e.status ?? 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); }); });
   server.listen(0, '127.0.0.1'); await once(server, 'listening'); const origin = `http://127.0.0.1:${(server.address() as any).port}`;
-  t.after(async () => { await extensions.close(); server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); });
+  onTeardown(t, async () => { await extensions.close(); server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); });
   const inventory = await extensions.status(); assert.deepEqual(inventory.problems, []); const route = inventory.extensions.find(e => e.key.endsWith(':hand-recorder'))!.api;
   const call = async (action = 'state', body?: object) => {
     const response = await fetch(origin + route + action, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });

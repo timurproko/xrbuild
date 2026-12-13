@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createHash } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { resolvePrerequisites, type DeliveryOwner } from '../src/delivery-prerequisites.ts';
 import { checkPluginDependency, prepareDeliveryDependencies, usedPluginDependencies } from '../src/delivery-dependency-setup.ts';
 import { createServer } from '../src/server.ts';
@@ -16,8 +16,7 @@ const MODEL = 'SURFACE MODEL';
 
 interface Options { graph?: boolean; exported?: boolean; body?: string; mesh?: boolean }
 async function fixture(t: TestContext, options: Options = {}) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'dependency-setup-')); t.after(() => fs.rm(root, { force: true, recursive: true }));
+  const root = await temporaryDirectory(t, { prefix: 'dependency-setup' });
   const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'surface'), dependencyRoot = path.join(workspace, 'deps');
   const write = async (name: string, value: unknown) => { const file = path.join(plugin, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   await write('xrb-plugin.json', { title: 'Surface', type: 'input', version: '1.0.0', ...(options.exported ? { exports: { 'delivery-dependency-setup': './package/prepare-deps.mjs' } } : {}) });
@@ -210,7 +209,7 @@ test('concurrent Builds share one preparation of the same dependency, and an unu
 test('the preparation list reports a missing plugin dependency for Build only, and its entry prepares it through the plugin', async t => {
   const f = await fixture(t, { exported: true, body: writeModels }), lines: string[] = [];
   const server = createServer({ repo: core, workspace: f.workspace, port: await freePort() });
-  t.after(() => server.close());
+  onTeardown(t, () => server.close());
   const list = server.panel.preparations, build = { action: 'package' as const, delivery: { owners: [f.owner], use: f.use } };
   const pending = await list.pending(build, ['delivery-runtimes', 'plugin-dependencies']);
   assert.deepEqual(pending.map(item => [item.entry.id, item.reason]), [['plugin-dependencies', 'workspace:surface: dependency surface-models is not prepared (surface/models/model.bin is missing).']]);
@@ -232,7 +231,7 @@ test('Cancel during the Build check of a large pinned dependency ends the job be
   await f.place({ 'sub/table.txt': 'TABLE' }); await fs.writeFile(path.join(f.dependencyRoot, 'surface/models/model.bin'), bytes);
   await fs.writeFile(lock, JSON.stringify({ ...JSON.parse(await fs.readFile(lock, 'utf8')), 'surface/models/model.bin': createHash('sha256').update(bytes).digest('hex') }));
   const server = createServer({ repo: core, workspace: f.workspace, port: await freePort() });
-  t.after(() => server.close());
+  onTeardown(t, () => server.close());
   const panel = server.panel as unknown as { prepareFor(ctx: JobContext, request: unknown, only?: readonly string[]): Promise<boolean>; jobs: typeof server.panel.jobs };
   const build = { action: 'package' as const, delivery: { owners: [f.owner], use: f.use } };
   let checks = 0;

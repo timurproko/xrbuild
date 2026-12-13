@@ -6,15 +6,15 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('Apps and Design Main use the same layout templates, card rhythm and document scrollbar track', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/design-layout-'));
+  const root = await temporaryDirectory(t, { prefix: 'design-layout' });
   await fs.mkdir(path.join(root, 'projects/unsorted/demo'), { recursive: true });
   await fs.writeFile(path.join(root, 'projects/unsorted/demo/xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app' }));
   const port = await freePort(), panel = createServer({ repo: REPO, workspace: root, port, developerMode: true });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, () => panel.close());
   for (let i = 0; i < 8; i++) await panel.panel.jobs.wait(panel.panel.jobs.start('web-build', null, `Fixture ${i}`, async ctx => ctx.line('Local job output')));
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };

@@ -5,7 +5,6 @@ import { test, type TestContext } from 'node:test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { HOST_RECEIPT, HOST_LOCK, HOST_PORTABLE_POLICY, writeHostReceipt } from '../src/host-artifacts.ts';
-import { REPO } from '../src/env.ts';
 import { resolvePluginCatalog, pluginOwnsPath } from '../src/extension-catalog.ts';
 import { savePluginPrefs } from '../src/plugin-manager.ts';
 import { NATIVE_RECEIPT } from '../src/plugin-artifacts.ts';
@@ -16,11 +15,10 @@ import { runProcess, type JobContext } from '../src/jobs.ts';
 import { Panel } from '../src/panel.ts';
 import { EventHub } from '../src/http.ts';
 import type { Project } from '../src/projects.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const artifacts = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'native-origins-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'native-origins' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'user'), embedded = path.join(core, 'embedded');
   await fs.mkdir(core); await fs.mkdir(workspace);
   const time = Date.now() - 100_000;

@@ -12,10 +12,11 @@ import { readHandsState, saveHandsState, saveHandAdjustments } from '../src/hand
 import { decodeMessage, type HandsMessage } from '@app/runtime';
 import { handsMessage } from '@app/runtime/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('actual plugin/Hands replay survives renderer/drawer closure, retains acquisition/current geometry and waits for post-Resume live capture', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/recorded-browser'); await fs.mkdir(root, { recursive: true });
-  const home = await fs.mkdtemp(path.join(root, 'home-')); await fs.mkdir(path.join(home, 'recordings'));
+  const home = await temporaryDirectory(t, { prefix: 'recorded-browser-home' }); await fs.mkdir(path.join(home, 'recordings'));
   await fs.writeFile(path.join(home, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'] }));
   const ids = [randomUUID(), randomUUID()], offsets = [0,500,1000,1500,2000,3000,4000,5000,7000,10000,15000,19000];
   let original: HandsMessage | null = null;
@@ -44,7 +45,7 @@ test('actual plugin/Hands replay survives renderer/drawer closure, retains acqui
     child.stdin.on('finish', child.exit); child.kill = child.exit; children.push(child); return child;
   };
   await new Promise<void>(r => app.server.listen(Number(new URL(app.url).port), '127.0.0.1', r));
-  t.after(async () => { await app.close(); await fs.rm(home, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => app.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
     // Test-only transport replaces no product driver: no process/DLL/device is launched by this fixture.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `

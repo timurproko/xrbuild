@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { once } from 'node:events';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const root=await fs.mkdtemp(path.join(REPO,'.artifacts/shared-controls-'));
+  const root=await temporaryDirectory(t,{prefix:'shared-controls'});
   const app=createServer({repo:REPO,workspace:root,port:await freePort()});
   app.panel.nativeProviders=async()=>({providers:[],error:null,rejected:[]});
   app.server.listen(app.port,'127.0.0.1');await once(app.server,'listening');
-  t.after(async()=>{await app.close();await fs.rm(root,{recursive:true,force:true,maxRetries:5});});
+  onTeardown(t,()=>app.close());
   return app;
 }
 

@@ -9,14 +9,13 @@ import test from 'node:test';
 import { REPO } from '../src/env.ts';
 import { nativeDependencyPaths, nativeDependencyRoot, nativeDependencyStatus } from '../src/native-dependencies.ts';
 import { canonicalFuturePath, nativeBinaryFingerprint } from '../src/plugin-artifacts.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const execute = promisify(execFile);
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 
 test('bridge build recipe uses verified workspace-only native dependencies and refuses an invalid cache', async t => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'bridge-cache-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'bridge-cache' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, value: string | Buffer) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, value); };
   await fs.mkdir(core); await fs.mkdir(workspace);
   const header = 'fixture checked header', lock = Buffer.from(JSON.stringify({ 'archive:cef': '1'.repeat(64), 'nlohmann/nlohmann/json.hpp': digest(header) })), sources = Buffer.from('// fixture pinned sources');

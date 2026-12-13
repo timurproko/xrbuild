@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import childProcess from 'node:child_process';
 import { test, type TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { handCorrectionDeclaration, handCorrectionSettings } from '../src/hand-correction-contract.ts';
 import { checkCorrectionModuleClosure, discoverHandCorrectionPlugins } from '../src/hand-correction-plugins.ts';
 import { pluginMeta } from '../src/plugin-manager.ts';
@@ -12,10 +13,8 @@ const declaration = () => ({ version: 1, id: 'anatomy', label: 'Skeleton correct
     { key: 'enabled', label: 'Enabled', type: 'boolean', default: true },
     { key: 'mode', label: 'Mode', type: 'select', default: 'normal', options: [{ value: 'normal', label: 'Normal' }] }] });
 async function fixture(t: TestContext) {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'hand-correction-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'hand-correction' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   await fs.mkdir(core); await fs.mkdir(workspace);
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
   async function install(origin = 'user', extra = {}) {
     const base = path.join(root, origin, 'plugins/example'); await fs.mkdir(path.join(base, 'dist'), { recursive: true });
     await fs.writeFile(path.join(base, 'dist/correction.js'), `export { create } from './helper.js'; throw new Error('Discovery evaluated correction');`);

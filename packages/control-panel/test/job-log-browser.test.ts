@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('all progress states copy full retained job logs at the same top-right position as Jobs', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async()=>{
-  const root=path.resolve(import.meta.dirname,'../../..'),parent=process.env.XRB_TEST_ROOT??path.join(root,'.artifacts');await fs.mkdir(parent,{recursive:true});
-  const workspace=await fs.mkdtemp(path.join(parent,'job-copy-')),port=await freePort(),panel=createServer({repo:root,workspace,port,developerMode:true});
+test('all progress states copy full retained job logs at the same top-right position as Jobs', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const root=path.resolve(import.meta.dirname,'../../..');
+  const workspace=await temporaryDirectory(t,{prefix:'job-copy'}),port=await freePort(),panel=createServer({repo:root,workspace,port,developerMode:true});
+  onTeardown(t,()=>panel.close());
   panel.panel.remoteUpdates.git=async()=>({code:1,output:''});
   const lines=Array.from({length:500},(_,i)=>`build line ${i}`);
   const job=panel.panel.jobs.start('web-build',null,'Copy fixture',async ctx=>{for(const line of lines)ctx.line(line);});
   await new Promise<void>(resolve=>setImmediate(resolve));
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
-  try {
     const list=await (await fetch(panel.url+'api/jobs')).json() as any;
     assert.equal(list.jobs[0].lines.length,200);
     const full=await (await fetch(panel.url+`api/jobs/${job.id}`)).json() as any;
@@ -48,5 +48,4 @@ test('all progress states copy full retained job logs at the same top-right posi
       for(let n=0;n<100&&await evaluate('copiedLog')!==lines.join('\n');n++)await sleep(20);
       assert.equal(await evaluate('copiedLog'),lines.join('\n'),'Jobs shares the same complete-log source');
     });
-  }finally{await panel.close();await fs.rm(workspace,{recursive:true,force:true,maxRetries:20,retryDelay:100});}
 });

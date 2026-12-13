@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -6,18 +6,17 @@ import { PanelExtensions } from '../src/panel-extensions.ts';
 import { RawHandPublicationBroker } from '../src/raw-hand-publications.ts';
 import { rawPacket } from './raw-hand.fixture.ts';
 import { createServer } from '../src/server.ts';
-import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-async function fixture(t: { after(fn: () => Promise<void>): void }, capabilities?: ConstructorParameters<typeof PanelExtensions>[2]) {
-  const base = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(base, { recursive: true });
-  const root = await fs.mkdtemp(path.join(base, 'extensions-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins/example');
+async function fixture(t: TestContext, capabilities?: ConstructorParameters<typeof PanelExtensions>[2]) {
+  const root = await temporaryDirectory(t, { prefix: 'extensions' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins/example');
   await fs.mkdir(core); await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', title: 'Example', version: '0.1.0', exports: { 'panel-extension': './server.mjs' } }));
   await fs.writeFile(path.join(plugin, 'browser.mjs'), 'export const version=1;export function mount(){}');
   await fs.writeFile(path.join(plugin, 'server.mjs'), `let starts=0;export function createPanelExtension(c){starts++;return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},request(action,method,body){if(action==='state')return {starts,version:c.version,aborted:c.signal.aborted,method,body};throw Error('unknown action')}}}`);
   const service = new PanelExtensions(core, workspace, capabilities);
-  t.after(async () => { await service.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => service.close());
   return { core, workspace, plugin, service };
 }
 
@@ -80,7 +79,7 @@ for (const action of ['close', 'invalidate'] as const) test(`${action} aborts pe
 test('unresponsive activation times out, does not retry on polls, and cannot strand startup', { timeout: 20000 }, async t => {
   const f = await gatedFixture(t), server = createServer({ repo: f.core, workspace: f.workspace, port: await freePort() });
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
-  t.after(() => server.close());
+  onTeardown(t, () => server.close());
   try {
     await bounded(server.panel.loadInitialServices(), 12000);
     assert.equal(f.probe.signal!.aborted, true);
@@ -139,7 +138,7 @@ test('same-origin extension HTTP operations and allowlisted browser files', asyn
   const f = await fixture(t), port = await freePort(), server = createServer({ repo: f.core, workspace: f.workspace, port });
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
-  t.after(() => server.close());
+  onTeardown(t, () => server.close());
   const origin = `http://127.0.0.1:${port}`;
   const descriptor = (await fetch(origin + '/api/panel-extensions').then(r => r.json())).extensions[0];
   const state = await fetch(origin + descriptor.api + 'state').then(r => r.json());
@@ -159,7 +158,7 @@ test('completed requests can leave owned background work that blocks idle restar
   let restarts = 0, quits = 0;
   server.panel.onRestart = () => { restarts++; }; server.panel.onQuit = () => { quits++; };
   await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
-  t.after(() => server.close());
+  onTeardown(t, () => server.close());
   const origin = `http://127.0.0.1:${server.port}`;
   const post = (route: string, body: object) => fetch(origin + route, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const descriptor = (await fetch(origin + '/api/panel-extensions').then(r => r.json())).extensions[0];

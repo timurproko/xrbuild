@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
 const until = async (evaluate: (js: string) => Promise<any>, js: string) => {
@@ -14,11 +14,10 @@ const until = async (evaluate: (js: string) => Promise<any>, js: string) => {
 };
 
 test('explicit Restart shows preparation past the old timeout, then replaces the current document', options, async t => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'restart-progress-'));
+  const root = await temporaryDirectory(t, { prefix: 'restart-progress' });
   const panel = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), developerMode: true, port: await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(new URL('/design', panel.url).href, `!!document.xrbStatusBar`);
     await evaluate(`window.__restartMarker=true;window.__mode='preparing';window.__advance=0;const actualNow=Date.now;Date.now=()=>actualNow()+__advance;const actualFetch=fetch;window.fetch=(url,init)=>{
@@ -41,11 +40,10 @@ test('explicit Restart shows preparation past the old timeout, then replaces the
 });
 
 test('a genuinely unavailable restart shows the whole recovery message without an ellipsis', options, async t => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'restart-failure-'));
+  const root = await temporaryDirectory(t, { prefix: 'restart-failure' });
   const panel = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/design', panel.url).href, `!!document.xrbStatusBar`);
@@ -68,12 +66,11 @@ test('a genuinely unavailable restart shows the whole recovery message without a
 // A launcher refresh or relaunch outside the browser puts the preparer on the panel's port under an open page.
 async function externalPreparation(t: any, name: string) {
   const { startPreparingPage } = await import('@xr-build/dev-panel/preparing');
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, name));
+  const root = await temporaryDirectory(t, { prefix: name });
   const port = await freePort(), config = { repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), developerMode: true, port };
   const listen = async () => { const panel = createServer(config); await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve)); return panel; };
   let panel: any = await listen(), preparer: any = null;
-  t.after(async () => { await preparer?.close(); await panel?.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  onTeardown(t, async () => { await preparer?.close(); await panel?.close(); });
   return {
     url: panel.url as string,
     async prepare() { await panel.close(); panel = null; preparer = await startPreparingPage({ port, ui: path.join(REPO, 'packages/control-panel/ui') }); preparer.phase(1); },
@@ -82,7 +79,7 @@ async function externalPreparation(t: any, name: string) {
 }
 
 test('Restart clicked while the panel is being prepared outside the browser follows the preparation, never failing', options, async t => {
-  const panel = await externalPreparation(t, 'restart-external-');
+  const panel = await externalPreparation(t, 'restart-external');
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(panel.url, `!!document.xrbStatusBar && !!document.querySelector('[data-status-item="restart"]')`);
     await evaluate(`window.__staleMarker=true`);
@@ -100,7 +97,7 @@ test('Restart clicked while the panel is being prepared outside the browser foll
 });
 
 test('an open page whose server goes into preparation shows the progress by itself and lands on the fresh page', options, async t => {
-  const panel = await externalPreparation(t, 'restart-stale-');
+  const panel = await externalPreparation(t, 'restart-stale');
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(panel.url, `!!document.xrbStatusBar && !!document.xrbConsole`);
     await evaluate(`window.__staleMarker=true`);

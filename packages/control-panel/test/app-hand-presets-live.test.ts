@@ -7,14 +7,14 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { readHandPreset, readHandPresetsState, mutateHandPresets, writeHandPresetState } from '../src/hands-presets-state.ts';
 import { LiveHands } from '../src/hands-live.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('profile and mesh delivery report only the run own preset; rename/delete never mutate its envelope', async t => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'preset-live-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'preset-live' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const port = await freePort(), app = createServer({ repo: core, workspace, port }), panel = app.panel as any;
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
-  t.after(async () => { panel.runner.s.phase = 'idle'; await app.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, async () => { panel.runner.s.phase = 'idle'; await app.close(); });
   const add = async (name: string) => (await mutateHandPresets(core, workspace, 'add', undefined, { name, revision: (await readHandPresetsState(core, workspace)).revision })).selected;
   const a = await add('A'), b = await add('B');
   for (const id of [a, b]) await writeHandPresetState(core, workspace, id, (await readHandPreset(core, workspace, id)).state.revision, () => ({ provider: { owner: 'core', id: 'webxr' } }));

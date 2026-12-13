@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 const pages=[['Apps','/','/api/projects'],['Plugins','/plugins/','/api/plugins/manage'],['Settings','/settings/','/api/plugins/manage'],['Hands','/hands/','/api/hands'],['Debug','/debug/','/api/debug'],['Cameras','/calibration/','/api/calibration'],['Design','/design?case=main','/design-system/components.html']];
 for(const [name,route,held]of pages)test(`${name} uses delayed Loading until its page content and resources are ready`,{skip:!process.env.XRB_TEST_BROWSER,timeout:45000},async t=>{
-  const root=await fs.mkdtemp(path.join(REPO,'.artifacts/page-loading-')),app=createServer({repo:REPO,workspace:root,port:await freePort()});
+  const root=await temporaryDirectory(t,{prefix:'page-loading'}),app=createServer({repo:REPO,workspace:root,port:await freePort()});
   app.panel.nativeProviders=async()=>({providers:[],error:null,rejected:[]});app.server.listen(app.port,'127.0.0.1');await once(app.server,'listening');
-  t.after(async()=>{await app.close();await fs.rm(root,{recursive:true,force:true,maxRetries:5});});
+  onTeardown(t,()=>app.close());
   await withBrowser(async({evaluate,send})=>{
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch,pending=[];let released=false;globalThis.__bootErrors=[];addEventListener('error',e=>__bootErrors.push(e.message));addEventListener('unhandledrejection',e=>__bootErrors.push(String(e.reason)));globalThis.__heldRequests=0;globalThis.releasePageData=()=>{released=true;for(const resume of pending)resume();};globalThis.fetch=(input,...args)=>{const url=new URL(typeof input==='string'?input:input.url,location.href);if(!released&&url.pathname===${JSON.stringify(held)}){__heldRequests++;return new Promise(resolve=>pending.push(()=>resolve(original(input,...args))));}return original(input,...args);};})();`});
     // The normal navigate helper intentionally waits for workspace readiness; here we inspect loading itself.

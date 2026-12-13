@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { inspectZip } from '../src/artifact-zip.ts';
 import { archiveVerifiedFolder, withTargetAccess } from '../src/target-access.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const collect = async (file: string) => {
   const members: Record<string, string> = {};
@@ -14,8 +14,7 @@ const collect = async (file: string) => {
 };
 
 test('archives a verified tree whose files lie past Windows MAX_PATH', async t => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'zip-long-path-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const root = await temporaryDirectory(t, { prefix: 'zip-long-path' });
   const stage = path.join(root, 'payload');
   let deep = stage;
   while (deep.length < 250) deep = path.join(deep, 'deep-include-folder');

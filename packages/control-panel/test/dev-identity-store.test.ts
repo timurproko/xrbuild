@@ -11,17 +11,13 @@ import {
 import { devSnapshotEnv, prepareDevSnapshot } from '../src/dev-workspace.ts';
 import { pluginServiceContext, useDevelopmentIdentityStore } from '../src/plugin-service.ts';
 import { preserveLegacyDevIdentities } from '../src/dev-identity-migration.ts';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // Store creation adds a local Git exclude rule to the containing repository. Every fixture therefore owns its
 // repository, or proves it is outside any Git working tree; a test never touches this checkout's exclude file.
 async function fixture(t: TestContext) {
-  const candidates = [process.env.XRB_TEST_ROOT, os.tmpdir(), path.join(REPO, '.artifacts')].filter((root): root is string => !!root);
-  let scratch: string | undefined;
-  for (const root of candidates) { await fs.mkdir(root, { recursive: true }); if (!await insideGit(await fs.realpath(root))) { scratch = root; break; } }
-  if (!scratch) throw new Error('No scratch root outside a Git working tree; set XRB_TEST_ROOT to one');
-  const base = await fs.realpath(await fs.mkdtemp(path.join(scratch, 'dev-identity-')));
-  t.after(() => fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const base = await fs.realpath(await temporaryDirectory(t, { prefix: 'dev-identity' }));
+  if (await insideGit(base)) throw new Error('No scratch root outside a Git working tree; set XRB_TEST_ROOT to one');
   const restricted: Array<[string, boolean]> = [];
   // Records which files are restricted; the real current-user ACL check runs in its own test.
   const restrict: PrivateRestriction = async (file, options) => { restricted.push([path.relative(base, file), !!options?.create]); };

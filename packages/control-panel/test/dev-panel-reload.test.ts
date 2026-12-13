@@ -2,18 +2,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { EventEmitter, once } from 'node:events';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { pageAsset, watchAssets } from '../src/http.ts';
 import { PANEL_DIR } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-const parent = path.resolve(import.meta.dirname, '../../../.artifacts');
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-async function fixture(name: string) {
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, name)), repo = path.join(root, 'core'), workspace = path.join(root, 'absent'), assets = path.join(root, 'ui');
+async function fixture(t: TestContext, name: string) {
+  const root = await temporaryDirectory(t, { prefix: name }), repo = path.join(root, 'core'), workspace = path.join(root, 'absent'), assets = path.join(root, 'ui');
   await fs.mkdir(repo); await fs.mkdir(path.join(assets, 'design-system'), { recursive: true });
   await fs.writeFile(path.join(assets, 'style.css'), 'body{}');
   await fs.writeFile(path.join(assets, 'design-system', 'gallery.css'), 'body{}');
@@ -42,8 +41,8 @@ async function listen(port: number) {
   return { events, stop: async () => { controller.abort(); await reading; } };
 }
 
-test('the development panel tells open pages which of its assets changed, coalescing a burst of saves', async () => {
-  const { root, repo, workspace, assets } = await fixture('dev-reload-on-');
+test('the development panel tells open pages which of its assets changed, coalescing a burst of saves', async t => {
+  const { repo, workspace, assets } = await fixture(t, 'dev-reload-on');
   const port = await freePort(), panel = createServer({ repo, workspace, port, developerMode: true, uiDir: assets });
   panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
   try {
@@ -60,11 +59,11 @@ test('the development panel tells open pages which of its assets changed, coales
     assert.equal(stream.events.length, 1, 'one event per burst');
     assert.deepEqual(stream.events[0], ['design-system/gallery.css', 'style.css']);
     assert.equal(panel.panel.jobs.list().length, 0, 'a save starts no job');
-  } finally { await panel.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });
 
-test('an ordinary launch creates no asset watcher and sends no asset event', async () => {
-  const { root, repo, workspace, assets } = await fixture('dev-reload-off-');
+test('an ordinary launch creates no asset watcher and sends no asset event', async t => {
+  const { repo, workspace, assets } = await fixture(t, 'dev-reload-off');
   const port = await freePort(), panel = createServer({ repo, workspace, port, uiDir: assets });
   panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
   try {
@@ -75,11 +74,11 @@ test('an ordinary launch creates no asset watcher and sends no asset event', asy
     await delay(400);
     await stream.stop();
     assert.deepEqual(stream.events, []);
-  } finally { await panel.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });
 
-test('closing the server closes the asset watcher', async () => {
-  const { root, repo, workspace, assets } = await fixture('dev-reload-close-');
+test('closing the server closes the asset watcher', async t => {
+  const { repo, workspace, assets } = await fixture(t, 'dev-reload-close');
   const port = await freePort(), panel = createServer({ repo, workspace, port, developerMode: true, uiDir: assets });
   panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
   const sent: string[] = [], send = panel.hub.send.bind(panel.hub);
@@ -88,7 +87,6 @@ test('closing the server closes the asset watcher', async () => {
   await fs.writeFile(path.join(assets, 'style.css'), 'body{color:red}');
   await delay(400);
   assert.ok(!sent.includes('assets-changed'));
-  await fs.rm(root, { recursive: true, force: true });
 });
 
 test('a watcher error is logged once and stops watching without throwing', async () => {
@@ -135,8 +133,8 @@ test('every data file a panel page fetches counts as a page asset', async () => 
   for (const rel of fetched) assert.equal(pageAsset(rel), true, rel);
 });
 
-test('editor temporary files and files no page loads do not reach the open pages', async () => {
-  const { root, repo, workspace, assets } = await fixture('dev-reload-temp-');
+test('editor temporary files and files no page loads do not reach the open pages', async t => {
+  const { repo, workspace, assets } = await fixture(t, 'dev-reload-temp');
   await fs.writeFile(path.join(assets, 'DESIGN-SYSTEM.md'), '# notes');
   await fs.writeFile(path.join(assets, 'design-system.d.ts'), 'export {};');
   const port = await freePort(), panel = createServer({ repo, workspace, port, developerMode: true, uiDir: assets });
@@ -160,5 +158,5 @@ test('editor temporary files and files no page loads do not reach the open pages
     await delay(500);
     await stream.stop();
     assert.deepEqual(stream.events, [['style.css']], 'no event for files a page never loads');
-  } finally { await panel.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });

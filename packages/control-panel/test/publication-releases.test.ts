@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { freePort } from '../src/host-runner.ts';
 import { launch, type PanelServer } from '../src/server.ts';
 import { normalizeReleaseCatalog, releaseCapabilityProblem } from '../src/publishers.ts';
 import { compareVersions, highestVersion, publicationProblems, suggestedVersion, versionProblem } from '../src/publication.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 let repo: string;
 let port: number;
@@ -58,7 +58,7 @@ export const publisher={name:'release-fixture',origin:'https://releases.example.
  }};`;
 
 before(async () => {
-  repo = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-releases-'));
+  repo = await temporaryDirectory(undefined, { prefix: 'panel-releases' });
   const manifest = { name: 'Versioned', kind: 'app', target: 'webxr', entry: 'dist', scripts: { build: 'build' }, platform: 'station', plugins: { station: { id: 'com.example.versioned', title: 'Versioned', version: '7.7.7' } },
     publication: { enabled: true, publisher: 'release-fixture', id: ID, slug: 'versioned' } };
   await write('projects/Apps/versioned/xrb-project.json', JSON.stringify(manifest));
@@ -87,7 +87,7 @@ before(async () => {
   panel.panel.publicationStatusMaxAgeMs = 0;
 });
 
-after(async () => { await panel.close(); await fs.rm(repo, { recursive: true, force: true }); });
+after(async () => { await panel.close(); });
 
 test('release capability validation: legacy publishers load unchanged, incomplete declarations are reported', () => {
   assert.deepEqual(panel.panel.publishers.found.map((f) => f.publisher.name).sort(), ['legacy-fixture', 'release-fixture']);

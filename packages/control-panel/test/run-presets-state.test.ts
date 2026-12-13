@@ -3,12 +3,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { readRunPresets, mutateRunPresets, runPresetValues, withRunPresetValues } from '../src/run-presets-state.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const values = { display: 'desktop', monitor: 1, inputs: ['mouse', 'keyboard'], fullscreen: true, flat: false };
 test('run presets: add, overwrite, rename, reorder, delete with revisions', async t => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'run-presets-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'run-presets' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   let store = await readRunPresets(core, workspace);
   assert.deepEqual(store.presets, []);
   const added = await mutateRunPresets(core, workspace, 'add', undefined, { name: 'Office', values, revision: store.revision });
@@ -36,9 +35,7 @@ test('a Browser run preset keeps its platform, shows on a monitor and never chan
   for (const bad of [{ ...browser, platform: 'desktop' }, { ...browser, display: 'stereo' }, { ...browser, headset: { hands: true } }]) assert.throws(() => runPresetValues(bad), /platform|monitor|display is invalid/);
   const host = { kind: 'app', display: 'stereo', inputs: ['hand'] } as any;
   assert.equal(withRunPresetValues(host, runPresetValues(browser)), host);
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'run-presets-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'run-presets' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const added = await mutateRunPresets(core, workspace, 'add', undefined, { name: 'Wall', values: browser, revision: (await readRunPresets(core, workspace)).revision });
   assert.equal(added.presets[0].platform, 'browser');
   const store = await mutateRunPresets(core, workspace, 'overwrite', added.id, { values, revision: added.revision });
@@ -60,9 +57,7 @@ const visorRegistry = () => {
   return runRegistryOf([{ packager: { name: 'visor', target: 'host' }, run, plugin: { key: 'workspace:platform-visor' } }]);
 };
 async function store(t: any, presets: unknown[]) {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'run-presets-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'run-presets' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const file = path.join(workspace, 'config/run/presets.json'); await fs.mkdir(path.dirname(file), { recursive: true });
   const bytes = JSON.stringify({ version: 1, presets }, null, 2) + '\n'; await fs.writeFile(file, bytes);
   return { core, workspace, file, bytes };

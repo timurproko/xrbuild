@@ -9,11 +9,13 @@ import {FontLoader} from 'three/addons/loaders/FontLoader.js';
 const require=createRequire(import.meta.url);
 import {build} from 'vite';
 import configFactory from '../vite.config.js';
-const core=process.env.XRB_CORE,scratch=process.env.XRB_TEST_ROOT??path.join(core,'.artifacts');
+const core=process.env.XRB_CORE;
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 const coreModules=createRequire(path.join(core,'packages/plugin-api/index.ts'));
 const {createProject}=await import(pathToFileURL(coreModules.resolve('@xr-build/control-panel/dev')));
 const {componentApp}=await import(pathToFileURL(coreModules.resolve('@xr-build/react/testing')));
-async function generated(t){await fs.mkdir(scratch,{recursive:true});const home=await fs.mkdtemp(path.join(scratch,'template-components-'));t.after(()=>fs.rm(home,{recursive:true,force:true}));await createProject(core,home,'fresh-components','Fresh Components','combined');return {home,root:path.join(home,'projects/unsorted/fresh-components')};}
+async function generated(t){const home=await temporaryDirectory(t,{prefix:'template-components'});await createProject(core,home,'fresh-components','Fresh Components','combined');return {home,root:path.join(home,'projects/unsorted/fresh-components')};}
 test('new project has pure public exports, exact text/ring animation and owned teardown',async t=>{
  const {root}=await generated(t),pkg=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8'));
  assert.equal(pkg.exports['.'],'./src/index.ts');assert.equal(pkg.dependencies.react,'19.3.1');assert.equal(pkg.dependencies['@react-three/fiber'],'9.8.2');assert.ok((await fs.readFile(path.join(root,'public/font-LICENSE.txt'),'utf8')).length);

@@ -5,13 +5,14 @@ import path from 'node:path';
 import http from 'node:http';
 import {createServer} from '../src/server.ts';
 import {withBrowser, sleep} from './browser-fixture.ts';
+import {onTeardown, temporaryDirectory} from '@xr-build/test-runner/temp';
 import {navigationItems} from '../ui/navigation.js';
 import {prerequisiteSetupFixture} from '../ui/design-system/prerequisite-setup-fixture.js';
 
 async function fixture(t: {after: (fn: () => Promise<void>) => void}, developerMode=false) {
   const repo=path.resolve(import.meta.dirname,'../../..'),artifacts=process.env.XRB_TEST_ROOT??path.join(repo,'.artifacts');
   await fs.mkdir(artifacts,{recursive:true});
-  const root=await fs.mkdtemp(path.join(artifacts,'design-gallery-')),workspace=path.join(root,'absent');
+  const root=await temporaryDirectory(t,{prefix:'design-gallery'}),workspace=path.join(root,'absent');
   const reserve=http.createServer();
   await new Promise<void>(resolve=>reserve.listen(0,'127.0.0.1',resolve));
   const port=(reserve.address() as {port:number}).port;
@@ -20,7 +21,7 @@ async function fixture(t: {after: (fn: () => Promise<void>) => void}, developerM
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
   const apiRequests: string[]=[];
   panel.server.on('request',req=>{if(req.url?.startsWith('/api/'))apiRequests.push(`${req.method} ${req.url}`);});
-  t.after(async()=>{await panel.close();await fs.rm(root,{recursive:true,force:true});});
+  onTeardown(t,()=>panel.close());
   return {panel,workspace,url:`http://127.0.0.1:${port}/`,apiRequests,artifacts};
 }
 async function until(evaluate: (expression: string) => Promise<any>, expression: string) {

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { prepareDelivery, buildDelivery } from '../src/build-pipeline.ts';
 import { containerArtifact, writeContainer } from './helpers/hosted-container.ts';
 import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
@@ -14,8 +14,7 @@ import { stageDesktopPackage } from '@xr-build/desktop-package/testing';
 import { peFixture } from './pe.fixture.ts';
 
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'closure-report-')); t.after(() => fs.rm(root, { force: true, recursive: true }));
+  const root = await temporaryDirectory(t, { prefix: 'closure-report' });
   const write = async (name: string, value: unknown) => { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)); return file; };
   await write('app/index.html', '<html>CPU fixture</html>'); await write('host/app-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'SUPERVISOR');
   await write('bin/tracker/tracker.dll', peFixture()); await write('bin/tracker/models.bin', 'MODELS'); await write('bin/tracker/LICENSE.txt', 'TERMS');

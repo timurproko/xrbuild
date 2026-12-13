@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { cachedSourceDir, hostFreshness, parseProviderList, PLUGIN_BUILD_SUCCESS, pluginBinDirs, pluginCmakeVars, recordPluginBuildSuccess } from '../src/host-build.ts';
 
-async function layout() {
-  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-hostbuild-'));
-  const ws = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-hostbuild-ws-'));
+async function layout(t: TestContext) {
+  const repo = await temporaryDirectory(t, { prefix: 'panel-hostbuild' });
+  const ws = await temporaryDirectory(t, { prefix: 'panel-hostbuild-ws' });
   const w = async (rel: string, t: string, ms?: number) => {
     const f = rel.startsWith('ws:') ? path.join(ws, rel.slice(3)) : path.join(repo, rel);
     await fs.mkdir(path.dirname(f), { recursive: true });
@@ -17,8 +17,8 @@ async function layout() {
   return { repo, ws, w };
 }
 
-test('freshness: missing, outdated, up to date, and a build that did not relink', async () => {
-  const { repo, ws, w } = await layout();
+test('freshness: missing, outdated, up to date, and a build that did not relink', async context => {
+  const { repo, ws, w } = await layout(context);
   const t = Date.now() - 100_000;
   await w('native/host/src/main.cpp', 'x', t);
   await w('native/plugin-sdk/include/xrb_plugin.h', 'x', t);
@@ -44,8 +44,8 @@ test('freshness: missing, outdated, up to date, and a build that did not relink'
   assert.equal(hostFreshness(repo, ws).outdated, true, 'the exe is still older than main.cpp');
 });
 
-test('freshness: a workspace plugin without a build, or with newer sources, makes the host outdated', async () => {
-  const { repo, ws, w } = await layout();
+test('freshness: a workspace plugin without a build, or with newer sources, makes the host outdated', async context => {
+  const { repo, ws, w } = await layout(context);
   const t = Date.now() - 100_000;
   await w('native/host/src/main.cpp', 'x', t);
   await w('native/host/build/Release/app-host.exe', 'exe', t + 10_000);
@@ -81,8 +81,8 @@ test('freshness: a workspace plugin without a build, or with newer sources, make
   assert.equal(f.outdated, true);
 });
 
-test('plugins left next to the host by an older build make it outdated', async () => {
-  const { repo, ws, w } = await layout();
+test('plugins left next to the host by an older build make it outdated', async context => {
+  const { repo, ws, w } = await layout(context);
   const t = Date.now() - 100_000;
   await w('native/host/src/main.cpp', 'x', t);
   await w('native/host/build/Release/app-host.exe', 'exe', t + 10_000);
@@ -93,10 +93,10 @@ test('plugins left next to the host by an older build make it outdated', async (
   assert.equal(f.outdated, true);
 });
 
-test('workspace plugins are configured with the core SDK and install into their own bin', async () => {
+test('workspace plugins are configured with the core SDK and install into their own bin', async t => {
   const vars = pluginCmakeVars('C:/core', 'D:/ws', 'input-test');
   assert.deepEqual(vars, ['-DXRB_PLUGIN_SDK=C:/core/native/plugin-sdk', '-DXRB_THIRD_PARTY=D:/ws/third_party', '-DXRB_CORE_THIRD_PARTY=C:/core/.cache/native-deps', '-DXRB_PLUGIN_BIN_DIR=D:/ws/plugins/input-test/bin']);
-  const { ws, w } = await layout();
+  const { ws, w } = await layout(t);
   await w('ws:plugins/input-test/xrb-plugin.json', '{}');
   await w('ws:plugins/input-test/bin/xrb_input_test.dll', 'dll');
   await w('ws:plugins/legacy-output/bin/xrb_legacy.dll', 'dll');
@@ -104,8 +104,8 @@ test('workspace plugins are configured with the core SDK and install into their 
   assert.deepEqual(pluginBinDirs(ws), [path.join(ws, 'plugins', 'input-test', 'bin')], 'one --plugin-dir per built plugin');
 });
 
-test('reads the source folder a CMake cache was made for', async () => {
-  const { repo, ws, w } = await layout();
+test('reads the source folder a CMake cache was made for', async t => {
+  const { repo, ws, w } = await layout(t);
   assert.equal(await cachedSourceDir(path.join(repo, 'build')), null);
   await w('build/CMakeCache.txt', '# cache\nCMAKE_HOME_DIRECTORY:INTERNAL=D:/Git/xr-build/native/host\nOTHER:BOOL=ON\n');
   assert.equal(await cachedSourceDir(path.join(repo, 'build')), 'D:/Git/xr-build/native/host');

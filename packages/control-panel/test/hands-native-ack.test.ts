@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createServer } from '../src/server.ts';
@@ -9,9 +8,10 @@ import { freePort } from '../src/host-runner.ts';
 import { readProject } from '../src/projects.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { MSG_HAND_PROFILE_ACK, encodeProfileControl } from '@app/runtime/core';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('native launch sequence-zero acknowledgement updates Hands without Apply and listener retires with the run', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hands-native-ack-'));
+test('native launch sequence-zero acknowledgement updates Hands without Apply and listener retires with the run', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'hands-native-ack' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace'), dir = path.join(workspace, 'projects/unsorted/fake');
   await fs.mkdir(path.join(core, 'native/host/build/Release'), { recursive: true }); await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
   await fs.writeFile(path.join(core, 'native/host/build/Release/app-host.exe'), 'inert fixture; never executed');
@@ -52,5 +52,5 @@ test('native launch sequence-zero acknowledgement updates Hands without Apply an
     assert.equal(sockets[0].closed, true);
     live.delivery = 'Applying'; sockets[0].onmessage({ data: encodeProfileControl(MSG_HAND_PROFILE_ACK, envelope) });
     assert.equal(live.delivery, 'Applying', 'a retired callback has no side effects');
-  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

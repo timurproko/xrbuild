@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { peFixture } from '@xr-build/control-panel/testing';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { packager, stageDesktopPackage } from '../src/packager.ts';
 
 test('desktop is the standalone host packager', () => {
@@ -14,8 +14,7 @@ test('desktop is the standalone host packager', () => {
 });
 
 test('stages a runnable host, app, config, icon and only selected plugins', async t => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'desktop-package-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'desktop-package' });
   const runtime = path.join(root, 'runtime'), app = path.join(root, 'dist'), plugin = path.join(root, 'tracker-bin');
   await fs.mkdir(path.join(runtime, 'plugins', 'old'), { recursive: true });
   await fs.mkdir(app, { recursive: true });
@@ -45,8 +44,7 @@ test('stages a runnable host, app, config, icon and only selected plugins', asyn
 });
 
 test('online desktop keeps the runtime and URL but leaves out the built app', async t => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'desktop-online-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'desktop-online' });
   const runtime = path.join(root, 'runtime'), app = path.join(root, 'dist');
   await fs.mkdir(runtime); await fs.mkdir(app);
   await fs.writeFile(path.join(runtime, 'app-host.exe'), 'host');
@@ -64,8 +62,7 @@ test('online desktop keeps the runtime and URL but leaves out the built app', as
 });
 
 test('build creates a ZIP named after the package title and version', { skip: process.platform !== 'win32' }, async t => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'desktop-archive-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'desktop-archive' });
   const runtime = path.join(root, 'runtime'), app = path.join(root, 'app');
   await fs.mkdir(runtime, { recursive: true }); await fs.mkdir(app, { recursive: true });
   await fs.writeFile(path.join(runtime, 'app-host.exe'), 'host'); await fs.writeFile(path.join(app, 'index.html'), 'app');

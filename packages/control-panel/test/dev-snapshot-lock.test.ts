@@ -3,12 +3,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { acquireDevSnapshotLease, readDevSnapshotLock, type DevProcessProbe } from '../src/dev-snapshot-lock.ts';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const base = await fs.mkdtemp(path.join(parent, 'dev-lease-')), root = path.join(base, 'core-0123abcd');
-  t.after(() => fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const base = await temporaryDirectory(t, { prefix: 'dev-lease' }), root = path.join(base, 'core-0123abcd');
   const probe: DevProcessProbe = pid => pid === process.pid ? 'live' : 'absent';
   const seed = async (value: unknown) => fs.writeFile(`${root}.lock`, JSON.stringify(value));
   const owner = (extra = {}) => ({ purpose: 'xr-build-dev-snapshot', version: 2, token: 'historical', pid: 123456, started: '2020-01-01', phase: 'preparing', ...extra });

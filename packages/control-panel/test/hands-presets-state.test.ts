@@ -8,11 +8,10 @@ import { readHandsState, saveHandAdjustments } from '../src/hands-state.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: test.TestContext) {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'presets-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'presets' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   return { core, workspace };
 }
 test('passive Default, stable ids, copies, missing fallback and revision conflicts', async t => {
@@ -98,7 +97,7 @@ test('exclusive writers, locks and unsafe records preserve the winning bytes', a
 
 test('preset routes list, copy, rename, select, import and delete with stale-save protection', async t => {
   const { core, workspace } = await fixture(t), port = await freePort(), app = createServer({ repo: core, workspace, port });
-  app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening'); t.after(() => app.close());
+  app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening'); onTeardown(t, () => app.close());
   const origin = `http://127.0.0.1:${port}`;
   const request = async (method = 'GET', suffix = '', body?: unknown) => fetch(`${origin}/api/hands/presets${suffix}`, { method, headers: { origin, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   let list = await (await request()).json(); assert.deepEqual(list.presets, [{ id: 'default', name: 'Default' }]);
@@ -216,7 +215,7 @@ test("an app keeps a deleted preset as its own Custom values; no one else's Cust
 // values; the saved preset, the workspace's Custom values and its selected preset stay.
 test('an edit from an app’s Hands dialog lands in that app’s own Custom values', async t => {
   const { core, workspace } = await fixture(t), port = await freePort(), app = createServer({ repo: core, workspace, port });
-  app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening'); t.after(() => app.close());
+  app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening'); onTeardown(t, () => app.close());
   const origin = `http://127.0.0.1:${port}`;
   await saveHandAdjustments(core, workspace, { sizeFactor: 1.2 }, (await readHandsState(core, workspace)).revision);
   const work = (await mutateHandPresets(core, workspace, 'add', undefined, { name: 'Work', revision: (await readHandPresetsState(core, workspace)).revision })).selected;

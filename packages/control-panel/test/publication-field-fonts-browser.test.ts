@@ -5,10 +5,10 @@ import path from 'node:path';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
+import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
 test('publication read-only, dropdown and editable fields share typography in empty and retained-release states', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
-  const artifacts=path.resolve(import.meta.dirname,'../../../.artifacts');await fs.mkdir(artifacts,{recursive:true});
-  const root=await fs.mkdtemp(path.join(artifacts,'publication-fonts-')),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
+  const root=await temporaryDirectory(t,{prefix:'publication-fonts'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
   await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});
   const manifest={name:'Sample',kind:'app',entry:'dist',target:'webxr',publication:{enabled:true,publisher:'fixture',slug:'sample',id:'55555555-5555-4555-8555-555555555555'}};
   const file=path.join(project,'xrb-project.json');await fs.writeFile(file,JSON.stringify(manifest));
@@ -17,7 +17,7 @@ test('publication read-only, dropdown and editable fields share typography in em
   panel.panel.awaitPublicationStatus=true;panel.panel.publicationStatusMaxAgeMs=0;
   panel.panel.publishers={found:[{dir:workspace,publisher:{name:'fixture',origin:'https://example.test',routePrefix:'apps',validate:()=>[],status:async()=>({state:'unpublished',selectedUrl:'https://example.test/apps/sample/'}),publish:async()=>{throw Error('No publishing permitted');},unpublish:async()=>{throw Error('No unpublishing permitted');},releases:{catalog:async()=>({revision:'fixture',releases:retained?[{releaseId:'old',version:'1.0.0',digest:'a'.repeat(64),createdMs:1,url:'https://example.test/archive/old/'}]:[],liveReleaseId:null,requestedReleaseId:null,legacyLive:false}),publish:async()=>{throw Error('No publishing permitted');},activate:async()=>{throw Error('No activation permitted');},delete:async()=>{throw Error('No deletion permitted');}}}}],problems:[]};
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
-  t.after(async()=>{await panel.close();await fs.rm(root,{recursive:true,force:true});});
+  onTeardown(t,()=>panel.close());
   await withBrowser(async({navigate,evaluate,send})=>{
     const until=async(expression:string)=>{for(let i=0;i<80;i++){if(await evaluate(expression))return;await sleep(50);}assert.fail(expression);};
     const check=async()=>{

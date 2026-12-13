@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test } from 'node:test';
 import { embeddedInputs } from '../src/embedded-inputs.ts';
-import { REPO } from '../src/env.ts';
 
 test('component source and manifest changes invalidate managed app output without changing embedded source ownership', async (t) => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'component-inputs-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'component-inputs' });
   await fs.mkdir(path.join(root, 'embedded'));
   await fs.writeFile(path.join(root, 'embedded/package.json'), '{"private":true}');
   const before = await embeddedInputs(root);

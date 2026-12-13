@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { test, type TestContext } from 'node:test';
 import { verifyDelivery } from '../src/delivery-gates.ts';
 import { REPO } from '../src/env.ts';
 import { CONTROLLER_MODELS_FOLDER, CONTROLLER_PROFILES_PACKAGE, safeRelative, stageControllerModels } from '../src/controller-models.ts';
@@ -22,9 +22,8 @@ function glbNodeNames(glb: Buffer): Set<string> {
   return new Set((json.nodes ?? []).map(n => n.name).filter((n): n is string => typeof n === 'string'));
 }
 
-async function staged(t: { after: (fn: () => Promise<void>) => void }) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'controller-models-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+async function staged(t: TestContext) {
+  const root = await temporaryDirectory(t, { prefix: 'controller-models' });
   const app = path.join(root, 'package', 'app');
   await fs.mkdir(app, { recursive: true });
   await fs.writeFile(path.join(app, 'index.html'), '<!doctype html><title>App</title>\n');
@@ -94,8 +93,7 @@ test('a staged headset tree with controller models passes the package leak gate'
 });
 
 test('an app that already has the folder stops staging', async t => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'controller-models-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'controller-models' });
   await fs.mkdir(path.join(root, CONTROLLER_MODELS_FOLDER));
   await assert.rejects(stageControllerModels(root), /already has a "xr-controllers" folder/);
 });
@@ -109,8 +107,7 @@ test('manifest paths must stay relative', () => {
 // models are there only for realistic headset inputs with controllers on.
 test('only realistic headset staging carries the models, inventoried with their hashes, and no remote model address', async t => {
   const { resolvePackagerInputs, stagePackagerInputs, stageResolvedInputs } = await import('../src/package-staging.ts');
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'controller-models-stage-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'controller-models-stage' });
   const source = path.join(root, 'source'); await fs.mkdir(source);
   await fs.writeFile(path.join(source, 'index.html'), '<!doctype html><html><head><script type="module" src="main.js"></script></head><body></body></html>');
   await fs.writeFile(path.join(source, 'main.js'), 'export const app = true;');

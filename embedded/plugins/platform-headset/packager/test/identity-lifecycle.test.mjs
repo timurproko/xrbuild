@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import {ensureIdentity,identityState,identityLock,verifyIdentity} from '../src/identity-lifecycle.mjs';
 import {privateStorage} from '../src/private-storage.mjs';
 import {privateProcess} from '../src/private-process.mjs';
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 async function fixture(t){
- const scratch=process.env.XRB_TEST_ROOT;assert.ok(scratch,'Set XRB_TEST_ROOT to disposable task storage');await fs.mkdir(scratch,{recursive:true});
- const root=await fs.mkdtemp(path.join(scratch,'identity-')),paths={workspace:root,config:path.join(root,'config')};await fs.mkdir(paths.config);
+ assert.ok(process.env.XRB_TEST_ROOT,'Set XRB_TEST_ROOT to disposable task storage');
+ const root=await temporaryDirectory(t,{prefix:'identity'}),paths={workspace:root,config:path.join(root,'config')};await fs.mkdir(paths.config);
  const id='com.example.synthetic',dir=path.join(paths.config,'signing',id),toolchain={jdkPath:process.env.XRB_TEST_JDK??path.join(root,'jdk')},calls=[];
  const run=async(command,args,o={})=>{
   calls.push({command,args:[...args],input:Buffer.from(o.input??'')});o.signal?.throwIfAborted();
@@ -18,7 +22,7 @@ async function fixture(t){
    if(key.password!==password||key.alias!==alias)throw Error('wrong synthetic key');
   }else assert.fail('Unexpected tool call');
  };
- t.after(()=>fs.rm(root,{recursive:true,force:true}));return {root,paths,id,dir,toolchain,run,calls};
+ return {root,paths,id,dir,toolchain,run,calls};
 }
 test('new files get explicit user ownership before verification, including elevated-token default owners',async t=>{
  const f=await fixture(t),owned=new Set(),created=[];

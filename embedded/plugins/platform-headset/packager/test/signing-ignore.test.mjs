@@ -4,10 +4,14 @@ import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {test} from 'node:test';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import {ignoreSigningStorage} from '../src/signing-ignore.mjs';
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 const git=promisify(execFile);
 test('new workspace signing storage is ignored before Git initialization and ordinary staging',async t=>{
- assert.ok(process.env.XRB_TEST_ROOT);await fs.mkdir(process.env.XRB_TEST_ROOT,{recursive:true});const root=await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT,'signing-git-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ assert.ok(process.env.XRB_TEST_ROOT);const root=await temporaryDirectory(t,{prefix:'signing-git'});
  const paths={workspace:root,config:path.join(root,'config/plugins/platform-headset')};
  await ignoreSigningStorage(paths);const first=await fs.readFile(path.join(root,'.gitignore'));
  await ignoreSigningStorage(paths);assert.deepEqual(await fs.readFile(path.join(root,'.gitignore')),first);

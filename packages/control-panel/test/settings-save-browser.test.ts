@@ -4,15 +4,15 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('explicit-save Settings cards show a right-aligned Not saved label until saved or reverted', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
-  const root=await fs.mkdtemp(path.join(REPO,'.artifacts/settings-dirty-')),core=path.join(root,'core'),plugin=path.join(root,'plugins/mock');
+  const root=await temporaryDirectory(t,{prefix:'settings-dirty'}),core=path.join(root,'core'),plugin=path.join(root,'plugins/mock');
   await fs.mkdir(core);await fs.mkdir(plugin,{recursive:true});
   await fs.writeFile(path.join(plugin,'xrb-plugin.json'),JSON.stringify({title:'Mock Headset',type:'platform',version:'1.0.0',config:[{key:'label',label:'Label',type:'text',default:'Original'},{key:'amount',label:'Amount',type:'number',default:2,min:0,max:10}]}));
   const app=createServer({repo:core,workspace:root,port:await freePort()});await new Promise<void>(resolve=>app.server.listen(app.port,'127.0.0.1',resolve));
-  t.after(async()=>{await app.close();await fs.rm(root,{recursive:true,force:true,maxRetries:5})});
+  onTeardown(t,()=>app.close());
   await withBrowser(async({navigate,evaluate})=>{
     const wait=async(expression:string)=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(30)}assert.fail(expression)};
     await navigate(app.url+'settings/',`!!document.querySelector('[data-settings-owner="mock"] [data-settings-unsaved]')`);
@@ -30,9 +30,7 @@ test('explicit-save Settings cards show a right-aligned Not saved label until sa
 });
 
 test('first embedded and rapid ordinary input edits persist without a reload modal; conflicts show a toast with Retry', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'settings-save-'));
+  const root = await temporaryDirectory(t, { prefix: 'settings-save' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const dir = path.join(core, 'embedded/projects/core/demo');
   await fs.mkdir(path.join(dir, 'dist'), { recursive: true }); await fs.mkdir(workspace);
@@ -40,7 +38,7 @@ test('first embedded and rapid ordinary input edits persist without a reload mod
   await fs.writeFile(path.join(dir, 'dist/index.html'), '<html>demo</html>');
   const panel = createServer({ repo: core, workspace, port: await freePort() });
   await new Promise<void>(resolve => panel.server.listen(Number(new URL(panel.url).port), '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  onTeardown(t, () => panel.close());
   const current = async () => (await (await fetch(`${panel.url}api/projects/bundled%3Ademo`)).json()) as any;
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };

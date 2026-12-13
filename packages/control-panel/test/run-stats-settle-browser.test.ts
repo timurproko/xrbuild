@@ -5,15 +5,15 @@ import path from 'node:path';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
+import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
 test('header fps and Hz read – until a new run draws steadily, never showing the last run or warm-up values', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
-  const artifacts=path.resolve(import.meta.dirname,'../../../.artifacts');await fs.mkdir(artifacts,{recursive:true});
-  const root=await fs.mkdtemp(path.join(artifacts,'run-stats-')),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
+  const root=await temporaryDirectory(t,{prefix:'run-stats'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
   await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});
   await fs.writeFile(path.join(project,'xrb-project.json'),JSON.stringify({name:'Sample',kind:'app',entry:'dist',target:'host'}));
   const port=await freePort(),panel=createServer({repo,workspace,port});
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
-  t.after(async()=>{await panel.close();await fs.rm(root,{recursive:true,force:true});});
+  onTeardown(t,()=>panel.close());
   const run=(phase:string,startedMs:number|null)=>({...panel.panel.runner.state(),projectId:phase==='idle'?null:'sample',phase,startedMs,pid:phase==='idle'?null:1});
   const status=(pageFps:number|null,handsHz:number,handState:string)=>({uptimeS:1,pageFps,frameMs:pageFps?1000/pageFps:null,latencyMs:null,eyeW:null,eyeH:null,pageAgeMs:0,handsHz,handState,hands:0,clients:1});
   await withBrowser(async({navigate,evaluate})=>{

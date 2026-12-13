@@ -7,6 +7,7 @@ import { navigationItems } from '../ui/navigation.js';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const ui = path.resolve(import.meta.dirname, '../ui');
 test('Hands has minimal persistent panels, stable live mounts and scene-only controls', async () => {
@@ -89,10 +90,8 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.match(page, /view\.active \|\| view\.replaying/);
 });
 
-test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.resolve(ui, '../../../.artifacts');
-  await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'hands-grid-'));
+test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-grid' });
   const panel = createServer({ repo: path.resolve(ui, '../../..'), workspace, port: await freePort() });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
@@ -111,7 +110,6 @@ test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !
     });
   } finally {
     await panel.close();
-    await fs.rm(workspace, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 

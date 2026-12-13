@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { withTargetAccess } from '../src/target-access.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'target-access-long-directory-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const root = await temporaryDirectory(t, { prefix: 'target-access-long-dir' });
   const stage = path.join(root, 'verified'); await fs.mkdir(stage);
   await fs.writeFile(path.join(stage, 'input.txt'), 'verified bytes');
   await fs.writeFile(path.join(root, 'outside.txt'), 'outside bytes');

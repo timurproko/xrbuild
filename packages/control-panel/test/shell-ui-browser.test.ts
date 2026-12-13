@@ -5,11 +5,12 @@ import http from 'node:http';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Activity header and Settings remain accessible in narrow/wide and light/dark layouts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('Activity header and Settings remain accessible in narrow/wide and light/dark layouts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../..'), artifacts = process.env.XRB_TEST_ROOT ?? path.join(root, '.artifacts');
   await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'shell-ui-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'shell-ui' });
   await fs.mkdir(path.join(workspace, 'projects/Apps/sample'), { recursive: true });
   await fs.writeFile(path.join(workspace, 'projects/Apps/sample/xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
   // This layout fixture exercises the multi-module All view; single-module navigation is covered separately.
@@ -20,6 +21,7 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
   const port = (reserve.address() as { port: number }).port;
   await new Promise<void>(resolve => reserve.close(() => resolve()));
   const panel = createServer({ repo: root, workspace, port });
+  onTeardown(t, () => panel.close());
   // Layout checks must not depend on real Git/network latency or passive admission work.
   panel.panel.remoteUpdates.git = async () => ({code:1,output:''});
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
@@ -158,5 +160,5 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
       for(let i=0;i<80&& !await evaluate(`location.pathname==='/settings/'&&!location.search&&document.querySelector('[data-settings-filter="all"]')?.getAttribute('aria-current')==='true'`);i++)await sleep(50);
       assert.equal(await evaluate(`document.querySelector('[data-settings-filter="all"]').getAttribute('aria-current')`),'true','Settings menu returns to All after a plugin selection');
     });
-  } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });

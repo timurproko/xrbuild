@@ -7,11 +7,10 @@ import { EventHub } from '../src/http.ts';
 import { Panel } from '../src/panel.ts';
 import { MAX_CONFIG_CHOICES, normalizeConfigChoices, writeUserPluginConfig } from '../src/plugin-config.ts';
 import { effectiveSettings, pluginMeta, validateSettings } from '../src/plugin-manager.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function workspace(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/plugin-choice-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'plugin-choice' });
   await fs.mkdir(path.join(root, 'projects'), { recursive: true });
   return root;
 }

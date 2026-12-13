@@ -7,10 +7,10 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { withPostprocessing } from './helpers/postprocessing-browser.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: test.TestContext) {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'preset-safety-')), workspace = path.join(root, 'workspace');
+  const root = await temporaryDirectory(t, { prefix: 'preset-safety' }), workspace = path.join(root, 'workspace');
   const plugin = path.join(workspace, 'plugins/example'); await fs.mkdir(path.join(plugin, 'runtime'), { recursive: true });
   await fs.writeFile(path.join(plugin, 'runtime/sidecar.mjs'), 'throw Error("must never execute")');
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Example mesh', type: 'plugin', version: '1.0.0', handMesh: { version: 1, id: 'surface', label: 'Example mesh', program: 'runtime/sidecar.mjs', args: [], settingsVersion: 1,
@@ -18,7 +18,7 @@ async function fixture(t: test.TestContext) {
   const port = await freePort(), app = createServer({ repo: path.resolve(import.meta.dirname, '../../..'), workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
-  t.after(async () => { await app.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, () => app.close());
   const base = `http://127.0.0.1:${port}`;
   const request = async (suffix = '', method = 'GET', body?: unknown) => {
     const response = await fetch(base + '/api/hands' + suffix, { method, headers: { origin: base, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });

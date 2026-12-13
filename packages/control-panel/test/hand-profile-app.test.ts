@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { once } from 'node:events';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -12,6 +11,7 @@ import { handProfile } from '@app/runtime/core';
 import { createXrbApp } from '@xr-build/sdk';
 import { decodeMessage } from '@app/runtime';
 import { handsMessage, openHand } from '@xr-build/sdk/testing';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 test('packaged apps read neutral hand metadata while legacy in-panel aliases remain supported', () => {
@@ -32,8 +32,8 @@ test('packaged apps read neutral hand metadata while legacy in-panel aliases rem
   }
 });
 
-test('Apply crosses the real isolated preview API and SDK subscription into a running managed fake-provider app', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hands-app-'));
+test('Apply crosses the real isolated preview API and SDK subscription into a running managed fake-provider app', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'hands-app' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace'); await fs.mkdir(core);
   const state = await saveHandsState(core, workspace, { owner: 'core', id: 'webxr' }, (await readHandsState(core, workspace)).revision);
   const port = await freePort(), panelServer = createServer({ repo: core, workspace, port }); panelServer.server.listen(port, '127.0.0.1'); await once(panelServer.server, 'listening');
@@ -63,6 +63,6 @@ test('Apply crosses the real isolated preview API and SDK subscription into a ru
     await sleep(300); assert.equal((await fetch(base + '/api/hands').then(r => r.json())).delivery, 'Applied');
   } finally {
     app.dispose(); for (const [k, v] of Object.entries(previous)) { if (v === undefined) delete g[k]; else g[k] = v; }
-    await panelServer.close(); await fs.rm(root, { recursive: true, force: true });
+    await panelServer.close();
   }
 });

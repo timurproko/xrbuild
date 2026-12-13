@@ -8,6 +8,7 @@ import { freePort } from '../src/host-runner.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { portableHostConfig } from '../src/package-content.ts';
 import { isAppVersion } from '@app/runtime/core';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // The app's version reaches the runtime's host info (`appVersion`) through the host configuration: a package carries
 // the version it is built with, a run from the panel the version its package would be built with (app.json, else the Build tab's default), else none.
@@ -26,14 +27,13 @@ test('the packaged host configuration carries a valid app version and drops anyt
 });
 
 test('a run carries the manifest version of its Build platform; a package build carries the version it builds', async t => {
-  const artifacts = path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'app-version-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'app-version' });
   const dir = path.join(workspace, 'projects/unsorted/sample'); await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
   await fs.writeFile(path.join(dir, 'dist/index.html'), '<title>sample</title>');
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  t.after(async () => { await server.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   const panel = server.panel as any;
   panel.preparationNeeded = async () => false;
   const app = { name: 'sample', kind: 'app', entry: 'dist', target: 'host', display: 'desktop', inputs: ['mouse'] };

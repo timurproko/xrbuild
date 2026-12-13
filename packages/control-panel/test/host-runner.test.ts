@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { encodeSetCameras, encodeSetProjection, encodeSetView, HostRunner, parseHostLine, taskkill } from '../src/host-runner.ts';
 
 test('graceful Stop closes a hidden owned window without a force timeout', { skip: process.platform !== 'win32', timeout: 30000 }, async () => {
@@ -48,8 +48,7 @@ public static class HiddenHostFixture {
 });
 
 for (const held of ['lane', 'reservation']) test(`Stop pending old ${held} cleanup cannot touch replacement host or owned resources`, { timeout: 15000 }, async t => {
-  const scratch = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'native-stop-')), end = path.join(root, 'end-old');
+  const root = await temporaryDirectory(t, { prefix: 'native-stop' }), end = path.join(root, 'end-old');
   await fs.writeFile(path.join(root, 'index.html'), 'fixture');
   const old = path.join(root, 'old.mjs'), fresh = path.join(root, 'fresh.mjs');
   await fs.writeFile(old, `import fs from 'node:fs'; setInterval(() => { if (fs.existsSync(${JSON.stringify(end)})) process.exit(0); }, 10);`);
@@ -66,7 +65,7 @@ for (const held of ['lane', 'reservation']) test(`Stop pending old ${held} clean
     await childClosed;
   });
   let finish!: () => void; const cleanup = new Promise<void>(resolve => { finish = resolve; });
-  t.after(async () => { finish(); await runner.stop(10); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, async () => { finish(); await runner.stop(10); });
   const start = (id: string, script: string) => runner.start({ projectId: id, mode: 'built', hostExe: process.execPath, projectDir: root, entryDir: root, hostArgs: [script] });
   await start('old-run', old);
   const owned = runner as any;
@@ -94,17 +93,17 @@ test('parses host stdout: channel, status, log', () => {
 });
 
 /** A fake host: a Node script that prints like app-host and exits on its own or when "closed". */
-async function fakeHost(script: string): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-host-'));
+async function fakeHost(t: TestContext, script: string): Promise<string> {
+  const dir = await temporaryDirectory(t, { prefix: 'panel-host' });
   const file = path.join(dir, 'fake-host.mjs');
   await fs.writeFile(file, script);
   return file;
 }
 
-test('built mode: streams status and log, reports the exit', async () => {
-  const entry = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-entry-'));
+test('built mode: streams status and log, reports the exit', async t => {
+  const entry = await temporaryDirectory(t, { prefix: 'panel-entry' });
   await fs.writeFile(path.join(entry, 'index.html'), 'x');
-  const host = await fakeHost(`
+  const host = await fakeHost(t, `
     console.log('@channel ws://127.0.0.1:1/?token=t');
     console.log('    0.1 [host] page ' + process.argv.find((a) => a.startsWith('--app-dir=')));
     console.log('@status ' + JSON.stringify({ uptimeS: 1, pageFps: 60, frameMs: 16.6, latencyMs: null, eyeW: 800, eyeH: 600, pageAgeMs: 10, handsHz: 0, handState: 'off', hands: 0, clients: 1 }));
@@ -133,8 +132,8 @@ test('built mode: streams status and log, reports the exit', async () => {
     'the host can serve the local build while opening it with panel workspace context');
 });
 
-test('Desktop dev URL carries selected-panel and logical project context without publication identity', async () => {
-  const host = await fakeHost(`console.log(process.argv.find(a => a.startsWith('--url=')));`);
+test('Desktop dev URL carries selected-panel and logical project context without publication identity', async t => {
+  const host = await fakeHost(t, `console.log(process.argv.find(a => a.startsWith('--url=')));`);
   const runner = new HostRunner(async () => [], async () => {});
   (runner as any).startDev = async () => 'http://127.0.0.1:54321/?existing=1';
   const exited = new Promise(resolve => runner.once('exit', resolve));
@@ -154,12 +153,12 @@ test('Desktop dev URL carries selected-panel and logical project context without
   assert.equal(url.searchParams.get('app-cursor'), 'system');
 });
 
-test('2D/3D: the view follows the host status, and a switch goes to the host channel', async () => {
-  const entry = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-entry-'));
+test('2D/3D: the view follows the host status, and a switch goes to the host channel', async t => {
+  const entry = await temporaryDirectory(t, { prefix: 'panel-entry' });
   await fs.writeFile(path.join(entry, 'index.html'), 'x');
   const status = (session: boolean, stereo: boolean) =>
     JSON.stringify({ uptimeS: 1, session, stereo, pageFps: 60, frameMs: 16.6, latencyMs: null, eyeW: 1920, eyeH: 1080, pageAgeMs: 10, handsHz: 0, handState: 'off', hands: 0, clients: 1 });
-  const host = await fakeHost(`
+  const host = await fakeHost(t, `
     console.log('@channel ws://127.0.0.1:1/?token=t');
     console.log('@status ${status(true, true)}');
     setTimeout(() => console.log('@status ${status(true, false)}'), 150);
@@ -185,10 +184,10 @@ test('2D/3D: the view follows the host status, and a switch goes to the host cha
   await assert.rejects(runner.setView(false), /no app is running/);
 });
 
-test('a host without a session cannot switch', async () => {
-  const entry = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-entry-'));
+test('a host without a session cannot switch', async t => {
+  const entry = await temporaryDirectory(t, { prefix: 'panel-entry' });
   await fs.writeFile(path.join(entry, 'index.html'), 'x');
-  const host = await fakeHost(`
+  const host = await fakeHost(t, `
     console.log('@channel ws://127.0.0.1:1/?token=t');
     console.log('@status ' + JSON.stringify({ uptimeS: 1, session: false, stereo: false, pageFps: 60, frameMs: 16.6, latencyMs: null, eyeW: 800, eyeH: 600, pageAgeMs: 10, handsHz: 0, handState: 'off', hands: 0, clients: 1 }));
     setTimeout(() => process.exit(0), 300);
@@ -205,10 +204,10 @@ test('a host without a session cannot switch', async () => {
   await exited;
 });
 
-test('desktop projection switches without a display session', async () => {
-  const entry = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-entry-'));
+test('desktop projection switches without a display session', async t => {
+  const entry = await temporaryDirectory(t, { prefix: 'panel-entry' });
   await fs.writeFile(path.join(entry, 'index.html'), 'x');
-  const host = await fakeHost(`console.log('@channel ws://127.0.0.1:1/?token=t'); setTimeout(() => process.exit(0), 300);`);
+  const host = await fakeHost(t, `console.log('@channel ws://127.0.0.1:1/?token=t'); setTimeout(() => process.exit(0), 300);`);
   const projections: boolean[] = [];
   const runner = new HostRunner(async () => [], async () => {}, undefined, undefined, async (_url, orthographic) => { projections.push(orthographic); });
   const exited = new Promise((r) => runner.once('exit', r));
@@ -232,10 +231,10 @@ test('kSetProjection message: header, then one byte', () => {
   assert.deepEqual([encodeSetProjection(true)[0], encodeSetProjection(true)[16], encodeSetProjection(false)[16]], [103, 1, 0]);
 });
 
-test('camera view switches without restarting the host', async () => {
-  const entry = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-cameras-'));
+test('camera view switches without restarting the host', async t => {
+  const entry = await temporaryDirectory(t, { prefix: 'panel-cameras' });
   await fs.writeFile(path.join(entry, 'index.html'), 'x');
-  const host = await fakeHost(`console.log('@channel ws://127.0.0.1:1/?token=t'); setTimeout(() => process.exit(0), 450);`);
+  const host = await fakeHost(t, `console.log('@channel ws://127.0.0.1:1/?token=t'); setTimeout(() => process.exit(0), 450);`);
   const sent: boolean[] = [];
   const runner = new HostRunner(async () => [], async () => {}, undefined, async (_url, enabled) => { sent.push(enabled); });
   const exited = new Promise((r) => runner.once('exit', r));
@@ -256,17 +255,17 @@ test('kSetCameras message: header, then one byte', () => {
   assert.deepEqual([encodeSetCameras(true)[0], encodeSetCameras(true)[16], encodeSetCameras(false)[16]], [102, 1, 0]);
 });
 
-test('built mode refuses an entry without index.html', async () => {
-  const empty = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-empty-'));
+test('built mode refuses an entry without index.html', async t => {
+  const empty = await temporaryDirectory(t, { prefix: 'panel-empty' });
   const runner = new HostRunner(async () => [], async () => {});
   await assert.rejects(runner.start({ projectId: 'apps/a', mode: 'built', hostExe: process.execPath, projectDir: empty, entryDir: empty, hostArgs: [] }), /run Build first/);
   assert.equal(runner.state().phase, 'idle');
 });
 
-test('stop: gentle first, forced after the grace period, with a warning', async () => {
-  const entry = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-entry-'));
+test('stop: gentle first, forced after the grace period, with a warning', async t => {
+  const entry = await temporaryDirectory(t, { prefix: 'panel-entry' });
   await fs.writeFile(path.join(entry, 'index.html'), 'x');
-  const host = await fakeHost(`setInterval(() => {}, 1000);`);  // ignores close requests
+  const host = await fakeHost(t, `setInterval(() => {}, 1000);`);  // ignores close requests
   const kills: Array<{ pid: number; force: boolean; hidden?: boolean }> = [];
   const runner = new HostRunner(async () => [], async (pid, force, hidden) => {
     kills.push({ pid, force, hidden });
@@ -286,10 +285,10 @@ test('stop: gentle first, forced after the grace period, with a warning', async 
   assert.deepEqual(kills.map(k => k.force), [false, true], 'a genuinely unresponsive hidden host still retains the force fallback');
 });
 
-test('exit code 3 right after start: another host is running', async () => {
-  const entry = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-entry-'));
+test('exit code 3 right after start: another host is running', async t => {
+  const entry = await temporaryDirectory(t, { prefix: 'panel-entry' });
   await fs.writeFile(path.join(entry, 'index.html'), 'x');
-  const host = await fakeHost(`process.exit(3);`);
+  const host = await fakeHost(t, `process.exit(3);`);
   const runner = new HostRunner(async () => [{ pid: 4242, exe: 'C:\\Station\\Apps\\Demo App\\0.1.1\\Demo App.exe' }], async () => {});
   const exited = new Promise((r) => runner.once('exit', r));
   await runner.start({ projectId: 'apps/a', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host] });

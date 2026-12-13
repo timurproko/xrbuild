@@ -11,10 +11,10 @@ import { HandMeshProcess } from '../src/hand-mesh-process.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { MESH_CAPABILITIES } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('merged post-processing controls apply, prepare, fail/retry, select None and switch plugins on a real Hands mesh owner', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 45000 }, async t => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'hands-controls-')), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-controls' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   for (const id of ['example', 'alternate']) {
     const dir = path.join(workspace, 'plugins', id); await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, 'worker.exe'), 'inert discovery fixture');
     await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: id, type: 'plugin', version: '1.0.0', handMesh: { version: 2, id: 'surface', label: id, program: 'worker.exe', args: [], capabilities: MESH_CAPABILITIES, settingsVersion: 1, settings: [
@@ -88,6 +88,6 @@ test('merged post-processing controls apply, prepare, fail/retry, select None an
     });
     clearInterval(heartbeat); heartbeat = null; await call('/stop', { sessionId: started.sessionId }, owner);
   } finally {
-    if (heartbeat) clearInterval(heartbeat); oldCleanupFails = false; children.forEach(c => c.exit()); await app.close(); await fs.rm(workspace, { recursive: true, force: true });
+    if (heartbeat) clearInterval(heartbeat); oldCleanupFails = false; children.forEach(c => c.exit()); await app.close();
   }
 });

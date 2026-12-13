@@ -1,13 +1,12 @@
 import test from 'node:test';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { DebugOverlay, overlayColumns, type DebugOverlayConfig, type OverlayMount } from '@app/runtime/core';
 import { liveOverlayEndpoint, watchLiveOverlay, liveOverlayPresets } from '@app/runtime/testing';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 const config = (name: string): DebugOverlayConfig => ({ shortcut:'Ctrl+KeyD', module:'http://127.0.0.1:5182/debug/tools/cards.mjs', charts:'http://127.0.0.1:5182/charts/index.js', preset:{name,cards:[name === 'Cameras' ? 'core.cameras' : 'core.frame']} });
 const href = 'http://127.0.0.1:5173/?app-panel=http%3A%2F%2F127.0.0.1%3A5182%2F&app-project=sample&app-hand-profile-run=secret';
 const channel = 'ws://127.0.0.1:4567/';
@@ -81,10 +80,10 @@ test('toolbar preset races keep the newest choice, and live placement survives p
 });
 
 test('managed overlay selection is run-scoped, revisioned and cannot mutate another or replaced app run', async t => {
-  const root=await fs.mkdtemp(path.join(REPO,'.artifacts','live-overlay-')),port=await freePort();
+  const root=await temporaryDirectory(t,{prefix:'live-overlay'}),port=await freePort();
   const server=await createServer({repo:REPO,workspace:root,projects:root,port,nativeProviders:async()=>({displays:[{name:'desktop',kind:'display',title:'Desktop',builtin:true}],inputs:[],platforms:[]})});
   server.server.listen(port,'127.0.0.1'); await once(server.server,'listening');
-  t.after(async()=>{await server.close();await fs.rm(root,{recursive:true,force:true})});
+  onTeardown(t,()=>server.close());
   const base=`http://127.0.0.1:${port}`,original=server.panel.runner.state.bind(server.panel.runner),initial=original();
   let run={...initial,phase:'running' as const,projectId:'sample',channelUrl:channel,startedMs:123,pid:null};
   server.panel.runner.state=()=>run;

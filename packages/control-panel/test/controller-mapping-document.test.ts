@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import test from 'node:test';
 import vm from 'node:vm';
 import { once } from 'node:events';
@@ -22,9 +23,7 @@ const baked = (page: string) => {
 };
 
 async function roots(t: test.TestContext, name: string) {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, name));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: name });
   return { root, core: path.join(root, 'core'), workspace: path.join(root, 'workspace') };
 }
 
@@ -41,7 +40,7 @@ test('controller mapping stamping is idempotent, before the app module, and safe
 });
 
 test('a deleted schema resolves to Default and the job log says so; a host app has none', async t => {
-  const { core, workspace } = await roots(t, 'controller-resolve-');
+  const { core, workspace } = await roots(t, 'controller-resolve');
   const store = await readControllerMappings(core, workspace);
   const made = await mutateControllerMappings(core, workspace, 'duplicate', undefined, { from: 'trigger-only', revision: store.revision });
   const resolved = await resolveAppControllerMapping(core, workspace, { controllerMapping: made.id, controllerActions: [{ id: 'fire', label: 'Fire', kind: 'button' }] });
@@ -53,7 +52,7 @@ test('a deleted schema resolves to Default and the job log says so; a host app h
 });
 
 test('a staged headset package carries the mapping; a host package does not', async t => {
-  const { root } = await roots(t, 'controller-stage-');
+  const { root } = await roots(t, 'controller-stage');
   const app = path.join(root, 'source'); await fs.mkdir(app, { recursive: true });
   await fs.writeFile(path.join(app, 'index.html'), html); await fs.writeFile(path.join(app, 'main.js'), 'export const app=true;');
   const stage = (name: string, extra: object) => stagePackagerInputs({ app, runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: 'off',
@@ -66,11 +65,11 @@ test('a staged headset package carries the mapping; a host package does not', as
 });
 
 test('the preview page of a WebXR app carries its chosen mapping, read at each load; REST edits change it', async t => {
-  const { core, workspace } = await roots(t, 'controller-preview-');
+  const { core, workspace } = await roots(t, 'controller-preview');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
-  t.after(() => app.close());
+  onTeardown(t, () => app.close());
   const base = `http://127.0.0.1:${port}`;
   const api = async (method: string, route: string, body?: unknown) => {
     const r = await fetch(`${base}/api/controllers/mappings${route}`, { method, headers: { origin: base, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });

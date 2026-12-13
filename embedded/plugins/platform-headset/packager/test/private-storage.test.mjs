@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import {privateStorage} from '../src/private-storage.mjs';
 import {privateProcess} from '../src/private-process.mjs';
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 async function fixture(t){
- assert.ok(process.env.XRB_TEST_ROOT);await fs.mkdir(process.env.XRB_TEST_ROOT,{recursive:true});
- const root=await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT,'private-storage-'));
- t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ assert.ok(process.env.XRB_TEST_ROOT);
+ const root=await temporaryDirectory(t,{prefix:'private-storage'});
  await privateStorage(root,{create:true});return root;
 }
 test('new private files get a protected current-user owner, not only inherited directory permissions',async t=>{

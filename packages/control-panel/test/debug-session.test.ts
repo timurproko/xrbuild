@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import fs from 'node:fs/promises';
 import { test } from 'node:test';
 import { REPO } from '../src/env.ts';
@@ -73,9 +74,8 @@ test('cancelled preparation cannot launch a late background host and drains owne
   await f.session.close();
 });
 
-test('Debug session HTTP is passive, rejects app options and preserves ordinary apps', async () => {
-  const artifacts = path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'debug-session-http-'));
+test('Debug session HTTP is passive, rejects app options and preserves ordinary apps', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'debug-session-http' });
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   try {
@@ -95,7 +95,7 @@ test('Debug session HTTP is passive, rejects app options and preserves ordinary 
     assert.equal(server.panel.runner.projectId, 'ordinary-app');
   } finally {
     (server.panel.runner as any).s = { ...server.panel.runner.state(), phase: 'idle' };
-    await server.close(); await fs.rm(workspace, { recursive: true, force: true });
+    await server.close();
   }
 });
 

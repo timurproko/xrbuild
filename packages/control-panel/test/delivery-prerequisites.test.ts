@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { deliveryDeclaration, resolvePrerequisites, type DeliveryOwner } from '../src/delivery-prerequisites.ts';
 import { deliveryRuntimeDeclaration } from '../src/delivery-runtime.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
@@ -10,8 +10,7 @@ import { prepareDelivery } from '../src/build-pipeline.ts';
 import { peFixture } from './pe.fixture.ts';
 
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'prerequisites-')); t.after(() => fs.rm(root, { force: true, recursive: true }));
+  const root = await temporaryDirectory(t, { prefix: 'prerequisites' });
   const write = async (name: string, value: unknown) => { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)); return file; };
   const owner: DeliveryOwner = { key: 'workspace:tracker', sourceRoot: path.join(root, 'plugin'), dependencyRoot: path.join(root, 'deps'), bin: path.join(root, 'bin'), settings: { profile: 'current' }, userRoot: path.join(root, 'user') };
   const nodes = [

@@ -3,17 +3,14 @@ import { test, type TestContext } from 'node:test';
 import fs from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { REPO } from '../src/env.ts';
 import { prepareDevSnapshot } from '../src/dev-workspace.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { prepareEmbeddedProject } from '../src/embedded-project-state.ts';
 import { projectStateKey } from '../src/project-run-settings.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const base = await fs.mkdtemp(path.join(scratch, 'dev-embedded-'));
-  t.after(() => fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const base = await temporaryDirectory(t, { prefix: 'dev-embedded' });
   const installed = path.join(base, 'installed'), core = path.join(base, 'development'), source = path.join(installed, '.xrbuild');
   const sourceUserRoot = path.join(base, 'runtimes'), root = path.join(base, 'snapshot');
   const write = async (file: string, value: unknown) => {

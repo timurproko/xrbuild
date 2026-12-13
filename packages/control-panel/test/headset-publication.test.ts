@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -24,9 +24,7 @@ const globals = (html: string) => {
 };
 
 async function fixture(t: test.TestContext, versioned = false) {
-  // CI runs from packages/control-panel: a cwd-relative .artifacts would be inside product sources.
-  const root = path.resolve(process.env.XRB_TEST_ROOT ?? os.tmpdir()); await fs.mkdir(root, { recursive: true });
-  const workspace = await fs.realpath(await fs.mkdtemp(path.join(root, 'hp-'))), dir = path.join(workspace, 'projects/Apps/sample');
+  const workspace = await fs.realpath(await temporaryDirectory(t, { prefix: 'hp' })), dir = path.join(workspace, 'projects/Apps/sample');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   const manifest: Manifest = { name: 'Sample', kind: 'app', entry: 'dist', display: 'desktop', inputs: ['mouse'],
     // Publish is on Desktop; the selected Headset slot's saved input projection differs.
@@ -57,7 +55,7 @@ async function fixture(t: test.TestContext, versioned = false) {
   server.panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' },
     packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published', identityFields: [], validate: () => [], build: async () => ({}) } } as any], problems: [] };
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  t.after(async () => { await server.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   const request = async (body: object) => {
     assert.equal(await receiptMatchesOutput(workspace, (await project()).id, path.join(dir, 'dist')), true, `receipt for ${(await project()).id}`);
     const response = await fetch(new URL('/api/projects/sample/publish', server.url), { method: 'POST', headers: { origin: new URL(server.url).origin, 'content-type': 'application/json' },

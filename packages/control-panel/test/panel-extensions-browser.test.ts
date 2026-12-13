@@ -5,11 +5,11 @@ import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 test('owned contributions mount after Pause, share console lifecycle and fence replaced targets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
-  const base = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(base, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(base, 'extension-browser-')), plugin = path.join(workspace, 'plugins/example');
+  const workspace = await temporaryDirectory(t, { prefix: 'extension-browser' }), plugin = path.join(workspace, 'plugins/example');
   await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', title: 'Example', version: '0.1.0', exports: { 'panel-extension': './server.mjs' } }));
   await fs.writeFile(path.join(plugin, 'server.mjs'), `export function createPanelExtension(){return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},request(){return {}}}}`);
@@ -18,7 +18,7 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
-  t.after(async () => { await server.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   await withBrowser(async ({ navigate, evaluate }) => {
     for (const page of ['/', '/hands/']) {
       await navigate(new URL(page, server.url).href, '!!document.xrbConsole');

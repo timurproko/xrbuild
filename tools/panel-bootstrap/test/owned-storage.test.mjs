@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
+import {temporaryDirectory} from '@xr-build/test-runner/temp';
 import {assertContainedOwnedPath,isOwnedPathContained,measureOwnedTree,removeOwnedTree} from '../owned-storage.mjs';
 const io=file=>path.toNamespacedPath(file);
 async function fixture(t){
- const parent=process.env.XRB_TEST_ROOT??path.resolve('.artifacts');await fs.mkdir(io(parent),{recursive:true});
- const base=await fs.mkdtemp(path.join(parent,'owned-tree-')),root=path.join(base,'root');await fs.mkdir(io(root));
- t.after(()=>fs.rm(io(base),{recursive:true,force:true,maxRetries:5,retryDelay:100}));
+ const base=await temporaryDirectory(t,{prefix:'owned-tree'}),root=path.join(base,'root');await fs.mkdir(io(root));
  const put=async(name,contents='abc')=>{const file=path.join(root,...name.split('/'));await fs.mkdir(io(path.dirname(file)),{recursive:true});await fs.writeFile(io(file),contents);return file;};
  return{base,root,put};
 }

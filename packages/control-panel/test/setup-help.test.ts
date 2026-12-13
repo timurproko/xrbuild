@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
 import { setupHelpLink } from '../ui/setup-help.js';
@@ -13,6 +12,7 @@ import { openSetupHelp } from '../src/setup-help.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 import { panelSetupAdapter } from '../ui/hands-mesh-setup.js';
 import { packagedSetupAdapter } from '../ui/packaged-setup.js';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const helpLink = { text: 'Download here', url: 'https://example.org/models?version=1#archive' };
 const invalid = [null, [], [helpLink], {}, { ...helpLink, extra: true }, { ...helpLink, text: '' }, { ...helpLink, text: 'x'.repeat(41) },
@@ -54,8 +54,7 @@ test('both adapters expose a no-target help operation and preserve declared meta
 });
 
 test('author setup parser refuses invalid help and panel route opens only its resolved declaration', async t => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'setup-help-'));
-  t.after(() => fs.rm(root, { force: true, recursive: true }));
+  const root = await temporaryDirectory(t, { prefix: 'setup-help' });
   const plugin = path.join(root, 'plugins/surface'); await fs.mkdir(plugin, { recursive: true });
   const core = path.resolve(import.meta.dirname, '../../..');
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Surface', type: 'plugin', version: '1.0.0',
@@ -74,7 +73,7 @@ test('author setup parser refuses invalid help and panel route opens only its re
     });
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  onTeardown(t, () => new Promise<void>(resolve => server.close(() => resolve())));
   const url = `http://127.0.0.1:${(server.address() as any).port}/`;
   const post = (body: unknown) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   assert.equal((await post({ owner: 'workspace:surface' })).status, 200);

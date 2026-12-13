@@ -1,21 +1,21 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { saveHandsState, readHandsState, saveHandAdjustments } from '../src/hands-state.ts';
 import { HAND_APPEARANCE_DEFAULTS } from '@app/runtime/core';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 async function until(evaluate: (s: string) => Promise<any>, expression: string) {
   for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(25); }
   assert.fail(expression);
 }
-test('finished edits autosave, retain exact colors, reset together from the presets menu, survive reparenting and review conflicts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'adjustment-ui-'));
+test('finished edits autosave, retain exact colors, reset together from the presets menu, survive reparenting and review conflicts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'adjustment-ui' });
   const core = path.resolve(import.meta.dirname, '../../..'), workspace = path.join(root, 'workspace');
   let state = await saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);
   state = await saveHandAdjustments(core, workspace, { appearance: HAND_APPEARANCE_DEFAULTS }, state.revision);
@@ -97,5 +97,5 @@ test('finished edits autosave, retain exact colors, reset together from the pres
       await until(evaluate, `/sizeFactor/.test(document.querySelector('#hands-message').textContent)`);
       assert.equal(await fs.readFile(file, 'utf8'), invalid, 'invalid persisted state is never reset by polling');
     });
-  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

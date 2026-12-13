@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { createRequire } from 'node:module';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
@@ -11,13 +11,14 @@ import { buildApk } from '../src/mobile-build.mjs';
 import { platformSource } from './platform-source.ts';
 import { apkFixture, assetEntries, zipFixture, unzipFixture } from './zip-fixture.mjs';
 const { buildDelivery } = await import(pathToFileURL(process.env.XRB_PLUGIN_API ?? path.join(process.env.XRB_CORE!, 'packages/plugin-api/index.ts')).href);
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 const readZipEntry = async (file: string, name: string) => unzipFixture(await fs.readFile(file)).find(([entry]: [string, Buffer]) => entry === name)[1].toString('utf8');
 
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 test('headset pipeline embeds the source-export bytes before signing, through its bounded tool capability', async t => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'headset-pipeline-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'headset-pipeline' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'user'), sourceRoot = path.join(core, 'embedded/plugins/platform-headset');
   const config = path.join(workspace, 'config/plugins/platform-headset'), keyDir = path.join(config, 'signing/com.example.app');
   for (const dir of [sourceRoot, keyDir]) await fs.mkdir(dir, { recursive: true });

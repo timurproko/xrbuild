@@ -7,12 +7,10 @@ import { automaticDevLaunch, defaultDevSnapshotRoot, devWorkspaceSource } from '
 import { selectedTarget } from '@xr-build/panel-bootstrap';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'dev-launch-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'dev-launch' });
   const main = path.join(root, 'main'), core = path.join(root, 'task'), source = path.join(main, '.xrbuild');
   const metadata = path.join(main, '.git/worktrees/task');
   await fs.mkdir(metadata, { recursive: true });
