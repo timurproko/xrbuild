@@ -240,3 +240,50 @@ test('an identity reset that removes no store never skips preservation', async t
   const [ref] = Object.keys(index.entries);
   assert.equal(await fs.readFile(path.join(developmentIdentityRoot(f.home), 'entries', ref, 'android.keystore'), 'utf8'), 'only-copy', 'the never-migrated key was preserved before deletion');
 });
+
+test('clean command also removes idle marked test runs and names what it leaves', async t => {
+  const f = await fixture(t), out: string[] = [], scratch = path.join(f.base, 'scratch');
+  const marked = async (name: string, extra: object | null) => {
+    const dir = path.join(scratch, name); await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, 'out.bin'), 'x'.repeat(50));
+    if (extra) await fs.writeFile(path.join(dir, '.xrb-run.json'), JSON.stringify({ purpose: 'xr-build-test-run', version: 1, repo: REPO, user: (await import('node:os')).userInfo().username, pid: 999999, token: name, ...extra }));
+    return dir;
+  };
+  const idle = await marked('r-idle02', {}), unmarked = await marked('r-plain2', null), live = await marked('r-live02', { pid: process.pid });
+  await fs.writeFile(path.join(scratch, 'task.json'), 'workflow marker');
+  const code = await cleanDevelopmentSandboxes([`--root=${f.managed}`, `--scratch-root=${scratch}`], { env: { XRB_HOME: f.home }, out: line => out.push(line), probe: () => 'absent', scratchOptions: { mayRun: pid => pid === process.pid } });
+  assert.equal(code, 0, out.join('\n'));
+  assert.equal(await exists(idle), false);
+  for (const kept of [unmarked, live, path.join(scratch, 'task.json')]) assert.ok(await exists(kept), kept);
+  assert.ok(out.some(line => line.startsWith(`Test runs under ${scratch}`)));
+  assert.ok(out.some(line => line.includes(idle) && /\d+ B/.test(line)), 'the run and its size are listed');
+  assert.ok(out.some(line => line.includes(unmarked) && /no valid run marker/.test(line)));
+  assert.ok(out.some(line => line.includes(live) && /in use/.test(line)));
+  assert.ok(out.some(line => /^Removed test runs: \d+ B/.test(line)));
+  const bad: string[] = [];
+  assert.equal(await cleanDevelopmentSandboxes([`--root=${f.managed}`, '--scratch-root=relative'], { env: { XRB_HOME: f.home }, out: line => bad.push(line) }), 2);
+  assert.match(bad.join('\n'), /Nothing was removed/);
+});
+
+test('an obsolete lone lease is wiped and a damaged sandbox is named, never guessed away', async t => {
+  const f = await fixture(t), logs: string[] = [];
+  const lease = (pid: number) => JSON.stringify({ purpose: 'xr-build-dev-snapshot', version: 2, token: `t${pid}`, pid, started: '2020-01-01', phase: 'preparing' });
+  await fs.writeFile(path.join(f.managed, 'stale-0000000a.lock'), lease(999999));
+  await fs.writeFile(path.join(f.managed, 'live-0000000b.lock'), lease(process.pid));
+  await fs.writeFile(path.join(f.managed, 'foreign-0000000c.lock'), 'someone else');
+  const damaged = await f.sandbox('damaged-0000000d', null);
+  await fs.writeFile(path.join(damaged, 'snapshot.json'), '{broken');
+  const probe = (pid: number) => pid === process.pid ? 'live' as const : 'absent' as const;
+  // Startup collection keeps all of them; the damaged sandbox gets one named line, lone leases none.
+  await cleanupDevSandboxes({ root: f.managed, identityHome: f.home, probe, log: line => logs.push(line) });
+  const named = logs.filter(line => line.includes('damaged-0000000d'));
+  assert.equal(named.length, 1); assert.match(named[0], /no valid snapshot\.json \(malformed-receipt\).*kept/);
+  assert.ok(await exists(path.join(f.managed, 'stale-0000000a.lock')), 'automatic collection never removes a lone lease');
+  // The explicit wipe removes the stale lone lease, keeps the live one (with --skip-locked) and names the rest.
+  const out: string[] = [];
+  const code = await cleanDevelopmentSandboxes([`--root=${f.managed}`, '--skip-locked'], { env: { XRB_HOME: f.home }, out: line => out.push(line), probe });
+  assert.equal(code, 0, out.join('\n'));
+  assert.equal(await exists(path.join(f.managed, 'stale-0000000a.lock')), false);
+  for (const kept of ['live-0000000b.lock', 'foreign-0000000c.lock', 'damaged-0000000d']) assert.ok(await exists(path.join(f.managed, kept)), kept);
+  assert.ok(out.some(line => line.includes('damaged-0000000d') && /malformed-receipt; check it and remove it by hand/.test(line)));
+  assert.ok(out.some(line => line.includes('foreign-0000000c.lock') && /not a recognized sandbox/.test(line)));
+});

@@ -219,6 +219,9 @@ importers:
       '@xr-build/panel-bootstrap':
         specifier: workspace:*
         version: link:../panel-bootstrap
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../test-runner
 
   tools/embedded:
     dependencies:

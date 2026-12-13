@@ -345,8 +345,15 @@ It lists every recognized sandbox, backup and size first, then removes them all,
 settings and files. By default it removes nothing if any sandbox is in use; `--skip-locked` leaves in-use groups
 whole and removes the rest; `--root=<managed-sandbox-root>` selects another managed root, which must be a folder
 named `.xrbuild-dev` (any other root is refused). Only a sandbox with a valid `snapshot.json` receipt (or the backup
-or lease of one) is recognized; any other folder, even one named like a sandbox, is listed and left untouched. It reports only bytes it
-actually removed. Development signing identities in `<home>/keys/dev` are **kept** by default (their size is listed
+or lease of one) is recognized, plus a lone `<name>-<8 hex>.lock` that holds this tool's own lease record: it goes
+when its lease is stale. Any other folder, even one named like a sandbox, is listed and left untouched; a sandbox whose
+`snapshot.json` is missing or damaged is listed with that reason (and named once at each panel start), and you remove
+it by hand after checking it holds nothing you need. It reports only bytes it actually removed.
+
+The same command also removes idle test runs: marked `r-<6>` folders of the current user whose recorded process is
+gone, below `DELIVERY_SCRATCH`, the documented fallback (`%ProgramData%/XRBuild/s`) and `--scratch-root=<parent>`.
+A run in use, the current run, unmarked or malformed folders, another user's runs, links and the workflow's own task
+folders and markers are listed and left untouched; old short-path folders made by hand are never adopted. Development signing identities in `<home>/keys/dev` are **kept** by default (their size is listed
 separately). `--include-identity` also removes that development store, only when no development panel uses it:
 apps on a headset signed with it must then be uninstalled before a build with a new identity installs. Nothing is
 uninstalled automatically, and a later Build creates a new development identity only when you ask for one.

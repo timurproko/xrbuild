@@ -37,10 +37,25 @@ export interface DevSandboxGroup {
   primary: SandboxReceiptFacts | null;
   backups: Array<{ name: string; receipt: SandboxReceiptFacts }>;
   lock: boolean;
+  /** The lock file holds this tool's own lease record (purpose and version), whatever its liveness. */
+  leaseRecord?: boolean;
   /** A recognized name with an unsafe entry type (link, file where a folder belongs): the group is never touched. */
   unsafe?: string;
 }
-export interface DevSandboxInventory { root: string; absent: boolean; groups: DevSandboxGroup[]; unrelated: string[] }
+export interface DevSandboxInventory {
+  root: string; absent: boolean; groups: DevSandboxGroup[]; unrelated: string[];
+  /** Sandbox-shaped `<name>-<8 hex>` folders that are not recognized, with the receipt problem that excludes them. */
+  unrecognized?: Array<{ name: string; reason: string }>;
+}
+/** True when a lock file holds this tool's lease record. Small, no-follow read; anything else is not ours. */
+async function holdsLeaseRecord(file: string): Promise<boolean> {
+  try {
+    const stat = await fs.lstat(file);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 4096) return false;
+    const value = JSON.parse(await fs.readFile(file, 'utf8'));
+    return value?.purpose === 'xr-build-dev-snapshot' && value.version === 2 && typeof value.token === 'string' && !!value.token;
+  } catch { return false; }
+}
 
 /** No-follow read of one receipt: the sandbox folder and the receipt must be plain, unaliased and bounded. */
 export async function readSandboxReceipt(dir: string): Promise<SandboxReceiptFacts> {
@@ -79,7 +94,7 @@ export async function readSandboxReceipt(dir: string): Promise<SandboxReceiptFac
 async function listBoundary(root: string, classify: (name: string) => { kind: 'primary' | 'backup' | 'lock'; group: string } | null): Promise<DevSandboxInventory> {
   root = path.resolve(root);
   const stat = await fs.lstat(root).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null; throw e; });
-  if (!stat) return { root, absent: true, groups: [], unrelated: [] };
+  if (!stat) return { root, absent: true, groups: [], unrelated: [], unrecognized: [] };
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`Managed sandbox root must be a plain folder: ${root}`);
   const groups = new Map<string, DevSandboxGroup>(), unrelated: string[] = [];
   const group = (name: string) => {
@@ -96,7 +111,7 @@ async function listBoundary(root: string, classify: (name: string) => { kind: 'p
     } else if (kind?.kind === 'lock') {
       const g = group(kind.group);
       if (!entry.isFile() || entry.isSymbolicLink()) g.unsafe ??= `lock-not-plain-file:${entry.name}`;
-      else g.lock = true;
+      else { g.lock = true; g.leaseRecord = await holdsLeaseRecord(path.join(root, entry.name)); }
     } else if (kind?.kind === 'primary') {
       const g = group(kind.group);
       if (!entry.isDirectory() || entry.isSymbolicLink()) g.unsafe ??= `sandbox-not-plain-folder:${entry.name}`;
@@ -105,15 +120,19 @@ async function listBoundary(root: string, classify: (name: string) => { kind: 'p
   }
   // Only a group with a valid receipt (its primary's, or a backup's) is a sandbox. A name alone never is: a plain
   // `<name>-<8 hex>` folder, or a lock or backup-shaped name without a receipted sibling, stays untouched as unrelated.
-  const recognized = [...groups.values()].filter(g => g.primary?.state === 'valid' || g.backups.some(b => b.receipt.state === 'valid'));
+  // A lone lock holding this tool's own lease record is an obsolete lease: recognized, with no members but the lock;
+  // its lease state still decides (a live or uncertain lease protects it).
+  const recognized = [...groups.values()].filter(g => g.primary?.state === 'valid' || g.backups.some(b => b.receipt.state === 'valid')
+    || !g.primary && !g.backups.length && g.lock && g.leaseRecord && !g.unsafe);
+  const unrecognized: Array<{ name: string; reason: string }> = [];
   for (const g of groups.values()) if (!recognized.includes(g)) {
-    if (g.primary) unrelated.push(g.name);
+    if (g.primary) { unrelated.push(g.name); unrecognized.push({ name: g.name, reason: g.primary.reason ?? 'no-receipt' }); }
     for (const b of g.backups) unrelated.push(b.name);
     if (g.lock) unrelated.push(`${g.name}.lock`);
     if (g.unsafe) unrelated.push(g.unsafe.slice(g.unsafe.indexOf(':') + 1));
   }
   unrelated.sort();
-  return { root, absent: false, groups: recognized, unrelated };
+  return { root, absent: false, groups: recognized, unrelated, unrecognized };
 }
 /** The managed sandbox root is a folder named `.xrbuild-dev` (normally `~/.xrbuild-dev`); collection refuses any other root. */
 export const MANAGED_ROOT_NAME = '.xrbuild-dev';
@@ -291,6 +310,8 @@ export async function cleanupDevSandboxes(o: CollectOptions): Promise<GroupResul
   const listed = await listDevSandboxes(assertManagedSandboxRoot(o.root));
   const inventory = o.only ? { ...listed, groups: listed.groups.filter(g => g.name === o.only) } : listed;
   if (inventory.absent) return [];
+  // A sandbox-shaped folder this pass cannot recognize is never guessed away, but it is named once per pass.
+  if (!o.only) for (const entry of inventory.unrecognized ?? []) log(`[dev-panel] ${path.join(inventory.root, entry.name)} looks like a development sandbox but has no valid snapshot.json (${entry.reason}); it is kept. Check it and remove it by hand if it is no longer needed.`);
   const facts = await gatherFacts(inventory, o.probe);
   const results: GroupResult[] = [];
   for (const decision of planDevSandboxCleanup(inventory.groups, { ...facts, current: o.current })) {
@@ -406,6 +427,8 @@ export interface WipeReport {
   groups: GroupResult[];
   untouched: Array<{ root: string; reason: string }>;
   unrelated: string[];
+  /** Sandbox-shaped folders left because their receipt is missing or damaged, with the reason. */
+  unrecognized: Array<{ name: string; reason: string }>;
   removedBytes: number;
   identity: { requested: boolean; removed: boolean; reason: string; protectedBytes: number | null };
 }
@@ -417,7 +440,7 @@ export interface WipeReport {
 export async function wipeDevSandboxes(o: WipeOptions): Promise<WipeReport> {
   const log = o.log ?? (() => {});
   const inventory = await listDevSandboxes(assertManagedSandboxRoot(o.root));
-  const report: WipeReport = { root: inventory.root, absent: inventory.absent, refused: false, inventory: [], groups: [], untouched: [], unrelated: inventory.unrelated, removedBytes: 0,
+  const report: WipeReport = { root: inventory.root, absent: inventory.absent, refused: false, inventory: [], groups: [], untouched: [], unrelated: inventory.unrelated, unrecognized: inventory.unrecognized ?? [], removedBytes: 0,
     identity: { requested: !!o.includeIdentity, removed: false, reason: o.includeIdentity ? 'not-performed' : 'preserved-by-default', protectedBytes: null } };
   const facts = await gatherFacts(inventory, o.probe);
   const decisions = planDevSandboxCleanup(inventory.groups, { ...facts, ownerless: true });
