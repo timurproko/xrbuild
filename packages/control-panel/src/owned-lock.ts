@@ -74,7 +74,8 @@ export async function takeOwnedLock(file: string, work: string, line: (text: str
     const held = await readOwnedLock(file);
     if (held.kind !== 'stale') throw refuse(held);
     if (await fs.readFile(file, 'utf8').catch(() => null) !== held.text) throw refuse({ kind: 'unknown' });
-    await fs.unlink(file);
+    // A leftover that cannot be removed (held open without delete sharing, or delete denied) is a named refusal.
+    await fs.unlink(file).catch((removal: NodeJS.ErrnoException) => { if (removal.code !== 'ENOENT') throw refuse({ kind: 'unknown' }); });
     line(`Removed a leftover lock from an interrupted ${work} (process ${held.pid} is no longer running).`);
     return open().catch((again: NodeJS.ErrnoException) => { if (again.code === 'EEXIST') throw refuse({ kind: 'unknown' }); throw again; });
   });
@@ -106,7 +107,8 @@ export function isRetentionLockSync(file: string): boolean {
 
 /**
  * Waits while `file` is a retention lock of a running process (at most `timeoutMs`), and removes one left by a killed
- * pass. Returns 'none' when the lock is gone, 'other' when another (or an unreadable) lock holds it or the wait ran out.
+ * pass. Returns 'none' when the lock is gone, 'other' when another (or an unreadable) lock holds it or the wait ran out,
+ * including when a killed pass's leftover cannot be removed; the caller then refuses with its usual busy error.
  */
 export async function awaitRetentionLock(file: string, { timeoutMs = RETENTION_WAIT_MS, pollMs = 50 } = {}): Promise<'none' | 'other'> {
   const end = Date.now() + timeoutMs;
@@ -116,9 +118,12 @@ export async function awaitRetentionLock(file: string, { timeoutMs = RETENTION_W
     const pid = text === null ? null : retentionPid(text);
     if (pid === null) return 'other';
     if (!running(pid)) {
-      // Only that same leftover file is removed; a replacement is decided again.
-      if (await fs.readFile(file, 'utf8').catch(() => null) === text) await fs.unlink(file).catch(() => {});
-      continue;
+      // Only that same leftover file is removed; a replacement is decided again. A leftover that cannot be removed
+      // (another process holds it open without delete sharing, or an ACL denies delete) is waited on like a held
+      // lock: bounded by the same deadline, never retried in a tight loop.
+      if (await fs.readFile(file, 'utf8').catch(() => null) !== text) continue;
+      const removed = await fs.unlink(file).then(() => true, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
+      if (removed) continue;
     }
     if (Date.now() >= end) return 'other';
     await new Promise(resolve => setTimeout(resolve, pollMs));

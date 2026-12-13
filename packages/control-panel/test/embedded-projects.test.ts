@@ -6,7 +6,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { handProfile } from '@app/runtime/core';
 import { handPolicyDocument } from '../src/hand-policy-document.ts';
@@ -214,7 +213,7 @@ test('real frozen pnpm workspace install and declared build execute only inside 
     assert.deepEqual(await snapshot(f.core), before);
     await assert.rejects(fs.access(path.join(f.projects, 'node_modules')));
     await assert.rejects(fs.access(path.join(f.workspace, 'node_modules')));
-  } finally { await fs.writeFile(path.join(REPO, '.artifacts/project-cache-real-build.log'), lines.join('\n')); }
+  } catch (error) { t.diagnostic(lines.join('\n')); throw error; }
 });
 
 test('independent bundled builders cannot overlap installation or replace another writer lock', async t => {
