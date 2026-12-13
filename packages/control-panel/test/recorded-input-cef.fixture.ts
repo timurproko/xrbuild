@@ -722,6 +722,26 @@ test('real CEF hands writer round trip: current geometry once, paused seek has n
   await f.command('hands-live', { handId: 3 }); await drive(f, async () => !(await r.state()).busy, 'fresh live release proof frees recorder');
   await f.command('hands-freeze', { value: false }); await wait(() => handSnapshot(f).hands[0]?.id === 3);
 });
+test('real CEF hands writer round trip: ordered cancellation state clears holds and later observations re-arm', { skip: !enabled, timeout: 40000 }, async t => {
+  const f = await setup(t, false, false, false, {});
+  const clip = handsClip([[0, {}], [16, { pinch: true, grabbing: true }], [48, { pinch: true, grabbing: true }], [64, {}], [80, { pinch: true, grabbing: true }], [96, {}]]);
+  const records = clip.tracks[0].events as any[];
+  records.push({ trackId: 'hands', offsetMs: 32, sourceSequence: null, clocks: { captureMs: null, publishMs: null, arrivalMs: null },
+    uncertaintyMs: 0, origin: 'boundary', data: { type: 'cancel', reason: 'synthetic-boundary' } });
+  records.sort((a, b) => a.offsetMs - b.offsetMs); records.forEach((e, i) => { e.clipSequence = e.trackSequence = i + 1; });
+  const r = await recorder(t, f, clip, true); await r.command('play');
+  await drive(f, () => handSnapshot(f).pointerDown, 'initial hold applied');
+  await f.command('hands-clear-events');
+  await drive(f, () => !handSnapshot(f).pointerDown && !handSnapshot(f).hands.length, 'ordered state cancels the real source');
+  assert.equal(handSnapshot(f).dom.includes('click'), false);
+  await drive(f, () => !!handSnapshot(f).hands[0]?.pinching, 'later closed observation processed');
+  assert.equal(handSnapshot(f).pointerDown, false, 'state cancellation requires new visible neutral evidence');
+  await drive(f, () => handSnapshot(f).dom.includes('click'), 'neutral then a new closing edge activates normally');
+  assert.equal(handSnapshot(f).dom.filter((v: string) => v === 'click').length, 1);
+  assert.equal((await r.state()).reason, '');
+  await r.call('stop', {}); await f.command('hands-live', { handId: 3 });
+  await drive(f, async () => !(await r.state()).busy, 'fresh live proof releases recorder activity');
+});
 for (const ending of ['Out', 'lane-loss'] as const) test(`real CEF hands writer round trip: ${ending} cancels pinch/grab and later live interaction re-arms`, { skip: !enabled, timeout: 40000 }, async t => {
   const f = await setup(t, false, false, false, {});
   const r = await recorder(t, f, handsClip([[0, {}], [16, { pinch: true, grabbing: true }]], ending === 'Out' ? 100 : 1000, false), true);
