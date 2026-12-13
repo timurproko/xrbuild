@@ -331,3 +331,41 @@ test('a writer racing the first creation of the ledger folder never sees it befo
   assert.deepEqual((await readCleanupLedger(ledger)).items.map(item => path.basename(item.path)).sort(), ['a', 'b']);
   assert.deepEqual(await fs.readdir(parent), ['maintenance'], 'no staging folder is left behind');
 });
+
+test('many writers taking and releasing one lock never fail on a lock that is being released', async t => {
+  const f = await fixture(t), dir = path.join(f.base, 'contended');
+  await fs.mkdir(dir);
+  for (let round = 0; round < 20; round++) {
+    const file = path.join(dir, `round-${round}.lock`);
+    await Promise.all(Array.from({ length: 24 }, async () => {
+      const lock = await takeExclusiveLock(file, { waitMs: 5000 });
+      try { await new Promise(resolve => setTimeout(resolve, 1)); } finally { await lock.release(); }
+    }));
+  }
+  assert.deepEqual(await fs.readdir(dir), [], 'every lock and temporary is gone');
+});
+
+test('a lock that refuses to be read is contention on Windows: retried within the deadline, then a named refusal', { skip: process.platform !== 'win32' && 'delete-pending refusals are Windows behaviour' }, async t => {
+  const f = await fixture(t), dir = path.join(f.base, 'refusing'), file = path.join(dir, 'state.lock');
+  await fs.mkdir(dir);
+  const held = await takeExclusiveLock(file);
+  const readFile = fs.readFile.bind(fs);
+  let refusals = 0, refuseFor = 3;
+  t.mock.method(fs, 'readFile', async (...args: Parameters<typeof fs.readFile>) => {
+    if (String(args[0]) === file && refusals < refuseFor) { refusals++; throw Object.assign(new Error('EPERM: operation not permitted, open'), { code: 'EPERM' }); }
+    return readFile(...args);
+  });
+  // A brief refusal while the holder releases: the waiter re-observes and takes the lock.
+  setTimeout(() => { void held.release(); }, 100);
+  const taken = await takeExclusiveLock(file, { waitMs: 2000 });
+  assert.ok(refusals >= 1);
+  // A refusal that persists past the deadline fails closed with a named error, bounded, and the lock is kept.
+  refusals = 0; refuseFor = Infinity;
+  const start = Date.now();
+  await assert.rejects(takeExclusiveLock(file, { waitMs: 150, describe: 'Refusal regression' }), /Refusal regression is being locked by another writer \(EPERM\)/);
+  assert.ok(Date.now() - start < 2000, 'the refusal is bounded by the deadline');
+  refuseFor = 0;
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).pid, process.pid);
+  await taken.release();
+  t.mock.restoreAll();
+});

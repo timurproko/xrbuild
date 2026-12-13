@@ -188,22 +188,41 @@ export async function takeExclusiveLock(file: string, { waitMs = 10_000, describ
   }
   const deadline = Date.now() + waitMs;
   for (;;) {
-    if (await publishOwner(file, self) === 'created') break;
-    const seen = await observe(file);
-    if (seen && abandoned(seen)) {
-      await takeOver(file, seen.key, self);
-      // A live takeover writer may not have released the abandoned lock. It must not bypass the deadline/backoff.
-      if (!await observe(file)) continue;
+    let seen: Awaited<ReturnType<typeof observe>> = null, busy: string | undefined;
+    try {
+      if (await publishOwner(file, self) === 'created') break;
+      seen = await observe(file);
+      if (seen && abandoned(seen)) {
+        await takeOver(file, seen.key, self);
+        // A live takeover writer may not have released the abandoned lock. It must not bypass the deadline/backoff.
+        if (!await observe(file)) continue;
+      }
+    } catch (e) {
+      // On Windows a lock that another writer is releasing (delete pending) or still creating refuses to be opened,
+      // linked over or read for a moment: that is contention, decided again after the backoff within the deadline.
+      if (!transientLockError(e)) throw e;
+      busy = (e as NodeJS.ErrnoException).code;
     }
-    if (Date.now() >= deadline) throw new Error(seen?.owner ? `${describe} is in use by process ${seen.owner.pid}: ${file}` : `${describe} is being locked by another writer: ${file}`);
+    if (Date.now() >= deadline) throw new Error(seen?.owner ? `${describe} is in use by process ${seen.owner.pid}: ${file}` : `${describe} is being locked by another writer${busy ? ` (${busy})` : ''}: ${file}`);
     await new Promise(resolve => setTimeout(resolve, 20 + Math.random() * 40));
   }
   const mine = await fs.lstat(file, { bigint: true });
   return {
     async release() {
-      const now = await observe(file);
-      const current = await fs.lstat(file, { bigint: true }).catch(() => null);
-      if (now?.owner?.token === self.token && current?.ino === mine.ino && current.dev === mine.dev) await fs.unlink(file);
+      // A waiter reading the lock can briefly refuse its removal too; the release retries that, bounded, so a live
+      // writer's lock is not left behind for the others' whole wait.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const now = await observe(file);
+          const current = await fs.lstat(file, { bigint: true }).catch(() => null);
+          if (now?.owner?.token === self.token && current?.ino === mine.ino && current.dev === mine.dev) await fs.unlink(file);
+          return;
+        } catch (e) {
+          if (!transientLockError(e) || attempt >= 50) throw e;
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+      }
     },
   };
 }
+const transientLockError = (e: unknown) => process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes((e as NodeJS.ErrnoException)?.code ?? '');
