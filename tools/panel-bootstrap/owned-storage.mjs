@@ -107,7 +107,15 @@ export async function removeOwnedTree(root,name,{expectedFingerprint,protectedNa
    };
    const removed=await retry(async()=>{
     if(!await validate())return false;
-    if(entry.kind==='directory')await fs.rmdir(io(file));else await fs.unlink(io(file));
+    if(entry.kind==='directory')await fs.rmdir(io(file));
+    else await fs.unlink(io(file)).catch(async error=>{
+     // A read-only owned file (Git objects on Windows): clear only its own write bit, revalidate, then retry.
+     if(error.code!=='EPERM'||entry.kind!=='file')throw error;
+     await fs.chmod(io(file),0o666);
+     // chmod changes ctime: the same file identity, still unlinked and plain, is what must hold now.
+     const after=await stat(file);if(!after?.isFile()||after.isSymbolicLink()||after.nlink!==1n||identity(after)!==entry.identity)throw error;
+     await fs.unlink(io(file));
+    });
     return true;
    },retries);
    if(await stat(file))throw Error('Owned storage entry remains after removal');

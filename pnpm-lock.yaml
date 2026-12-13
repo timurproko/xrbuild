@@ -264,6 +264,12 @@ importers:
         specifier: workspace:*
         version: link:../vendored
 
+  tools/test-runner:
+    dependencies:
+      '@xr-build/panel-bootstrap':
+        specifier: workspace:*
+        version: link:../panel-bootstrap
+
   tools/vendored: {}
 
   tools/worktree:

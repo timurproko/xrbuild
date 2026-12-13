@@ -30,6 +30,7 @@
     "build:embedded": "node tools/embedded/embedded.ts build",
     "test:embedded": "node tools/embedded/embedded.ts test",
     "check:types": "tsc -p tsconfig.json",
+    "test:focus": "node tools/test-runner/run.mjs",
     "test": "pnpm check:types && pnpm -r --if-present test && pnpm test:embedded --if-present --workspace=.artifacts/embedded-user",
     "preview:readme": "node tools/preview-readme/preview-readme.mjs"
   },
