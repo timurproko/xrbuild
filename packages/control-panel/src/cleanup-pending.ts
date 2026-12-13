@@ -133,8 +133,6 @@ async function writeLedger(file: string, ledger: CleanupLedger): Promise<void> {
 
 const LOCK_WAIT_MS = 10_000;
 /** Every read-modify-write runs under one exclusive lock, so concurrent cleaners never lose each other's items. */
-/** Folder identities (device:inode) whose private permissions this process verified; a replaced folder is checked again. */
-const privateFolders = new Set<string>();
 /**
  * Private local state, checked before every write: plain parents; never tracked, staged or left unignored by a
  * containing Git working tree (rechecked each time, so later tracking cannot bypass it); and a current-user-only folder,
@@ -149,8 +147,8 @@ async function protectLedgerFolder(file: string, restrict: PrivateRestriction): 
     await protectFromGit(home, directory, [path.basename(file), `${path.basename(file)}.lock`]);
     await fs.mkdir(path.dirname(directory), { recursive: true });
     const created = await fs.mkdir(directory, { mode: 0o700 }).then(() => true, (e: NodeJS.ErrnoException) => { if (e.code === 'EEXIST') return false; throw e; });
-    const stat = await fs.lstat(directory, { bigint: true }), identity = `${stat.dev}:${stat.ino}`;
-    if (created || !privateFolders.has(identity)) { await restrict(directory, { create: created }); privateFolders.add(identity); }
+    // Ownership and permissions are verified before every mutation, like Git tracking: never remembered.
+    await restrict(directory, { create: created });
   } catch (e) { throw new CleanupLedgerError(`Cleanup ledger folder is not private local state (${sanitizeCleanupError(e)})`, directory); }
 }
 

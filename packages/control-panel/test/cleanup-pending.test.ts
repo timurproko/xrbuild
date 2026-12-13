@@ -264,3 +264,22 @@ test('the ledger refuses a tracked file and an unverifiable private folder witho
   await assert.rejects(recordCleanupOutcome(other, f.outcome('a'), { now: f.now, restrict: async () => { throw new Error('Private storage must be owned by and accessible only to the current user'); } }), /not private local state.*current user/);
   assert.equal(await fs.lstat(other).catch(() => null), null);
 });
+
+test('tracking and ownership are revalidated before every write, also after Git is initialized later', async t => {
+  const f = await fixture(t), home = path.join(f.base, 'late-git-home'), ledger = cleanupLedgerFile(home);
+  const checked: string[] = [];
+  const restrict = async (file: string) => { checked.push(file); };
+  await recordCleanupOutcome(ledger, f.outcome('a'), { now: f.now, restrict });
+  await recordCleanupOutcome(ledger, f.outcome('b'), { now: f.now, restrict });
+  assert.equal(checked.length, 2, 'ownership is checked before each mutation, not cached');
+  // The home becomes a repository and the ledger is staged after the first writes: the next write refuses.
+  const git = (...args: string[]) => spawnSync('git', ['-C', home, ...args], { encoding: 'utf8' });
+  git('init', '-q'); git('add', '--force', '--', '.xrb/maintenance/cleanup-pending-v1.json');
+  const before = await fs.readFile(ledger, 'utf8');
+  await assert.rejects(recordCleanupOutcome(ledger, f.outcome('c'), { now: f.now, restrict }), (e: unknown) => e instanceof CleanupLedgerError && /tracked by Git/.test(e.message));
+  assert.equal(await fs.readFile(ledger, 'utf8'), before);
+  // An ownership check that starts failing later also refuses.
+  git('rm', '-q', '--cached', '--', '.xrb/maintenance/cleanup-pending-v1.json');
+  await assert.rejects(recordCleanupOutcome(ledger, f.outcome('c'), { now: f.now, restrict: async () => { throw new Error('Private storage must be owned by and accessible only to the current user'); } }), /current user/);
+  assert.equal(await fs.readFile(ledger, 'utf8'), before);
+});
