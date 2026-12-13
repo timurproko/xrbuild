@@ -32,6 +32,9 @@ export function handsRuntime(report: () => void, mouse = false) {
       held: target?.state.held ?? false, renders, policy: internal.handIngress.policy, stereo: app.stereo,
       liveCapture: internal.liveHandCapture, received: internal.channel?.counts.hands ?? 0, connected: internal.channel?.connected, profile: internal.handIngress.profile.offsetMm }; },
     async command(command: any) {
+      if (command.type === 'hands-input-barrier') await new Promise<void>(resolve => {
+        const channel = new MessageChannel(); channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve(); }; channel.port2.postMessage(null);
+      });
       if (command.type === 'hands-freeze') frozen = command.value;
       if (command.type === 'hands-draw') draw();
       if (command.type === 'hands-target') {

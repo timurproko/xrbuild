@@ -83,7 +83,7 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false, 
   };
   t.after(async () => {
     // Join only our fixture process. Never discover/kill a tracker, host singleton or external browser.
-    await fs.writeFile(path.join(root, 'state.json'), JSON.stringify({ targets: broker.targets(), closed: (run as any).closed, generation: (run as any).generation,
+    await fs.writeFile(path.join(root, 'state.json'), JSON.stringify({ case: t.name, targets: broker.targets(), closed: (run as any).closed, generation: (run as any).generation,
       approvals, lifecycle, cleanup: await Promise.race([(run as any).authority?.cleanup, Promise.resolve('pending')]), documents: [...(run as any).scopes.values()].map((s: any) => ({ generation: s.document.documentGeneration, url: s.document.url, retired: s.retired, alive: s.alive, registered: s.registered })), snapshots: [...snapshots] }, null, 2));
     const exitPage = new URL([...(run as any).scopes.values()].at(-1)?.document.url ?? url).pathname;
     run.close(); await broker.close();
@@ -96,7 +96,7 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false, 
   let requestId = 0, state: RecordedInputState;
   const host = async (line: string, expect: string) => {
     // Fixture-only stand-in for presenter window input / focus loss; waits for the host's own echo.
-    const before = output.split(expect).length; child.stdin!.write(line + '\n'); await wait(() => output.split(expect).length > before);
+    const at = output.length, before = output.split(expect).length; child.stdin!.write(line + '\n'); await wait(() => output.split(expect).length > before); return output.slice(at);
   };
   return { root, run, broker, cap, command, snapshots, tracks, childUrl, url, lifecycle, host, abortOwner: () => owner.abort(), output: () => output, target: () => cap.targets().targets[0],
     async adopt() { const target = cap.targets().targets[0]; return state = await cap.adopt({ requestId: `fixture-${++requestId}`, targetId: target.targetId, targetEpoch: target.targetEpoch, consumerEpoch: target.consumerEpoch, clipId: 'synthetic-clip', tracks, durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: 0, ...(tracks.length > 1 ? { firstInputOffsets: Object.fromEntries(tracks.map(t => [t.kind, 0])) } : {}) }); },
@@ -379,6 +379,21 @@ const cleanupTraces = (['pause','blur','release','takeover','seek','range','end'
   (['none','live-move','live-up','live-down','focus-loss','hash','navigation','core-lane-loss','caller-abort'] as const).flatMap(interleave =>
     (['on-time','late','never'] as const).map(receipt => ({ cleanup, interleave, receipt }))));
 type CleanupTrace = typeof cleanupTraces[number];
+async function liveHandStep(f: Awaited<ReturnType<typeof setup>>, fields: object, applied: () => boolean, page: string) {
+  const end = performance.now() + 7000, after = handSnapshot(f, page).liveCapture ?? -1;
+  // An actual synthetic provider stream: retry only by publishing a NEW capture
+  // while this pose is current, never by fabricating ACKs or editing Runtime state.
+  // One publication can legitimately age out under concurrent CEF fixture load.
+  do {
+    await f.command('hands-live', fields, page);
+    const until = Math.min(end, performance.now() + 100);
+    do {
+      if (handSnapshot(f, page).liveCapture > after && applied()) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    } while (performance.now() < until);
+  } while (performance.now() < end);
+  assert.fail('Fresh synthetic live captures did not produce the required processed pose');
+}
 async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: CleanupTrace, deadline = 500, mixed?: 'mouse' | 'hands' | 'both') {
   const f = await setup(t, false, false, !!mixed, {});
   if (mixed) await wait(() => f.snapshots.get('/root')?.painted === true);
@@ -479,21 +494,28 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
   // A replacement document has never adopted replay and retains ordinary cold-live behavior.
   // Surviving runtimes must instead reject an initially held pinch as inherited activation.
   const held = interleave !== 'navigation';
-  await f.command('hands-live', { handId: 3, pinch: held, grab: held }, page);
-  await wait(() => handSnapshot(f, page).hands[0]?.id === 3 && handSnapshot(f, page).hands[0]?.grabbing === held);
+  await liveHandStep(f, { handId: 3, pinch: held, grab: held }, () => handSnapshot(f, page).hands[0]?.id === 3 && handSnapshot(f, page).hands[0]?.grabbing === held, page);
   assert.equal(handSnapshot(f, page).pointerDown, false, 'live input returned without an inherited press');
-  const neutralAfter = handSnapshot(f, page).liveCapture;
-  await f.command('hands-live', { handId: 3 }, page);
-  await wait(() => handSnapshot(f, page).liveCapture > neutralAfter && handSnapshot(f, page).hands[0]?.id === 3 && handSnapshot(f, page).hands[0]?.pinching === false);
+  await liveHandStep(f, { handId: 3 }, () => handSnapshot(f, page).hands[0]?.id === 3 && handSnapshot(f, page).hands[0]?.pinching === false, page);
   await f.command('hands-clear-events', {}, page);
-  await f.command('hands-live', { handId: 3, pinch: true, grab: true }, page); await wait(() => handSnapshot(f, page).pointerDown);
-  if (receipt === 'late') { await f.host('guard-flush', '@fixture guard-flush'); await new Promise(resolve => setTimeout(resolve, 50)); assert.equal(handSnapshot(f, page).pointerDown, true, 'late receipt cannot cancel new live input'); }
-  await f.command('hands-live', { handId: 3 }, page); await wait(() => handSnapshot(f, page).dom.includes('click'));
+  await liveHandStep(f, { handId: 3, pinch: true, grab: true }, () => handSnapshot(f, page).pointerDown, page);
+  if (receipt === 'late') {
+    await f.command('hands-freeze', { value: true }, page);
+    await f.host('guard-flush', '@fixture guard-flush'); await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(handSnapshot(f, page).pointerDown, true, 'late receipt cannot cancel new live input even without rendering');
+    await f.command('hands-freeze', { value: false }, page);
+  }
+  await liveHandStep(f, { handId: 3 }, () => handSnapshot(f, page).dom.includes('click'), page);
   assert.equal(handSnapshot(f, page).dom.filter((v: string) => v === 'click').length, 1);
   if (mixed) {
     // Only VERIFIED mouse cleanup keeps the ordinary physical-neutral barrier.
     // Unverified mouse/both rows deliberately have NO preliminary neutral up.
-    if (receipt === 'on-time' || mixed === 'hands') await f.host('live-up 10 10', '@fixture live up');
+    if (receipt === 'on-time' || mixed === 'hands') {
+      const ups = (handSnapshot(f, page).mouseDom ?? []).filter((e: any) => e.type === 'pointerup' && e.trusted).length;
+      const echo = await f.host('live-up 10 10', '@fixture live up');
+      if (echo.includes('@fixture live up delivered')) await wait(() => (handSnapshot(f, page).mouseDom ?? []).filter((e: any) => e.type === 'pointerup' && e.trusted).length > ups);
+      await f.command('hands-input-barrier', {}, page); // after dispatch/default actions, not the native send echo
+    }
     const before = (handSnapshot(f, page).mouseDom ?? []).filter((e: any) => e.type === 'click' && e.trusted).length;
     await f.host('live-down 10 10', '@fixture live down delivered'); await f.host('live-up 10 10', '@fixture live up delivered');
     await wait(() => (handSnapshot(f, page).mouseDom ?? []).filter((e: any) => e.type === 'click' && e.trusted).length === before + 1);
