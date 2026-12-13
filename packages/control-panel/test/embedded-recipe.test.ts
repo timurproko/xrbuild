@@ -36,7 +36,8 @@ import { REPO } from '../src/env.ts';
  *   still apply), so built output cannot differ.
  */
 // Combined settings-default fixes, plugin API environment and published imports preserve generated app output.
-const RECORDED = { recipe: 1, files: '624b7862b25d1adc9952fbbca7dab2b22c4e07476077cb54a46f9b82a75a4861' };
+// service-artifacts.ts: a recorded runtime that was deleted is reported as needing a build; built output is unchanged.
+const RECORDED = { recipe: 1, files: 'ed4b2a949ca84df2f11cdc2761fbcb0484ddd5e5d9b0d5f18e145d98fedcf485' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');
