@@ -9,6 +9,7 @@ import { prepareDevSnapshot } from '../src/dev-workspace.ts';
 import { developmentIdentityRoot, developmentLineage, readDevelopmentIdentityIndex, type PrivateRestriction } from '../src/dev-identity-store.ts';
 import { readCleanupLedger } from '../src/cleanup-pending.ts';
 import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { cleanDevelopmentSandboxes } from '@xr-build/dev-panel/clean';
 import { scheduleDevelopmentCleanup, waitForDevelopmentReady } from '@xr-build/dev-panel/cli';
 
@@ -16,10 +17,7 @@ const SIGNING = path.join('workspace', 'config', 'plugins', 'platform-headset', 
 const restrict: PrivateRestriction = async () => {};
 // Tiny synthetic trees under the task scratch root; never the real home, real keys, devices or panel ports.
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const base = await fs.realpath(await fs.mkdtemp(path.join(scratch, 'dev-clean-')));
-  t.after(() => fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const base = await fs.realpath(await temporaryDirectory(t, { prefix: 'dev-clean' }));
   const managed = path.join(base, '.xrbuild-dev'), home = path.join(base, 'home'), outside = path.join(base, 'outside.txt');
   await fs.mkdir(managed, { recursive: true }); await fs.writeFile(outside, 'outside sentinel');
   const sandbox = async (name: string, receipt: object | null, keys: Record<string, string> = {}) => {
@@ -286,4 +284,24 @@ test('an obsolete lone lease is wiped and a damaged sandbox is named, never gues
   for (const kept of ['live-0000000b.lock', 'foreign-0000000c.lock', 'damaged-0000000d']) assert.ok(await exists(path.join(f.managed, kept)), kept);
   assert.ok(out.some(line => line.includes('damaged-0000000d') && /malformed-receipt; check it and remove it by hand/.test(line)));
   assert.ok(out.some(line => line.includes('foreign-0000000c.lock') && /not a recognized sandbox/.test(line)));
+});
+
+test('clean command migrates legacy system-temp test folders once, from the captured temp folder only', async t => {
+  const f = await fixture(t), out: string[] = [], temp = path.join(f.base, 'system-temp');
+  const legacy = path.join(temp, 'panel-layout-Ab12cd'), foreign = path.join(temp, 'panel-layout-notes'), git = path.join(temp, 'worktree-Zz9988');
+  for (const dir of [legacy, foreign, git]) { await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, 'a.txt'), 'x'.repeat(10)); }
+  await fs.mkdir(path.join(git, '.git'));
+  const old = new Date(Date.now() - 3600_000);
+  for (const dir of [legacy, foreign, git]) { await fs.utimes(path.join(dir, 'a.txt'), old, old); await fs.utimes(dir, old, old); }
+  await fs.utimes(path.join(git, '.git'), old, old); await fs.utimes(git, old, old);
+  const env = { XRB_HOME: f.home, TEMP: temp, TMPDIR: temp };
+  assert.equal(await cleanDevelopmentSandboxes([`--root=${f.managed}`], { env, out: line => out.push(line), probe: () => 'absent' }), 0, out.join('\n'));
+  assert.equal(await exists(legacy), false);
+  assert.ok(await exists(foreign), 'a name without the exact generated suffix is not ours');
+  assert.ok(await exists(git) && out.some(line => line.includes(git) && /Git repository/.test(line)));
+  assert.ok(out.some(line => /One-time migration recorded in/.test(line)));
+  // Inside a test run TEMP is the run, so the migration is not attempted at all.
+  const inside: string[] = [];
+  await cleanDevelopmentSandboxes([`--root=${f.managed}`], { env: { ...env, XRB_HOME: path.join(f.base, 'other-home'), XRB_TEST_RUN: 'token' }, out: line => inside.push(line), probe: () => 'absent' });
+  assert.ok(!inside.some(line => /Legacy test folders/.test(line)));
 });

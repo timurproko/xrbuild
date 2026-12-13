@@ -353,7 +353,18 @@ it by hand after checking it holds nothing you need. It reports only bytes it ac
 The same command also removes idle test runs: marked `r-<6>` folders of the current user whose recorded process is
 gone, below `DELIVERY_SCRATCH`, the documented fallback (`%ProgramData%/XRBuild/s`) and `--scratch-root=<parent>`.
 A run in use, the current run, unmarked or malformed folders, another user's runs, links and the workflow's own task
-folders and markers are listed and left untouched; old short-path folders made by hand are never adopted. Development signing identities in `<home>/keys/dev` are **kept** by default (their size is listed
+folders and markers are listed and left untouched; old short-path folders made by hand are never adopted.
+
+Once, it also removes test folders that older repository tests left in your system temp folder: only names made of a
+reviewed literal prefix from this repository's tests (for example `panel-host-`) plus exactly six generated characters,
+whose content looks like a test fixture. Folders with a link, a KEEP marker, key-like files, a Git repository (other
+than the old `finalize-` fixture), or recent writes are listed and left; nothing is checked while a repository test
+runs. A completed pass is recorded in `<home>/.xrb/maintenance/test-temp-migration-v1.json` and is not repeated.
+
+Tests allocate temporary folders only with `temporaryDirectory`/`temporaryDirectorySync` from
+`@xr-build/test-runner/temp` (embedded tests: `@xr-build/plugin-api/testing-temp`), with `onTeardown` for servers and
+processes that must stop first. `pnpm check:temp` (also run by the module-boundary tests) refuses any other direct
+`mkdtemp`/`tmpdir` use, aliases included, apart from individually reviewed production entries. Development signing identities in `<home>/keys/dev` are **kept** by default (their size is listed
 separately). `--include-identity` also removes that development store, only when no development panel uses it:
 apps on a headset signed with it must then be uninstalled before a build with a new identity installs. Nothing is
 uninstalled automatically, and a later Build creates a new development identity only when you ask for one.

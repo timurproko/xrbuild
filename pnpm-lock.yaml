@@ -313,6 +313,10 @@ importers:
       '@xr-build/panel-bootstrap':
         specifier: workspace:*
         version: link:../panel-bootstrap
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
 
   tools/vendored:
     devDependencies:

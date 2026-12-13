@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fallbackScratchParent } from '@xr-build/test-runner';
-import { wipeScratchRuns } from '@xr-build/test-runner/wipe';
+import { listScratchRuns, wipeScratchRuns } from '@xr-build/test-runner/wipe';
+import { migrateLegacyTestTemps } from '@xr-build/test-runner/legacy-temp';
 import { assertManagedSandboxRoot, captureDevelopmentIdentityHome, cleanupLedgerFile, IDENTITY_RESET_WARNING, recordCleanupOutcomes, sandboxCleanupOutcomes, wipeDevSandboxes } from '@xr-build/control-panel/dev';
 
 export const USAGE = 'Usage: pnpm panel:dev:clean [--skip-locked] [--include-identity] [--root=<managed-sandbox-root>] [--scratch-root=<test-scratch-parent>]\n' +
@@ -39,13 +40,37 @@ export async function cleanDevelopmentSandboxes(args = process.argv.slice(2), { 
   const sandboxes = await cleanSandboxes({ root, identityHome, flags, probe, out });
   const parents = [scratchRoot, env.DELIVERY_SCRATCH, scratchParentFallback(env)].filter(Boolean);
   const runs = await cleanScratchRuns(parents, { out, ...(scratchOptions ? scratchOptions : {}) });
-  return Math.max(sandboxes, runs);
+  const legacy = await cleanLegacyTemps({ env, identityHome, parents, out, scratchOptions });
+  return Math.max(sandboxes, runs, legacy);
 }
 
 /** The documented fallback, derived only from the given environment (an environment without it scans no fallback). */
 const scratchParentFallback = env => process.platform === 'win32'
   ? (env.ProgramData || env.PROGRAMDATA ? fallbackScratchParent({ env }) : null)
   : (env.XDG_CACHE_HOME || env.HOME ? path.posix.join(env.XDG_CACHE_HOME || path.posix.join(env.HOME, '.cache'), 'xrbuild', 's') : null);
+
+/** The user's own system temp folder from the given environment; none inside a test run (its TEMP is the run). */
+const systemTemp = env => env.XRB_TEST_RUN ? null : process.platform === 'win32' ? (env.TEMP || env.TMP || null) : (env.TMPDIR || (env.HOME ? '/tmp' : null));
+
+/** One-time removal of test folders older tests left in the system temp folder; returns 1 when a removal failed. */
+async function cleanLegacyTemps({ env, identityHome, parents, out, scratchOptions }) {
+  const tempRoot = systemTemp(env);
+  if (!tempRoot) return 0;
+  const testsActive = async () => {
+    for (const parent of parents) if ((await listScratchRuns(parent, scratchOptions ?? {})).untouched.some(entry => entry.reason.startsWith('in use'))) return true;
+    return false;
+  };
+  const report = await migrateLegacyTestTemps({ tempRoot: path.resolve(tempRoot), home: identityHome, testsActive });
+  if (report.status === 'already-complete') return 0;
+  if (report.status === 'refused') { out(`Legacy test folders in ${tempRoot} were not checked: ${report.reason}.`); return 0; }
+  if (!report.candidates.length && !report.refused.length) return 0;
+  out(`Legacy test folders in ${report.root} (left by older repository tests):`);
+  for (const entry of report.removed) out(`  ${path.join(report.root, entry.name)}  ${human(entry.removedBytes)} removed`);
+  for (const entry of report.failed) out(`  ${path.join(report.root, entry.name)}  NOT removed (${entry.reason})`);
+  for (const entry of report.refused) out(`Left untouched: ${path.join(report.root, entry.name)} (${entry.reason})`);
+  out(`Removed legacy test folders: ${human(report.removedBytes)}.${report.status === 'complete' ? ` One-time migration recorded in ${report.receipt}.` : ' The rest is retried at the next clean.'}`);
+  return report.failed.length ? 1 : 0;
+}
 
 /** Removes idle marked test runs below each scratch parent; returns 1 when a removal failed. */
 async function cleanScratchRuns(parents, { out, ...options }) {
