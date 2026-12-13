@@ -254,3 +254,28 @@ test('embedded tests honor scratch without moving services', async t => {
   assert.equal(generation.runner.env.npm_config_store_dir, f.store);
   assert.ok(!generation.runner.env.npm_config_store_dir.startsWith(run));
 });
+
+test('a fixture-scoped package store and virtual-store cap stay inside the test workspace', { timeout: 240_000 }, async t => {
+  const f = await fixture(t);
+  const first = await f.generation(), fixtureStore = path.join(f.workspace, 's');
+  const layout = { packageStoreRoot: fixtureStore, virtualStoreDirMaxLength: 60 };
+  const runner = embeddedSnapshotRunner(f.core, f.workspace, first.work, first.snapshot, layout);
+  assert.equal(runner.env.npm_config_store_dir, fixtureStore, 'the fixture store replaces store-<key> for this fixture only');
+  assert.equal(runner.env.npm_config_virtual_store_dir_max_length, '60', 'forwarded past the inherited npm_ filter');
+  const commands: string[][] = [];
+  await runner.install(f.job([], commands));
+  assert.equal(await f.installed(first.snapshot), 'module.exports = "original package content";\n');
+  assert.equal(JSON.parse(await fs.readFile(path.join(fixtureStore, PACKAGE_STORE_COMPLETE), 'utf8')).key, f.key, 'the key marker is kept');
+  await assert.rejects(fs.access(f.store), 'the shared store-<key> default is not created');
+  for (const name of await fs.readdir(path.join(first.snapshot, 'node_modules/.pnpm'))) assert.ok(name.length <= 60, name);
+  // A second generation reuses the complete fixture store offline, as the shared store would.
+  const second = await f.generation(), offline: string[][] = [];
+  await embeddedSnapshotRunner(f.core, f.workspace, second.work, second.snapshot, layout).install(f.job([], offline));
+  assert.ok(offline.at(-1)!.join(' ').includes('--offline'));
+  // Production callers pass no layout: their environment does not change.
+  assert.equal(first.runner.env.npm_config_store_dir, f.store);
+  assert.equal(first.runner.env.npm_config_virtual_store_dir_max_length, undefined);
+  for (const bad of [{ packageStoreRoot: path.join(path.dirname(f.workspace), 'outside') }, { packageStoreRoot: f.workspace }, { packageStoreRoot: 'relative' }, { virtualStoreDirMaxLength: 7 }]) {
+    assert.throws(() => embeddedSnapshotRunner(f.core, f.workspace, first.work, first.snapshot, bad), /fixture package store|virtualStoreDirMaxLength/);
+  }
+});
