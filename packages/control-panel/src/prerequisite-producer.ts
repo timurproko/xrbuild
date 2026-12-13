@@ -186,7 +186,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // a bounded selected synthetic pose receives a new native capture timestamp at 60 Hz,
 // with explicit Stop. HTTP chooses pose, not historical time; real live-channel support
 // can remain continuous under fixture load. No production source, gate, recipe or resource changes.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'fef4aa4c80ce5af4cd4c57a32455215396c9aedba21232dd457a58bb03c77a84';
+// Reviewed after dev-sandbox-cleanup: only host-artifacts.ts changed. resolvedHostPaths takes a reader lease on the
+// resolved host runtime and treats an automatic retention maintenance lock as no rebuild. Native sources, CMake recipe,
+// flags, receipts, metadata and the audited setup resources are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'd5b54ef6dff893316c6a200b3e46aab16a3da7cfe220c9d1a5ec60cc05562e97';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

@@ -98,8 +98,8 @@ test('publication and staged packages embed one resolved snapshot and never carr
   const selection = await f.panel.effectiveSelection(p.manifest, 'webxr');
   assert.equal(selection.handPolicy, 'webxr'); assert.equal(selection.handPresetId, id);
   await writeHandPresetState(f.core, f.workspace, id, (await readHandPreset(f.core, f.workspace, id)).state.revision, () => ({ sizeFactor: .6 }));
-  const published = await f.panel.publicationApp(p, p.manifest, selection.handPolicy, selection.handProfile);
-  const html = await fs.readFile(path.join(published, 'index.html'), 'utf8');
+  // Publication stages a fresh copy for the job and disposes it afterwards: the copy is checked while it exists.
+  const html = await f.panel.withPublicationInputs({ line() {}, async run() {} }, p, p.manifest, selection, undefined, undefined, (published: string) => fs.readFile(path.join(published, 'index.html'), 'utf8'));
   assert.match(html, /"sizeFactor":1.2/); assert.match(html, /__APP_HAND_PROFILE_FROZEN__=true/); assert.doesNotMatch(html, /handMeshRuntime/);
   const nativeId = await f.preset('Native', 'simulated', .9), native = await f.project('native', nativeId);
   const nativeSelection = await f.panel.effectiveSelection(native.manifest, 'native');

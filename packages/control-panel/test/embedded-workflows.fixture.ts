@@ -29,7 +29,6 @@ test('normal embedded workflow builds the real public launcher with frozen publi
   const model = await effectiveProjectOutput(REPO, workspace, showcase);
   await fs.access(path.join(model.entry, 'icon.js'));
   const job = panel.rebuildApp(p); await panel.jobs.wait(job);
-  await fs.writeFile(path.join(scratch, 'public-project-workflow.log'), job.lines.join('\n'));
   assert.equal(job.state, 'done', job.error ?? job.lines.slice(-20).join('\n'));
   const effective = (await discoverProjectCatalog(REPO, workspace, projects)).projects.find(p => p.key === 'bundled:launcher')!.project;
   const output = await effectiveProjectOutput(REPO, workspace, effective);

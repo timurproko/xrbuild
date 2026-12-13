@@ -148,7 +148,9 @@ test('three attempts or seven days ask for fresh proof, then escalate once with 
 
 test('an unreadable or uncommittable ledger is a named failure and is never replaced by an empty one', async t => {
   const f = await fixture(t);
-  await fs.mkdir(path.dirname(f.ledger), { recursive: true });
+  // The ledger's private folder is made by the ledger itself (an inherited-ACL folder would be refused as not private
+  // before the torn content is ever read); then the file is torn.
+  await recordCleanupOutcome(f.ledger, f.outcome('seed'), { now: f.now });
   await fs.writeFile(f.ledger, '{ torn');
   await assert.rejects(recordCleanupOutcome(f.ledger, f.outcome('a'), { now: f.now }), (e: unknown) => e instanceof CleanupLedgerError && /unreadable/.test(e.message));
   assert.equal(await fs.readFile(f.ledger, 'utf8'), '{ torn');
