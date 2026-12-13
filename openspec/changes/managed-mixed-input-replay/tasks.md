@@ -2,8 +2,8 @@
 
 ## 1. Mixed registered-kind replay reaches the running app under one bounded transport
 
-- [ ] 1.1 First shorten actual compiler/bundler scratch paths in native-build.fixture.ts and embedded-workflows.fixture.ts while preserving canonical containment; run both fixtures with a short real XRB_TEST_ROOT and retain product-write/path assertions.
-- [ ] 1.2 First replace the coincident-joint neutral assumption in runtime-recorded-hands-pointer.test.ts with genuinely open fingers or authoritative false flags; assert processed pinch/grab state and pass the shared managed contact oracle.
+- [x] 1.1 First shorten actual compiler/bundler scratch paths in native-build.fixture.ts and embedded-workflows.fixture.ts while preserving canonical containment; run both fixtures with a short real XRB_TEST_ROOT and retain product-write/path assertions.
+- [x] 1.2 First replace the coincident-joint neutral assumption in runtime-recorded-hands-pointer.test.ts with genuinely open fingers or authoritative false flags; assert processed pinch/grab state and pass the shared managed contact oracle.
 - [ ] 1.3 Introduce registered normalization/reconstruction policies in playback-normalize.mjs and remove mixed-set refusal only for the complete representable set; cover single-kind defaults, unsupported projection, atomic refusal and a test-only future registered kind in focused playback tests.
 - [ ] 1.4 Expose bounded timing-only frontiers from the sole input-reader.mjs merge cursor, without another parser/index or simultaneous iterators; pass reader tests for equal times, sparse/empty tracks, seek/reset and bounded retention.
 - [ ] 1.5 Extend normalized adopt/send/reset metadata, broker validation and negotiated consumer frontiers; update plugin API exports and contract revision, and pass broker/API tests for stale/malformed frontiers, duplicates, one global credit and interleaved 0/32/16 sampling.
