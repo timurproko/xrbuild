@@ -710,6 +710,10 @@
       "kind": "function",
       "length": 2
     },
+    "onTeardown": {
+      "kind": "function",
+      "length": 2
+    },
     "packager": {
       "kind": "object"
     },
@@ -759,6 +763,14 @@
       "length": 1
     },
     "systemLibrary": {
+      "kind": "function",
+      "length": 1
+    },
+    "temporaryDirectory": {
+      "kind": "function",
+      "length": 1
+    },
+    "temporaryDirectorySync": {
       "kind": "function",
       "length": 1
     },

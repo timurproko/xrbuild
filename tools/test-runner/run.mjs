@@ -20,6 +20,8 @@ export function parseFocusArgs(args) {
     if (passthrough) { forwarded.push(arg); continue; }
     if (arg === '--') { passthrough = own.passthrough = true; continue; }
     if (arg === '--exec') { own.exec = true; continue; }
+    // In --exec mode the command starts at its first argument even without `--` (PowerShell may drop a bare `--`).
+    if (own.exec && !arg.startsWith('--')) { passthrough = own.passthrough = true; forwarded.push(arg); continue; }
     if (arg === '--keep') { if (own.keep) throw new Error('Duplicate --keep'); own.keep = true; continue; }
     if (arg === '--help') { own.help = true; continue; }
     const tail = /^--path-tail=(\d+)$/.exec(arg);

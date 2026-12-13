@@ -55,4 +55,7 @@ test('wrapped entry points share one run', async t => {
   const [shell, args, options] = execCommand('tsx', ['--test', 'a b.ts'], 'win32');
   assert.match(shell, /cmd/i); assert.deepEqual(args, ['/d', '/s', '/c', '"tsx --test "a b.ts""']); assert.equal(options.windowsVerbatimArguments, true);
   assert.deepEqual(parseFocusArgs(['--']).passthrough, true, 'package scripts may use node --test discovery');
+  // Without `--` (PowerShell can drop it) the command still starts at its first argument and keeps its own flags.
+  assert.deepEqual(parseFocusArgs(['--exec', 'pnpm', 'test', '--keep']).forwarded, ['pnpm', 'test', '--keep']);
+  assert.deepEqual(parseFocusArgs(['--test-concurrency=1', 'a.test.ts']).forwarded, ['--test-concurrency=1', 'a.test.ts']);
 });

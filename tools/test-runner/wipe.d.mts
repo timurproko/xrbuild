@@ -1,4 +1,4 @@
-import type { OwnedStorageError } from '@xr-build/panel-bootstrap/owned-storage';
+import type { TestTreeError as OwnedStorageError } from './tree.mjs';
 export const RUN_NAME: RegExp;
 export interface ScratchRunOptions { user?: string; current?: string; mayRun?: (pid: number) => boolean }
 export interface ScratchRun { name: string; path: string; marker: { token: string; pid: number; user: string; repo: string } }

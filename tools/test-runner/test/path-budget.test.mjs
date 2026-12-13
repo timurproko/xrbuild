@@ -9,6 +9,7 @@ const PINNED_PACKAGE = '@react-three+fiber@9.8.2_@types+react@19.2.14_react-dom@
 const PINNED_LEAF = 'node_modules/@react-three/fiber/native/dist/react-three-fiber-native.cjs.prod.js';
 const SNAPSHOT = '@react-three/fiber@9.8.2(@types/react@19.2.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.170.0)';
 const RUN = '/r-000000'.length;
+const CAP = 50;
 /** pnpm shortens a virtual-store folder longer than the cap to its first (cap - 33) characters, `_` and a 32-hex hash. */
 const capped = (name, cap = 60) => name.length <= cap ? name : `${name.slice(0, cap - 33)}_${'0'.repeat(32)}`;
 const OLD_LAYOUT = 'public-targets-000000/embedded-cache/build/w-000000/workspace/node_modules/.pnpm/';
@@ -36,7 +37,9 @@ test('path budget covers real longest pinned fixture member', async () => {
   // Current layout: already too long below an empty root. Adapted layout with the 60-character cap: the fixture tail.
   assert.equal(PINNED_PACKAGE.length, 103);
   assert.equal(tail(OLD_LAYOUT, PINNED_PACKAGE, PINNED_LEAF), 265);
-  assert.equal(tail(NEW_LAYOUT, PINNED_PACKAGE, PINNED_LEAF, 60), 196);
+  assert.equal(tail(NEW_LAYOUT, PINNED_PACKAGE, PINNED_LEAF, 60), 196, 'the design arithmetic at a 60-character cap');
+  // The real tree measured 198 at 60 (an @babel source map); the fixture caps at 50, where the longest real member is 196.
+  assert.equal(tail(NEW_LAYOUT, PINNED_PACKAGE, PINNED_LEAF, CAP), 186);
   assert.equal(FIXTURE_TAIL, 196);
   // Workflow contract: a canonical DELIVERY_SCRATCH of at most 48 characters, five below the 259 visible limit.
   assert.equal(MAX_SCRATCH_PARENT + RUN + 1 + FIXTURE_TAIL, VISIBLE_PATH_LIMIT);
@@ -62,7 +65,7 @@ test('path budget covers real longest pinned fixture member', async () => {
   for (const store of ['node_modules/.pnpm', 'embedded/node_modules/.pnpm']) {
     for (const { folder, leaf } of await installedMembers(path.join(repository, store))) {
       checked++;
-      const length = tail(NEW_LAYOUT, folder, leaf, 60);
+      const length = tail(NEW_LAYOUT, folder, leaf, CAP);
       assert.ok(length <= FIXTURE_TAIL, `${store}/${folder}/${leaf} needs ${length} > ${FIXTURE_TAIL} characters in the public-build fixture`);
     }
   }
@@ -71,8 +74,9 @@ test('path budget covers real longest pinned fixture member', async () => {
   // The fixture itself uses the compact layout and enumerates its real generated tree against the same tail.
   const fixture = await fs.readFile(path.join(repository, 'packages/control-panel/test/public-build.fixture.ts'), 'utf8');
   assert.match(fixture, /export const FIXTURE_TAIL = 196;/);
-  assert.match(fixture, /mkdtemp\(path\.join\(scratch, 'p-'\)\)/);
+  assert.match(fixture, /temporaryDirectory\(t, \{ prefix: 'p', /);
   assert.match(fixture, /path\.join\(root, 'e'\)/);
-  assert.match(fixture, /packageStoreRoot: path\.join\(workspace, 's'\), virtualStoreDirMaxLength: 60/);
+  assert.match(fixture, /packageStoreRoot: path\.join\(workspace, 's'\), virtualStoreDirMaxLength: VIRTUAL_STORE_CAP/);
+  assert.match(fixture, new RegExp(`export const VIRTUAL_STORE_CAP = ${CAP};`));
   assert.match(fixture, /longestGeneratedPath\(workspace/);
 });

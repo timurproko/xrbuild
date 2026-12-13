@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { measureOwnedTree, removeOwnedTree } from '@xr-build/panel-bootstrap/owned-storage';
+import { measureTestTree, removeTestTree } from './tree.mjs';
 import { readRunMarker } from './scratch.mjs';
 
 export const RUN_NAME = /^r-[a-z0-9]{6}$/;
@@ -49,11 +49,11 @@ export async function wipeScratchRuns(parents, options = {}) {
   for (const parent of [...new Set(parents.map(p => path.resolve(p)))]) {
     const listed = await listScratchRuns(parent, options), runs = [];
     for (const run of listed.runs) {
-      const measured = await measureOwnedTree(listed.parent, run.name, { protectedNames: [] });
+      const measured = await measureTestTree(run.path);
       const again = await readRunMarker(run.path), mayRun = options.mayRun ?? processMayRun;
       if (again?.token !== run.marker.token || mayRun(again.pid)) { runs.push({ ...run, bytes: measured.bytes, result: 'skipped', reason: 'the run changed or started again', removedBytes: 0, errors: [] }); continue; }
-      const removal = await removeOwnedTree(listed.parent, run.name, { protectedNames: [], ...(measured.fingerprint ? { expectedFingerprint: measured.fingerprint } : {}) });
-      runs.push({ ...run, bytes: measured.bytes, result: removal.result, reason: removal.reason, removedBytes: removal.removedBytes, errors: removal.errors });
+      const removal = await removeTestTree(run.path);
+      runs.push({ ...run, bytes: measured.bytes, result: removal.result, reason: removal.result === 'removed' ? 'run-removed' : 'removal-failed', removedBytes: removal.removedBytes, errors: removal.errors });
     }
     reports.push({ parent: listed.parent, absent: listed.absent, runs, untouched: listed.untouched });
   }

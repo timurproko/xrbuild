@@ -73,6 +73,9 @@ importers:
       '@xr-build/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../../tools/test-runner
       '@xr-build/ui-kit':
         specifier: workspace:*
         version: link:../ui-kit
@@ -100,6 +103,9 @@ importers:
       '@xr-build/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../../tools/test-runner
     devDependencies:
       '@xr-build/react':
         specifier: workspace:*

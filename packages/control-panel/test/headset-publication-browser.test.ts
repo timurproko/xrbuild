@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { readProject } from '../src/projects.ts';
 import { writeBuildReceipt } from '../src/publication.ts';
@@ -14,10 +15,10 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 
 const UNPUBLISHED = 'Publish this app before building for Headset.';
 
-test('Build > Headset is refused until the app is published, says so with Go to Publish, and proceeds once it is', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.realpath(await fs.mkdtemp(path.join(scratch, 'headset-pub-browser-')));
+test('Build > Headset is refused until the app is published, says so with Go to Publish, and proceeds once it is', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  // Registered before any write: an early failure still removes it, and keep (--keep) retains it for debugging.
+  const workspace = await fs.realpath(await temporaryDirectory(t, { prefix: 'headset-pub-browser' }));
   const dir = path.join(workspace, 'projects/Apps/glasses');
   const write = async (file: string, value: string) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, value); };
   await write(path.join(dir, 'app.json'), JSON.stringify({ name: 'Glasses', kind: 'app', entry: 'dist', target: 'webxr', platform: 'headset',
@@ -29,6 +30,7 @@ test('Build > Headset is refused until the app is published, says so with Go to 
   const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const server = createServer({ repo, workspace, port });
+  onTeardown(t, () => server.close());
   let status: any = { state: 'unpublished', selectedUrl: '' };
   const publishedPages: string[] = [];
   let failNext = false;
@@ -43,7 +45,7 @@ test('Build > Headset is refused until the app is published, says so with Go to 
   const presets = await readRunPresets(repo, workspace, server.panel.runRegistry());
   const added = await mutateRunPresets(repo, workspace, 'add', undefined, { name: 'Controllers', values, revision: presets.revision }, server.panel.runRegistry());
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
-  try {
+  {  // the server and workspace are released by the test's teardown, in that order
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         // The page opens the app it had selected: this one, not the bundled apps.
@@ -154,5 +156,5 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       await evaluate(`document.querySelector('[data-choice="host:"]').click()`);
       await until(`!!document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !document.querySelector('[data-headset-publication-hint]')`);
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  }
 });

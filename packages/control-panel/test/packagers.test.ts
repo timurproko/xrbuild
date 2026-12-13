@@ -2,9 +2,9 @@
 // and "packaging unavailable" when no plugin packages for the project's platform.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { peFixture } from './pe.fixture.ts';
 import { parse, stringify } from 'yaml';
 import { platformSource } from './helpers/platform-source.ts';
@@ -65,9 +65,10 @@ export const packager = {
 `;
 
 /** `repo`: the workspace (projects, plugins with their bin/); `core`: the host build. */
-async function fixture(withPackager: boolean, withPluginBuild = true) {
-  const repo = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'panel-packager-'));
-  const core = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'panel-packager-core-'));
+async function fixture(t: TestContext, withPackager: boolean, withPluginBuild = true) {
+  // Registered with the test before any write, so an early failure still removes them (unless keep was requested).
+  const repo = await temporaryDirectory(t, { prefix: 'panel-packager' });
+  const core = await temporaryDirectory(t, { prefix: 'panel-packager-core' });
   const w = async (rel: string, data: string | Buffer, base = repo) => {
     await fs.mkdir(path.dirname(path.join(base, rel)), { recursive: true });
     await fs.writeFile(path.join(base, rel), data);
@@ -97,6 +98,8 @@ async function fixture(withPackager: boolean, withPluginBuild = true) {
   await w('native/host/build/Release/app-host.exe', 'exe', core);
   if (withPluginBuild) await w('plugins/platform-fake/bin/app_platform_fake.dll', peFixture());
   const panel = new Panel(core, repo, new EventHub());
+  // Stopped before the fixture folders are removed, on success, failure and cancellation alike.
+  onTeardown(t, () => panel.dispose());
   // The host would report the plugin's name and DLL (`--list-plugins`); the fixture has no real host.
   panel.pluginDirs = async () => (withPluginBuild ? { fake: path.join(repo, 'plugins', 'platform-fake', 'bin') } : {});
   panel.awaitPublicationStatus = true;
@@ -124,8 +127,8 @@ test('setup checklist steps validate ids, states, installable flags and per-step
   }
 });
 
-test('setup requires a read-only status hook; old packagers stay discoverable', async () => {
-  const { repo, core, panel, projects } = await fixture(true);
+test('setup requires a read-only status hook; old packagers stay discoverable', async t => {
+  const { repo, core, panel, projects } = await fixture(t, true);
   assert.deepEqual(await panel.packageSetupStatus(projects.glasses), { state: 'ready' });
   assert.equal(panel.packagingOf(projects.glasses.manifest).setupSupported, false);
   await assert.rejects(panel.packageSetup(projects.glasses, false), /does not offer setup/);
@@ -140,8 +143,7 @@ test('setup requires a read-only status hook; old packagers stay discoverable', 
 });
 
 test('selected package identity reaches setup status and blocks Build before pipeline staging', async t => {
-  const { repo, core, panel, projects } = await fixture(true);
-  t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const { repo, core, panel, projects } = await fixture(t, true);
   const found = panel.packagers.found.find(item => item.packager.name === 'fake')!;
   const identities: Array<Readonly<Record<string, string>>> = [];
   found.packager = { ...found.packager,
@@ -169,8 +171,7 @@ test('selected package identity reaches setup status and blocks Build before pip
 });
 
 test('explicit Build preparation receives frozen identity and stops failure or cancellation before staging', async t => {
-  const { repo, core, panel, projects } = await fixture(true);
-  t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const { repo, core, panel, projects } = await fixture(t, true);
   const found = panel.packagers.found.find(item => item.packager.name === 'headset')!;
   let calls = 0;
   found.packager = { ...found.packager, async prepareBuild({ identity, log, signal }) {
@@ -206,8 +207,8 @@ async function finished(panel: Panel, id: string) {
   throw new Error('job did not finish');
 }
 
-test('discovery: packagers declared in package.json#xrBuild.packager; broken ones reported, not fatal', async () => {
-  const { repo, core } = await fixture(true);
+test('discovery: packagers declared in package.json#xrBuild.packager; broken ones reported, not fatal', async t => {
+  const { repo, core } = await fixture(t, true);
   const d = await discoverPackagers(core, repo);
   assert.deepEqual(d.found.map((f) => f.packager.name).sort(), ['fake', 'headset']);
   assert.equal(d.problems.length, 1);
@@ -215,8 +216,7 @@ test('discovery: packagers declared in package.json#xrBuild.packager; broken one
 });
 
 test('panel supplies effective source to a source-requesting platform target without exposing author paths', async t => {
-  const { repo, core, panel, projects } = await fixture(true);
-  t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const { repo, core, panel, projects } = await fixture(t, true);
   const source = await platformSource(repo);
   await fs.rename(path.join(projects.glasses.dir, 'xrb-project.json'), path.join(projects.glasses.dir, 'app.json'));
   const project = (await discoverAll(repo)).find(item => item.id === 'glasses')!;
@@ -244,8 +244,8 @@ test('panel supplies effective source to a source-requesting platform target wit
   assert.equal(metadata.title, 'Glasses'); assert.ok(metadata.files.includes('pnpm-lock.yaml'));
 });
 
-test('the project shows the packager fields and its validation', async () => {
-  const { repo, panel, projects } = await fixture(true);
+test('the project shows the packager fields and its validation', async t => {
+  const { repo, panel, projects } = await fixture(t, true);
   const demo = await describeProject(repo, projects['demo'], panel);
   assert.equal(demo.packaging.available, true);
   assert.equal(demo.packaging.packager, 'fake');
@@ -261,8 +261,8 @@ test('the project shows the packager fields and its validation', async () => {
   assert.deepEqual(validateManifest({ name: 'X', kind: 'app', platform: 'fake', plugins: { fake: { code: 'x', version: 'v1' } } }, repo).map((e) => e.field), ['plugins.fake.version']);
 });
 
-test('the build job runs the packager with the app, identity, selection and the selected plugins', async () => {
-  const { repo, panel, projects } = await fixture(true);
+test('the build job runs the packager with the app, identity, selection and the selected plugins', async t => {
+  const { repo, panel, projects } = await fixture(t, true);
   const job = await panel.packageBuild(projects['demo'], {});
   const done = await finished(panel, job.id);
   assert.equal(done.state, 'done', done.error ?? '');
@@ -283,8 +283,8 @@ test('the build job runs the packager with the app, identity, selection and the 
   assert.deepEqual(m.plugins.fake, { code: 'D1', version: '1.0.1', lastPackaged: '1.0.0' }, 'version raised after the package');
 });
 
-test('a package opens fullscreen when its platform fixes it, else as chosen for that platform, windowed by default', async () => {
-  const { repo, panel, projects } = await fixture(true);
+test('a package opens fullscreen when its platform fixes it, else as chosen for that platform, windowed by default', async t => {
+  const { repo, panel, projects } = await fixture(t, true);
   const fake = panel.packagers.found.find((f) => f.packager.name === 'fake')!, original = fake.packager.build;
   const configs: any[] = [];
   fake.packager = { ...fake.packager, build: async (o: any) => { configs.push(o.config); return original(o); } };
@@ -304,8 +304,8 @@ test('a package opens fullscreen when its platform fixes it, else as chosen for 
   assert.equal(panel.packagingOf(project.manifest).fullscreen, true, 'the panel says the platform fixes it');
 });
 
-test('an ID that follows the title is derived from the package title at every build, not kept from an earlier one', async () => {
-  const { repo, panel, projects } = await fixture(true);
+test('an ID that follows the title is derived from the package title at every build, not kept from an earlier one', async t => {
+  const { repo, panel, projects } = await fixture(t, true);
   const built: Array<Record<string, string>> = [];
   const fake = panel.packagers.found.find((f) => f.packager.name === 'fake')!, original = fake.packager.build;
   fake.packager = { ...fake.packager, identityFields: [{ key: 'id', label: 'ID', kind: 'text', required: true, hidden: true, deriveStyle: 'filename', followsTitle: true }, { key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
@@ -318,8 +318,8 @@ test('an ID that follows the title is derived from the package title at every bu
   assert.equal(built[0]?.id, 'Demo Tour', 'the saved ID gives way to the package title');
 });
 
-test('a version set by hand is built, also below an earlier deleted build, counting continues from it, and other platforms keep theirs', async () => {
-  const { repo, panel, projects } = await fixture(true);
+test('a version set by hand is built, also below an earlier deleted build, counting continues from it, and other platforms keep theirs', async t => {
+  const { repo, panel, projects } = await fixture(t, true);
   const project = projects['demo'], file = path.join(repo, 'projects/Apps/demo/xrb-project.json');
   // 1.0.5 was built earlier and deleted; the person set the version back to 1.0.0.
   const identity = { code: 'D1', id: 'D1', version: '1.0.0', lastPackaged: '1.0.5' }, other = { id: 'D1', version: '0.4.0', lastPackaged: '0.3.0' };
@@ -337,8 +337,8 @@ test('a version set by hand is built, also below an earlier deleted build, count
   await assert.rejects(panel.packageBuild(project, { version: '1.0.1', confirm: ['version'] }), /already packaged/, 'only the delete confirmation replaces it');
 });
 
-test('a version already packaged is deleted on confirmation and the same version is built in the same job; a locked package fails it', async () => {
-  const { repo, panel, projects } = await fixture(true);
+test('a version already packaged is deleted on confirmation and the same version is built in the same job; a locked package fails it', async t => {
+  const { repo, panel, projects } = await fixture(t, true);
   const project = projects['demo'], file = path.join(repo, 'projects/Apps/demo/xrb-project.json');
   const manifest = { ...JSON.parse(await fs.readFile(file, 'utf8')), plugins: { fake: { code: 'D1', id: 'D1', version: '1.0.5' } } };
   await fs.writeFile(file, JSON.stringify(manifest)); project.manifest = manifest as any;
@@ -375,8 +375,8 @@ test('a version already packaged is deleted on confirmation and the same version
 });
 
 test('the package job forwards the chosen debug snapshot through the verified pipeline', async t => {
-  const { repo, core, panel, projects } = await fixture(true);
-  t.after(async () => { await panel.debugTools.close(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const { repo, core, panel, projects } = await fixture(t, true);
+  onTeardown(t, () => panel.debugTools.close());
   const cardsDir = path.join(repo, 'overlay-cards'), chartsDir = path.join(repo, 'overlay-charts');
   await fs.mkdir(cardsDir); await fs.mkdir(chartsDir);
   await fs.writeFile(path.join(cardsDir, 'cards.mjs'), 'export const cardClass="app-debug-card";');
@@ -398,8 +398,8 @@ test('the package job forwards the chosen debug snapshot through the verified pi
   assert.ok(!done.lines.some(line => line.startsWith('warning: app/')), 'neutral debug assets produce no app-branding warnings');
 });
 
-test('a package resolves old multiple input names to only the global Hand source alongside the platform', async () => {
-  const { repo, panel, projects } = await fixture(true);
+test('a package resolves old multiple input names to only the global Hand source alongside the platform', async t => {
+  const { repo, panel, projects } = await fixture(t, true);
   projects.demo.manifest!.inputs = ['mouse', 'tracker-a', 'simulated', 'tracker-b'];
   for (const name of ['tracker-a', 'tracker-b']) {
     const dir = path.join(repo, 'plugins', name, 'bin');
@@ -426,8 +426,8 @@ test('a package resolves old multiple input names to only the global Hand source
   assert.deepEqual(projects.demo.manifest!.inputs, ['mouse', 'tracker-a', 'simulated', 'tracker-b'], 'resolution does not rewrite the caller manifest');
 });
 
-test('disabling a platform hides packaging without changing its project selection', async () => {
-  const { repo, panel, projects } = await fixture(true);
+test('disabling a platform hides packaging without changing its project selection', async t => {
+  const { repo, panel, projects } = await fixture(t, true);
   await savePluginPrefs(repo, { disabled: ['platform-fake', 'headset'], settings: {}, panelSettings: {} });
   await panel.loadPackagers();
   assert.equal((await describeProject(repo, projects.demo, panel)).packaging.available, false);
@@ -442,13 +442,13 @@ test('disabling a platform hides packaging without changing its project selectio
   assert.equal((await describeProject(repo, projects.glasses, panel)).packaging.available, true);
 });
 
-test('a selected plugin that is not built in the workspace refuses the package', async () => {
-  const { panel, projects } = await fixture(true, false);
+test('a selected plugin that is not built in the workspace refuses the package', async t => {
+  const { panel, projects } = await fixture(t, true, false);
   await assert.rejects(panel.packageBuild(projects['demo'], {}), /plugin fake is not built in the workspace: rebuild the host first/);
 });
 
-test('no packager for the platform, or a standalone app: packaging unavailable, the rest works', async () => {
-  const { repo, panel, projects } = await fixture(false);
+test('no packager for the platform, or a standalone app: packaging unavailable, the rest works', async t => {
+  const { repo, panel, projects } = await fixture(t, false);
   const demo = await describeProject(repo, projects['demo'], panel);
   assert.equal(demo.packaging.available, false);
   assert.match(demo.packaging.reason!, /no packager plugin for platform "fake"/);
@@ -458,8 +458,8 @@ test('no packager for the platform, or a standalone app: packaging unavailable, 
   assert.match(solo.packaging.reason!, /standalone/);
 });
 
-test('a standalone host packager packages Desktop without becoming another Platform choice', async () => {
-  const { repo, panel, projects } = await fixture(true);
+test('a standalone host packager packages Desktop without becoming another Platform choice', async t => {
+  const { repo, panel, projects } = await fixture(t, true);
   panel.packagers.found.push({ dir: repo, packager: {
     name: 'desktop-package', target: 'host', standalone: true,
     identityFields: [{ key: 'id', label: 'ID', kind: 'text', required: true, hidden: true, deriveStyle: 'filename' }, { key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
@@ -473,16 +473,16 @@ test('a standalone host packager packages Desktop without becoming another Platf
   assert.ok(!platformsFor(panel.packagers, 'host').includes('desktop-package'));
 });
 
-test('packagers declare their target: host by default, webxr for headset apps; the platform lists follow it', async () => {
-  const { repo, core } = await fixture(true);
+test('packagers declare their target: host by default, webxr for headset apps; the platform lists follow it', async t => {
+  const { repo, core } = await fixture(t, true);
   const d = await discoverPackagers(core, repo);
   assert.deepEqual(d.found.map((f) => [f.packager.name, targetOf(f.packager)]).sort(), [['fake', 'host'], ['headset', 'webxr']]);
   assert.deepEqual(platformsFor(d, 'host'), ['fake']);
   assert.deepEqual(platformsFor(d, 'webxr'), ['headset']);
 });
 
-test('a packager with an unknown target is reported, not loaded', async () => {
-  const { repo, core } = await fixture(false);
+test('a packager with an unknown target is reported, not loaded', async t => {
+  const { repo, core } = await fixture(t, false);
   await fs.mkdir(path.join(repo, 'plugins', 'odd'), { recursive: true });
   await fs.writeFile(path.join(repo, 'plugins', 'odd', 'xrb-plugin.json'), JSON.stringify({ title: 'Odd', type: 'platform', version: '0.1.0' }));
   await fs.writeFile(path.join(repo, 'plugins', 'odd', 'package.json'), JSON.stringify({ xrBuild: { packager: './p.mjs' } }));
@@ -493,8 +493,7 @@ test('a packager with an unknown target is reported, not loaded', async () => {
 });
 
 test('a WebXR packager that declares no content policy keeps the selectable Embed default without a host or published route', async t => {
-  const { repo, core, panel, projects } = await fixture(true, false);
-  t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const { repo, core, panel, projects } = await fixture(t, true, false);
   await fs.rm(path.join(core, 'native'), { recursive: true });  // no host built at all
   const glasses = await describeProject(repo, projects['glasses'], panel);
   assert.equal(glasses.packaging.available, true, glasses.packaging.reason ?? '');
@@ -514,8 +513,7 @@ test('a WebXR packager that declares no content policy keeps the selectable Embe
 });
 
 test('an explicitly online Headset package requires publication and gets its canonical address', async t => {
-  const { repo, core, panel, projects } = await fixture(true, false);
-  t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const { repo, core, panel, projects } = await fixture(t, true, false);
   const original = projects.glasses;
   await saveManifest(original.dir, { ...original.manifest!, plugins: { headset: { ...original.manifest!.plugins?.headset, embed: 'false' } } }, original.manifestMtimeMs);
   const project = (await discoverAll(repo)).find(p => p.id === 'glasses')!;
@@ -533,8 +531,7 @@ test('an explicitly online Headset package requires publication and gets its can
 });
 
 test('a published-only packager is discovered with its policy, ignores stored Embed values and gets no embed member', async t => {
-  const { repo, core, panel, projects } = await fixture(true, false);
-  t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const { repo, core, panel, projects } = await fixture(t, true, false);
   const found = panel.packagers.found.find(item => item.packager.name === 'headset')!;
   assert.equal(found.packager.content, undefined, 'undeclared: Embed stays the person\'s choice');
   assert.equal(panel.packagingOf(projects.glasses.manifest).publishedOnly, undefined);
@@ -563,8 +560,8 @@ test('a published-only packager is discovered with its policy, ignores stored Em
   assert.deepEqual(saved.plugins, { headset: { id: 'glasses', version: '0.2.0' }, fake: { embed: 'false' } });
 });
 
-test('discovery admits only the published content policy', async () => {
-  const { repo, core } = await fixture(false);
+test('discovery admits only the published content policy', async t => {
+  const { repo, core } = await fixture(t, false);
   for (const [name, content] of [['pub', "'published'"], ['bad', "'local'"]]) {
     await fs.mkdir(path.join(repo, 'plugins', name), { recursive: true });
     await fs.writeFile(path.join(repo, 'plugins', name, 'xrb-plugin.json'), JSON.stringify({ title: name, type: 'platform', version: '0.1.0' }));
@@ -577,28 +574,28 @@ test('discovery admits only the published content policy', async () => {
   assert.ok(d.problems.some(p => /bad/.test(p)));
 });
 
-test('target and packager must match: a host app cannot use a headset packager', async () => {
-  const { repo, panel, projects } = await fixture(true);
+test('target and packager must match: a host app cannot use a headset packager', async t => {
+  const { repo, panel, projects } = await fixture(t, true);
   const d = await describeProject(repo, projects['hostglasses'], panel);
   assert.equal(d.packaging.available, false);
   assert.match(d.packaging.reason!, /builds for the WebXR target, the app is set to Desktop/);
 });
 
-test('a WebXR headset app does not run on the host', async () => {
-  const { panel, projects } = await fixture(true);
+test('a WebXR headset app does not run on the host', async t => {
+  const { panel, projects } = await fixture(t, true);
   await assert.rejects(panel.run(projects['glasses'], 'built'), /WebXR headset app: open it in a browser/);
 });
 
-test('the manifest target is host or webxr; unset means host', async () => {
-  const { repo } = await fixture(false);
+test('the manifest target is host or webxr; unset means host', async t => {
+  const { repo } = await fixture(t, false);
   assert.deepEqual(validateManifest({ name: 'X', kind: 'app', target: 'webxr' }, repo), []);
   assert.deepEqual(validateManifest({ name: 'X', kind: 'app', target: 'phone' }, repo).map((e) => e.field), ['target']);
   assert.equal(buildTargetOf({ name: 'X', kind: 'app' }), 'host');
   assert.equal(buildTargetOf({ name: 'X', kind: 'app', target: 'webxr' }), 'webxr');
 });
 
-test('switching the target is saved like any setting, and refused when the manifest changed on disk', async () => {
-  const { projects } = await fixture(true);
+test('switching the target is saved like any setting, and refused when the manifest changed on disk', async t => {
+  const { projects } = await fixture(t, true);
   const demo = projects['demo'];
   const saved = await saveManifest(demo.dir, { ...demo.manifest!, target: 'webxr' }, demo.manifestMtimeMs);
   assert.deepEqual(saved.errors, []);
@@ -607,8 +604,8 @@ test('switching the target is saved like any setting, and refused when the manif
   await assert.rejects(saveManifest(demo.dir, { ...demo.manifest!, target: undefined }, demo.manifestMtimeMs - 1000), ManifestConflictError);
 });
 
-test('each version publishes into its own folder: versions named alike coexist, unsafe versions and failed builds leave nothing', async () => {
-  const { repo, panel, projects } = await fixture(true);
+test('each version publishes into its own folder: versions named alike coexist, unsafe versions and failed builds leave nothing', async t => {
+  const { repo, panel, projects } = await fixture(t, true);
   const project = projects['demo'];
   const first = await finished(panel, (await panel.packageBuild(project, {})).id);
   assert.equal(first.state, 'done', first.error ?? '');
@@ -627,11 +624,11 @@ test('each version publishes into its own folder: versions named alike coexist, 
   assert.deepEqual((await fs.readdir(path.join(repo, 'builds/fake'))).sort(), ['1.0.0', '1.0.1']);
 });
 
-test('an earlier package in the flat layout still counts for the same-version refusal', { skip: process.platform !== 'win32' }, async () => {
+test('an earlier package in the flat layout still counts for the same-version refusal', { skip: process.platform !== 'win32' }, async t => {
   const { execFileSync } = await import('node:child_process');
-  const { repo, panel, projects } = await fixture(true);
+  const { repo, panel, projects } = await fixture(t, true);
   const glasses = projects['glasses'];
-  const flat = path.join(repo, 'builds', 'headset'), staging = await fs.mkdtemp(path.join(os.tmpdir(), 'flat-package-'));
+  const flat = path.join(repo, 'builds', 'headset'), staging = await temporaryDirectory(t, { prefix: 'flat-package' });
   await fs.mkdir(flat, { recursive: true });
   await fs.writeFile(path.join(staging, 'package.json'), JSON.stringify({ id: 'glasses', title: 'Glasses', version: '0.2.0' }));
   execFileSync(path.join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'tar.exe'), ['-a', '-c', '-f', path.join(flat, 'glasses.zip'), '-C', staging, 'package.json'], { windowsHide: true });
@@ -644,10 +641,10 @@ test('an earlier package in the flat layout still counts for the same-version re
 // "Rebuild the host first?" question, and packages the host that Rebuild made: the host and plugin inputs are read when
 // the Build starts, not when it was pressed.
 test('a Build during a running or queued host Rebuild waits for it and packages the host it made, over HTTP', async t => {
-  const { repo, core } = await fixture(true);
+  const { repo, core } = await fixture(t, true);
   const { createServer } = await import('../src/server.ts'), { freePort } = await import('../src/host-runner.ts'), { once } = await import('node:events');
   const port = await freePort(), server = createServer({ repo: core, workspace: repo, port }), panel = server.panel as any;
-  panel.pluginDirs = async () => ({ fake: path.join(repo, 'plugins', 'platform-fake', 'bin') });
+  panel.pluginDirs = async t => ({ fake: path.join(repo, 'plugins', 'platform-fake', 'bin') });
   panel.awaitPublicationStatus = true;
   await panel.loadPackagers(); await panel.loadPublishers();
   server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening'); t.after(() => server.close());
@@ -691,8 +688,8 @@ test('a Build during a running or queued host Rebuild waits for it and packages 
   assert.equal(Buffer.from(await shipped('1.0.1'), 'base64').toString(), 'exe-newer', 'the queued Build packages the host the queued Rebuild made');
 });
 
-test('a packager may declare its Run parameters: a valid declaration is admitted, an invalid one is reported and ignored', async () => {
-  const { repo, core } = await fixture(false);
+test('a packager may declare its Run parameters: a valid declaration is admitted, an invalid one is reported and ignored', async t => {
+  const { repo, core } = await fixture(t, false);
   const declare = async (name: string, run: unknown, extra = '') => {
     await fs.mkdir(path.join(repo, 'plugins', name), { recursive: true });
     await fs.writeFile(path.join(repo, 'plugins', name, 'xrb-plugin.json'), JSON.stringify({ title: name, type: 'platform', version: '0.1.0' }));

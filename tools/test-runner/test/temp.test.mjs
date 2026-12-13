@@ -38,3 +38,21 @@ test('fixture setup that throws after allocation is still removed; keep suppress
     assert.deepEqual(closed, ['child'], 'keep never skips process shutdown');
   } finally { if (previous === undefined) delete process.env.XRB_TEST_KEEP_OUTPUT; else process.env.XRB_TEST_KEEP_OUTPUT = previous; }
 });
+
+test('test output with hard links, links and read-only files is removed without touching their targets', async t => {
+  const { removeTestTree, measureTestTree } = await import('../tree.mjs');
+  const outside = await temporaryDirectory(t, { prefix: 'target' }), owned = await temporaryDirectory(t, { prefix: 'linked' });
+  await fs.writeFile(path.join(outside, 'shared.txt'), 'shared bytes');
+  await fs.mkdir(path.join(outside, 'folder')); await fs.writeFile(path.join(outside, 'folder', 'kept.txt'), 'kept');
+  await fs.link(path.join(outside, 'shared.txt'), path.join(owned, 'hard.txt'));
+  await fs.symlink(path.join(outside, 'folder'), path.join(owned, 'junction'), 'junction');
+  await fs.mkdir(path.join(owned, '.git', 'objects'), { recursive: true });
+  await fs.writeFile(path.join(owned, '.git', 'objects', 'pack'), 'x'); await fs.chmod(path.join(owned, '.git', 'objects', 'pack'), 0o444);
+  assert.ok((await measureTestTree(owned)).files >= 3);
+  const removal = await removeTestTree(owned);
+  assert.equal(removal.result, 'removed', JSON.stringify(removal.errors));
+  await assert.rejects(fs.access(owned));
+  assert.equal(await fs.readFile(path.join(outside, 'shared.txt'), 'utf8'), 'shared bytes', 'the other hard-link name keeps its data');
+  assert.equal(await fs.readFile(path.join(outside, 'folder', 'kept.txt'), 'utf8'), 'kept', 'a link target is never entered');
+  assert.deepEqual(await removeTestTree(owned), { result: 'removed', removedBytes: 0, errors: [] }, 'removal is idempotent');
+});

@@ -11,6 +11,7 @@
     "@xr-build/control-panel": "workspace:*",
     "@xr-build/app-icon": "workspace:*",
     "@xr-build/sdk": "workspace:*",
-    "@xr-build/desktop-package": "workspace:*"
+    "@xr-build/desktop-package": "workspace:*",
+    "@xr-build/test-runner": "workspace:*"
   }
 }

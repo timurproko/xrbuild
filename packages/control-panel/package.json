@@ -22,6 +22,7 @@
     "@xr-build/sdk": "workspace:*",
     "@xr-build/desktop-package": "workspace:*",
     "@xr-build/embedded-tools": "workspace:*",
+    "@xr-build/test-runner": "workspace:*",
     "@xr-build/charts": "workspace:*",
     "@xr-build/ui-kit": "workspace:*"
   },

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { removeOwnedTree } from '@xr-build/panel-bootstrap/owned-storage';
+import { removeTestTree } from './tree.mjs';
 import { keepRequested, scratchParent } from './scratch.mjs';
 
 const PREFIX = /^[a-z0-9][a-z0-9-]{0,23}$/i;
@@ -33,7 +33,7 @@ async function drainScope(state, env = process.env) {
   for (const close of state.closers.splice(0).reverse()) { try { await close(); } catch (error) { errors.push(error); } }
   if (!keepRequested(env)) {
     for (const dir of state.dirs.splice(0).reverse()) {
-      const removal = await removeOwnedTree(path.dirname(dir), path.basename(dir), { protectedNames: [] });
+      const removal = await removeTestTree(dir);
       if (removal.result !== 'removed') errors.push(new Error(`Could not remove test directory ${dir}: ${removal.errors.map(e => `${e.code} ${e.error}`).join('; ')}`));
     }
   } else state.dirs.splice(0);

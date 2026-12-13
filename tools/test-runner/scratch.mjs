@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { removeOwnedTree } from '@xr-build/panel-bootstrap/owned-storage';
+import { removeTestTree } from './tree.mjs';
 
 export const RUN_MARKER = '.xrb-run.json';
 export const RUN_PURPOSE = 'xr-build-test-run';
@@ -95,7 +95,7 @@ export async function withScratchRun(work, { env = process.env, keep = false, co
   finally {
     if (kept) log(`[test-runner] Kept test output at ${run}`);
     else {
-      const removal = await removeOwnedTree(parent, name, { protectedNames: [] });
+      const removal = await removeTestTree(run);
       if (removal.result !== 'removed') {
         log(`[test-runner] Could not remove test run ${run}: ${removal.errors.map(e => `${e.path}: ${e.code} ${e.error}`).join('; ')}`);
         context.cleanupFailed = removal;
