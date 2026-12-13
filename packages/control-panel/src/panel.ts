@@ -1101,8 +1101,9 @@ export class Panel {
     };
     args[3] = work;
     // These jobs own explicit preparation; ordinary input staleness must not veto their logs.
+    // desktop-setup installs what Rebuild needs first, so a plugin-services problem must not lock it out.
     const prepares = ['host-rebuild', 'run', 'preview-run', 'web-build', 'icon-render', 'package'].includes(kind);
-    if (this.servicesPending && kind !== 'update' && kind !== 'project-refresh' && !prepares) throw this.servicesRefusal('Plugin discovery is awaiting refresh');
+    if (this.servicesPending && kind !== 'update' && kind !== 'project-refresh' && kind !== 'desktop-setup' && !prepares) throw this.servicesRefusal('Plugin discovery is awaiting refresh');
     // A Build pressed during a host Rebuild waits behind it (it reads the host when it starts); other jobs are refused.
     if (this.preparingRebuild && !(kind === 'package' && this.jobs.running().some(job => job.kind === 'host-rebuild'))) throw new HttpError(409, 'Rebuild is preparing application components; wait for it to finish.');
     if (this.changingPlugins) throw new HttpError(409, 'Plugin services are changing; retry after the update');
