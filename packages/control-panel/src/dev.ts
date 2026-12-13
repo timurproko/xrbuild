@@ -24,3 +24,12 @@ export {
   captureDevelopmentIdentityHome, developmentIdentityRoot, acquireDevelopmentStoreUse, resetDevelopmentIdentities, IDENTITY_RESET_WARNING, openDevelopmentStore, DEV_IDENTITY_ENV, issueDevelopmentIdentityStore,
   type DevelopmentIdentityStoreRef,
 } from './dev-identity-store.ts';
+export {
+  WORKSPACE_OUTPUT_OWNER, RETENTION, RETENTION_PRODUCERS, STARTUP_MAX_REMOVALS, retentionRoots, retentionTargetAt, inspectRetentionRoot, workspaceRetentionPlan, pruneWorkspaceOutputs,
+  workspaceOutputRetry, retentionSummary,
+  type RetentionTarget, type RetentionDecision, type RetentionReport, type RootFacts, type GenerationFacts, type PruneOptions,
+} from './workspace-output-retention.ts';
+export { JOB_STAGING_OWNER, jobStagingRetry } from './job-staging.ts';
+export { LOCAL_RELEASE_OWNER, localReleaseRetry } from './release-retention.ts';
+export { withOutputLease, readOutputLeases, acquireOutputLease, holdOutputLease, OutputLeaseLost, type OutputLease, type OutputLeaseState, type ProcessProbe } from './workspace-output-leases.ts';
+export { configureOutputRetention, scheduleOutputRetention, runOutputRetention, type OutputRetentionConfig } from './cache-maintenance.ts';

@@ -9,6 +9,7 @@ export { embeddedStateRoot } from './embedded-inputs.ts';
 import type { JobContext } from './jobs.ts';
 import { assertAppRuntime, RUNTIME_PACKAGE, runtimeDeclaration } from './app-runtime.ts';
 import { timed } from './step-timing.ts';
+import { notifyOutputCommitted } from './workspace-output-leases.ts';
 
 export interface EmbeddedPackage { name: string; relative: string; dependencies: string[]; build: string | null; test: string | null }
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
@@ -183,7 +184,7 @@ export async function runEmbeddedWorkspace<T = undefined>(core: string, workspac
   const root = await buildStateDirectory(core, workspace, embeddedStateRoot(core, workspace), true), lockFile = path.join(root, EMBEDDED_LOCK);
   const lock = await takeOwnedLock(lockFile, 'embedded workspace operation', text => ctx.line(text));
   const identity = { version: 1, core: canonicalFuturePath(core), source: plan.root, inputs: before.fingerprint, operation };
-  let started = false;
+  let started = false, committed = false;
   let stage: Awaited<ReturnType<typeof prepareEmbeddedSnapshot>> | undefined;
   try {
     await writeBuildReceipt(root, EMBEDDED_RECEIPT, { ...identity, status: 'running' }, core, workspace); started = true;
@@ -208,12 +209,16 @@ export async function runEmbeddedWorkspace<T = undefined>(core: string, workspac
     const result = { ...identity, status: 'complete', working: path.basename(stage.work), packages: plan.packages.length, built, tested };
     if (options.reserveRuntime) await writeBuildReceipt(stage.work, '.xrb-service-runtime.json', { ...identity, status: 'reserved' }, core, workspace);
     await stage.markWorking('complete');
-    await writeBuildReceipt(root, EMBEDDED_RECEIPT, result, core, workspace);
+    await writeBuildReceipt(root, EMBEDDED_RECEIPT, result, core, workspace); committed = true;
     ctx.line(`Embedded ${operation}: ${result.packages} packages, ${built} builds, ${tested} tests (package scripts).`);
     return { ...result, root, workspace: stage.snapshot, output };
   } catch (error) {
     if (stage) await stage.markWorking('failed');
     if (started) await writeBuildReceipt(root, EMBEDDED_RECEIPT, { ...identity, status: 'failed', working: stage ? path.basename(stage.work) : undefined }, core, workspace);
     throw error;
-  } finally { await lock.close(); await fs.unlink(lockFile); }
+  } finally {
+    await lock.close(); await fs.unlink(lockFile);
+    // Bounded retention runs later, asynchronously; it never changes this operation's result.
+    if (committed) notifyOutputCommitted(core, workspace);
+  }
 }

@@ -38,6 +38,8 @@ import {
   readProject,
 } from './projects.ts';
 import { Panel } from './panel.ts';
+import { configureOutputRetention, scheduleOutputRetention } from './cache-maintenance.ts';
+import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { refreshManifest } from './embedded-source-refresh.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
@@ -1166,6 +1168,10 @@ async function main(): Promise<void> {
   if (r.result === 'port-taken' || r.result === 'workspace-mismatch') process.exitCode = 1;
   if (r.server) {
     const s = r.server;
+    // Bounded retention of this workspace's generated output: once after readiness when idle, after each producer
+    // commit and on the last reader lease release. Its results go to the cleanup ledger; it never delays the panel.
+    configureOutputRetention({ ledger: cleanupLedgerFile(originalXrbuildHome()), core: s.panel.repo, workspace: s.panel.workspace, projects, log });
+    void scheduleOutputRetention({ kind: 'startup-idle' });
     if (process.env.XRB_DEV_SNAPSHOT) {
       // A console Ctrl+C can reach both wrapper and child; both must drain owned runs cleanly.
       const stop = () => { void s.close().then(() => process.exit(0)); };

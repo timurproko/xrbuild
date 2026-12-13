@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   cleanupDevSandboxes, cleanupLedgerFile, DEV_SANDBOX_OWNER, formatPendingCleanup, originalXrbuildHome, pendingCleanupSummary, readCleanupLedger, retryPendingCleanup, sandboxCleanupOutcomes,
+  WORKSPACE_OUTPUT_OWNER, workspaceOutputRetry, JOB_STAGING_OWNER, jobStagingRetry, LOCAL_RELEASE_OWNER, localReleaseRetry,
 } from '@xr-build/control-panel/dev';
 
 const checkout = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -12,8 +13,12 @@ const USAGE = 'Usage: pnpm cleanup:pending [--json] [--item=<id>] [--retry] [--h
   'Lists cleanup items that were kept or failed, with their reason, size and age. --retry re-checks them now with fresh facts.\n' +
   'The ledger is <home>/.xrb/maintenance/cleanup-pending-v1.json; the home is XRB_HOME, else ~/.xrbuild.';
 
-/** Retry executors by owner kind; outcomes register theirs. An owner without one is reported as a named failure. */
-export const cleanupExecutors = {};
+/**
+ * Retry executors by owner kind; outcomes register theirs. An owner without one is reported as a named failure.
+ * Workspace output items re-run a fresh retention pass over their root that may remove at most the item's generation
+ * (with the same leases, locks, receipts and quarantine journal as the automatic pass).
+ */
+export const cleanupExecutors = { [WORKSPACE_OUTPUT_OWNER]: workspaceOutputRetry(), [JOB_STAGING_OWNER]: jobStagingRetry(), [LOCAL_RELEASE_OWNER]: localReleaseRetry() };
 
 /**
  * Development sandbox items are re-decided from fresh facts: a group goes through the same lease, owner recheck and

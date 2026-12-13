@@ -9,6 +9,7 @@ import { defaultEntry, type Project } from './projects.ts';
 import { HttpError } from './http.ts';
 import { projectStateKey } from './project-run-settings.ts';
 import { embeddedWorkspacePlan } from './embedded-workspace.ts';
+import { leaseResolvedOutput, notifyOutputCommitted } from './workspace-output-leases.ts';
 
 export function effectiveOutputRoot(core: string, workspace: string, p: Project) {
   const key = p.workingOutputKey ?? projectStateKey(core, p);
@@ -42,6 +43,7 @@ export async function publishEffectiveOutput(core: string, workspace: string, p:
   const record = { version: 2, key: p.key, source: p.dir, inputs: before, output: tree.fingerprint, generation: path.basename(generation) };
   await writeBuildReceipt(generation, 'effective.json', record, core, workspace);
   await writeBuildReceipt(root, 'effective.json', record, core, workspace);
+  notifyOutputCommitted(core, workspace);
 }
 export async function effectiveProjectOutput(core: string, workspace: string, p: Project, generation?: string) {
   const root = effectiveOutputRoot(core, workspace, p);
@@ -50,6 +52,8 @@ export async function effectiveProjectOutput(core: string, workspace: string, p:
   const record = await buildJson(await containedPath(root, generation ? `${generation}/effective.json` : 'effective.json'));
   if (record?.version !== 2 || !/^[a-f0-9]{64}$/.test(record.inputs) || !/^[a-f0-9]{64}$/.test(record.output) || record.key !== p.key || typeof record.source !== 'string' || !/^r-[a-zA-Z0-9]{6}$/.test(record.generation) || generation && record.generation !== generation)
     throw new HttpError(409, 'Effective output belongs to another project or generation');
+  // Leased before its output is verified: retention never removes it under this reader (renewed per resolution).
+  await leaseResolvedOutput(root, record.generation);
   if (!generation && (record.source !== p.dir || record.inputs !== await effectiveInputFingerprint(core, p))) throw new HttpError(409, 'Effective sources changed; rebuild the project');
   const entry = await containedPath(root, `${record.generation}/out`), tree = await buildInventory(entry);
   if (!tree.files.includes('index.html') || tree.fingerprint !== record.output) throw new HttpError(409, 'Effective build output is missing or changed');

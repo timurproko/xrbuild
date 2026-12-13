@@ -9,6 +9,7 @@ import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, i
 import type { JobContext } from './jobs.ts';
 import { readOwnedLock, takeOwnedLock } from './owned-lock.ts';
 import { timed } from './step-timing.ts';
+import { holdOutputLease, notifyOutputCommitted } from './workspace-output-leases.ts';
 
 export const SERVICE_RECEIPT = 'services.json';
 export const SERVICE_LOCK = 'services.lock';
@@ -58,7 +59,7 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
   const current = await timed(line, 'component inputs', () => componentInputs(core)), inputs = current.fingerprint, root = await buildStateDirectory(core, workspace, serviceStateRoot(core, workspace), true);
   const lockFile = path.join(root, SERVICE_LOCK), lock = await takeOwnedLock(lockFile, COMPONENT_WORK, text => ctx.line(text));
   const identity = { version: 1, core: canonicalFuturePath(core), source: canonicalFuturePath(path.join(core, 'embedded')), inputs };
-  let started = false;
+  let started = false, committed = false;
   try {
     if (await preparedWithOneFingerprint(path.join(root, SERVICE_RECEIPT), current)) ctx.line(`Application components were ${UPGRADE_NOTE}`);
     await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'building' }, core, workspace); started = true;
@@ -74,12 +75,15 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
       } });
     const { relative, runtime, output } = built.output;
     await writeBuildReceipt(path.dirname(runtime), '.xrb-service-runtime.json', { ...identity, status: 'complete', runtime: 'workspace', output }, core, workspace);
-    await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'complete', runtime: relative, output }, core, workspace);
+    await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'complete', runtime: relative, output }, core, workspace); committed = true;
     return { runtime, packages: built.packages };
   } catch (error) {
     if (started) await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'failed' }, core, workspace);
     throw error;
-  } finally { await lock.close(); await fs.unlink(lockFile); }
+  } finally {
+    await lock.close(); await fs.unlink(lockFile);
+    if (committed) notifyOutputCommitted(core, workspace);
+  }
 }
 export interface ServiceReadiness { root: string | null; installed: boolean; needsBuild: boolean }
 export class ServiceRebuildRequired extends Error {}
@@ -120,6 +124,9 @@ export async function serviceModuleFile(plugin: ResolvedPlugin, sourceFile: stri
   if (plugin.origin !== 'bundled' || !core) return { file: sourceFile, runtimeRoot: null };
   const runtime = await embeddedServiceRuntime(core, workspace);
   if (!runtime.root) return { file: sourceFile, runtimeRoot: null };
+  // Loaded modules stay in use for this process's life: its lease lapses when the process ends.
+  const generation = path.dirname(runtime.root);
+  await holdOutputLease(path.dirname(generation), path.basename(generation), 'service-runtime');
   const relative = path.relative(canonicalFuturePath(path.join(core, 'embedded')), sourceFile).split(path.sep).join('/');
   return { file: await containedPath(runtime.root, relative), runtimeRoot: runtime.root };
 }

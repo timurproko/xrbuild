@@ -35,9 +35,12 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
  * Recipe 1, new hash (cumulative-panel-fixes): plugin-manager.ts validates a setting's `inUse` label, stores only
  *   settings that differ from their defaults and reads run status lines. Effective settings are unchanged (defaults
  *   still apply), so built output cannot differ.
+ * Recipe 1, new hash (dev-sandbox-cleanup): producers announce a committed receipt to automatic output retention after
+ *   their lock is released, and output readers (project/effective output, service runtime) take reader leases. Neither
+ *   changes what is copied, installed or built, so built output cannot differ.
  */
 // Combined settings-default fixes, plugin API environment and published imports preserve generated app output.
-const RECORDED = { recipe: 1, files: '624b7862b25d1adc9952fbbca7dab2b22c4e07476077cb54a46f9b82a75a4861' };
+const RECORDED = { recipe: 1, files: '6379d33f755f8389bf8d9dfb8d209c7238c441e1867e53c98efb01d9aced6e98' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

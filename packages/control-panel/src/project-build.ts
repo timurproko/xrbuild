@@ -13,6 +13,7 @@ import { projectManifest, manifestFile, defaultEntry, type Project } from './pro
 import { HttpError } from './http.ts';
 import type { JobContext } from './jobs.ts';
 import { finalizeBrowserBuild } from './browser-build.ts';
+import { leaseResolvedOutput, notifyOutputCommitted } from './workspace-output-leases.ts';
 
 export const PROJECT_BUILD_RECEIPT = 'build.json';
 export const PROJECT_BUILD_LOCK = 'build.lock';
@@ -85,6 +86,8 @@ export async function resolveProjectOutput(core: string, workspace: string, p: P
     if (saved?.version !== 1 || saved.status !== 'complete' || typeof saved.inputs !== 'string' || !/^[a-f0-9]{64}$/.test(saved.inputs) || typeof saved.output !== 'string' || !/^[a-f0-9]{64}$/.test(saved.output) || saved.core !== identity.core || saved.source !== identity.source || saved.key !== identity.key
       || typeof saved.generation !== 'string' || !/^r-[a-zA-Z0-9]{6}$/.test(saved.generation) || generation && saved.generation !== generation)
       throw new Error('Project build is incomplete, failed or belongs to another source');
+    // Leased before its output is verified: retention never removes it under this reader (renewed per resolution).
+    await leaseResolvedOutput(root, saved.generation);
     if (!generation && (await inputs(core, p)).unit !== saved.inputs) throw new Error('Bundled build inputs changed; rebuild the project');
     const entry = await containedPath(root, `${saved.generation}/out`);
     const output = await inventory(entry);
@@ -109,7 +112,7 @@ export async function rebuildBundledProject(core: string, workspace: string, p: 
     if (error.code === 'EEXIST') throw new HttpError(409, 'Project build lock exists; verify the previous builder stopped before recovery'); throw error;
   });
   const identity = { version: 1, ...scope(core, p), inputs: before.unit };
-  let started = false;
+  let started = false, committed = false;
   let stage: Awaited<ReturnType<typeof prepareEmbeddedSnapshot>> | undefined;
   try {
     await lock.writeFile(JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
@@ -149,10 +152,13 @@ export async function rebuildBundledProject(core: string, workspace: string, p: 
     const complete = { ...identity, status: 'complete', generation: path.basename(generation), working: path.basename(stage.work), output: copied.fingerprint };
     await stage.markWorking('complete');
     await receipt(generation, PROJECT_BUILD_RECEIPT, complete, core, workspace);
-    await receipt(root, PROJECT_BUILD_RECEIPT, complete, core, workspace);
+    await receipt(root, PROJECT_BUILD_RECEIPT, complete, core, workspace); committed = true;
   } catch (error) {
     if (stage) await stage.markWorking('failed');
     if (started) await receipt(root, PROJECT_BUILD_RECEIPT, { ...identity, status: 'failed', working: stage ? path.basename(stage.work) : undefined }, core, workspace);
     throw error;
-  } finally { await lock.close(); await fs.unlink(lockFile); }
+  } finally {
+    await lock.close(); await fs.unlink(lockFile);
+    if (committed) notifyOutputCommitted(core, workspace);
+  }
 }

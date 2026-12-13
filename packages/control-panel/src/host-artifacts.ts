@@ -6,6 +6,7 @@ import path from 'node:path';
 import { canonicalFuturePath, nativeDirectory, nativeBinaryFingerprint } from './plugin-artifacts.ts';
 import { portableFilesFingerprint, portableNativeFiles, portableNativeFingerprint, type PortableNativeFiles } from './portable-native.ts';
 import { replaceFile } from './projects.ts';
+import { holdOutputLease } from './workspace-output-leases.ts';
 
 export const HOST_RECEIPT = '.app-host-build.json';
 export const HOST_LOCK = '.app-host-build.lock';
@@ -116,6 +117,8 @@ export async function resolvedHostPaths(repo: string, workspace: string): Promis
     const { receipt, builtMs } = await completeHostReceipt(repo, hp);
     if (receipt.inputs !== hostSourceFingerprint(repo)) throw new Error('Host source, dependency pins or portable recipe changed; rebuild the host');
     const { releaseDir, exe } = await verifiedHostRuntime(workspace, hp, receipt);
+    // A host started from this runtime keeps using it: leased for this panel process's life.
+    await holdOutputLease(hp.stateRoot, receipt.runtime, 'host-runtime');
     return { ...base, releaseDir, exe, rebuilt: true, inputs: receipt.inputs, builtMs };
   } catch (error) { return { ...base, problem: (error as Error).message }; }
 }

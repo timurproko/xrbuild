@@ -8,6 +8,7 @@ import { validateHostCache } from './host-artifacts.ts';
 import { assertWritablePath } from './project-access.ts';
 import { JobCancelled, type JobContext } from './jobs.ts';
 import { coreNativeDepsDir, migrateLegacyNativeDeps } from '@xr-build/fetch-deps/native-deps';
+import { holdOutputLease, notifyOutputCommitted } from './workspace-output-leases.ts';
 
 const RECEIPT = 'dependencies.json';
 const digest = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -92,6 +93,8 @@ export async function nativeDependencyRoot(core: string, workspace: string): Pro
   const source = await inputs(core);
   if (saved.receipt.revision !== source.revision) throw new Error('Native dependency inputs changed; use Desktop setup');
   await requiredFiles(saved.root, source.pins);
+  // Builds and hosts read these libraries later: leased for this panel process's life.
+  await holdOutputLease(path.dirname(saved.root), saved.receipt.generation, 'native-dependencies');
   return saved.root;
 }
 export async function installNativeDependencies(core: string, workspace: string, ctx: JobContext): Promise<void> {
@@ -121,4 +124,5 @@ export async function installNativeDependencies(core: string, workspace: string,
   assertWritablePath(core, workspace, p.receipt);
   await fs.rename(temporary, p.receipt);
   ctx.line('Pinned core native libraries verified and ready.');
+  notifyOutputCommitted(core, workspace);
 }

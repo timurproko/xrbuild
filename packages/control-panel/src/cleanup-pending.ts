@@ -283,7 +283,8 @@ export async function retryPendingCleanup(file: string, executors: Readonly<Reco
       if (!live || live.state === 'removed') return live ? { ...live } : null;
       const next = apply(current, { owner: live.owner, boundary: live.boundary, path: live.path, identity: facts.identity ?? live.identity, ...facts }, now);
       const stored = current.items.find(candidate => candidate.id === next.id)!;
-      if (stored.state !== 'removed' && thresholdReached(stored, now)) {
+      // Required-current policy storage that is deliberately kept is visible, never escalated as stale by age.
+      if (stored.state !== 'removed' && !(stored.state === 'kept' && stored.protectedCurrent) && thresholdReached(stored, now)) {
         const fingerprint = createHash('sha256').update(JSON.stringify([stored.id, stored.identity, stored.state, stored.reason, stored.error ?? '', stored.bytes, stored.unique, command])).digest('hex').slice(0, 16);
         if (stored.escalation?.fingerprint !== fingerprint) {
           stored.escalation = { fingerprint, at: new Date(now).toISOString(), command, notified: false };

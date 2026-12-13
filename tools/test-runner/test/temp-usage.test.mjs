@@ -44,15 +44,16 @@ test('temp usage guard has no grandfathered tests and pins reviewed production c
   const write = async (file, text) => { await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true }); await fs.writeFile(path.join(root, file), text); };
   await write('packages/control-panel/test/new.test.ts', "import os from 'node:os';\nos.tmpdir();");
   await write('packages/control-panel/src/panel.ts', "import os from 'node:os';\nos.tmpdir(); os.tmpdir(); os.tmpdir();");
+  await write('packages/control-panel/src/job-staging.ts', "export const none = 1;");
   await write('tools/test-runner/temp.mjs', "import fs from 'node:fs';\nimport fsp from 'node:fs/promises';\nawait fsp.mkdtemp('a'); fs.mkdtempSync('b');");
   await write('native/host/tests/host_tests.cpp', 'GetTempPathW(MAX_PATH, tmp);');
   await write('native/new/tests/new_tests.cpp', 'auto t = std::filesystem::temp_directory_path();');
-  const findings = checkTempUsage({ root, files: ['packages/control-panel/test/new.test.ts', 'packages/control-panel/src/panel.ts', 'tools/test-runner/temp.mjs'], native: ['native/host/tests/host_tests.cpp', 'native/new/tests/new_tests.cpp'] });
+  const findings = checkTempUsage({ root, files: ['packages/control-panel/test/new.test.ts', 'packages/control-panel/src/panel.ts', 'packages/control-panel/src/job-staging.ts', 'tools/test-runner/temp.mjs'], native: ['native/host/tests/host_tests.cpp', 'native/new/tests/new_tests.cpp'] });
   assert.ok(findings.some(line => line.startsWith('native/new/tests/new_tests.cpp: direct native temp_directory_path')), 'a new native fixture site is refused');
   assert.ok(!findings.some(line => line.startsWith('native/host/tests/host_tests.cpp')), 'the reviewed native site is exact');
   assert.ok(findings.some(line => line.startsWith('packages/control-panel/test/new.test.ts:2: direct tmpdir')), 'a new test file is refused');
   assert.ok(findings.some(line => /src\/panel\.ts: tmpdir is used 3 time\(s\), reviewed for 2/.test(line)), 'a reviewed entry is exact, not a file exemption');
-  assert.ok(findings.some(line => /src\/panel\.ts: mkdtemp is used 0 time\(s\), reviewed for 3/.test(line)), 'a removed use must update its entry');
+  assert.ok(findings.some(line => /src\/job-staging\.ts: mkdtemp is used 0 time\(s\), reviewed for 1/.test(line)), 'a removed use must update its entry');
   assert.ok(!findings.some(line => line.includes('tools/test-runner/temp.mjs')), 'the allocator itself is the reviewed entry');
   // No reviewed entry is a test file or a whole folder.
   for (const entry of REVIEWED) {

@@ -373,7 +373,7 @@ test('native run, package and icon jobs use the same published host runtime', as
   // Valid tiny image, only user-owned output may be finalized.
   const { defaultIcon } = await import('@xr-build/app-icon');
   await fs.writeFile(path.join(p.dir, 'icon.png'), defaultIcon(16));
-  let exe = '', iconArgs: string[] = [], packaged = '';
+  let exe = '', iconArgs: string[] = [], packaged = '', stagedExe = '';
   panel.runner.start = async request => { exe = request.hostExe; };
   await panel.run(p, 'built'); assert.equal(exe, fresh.exe);
   const start = panel.jobs.start.bind(panel.jobs);
@@ -388,13 +388,15 @@ test('native run, package and icon jobs use the same published host runtime', as
     packaged = input.runtimeDir;
     // A separate CLI builder cannot mutate the runtime already handed to this consumer.
     startBuild(); await concurrentBuild;
-    assert.equal(await fs.readFile(path.join(input.runtimeDir, 'app-host.exe'), 'utf8'), 'complete');
+    stagedExe = await fs.readFile(path.join(input.runtimeDir, 'app-host.exe'), 'utf8');
+    assert.equal(stagedExe, 'complete');
     return { file: 'fixture.zip', sizeBytes: 0 };
   } } }] };
   const job = await panel.packageBuild(p, {}); await panel.jobs.wait(job);
   assert.equal(job.state, 'done', job.error ?? '');
   assert.notEqual(packaged, fresh.runtimeDir); assert.match(packaged, /package-inputs/);
-  assert.equal(await fs.readFile(path.join(packaged, 'app-host.exe'), 'utf8'), await fs.readFile(fresh.exe, 'utf8'));
+  assert.equal(stagedExe, await fs.readFile(fresh.exe, 'utf8'));
+  await assert.rejects(fs.access(packaged), 'the finished job removed its staged inputs');
   assert.notEqual((await resolvedHostPaths(f.core, f.workspace)).releaseDir, packaged);
   const receiptFile = path.join(hostCachePaths(f.core, f.workspace).stateRoot, HOST_RECEIPT);
   const obsolete = JSON.parse(await fs.readFile(receiptFile, 'utf8')); delete obsolete.portablePolicy;

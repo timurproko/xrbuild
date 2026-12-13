@@ -18,11 +18,17 @@ export function inventory(value){
 }
 export function catalog(value,id){
   if(!value||value.version!==1||value.publicationId!==id||!Array.isArray(value.releases)||!('requested' in value))throw Error('Local release catalog is corrupt; preserve it');
+  if(value.highWater!==undefined&&value.highWater!==null&&!stable(value.highWater))throw Error('Local release catalog is corrupt; preserve it');
   for(const r of value.releases)if(!RELEASE.test(r.releaseId??'')||r.version!==null&&!stable(r.version)||!HASH.test(r.digest??'')||!Number.isFinite(r.createdMs))throw Error('Local release catalog is corrupt; preserve it');
   const ids=value.releases.map(r=>r.releaseId),versions=value.releases.filter(r=>r.version!==null).map(r=>r.version);
   if(new Set(ids).size!==ids.length||new Set(versions).size!==versions.length||value.requested!==null&&(!ids.includes(value.requested?.releaseId)||!Number.isFinite(value.requested?.at)))throw Error('Local release decisions are corrupt; preserve them');
   return value;
 }
+// Version high-water: the highest version this publication ever published. Retention removes old releases, so the
+// retained list alone cannot prove a version was never used; a missing field (older catalogs) falls back to that list.
+export const highest=c=>[c.highWater,...c.releases.map(r=>r.version)].filter(stable).sort(compare).at(-1)??null;
+/** Newest releases kept per publication by automatic retention, besides the live, requested and actively read ones. */
+export const RETAINED_RELEASES=3;
 const revision=c=>createHash('sha256').update(JSON.stringify([c.releases.map(r=>[r.releaseId,r.version,r.digest]),c.requested])).digest('hex').slice(0,24);
 const privateName=name=>/^\.env(?:\.|$)/i.test(name)||['.git','.github','.npmrc','.gitconfig','.xrbuild','.xrb','node_modules','xrb-project.json','package.json','pnpm-lock.yaml'].includes(name.toLowerCase())||/\.(?:pem|key|pfx|p12|jks|keystore|map)$/i.test(name);
 export async function tree(root){
@@ -77,24 +83,96 @@ export async function createPublisher(context,dependencies={}){
   }
   // What was live before the panel restarted is served again by itself: the first status or release read after a start
   // opens the loopback server when this workspace has a recorded publication. The reason is kept when it cannot be served.
-  async function resume(){if(server)return null;try{await ensureServer();return null;}catch(error){return error.message;}}
-  async function handle(req,res){try{
+  async function resume(){if(!started){started=true;void background();}if(server)return null;try{await ensureServer();return null;}catch(error){return error.message;}}
+  async function handle(req,res){let done=null;try{
     await readable();const pathname=decodeURIComponent((req.url??'/').split('?')[0]);
     if(pathname==='/.app-publications.json'||pathname==='/.xrb-publications.json'){const data=await getInventory();res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({version:1,publications:data.publications.map(p=>({id:p.id,slug:p.slug,publishedMs:p.publishedMs,...cardOf(p.card)}))}));return;}
     if(pathname==='/'){const data=await getInventory();res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});res.end('<!doctype html><title>Local publications</title><ul>'+data.publications.map(p=>`<li><a href="/apps/${p.slug}/">${p.slug}</a></li>`).join('')+'</ul>');return;}
     const segments=pathname.replace(/^\//,'').split('/');if(segments.some(s=>s==='.'||s==='..'||s.includes('\\')||s.includes(':')||s.includes('\0')))throw Error('Invalid local route');
     let base,relative;
     if(segments[0]==='apps'&&SLUG.test(segments[1]??'')){const data=await getInventory();if(!data.publications.some(p=>p.slug===segments[1]))throw Error('Unknown publication');base=route(segments[1]);relative=segments.slice(2).join('/');}
-    else if(segments[0]==='releases'&&UUID.test(segments[1]??'')&&RELEASE.test(segments[2]??'')){const c=await getCatalog(segments[1]);if(!c.releases.some(r=>r.releaseId===segments[2]))throw Error('Unknown release');base=snapshot(segments[1],segments[2]);relative=segments.slice(3).join('/');}else throw Error('Unknown local route');
+    else if(segments[0]==='releases'&&UUID.test(segments[1]??'')&&RELEASE.test(segments[2]??'')){done=hold(segments[1],segments[2]);const c=await getCatalog(segments[1]);if(!c.releases.some(r=>r.releaseId===segments[2]))throw Error('Unknown release');base=snapshot(segments[1],segments[2]);relative=segments.slice(3).join('/');}else throw Error('Unknown local route');
     let file=path.resolve(base,relative||'index.html');if(!within(base,file))throw Error('Invalid local route');const stat=await plain(file);if(stat?.isDirectory())file=path.join(file,'index.html');
     const leaf=await plain(file);if(!leaf?.isFile())throw Error('Missing local file');res.writeHead(200,{'content-type':mime[path.extname(file)]??'application/octet-stream','cache-control':'no-store'});res.end(await fs.readFile(file));
-  }catch{res.writeHead(404,{'content-type':'text/plain'});res.end('Not found');}}
+  }catch{res.writeHead(404,{'content-type':'text/plain'});res.end('Not found');}finally{done?.();}}
   let tail=Promise.resolve();
-  function mutate(work){const result=tail.then(()=>exclusive(root,async()=>{await healthy();let begun=false;
+  // `retain` names the publications whose history is bounded after the committed change, under the same lock: retention
+  // never fails the committed change, it reports every release it removed, kept or failed on instead.
+  function mutate(work,retain){const result=tail.then(()=>exclusive(root,async()=>{await healthy();let begun=false,value;
     const begin=async()=>{if(!begun){await writeJson(receipt,{version:1,owner:'publisher:local',state:'writing'});begun=true;}};
-    try{const result=await work(begin);if(begun)await writeJson(receipt,{version:1,owner:'publisher:local',state:'complete'});return result;}
+    try{value=await work(begin);if(begun)await writeJson(receipt,{version:1,owner:'publisher:local',state:'complete'});}
     catch(error){if(begun)await writeJson(receipt,{version:1,owner:'publisher:local',state:'failed'}).catch(()=>{});throw error;}
+    return retain?{...value,retention:await bound(await retain())}:value;
   }));tail=result.catch(()=>{});return result;}
+  // Readers of a retained release (a preview request being served, or a hold taken through releases.hold) keep it: pruning
+  // commits the catalog first and checks readers after, so a new reader resolves against the new catalog, never a removed path.
+  const readers=new Map(),key2=(id,releaseId)=>id+'/'+releaseId,busy=(id,releaseId)=>readers.has(key2(id,releaseId));
+  let maintaining=null,started=false,deferred=false,last=null,closed=false;
+  function hold(id,releaseId){const k=key2(id,releaseId);readers.set(k,(readers.get(k)??0)+1);let done=false;
+    return()=>{if(done)return;done=true;const n=readers.get(k)-1;if(n>0)readers.set(k,n);else{readers.delete(k);if(deferred&&!readers.size)void background();}};}
+  const journalFile=path.join(root,'retention.json'),parked=(id,releaseId)=>path.join(root,'quarantine',id,releaseId);
+  async function journal(){const j=await readJson(journalFile,{version:1,owner:'publisher:local',entries:[]});
+    if(j?.version!==1||j.owner!=='publisher:local'||!Array.isArray(j.entries)||j.entries.some(e=>!UUID.test(e?.publicationId??'')||!RELEASE.test(e.releaseId??'')||!HASH.test(e.digest??'')||!['planned','quarantined'].includes(e.state)))throw Error('Local release retention journal is corrupt; preserve it');return j;}
+  async function record(entry,state){const j=await journal(),rest=j.entries.filter(e=>e.publicationId!==entry.publicationId||e.releaseId!==entry.releaseId);
+    await writeJson(journalFile,{...j,entries:state?[...rest,{publicationId:entry.publicationId,releaseId:entry.releaseId,digest:entry.digest,state}]:rest});}
+  // Each outcome names its folder inside the owned local state (`boundary`), for the panel's durable cleanup ledger.
+  const row=(id,releaseId,version)=>({item:`publisher-webxr:local-release:${id}/${releaseId}`,publicationId:id,releaseId,boundary:root,path:snapshot(id,releaseId),...(version!==undefined?{version}:{})});
+  // Removal of one release already gone from its catalog: journalled, moved into the owned quarantine, then deleted. An
+  // interruption at any step leaves the journal entry, and the next retention pass finishes it by the same identity.
+  async function finish(entry,recovered){const base=row(entry.publicationId,entry.releaseId);
+    try{
+      if(busy(entry.publicationId,entry.releaseId)){deferred=true;return{...base,result:'kept',reason:'active-reader',pending:true};}
+      const from=snapshot(entry.publicationId,entry.releaseId),to=parked(entry.publicationId,entry.releaseId);let absent=false;
+      if(entry.state==='planned'){
+        const source=await plain(from)?from:await plain(to)?to:null;absent=!source;
+        if(source&&(await tree(source)).digest!==entry.digest)return{...base,result:'failed',reason:'digest-mismatch',error:'Release bytes no longer match the digest recorded for removal; preserved for review',pending:true};
+        if(source===from){if(await plain(to))return{...base,result:'failed',reason:'quarantine-occupied',error:'The quarantine already holds this release; preserved for review',pending:true};await directory(path.dirname(to));await fs.rename(from,to);}
+        await record(entry,'quarantined');
+      }
+      if(await plain(to))await fs.rm(to,{recursive:true,maxRetries:3});
+      await record(entry,null);return{...base,result:'removed',reason:absent?'already-absent':recovered?'recovered-interrupted-removal':'outside-newest-three'};
+    }catch(error){return{...base,result:'failed',reason:'removal-error',error:error.message,pending:true};}
+  }
+  async function recover(){const out=[],listed=new Set();
+    for(const entry of (await journal()).entries){try{
+      // Interrupted before the catalog commit: the release is still retained and is judged again by this pass.
+      if((await getCatalog(entry.publicationId)).releases.some(r=>r.releaseId===entry.releaseId)){await record(entry,null);listed.add(entry.publicationId);continue;}
+      out.push(await finish(entry,true));
+    }catch(error){out.push({...row(entry.publicationId,entry.releaseId),result:'failed',reason:'recovery-error',error:error.message,pending:true});}}
+    return{out,listed};}
+  async function prune(id){
+    const out=[],c=await getCatalog(id),data=await getInventory(),live=data.publications.find(p=>p.id===id)?.releaseId,requested=c.requested?.releaseId;
+    const external=new Set(await dependencies.readers?.({publicationId:id})??[]),newest=new Set(c.releases.slice(-RETAINED_RELEASES).map(r=>r.releaseId)),remove=[];
+    for(const r of c.releases){
+      const reason=r.releaseId===live?'live':r.releaseId===requested?'requested':newest.has(r.releaseId)?'newest-three':busy(id,r.releaseId)||external.has(r.releaseId)?'active-reader':null;
+      if(reason){out.push({...row(id,r.releaseId,r.version),result:'kept',reason});continue;}
+      const folder=snapshot(id,r.releaseId);let digest;
+      try{if(!(await plain(folder))?.isDirectory()){out.push({...row(id,r.releaseId,r.version),result:'failed',reason:'stale-catalog',error:'The catalog lists a release whose bytes are missing; catalog preserved for review'});continue;}digest=(await tree(folder)).digest;}
+      catch(error){out.push({...row(id,r.releaseId,r.version),result:'failed',reason:'unverifiable',error:error.message});continue;}
+      if(digest!==r.digest){out.push({...row(id,r.releaseId,r.version),result:'failed',reason:'digest-mismatch',error:'Retained release bytes do not match the catalog digest; preserved for review'});continue;}
+      remove.push(r);
+    }
+    if(remove.length){
+      for(const r of remove)await record({publicationId:id,releaseId:r.releaseId,digest:r.digest},'planned');
+      const gone=new Set(remove.map(r=>r.releaseId));await writeJson(catalogFile(id),{...c,highWater:highest(c),releases:c.releases.filter(r=>!gone.has(r.releaseId))});
+      for(const r of remove)out.push({...await finish({publicationId:id,releaseId:r.releaseId,digest:r.digest,state:'planned'},false),version:r.version});
+    }
+    const pending=new Set((await journal()).entries.filter(e=>e.publicationId===id).map(e=>e.releaseId)),folder=path.join(releases,id);
+    if(await plain(folder))for(const name of await fs.readdir(folder))if(name!=='catalog.json'&&!name.startsWith('.write-')&&!pending.has(name)&&!c.releases.some(r=>r.releaseId===name))
+      out.push({...row(id,name),result:'kept',reason:'uncatalogued-preserved'});
+    return out;
+  }
+  async function bound(ids){const outcomes=[];let listed=new Set();
+    try{const recovered=await recover();outcomes.push(...recovered.out);listed=recovered.listed;}catch(error){outcomes.push({item:'publisher-webxr:local-release-journal',boundary:root,path:journalFile,result:'failed',reason:'journal-unreadable',error:error.message});return{keep:RETAINED_RELEASES,outcomes};}
+    for(const id of new Set([...ids,...listed]))try{outcomes.push(...await prune(id));}catch(error){outcomes.push({item:`publisher-webxr:local-release:${id}`,publicationId:id,boundary:root,path:path.join(releases,id),result:'failed',reason:'retention-error',error:error.message});}
+    deferred=outcomes.some(o=>o.reason==='active-reader'&&o.pending);return{keep:RETAINED_RELEASES,outcomes};}
+  async function owned(){const folder=path.join(root,'releases');if(!await plain(folder))return[];return(await fs.readdir(folder)).filter(name=>UUID.test(name));}
+  // Background pass once after the first start and when the last reader of a deferred release ends; idle, never blocking.
+  async function reconcile(){if(!await plain(root))return{keep:RETAINED_RELEASES,outcomes:[]};return(await mutate(async()=>({}),owned)).retention;}
+  // Read-only check first: the pass takes the operation lock (which briefly refuses reads) only when there is work.
+  async function needed(){if(!await plain(root))return false;if((await journal()).entries.length)return true;
+    for(const id of await owned())if((await getCatalog(id)).releases.length>RETAINED_RELEASES)return true;return false;}
+  function background(){if(maintaining||closed)return maintaining;maintaining=(async()=>await needed()?reconcile():null)().then(r=>{if(r)last=r;},error=>last={keep:RETAINED_RELEASES,outcomes:[{item:'publisher-webxr:local-releases',result:'failed',reason:'maintenance-error',error:error.message}]}).finally(()=>{maintaining=null;});return maintaining;}
   async function prior(data,p){const current=data.publications.find(item=>item.id===p.id);if(data.publications.some(item=>item.slug===p.slug&&item.id!==p.id))throw Error('Local route belongs to another publication');
     const dest=await plain(route(p.slug));if(dest&&current?.slug!==p.slug)throw Error('Local route exists without an ownership record');
     if(current&&(await tree(route(current.slug))).digest!==current.digest)throw Error('Local route changed outside its ownership record');return current;}
@@ -108,7 +186,7 @@ export async function createPublisher(context,dependencies={}){
   async function deploy(p,r,c,data,current,card,log){
     await place(p,snapshot(p.id,r.releaseId),r.digest,current);const at=Date.now();
     await writeJson(inventoryFile,{version:1,publications:[...data.publications.filter(item=>item.id!==p.id),{id:p.id,slug:p.slug,digest:r.digest,publishedMs:at,releaseId:r.releaseId,version:r.version,...cardOf(card)}]});
-    await writeJson(catalogFile(p.id),{...c,requested:{releaseId:r.releaseId,at}});log?.(`Local release ${r.version??'legacy'} published`);return{url:url(p.slug),releaseId:r.releaseId,version:r.version};
+    await writeJson(catalogFile(p.id),{...c,highWater:highest(c),requested:{releaseId:r.releaseId,at}});log?.(`Local release ${r.version??'legacy'} published`);return{url:url(p.slug),releaseId:r.releaseId,version:r.version};
   }
   const result={name:'local-test',label:'Localhost',origin,routePrefix:'apps',
     validate(p){try{identity(p);return [];}catch{return[{field:'slug',message:'Local publication requires a valid ID and a non-reserved named route'}];}},
@@ -119,23 +197,29 @@ export async function createPublisher(context,dependencies={}){
     }catch(error){return{state:'unavailable',selectedUrl:url(p.slug),error:error.message};}},
     async publish({app,publication:p,card,log}){identity(p);return mutate(async begin=>{const data=await getInventory(),c=await getCatalog(p.id);if(c.releases.length||c.requested)throw Error('Publication has versioned release history; publish a version');const current=await prior(data,p),source=await tree(app);await ensureServer();await begin();await place(p,app,source.digest,current);
       await writeJson(inventoryFile,{version:1,publications:[...data.publications.filter(item=>item.id!==p.id),{id:p.id,slug:p.slug,digest:source.digest,publishedMs:Date.now(),...cardOf(card)}]});log?.('Local publication updated');return{url:url(p.slug)};});},
-    async unpublish({publication:p,log}){identity(p);return mutate(async begin=>{const data=await getInventory(),c=await getCatalog(p.id),current=await prior(data,p);if(!current&&!c.requested)return{};await begin();if(current)await fs.rm(route(current.slug),{recursive:true});await writeJson(inventoryFile,{version:1,publications:data.publications.filter(item=>item.id!==p.id)});await writeJson(catalogFile(p.id),{...c,requested:null});log?.('Local publication withdrawn; releases retained');return{};});},
+    async unpublish({publication:p,log}){identity(p);return mutate(async begin=>{const data=await getInventory(),c=await getCatalog(p.id),current=await prior(data,p);if(!current&&!c.requested)return{};await begin();if(current)await fs.rm(route(current.slug),{recursive:true});await writeJson(inventoryFile,{version:1,publications:data.publications.filter(item=>item.id!==p.id)});await writeJson(catalogFile(p.id),{...c,highWater:highest(c),requested:null});log?.('Local publication withdrawn; releases retained');return{};},()=>[p.id]);},
     releases:{
       async catalog(p){identity(p);await readable();const c=await getCatalog(p.id),data=await getInventory(),current=data.publications.find(item=>item.id===p.id);if(current)await resume();const valid=!!server&&!!current&&(await tree(route(current.slug))).digest===current.digest;
-        return{revision:revision(c),releases:c.releases.map(r=>({releaseId:r.releaseId,version:r.version,digest:r.digest,createdMs:r.createdMs,url:`${origin}/releases/${p.id}/${r.releaseId}/`})),requestedReleaseId:c.requested?.releaseId??null,liveReleaseId:valid&&current.releaseId&&c.releases.some(r=>r.releaseId===current.releaseId)?current.releaseId:null,legacyLive:valid&&!current.releaseId};},
+        return{revision:revision(c),releases:c.releases.map(r=>({releaseId:r.releaseId,version:r.version,digest:r.digest,createdMs:r.createdMs,url:`${origin}/releases/${p.id}/${r.releaseId}/`})),requestedReleaseId:c.requested?.releaseId??null,liveReleaseId:valid&&current.releaseId&&c.releases.some(r=>r.releaseId===current.releaseId)?current.releaseId:null,legacyLive:valid&&!current.releaseId,highWaterVersion:highest(c)};},
       async publish({app,publication:p,version,expectedRevision,card,log}){identity(p);if(!stable(version))throw Error('Publication version must be stable three-part');return mutate(async begin=>{
         let c=await getCatalog(p.id);checkRevision(c,expectedRevision);const data=await getInventory(),current=await prior(data,p),source=await tree(app);let r=c.releases.find(r=>r.version===version);
-        if(r&&r.digest!==source.digest)throw Error('Version already retained with different output');const top=c.releases.map(r=>r.version).filter(stable).sort(compare).at(-1);if(!r&&top&&compare(version,top)<=0)throw Error('Version does not exceed highest retained version');
+        if(r&&r.digest!==source.digest)throw Error('Version already retained with different output');const top=highest(c);if(!r&&top&&compare(version,top)<=0)throw Error('Version does not exceed highest published version');
         if(r&&(await tree(snapshot(p.id,r.releaseId))).digest!==r.digest)throw Error('Retained local release is corrupt');await ensureServer();await begin();
         if(current&&!current.releaseId&&!c.releases.some(r=>r.digest===current.digest)){const legacy={releaseId:Date.now().toString(36)+randomUUID().replaceAll('-','').slice(0,8)+'-'+current.digest.slice(0,12),version:null,digest:current.digest,createdMs:current.publishedMs};await copy(route(current.slug),snapshot(p.id,legacy.releaseId),legacy.digest);c={...c,releases:[...c.releases,legacy]};}
         if(!r){r={releaseId:Date.now().toString(36)+randomUUID().replaceAll('-','').slice(0,8)+'-'+source.digest.slice(0,12),version,digest:source.digest,createdMs:Date.now()};await copy(app,snapshot(p.id,r.releaseId),r.digest);c={...c,releases:[...c.releases,r]};}
         return deploy(p,r,c,data,current,card,log);
-      });},
-      async activate({publication:p,releaseId,expectedRevision,card,log}){identity(p);return mutate(async begin=>{const c=await getCatalog(p.id);checkRevision(c,expectedRevision);const r=c.releases.find(r=>r.releaseId===releaseId);if(!r)throw Error('Release is not retained for this publication');if((await tree(snapshot(p.id,r.releaseId))).digest!==r.digest)throw Error('Retained local release is corrupt');const data=await getInventory(),current=await prior(data,p);await ensureServer();if(current?.releaseId===releaseId&&current.slug===p.slug)return{url:url(p.slug),releaseId,version:r.version};await begin();return deploy(p,r,c,data,current,card,log);});},
-      async delete({publication:p,releaseId,expectedRevision,log}){identity(p);return mutate(async begin=>{const c=await getCatalog(p.id);checkRevision(c,expectedRevision);const r=c.releases.find(r=>r.releaseId===releaseId);if(!r)throw Error('Release is not retained');const data=await getInventory();if(data.publications.some(item=>item.id===p.id&&item.releaseId===releaseId)||c.requested?.releaseId===releaseId)throw Error('Release is live or requested; activate another or unpublish');if((await tree(snapshot(p.id,releaseId))).digest!==r.digest)throw Error('Retained local release is corrupt');await begin();await writeJson(catalogFile(p.id),{...c,releases:c.releases.filter(r=>r.releaseId!==releaseId)});await fs.rm(snapshot(p.id,releaseId),{recursive:true});log?.('Retained local release deleted');return{};});},
+      },()=>[p.id]);},
+      async activate({publication:p,releaseId,expectedRevision,card,log}){identity(p);return mutate(async begin=>{const c=await getCatalog(p.id);checkRevision(c,expectedRevision);const r=c.releases.find(r=>r.releaseId===releaseId);if(!r)throw Error('Release is not retained for this publication');if((await tree(snapshot(p.id,r.releaseId))).digest!==r.digest)throw Error('Retained local release is corrupt');const data=await getInventory(),current=await prior(data,p);await ensureServer();if(current?.releaseId===releaseId&&current.slug===p.slug)return{url:url(p.slug),releaseId,version:r.version};await begin();return deploy(p,r,c,data,current,card,log);},()=>[p.id]);},
+      /** Holds a retained release against automatic retention while a preview or activation reads it; returns the release. */
+      hold({publication:p,releaseId}){identity(p);if(!RELEASE.test(releaseId??''))throw Error('Release ID is invalid');return hold(p.id,releaseId);},
+      /** Explicit or maintenance retention pass over every owned publication: recovers interrupted removals, bounds history. */
+      reconcile(){return reconcile();},
+      /** Outcomes of the latest background retention pass, or null before one finished. */
+      lastRetention(){return last;},
+      async delete({publication:p,releaseId,expectedRevision,log}){identity(p);return mutate(async begin=>{const c=await getCatalog(p.id);checkRevision(c,expectedRevision);const r=c.releases.find(r=>r.releaseId===releaseId);if(!r)throw Error('Release is not retained');const data=await getInventory();if(data.publications.some(item=>item.id===p.id&&item.releaseId===releaseId)||c.requested?.releaseId===releaseId)throw Error('Release is live or requested; activate another or unpublish');if((await tree(snapshot(p.id,releaseId))).digest!==r.digest)throw Error('Retained local release is corrupt');await begin();await writeJson(catalogFile(p.id),{...c,highWater:highest(c),releases:c.releases.filter(r=>r.releaseId!==releaseId)});await fs.rm(snapshot(p.id,releaseId),{recursive:true});log?.('Retained local release deleted');return{};});},
     },
     // Closing also ends a browser's keep-alive connections, which would otherwise hold close() open.
-    async close(){if(starting)await starting.catch(()=>{});
+    async close(){closed=true;if(maintaining)await maintaining;closed=false;if(starting)await starting.catch(()=>{});
       if(server)await new Promise((resolve,reject)=>{server.close(error=>error?reject(error):resolve());server.closeAllConnections?.();});server=null;starting=null;
       // Closed for good when the panel swaps in a new generation of this module: the next publisher starts afresh.
       if(instances.get(key)===result)instances.delete(key);if(scopes.get(root)?.key===key)scopes.delete(root);},
