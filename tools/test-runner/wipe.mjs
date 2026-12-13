@@ -4,10 +4,18 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { measureTestTree, removeTestTree } from './tree.mjs';
+import { measureTestTree, newestTestTreeChange, removeTestTree } from './tree.mjs';
 import { readRunMarker } from './scratch.mjs';
 
 export const RUN_NAME = /^r-[a-z0-9]{6}$/;
+/**
+ * A run written to within this time counts as in use even when its recorded processes are gone: a killed runner can
+ * leave a test worker (a grandchild it never recorded) still writing into the run.
+ */
+export const RECENT_RUN_MS = 15 * 60 * 1000;
+
+/** The runner and the test command it started; any of them still running keeps the run. */
+const runProcesses = marker => [marker.pid, ...(Array.isArray(marker.children) ? marker.children : [])];
 
 /** True when the process may still run: only a positive "no such process" counts as gone. */
 export function processMayRun(pid) {
@@ -19,7 +27,7 @@ export function processMayRun(pid) {
  * Classifies the `r-<6>` children of one scratch parent. `idle` runs are removable; everything else is reported with
  * its reason and left alone. Other names (workflow task content) are not runs and are not listed.
  */
-export async function listScratchRuns(parent, { user = os.userInfo().username, current = process.env.XRB_TEST_RUN, mayRun = processMayRun } = {}) {
+export async function listScratchRuns(parent, { user = os.userInfo().username, current = process.env.XRB_TEST_RUN, mayRun = processMayRun, recentMs = RECENT_RUN_MS, now = Date.now } = {}) {
   const resolved = path.resolve(parent);
   if (!path.isAbsolute(parent) || path.parse(resolved).root === resolved) throw new Error(`A scratch parent must be an absolute folder, not a volume root: ${parent}`);
   let entries;
@@ -34,7 +42,9 @@ export async function listScratchRuns(parent, { user = os.userInfo().username, c
     if (!marker) { untouched.push({ name: entry.name, path: run, reason: 'no valid run marker' }); continue; }
     if (marker.user !== user) { untouched.push({ name: entry.name, path: run, reason: `owned by another user (${marker.user})` }); continue; }
     if (current && marker.token === current) { untouched.push({ name: entry.name, path: run, reason: 'the current run' }); continue; }
-    if (mayRun(marker.pid)) { untouched.push({ name: entry.name, path: run, reason: `in use by process ${marker.pid}` }); continue; }
+    const live = runProcesses(marker).find(pid => mayRun(pid));
+    if (live !== undefined) { untouched.push({ name: entry.name, path: run, reason: `in use by process ${live}` }); continue; }
+    if (recentMs > 0 && now() - await newestTestTreeChange(run) < recentMs) { untouched.push({ name: entry.name, path: run, reason: `in use: written to within the last ${Math.round(recentMs / 60000)} minutes` }); continue; }
     runs.push({ name: entry.name, path: run, marker });
   }
   return { parent: resolved, absent: false, runs, untouched };
@@ -51,7 +61,7 @@ export async function wipeScratchRuns(parents, options = {}) {
     for (const run of listed.runs) {
       const measured = await measureTestTree(run.path);
       const again = await readRunMarker(run.path), mayRun = options.mayRun ?? processMayRun;
-      if (again?.token !== run.marker.token || mayRun(again.pid)) { runs.push({ ...run, bytes: measured.bytes, result: 'skipped', reason: 'the run changed or started again', removedBytes: 0, errors: [] }); continue; }
+      if (again?.token !== run.marker.token || runProcesses(again).some(pid => mayRun(pid))) { runs.push({ ...run, bytes: measured.bytes, result: 'skipped', reason: 'the run changed or started again', removedBytes: 0, errors: [] }); continue; }
       const removal = await removeTestTree(run.path);
       runs.push({ ...run, bytes: measured.bytes, result: removal.result, reason: removal.result === 'removed' ? 'run-removed' : 'removal-failed', removedBytes: removal.removedBytes, errors: removal.errors });
     }

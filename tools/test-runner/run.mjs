@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { withScratchRun } from './scratch.mjs';
+import { recordRunProcess, withScratchRun } from './scratch.mjs';
 
 export const USAGE = 'Usage: pnpm test:focus [--keep] [--path-tail=<characters>] -- <node --test arguments and test files>\n' +
   '       node tools/test-runner/run.mjs --exec [--keep] [--path-tail=<characters>] -- <command> [arguments]\n' +
@@ -40,14 +40,19 @@ export async function runInScratch(command, args, { env = process.env, keep = fa
   const status = await withScratchRun(async context => {
     cleanup = context;
     const child = spawnImpl(command, args, { ...spawnOptions, cwd, env: context.env, stdio: 'inherit', windowsHide: true });
+    // Listen before any await, so a child that exits at once is never missed.
+    const exited = new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0)));
+    });
+    exited.catch(() => {}); // awaited below; this only keeps an early spawn error from counting as unhandled
     const forward = signal => () => { if (child.exitCode === null) child.kill(signal); };
     const onInt = forward('SIGINT'), onTerm = forward('SIGTERM');
     process.on('SIGINT', onInt); process.on('SIGTERM', onTerm);
     try {
-      return await new Promise((resolve, reject) => {
-        child.once('error', reject);
-        child.once('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0)));
-      });
+      // Explicit cleanup keeps the run while this child lives, even if the runner itself is killed first.
+      if (!context.nested && child.pid) await recordRunProcess(context.run, context.token, child.pid).catch(error => (log ?? (line => console.error(line)))(`[test-runner] Could not record test process ${child.pid} in ${context.run}: ${error.message}`));
+      return await exited;
     } finally { process.off('SIGINT', onInt); process.off('SIGTERM', onTerm); }
   }, { env, keep, tail, ...(log ? { log } : {}) });
   return status === 0 && cleanup?.cleanupFailed ? 1 : status;

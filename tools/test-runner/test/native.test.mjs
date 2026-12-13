@@ -35,3 +35,10 @@ test('native helper forwards short build path without moving product runtime', a
   assert.equal(await fs.readFile(path.join(owned, 'CMakeCache.txt'), 'utf8'), 'x');
   for (const bad of [['--test=../x.exe'], ['--env=1BAD'], ['--define=-x'], ['--config=Re lease'], ['--source=a', '--source=b'], ['--bogus=1']]) assert.throws(() => parseNativeArgs(bad));
 });
+
+test('native check takes CMake discovery from its caller', async t => {
+  const manifest = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.dependencies, undefined, 'the test runner depends on no workspace package it tests');
+  const env = { XRB_TEST_ROOT: await temporaryDirectory(t, { prefix: 'native' }) };
+  await assert.rejects(nativeCheck(['--source=native/host', '--path-tail=0'], { env, run: async () => 0, log: () => {} }), /pnpm native:check/);
+});

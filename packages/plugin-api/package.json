@@ -6,13 +6,12 @@
   "exports": { ".": "./index.ts", "./testing": "./testing.ts",
     "./testing-temp": "./testing-temp.ts", "./browser": "./browser.js", "./recorded-input": "./recorded-input.ts", "./delivered-input": "./delivered-input.ts" },
   "scripts": { "test": "node ../../tools/test-runner/run.mjs -- test/*.test.ts && node ../../node_modules/typescript/bin/tsc -p test/tsconfig.run-declaration.json" },
-  "devDependencies": { "@xr-build/react": "workspace:*" },
+  "devDependencies": { "@xr-build/react": "workspace:*", "@xr-build/test-runner": "workspace:*" },
   "dependencies": {
     "@app/runtime": "workspace:*",
     "@xr-build/control-panel": "workspace:*",
     "@xr-build/app-icon": "workspace:*",
     "@xr-build/sdk": "workspace:*",
-    "@xr-build/desktop-package": "workspace:*",
-    "@xr-build/test-runner": "workspace:*"
+    "@xr-build/desktop-package": "workspace:*"
   }
 }

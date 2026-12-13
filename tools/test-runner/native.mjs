@@ -4,7 +4,6 @@
 // install roots, receipts and published runtimes are never redirected here.
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { repository, withScratchRun } from './scratch.mjs';
 
 export const USAGE = 'Usage: pnpm native:check --source=<cmake source dir> [--target=<name>]... [--test=<executable>]... [--config=Release]\n' +
@@ -49,15 +48,12 @@ function runTool(command, args, { env, cwd }) {
     child.once('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0)));
   });
 }
-async function defaultTools() {
-  const { findCmake, visualStudioGenerator } = await import('@xr-build/control-panel/packaging');
-  const cmake = findCmake();
-  if (!cmake) throw new Error('CMake was not found; install the Visual Studio C++ workload or CMake.');
-  return { cmake, generator: process.platform === 'win32' ? visualStudioGenerator(cmake) : null };
-}
+/** Tool discovery belongs to the caller (`pnpm native:check` passes the control panel's CMake lookup), so this package
+ * never depends on the control panel it tests. */
+const noTools = async () => { throw new Error('No CMake discovery was given; run native checks through pnpm native:check.'); };
 
 /** Returns the first failing step's exit status, or 0. The owned run (and its default build folder) is removed afterwards. */
-export async function nativeCheck(args = process.argv.slice(2), { env = process.env, core = repository, run = runTool, tools = defaultTools, log } = {}) {
+export async function nativeCheck(args = process.argv.slice(2), { env = process.env, core = repository, run = runTool, tools = noTools, log } = {}) {
   const parsed = parseNativeArgs(args);
   if (parsed.help) { console.log(USAGE); return 0; }
   if (!parsed.source) throw new Error('--source is required. Use --help.');
@@ -80,8 +76,4 @@ export async function nativeCheck(args = process.argv.slice(2), { env = process.
     }
     return code;
   }, { env, keep: parsed.keep, tail: parsed.tail, core, ...(log ? { log } : {}) });
-}
-
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  nativeCheck().then(code => { process.exitCode = code; }, error => { console.error(`[native-check] ${error.message}`); process.exitCode = 2; });
 }

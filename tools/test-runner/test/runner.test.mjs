@@ -59,3 +59,14 @@ test('wrapped entry points share one run', async t => {
   assert.deepEqual(parseFocusArgs(['--exec', 'pnpm', 'test', '--keep']).forwarded, ['pnpm', 'test', '--keep']);
   assert.deepEqual(parseFocusArgs(['--test-concurrency=1', 'a.test.ts']).forwarded, ['--test-concurrency=1', 'a.test.ts']);
 });
+
+test('runner records its test command in the run marker', async t => {
+  const base = await temporaryDirectory(t, { prefix: 'run' }), env = { XRB_TEST_ROOT: base };
+  // The child waits until its own process id appears in the marker, then reports what it found.
+  const script = `const fs=require('node:fs'),p=require('node:path');const m=p.join(process.env.XRB_TEST_ROOT,'.xrb-run.json');const end=Date.now()+5000;
+(function poll(){const v=JSON.parse(fs.readFileSync(m,'utf8'));if((v.children||[]).includes(process.pid)||Date.now()>end){fs.writeFileSync(p.join(process.env.XRB_TEST_ROOT,'..','marker.json'),JSON.stringify({pid:process.pid,marker:v}));process.exit(0)}setTimeout(poll,20)})()`;
+  assert.equal(await runInScratch(process.execPath, ['-e', script], { env, tail: 0, log: () => {} }), 0);
+  const { pid, marker } = JSON.parse(await fs.readFile(path.join(base, 'marker.json'), 'utf8'));
+  assert.deepEqual(marker.children, [pid]);
+  assert.equal(marker.pid, process.pid, 'the runner stays recorded too');
+});

@@ -107,13 +107,13 @@ importers:
       '@xr-build/sdk':
         specifier: workspace:*
         version: link:../sdk
-      '@xr-build/test-runner':
-        specifier: workspace:*
-        version: link:../../tools/test-runner
     devDependencies:
       '@xr-build/react':
         specifier: workspace:*
         version: link:../react
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../../tools/test-runner
 
   packages/react:
     dependencies:
@@ -306,13 +306,6 @@ importers:
         version: link:../test-runner
 
   tools/test-runner:
-    dependencies:
-      '@xr-build/control-panel':
-        specifier: workspace:*
-        version: link:../../packages/control-panel
-      '@xr-build/panel-bootstrap':
-        specifier: workspace:*
-        version: link:../panel-bootstrap
     devDependencies:
       typescript:
         specifier: 5.9.3

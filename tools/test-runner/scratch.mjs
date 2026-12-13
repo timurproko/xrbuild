@@ -64,6 +64,20 @@ async function readMarker(run) {
 }
 export { readMarker as readRunMarker };
 
+/**
+ * Adds a started test command's process to its run's marker (replaced atomically), so explicit cleanup keeps the run
+ * while that child survives its runner. Only the run's own token may update it.
+ */
+export async function recordRunProcess(run, token, pid) {
+  const marker = await readMarker(run);
+  if (!marker || marker.token !== token) throw new Error(`Not this run's marker: ${run}`);
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  const next = { ...marker, children: [...new Set([...(Array.isArray(marker.children) ? marker.children : []), pid])] };
+  const staged = path.join(run, `${RUN_MARKER}.${randomUUID()}.tmp`);
+  await fs.writeFile(staged, JSON.stringify(next), { flag: 'wx' });
+  try { await fs.rename(staged, path.join(run, RUN_MARKER)); } catch (error) { await fs.rm(staged, { force: true }); throw error; }
+}
+
 /** Environment for disposable test/native children only; the parent process and global temp settings stay unchanged. */
 export function scratchEnvironment(run, token, env = process.env) {
   return { ...env, XRB_TEST_ROOT: run, APP_TEST_ROOT: run, XRB_TEST_RUN: token, TEMP: run, TMP: run, TMPDIR: run };

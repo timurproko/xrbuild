@@ -33,7 +33,7 @@ test('wipe includes idle xrbuild runs never workflow owners', async t => {
   await fs.symlink(outside, path.join(parent, 'r-link01'), 'junction');
   // Owned removal refuses external links by design: the test removes its own link before its folders go.
   onTeardown(t, () => fs.unlink(path.join(parent, 'r-link01')));
-  const options = { current: 'current-token', mayRun: pid => pid === process.pid };
+  const options = { current: 'current-token', mayRun: pid => pid === process.pid, recentMs: 0 };
 
   const listed = await listScratchRuns(parent, options);
   assert.deepEqual(listed.runs.map(r => r.name), ['r-idle01']);
@@ -53,13 +53,32 @@ test('wipe includes idle xrbuild runs never workflow owners', async t => {
   // A run that starts again between listing and removal is left and reported, with no bytes counted.
   const restarted = await run(parent, 'r-again1', {});
   let calls = 0;
-  const raced = await wipeScratchRuns([parent], { current: 'current-token', mayRun: pid => pid === process.pid || pid === 999999 && ++calls > 1 });
+  const raced = await wipeScratchRuns([parent], { current: 'current-token', mayRun: pid => pid === process.pid || pid === 999999 && ++calls > 1, recentMs: 0 });
   const again = raced.parents[0].runs.find(r => r.name === 'r-again1');
   assert.equal(again.result, 'skipped'); assert.equal(raced.removedBytes, 0); assert.ok(await exists(restarted));
 
   // A missing parent is no error; a relative or volume-root parent is refused.
-  assert.deepEqual((await wipeScratchRuns([path.join(parent, 'missing')])).parents[0].absent, true);
+  assert.deepEqual((await wipeScratchRuns([path.join(parent, 'missing')], { recentMs: 0 })).parents[0].absent, true);
   await assert.rejects(listScratchRuns('relative'), /absolute/);
   await assert.rejects(listScratchRuns(path.parse(parent).root), /volume root/);
   assert.equal(processMayRun(process.pid), true); assert.equal(processMayRun(0), true, 'an invalid pid is never proof of absence');
+});
+
+test('a run stays while its test command or recent writes survive a killed runner', async t => {
+  const parent = await temporaryDirectory(t, { prefix: 'wipe' });
+  // The runner (999999) is gone but the test command it recorded still runs.
+  const orphaned = await run(parent, 'r-child1', { children: [process.pid] });
+  // Nothing recorded is alive, but a test worker wrote into the run a moment ago.
+  const recent = await run(parent, 'r-recnt1', {});
+  const old = await run(parent, 'r-old001', {});
+  const past = new Date(Date.now() - 60 * 60 * 1000);
+  for (const file of [path.join(old, 'deep', 'output.bin'), path.join(old, 'deep'), path.join(old, RUN_MARKER), old]) await fs.utimes(file, past, past);
+  const options = { mayRun: pid => pid === process.pid };
+  const listed = await listScratchRuns(parent, options);
+  assert.deepEqual(listed.runs.map(r => r.name), ['r-old001']);
+  const reasons = Object.fromEntries(listed.untouched.map(u => [u.name, u.reason]));
+  assert.equal(reasons['r-child1'], `in use by process ${process.pid}`);
+  assert.match(reasons['r-recnt1'], /^in use: written to within the last 15 minutes$/);
+  await wipeScratchRuns([parent], options);
+  assert.ok(await exists(orphaned)); assert.ok(await exists(recent)); assert.equal(await exists(old), false);
 });

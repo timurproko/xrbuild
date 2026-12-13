@@ -168,7 +168,8 @@ test('clean command lists sizes then refuses or skips locked groups', async t =>
   out.length = 0;
   assert.equal(await run(), 1, 'default mode refuses when any group is in use');
   assert.ok(out.some(line => line.includes('ownerless-0000000b') && /\d+ B/.test(line)), 'sizes are listed before deletion');
-  assert.ok(out.some(line => /Nothing was removed/.test(line)));
+  assert.ok(out.some(line => /No sandbox was removed/.test(line)));
+  assert.ok(!out.some(line => /Nothing was removed/.test(line)), 'a sandbox refusal does not claim that nothing at all was removed');
   assert.ok(await exists(ownerless) && await exists(busy));
   out.length = 0;
   assert.equal(await run('--skip-locked', '--include-identity'), 1, 'a requested identity reset is not performed while a group is in use');
@@ -248,7 +249,7 @@ test('clean command also removes idle marked test runs and names what it leaves'
   };
   const idle = await marked('r-idle02', {}), unmarked = await marked('r-plain2', null), live = await marked('r-live02', { pid: process.pid });
   await fs.writeFile(path.join(scratch, 'task.json'), 'workflow marker');
-  const code = await cleanDevelopmentSandboxes([`--root=${f.managed}`, `--scratch-root=${scratch}`], { env: { XRB_HOME: f.home }, out: line => out.push(line), probe: () => 'absent', scratchOptions: { mayRun: pid => pid === process.pid } });
+  const code = await cleanDevelopmentSandboxes([`--root=${f.managed}`, `--scratch-root=${scratch}`], { env: { XRB_HOME: f.home }, out: line => out.push(line), probe: () => 'absent', scratchOptions: { mayRun: pid => pid === process.pid, recentMs: 0 } });
   assert.equal(code, 0, out.join('\n'));
   assert.equal(await exists(idle), false);
   for (const kept of [unmarked, live, path.join(scratch, 'task.json')]) assert.ok(await exists(kept), kept);

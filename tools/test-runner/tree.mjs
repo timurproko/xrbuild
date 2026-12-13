@@ -18,6 +18,19 @@ export async function measureTestTree(dir) {
   return { bytes, files };
 }
 
+/** The newest modification time (ms) of `dir` or anything below it, without following links; 0 when missing. */
+export async function newestTestTreeChange(dir) {
+  let newest = 0;
+  const walk = async target => {
+    let stat;
+    try { stat = await fs.lstat(target); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
+    newest = Math.max(newest, stat.mtimeMs);
+    if (stat.isDirectory()) for (const name of await fs.readdir(target)) await walk(path.join(target, name));
+  };
+  await walk(dir);
+  return newest;
+}
+
 /**
  * Removes `dir` and everything below it without following links. Read-only entries are made writable first.
  * Returns the bytes removed and every path that could not be removed (with its error code); never throws for those.

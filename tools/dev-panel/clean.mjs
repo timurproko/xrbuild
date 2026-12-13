@@ -11,7 +11,7 @@ import { assertManagedSandboxRoot, captureDevelopmentIdentityHome, cleanupLedger
 export const USAGE = 'Usage: pnpm panel:dev:clean [--skip-locked] [--include-identity] [--root=<managed-sandbox-root>] [--scratch-root=<test-scratch-parent>]\n' +
   'Removes every recognized development sandbox, backup and obsolete lease under the managed root (default ~/.xrbuild-dev),\n' +
   'with their isolated projects, settings and files. Development signing identities are preserved in <home>/keys/dev first.\n' +
-  'By default nothing is removed while any sandbox is in use; --skip-locked leaves in-use groups whole and removes the rest.\n' +
+  'By default no sandbox is removed while any sandbox is in use (idle test runs are still cleaned); --skip-locked leaves in-use groups whole and removes the rest.\n' +
   `--include-identity also removes this home's development signing store. ${IDENTITY_RESET_WARNING}\n` +
   'It also removes idle test runs (marked r-<6> folders of this user whose process is gone) below DELIVERY_SCRATCH, the\n' +
   'documented fallback and --scratch-root. Workflow task folders, unmarked or foreign folders and runs in use stay.';
@@ -101,7 +101,7 @@ async function cleanSandboxes({ root, identityHome, flags, probe, out }) {
   for (const entry of report.untouched) out(`Left untouched: ${entry.root} (${entry.reason})`);
   const damaged = new Map(report.unrecognized.map(entry => [entry.name, entry.reason]));
   for (const name of report.unrelated) out(`Left untouched (not a recognized sandbox${damaged.has(name) ? `: ${damaged.get(name)}; check it and remove it by hand if it is a damaged sandbox` : ''}): ${path.join(root, name)}`);
-  if (report.refused) { out('Nothing was removed: the sandboxes above are in use or uncertain. Stop their panels, or rerun with --skip-locked.'); return 1; }
+  if (report.refused) { out('No sandbox was removed: the sandboxes above are in use or uncertain. Stop their panels, or rerun with --skip-locked. Idle test runs below are still cleaned.'); return 1; }
   const failures = report.groups.filter(group => group.result !== 'removed');
   for (const group of failures) {
     out(`Not removed: ${group.root}: ${group.result} (${group.reason})`);
