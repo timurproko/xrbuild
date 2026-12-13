@@ -3,6 +3,8 @@
 // projects in the user's workspace (projects/<section>/<project>): settings, web and package builds, runs on the
 // display, live status and debug views. Start: start.vbs (no console) or `pnpm panel`.
 import { pluginEnvironment } from './plugin-api-location.ts';
+import { useDevelopmentIdentityStore } from './plugin-service.ts';
+import { issueDevelopmentIdentityStore } from './dev-identity-store.ts';
 import { controllerMappingDocument } from './controller-mapping-document.ts';
 import { execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -1145,6 +1147,11 @@ async function main(): Promise<void> {
   const port = selection?.port ?? panelPort(explicitWorkspace, process.env, explicitProjects ?? process.env.XRB_PROJECTS_HOME);
   const workspaceKind: WorkspaceKind = selection?.kind ?? (explicitWorkspace ? 'repository' : 'user');
   openLog((await probe(port)) === 'free');
+  // A development child gets the development signing store its wrapper bound into the sandbox receipt; a problem is
+  // kept as an unavailable reference so signing refuses instead of writing identities into the disposable sandbox.
+  const identityStore = await issueDevelopmentIdentityStore(process.env);
+  if (identityStore && !identityStore.available) log(`[panel] ${identityStore.problem}`);
+  useDevelopmentIdentityStore(identityStore);
   if (workspaceSelected?.reason) log(`[panel] workspace ${workspaceSelected.path}: ${workspaceSelected.reason}`);
   const r = await launch({
     port,

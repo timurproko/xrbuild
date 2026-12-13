@@ -86,7 +86,7 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
   const entry = path.join(f.core, 'launch.mjs');
   await fs.writeFile(entry, `import {launchDevelopment} from ${JSON.stringify(new URL('../../../tools/dev-panel/dev-panel.mjs', import.meta.url).href)};await launchDevelopment([],{core:${JSON.stringify(f.core)}});`);
   const child = spawn(process.execPath, [entry], {
-    cwd: f.core, windowsHide: true, env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData/Local'), XRB_DEV_SNAPSHOT: '', XRB_DEV_SOURCE: f.source, XRB_PANEL_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: f.core, windowsHide: true, env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData/Local'), XRB_HOME: path.join(home, '.xrbuild'), XRB_DEV_SNAPSHOT: '', XRB_DEV_SOURCE: f.source, XRB_PANEL_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { output += chunk; });

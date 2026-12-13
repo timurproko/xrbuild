@@ -5,9 +5,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import {
-  captureDevelopmentIdentityHome, developmentIdentityRoot, openDevelopmentStore, privateRestriction, verifyDevelopmentStoreIgnore, type PrivateRestriction,
+  captureDevelopmentIdentityHome, DEV_IDENTITY_ENV, developmentIdentityRoot, developmentLineage, developmentStoreReference, isIssuedDevelopmentIdentityStore,
+  issueDevelopmentIdentityStore, openDevelopmentStore, privateRestriction, verifyDevelopmentStoreIgnore, type PrivateRestriction,
 } from '../src/dev-identity-store.ts';
-import { devSnapshotEnv } from '../src/dev-workspace.ts';
+import { devSnapshotEnv, prepareDevSnapshot } from '../src/dev-workspace.ts';
+import { pluginServiceContext, useDevelopmentIdentityStore } from '../src/plugin-service.ts';
 import { REPO } from '../src/env.ts';
 
 // Store creation adds a local Git exclude rule to the containing repository. Every fixture therefore owns its
@@ -143,4 +145,56 @@ test('a home Git already ignores gets no new exclude rule', async t => {
   const store = await openDevelopmentStore(home, { restrict: f.restrict });
   assert.equal(store.git.excludeFile, undefined);
   assert.equal(await fs.readFile(path.join(repo, '.git', 'info', 'exclude'), 'utf8').catch(() => ''), before);
+});
+
+test('only core-issued dev reference selects signing store', async t => {
+  const f = await fixture(t), home = path.join(f.base, 'home'), snapshot = path.join(f.base, 'sandbox');
+  const root = developmentIdentityRoot(home);
+  t.after(() => useDevelopmentIdentityStore(undefined));
+  // Outside a development sandbox an environment path grants nothing.
+  assert.equal(await issueDevelopmentIdentityStore({ [DEV_IDENTITY_ENV]: root }, { restrict: f.restrict }), undefined);
+  await fs.mkdir(snapshot);
+  const env = { XRB_DEV_SNAPSHOT: snapshot, [DEV_IDENTITY_ENV]: root };
+  const receipt = (value: unknown) => fs.writeFile(path.join(snapshot, 'snapshot.json'), JSON.stringify(value));
+  // A sandbox whose receipt does not bind this store gets an unavailable reference: signing refuses, no fallback.
+  await receipt({ version: 1 });
+  let ref = await issueDevelopmentIdentityStore(env, { restrict: f.restrict });
+  assert.equal(ref?.available, false);
+  assert.match((ref as { problem: string }).problem, /does not bind this development identity store/);
+  await receipt({ version: 1, identityStore: { root: path.join(f.base, 'other', 'keys', 'dev', 'v1'), lineage: developmentLineage(snapshot) } });
+  assert.equal((await issueDevelopmentIdentityStore(env, { restrict: f.restrict }))?.available, false);
+  await receipt({ version: 1, identityStore: { root, lineage: developmentLineage(path.join(f.base, 'another-sandbox')) } });
+  assert.equal((await issueDevelopmentIdentityStore(env, { restrict: f.restrict }))?.available, false);
+  await receipt({ version: 1, identityStore: { root, lineage: developmentLineage(snapshot) } });
+  ref = await issueDevelopmentIdentityStore(env, { restrict: f.restrict });
+  assert.ok(ref?.available);
+  assert.equal(ref.root, root);
+  assert.equal(ref.entryName('com.example.app'), null);
+  const entry = await ref.allocate('com.example.app');
+  assert.match(entry, /^[0-9a-f]{8}$/);
+  assert.equal(ref.entryName('com.example.app'), entry);
+  assert.equal(await ref.allocate('com.example.app'), entry, 'allocation reuses the bound entry');
+  // A recreated sandbox elsewhere reuses the stable default for the app.
+  const other = await developmentStoreReference(home, developmentLineage(path.join(f.base, 'recreated')), { restrict: f.restrict });
+  assert.ok(other.available);
+  assert.equal(other.entryName('com.example.app'), entry);
+  // Look-alike objects (JSON, configuration, a browser request) are never accepted.
+  assert.equal(isIssuedDevelopmentIdentityStore(JSON.parse(JSON.stringify(ref))), false);
+  assert.throws(() => useDevelopmentIdentityStore({ ...ref } as never), /core-issued/);
+  useDevelopmentIdentityStore(ref);
+  const plugin = { id: 'platform-neutral', key: 'platform-neutral', origin: 'workspace', meta: { title: 'Neutral' } } as unknown as Parameters<typeof pluginServiceContext>[0];
+  assert.equal((await pluginServiceContext(plugin, path.join(f.base, 'workspace'))).developmentIdentityStore, ref);
+  useDevelopmentIdentityStore(undefined);
+  assert.equal('developmentIdentityStore' in await pluginServiceContext(plugin, path.join(f.base, 'workspace')), false, 'normal services get no reference');
+});
+
+test('a sandbox receipt binds one identity home and refuses another', async t => {
+  const f = await fixture(t), source = path.join(f.base, 'source'), core = path.join(f.base, 'core'), root = path.join(f.base, 'sandbox'), sourceUserRoot = path.join(f.base, 'runtimes');
+  await fs.mkdir(path.join(source, 'plugins'), { recursive: true }); await fs.mkdir(core); await fs.mkdir(sourceUserRoot);
+  const identityHome = path.join(f.base, 'home');
+  await prepareDevSnapshot({ core, source, root, sourceUserRoot, identityHome });
+  const receipt = JSON.parse(await fs.readFile(path.join(root, 'snapshot.json'), 'utf8'));
+  assert.deepEqual(receipt.identityStore, { root: developmentIdentityRoot(identityHome), lineage: developmentLineage(root) });
+  await prepareDevSnapshot({ core, source, root, sourceUserRoot, identityHome });
+  await assert.rejects(prepareDevSnapshot({ core, source, root, sourceUserRoot, identityHome: path.join(f.base, 'other-home') }), /bound to another development identity home/);
 });

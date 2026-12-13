@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
-import { containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnapshotPaths, lockDevSnapshot, prepareDevSnapshot, probe, runProcess } from '@xr-build/control-panel/dev';
+import { captureDevelopmentIdentityHome, containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnapshotPaths, DEV_IDENTITY_ENV, lockDevSnapshot, openDevelopmentStore, prepareDevSnapshot, probe, runProcess } from '@xr-build/control-panel/dev';
 import { failureReason, startPreparingPage } from './preparing.mjs';
 import { devWorkspaceSource } from './selection.mjs';
 
@@ -28,7 +28,10 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
   const port = Number(process.env.XRB_PANEL_PORT ?? 5192);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('XRB_PANEL_PORT must be an integer from 1 to 65535');
   if (await probe(port) !== 'free') throw Error(`Port ${port} is occupied. No panel was stopped or switched; choose another XRB_PANEL_PORT.`);
-  const options = { core, source, root: path.resolve(values.get('--workspace') ?? defaultDevSnapshotRoot(core)),
+  // Captured before any sandbox environment exists: development keys live in this home's keys/dev, never in the
+  // disposable sandbox, and --workspace/--from/--source-user-root never select it.
+  const identityHome = captureDevelopmentIdentityHome(process.env);
+  const options = { core, source, root: path.resolve(values.get('--workspace') ?? defaultDevSnapshotRoot(core)), identityHome,
     sourceUserRoot: values.has('--source-user-root') ? path.resolve(values.get('--source-user-root')) : undefined,
     refresh: flags.has('--refresh'), log: console.log };
   const { root } = await devSnapshotPaths(options);
@@ -42,9 +45,11 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
   options.phase = (at, step) => preparing.phase(at, step);
   let unlock = async () => {};
   try {
-    let snapshot;
+    let snapshot, store;
     try {
-      unlock = await lockDevSnapshot(root); snapshot = await prepareDevSnapshot(options);
+      unlock = await lockDevSnapshot(root);
+      store = await openDevelopmentStore(identityHome);
+      snapshot = await prepareDevSnapshot(options);
       preparing.phase(3);
       const recent = [];
       const code = await runProcess(process.execPath, [path.join(checkout, 'packages/control-panel/src/dev-preparation.ts'), core, snapshot.workspace],
@@ -54,7 +59,7 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
     preparing.phase(4);
     // The panel binds the same port next, so the page and its open connections go first.
     await preparing.close();
-    const env = { ...devSnapshotEnv(snapshot), XRB_PANEL_PORT: String(port) };
+    const env = { ...devSnapshotEnv(snapshot), XRB_PANEL_PORT: String(port), [DEV_IDENTITY_ENV]: store.root };
     const server = path.join(core, 'packages/control-panel/src/server.ts');
     const childArgs = [server, `--workspace=${snapshot.workspace}`, `--projects=${snapshot.workspace}`, ...(flags.has('--open') ? ['--open'] : [])];
     // The wrapper keeps the lease through in-panel restarts. Exit 75 is reserved for that handoff.

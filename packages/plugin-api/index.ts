@@ -38,6 +38,7 @@ export { nativeDependencyRoot as coreNativeDependencyRoot, pluginSdkRoot, plugin
   discoverPublishers, discoverPackagers, readUserPluginConfig, readUserPluginConfigState, writeUserPluginConfig,
   MAX_JOB_LINES, JOB_LINE_QUIET_MS, keptJobLine, appendJobLine, trimJobLines, pipelineStage, stageProgress, lineProgress, progressText, displayJobLine, activityText, displayJobLines, failureSummary, queuedJobText
 } from '@xr-build/control-panel/packaging';
+export type { PluginServiceContext, DevelopmentIdentityStoreRef } from '@xr-build/control-panel/packaging';
 export { defaultIcon, defaultIco, icoFromPngs, ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape } from '@xr-build/app-icon';
 export { HandInput, KP, HandVisual, DEFAULT_HAND_STYLE, PanelFrame } from '@app/runtime';
 export { HandMeshClient, meshRuntime, MESH_PROTOCOL_VERSION, MESH_MAX_BYTES, MESH_MAX_VERTICES, MESH_MAX_INDICES,

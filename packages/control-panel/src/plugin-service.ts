@@ -1,6 +1,7 @@
 import { pluginApiPath } from './plugin-api-location.ts';
 import type { ResolvedPlugin } from './extension-catalog.ts';
 import { readUserPluginConfig, type UserPluginConfig } from './plugin-config.ts';
+import { isIssuedDevelopmentIdentityStore, type DevelopmentIdentityStoreRef } from './dev-identity-store.ts';
 
 /** A notice for every open panel page (shown as a toast). Actions can only open panel links. */
 export interface PanelToast { title: string; message?: string; tone?: 'info' | 'ok' | 'warn' | 'err'; id?: string; actions?: { label: string; href: string }[] }
@@ -27,7 +28,20 @@ export interface PluginServiceContext {
   runtimeRoot: string | null;
   /** Shows a toast on every open panel page, titled with the plugin's name unless the toast names itself. */
   toast(toast: PanelToast): void;
+  /**
+   * Present only in an authorized development launch: the core-issued development signing store. Signing providers
+   * keep development identities there (never in the disposable sandbox) and refuse signing when it is unavailable.
+   */
+  developmentIdentityStore?: DevelopmentIdentityStoreRef;
+}
+
+let developmentIdentityStore: DevelopmentIdentityStoreRef | undefined;
+/** Set once by the development panel process after issuing the reference; only a core-issued reference is accepted. */
+export function useDevelopmentIdentityStore(ref: DevelopmentIdentityStoreRef | undefined): void {
+  if (ref !== undefined && !isIssuedDevelopmentIdentityStore(ref)) throw new Error('Only a core-issued development identity store can be used');
+  developmentIdentityStore = ref;
 }
 export async function pluginServiceContext(plugin: ResolvedPlugin, workspace: string, core?: string, runtimeRoot: string | null = null): Promise<PluginServiceContext> {
-  return { core, pluginApi: pluginApiPath(core), workspace, toast: toast => notifyPanel({ ...toast, title: toast?.title || plugin.meta.title || plugin.id }), plugin: runtimeRoot && plugin.origin === 'bundled' ? { ...plugin, installRoot: runtimeRoot } : plugin, runtimeRoot, config: plugin.meta.config === undefined ? null : await readUserPluginConfig(workspace, plugin.id, plugin.meta.config, { create: false }) };
+  return { core, pluginApi: pluginApiPath(core), workspace, toast: toast => notifyPanel({ ...toast, title: toast?.title || plugin.meta.title || plugin.id }), plugin: runtimeRoot && plugin.origin === 'bundled' ? { ...plugin, installRoot: runtimeRoot } : plugin, runtimeRoot, config: plugin.meta.config === undefined ? null : await readUserPluginConfig(workspace, plugin.id, plugin.meta.config, { create: false }),
+    ...(developmentIdentityStore ? { developmentIdentityStore } : {}) };
 }

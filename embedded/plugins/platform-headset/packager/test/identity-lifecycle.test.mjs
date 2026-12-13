@@ -94,3 +94,32 @@ test('real provisioned JDK generates and verifies a disposable identity and refu
  await assert.rejects(privateProcess(path.join(f.toolchain.jdkPath,'bin',process.platform==='win32'?'java.exe':'java'),[fileURLToPath(helper),'publish',from,to]));
  assert.equal(await fs.readFile(path.join(from,'sentinel'),'utf8'),'keep');assert.deepEqual(await fs.readdir(to),[]);
 });
+// A synthetic stand-in for the core-issued reference: entries outside the sandbox, one opaque folder per app.
+function devStore(root){
+ const names=new Map(),calls=[];
+ return{calls,entries:path.join(root,'store','entries'),entryName:id=>names.get(id)??null,
+  async allocate(id){calls.push('allocate');if(!names.has(id))names.set(id,'a1b2c3d4');return names.get(id);},
+  async protect(){calls.push('protect');}};
+}
+test('development builds sign through the store entry and never inside the sandbox',async t=>{
+ const f=await fixture(t),store=devStore(f.root),logs=[];await fs.mkdir(path.dirname(store.entries),{recursive:true});
+ const paths={...f.paths,devStore:store};
+ assert.equal(await identityState(paths,f.id),'absent');
+ assert.equal(await ensureIdentity(paths,f.id,f.toolchain,{run:f.run,log:s=>logs.push(s)}),true);
+ assert.deepEqual(store.calls,['protect','allocate']);
+ const secret=await fs.readFile(path.join(store.entries,'a1b2c3d4','secret.json'),'utf8');
+ assert.ok(JSON.parse(secret).password);
+ assert.deepEqual(await fs.readdir(f.paths.config),[],'no signing folder in the sandbox config');
+ await assert.rejects(fs.access(path.join(f.paths.workspace,'.gitignore')),'the sandbox workspace gets no signing ignore rule');
+ assert.ok(!logs.join('\n').includes(store.entries)&&!logs.join('\n').includes('a1b2c3d4'),'logs name no store path or entry');
+ assert.equal(await identityState(paths,f.id),'complete');
+ assert.equal(await ensureIdentity(paths,f.id,f.toolchain,{run:f.run}),false,'reused, not regenerated');
+ assert.equal(f.calls.filter(c=>c.args.includes('-genkeypair')).length,1);
+});
+test('an unavailable development store refuses signing without a sandbox fallback',async t=>{
+ const f=await fixture(t),paths={...f.paths,devStore:{problem:'Development signing is unavailable: the sandbox receipt does not bind this development identity store'}};
+ await assert.rejects(identityState(paths,f.id),/Development signing is unavailable/);
+ await assert.rejects(ensureIdentity(paths,f.id,f.toolchain,{run:f.run}),/Development signing is unavailable/);
+ assert.deepEqual(await fs.readdir(f.paths.config),[]);
+ assert.equal(f.calls.length,0);
+});

@@ -5,16 +5,18 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {plain,read} from './ownership.mjs';
-import {signingDir,signingKey,signingGuidance} from './signing.mjs';
+import {developmentAbsent,signingDir,signingKey,signingGuidance,signingRoot} from './signing.mjs';
 import {privateProcess} from './private-process.mjs';
 import {privateStorage} from './private-storage.mjs';
 import {ignoreSigningStorage} from './signing-ignore.mjs';
 const helper=fileURLToPath(new URL('./SigningIdentity.java',import.meta.url));
 const stat=async file=>fs.lstat(file).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
 const busy=()=>Error('Headset signing operation is active or was interrupted. Preserve signing storage; stop its owner and check the operation lock before retrying.');
-export const identityLock=(paths,id)=>path.join(paths.config,'signing','.control',id+'.lock');
+export const identityLock=(paths,id)=>path.join(signingRoot(paths),'.control',id+'.lock');
 export async function identityState(paths,id){
  if(!/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/.test(id))throw Error('Invalid headset package ID');
+ signingRoot(paths);// an unavailable development store refuses here, never falling back to sandbox signing
+ if(developmentAbsent(paths,id)){if(await stat(identityLock(paths,id)))throw busy();return 'absent';}
  const dir=signingDir(paths,id),root=path.dirname(dir);
  await plain(dir,true);
  if(await stat(identityLock(paths,id))||await stat(path.join(dir,'operation.lock')))throw busy();
@@ -30,7 +32,7 @@ export async function verifyIdentity(paths,id,toolchain,{run=privateProcess,rest
  await restrict(dir);await restrict(key.keystore);await restrict(secret);
  const keyBefore=await read(key.keystore,8*1024*1024),secretBefore=await read(secret),input=credentialInput(key);
  try{await run(path.join(toolchain.jdkPath,'bin',process.platform==='win32'?'java.exe':'java'),[helper,'verify',key.keystore],{input,signal});}
- catch{throw Error(signingGuidance(id)+' Existing signing identity is invalid or does not match; preserve it.');}
+ catch{throw Error(signingGuidance(id,paths)+' Existing signing identity is invalid or does not match; preserve it.');}
  finally{input.fill(0);}
  if(!(await read(key.keystore,8*1024*1024)).equals(keyBefore)||!(await read(secret)).equals(secretBefore))throw Error('Headset signing identity changed during verification');
  return key;
@@ -42,10 +44,13 @@ async function privateDir(dir,restrict){
 }
 export async function ensureIdentity(paths,id,toolchain,{log=()=>{},signal,run=privateProcess,restrict=privateStorage,beforePublish}={}){
  const initial=await identityState(paths,id);
- await ignoreSigningStorage(paths);
+ // The development store protects itself from Git (local exclude, never a tracked file); a workspace gets its ignore.
+ if(paths.devStore)await paths.devStore.protect();else await ignoreSigningStorage(paths);
  if(initial==='complete'){await verifyIdentity(paths,id,toolchain,{run,restrict,signal});return false;}
+ // Explicit Build only: bind this app to its development entry (reusing an existing one) before generating.
+ if(developmentAbsent(paths,id))await paths.devStore.allocate(id);
  const dir=signingDir(paths,id),root=path.dirname(dir);
- await fs.mkdir(paths.config,{recursive:true});await plain(paths.config);
+ if(!paths.devStore){await fs.mkdir(paths.config,{recursive:true});await plain(paths.config);}
  await privateDir(root,restrict);
  const control=path.join(root,'.control');await privateDir(control,restrict);
  const lock=identityLock(paths,id);let handle;
@@ -71,7 +76,7 @@ export async function ensureIdentity(paths,id,toolchain,{log=()=>{},signal,run=p
   try{await restrict(secretFile,{create:true});await secret.writeFile(JSON.stringify({alias:key.alias,password:key.password})+'\n');await secret.sync();}finally{await secret.close();}
   const keyHandle=await fs.open(key.keystore,'r+');try{await keyHandle.sync();}finally{await keyHandle.close();}
   // Validate through the same bounded reader, privately, using a generation-local config root.
-  const tempPaths={...paths,config:path.dirname(root)};
+  const tempPaths={...paths,signingRoot:root};
   const tempId=path.basename(generation);
   await verifyIdentity(tempPaths,tempId,toolchain,{run,restrict,signal});
   signal?.throwIfAborted();await beforePublish?.(generation,dir);
@@ -80,7 +85,8 @@ export async function ensureIdentity(paths,id,toolchain,{log=()=>{},signal,run=p
   await run(path.join(toolchain.jdkPath,'bin',process.platform==='win32'?'java.exe':'java'),[helper,'publish',generation,dir],{signal});
   generation=undefined;
   log(`Local signing identity created for ${id}.`);
-  log(`Signing identity: ${dir}. Keep a private backup of android.keystore and secret.json.`);
+  // Development identities are named only by purpose: no store path, entry or key detail reaches the job log.
+  log(paths.devStore?'Development signing identity is kept in the development identity store; it survives sandbox refresh and cleanup.':`Signing identity: ${dir}. Keep a private backup of android.keystore and secret.json.`);
   return true;
  }finally{
   try{

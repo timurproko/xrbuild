@@ -201,3 +201,16 @@ test('the library build uses offline child configuration, no global PATH changes
  assert.equal(verifyApkAssets(await fs.readFile(result),{source:f.options.source}),true);assert.deepEqual(calls,['offline','signed']);assert.equal(process.env.PATH,before);
  const m=twaManifestData({packageId:'com.example.app',host:'example.test',scopePath:'/apps/test/',title:'Test',version:'0.1.0',versionCode:100,keystore:'existing',alias:'mobile',iconUrl:'http://127.0.0.1:1/icon.png'},{immersive:true});assert.equal(m.fullScopeUrl,'https://example.test/apps/test/');assert.equal(m.immersive,true);assert.equal(m.startUrl,'/apps/test/?app-xr=enter');
 });
+test('the headset context accepts only a development store outside its sandbox',async t=>{
+ const {contextPaths}=await import('../src/ownership.mjs');
+ const scratch=process.env.XRB_TEST_ROOT;assert.ok(scratch);await fs.mkdir(scratch,{recursive:true});
+ const root=await fs.mkdtemp(path.join(scratch,'dev-context-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const workspace=path.join(root,'workspace'),core=path.join(root,'core'),source=path.join(root,'source');for(const d of[workspace,core,source])await fs.mkdir(d,{recursive:true});
+ const base={workspace,core,plugin:{id:'platform-headset',sourceRoot:source},config:{file:path.join(workspace,'config','plugins','platform-headset','config.json')}};
+ const store=entries=>({kind:'xr-build-development-identity-store',version:1,available:true,root:path.dirname(entries),entries,entryName:()=>null,allocate:async()=>'a1b2c3d4',protect:async()=>{}});
+ assert.equal((await contextPaths(base)).devStore,undefined,'normal launches keep real-workspace signing');
+ assert.ok((await contextPaths({...base,developmentIdentityStore:store(path.join(root,'home','keys','dev','v1','entries'))})).devStore.entries);
+ await assert.rejects(contextPaths({...base,developmentIdentityStore:store(path.join(workspace,'keys','dev','v1','entries'))}),/outside the development sandbox/);
+ await assert.rejects(contextPaths({...base,developmentIdentityStore:{kind:'dev'}}),/unsupported development signing store/);
+ assert.match((await contextPaths({...base,developmentIdentityStore:{kind:'xr-build-development-identity-store',version:1,available:false,problem:'unavailable here'}})).devStore.problem,/unavailable here/);
+});

@@ -14,7 +14,7 @@ import { projectStateKey } from './project-run-settings.ts';
 import { privateSigningPath } from './private-signing-path.ts';
 import { signingFileIndex, combineSigningIndexes, copyCheckedInput, type SigningFileIndex } from './private-signing-files.ts';
 import { MESH_RUNTIME_RECEIPT, meshUserRoot } from './hand-mesh-runtime.ts';
-import { developmentIdentityNamespace } from './dev-identity-store.ts';
+import { developmentIdentityNamespace, developmentIdentityRoot, developmentLineage } from './dev-identity-store.ts';
 export { defaultDevSnapshotRoot } from '@xr-build/dev-panel';
 
 const snapshotIndexes = new AsyncLocalStorage<Map<string, Promise<SigningFileIndex>>>();
@@ -385,6 +385,8 @@ interface SnapshotReceipt {
   signingFileIsolation?: 1;
   /** Stamps of the source plugin code and preferences this snapshot holds; absent in snapshots made before the split. */
   pluginCode?: string; pluginSettings?: string;
+  /** The development signing store this sandbox lineage uses, bound by the wrapper under its lease. */
+  identityStore?: { root: string; lineage: string };
 }
 const locations = (root: string) => ({ root, workspace: path.join(root, 'workspace'), home: path.join(root, 'home') });
 
@@ -423,6 +425,7 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
   const copied = () => { options.progress?.(++files); };
   const plugins = await devPluginStamp(source);
   const receiptFile = path.join(root, RECEIPT);
+  const identityBinding = options.identityHome ? { root: canonicalFuturePath(developmentIdentityRoot(options.identityHome)), lineage: developmentLineage(root) } : undefined;
   const existing = await fs.lstat(root).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
   // An existing snapshot is an owner too: index it before any audit or copy, so its identities join the combined set.
   if (existing) await ownIndex(root);
@@ -433,6 +436,8 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
     if (!receiptStat.isFile() || receiptStat.isSymbolicLink() || receiptStat.nlink !== 1) throw new Error('Unsafe development snapshot receipt');
     const receipt = JSON.parse(await readSnapshotMetadata(receiptFile, root)) as SnapshotReceipt;
     if (receipt.version !== 1 || receipt.source !== source || receipt.sourceUserRoot !== sourceUserRoot) throw new Error('Snapshot belongs to another source; use a different --workspace destination');
+    if (identityBinding && receipt.identityStore && receipt.identityStore.root !== identityBinding.root)
+      throw new Error('Snapshot is bound to another development identity home; its development keys stay there. Use that XRB_HOME or a different --workspace destination.');
     if (!options.refresh) {
       if (receipt.signingFileIsolation !== 1) throw new Error('Snapshot predates signing-file identity isolation. Preserve its identities and use --refresh or a new --workspace destination.');
       // Reusing copies nothing: the first step only checks the snapshot.
@@ -457,7 +462,7 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
       // A receipt from before the split cannot tell preference changes from code changes; it starts tracking now.
       const stale = receipt.pluginSettings !== undefined && receipt.pluginSettings !== settings;
       if (stale) log('[dev-panel] WARNING: source plugin preferences (xrb-plugins.json) changed since this snapshot was made; rerun with --refresh to adopt them.');
-      next = { ...next, plugins, pluginSettings: receipt.pluginSettings ?? settings };
+      next = { ...next, plugins, pluginSettings: receipt.pluginSettings ?? settings, ...(identityBinding ? { identityStore: identityBinding } : {}) };
       if (JSON.stringify(next) !== JSON.stringify(receipt)) await fs.writeFile(receiptFile, JSON.stringify(next, null, 2));
       log(`[dev-panel] Reusing ${root}; development settings kept.`);
       // Prepared runtimes are not development state: they follow the regular user root on every start.
@@ -481,7 +486,7 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
     await rebasePackageMetadata(staged.workspace, final.workspace, source, final.home);
     if (plugins !== await devPluginStamp(source)) throw new Error('Source plugins changed during snapshot preparation; retry when source work is idle');
     const receipt: SnapshotReceipt = { version: 1, source, sourceUserRoot, plugins, created: new Date().toISOString(), packageMetadata: 1, embeddedProjects: 1, signingFileIsolation: 1,
-      pluginCode: await devPluginStamp(source, 'code'), pluginSettings: await devPluginStamp(source, 'settings') };
+      pluginCode: await devPluginStamp(source, 'code'), pluginSettings: await devPluginStamp(source, 'settings'), ...(identityBinding ? { identityStore: identityBinding } : {}) };
     await fs.writeFile(path.join(stage, RECEIPT), JSON.stringify(receipt, null, 2));
     if (existing) { backup = `${root}.backup-${Date.now()}-${randomUUID().slice(0, 8)}`; await fs.rename(root, backup); }
     try { await fs.rename(stage, root); }
