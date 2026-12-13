@@ -119,13 +119,15 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     CefRefPtr<CefFrame> frame;
     std::string key, url;
     uint64_t generation = 0, rendererSerial = 0;
-    bool retired = false, alive = true, leaseSeen = false;
+    bool retired = false, alive = true, leaseSeen = false, kindResults = false;
     Json permit;
     std::optional<DocumentGrant> grant;
     std::map<uint64_t, bool> operations;  // exact cleanup requests may survive data retirement
     std::set<std::string> tracks[kKinds];     // admitted tracks of this scope's adoption, per managed native kind
     std::map<uint64_t, Json> events[kKinds];  // forwarded recorded record per pending consume operation, per kind
     std::set<uint64_t> releaseOps;            // pending release controls: the native gate ends with them
+    std::set<std::string> kinds;             // complete admitted set, including fixture-only generic kinds
+    std::map<uint64_t, std::map<std::string, std::string>> results; // bounded by operations and admitted kinds
   };
   using Tx = LaneTransaction;
   using MouseLane = Lane<mouse::Policy, mouse::Plan>;
@@ -149,6 +151,8 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     mouse.unverified = [this](int slot, const MouseLane::Entry& tx) { failed(mouse, tx.scope, slot, tx, "cleanup-unverified"); };
     hands.disarm = [this](const std::string& id, uint64_t token) { sendGuard(hands, id, Json{{"token", token}, {"disarm", true}}); };
     hands.unverified = [this](int slot, const HandsLane::Entry& tx) { failed(hands, tx.scope, slot, tx, "cleanup-unverified"); };
+    mouse.unverifiedEnd = [this] { if (!closed) laneLost(hands); };
+    hands.unverifiedEnd = [this] { if (!closed) laneLost(mouse); };
   }
   template <class F> void eachLane(F&& f) { f(mouse); f(hands); }
   template <class F> void laneAt(int index, F&& f) { eachLane([&](auto& lane) { if (lane.index == index) f(lane); }); }
@@ -240,13 +244,22 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     if (tx.cleanup) {
       LOGI("recorded-input %s: cleanup-unverified", lane.name); // no payload, credential or private document identity
       auto found = scopes.find(id);
-      if (found != scopes.end()) cancelled(lane, found->second, id, "cleanup-unverified");
-    }
+      if (found != scopes.end()) {
+        // Publish this kind's original-deadline failure before aggregate retirement.
+        // It is independent of a surviving renderer/caller and grants no event credit.
+        if (tx.op && found->second.operations.contains(tx.op) && session.pending(tx.op)) {
+          found->second.results[tx.op][lane.name] = "cleanup-unverified";
+          session.publish({{"type", "kind-result"}, {"context", id}, {"id", tx.op}, {"result", {{"kind", lane.name}, {"status", "cleanup-unverified"}}}});
+        }
+        cancelled(lane, found->second, id, "cleanup-unverified");
+      }
+          }
     if (tx.kind == Tx::Consumer) reply(lane, id, tx.seq, slot ? "cancel" : "data", {{"error", code}});
     else if (tx.kind == Tx::Takeover) {
       // Report the replay failure; the lane's terminal invariant already returned live input unconditionally.
       if (session.pending(tx.op)) { session.finish(tx.op); session.publish({{"type", "reply"}, {"context", id}, {"id", tx.op}, {"error", "cleanup-unverified"}}); }
-      abandonAll(id); // every other kind this adoption gated; no live-input quarantine
+      // The sole terminal hook already started the other tentative kinds' bounded
+      // cleanup. Do not abandon those new cleanup tokens before their consumers apply.
     } else session.publish({{"type", "fault"}, {"context", id}, {"error", "cleanup-unverified"}});
   }
   template <class L> void sendGuard(L& lane, const std::string& id, const Json& guard) {
@@ -418,10 +431,10 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
         authority->loaded(browser->GetIdentifier(), s.frame->GetIdentifier().ToString(), true, s.url);
         if (!authority->current()) throw std::invalid_argument("native-route");
         s.grant = authority->current(); s.permit = permit;
-        post(s.frame, id, {{"version", 1}, {"type", "bind"}, {"permit", permit}}); return;
+        post(s.frame, id, consumerBinding(permit)); return;
       }
       if (type == "cancel") {
-        const auto operation = packet.at("id").get<uint64_t>(); s.operations.erase(operation);
+        const auto operation = packet.at("id").get<uint64_t>(); s.operations.erase(operation); s.results.erase(operation); s.releaseOps.erase(operation);
         for (auto& events : s.events) events.erase(operation);
         eachLane([&](auto& lane) {
           for (int slot = 0; slot < 2; ++slot) if (lane.tx[slot] && lane.tx[slot]->scope == id && lane.tx[slot]->op == operation) lane.finish(slot);
@@ -437,7 +450,9 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
         session.finish(operation); session.publish({{"type", "reply"}, {"context", id}, {"id", operation}, {"error", "consumer-retired"}}); return;
       }
       if (request.value("role", "") == "adopt") {
-        s.leaseSeen = true;
+        s.leaseSeen = true; s.kinds.clear(); s.results.clear();
+        if (request.contains("trackDescriptors")) for (const auto& t : request.at("trackDescriptors")) s.kinds.insert(t.at("kind").get<std::string>());
+        if (s.kinds.size() > 32) throw std::invalid_argument("native-bound");
         std::set<std::string> tracks[kKinds];
         if (request.contains("trackDescriptors") && request.at("trackDescriptors").is_array())
           for (const auto& t : request.at("trackDescriptors")) eachLane([&](auto& lane) { if (t.value("kind", "") == lane.name) tracks[lane.index].insert(t.at("trackId").get<std::string>()); });
@@ -522,7 +537,7 @@ void BrowserBridge::rendererLost(CefRefPtr<CefBrowser> browser) {
 }
 void BrowserBridge::close(CefRefPtr<CefBrowser> browser) {
   if (p_->closed || browser && !p_->owns(browser)) return;
-  p_->retireCurrent(); p_->eachLane([&](auto& lane) { lane.finish(-1); }); if (p_->browser) p_->authority->close(p_->browser->GetIdentifier()); p_->closed = true; p_->session.close(); p_->scopes.clear(); p_->browser = nullptr;
+  p_->retireCurrent(); p_->closed = true; p_->eachLane([&](auto& lane) { lane.finish(-1); }); if (p_->browser) p_->authority->close(p_->browser->GetIdentifier()); p_->session.close(); p_->scopes.clear(); p_->browser = nullptr;
 }
 bool BrowserBridge::liveMouse(const mouse::LiveInput& input) {
   bool neutral = false; const bool deliver = p_->mouse.policy.live(input, &neutral);
@@ -589,6 +604,42 @@ bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
       // State-record support is the runtime's explicit claim; only the exact value 1 crosses the lane.
       if (packet.contains("stateRecords") && packet.at("stateRecords") != 1) packet.erase("stateRecords");
       if (packet.contains("inputFrontiers") && packet.at("inputFrontiers") != 1) packet.erase("inputFrontiers");
+      // Keep bind's legacy three-field shape. A NEW runtime asks through ready,
+      // which older hosts already accept; only a new host confirms this request.
+      // The request and public confirmation use distinct names so an old host
+      // cannot accidentally advertise independent receipts merely by forwarding it.
+      if (packet.value("kindResultProtocol", 0) == 1 && !s.kindResults) {
+        s.kindResults = true;
+        post(s.frame, id, {{"version", 1}, {"type", "features"}, {"kindResults", 1}});
+      }
+      packet.erase("kindResultProtocol"); packet.erase("kindResults");
+      if (s.kindResults) packet["kindResults"] = 1;
+    } else if (type == "kind-result") {
+      const auto operation = packet.at("id").get<uint64_t>(); const auto pending = s.operations.find(operation);
+      if (pending == s.operations.end() || !p_->current(s, pending->second) || !p_->session.pending(operation)) return true;
+      const auto& result = packet.at("result"); const auto kind = result.at("kind").get<std::string>(), status = result.at("status").get<std::string>();
+      if (result.size() != 2 || !s.kinds.contains(kind) || (status != "applied" && status != "awaiting-live-resync" && status != "cleanup-unverified")
+          ) throw std::invalid_argument("native-kind-result");
+      // A native deadline may already have ended this exact kind. Late consumer
+      // progress is not permission to re-end it or touch fresh live input.
+      if (!s.results[operation].emplace(kind, status).second) return true;
+      p_->laneAt(kindOf(kind), [&](auto& lane) {
+        using L = std::remove_reference_t<decltype(lane)>;
+        // Like the aggregate receipt, applied progress cannot precede real native dispatch.
+        if (lane.tx[0] && lane.tx[0]->scope == id && lane.tx[0]->op == operation) throw std::invalid_argument("native-receipt-early");
+        if (lane.tx[1] && lane.tx[1]->scope == id && lane.tx[1]->op == operation) {
+          if (lane.tx[1]->seq != 0 && status != "cleanup-unverified") throw std::invalid_argument("native-receipt-early");
+          lane.finish(1, status == "cleanup-unverified" ? L::End::Unverified : L::End::Confirmed);
+        }
+        if (status == "cleanup-unverified") {
+          lane.finish(-1); // also ends ownership when failure preceded a native association
+          p_->cancelled(lane, s, id, "cleanup-unverified");
+                  }
+        if (s.releaseOps.contains(operation)) {
+          p_->releaseFinished(lane, id, status != "cleanup-unverified");
+          if (status == "applied") p_->resynced(lane);
+        }
+      });
     } else if (type == "reply") {
       const auto operation = packet.at("id").get<uint64_t>(); const auto pending = s.operations.find(operation);
       if (pending == s.operations.end() || !p_->current(s, pending->second) || !p_->session.pending(operation)) return true;
@@ -599,11 +650,15 @@ bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
       s.operations.erase(pending); for (auto& events : s.events) events.erase(operation); p_->session.finish(operation);
       // A finished release ends replay ownership even when the kind adapter dispatched nothing natively.
       if (s.releaseOps.erase(operation)) p_->eachLane([&](auto& lane) {
-        p_->releaseFinished(lane, id, !packet.contains("error") && packet.contains("ack"));
+        // New peers already ended each kind independently; an aggregate failure must
+        // not retroactively fail a verified kind or cancel its fresh live input.
+        if (!s.results.contains(operation) || !s.results.at(operation).contains(lane.name))
+          p_->releaseFinished(lane, id, !packet.contains("error") && packet.contains("ack"));
         if (packet.contains("ack") && packet.at("ack").value("resynced", false)) p_->resynced(lane);
       });
+      s.results.erase(operation);
     } else if (type == "resync") { if (!p_->current(s, true)) return true; p_->resynced(p_->hands); }
-    else if (type == "fault") { if (!p_->current(s, true)) return true; }
+    else if (type == "fault") { if (!p_->current(s, true)) return true; p_->eachLane([&](auto& lane) { p_->laneLost(lane); }); }
     else { p_->eachLane([&](auto& lane) { if (type == lane.name) p_->request(lane, id, s, packet); }); return true; } // a kind's native association
     packet["context"] = id; p_->session.publish(std::move(packet));
     if (type == "support") {
@@ -692,7 +747,7 @@ bool RendererBridge::message(CefRefPtr<CefProcessMessage> message) {
     if (packet.value("type", "") == "forget") { release("core-forgot"); return true; }
     const auto type = packet.value("type", "");
     if (type == "bind") { if (bound_) throw std::invalid_argument("native-binding"); bound_ = true; }
-    if (type == "cancel") pending_.erase(packet.at("id").get<uint64_t>());
+    if (type == "cancel") { const auto id = packet.at("id").get<uint64_t>(); pending_.erase(id); results_.erase(id); }
     if (const int kind = kindOf(type); kind >= 0) slots_[kind][packet.value("slot", "") == "data" ? 0 : 1] = false;
     if (type == "request") {
       if (pending_.size() >= 2 || !pending_.insert(packet.at("id").get<uint64_t>()).second) throw std::invalid_argument("native-capacity");
@@ -724,7 +779,7 @@ bool RendererBridge::Execute(const CefString& name, CefRefPtr<CefV8Value>, const
       if (text.empty() || text.size() > kResponseBytes) return true;
       const auto packet = parseLaneJson(text); const std::string type = packet.value("type", "");
       const int kind = kindOf(type);
-      if (packet.value("version", 0) != 1 || (type != "ready" && type != "support" && type != "reply" && type != "resync" && type != "fault" && kind < 0)) return true;
+      if (packet.value("version", 0) != 1 || (type != "ready" && type != "support" && type != "reply" && type != "kind-result" && type != "resync" && type != "fault" && kind < 0)) return true;
       if (kind == 1 && packet.value("done", false)) {
         if (!packet.contains("token") || !packet.at("token").is_number_unsigned() || !handsToken_ || packet.at("token") != handsToken_) return true;
         const auto token = std::exchange(handsToken_, 0);
@@ -739,7 +794,14 @@ bool RendererBridge::Execute(const CefString& name, CefRefPtr<CefV8Value>, const
       // Finite renderer->browser IPC, even if page code calls the bridge maliciously.
       if (type == "ready") { if (readySent_) return true; readySent_ = true; }
       if (type == "support") { if (supportPending_) return true; supportPending_ = true; }
-      if (type == "reply") { if (!packet.contains("id") || !packet["id"].is_number_unsigned() || !pending_.erase(packet["id"].get<uint64_t>())) return true; }
+      if (type == "kind-result") {
+        if (!packet.contains("id") || !packet["id"].is_number_unsigned()) return true;
+        const auto id = packet["id"].get<uint64_t>();
+        if (!pending_.contains(id) || !packet.contains("result") || !packet["result"].contains("kind") || !packet["result"]["kind"].is_string()) return true;
+        auto& seen = results_[id]; const auto kindName = packet["result"]["kind"].get<std::string>();
+        if (kindName.empty() || kindName.size() > 160 || seen.size() >= 32 || !seen.insert(kindName).second) return true;
+      }
+      if (type == "reply") { if (!packet.contains("id") || !packet["id"].is_number_unsigned() || !pending_.erase(packet["id"].get<uint64_t>())) return true; results_.erase(packet["id"].get<uint64_t>()); }
       if (type == "resync") { if (!resyncAllowed_) return true; resyncAllowed_ = false; }
       if (type == "fault") { if (faultSent_) return true; faultSent_ = true; }
       send("recorded-input-packet", text); result = CefV8Value::CreateBool(true);

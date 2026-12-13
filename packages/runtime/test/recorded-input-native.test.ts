@@ -38,7 +38,18 @@ function fixture(kinds = tracks.map(t => t.kind)) {
 
 test('native binding has no default sinks and old/unbound host APIs remain unavailable', () => {
   assert.equal(connectNativeRecordedInput(null), null); assert.equal(connectNativeRecordedInput({}), null);
-  const f = fixture([]); assert.deepEqual(f.driver.supported(), []); assert.deepEqual(f.sent, [{ version: 1, type: 'ready', inputFrontiers: 1, supported: [] }]);
+  const f = fixture([]); assert.deepEqual(f.driver.supported(), []); assert.deepEqual(f.sent, [{ version: 1, type: 'ready', inputFrontiers: 1, kindResultProtocol: 1, supported: [] }]);
+});
+for (const newHost of [false, true]) test(`native kind results require an explicit old-compatible handshake (new host: ${newHost})`, async () => {
+  const f = fixture();
+  assert.equal(f.sent[0].kindResultProtocol, 1, 'ready requests support without extending old bind');
+  assert.equal(f.sent[0].kindResults, undefined, 'an old host forwarding ready cannot advertise confirmed support');
+  if (newHost) f.deliver({ type: 'features', kindResults: 1 });
+  f.request(1, 'adopt', { trackDescriptors: tracks }); await flush();
+  f.request(2, 'control', { sequence: 1, action: 'reconstructionComplete' }); await flush();
+  assert.equal(f.replies().length, 2, 'single-kind/old-host control still works without independent progress');
+  assert.equal(f.sent.filter(p => p.type === 'kind-result').length, newHost ? tracks.length : 0);
+  f.driver.dispose();
 });
 test('native binding returns actual adoption only after the whole admitted kind set reset, without rendering', async () => {
   const f = fixture(), blocked = defer(); f.hooks.set('keyboard:adopt', () => blocked.promise);

@@ -14,6 +14,11 @@ template <class L = Lane> typename L::Entry entry(Tx::Kind kind, bool release = 
   typename L::Entry e; e.kind = kind; e.op = 1; e.release = release; e.deferred = {{"role", "adopt"}}; return e;
 }
 void slotsAndKinds() {
+  const nlohmann::json permit = {{"targetId", "target"}, {"consumerEpoch", "document"}};
+  const auto bind = recordedinput::consumerBinding(permit);
+  // Main's already-built runtime rejects ANY fourth bind field, before ready.
+  CHECK(bind.size() == 3 && bind.at("version") == 1 && bind.at("type") == "bind" && bind.at("permit") == permit);
+  CHECK(!bind.contains("kindResults"));
   Lane a{"mouse", 0, 256}, b{"other", 1, 256};
   CHECK(a.message("-armed") == "recorded-input-mouse-armed"); CHECK(b.message() == "recorded-input-other");
   const auto data = a.store("doc", 0, entry(Tx::Consumer));
@@ -85,6 +90,78 @@ template <class L> void cleanupMatrix(const char* name) {
       }
   CHECK(rows == 189); std::printf("%s cleanup fail-open matrix: %d rows passed\n", name, rows);
 }
+void terminalWithoutTransaction() {
+  Lane mouse{"mouse", 0, 256}; recordedinput::Lane<recordedinput::hands::Policy, recordedinput::hands::Plan> hands{"hands", 1, 256};
+  int terminal = 0;
+  hands.unverifiedEnd = [&] { ++terminal; mouse.convertLost(); };
+  hands.policy.acquire(); hands.scope = "doc"; mouse.policy.acquire(); mouse.scope = "doc";
+  const auto token = mouse.store("doc", 1, entry(Tx::Blur), 100, 5000);
+  hands.finish(-1); // real focus-loss shape: owned hand, no outstanding hand transaction
+  CHECK(terminal == 1); CHECK(!hands.policy.gated());
+  CHECK(mouse.tx[1] && mouse.tx[1]->kind == Tx::Lost && mouse.tx[1]->token == token && mouse.tx[1]->deadlineMs == 5100);
+  hands.finish(-1); CHECK(terminal == 1); // an already-ended kind cannot re-end its sibling
+  CHECK(mouse.finish(1, End::Released)); CHECK(!mouse.policy.gated());
+}
+void mixedCleanupMatrix() {
+  int rows = 0;
+  for (const auto* ending : {"pause", "blur", "release", "takeover", "seek", "range", "end"})
+    for (const auto* interrupt : {"none", "live-move", "live-up", "live-down", "focus-loss", "hash", "navigation", "core-lane-loss", "caller-abort"})
+      for (const auto* receipt : {"on-time", "late", "never"})
+        for (const auto* withheld : {"neither", "mouse", "hands", "both"})
+          for (int endingKind = 0; endingKind < 2; ++endingKind) {
+            Lane mouse{"mouse", 0, 256}; recordedinput::Lane<recordedinput::hands::Policy, recordedinput::hands::Plan> hands{"hands", 1, 256};
+            const std::string action = ending, event = interrupt, delivery = receipt, fault = withheld;
+            const bool global = event == "hash" || event == "navigation" || event == "core-lane-loss" || event == "caller-abort";
+            const auto init = [&](auto& lane) {
+              using L = std::remove_reference_t<decltype(lane)>;
+              lane.policy.acquire(); lane.scope = "doc";
+              const bool releasing = action == "release" || action == "end";
+              if (releasing) (void)lane.policy.release();
+              auto tx = entry<L>(action == "takeover" ? Tx::Takeover : action == "blur" ? Tx::Blur : Tx::Consumer, releasing);
+              tx.op = 1; tx.deferred = {{"action", action}};
+              lane.store("doc", 1, std::move(tx), 100 + 100 * lane.index, 1500);
+            };
+            init(mouse); init(hands); // BOTH kinds are active before either ending can settle.
+            const auto one = [&](auto& lane) {
+              using L = std::remove_reference_t<decltype(lane)>; using E = typename L::End;
+              const bool releasing = action == "release" || action == "end";
+              const auto token = lane.tx[1]->token;
+              CHECK(lane.tx[1]->deferred.at("action") == action); // the named model ending really started
+              const auto due = lane.tx[1]->deadlineMs;
+              const bool delayed = fault == "both" || fault == lane.name;
+              if (event.starts_with("live-") || event == "focus-loss") {
+                // Unrelated kind activity cannot replace or restart this cleanup.
+                CHECK(lane.slotOf("doc", token) == 1); CHECK(lane.tx[1]->deadlineMs == due);
+              }
+              if (global && delivery != "on-time") lane.abandon("doc");
+              else if (delayed && delivery != "on-time") {
+                CHECK(!lane.expire("doc", token, due - 1)); CHECK(lane.expire("doc", token, due));
+              } else CHECK(lane.finish(1, E::Confirmed));
+              const bool unverified = delivery != "on-time" && (global || delayed);
+              CHECK(!lane.tx[0] && !lane.tx[1]);
+              if (unverified) {
+                CHECK(!lane.policy.gated() && !lane.policy.awaitingResync()); CHECK(lane.lastError == "cleanup-unverified");
+                recordedinput::mouse::LiveInput input; input.action = input.Down; input.heldAfter = 1; CHECK(live(lane.policy, input));
+                input.action = input.Up; input.heldAfter = 0; CHECK(live(lane.policy, input));
+              } else if (!releasing) {
+                CHECK(lane.policy.gated()); // this kind completed without losing healthy replay ownership
+                const auto data = lane.store("doc", 0, entry<L>(Tx::Consumer));
+                CHECK(lane.slotOf("doc", data) == 0); CHECK(lane.finish(0, E::Confirmed));
+              }
+              if (delivery == "late") CHECK(lane.slotOf("doc", token) == -1);
+              CHECK(!lane.expire("doc", token, due + 1000));
+              lane.abandon("doc", true);
+            };
+            // Opposite completion orders prove neither original deadline belongs to the aggregate.
+            if (endingKind == 0) {
+              one(mouse); CHECK(hands.tx[1] && hands.tx[1]->deadlineMs == 1700); one(hands);
+            } else {
+              one(hands); CHECK(mouse.tx[1] && mouse.tx[1]->deadlineMs == 1600); one(mouse);
+            }
+            CHECK(!mouse.tx[0] && !mouse.tx[1] && !hands.tx[0] && !hands.tx[1]); ++rows;
+          }
+  CHECK(rows == 1512); std::printf("mixed cleanup/interrupt/receipt/failing-kind matrix: %d rows passed\n", rows);
+}
 void endings() {
   for (const auto* reason : {"confirm", "failure", "cancel", "expiry", "lane-loss", "focus-loss", "abandon", "document-replacement", "slot-replacement"}) {
     Lane lane{"mouse", 0, 256}; int count = 0;
@@ -108,7 +185,7 @@ void endings() {
 }
 int main() {
   slotsAndKinds(); cleanupMatrix<Lane>("mouse");
-  cleanupMatrix<recordedinput::Lane<recordedinput::hands::Policy, recordedinput::hands::Plan>>("hands"); endings();
+  cleanupMatrix<recordedinput::Lane<recordedinput::hands::Policy, recordedinput::hands::Plan>>("hands"); mixedCleanupMatrix(); terminalWithoutTransaction(); endings();
   std::printf("recorded per-kind lane: %s\n", failures ? "FAILED" : "passed");
   return failures ? 1 : 0;
 }

@@ -461,8 +461,13 @@ An authorized managed app with Hand selected and matching native/runtime support
 - **THEN** support is absent or adoption refuses before gates change, without silently dropping an otherwise supported track
 
 #### Scenario: Mixed supported kinds remain deferred
-- **WHEN** the current backend is asked to play both supported mouse and hands tracks
-- **THEN** preflight refuses mixed transport before changing ownership, while unsupported stored tracks remain honestly reported
+- **WHEN** a target peer lacks negotiated frontiers or independent per-kind cleanup receipts needed for mixed supported-kind transport
+- **THEN** preflight refuses mixed playback before changing ownership, while unsupported stored tracks remain honestly reported
+
+#### Scenario: Mixed supported kinds share transport
+- **WHEN** the backend is asked to play supported mouse and hands tracks into the same authorized managed app
+- **THEN** both adopt together and every admitted event follows the shared clock, global order and applied consumption credit
+- **AND** unsupported stored tracks remain honestly reported without entering another sink
 
 ### Requirement: Negotiated managed hand sampling frontier
 
@@ -513,3 +518,62 @@ Verified release SHALL discard muted observations and require a newer source seq
 #### Scenario: Release while target remains paused
 - **WHEN** replay releases while the app is paused and provider observations continue
 - **THEN** replay-owned drawing/holds are cleared without unpausing the app and Resume requires a new qualifying capture rather than a paused cached hand
+
+### Requirement: Mixed registered-kind scheduling and frontiers
+
+All admitted kinds SHALL use one bounded ordered scheduler, replay clock and global consumption credit. Per-kind sampling frontiers SHALL describe actual next unconsumed input, not a global successor from another kind. Timing metadata SHALL remain bounded and negotiated; scheduling SHALL depend on registered kind policies rather than fixed kind names. Single-kind and older-consumer behavior SHALL remain compatible.
+
+#### Scenario: Interleaving and equal offsets
+- **WHEN** a clip interleaves mouse and hands events, including several events at the same offset
+- **THEN** actual consumers apply them once in offset and clip-sequence order with no later event overtaking an unacknowledged one
+- **AND** neither independent native slots nor receipt timing creates independent transport credit
+
+#### Scenario: Another kind precedes the next hand observation
+- **WHEN** mouse has several due events before the next hand observation and hand sampling would otherwise advance beyond that observation
+- **THEN** the hand frontier remains the next unconsumed hand offset while the global clock respects the earliest admitted event
+- **AND** correctly ordered hand delivery passes the unchanged strict event-frontier check
+
+#### Scenario: Empty or sparse track
+- **WHEN** one admitted kind has an empty track or a known long gap while another supplies events
+- **THEN** the shared timeline proceeds without fabricated neutral input, hand freshness rules on mouse, or waiting for nonexistent data
+- **AND** an unknown missing due event instead buffers the whole timeline and fails within its wall deadline
+
+#### Scenario: Compatibility and future registration
+- **WHEN** a single-kind clip or an older consumer is used, or a test-only future kind registers a reconstruction policy
+- **THEN** existing single-kind semantics and older request shapes remain, and the generic scheduler needs no new kind-name branch
+
+### Requirement: Atomic mixed transport and kind-specific reconstruction
+
+Play, Pause, Resume, seek, In/Out range reset, Stop and Out SHALL operate on the complete admitted set under one transport transaction. Reconstruction SHALL use each registered kind's checkpoint/history policy silently and within its own bounds. No partial success SHALL be reported as Playing. Max-duration-finalized clips SHALL end all admitted replay at their verified frontier without a new wall-duration cap or capture change.
+
+#### Scenario: Pause holds different input semantics on one position
+- **WHEN** the app pauses with a replay mouse press and continuous hand hold
+- **THEN** mouse cancels without activation, hands freezes its existing continuous state, and the common position remains fixed until Resume
+- **AND** Resume cannot recreate the mouse press or inherit armed hand contact from before the discontinuity
+
+#### Scenario: Paused mixed seek
+- **WHEN** seek or range replaces a mixed timeline while the app remains paused
+- **THEN** mouse reconstructs checkpoint plus required digital history and hands reconstructs only its accepted one-second causal prefix
+- **AND** no historical click, scroll, pinch/grab activation or mesh dispatch occurs, and both acknowledge the same paused position before preview is committed
+
+#### Scenario: Stop, end and maximum-duration boundary
+- **WHEN** Stop, Out, end of clip or the verified end of a max-duration-finalized synthetic clip is reached, including an empty tail or paused seek to Out
+- **THEN** both kinds retire staged work and cancel owned state without activation independently of rendering, while the app itself remains running
+
+### Requirement: Independent mixed fail-open cleanup and honest degradation
+
+Every admitted kind SHALL keep its own original cleanup token, address and five-wall-second deadline. One kind's unverified ending SHALL end only that kind's replay ownership/muting and SHALL NOT prevent other kinds' control or cleanup. Shared playback SHALL report failure and per-kind cleanup facts without silently dropping tracks, false resync or indefinite waiting; replay-admission quarantine SHALL remain separate from live muting.
+
+#### Scenario: Only one cleanup fails
+- **WHEN** one kind's cleanup receipt is late or absent while another kind completes cleanup on time
+- **THEN** the confirmed kind completes independently, the failing kind returns live input by its original deadline, and the transport reports the actual degraded cleanup result
+- **AND** runtime-owned mouse/hand holds cancel without click when cancellation applies, without claiming rollback of unverified application state
+
+#### Scenario: Both kinds fail or an interruption retires authority
+- **WHEN** two-kind cleanup meets focus loss, hash retirement, navigation, lane loss, live input or caller abort with on-time, late or absent receipts for either or both kinds
+- **THEN** each unverified ending frees only its own slots/ownership/muting by its own original deadline and late replies cannot cancel fresh live input or reset the other kind
+- **AND** every asserted case requires the named ending to have actually started and completed or failed for its specified reason
+
+#### Scenario: Verified live barriers finish separately
+- **WHEN** verified release awaits fresh hand capture but mouse has already passed its app-scoped neutral barrier, or the reverse
+- **THEN** each kind follows its existing independent live-resync rule while aggregate state names outstanding work without blocking restored live input of the other kind

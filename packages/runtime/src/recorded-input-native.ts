@@ -12,8 +12,8 @@ export interface NativeRecordedInputPermit {
   targetId: string; targetEpoch: string; consumerEpoch: string; surfaceId: string; enabledKinds: string[];
 }
 export interface NativeRecordedInputPacket {
-  version: 1; type: 'bind' | 'request' | 'cancel' | 'retire';
-  permit?: NativeRecordedInputPermit; id?: number; request?: RecordedInputConsumerRequest;
+  version: 1; type: 'bind' | 'features' | 'request' | 'cancel' | 'retire';
+  permit?: NativeRecordedInputPermit; kindResults?: 1; id?: number; request?: RecordedInputConsumerRequest;
 }
 const operation = (id: unknown): id is number => Number.isSafeInteger(id) && Number(id) > 0;
 /**
@@ -39,6 +39,7 @@ export function connectNativeRecordedInput(bridge: Partial<NativeRecordedInputBr
   adapters: readonly ManagedInputKindAdapter[] | ((lane: NativeMouseLane, hands: NativeHandsLane) => readonly ManagedInputKindAdapter[]) = []) {
   const listen = bridge?.recordedInputListen, post = bridge?.recordedInputSend;
   if (typeof listen !== 'function' || typeof post !== 'function') return null;
+  let kindResults = false;
   let consumer: ManagedRecordedInputConsumer | undefined, permit: NativeRecordedInputPermit | undefined, retired = false, disposed = false, lastId = 0;
   type Entry = { seq: number; aborted: boolean; remove(): void; resolve(v: any): void; reject(e: unknown): void };
   const kinds = new Map<string, { seq: number; pending: Map<'data' | 'cancel', Entry>; listeners: Set<(event: any) => void> }>();
@@ -121,10 +122,14 @@ export function connectNativeRecordedInput(bridge: Partial<NativeRecordedInputBr
         for (const listener of [...kinds.get('hands')!.listeners]) listener({ type: m.type, token: m.token });
         return;
       }
+      if (p.type === 'features') {
+        check(consumer && !retired && !kindResults && p.kindResults === 1 && Object.keys(p).length === 3, 'native-version');
+        kindResults = true; return;
+      }
       if (p.type === 'bind') {
         check(!retired && !consumer && p.permit && Object.keys(p).length === 3, 'consumer-conflict');
         permit = recordedInputCopy(p.permit, 8192); consumer = new ManagedRecordedInputConsumer(permit, kindAdapters);
-        send({ type: 'ready', inputFrontiers: 1, supported: consumer.supported(), ...(consumer.stateRecords() ? { stateRecords: 1 } : {}) }); return;
+        send({ type: 'ready', inputFrontiers: 1, kindResultProtocol: 1, supported: consumer.supported(), ...(consumer.stateRecords() ? { stateRecords: 1 } : {}) }); return;
       }
       if (p.type === 'retire') {
         retireData(); return;
@@ -136,7 +141,9 @@ export function connectNativeRecordedInput(bridge: Partial<NativeRecordedInputBr
       const r = p.request, id = p.id;
       check(!retired || r.role === 'control' && r.action === 'release', 'consumer-retired');
       lastId = id; const controller = new AbortController(); unsettled.add(controller); pending.set(id, { controller, release: r.role === 'control' && r.action === 'release', request: r });
-      void consumer.request(r, controller.signal).then(ack => {
+      void consumer.request(r, controller.signal, result => {
+        if (kindResults && !controller.signal.aborted) send({ type: 'kind-result', id, result });
+      }).then(ack => {
         if (controller.signal.aborted) return;
         if (r.role === 'control' && r.action === 'release' && ack.resynced === false) {
           for (const [kind, proof] of resyncProofs) if (sameIdentity(proof, r)) {
@@ -164,7 +171,7 @@ export function connectNativeRecordedInput(bridge: Partial<NativeRecordedInputBr
   if (!listen.call(bridge, receive)) return null;
   return Object.freeze({
     supported: (): RecordedInputTarget['supported'] => consumer?.supported() ?? [],
-    refreshSupport() { if (consumer && !retired && !disposed) send({ type: 'support', inputFrontiers: 1, supported: consumer.supported(), ...(consumer.stateRecords() ? { stateRecords: 1 } : {}) }); },
+    refreshSupport() { if (consumer && !retired && !disposed) send({ type: 'support', inputFrontiers: 1, kindResultProtocol: 1, supported: consumer.supported(), ...(consumer.stateRecords() ? { stateRecords: 1 } : {}) }); },
     acknowledgeLiveResync(identity: RecordedInputIdentity, kind: string) { acknowledge(identity, kind); },
     dispose() { if (disposed) return; retireData(); try { send({ type: 'fault', error: 'consumer-disposed' }); } catch {} disposed = true; for (const active of unsettled) active.abort('consumer-retired'); pending.clear(); resyncProofs.clear();
       for (const state of kinds.values()) { for (const entry of state.pending.values()) { entry.remove(); if (!entry.aborted) { entry.aborted = true; entry.reject(new RecordedInputError('consumer-retired')); } } state.pending.clear(); state.listeners.clear(); } },

@@ -1,6 +1,6 @@
 // Core-only consumer machinery; no default adapters, native lane or production registration.
 import { RecordedInputCodecs, RecordedInputError, RECORDED_INPUT_LIMITS, recordedInputAssert as check, recordedInputCopy, recordedInputTrack,
-  type RecordedInputIdentity, type RecordedInputTarget, type RecordedInputTrack, type RecordedInputConsumer, type RecordedInputConsumerRequest, type RecordedInputConsumerAck } from './recorded-input.ts';
+  type RecordedInputIdentity, type RecordedInputTarget, type RecordedInputTrack, type RecordedInputConsumer, type RecordedInputConsumerRequest, type RecordedInputConsumerAck, type RecordedInputKindResult } from './recorded-input.ts';
 
 type Status = NonNullable<RecordedInputConsumerAck['trackState']>;
 type Binding = Pick<RecordedInputIdentity, 'targetId' | 'targetEpoch' | 'consumerEpoch'> & { enabledKinds: string[] };
@@ -24,12 +24,14 @@ export interface ManagedInputKindAdapter {
   /** Apply cancellation/reset to the already-gated source before resolving. */
   adopt(boundary: ManagedInputBoundary): Promise<void>;
   consume(boundary: ManagedInputBoundary): Promise<Status>;
+  /** Synchronously advance a sampled kind's shared clock after another kind applies input. */
+  advanceClock?(boundary: ManagedInputBoundary): undefined;
   control(boundary: ManagedInputBoundary): Promise<Status>;
   /** Cancel, discard muted work and establish a new live generation. False means awaiting live resync. */
   release(boundary: ManagedInputBoundary): Promise<{ resynced: boolean }>;
 }
 interface Group { adapter: ManagedInputKindAdapter; tracks: RecordedInputTrack[] }
-interface Active { identity: RecordedInputIdentity; tracks: RecordedInputTrack[]; groups: Group[]; owned: Group[]; consumed: number; command: number; awaiting: boolean; resync: Set<string> }
+interface Active { identity: RecordedInputIdentity; tracks: RecordedInputTrack[]; groups: Group[]; owned: Group[]; consumed: number; command: number; awaiting: boolean; cleanupFailed: boolean; resync: Set<string> }
 const token = (s: unknown) => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f\x7f]/.test(s);
 
 /** Actual serialized adapter-driving seam. Rendering never supplies an ACK. */
@@ -76,7 +78,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
     this.retired = true;
     if (this.workRequest?.role !== 'control' || this.workRequest.action !== 'release') this.work?.abort('consumer-retired');
   }
-  request(value: RecordedInputConsumerRequest, signal: AbortSignal): Promise<RecordedInputConsumerAck> {
+  request(value: RecordedInputConsumerRequest, signal: AbortSignal, progress?: (result: RecordedInputKindResult) => void): Promise<RecordedInputConsumerAck> {
     try {
       const r = recordedInputCopy(value);
       check(!this.retired || r.role === 'control' && r.action === 'release', 'consumer-retired');
@@ -95,7 +97,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
       const controller = new AbortController(), abort = () => controller.abort(signal.reason);
       signal.addEventListener('abort', abort, { once: true }); if (signal.aborted) abort();
       this.work = controller; this.workRequest = r; this.pending++;
-      const job = this.tail.then(() => this.apply(r, controller.signal));
+      const job = this.tail.then(() => this.apply(r, controller.signal, progress));
       this.tail = job.catch(() => {});
       return job.finally(() => { signal.removeEventListener('abort', abort); this.pending--; if (this.work === controller) { this.work = undefined; this.workRequest = undefined; } });
     } catch (e) { return Promise.reject(e); }
@@ -105,7 +107,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
     const active = this.active;
     check(active?.awaiting && Object.keys(active.identity).every(k => (active.identity as any)[k] === (identity as any)[k]) && active.resync.has(kind), 'consumer-ack-invalid');
     active.resync.delete(kind);
-    if (active.resync.size) return false;
+    if (active.resync.size || active.cleanupFailed) return false;
     this.generation++; this.active = undefined; return true;
   }
   private boundary(r: RecordedInputConsumerRequest, group: Group, signal: AbortSignal, cleanup = false): ManagedInputBoundary {
@@ -116,27 +118,29 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
   private receipt(r: RecordedInputConsumerRequest, fields: Partial<RecordedInputConsumerAck> = {}): RecordedInputConsumerAck {
     return recordedInputCopy({ targetId: r.targetId, targetEpoch: r.targetEpoch, consumerEpoch: r.consumerEpoch, leaseId: r.leaseId, timelineEpoch: r.timelineEpoch, role: r.role, sequence: r.sequence, tracks: [...r.tracks], ...fields }, 8192);
   }
-  private async cleanup(r: RecordedInputConsumerRequest, signal: AbortSignal) {
+  private async cleanup(r: RecordedInputConsumerRequest, signal: AbortSignal, progress?: (result: RecordedInputKindResult) => void) {
     const active = this.active; if (!active) return true;
     let resynced = true, failed = false;
     active.awaiting = false; active.resync.clear();
     // Attempt every selected kind even if one cleanup fails. Keep ownership on ANY unverified cleanup.
-    for (const group of [...active.owned].reverse()) {
+    await Promise.all([...active.owned].reverse().map(async group => {
       try {
         const ctx = this.boundary(r, group, signal, true); ctx.assertCurrent();
         const result = await group.adapter.release(ctx); ctx.assertCurrent();
         check(result && typeof result.resynced === 'boolean', 'cleanup-unverified');
         resynced = result.resynced && resynced;
         if (!result.resynced) active.resync.add(group.adapter.kind);
-      } catch { failed = true; }
-    }
+        progress?.({ kind: group.adapter.kind, status: result.resynced ? 'applied' : 'awaiting-live-resync' });
+      } catch { failed = true; progress?.({ kind: group.adapter.kind, status: 'cleanup-unverified' }); }
+    }));
+    active.cleanupFailed = failed; active.awaiting = active.resync.size > 0;
     check(!failed, 'cleanup-unverified');
     if (resynced) this.active = undefined;
     else active.awaiting = true;
     // A verified release awaiting producer resync must retain ownership until a later release/resync.
     return resynced;
   }
-  private async apply(r: RecordedInputConsumerRequest, signal: AbortSignal): Promise<RecordedInputConsumerAck> {
+  private async apply(r: RecordedInputConsumerRequest, signal: AbortSignal, progress?: (result: RecordedInputKindResult) => void): Promise<RecordedInputConsumerAck> {
     check(!signal.aborted && (!this.retired || r.role === 'control' && r.action === 'release'), 'operation-retired');
     if (r.role === 'adopt') {
       check(!this.active && r.sequence === 0 && Array.isArray(r.trackDescriptors) && r.trackDescriptors.length === r.tracks.length, 'source-busy');
@@ -150,7 +154,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
       }
       for (const group of groups.values()) { const ctx = this.boundary(r, group, signal); ctx.assertCurrent(); check(group.adapter.prepare(ctx) === undefined, 'invalid-adapter'); ctx.assertCurrent(); }
       const identity = { targetId: r.targetId, targetEpoch: r.targetEpoch, consumerEpoch: r.consumerEpoch, leaseId: r.leaseId, timelineEpoch: r.timelineEpoch };
-      const active: Active = { identity, tracks, groups: [...groups.values()], owned: [], consumed: 0, command: 0, awaiting: false, resync: new Set() }; this.active = active;
+      const active: Active = { identity, tracks, groups: [...groups.values()], owned: [], consumed: 0, command: 0, awaiting: false, cleanupFailed: false, resync: new Set() }; this.active = active;
       try {
         // No await here: unrelated event-loop work cannot observe a partly acquired kind set.
         for (const group of active.groups) {
@@ -168,7 +172,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
       } catch (e) {
         this.generation++;
         // Independent cleanup signal: an aborted adoption is not permission to skip rollback.
-        try { await this.cleanup(r, new AbortController().signal); } catch { throw new RecordedInputError('cleanup-unverified'); }
+        try { await this.cleanup(r, new AbortController().signal, progress); } catch { throw new RecordedInputError('cleanup-unverified'); }
         throw e;
       }
     }
@@ -179,7 +183,7 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
     }
     if (r.role === 'control' && r.action === 'release') {
       if (active) active.identity.timelineEpoch = r.timelineEpoch;
-      return this.receipt(r, { resynced: await this.cleanup(r, signal) });
+      return this.receipt(r, { resynced: await this.cleanup(r, signal, progress) });
     }
     check(active && !active.awaiting, 'source-unavailable');
     if (r.role === 'consume') {
@@ -192,17 +196,27 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
         || event.data.type === 'state' && (event.origin === 'boundary' || event.origin === 'cleanup' && event.data.action === 'cancel')), 'origin-refused');
       const group = active.groups.find(g => g.adapter.kind === track.kind)!;
       const ctx = this.boundary(r, group, signal); ctx.assertCurrent(); const status = await group.adapter.consume(ctx); ctx.assertCurrent();
-      check(['ready','gap','awaiting-resync'].includes(status), 'consumer-ack-invalid'); active.consumed = r.sequence;
+      check(['ready','gap','awaiting-resync'].includes(status), 'consumer-ack-invalid');
+      for (const other of active.groups) if (other !== group && other.adapter.advanceClock) {
+        const clock = this.boundary(r, other, signal); clock.assertCurrent();
+        check(other.adapter.advanceClock(clock) === undefined, 'invalid-adapter'); clock.assertCurrent();
+      }
+      active.consumed = r.sequence;
       return this.receipt(r, { trackId: event.trackId, clipSequence: event.clipSequence, trackSequence: event.trackSequence, trackState: status });
     }
     check(r.role === 'control' && ['pause','resume','seek','range','reconstructionComplete'].includes(r.action ?? '') && r.sequence === active.command + 1, 'control-order');
     if (r.action === 'seek' || r.action === 'range') { active.identity.timelineEpoch = r.timelineEpoch; active.consumed = 0; }
     const states: NonNullable<RecordedInputConsumerAck['trackStates']> = [];
-    for (const group of active.groups) {
-      const ctx = this.boundary(r, group, signal); ctx.assertCurrent(); const status = await group.adapter.control(ctx); ctx.assertCurrent();
-      check(['ready','gap','awaiting-resync'].includes(status), 'consumer-ack-invalid');
-      for (const t of group.tracks) states.push({ trackId: t.trackId, status });
-    }
+    await Promise.all(active.groups.map(async group => {
+      try {
+        const ctx = this.boundary(r, group, signal); ctx.assertCurrent(); const status = await group.adapter.control(ctx); ctx.assertCurrent();
+        check(['ready','gap','awaiting-resync'].includes(status), 'consumer-ack-invalid');
+        for (const t of group.tracks) states.push({ trackId: t.trackId, status });
+        progress?.({ kind: group.adapter.kind, status: 'applied' });
+      } catch (error) { progress?.({ kind: group.adapter.kind, status: 'cleanup-unverified' }); throw error; }
+    }));
+    // Receipt order is descriptor order, not asynchronous completion order.
+    states.sort((a, b) => r.tracks.indexOf(a.trackId) - r.tracks.indexOf(b.trackId));
     active.command = r.sequence; return this.receipt(r, { trackStates: states });
   }
 }

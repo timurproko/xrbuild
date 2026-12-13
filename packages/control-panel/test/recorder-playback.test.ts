@@ -20,7 +20,7 @@ function recording(id = randomUUID(), complete = false, mouse = false) {
   if (mouse) tracks.push({ ...track('mouse'), events: [] });
   return { kind: 'xrbuild-input-session', version: 3, id, createdUtc: '2026-12-11T12:00:00Z', durationMs: 100, complete, stopReason: 'synthetic', integrity: { endMs: 100, reason: complete ? null : 'verified-prefix' }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 }, tracks };
 }
-async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; supportMouse?: boolean; resynced?: boolean; legacy?: boolean; uncertain?: boolean; pauseDelay?: number } = {}) {
+async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; supportMouse?: boolean; resynced?: boolean; legacy?: boolean; uncertain?: boolean; pauseDelay?: number; targetKind?: string } = {}) {
   const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/playback-tests'); await fs.mkdir(root, { recursive: true });
   const home = await fs.mkdtemp(path.join(root, 'home-')); await fs.mkdir(path.join(home, 'recordings'));
   const doc = recording(undefined, false, options.mouse), raw = path.join(home, 'recordings', doc.id + '.json');
@@ -29,7 +29,7 @@ async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; sup
   await fs.writeFile(raw, JSON.stringify(stored).replace('[0,0,0]', '[-0,0,0]'));
   await fs.writeFile(path.join(home, 'recordings', doc.id + '.meta.json'), JSON.stringify({ version: 1, id: doc.id, name: 'Synthetic only', duration: options.legacy ? .060001 : .1, in: 0, out: options.legacy ? .060001 : .1, createdUtc: doc.createdUtc }));
   let wall = 1000, adopts = 0; const broker = new RecordedInputBroker({ now: () => wall }), input = new HandInput(), ingress = new HandFrameIngress(input, 'native'), source = new RecordedHandSource(ingress, { wallNow: () => wall });
-  const applied: any[] = [], resets: any[] = []; let descriptor: any = { targetId: 'fixture', targetEpoch: 'run', consumerEpoch: 'page', surfaceId: 'standalone', kind: 'hands', label: 'Synthetic', running: true, paused: options.paused ?? false, stateRecords: 1, supported: [{ kind: 'hands', schema: 'provider-hands-v1', mode: 'raw', enabled: true, available: true, reason: '' }, ...(options.supportMouse ? [{ kind: 'mouse', schema: 'app-mouse-v1', mode: 'default', enabled: true, available: true, reason: '' }] : [])] };
+  const applied: any[] = [], resets: any[] = []; let descriptor: any = { targetId: 'fixture', targetEpoch: 'run', consumerEpoch: 'page', surfaceId: 'standalone', kind: options.targetKind ?? 'hands', label: 'Synthetic', running: true, paused: options.paused ?? false, stateRecords: 1, supported: [{ kind: 'hands', schema: 'provider-hands-v1', mode: 'raw', enabled: true, available: true, reason: '' }, ...(options.supportMouse ? [{ kind: 'mouse', schema: 'app-mouse-v1', mode: 'default', enabled: true, available: true, reason: '' }] : [])] };
   let track: any;
   const registration = broker.registerTarget(descriptor, { async request(r) {
     if (r.role === 'adopt') { adopts++; track = r.trackDescriptors![0]; source.reset(r.positionMs, `${r.leaseId}/${r.timelineEpoch}`); }
@@ -53,7 +53,8 @@ async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; sup
   const inventory = await extensions.status(); assert.deepEqual(inventory.problems, []); const route = inventory.extensions.find(e => e.key.endsWith(':hand-recorder'))!.api;
   const call = async (action = 'state', body?: any) => { const response = await fetch(origin + route + action, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); const value = await response.json(); if (!response.ok) throw Error(value.error); return value; };
   const entry = (await call()).entries[0]; const select = () => call('select', entry), command = (action: string, fields = {}) => call(action, { id: entry.id, revision: entry.revision, ...fields });
-  return { home, raw, broker, source, applied, resets, entry, call, command, select, async disable() { await fs.writeFile(path.join(home, 'xrb-plugins.json'), JSON.stringify({ disabled: ['hand-recorder'] })); await extensions.refresh(); }, get adopts() { return adopts; }, advance(ms: number) { wall += ms; broker.tick(); }, pause(value: boolean) { descriptor = { ...descriptor, paused: value }; registration.update(descriptor); }, state: async () => (await call()).playback };
+  return { home, raw, broker, source, applied, resets, entry, call, command, select, async disable() { await fs.writeFile(path.join(home, 'xrb-plugins.json'), JSON.stringify({ disabled: ['hand-recorder'] })); await extensions.refresh(); }, addTarget() { const other = broker.registerTarget({ ...descriptor, targetId: 'other-target' }, { request() { throw Error('Ambiguous target must not be used'); } }); t.after(() => other.retire()); return other; },
+    get adopts() { return adopts; }, advance(ms: number) { wall += ms; broker.tick(); }, pause(value: boolean) { descriptor = { ...descriptor, paused: value }; registration.update(descriptor); }, state: async () => (await call()).playback };
 }
 test('actual selected reader, real broker and runtime consume ordered state/poses with one credit, causal paused seek and incomplete integrity', async t => {
   const f = await fixture(t, { mouse: true }); await f.select(); let s = await f.command('play');
@@ -70,6 +71,15 @@ test('actual selected reader, real broker and runtime consume ordered state/pose
   f.pause(false); await until(() => f.applied.some(e => !e.silent && e.event.clipSequence === 8)); f.advance(40);
   await until(async () => !(await f.state()).busy); s = await f.state(); assert.equal(s.positionMs, 100); assert.equal(s.integrity.complete, false); assert.equal(s.integrity.reason, 'verified-prefix');
   await f.command('play'); await until(() => f.adopts === 2); s = await f.state(); assert.equal(s.positionMs, 0, 'explicit Play at Out restarts In'); await f.call('stop', {});
+});
+test('existing recorder operations resolve a unique managed app and refuse ambiguous targets without a chooser', async t => {
+  const f = await fixture(t, { targetKind: 'managed-app' });
+  assert.equal((await f.call()).playbackAvailable, true);
+  const other = f.addTarget(); assert.equal((await f.call()).playbackAvailable, false);
+  await f.select(); await assert.rejects(f.command('play'), /one supported running input target/); assert.equal(f.adopts, 0);
+  other.retire(); await f.command('play'); await until(() => f.applied.length === 2);
+  assert.equal(f.adopts, 1); assert.equal(f.source.active, true);
+  await f.call('stop', {}); assert.equal(f.source.active, false);
 });
 test('v2 is normalized by the sole reader without rewriting raw bytes or loading captured settings', async t => {
   const f = await fixture(t, { legacy: true }); const before = await fs.readFile(f.raw); await f.select(); await f.command('play');

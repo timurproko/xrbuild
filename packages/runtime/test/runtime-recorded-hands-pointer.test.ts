@@ -112,7 +112,13 @@ for (const trace of recordedInputConformanceV1.cases.filter(c => c.subset === 'h
   test(`managed Runtime shared contact oracle: ${trace.id}/${action}`, async t => {
     const center = new THREE.Vector3(4, -2, 3), rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), .4);
     let point: Vec3 = [1, 1, 1], activations = 0, position = 500;
-    const f = fixture(t, { hands: { smoothing: false, prediction: false }, mapping: { mode: 'world', center, scale: 2, quaternion: rotation } }, () => Array.from({ length: 21 }, () => [...point] as Vec3));
+    const f = fixture(t, { hands: { smoothing: false, prediction: false }, mapping: { mode: 'world', center, scale: 2, quaternion: rotation } }, () => {
+      // Keep the index tip at the oracle's contact point, with straight fingers
+      // and the thumb well outside the pinch release threshold.
+      const points = openHand([point[0] + .015, point[1] - .11, point[2]]);
+      points[4] = [point[0] + .1, point[1], point[2]];
+      return points;
+    });
     const seen = new Set<number>();
     await createRecordedInputConformanceHarness({ async dispatch(operation, payload: any) {
       if (operation === 'contact-reset') {
@@ -130,6 +136,9 @@ for (const trace of recordedInputConformanceV1.cases.filter(c => c.subset === 'h
         seen.add(payload.capture); point = payload.point;
         if (action === 'return-live') await f.live(false);
         else { await f.consume(false, false, position); position += 16; }
+        // Open-finger evidence must hold after processing, not just in flags.
+        assert.equal(f.runtime.currentHands[0].pinching, false);
+        assert.equal(f.runtime.currentHands[0].grabbing, false);
       } else f.draw(); // hidden prefix/repeated capture cannot provide another publication
     }, drive() {}, snapshot() { return { activations }; } }).run(trace);
   });

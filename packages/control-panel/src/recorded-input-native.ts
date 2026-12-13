@@ -2,12 +2,12 @@
 import { randomBytes } from 'node:crypto';
 import { NATIVE_RECORDED_INPUT } from '@app/runtime/core';
 import { RECORDED_INPUT_LIMITS, RecordedInputError, recordedInputAssert as check, recordedInputCopy,
-  type RecordedInputConsumerRequest, type RecordedInputConsumerAck, type RecordedInputTarget, type RecordedInputIdentity } from '@app/runtime/recorded-input';
+  type RecordedInputConsumerRequest, type RecordedInputConsumerAck, type RecordedInputTarget, type RecordedInputIdentity, type RecordedInputKindResult } from '@app/runtime/recorded-input';
 import { ManagedRecordedInputAuthority, type ManagedInputDocumentObservation, type ManagedInputPermit, type ManagedInputRoute } from './managed-recorded-input.ts';
 import { RecordedInputBroker } from './recorded-input.ts';
 import { connectRecordedInputSocket, type NativeInputBootstrap } from './recorded-input-socket.ts';
 interface Scope { context: string; document: ManagedInputDocumentObservation; permit?: ManagedInputPermit; retired: boolean; alive: boolean; requested: boolean; registered: boolean }
-interface Pending { scope: Scope; request: RecordedInputConsumerRequest; resolve(ack: RecordedInputConsumerAck): void; reject(error: Error): void; remove(): void }
+interface Pending { scope: Scope; request: RecordedInputConsumerRequest; resolve(ack: RecordedInputConsumerAck): void; reject(error: Error): void; remove(): void; progress?: (result: RecordedInputKindResult) => void }
 export interface ManagedNativeInputOptions {
   origin: string; root: ManagedInputRoute;
   /** Core catalog/run-policy resolver, not an HTTP/page/extension registration operation. */
@@ -97,16 +97,22 @@ export class ManagedNativeInputRun {
         check(Array.isArray(p.supported) && p.supported.length <= 32 && !scope.registered, 'native-support');
         if (!p.supported.length) return; // no native/SDK kind intersection, not a production target
         scope.registered = true;
-        void this.authority!.registerConsumer(scope.permit, p.supported, { request: (r, signal) => this.request(scope, r, signal) }, p.stateRecords === 1 ? 1 : undefined, p.inputFrontiers === 1 ? 1 : undefined).catch(() => this.retire(scope)); return;
+        void this.authority!.registerConsumer(scope.permit, p.supported, { request: (r, signal, progress) => this.request(scope, r, signal, progress) }, p.stateRecords === 1 ? 1 : undefined, p.inputFrontiers === 1 ? 1 : undefined, p.kindResults === 1 ? 1 : undefined).catch(() => this.retire(scope)); return;
       }
       if (p.type === 'support') {
-        if (scope === this.current && !scope.retired && scope.alive && scope.permit && scope.registered && !this.stopping) this.authority!.updateSupport(scope.permit, p.supported as RecordedInputTarget['supported'], p.stateRecords === 1 ? 1 : undefined, p.inputFrontiers === 1 ? 1 : undefined); return;
+        if (scope === this.current && !scope.retired && scope.alive && scope.permit && scope.registered && !this.stopping) this.authority!.updateSupport(scope.permit, p.supported as RecordedInputTarget['supported'], p.stateRecords === 1 ? 1 : undefined, p.inputFrontiers === 1 ? 1 : undefined, p.kindResults === 1 ? 1 : undefined); return;
       }
       if (p.type === 'resync') {
         check(scope.permit && scope.alive && p.identity && Object.keys(p.identity).length === 5, 'consumer-ack-invalid');
         const r = p.identity as RecordedInputIdentity;
         check(r.targetId === scope.permit.targetId && r.targetEpoch === scope.permit.targetEpoch && r.consumerEpoch === scope.permit.consumerEpoch, 'consumer-ack-invalid');
         this.broker.acknowledgeLiveResync(r.targetId, r.consumerEpoch, r.leaseId, r.timelineEpoch); return;
+      }
+      if (p.type === 'kind-result') {
+        check(Number.isSafeInteger(p.id) && p.id > 0, 'native-reply');
+        const pending = this.pending.get(p.id); if (!pending || pending.scope !== scope) return;
+        check(pending.request.role !== 'consume' && p.result && Object.keys(p.result).length === 2 && text(p.result.kind) && ['applied','awaiting-live-resync','cleanup-unverified'].includes(p.result.status), 'native-reply');
+        pending.progress?.(p.result); return;
       }
       check(p.type === 'reply' && Number.isSafeInteger(p.id) && p.id > 0, 'native-reply');
       const pending = this.pending.get(p.id); if (!pending || pending.scope !== scope) return;
@@ -117,7 +123,7 @@ export class ManagedNativeInputRun {
       else pending.resolve(p.ack); // common broker alone verifies the complete applied role/identity/sequence/set
     } catch { this.close(); }
   }
-  private request(scope: Scope, value: RecordedInputConsumerRequest, signal: AbortSignal): Promise<RecordedInputConsumerAck> {
+  private request(scope: Scope, value: RecordedInputConsumerRequest, signal: AbortSignal, progress?: (result: RecordedInputKindResult) => void): Promise<RecordedInputConsumerAck> {
     try {
       const r = recordedInputCopy(value, NATIVE_RECORDED_INPUT.bytes), cleanup = r.role === 'control' && r.action === 'release';
       check(!this.closed && scope.alive && scope.permit && (!scope.retired && !this.stopping || cleanup) && !signal.aborted, 'consumer-retired');
@@ -129,7 +135,7 @@ export class ManagedNativeInputRun {
           if (!this.pending.delete(id)) return;
           signal.removeEventListener('abort', abort); this.send({ type: 'cancel', context: scope.context, id }); reject(new RecordedInputError('consumer-retired'));
         };
-        this.pending.set(id, { scope, request: r, resolve, reject, remove: () => signal.removeEventListener('abort', abort) }); signal.addEventListener('abort', abort, { once: true });
+        this.pending.set(id, { scope, request: r, resolve, reject, progress, remove: () => signal.removeEventListener('abort', abort) }); signal.addEventListener('abort', abort, { once: true });
         if (!this.send({ type: 'request', context: scope.context, id, request: r })) { abort(); this.close(); }
       });
     } catch (error) { return Promise.reject(error); }

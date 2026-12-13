@@ -20,7 +20,7 @@ const observation = { runEpoch: 'managed-run-1', browserId: 7, frameId: 'main-fr
 async function setup(t: any, options: { kinds?: string[]; enabled?: string[]; register?: boolean; paused?: boolean; first?: number | null } = {}) {
   let wall = 1000;
   const broker = new RecordedInputBroker({ now: () => wall });
-  const root = resolve('.artifacts/managed-recorded-input-tests'); mkdirSync(root, { recursive: true });
+  const root = resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/managed-recorded-input-tests'); mkdirSync(root, { recursive: true });
   const scope = { owner: 'fixture-recorder', workspace: mkdtempSync(join(root, 'home-')), signal: new AbortController().signal };
   const authority = new ManagedRecordedInputAuthority(broker, 7, { runEpoch: observation.runEpoch, root: { ...rootRoute, enabledKinds: options.enabled ?? rootRoute.enabledKinds }, children: [childRoute], paused: options.paused });
   const permit = authority.observeDocument(observation)!;
@@ -33,6 +33,7 @@ async function setup(t: any, options: { kinds?: string[]; enabled?: string[]; re
       gate(ctx) { ctx.assertCurrent(); gates.add(kind); trace.push(`gate:${kind}`); const result = hooks.get(`${kind}:gate`)?.(ctx); assert.equal(result, undefined, 'gates acquire in one synchronous boundary'); },
       async adopt(ctx) { ctx.assertCurrent(); trace.push(`adopt:${kind}`); await hooks.get(`${kind}:adopt`)?.(ctx); ctx.assertCurrent(); },
       async consume(ctx) { ctx.assertCurrent(); await hooks.get(`${kind}:consume`)?.(ctx); ctx.assertCurrent(); delivered.push(`${ctx.request.event!.trackId}:${ctx.request.event!.clipSequence}`); return 'ready'; },
+      advanceClock(ctx) { ctx.assertCurrent(); trace.push(`clock:${kind}`); assert.equal(hooks.get(`${kind}:clock`)?.(ctx), undefined); },
       async control(ctx) { ctx.assertCurrent(); await hooks.get(`${kind}:control`)?.(ctx); ctx.assertCurrent(); trace.push(`${ctx.request.action}:${kind}`); return 'ready'; },
       async release(ctx) { ctx.assertCurrent(); await hooks.get(`${kind}:release`)?.(ctx); ctx.assertCurrent(); trace.push(`release:${kind}`); if (!unready.has(kind)) gates.delete(kind); return { resynced: !unready.has(kind) }; },
     }));
@@ -141,6 +142,35 @@ test('unverified rollback retains ownership, fails closed and never claims live 
   await assert.rejects(f.adopt(), /cleanup-unverified/); assert.ok(f.gates.has('mouse'));
   assert.throws(() => f.broker.activities.capability(f.scope).reserveCapture(), /activity-busy/);
   await assert.rejects(f.adopt(), /source-busy/);
+});
+for (const failing of ['mouse','hands']) for (const action of ['pause','release'] as const) {
+  test(`mixed ${action} starts both kinds independently and reports the ${failing} failure without losing healthy cleanup`, async t => {
+    const f = await setup(t, { kinds: ['mouse','hands'] }); await f.adopt(); await f.control('reconstructionComplete');
+    const healthy = failing === 'mouse' ? 'hands' : 'mouse', gate = defer();
+    t.after(() => gate.resolve());
+    f.hooks.set(`${failing}:${action === 'release' ? 'release' : 'control'}`, async () => { await gate.promise; throw Error('named-kind-failed'); });
+    const pending = f.control(action);
+    const rejected = action === 'pause' ? assert.rejects(pending, /named-kind-failed/) : undefined;
+    await flush();
+    assert.ok(f.trace.includes(`${action}:${healthy}`), 'the named operation actually applied to the healthy sink before the other receipt');
+    assert.equal(f.state.kindResults!.find(k => k.kind === healthy)!.status, 'applied');
+    assert.equal(f.state.kindResults!.find(k => k.kind === failing)!.status, 'pending');
+    if (action === 'release') assert.equal(f.gates.has(healthy), false, 'healthy live gate returns independently');
+    gate.resolve();
+    if (rejected) await rejected; else assert.equal((await pending).reason, 'cleanup-unverified');
+    assert.equal(f.state.phase, 'failed'); assert.ok(f.state.failedKinds!.includes(failing));
+    assert.equal(f.state.kindResults!.find(k => k.kind === healthy)!.status, 'applied');
+    assert.equal(f.gates.has(healthy), false, 'shared failure promptly cleans up the other kind');
+    assert.equal(f.state.credit, 0, 'an incomplete clip cannot continue');
+  });
+}
+test('other-kind sampled clocks advance only after the actual consuming sink applies the shared event', async t => {
+  const f = await setup(t, { kinds: ['mouse','hands'] }); await f.adopt(); await f.control('reconstructionComplete');
+  const gate = defer(); let clocks = 0;
+  f.hooks.set('mouse:consume', () => gate.promise);
+  f.hooks.set('hands:clock', b => { assert.equal(b.request.event!.trackId, 'mouse'); assert.deepEqual(b.tracks.map(t => t.kind), ['hands']); clocks++; });
+  const pending = f.send(events[0], null); await flush(); assert.equal(clocks, 0, 'enqueue is not an applied clock boundary');
+  gate.resolve(); await pending; assert.equal(clocks, 1); assert.deepEqual(f.delivered, ['mouse:1']);
 });
 test('release with unverified producer state remains awaiting live resync', async t => {
   const f = await setup(t); await f.adopt(); f.unready.add('keyboard');

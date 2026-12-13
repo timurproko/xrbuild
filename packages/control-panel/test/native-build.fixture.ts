@@ -13,10 +13,11 @@ import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 
 test('real native compiler builds cached host and both origins against selected SDK/dependencies without product writes', { skip: process.platform !== 'win32', timeout: 240_000 }, async t => {
   const artifacts = path.resolve(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts')); await fs.mkdir(artifacts, { recursive: true });
-  // Cache/runtime paths are canonical; compare them to the same spelling with an 8.3 test root.
-  const root = await fs.realpath(await fs.mkdtemp(path.join(artifacts, 'native-compiler-')));
+  // Keep the actual canonical tool paths short too: an 8.3 caller alias alone is
+  // expanded by containment checks before CMake creates its nested compiler probe.
+  const root = await fs.realpath(await fs.mkdtemp(path.join(artifacts, 'n-')));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
-  const core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const core = path.join(root, 'c'), workspace = path.join(root, 'u');
   async function write(file: string, text: string) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, text); }
   await write(path.join(core, 'native/plugin-sdk/include/fixture-sdk.h'), '#define FIXTURE_SDK 7\n');
   await fs.copyFile(path.join(REPO, 'native/plugin-sdk/include/xrb_plugin.h'), path.join(core, 'native/plugin-sdk/include/xrb_plugin.h'));

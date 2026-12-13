@@ -12,7 +12,7 @@ export async function createPanelExtension(context) {
   const library = new RecordingLibrary(context.workspace, { active: () => capture.activeId ?? playback?.activeId ?? null });
   const capability = context.capabilities?.recordedInputV1;
   const currentTarget = () => {
-    const targets = capability?.targets().targets.filter(t => t.running && t.kind === 'hands') ?? [];
+    const targets = capability?.targets().targets.filter(t => t.running && (t.kind === 'hands' || t.kind === 'managed-app')) ?? [];
     return targets.length === 1 ? targets[0] : null;
   };
   if (capability?.version === 1) playback = new RecordingPlayback({ api, library, capability, signal: context.signal, currentTarget,

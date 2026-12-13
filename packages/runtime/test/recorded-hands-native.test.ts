@@ -61,6 +61,15 @@ test('delayed next observation: 0 → wall/sample 32 → next at 16 clamps at ne
   assert.equal(r.ack.sequence, 2); f.advance(1000); assert.deepEqual(f.adapter.sample(), [], 'no known successor: ordinary hand support expires');
   f.driver.dispose(); f.adapter.dispose();
 });
+test('a missing other-kind event clamps hand input time on the shared clock, not the later hand frontier', async () => {
+  const f = fixture(); await f.adopt(); await f.complete();
+  await f.request('consume', { event: f.event(0), nextInputOffsets: { mouse: 2, hands: 16 } });
+  f.advance(32); f.adapter.sample(); assert.equal(f.adapter.source.inputTime, 1002, 'missing mouse 2 cannot let hands advance to 16');
+  const request = { ...identity, role: 'consume' as const, sequence: 2, tracks: [track.trackId], positionMs: 2, inMs: 0, outMs: 10000, nextInputOffsets: { mouse: 4, hands: 16 } };
+  f.adapter.advanceClock!({ request, tracks: [track], signal: new AbortController().signal, assertCurrent() {} });
+  f.advance(32); f.adapter.sample(); assert.equal(f.adapter.source.inputTime, 1004);
+  f.driver.dispose(); f.adapter.dispose();
+});
 test('Pause freezes the source/hold; seek warm-up emits no history; release awaits post-Resume fresh live', async () => {
   const f = fixture(); await f.adopt(); await f.complete();
   await f.request('consume', { event: f.event(0), nextInputOffsets: { hands: 16 } }); const before = f.adapter.sample();
@@ -74,6 +83,17 @@ test('Pause freezes the source/hold; seek warm-up emits no history; release awai
   f.advance(1); assert.equal(f.adapter.live(2,f.now(),0), false); f.pause(false); f.advance(1);
   assert.equal(f.adapter.live(2,f.now(),0), false); assert.equal(f.adapter.live(3,f.now(),0), true);
   assert.equal(f.sent.at(-1).type, 'resync'); f.driver.dispose(); f.adapter.dispose();
+});
+test('native cleanup of a tentative kind cancels live ingress even before the deferred mixed adopt reaches Runtime', () => {
+  const f = fixture();
+  const frame = decodeMessage(handsMessage([{ id: 9, pinch: true, grabbing: true }], f.now())) as HandsMessage;
+  assert.ok(f.ingress.push('native', frame, f.now(), f.ingress.generation));
+  assert.equal(f.input.sample(f.now()).length, 1); assert.equal(f.adapter.active, false);
+  f.deliver({ type: 'hands-lost', token: 42 });
+  assert.equal(f.adapter.active, false, 'no fabricated replay adoption'); assert.ok(f.reset > 0);
+  assert.deepEqual(f.input.sample(f.now()), []);
+  assert.deepEqual(f.sent.at(-1), { version: 1, type: 'hands', slot: 'cancel', token: 42, done: true });
+  f.driver.dispose(); f.adapter.dispose();
 });
 test('native-owned lane loss releases the runtime and answers its exact token without render/control ACK', async () => {
   const f = fixture(); await f.adopt(); await f.complete(); await f.request('consume', { event: f.event(0), nextInputOffsets: {} });

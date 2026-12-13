@@ -6,6 +6,7 @@
 #include <iostream>
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 namespace {
 class App : public CefApp {
@@ -25,20 +26,23 @@ class FixtureClient : public HostClient {
  public:
   using HostClient::HostClient;
   bool holdGuard = false, holdReplies = false;
+  std::string holdKind; // fixture-only per-kind receipt fault, never production authority
   struct Held { CefRefPtr<CefBrowser> browser; CefRefPtr<CefFrame> frame; CefProcessId source; CefRefPtr<CefProcessMessage> message; };
   std::vector<Held> held;
   size_t flush() { auto queue = std::move(held); held.clear(); for (auto& h : queue) HostClient::OnProcessMessageReceived(h.browser, h.frame, h.source, h.message); return queue.size(); }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
     const auto name = message->GetName().ToString();
-    if (holdReplies && name == "recorded-input-packet") {
+    if ((holdReplies || !holdKind.empty()) && name == "recorded-input-packet") {
       const auto args = message->GetArgumentList();
       try {
-        if (args->GetSize() == 4 && recordedinput::parseLaneJson(args->GetString(3).ToString()).value("type", "") == "reply") {
+        const auto packet = args->GetSize() == 4 ? recordedinput::parseLaneJson(args->GetString(3).ToString()) : recordedinput::Json::object();
+        const auto type = packet.value("type", "");
+        if (type == "reply" || type == "kind-result" && (holdKind.empty() || holdKind == "both" || packet.at("result").value("kind", "") == holdKind)) {
           held.push_back({browser, frame, source, message->Copy()}); std::cout << "@fixture consumer-held" << std::endl; return true;
         }
       } catch (...) {} // malformed packets still reach the real protocol validator
     }
-    if (holdGuard && name.starts_with("recorded-input-") && (name.ends_with("-armed") || name.ends_with("-done"))) {
+    if ((holdGuard || !holdKind.empty() && (holdKind == "both" || name.starts_with("recorded-input-" + holdKind + "-"))) && name.starts_with("recorded-input-") && (name.ends_with("-armed") || name.ends_with("-done"))) {
       held.push_back({browser, frame, source, message->Copy()}); std::cout << "@fixture guard-held" << std::endl; return true;
     }
     return HostClient::OnProcessMessageReceived(browser, frame, source, message);
@@ -81,14 +85,24 @@ int main(int argc, char** argv) {
   const auto deadline = GetTickCount64() + 45000;
   // Fixture-only stdin commands stand in for the presenter (live window mouse) and app focus loss.
   HANDLE input = GetStdHandle(STD_INPUT_HANDLE); std::string pending;
+  std::vector<uint8_t> liveHands; ULONGLONG nextHands = 0;
+  const auto publishLiveHands = [&] {
+    if (liveHands.empty()) return;
+    const double capture = channel::hostTimeMs();
+    std::memcpy(liveHands.data(), &capture, sizeof(capture));
+    chan.publish(channel::kHands, liveHands.data(), liveHands.size());
+  };
   auto command = [&](const std::string& line) {
     int x = 0, y = 0; char kind[16] = {};
-    if (line.starts_with("hands-hex ")) {
-      const auto hex = line.substr(10);
+    if (line == "hands-stream-stop") { liveHands.clear(); std::cout << "@fixture hands-stream-stop" << std::endl; return; }
+    if (line.starts_with("hands-hex ") || line.starts_with("hands-stream-hex ")) {
+      const bool stream = line.starts_with("hands-stream-hex ");
+      const auto hex = line.substr(stream ? 17 : 10);
       if (hex.size() < 32 || hex.size() > 2048 || hex.size() % 2) return;
       std::vector<uint8_t> payload;
       for (size_t i = 0; i < hex.size(); i += 2) payload.push_back(static_cast<uint8_t>(std::stoul(hex.substr(i, 2), nullptr, 16)));
-      chan.publish(channel::kHands, payload.data(), payload.size());
+      if (stream) { liveHands = std::move(payload); publishLiveHands(); nextHands = GetTickCount64() + 16; }
+      else chan.publish(channel::kHands, payload.data(), payload.size());
       std::cout << "@fixture hands-published" << std::endl; return;
     }
     if (line == "pause-on" || line == "pause-off") {
@@ -97,7 +111,8 @@ int main(int argc, char** argv) {
     }
     if (line == "guard-hold" || line == "guard-release") { client->holdGuard = line == "guard-hold"; std::cout << "@fixture " << line << std::endl; return; }
     if (line == "consumer-hold" || line == "consumer-release") { client->holdReplies = line == "consumer-hold"; std::cout << "@fixture " << line << std::endl; return; }
-    if (line == "guard-flush") { client->holdGuard = client->holdReplies = false; std::cout << "@fixture guard-flush " << client->flush() << std::endl; return; }
+    if (line.starts_with("kind-hold ")) { client->holdKind = line.substr(10); std::cout << "@fixture kind-hold " << client->holdKind << std::endl; return; }
+    if (line == "guard-flush") { client->holdGuard = client->holdReplies = false; client->holdKind.clear(); std::cout << "@fixture guard-flush " << client->flush() << std::endl; return; }
     if (int ms = 0; sscanf_s(line.c_str(), "takeover-deadline %d", &ms) == 1) { client->recordedInputLane->setTakeoverDeadline(ms); std::cout << "@fixture takeover-deadline" << std::endl; return; }
     if (line == "focus-lost") { client->recordedInputLane->inputFocusLost(); std::cout << "@fixture focus-lost" << std::endl; return; }
     if (sscanf_s(line.c_str(), "live-%15s %d %d", kind, static_cast<unsigned>(sizeof(kind)), &x, &y) != 3) return;
@@ -115,6 +130,7 @@ int main(int argc, char** argv) {
   };
   while (!done && GetTickCount64() < deadline) {
     CefDoMessageLoopWork();
+    if (!liveHands.empty() && GetTickCount64() >= nextHands) { publishLiveHands(); nextHands = GetTickCount64() + 16; }
     DWORD available = 0;
     if (input && input != INVALID_HANDLE_VALUE && PeekNamedPipe(input, nullptr, 0, nullptr, &available, nullptr) && available) {
       char buffer[256]; DWORD read = 0;

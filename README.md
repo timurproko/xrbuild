@@ -171,6 +171,7 @@ Publisher has local and explicitly configured production destinations. Optional 
 User configuration, certificates, history, hand calibration/preferences and recordings stay in the selected workspace.
 Hands has no generated preview or automatic source fallback; the optional native Synthetic source is an ordinary provider.
 The core [Hands page](docs/hands.md) keeps recording playback and global settings; camera calibration is extracted separately.
+The [Input recorder](docs/recorded-input.md#managed-mixed-input) can replay a clip's mouse and hand tracks together into one authorized running app through the existing transport. Both share ordering and time, while each kind returns live input independently after cleanup. Keyboard/text replay remains deferred.
 Optional models/device runtimes are not shipped or implicitly downloaded/started.
 `check:types` validates public production TypeScript with an exact pinned strict no-emit toolchain; `test` runs it first.
 Private and embedded package workspaces stay independently installed and are not enrolled by this check.

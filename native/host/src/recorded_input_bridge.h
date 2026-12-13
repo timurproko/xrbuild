@@ -63,6 +63,7 @@ class RendererBridge : public CefV8Handler {
   int browserId_;
   std::string frameId_;
   std::set<uint64_t> pending_;
+  std::map<uint64_t, std::set<std::string>> results_; // one bounded applied result per kind/operation
   bool released_ = false, bound_ = false, readySent_ = false, supportPending_ = false, resyncAllowed_ = false, faultSent_ = false;
   uint64_t handsToken_ = 0; // the one exact runtime-owned cancellation guard
   bool slots_[2][2] = {}; // per managed kind: one data and one reserved cancellation association

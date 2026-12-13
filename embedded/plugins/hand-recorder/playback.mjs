@@ -3,7 +3,6 @@ import { playbackNormalizer } from './playback-normalize.mjs';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 // Immediately preceding finite double: the reader's inclusive checkpoint lookup must stay strictly before P.
 const before = p => { const v = new DataView(new ArrayBuffer(8)); v.setFloat64(0, p); v.setBigUint64(0, v.getBigUint64(0) - 1n); return v.getFloat64(0); };
-const MOUSE_HISTORY_RECORDS = 65536;
 const superseded = () => Object.assign(Error('Playback request superseded'), { superseded: true });
 /** Backend orchestration only: no parsing/indexing, provider control, renderer or per-track payload queues. */
 export class RecordingPlayback {
@@ -84,15 +83,23 @@ export class RecordingPlayback {
     this.check(generation); const iterator = this.iterator; if (!iterator || this.readWork) throw Error('Playback reader concurrency');
     const work = iterator.next(); this.readWork = work;
     let result; try { result = await work; } finally { if (this.readWork === work) this.readWork = null; }
-    this.check(generation); return result.done ? null : this.normalizer.event(result.value);
+    this.check(generation);
+    if (result.done) return null;
+    const event = this.normalizer.event(result.value);
+    const timing = this.reader.frontiers?.();
+    if (this.frontierMode && !timing && new Set(this.normalizer.tracks.filter(t => this.normalizer.admitted.includes(t.trackId)).map(t => t.kind)).size > 1) throw Error('Mixed playback requires reader timing frontiers');
+    return { event, ...(this.frontierMode ? { inputOffsets: this.normalizer.frontiers(timing ?? { [event.trackId]: event.offsetMs }) } : {}) };
   }
   async peek(generation, positionMs, outMs) {
     await this.settleIterator(); this.check(generation);
     this.iterator = this.reader.events({ trackIds: this.normalizer.admitted, fromMs: positionMs, toMs: outMs })[Symbol.asyncIterator]();
-    try { return (await this.next(generation))?.offsetMs ?? null; } finally { await this.settleIterator(); }
+    try {
+      const first = await this.next(generation);
+      return { firstOffsetMs: first?.event.offsetMs ?? null, ...(this.frontierMode ? { firstInputOffsets: first?.inputOffsets ?? {} } : {}) };
+    } finally { await this.settleIterator(); }
   }
   async start(generation) {
-    const target = this.currentTarget(); if (!target) throw Error('Start a supported standalone Hands session first');
+    const target = this.currentTarget(); if (!target) throw Error('Start one supported running input target first');
     // Commands are serialized: this preflight owns all installed IO/lease resources until
     // reconstruction commits them to the pump. Even supersession must await that cleanup.
     let committed = false;
@@ -107,15 +114,15 @@ export class RecordingPlayback {
       this.reader = await this.openRecording(this.library.paths(this.selected.id).raw); this.readerClose = null; this.pinnedHash = this.reader.hash; this.check(generation);
       const h = this.reader.header;
       if (h.id !== this.selected.id || !/^[a-f0-9]{64}$/.test(this.reader.hash) || Math.abs(h.durationMs - this.selected.duration * 1000) > .000001 || this.selected.out * 1000 > h.durationMs + .000001) throw Error('Recording metadata does not match the verified file');
-      this.normalizer = playbackNormalizer(this.api, this.reader, target); this.metrics.reader = this.reader.stats;
+      this.normalizer = playbackNormalizer(this.api, this.reader, target); this.frontierMode = target.inputFrontiers === 1; this.metrics.reader = this.reader.stats;
       // Exhaust a single bounded iterator to verify every admitted normalized envelope before gating input.
       this.iterator = this.reader.events({ trackIds: this.normalizer.admitted })[Symbol.asyncIterator]();
       while (await this.next(generation)) {} await this.settleIterator(); this.check(generation);
       const current = await this.library.entry(this.selected.id); this.check(generation); if (current.revision !== this.selected.revision) throw Error('Recording changed; reload before playback');
       const inMs = this.selected.in * 1000, outMs = Math.min(h.durationMs, this.selected.out * 1000);
-      const positionMs = this.positionMs >= outMs ? inMs : Math.max(inMs, this.positionMs), firstOffsetMs = await this.peek(generation, positionMs, outMs);
+      const positionMs = this.positionMs >= outMs ? inMs : Math.max(inMs, this.positionMs), first = await this.peek(generation, positionMs, outMs);
       this.check(generation); this.lease = await this.capability.adopt({ requestId: randomUUID(), targetId: target.targetId, targetEpoch: target.targetEpoch, consumerEpoch: target.consumerEpoch,
-        clipId: h.id, tracks: this.normalizer.tracks, durationMs: h.durationMs, inMs, outMs, positionMs, firstOffsetMs,
+        clipId: h.id, tracks: this.normalizer.tracks, durationMs: h.durationMs, inMs, outMs, positionMs, ...first,
         integrity: { complete: h.complete, endMs: h.integrity.endMs, reason: h.integrity.reason } });
       this.core(); this.check(generation); await this.reconstruct(generation, positionMs, outMs);
       committed = true;
@@ -145,30 +152,36 @@ export class RecordingPlayback {
     if (!this.reader) { this.reader = await this.openRecording(this.library.paths(this.selected.id).raw); this.readerClose = null; if (this.reader.hash !== this.pinnedHash) throw Error('Recording changed while pinned'); this.check(generation); }
     const checkpoints = [];
     for (const trackId of this.normalizer.admitted) { const checkpoint = await this.historyCheckpoint(trackId, positionMs); this.check(generation); checkpoints.push({ trackId, state: checkpoint.state }); }
-    const firstOffsetMs = await this.peek(generation, positionMs, outMs);
-    this.check(generation); await this.control(action, { positionMs, inMs, outMs, firstOffsetMs, checkpoints }, generation);
+    const first = await this.peek(generation, positionMs, outMs);
+    this.check(generation); await this.control(action, { positionMs, inMs, outMs, ...first, checkpoints }, generation);
     if (this.pump) await this.pump.catch(() => {}); this.check(generation);
     await this.reconstruct(generation, positionMs, outMs);
   }
-  /** Hands keeps its inclusive lookup; mouse history starts at the latest checkpoint strictly before P. */
+  /** Each registered policy owns its checkpoint semantics, not the scheduler. */
   async historyCheckpoint(trackId, positionMs) {
-    if (this.normalizer.kind !== 'mouse') return this.reader.checkpoint(trackId, positionMs);
+    if (this.normalizer.plans.get(trackId).checkpoint !== 'strict-before') return this.reader.checkpoint(trackId, positionMs);
     if (positionMs <= 0) return { offsetMs: 0, state: this.reader.tracks.find(t => t.trackId === trackId).initialState };
     return this.reader.checkpoint(trackId, before(positionMs));
   }
   async reconstruct(generation, positionMs, outMs) {
     await this.settleIterator(); this.check(generation);
-    const mouse = this.normalizer.kind === 'mouse';
-    let fromMs = Math.max(0, positionMs - 1000);
-    if (mouse) { fromMs = positionMs; for (const trackId of this.normalizer.admitted) { fromMs = Math.min(fromMs, (await this.historyCheckpoint(trackId, positionMs)).offsetMs); this.check(generation); } }
-    // Mouse replays every transition from its checkpoint (including the whole equal-offset group) silently.
+    const plans = new Map();
+    for (const trackId of this.normalizer.admitted) {
+      const policy = this.normalizer.plans.get(trackId);
+      const fromMs = policy.windowMs === null ? (await this.historyCheckpoint(trackId, positionMs)).offsetMs : Math.max(0, positionMs - policy.windowMs);
+      this.check(generation); plans.set(trackId, { policy, fromMs, count: 0 });
+    }
+    // Iterate once in global order, but admit only each policy's own causal history.
+    const fromMs = Math.min(positionMs, ...[...plans.values()].map(p => p.fromMs));
     this.iterator = this.reader.events({ trackIds: this.normalizer.admitted, fromMs, toMs: positionMs })[Symbol.asyncIterator]();
-    let count = 0; const deadline = this.now() + 5000;
+    const deadline = this.now() + 5000;
     try {
       for (;;) {
-        const event = await this.next(generation); if (!event) break;
-        if (mouse && (this.now() > deadline || ++count > MOUSE_HISTORY_RECORDS)) throw Error('Mouse reconstruction exceeds its bounded history');
-        if (this.now() > deadline || event.data.type === 'hands' && ++count > 2000) throw Error('Hand reconstruction exceeds its bounded allowance');
+        const item = await this.next(generation); if (!item) break;
+        const event = item.event, plan = plans.get(event.trackId);
+        if (this.now() > deadline) throw Error(plan.policy.error);
+        if (event.offsetMs < plan.fromMs) continue;
+        if (plan.policy.counts(event.data) && ++plan.count > plan.policy.maxRecords) throw Error(plan.policy.error);
         const s = this.core(); this.lease = await this.capability.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: s.consumedSequence + 1, event, nextOffsetMs: null, phase: 'reconstruct' });
         this.check(generation);
       }
@@ -208,7 +221,7 @@ export class RecordingPlayback {
       while (current) {
         const next = await this.next(generation); this.metrics.lookahead = next ? 1 : 0; this.metrics.maxLookahead = Math.max(this.metrics.maxLookahead, this.metrics.lookahead);
         this.check(generation); if (!next) await this.finishFile(generation); this.check(generation); const s = this.core();
-        const request = { leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: s.consumedSequence + 1, event: current, nextOffsetMs: next?.offsetMs ?? null, phase: 'play' };
+        const request = { leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: s.consumedSequence + 1, event: current.event, nextOffsetMs: next?.event.offsetMs ?? null, ...(this.frontierMode ? { nextInputOffsets: next?.inputOffsets ?? {} } : {}), phase: 'play' };
         this.metrics.pending = 1; this.metrics.maxPending = 1;
         try { const state = await this.receipt(request, generation); this.check(generation); this.lease = state; this.positionMs = state.positionMs; this.revision++; }
         finally { this.metrics.pending = 0; }

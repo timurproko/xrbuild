@@ -13,9 +13,10 @@ import { effectiveInputFingerprint, effectiveProjectOutput } from '../src/embedd
 test('normal embedded workflow builds the real public launcher with frozen public dependencies and no product writes', { timeout: 180000 }, async t => {
   const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
-  // Native containment checks use canonical paths, including when XRB_TEST_ROOT is an 8.3 alias.
-  const root = await fs.realpath(await fs.mkdtemp(path.join(scratch, 'public-project-workflow-')));
-  const workspace = path.join(root, 'integration'), projects = path.join(root, 'projects');
+  // Containment still uses canonical paths. Short actual directory names leave room
+  // for the copied dependency graph and nested bundler executables on Windows.
+  const root = await fs.realpath(await fs.mkdtemp(path.join(scratch, 'e-')));
+  const workspace = path.join(root, 'i'), projects = path.join(root, 'p');
   await fs.mkdir(workspace); await fs.mkdir(projects);
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const before = (await buildInventory(path.join(REPO, 'embedded'))).fingerprint;

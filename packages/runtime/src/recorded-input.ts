@@ -44,6 +44,8 @@ export interface RecordedInputTarget {
   stateRecords?: 1;
   /** Additive consumer-clock frontier protocol; capability version remains 1. */
   inputFrontiers?: 1;
+  /** Independent native kind-result receipts; required for mixed production playback. */
+  kindResults?: 1;
   supported: { kind: string; schema: string; mode: string; enabled: boolean; available: boolean; reason: string }[];
 }
 export interface RecordedInputIdentity { targetId: string; targetEpoch: string; consumerEpoch: string; leaseId: string; timelineEpoch: number }
@@ -54,14 +56,16 @@ export interface RecordedInputAdopt {
   tracks: RecordedInputTrack[]; durationMs: number; inMs: number; outMs: number; positionMs: number;
   /** First admitted event at/after position, or null for a declared empty tail. No reader is called by core. */
   firstOffsetMs: number | null;
+  /** Optional complete kind → first unconsumed offset map (empty/exhausted kinds omitted). */
+  firstInputOffsets?: Record<string, number>;
   /** Omitted for complete normalized fixtures/legacy clips; never bypass reader verification for files. */
   integrity?: RecordedInputIntegrity;
 }
-export interface RecordedInputSend { leaseId: string; consumerEpoch: string; timelineEpoch: number; deliverySequence: number; event: RecordedInputEvent; nextOffsetMs: number | null; phase: 'play' | 'reconstruct' }
+export interface RecordedInputSend { leaseId: string; consumerEpoch: string; timelineEpoch: number; deliverySequence: number; event: RecordedInputEvent; nextOffsetMs: number | null; phase: 'play' | 'reconstruct'; nextInputOffsets?: Record<string, number> }
 export interface RecordedInputControl {
   leaseId: string; consumerEpoch: string; timelineEpoch: number; commandId: number;
   action: 'pause' | 'resume' | 'seek' | 'range' | 'reconstructionComplete' | 'end' | 'release';
-  positionMs?: number; inMs?: number; outMs?: number; firstOffsetMs?: number | null;
+  positionMs?: number; inMs?: number; outMs?: number; firstOffsetMs?: number | null; firstInputOffsets?: Record<string, number>;
   checkpoints?: { trackId: string; state: unknown }[];
 }
 /** Shared core consumer boundary. Registration remains core-only, not an extension operation. */
@@ -81,11 +85,15 @@ export interface RecordedInputConsumerAck extends RecordedInputIdentity {
   /** Only a release/resync ACK can claim the actual live producer state is ready. */
   resynced?: boolean;
 }
-export interface RecordedInputConsumer { request(request: RecordedInputConsumerRequest, signal: AbortSignal): Promise<RecordedInputConsumerAck> }
+export interface RecordedInputKindResult { kind: string; status: 'pending' | 'applied' | 'awaiting-live-resync' | 'cleanup-unverified' }
+/** Core-only applied progress; not event credit or an extension operation. */
+export interface RecordedInputConsumer { request(request: RecordedInputConsumerRequest, signal: AbortSignal, progress?: (result: RecordedInputKindResult) => void): Promise<RecordedInputConsumerAck> }
 export interface RecordedInputState extends RecordedInputIdentity {
   version: 1; revision: number; phase: 'adopting' | 'reconstructing' | 'playing' | 'paused' | 'buffering' | 'releasing' | 'awaiting-live-resync' | 'realtime' | 'failed';
   reason: string; paused: boolean; positionMs: number; inMs: number; outMs: number; durationMs: number; integrity: RecordedInputIntegrity;
   admitted: string[]; unsupported: string[]; consumedSequence: number; commandId: number; credit: number;
+  kindResults?: RecordedInputKindResult[];
+  failedKinds?: string[];
   tracks: { trackId: string; sequence: number; clipSequence: number; status: 'reconstructing' | 'ready' | 'gap' | 'awaiting-resync' }[];
 }
 export interface RecordedInputV1 {

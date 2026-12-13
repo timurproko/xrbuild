@@ -168,7 +168,25 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Re-reviewed fixture-only delayed consumer replies in recorded_input_cef_main.cpp: the real
 // four-field renderer envelope is retained and flushed through HostClient's ordinary validator.
 // This tests absent/late applied hand receipts without changing production input or native recipes.
-export const REVIEWED_PREREQUISITE_PRODUCER = '14bf7f41d0363e6c8120ec2f185530c7a36a75ab9b344b255ee91de6bd26cf12';
+// Reviewed for mixed per-kind applied progress in recorded_input_bridge.{cpp,h}: bounded
+// operation/kind receipts end each kind's original cleanup independently, ignore late results,
+// and initiate surviving-kind cleanup on shared playback failure. Negotiated bind support
+// preserves older single-kind peers. Fixture-only selective receipt faults and the two-active-
+// kind lane matrix exercise independent deadlines; prerequisite consumers/resources/recipes
+// and production input injection remain unchanged.
+// Re-reviewed compatibility fix: consumerBinding preserves the legacy three-field bind;
+// ready's request marker is distinct from confirmed kindResults support. Only new peers
+// receive a separate confirmation; older hosts/runtimes retain single-kind behavior.
+// Re-reviewed terminal audit: recorded_lane.h notifies unverified owned endings even
+// without a transaction, before per-transaction diagnostics. BrowserBridge starts sibling
+// cleanup there (focus loss, abandon/navigation/cancel included), retaining original tokens
+// and deadlines. Faults initiate bounded cleanup; verified siblings and already-ended kinds
+// are not re-ended. The pure no-transaction regression and real CEF focus matrix cover this.
+// Reviewed fixture-only continuous live publication in recorded_input_cef_main.cpp:
+// a bounded selected synthetic pose receives a new native capture timestamp at 60 Hz,
+// with explicit Stop. HTTP chooses pose, not historical time; real live-channel support
+// can remain continuous under fixture load. No production source, gate, recipe or resource changes.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'fef4aa4c80ce5af4cd4c57a32455215396c9aedba21232dd457a58bb03c77a84';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

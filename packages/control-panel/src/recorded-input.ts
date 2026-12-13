@@ -5,7 +5,7 @@ import { realpathSync, lstatSync, mkdirSync, openSync, writeFileSync, fsyncSync,
 import { RecordedInputClock } from '@app/runtime/recorded-input-source';
 import { RecordedInputCodecs, RecordedInputError, RECORDED_INPUT_LIMITS, recordedInputAssert as check, recordedInputCopy, recordedInputTrack,
   type RecordedInputIdentity, type RecordedInputTarget, type RecordedInputAdopt, type RecordedInputSend, type RecordedInputControl, type RecordedInputState, type RecordedInputV1, type RecordedInputTrack,
-  type RecordedInputConsumer, type RecordedInputConsumerRequest, type RecordedInputConsumerAck } from '@app/runtime/recorded-input';
+  type RecordedInputConsumer, type RecordedInputConsumerRequest, type RecordedInputConsumerAck, type RecordedInputKindResult } from '@app/runtime/recorded-input';
 export type { RecordedInputConsumer, RecordedInputConsumerRequest, RecordedInputConsumerAck } from '@app/runtime/recorded-input';
 
 export interface InputActivityScope { owner: string; workspace: string; signal: AbortSignal }
@@ -53,7 +53,7 @@ interface Lease {
   scope: InputActivityScope; target: Target; id: string; timeline: number; revision: number; phase: RecordedInputState['phase']; reason: string; paused: boolean;
   integrity: RecordedInputState['integrity']; duration: number; inMs: number; outMs: number; clock: RecordedInputClock; admitted: RecordedInputTrack[]; unsupported: string[];
   progress: Map<string, { sequence: number; clipSequence: number; status: RecordedInputState['tracks'][number]['status'] }>;
-  consumed: number; lastClip: number; lastOffset: number; command: number;
+  consumed: number; lastClip: number; lastOffset: number; command: number; inputOffsets?: Record<string, number>; kindResults: Map<string, RecordedInputKindResult['status']>; failedKinds: Set<string>;
   lastReceipt?: { fingerprint: string; state: RecordedInputState }; lastControl?: { fingerprint: string; state: RecordedInputState };
   pending?: Pending; operations: Set<{ abort: AbortController; deadline: number }>; controlBusy: boolean; dueSince: number | null; reconstructDeadline: number | null;
   freeActivity(): void; removeOwner(): void; releaseWork?: Promise<RecordedInputState>;
@@ -125,7 +125,7 @@ export class RecordedInputBroker {
   }
   private descriptor(value: RecordedInputTarget) {
     const d = recordedInputCopy(value, 32768);
-    check(d && Object.keys(d).every(k => ['targetId','targetEpoch','consumerEpoch','surfaceId','label','kind','running','paused','supported','stateRecords','inputFrontiers'].includes(k)) && (d.inputFrontiers === undefined || d.inputFrontiers === 1) && (d.stateRecords === undefined || d.stateRecords === 1) && [d.targetId,d.targetEpoch,d.consumerEpoch,d.surfaceId,d.label,d.kind].every(text) && typeof d.running === 'boolean' && typeof d.paused === 'boolean' && Array.isArray(d.supported) && d.supported.length > 0 && d.supported.length <= 32, 'invalid-target');
+    check(d && Object.keys(d).every(k => ['targetId','targetEpoch','consumerEpoch','surfaceId','label','kind','running','paused','supported','stateRecords','inputFrontiers','kindResults'].includes(k)) && (d.kindResults === undefined || d.kindResults === 1) && (d.inputFrontiers === undefined || d.inputFrontiers === 1) && (d.stateRecords === undefined || d.stateRecords === 1) && [d.targetId,d.targetEpoch,d.consumerEpoch,d.surfaceId,d.label,d.kind].every(text) && typeof d.running === 'boolean' && typeof d.paused === 'boolean' && Array.isArray(d.supported) && d.supported.length > 0 && d.supported.length <= 32, 'invalid-target');
     const seen = new Set<string>();
     for (const s of d.supported) { const key = `${s.kind}/${s.schema}/${s.mode}`; check(!seen.has(key) && Object.keys(s).length === 6 && [s.kind,s.schema,s.mode].every(text) && typeof s.enabled === 'boolean' && typeof s.available === 'boolean' && typeof s.reason === 'string' && s.reason.length <= 160 && (!s.available || this.codecs.get(s.kind, s.schema)), 'invalid-target'); seen.add(key); }
     return d;
@@ -145,19 +145,33 @@ export class RecordedInputBroker {
     return l;
   }
   private identity(l: Lease): RecordedInputIdentity { const d = l.target.descriptor; return { targetId: d.targetId, targetEpoch: d.targetEpoch, consumerEpoch: d.consumerEpoch, leaseId: l.id, timelineEpoch: l.timeline }; }
-  private state(l: Lease): RecordedInputState { return recordedInputCopy({ ...this.identity(l), version: 1 as const, revision: l.revision, phase: l.phase, reason: l.reason, paused: l.paused, positionMs: l.clock.position(), inMs: l.inMs, outMs: l.outMs, durationMs: l.duration, integrity: l.integrity, admitted: l.admitted.map(t => t.trackId), unsupported: l.unsupported, consumedSequence: l.consumed, commandId: l.command, credit: !l.pending && !l.controlBusy && ['reconstructing','playing','paused','buffering'].includes(l.phase) ? 1 : 0, tracks: [...l.progress].map(([trackId,p]) => ({ trackId, ...p })) }); }
-  private frontiers(l: Lease, next: number | null): Pick<RecordedInputConsumerRequest, 'nextInputOffsets'> {
+  private state(l: Lease): RecordedInputState { return recordedInputCopy({ ...this.identity(l), version: 1 as const, revision: l.revision, phase: l.phase, reason: l.reason, paused: l.paused, positionMs: l.clock.position(), inMs: l.inMs, outMs: l.outMs, durationMs: l.duration, integrity: l.integrity, admitted: l.admitted.map(t => t.trackId), unsupported: l.unsupported, kindResults: [...l.kindResults].map(([kind, status]) => ({ kind, status })), failedKinds: [...l.failedKinds], consumedSequence: l.consumed, commandId: l.command, credit: !l.pending && !l.controlBusy && ['reconstructing','playing','paused','buffering'].includes(l.phase) ? 1 : 0, tracks: [...l.progress].map(([trackId,p]) => ({ trackId, ...p })) }); }
+  private offsets(tracks: RecordedInputTrack[], value: Record<string, number> | undefined, next: number | null, position: number, out: number) {
+    if (value === undefined) return undefined;
+    const kinds = new Set(tracks.map(t => t.kind));
+    check(value && !Array.isArray(value) && typeof value === 'object' && Object.entries(value).every(([kind, at]) => kinds.has(kind) && Number.isFinite(at) && at >= position && at < out), 'input-frontier');
+    const values = Object.values(value);
+    check((values.length ? Math.min(...values) : null) === next, 'input-frontier');
+    return value;
+  }
+  private frontiers(l: Lease, next: number | null, offsets = l.inputOffsets): Pick<RecordedInputConsumerRequest, 'nextInputOffsets'> {
     if (l.target.descriptor.inputFrontiers !== 1) return {};
-    // The scheduler currently admits one kind. A mixed global successor does not identify a kind's frontier.
+    if (offsets !== undefined) return { nextInputOffsets: offsets };
     const kinds = [...new Set(l.admitted.map(t => t.kind))];
     return { nextInputOffsets: kinds.length === 1 && next !== null && Number.isFinite(next) && next < l.outMs ? { [kinds[0]]: next } : {} };
   }
   private transaction(l: Lease, role: RecordedInputConsumerRequest['role'], sequence: number): RecordedInputConsumerRequest { return { ...this.identity(l), role, sequence, tracks: l.admitted.map(t => t.trackId), positionMs: l.clock.position(), inMs: l.inMs, outMs: l.outMs, ...this.frontiers(l, l.clock.due) }; }
   private async ask(l: Lease, tx: RecordedInputConsumerRequest, controller = new AbortController()) {
     const op = { abort: controller, deadline: this.now() + RECORDED_INPUT_LIMITS.deadlineMs }; l.operations.add(op);
+    if (tx.role !== 'consume') for (const kind of new Set(l.admitted.map(t => t.kind))) l.kindResults.set(kind, 'pending');
+    const progress = (result: RecordedInputKindResult) => {
+      if (controller.signal.aborted || l.timeline !== tx.timelineEpoch) return;
+      check(tx.role !== 'consume' && result && Object.keys(result).length === 2 && l.admitted.some(t => t.kind === result.kind) && ['applied','awaiting-live-resync','cleanup-unverified'].includes(result.status), 'consumer-ack-invalid');
+      l.kindResults.set(result.kind, result.status); if (result.status === 'cleanup-unverified') l.failedKinds.add(result.kind); this.changed(l);
+    };
     let timer: ReturnType<typeof setTimeout> | undefined, abort = () => {};
     try {
-      const ack = await Promise.race([Promise.resolve().then(() => { check(!controller.signal.aborted, 'operation-retired'); return l.target.consumer.request(recordedInputCopy(tx), controller.signal); }), new Promise<never>((_, reject) => {
+      const ack = await Promise.race([Promise.resolve().then(() => { check(!controller.signal.aborted, 'operation-retired'); return l.target.consumer.request(recordedInputCopy(tx), controller.signal, progress); }), new Promise<never>((_, reject) => {
         abort = () => reject(new RecordedInputError(controller.signal.reason === 'deadline' ? `${tx.role}-timeout` : 'operation-retired'));
         controller.signal.addEventListener('abort', abort, { once: true }); if (controller.signal.aborted) abort();
         timer = setTimeout(() => controller.abort('deadline'), RECORDED_INPUT_LIMITS.deadlineMs);
@@ -165,12 +179,18 @@ export class RecordedInputBroker {
       const a = recordedInputCopy(ack, 8192);
       check(l.timeline === tx.timelineEpoch && (this.targetsById.get(tx.targetId) === l.target || l.target.retired && tx.role === 'control' && tx.action === 'release') && Object.keys(this.identity(l)).every(k => (a as any)[k] === (tx as any)[k]) && a.role === tx.role && a.sequence === tx.sequence && Array.isArray(a.tracks) && canonical(a.tracks) === canonical(tx.tracks), 'consumer-ack-invalid');
       if (tx.role === 'consume') check(a.trackId === tx.event!.trackId && a.clipSequence === tx.event!.clipSequence && a.trackSequence === tx.event!.trackSequence, 'consumer-ack-invalid');
-      check((a.resynced === undefined || typeof a.resynced === 'boolean') && (a.trackState === undefined || ['ready','gap','awaiting-resync'].includes(a.trackState)) && (a.trackStates === undefined || Array.isArray(a.trackStates) && a.trackStates.length <= tx.tracks.length && new Set(a.trackStates.map(s => s.trackId)).size === a.trackStates.length && a.trackStates.every(s => tx.tracks.includes(s.trackId) && ['ready','gap','awaiting-resync'].includes(s.status))), 'consumer-ack-invalid'); return a;
+      check((a.resynced === undefined || typeof a.resynced === 'boolean') && (a.trackState === undefined || ['ready','gap','awaiting-resync'].includes(a.trackState)) && (a.trackStates === undefined || Array.isArray(a.trackStates) && a.trackStates.length <= tx.tracks.length && new Set(a.trackStates.map(s => s.trackId)).size === a.trackStates.length && a.trackStates.every(s => tx.tracks.includes(s.trackId) && ['ready','gap','awaiting-resync'].includes(s.status))), 'consumer-ack-invalid');
+      check(tx.role === 'consume' || ![...l.kindResults.values()].includes('cleanup-unverified'), 'cleanup-unverified');
+      if (tx.role !== 'consume') for (const [kind, status] of l.kindResults) if (status === 'pending') l.kindResults.set(kind, tx.action === 'release' && a.resynced !== true ? 'awaiting-live-resync' : 'applied');
+      return a;
+    } catch (error) {
+      if (l.timeline === tx.timelineEpoch && tx.role !== 'consume') for (const [kind, status] of l.kindResults) if (status === 'pending') { l.kindResults.set(kind, 'cleanup-unverified'); l.failedKinds.add(kind); }
+      throw error;
     } finally { clearTimeout(timer); controller.signal.removeEventListener('abort', abort); l.operations.delete(op); }
   }
   private async adopt(scope: InputActivityScope, value: RecordedInputAdopt) {
     const r = recordedInputCopy(value, 131072); const target = this.targetsById.get(r.targetId);
-    check(Object.keys(r).length === (r.integrity === undefined ? 11 : 12) && Object.keys(r).every(k => ['requestId','targetId','targetEpoch','consumerEpoch','clipId','tracks','durationMs','inMs','outMs','positionMs','firstOffsetMs','integrity'].includes(k)) && text(r.requestId) && text(r.clipId) && target && target.descriptor.running && target.descriptor.targetEpoch === r.targetEpoch && target.descriptor.consumerEpoch === r.consumerEpoch, 'target-unavailable');
+    check(Object.keys(r).length === 11 + (r.integrity === undefined ? 0 : 1) + (r.firstInputOffsets === undefined ? 0 : 1) && Object.keys(r).every(k => ['requestId','targetId','targetEpoch','consumerEpoch','clipId','tracks','durationMs','inMs','outMs','positionMs','firstOffsetMs','firstInputOffsets','integrity'].includes(k)) && text(r.requestId) && text(r.clipId) && target && target.descriptor.running && target.descriptor.targetEpoch === r.targetEpoch && target.descriptor.consumerEpoch === r.consumerEpoch, 'target-unavailable');
     check(Array.isArray(r.tracks) && r.tracks.length > 0 && r.tracks.length <= RECORDED_INPUT_LIMITS.tracks && Number.isFinite(r.durationMs) && r.durationMs > 0 && Number.isFinite(r.inMs) && Number.isFinite(r.outMs) && r.inMs >= 0 && r.inMs < r.outMs && r.outMs <= r.durationMs && Number.isFinite(r.positionMs) && r.positionMs >= r.inMs && r.positionMs <= r.outMs, 'invalid-range');
     // No files/paths/journals enter core: the capture reader has already verified the full document.
     const integrity = r.integrity ?? { complete: true, endMs: r.durationMs, reason: null };
@@ -185,9 +205,12 @@ export class RecordedInputBroker {
     check(admitted.length > 0, 'no-supported-tracks'); check(!this.owners.has(target), 'source-busy');
     // Validate the declared frontier before acquiring any activity or calling the consumer.
     const clock = new RecordedInputClock(this.now); clock.reset(r.positionMs, r.outMs, r.firstOffsetMs);
+    check(r.firstInputOffsets === undefined || target.descriptor.inputFrontiers === 1, 'input-frontiers-unavailable');
+    const inputOffsets = this.offsets(admitted, r.firstInputOffsets, r.firstOffsetMs, r.positionMs, r.outMs);
+    check(target.descriptor.inputFrontiers !== 1 || new Set(admitted.map(t => t.kind)).size === 1 || inputOffsets !== undefined, 'input-frontier');
     if (this.leases.size >= 64) { const old = [...this.leases].find(([, v]) => v.phase === 'realtime' || v.phase === 'failed' && !this.owners.has(v.target)); check(old, 'lease-bound'); this.leases.delete(old[0]); }
     const freeActivity = this.activities.acquire(scope);
-    const l: Lease = { scope, target, id: randomUUID(), timeline: 1, revision: 1, phase: 'adopting', reason: '', paused: target.descriptor.paused, integrity, duration: r.durationMs, inMs: r.inMs, outMs: r.outMs, clock, admitted, unsupported, progress: new Map(admitted.map(t => [t.trackId, { sequence: 0, clipSequence: 0, status: 'reconstructing' }])), consumed: 0, lastClip: 0, lastOffset: -1, command: 0, operations: new Set(), controlBusy: true, dueSince: null, reconstructDeadline: null, freeActivity, removeOwner: () => {} };
+    const l: Lease = { scope, target, id: randomUUID(), timeline: 1, revision: 1, phase: 'adopting', reason: '', paused: target.descriptor.paused, integrity, duration: r.durationMs, inMs: r.inMs, outMs: r.outMs, clock, admitted, unsupported, progress: new Map(admitted.map(t => [t.trackId, { sequence: 0, clipSequence: 0, status: 'reconstructing' }])), consumed: 0, lastClip: 0, lastOffset: -1, command: 0, inputOffsets, kindResults: new Map(), failedKinds: new Set(), operations: new Set(), controlBusy: true, dueSince: null, reconstructDeadline: null, freeActivity, removeOwner: () => {} };
     this.leases.set(l.id, l); this.owners.set(target, l);
     const retired = () => { void this.release(l, 'owner-retired'); }; scope.signal.addEventListener('abort', retired, { once: true }); l.removeOwner = () => scope.signal.removeEventListener('abort', retired);
     try {
@@ -199,7 +222,7 @@ export class RecordedInputBroker {
   private send(l: Lease, value: RecordedInputSend): Promise<RecordedInputState> {
     try {
       check(['reconstructing','playing','paused','buffering'].includes(l.phase) && !l.controlBusy, 'source-unavailable');
-      const request = recordedInputCopy(value, RECORDED_INPUT_LIMITS.eventBytes); check(Object.keys(request).length === 7 && Object.keys(request).every(k => ['leaseId','consumerEpoch','timelineEpoch','deliverySequence','event','nextOffsetMs','phase'].includes(k)), 'invalid-input'); const t = l.admitted.find(t => t.trackId === request.event.trackId); check(t, 'track-unavailable');
+      const request = recordedInputCopy(value, RECORDED_INPUT_LIMITS.eventBytes); check(Object.keys(request).length === (request.nextInputOffsets === undefined ? 7 : 8) && Object.keys(request).every(k => ['leaseId','consumerEpoch','timelineEpoch','deliverySequence','event','nextOffsetMs','nextInputOffsets','phase'].includes(k)), 'invalid-input'); const t = l.admitted.find(t => t.trackId === request.event.trackId); check(t, 'track-unavailable');
       const e = this.codecs.event(request.event, t); check(e.origin === 'source' || t.stateRecords === 1 && e.data.type === 'gap' && e.origin === 'boundary' || e.data.type === 'state' && (e.origin === 'boundary' || e.origin === 'cleanup' && e.data.action === 'cancel'), 'origin-refused');
       const fingerprint = hash(request);
       if (request.deliverySequence === l.consumed && l.lastReceipt) { check(fingerprint === l.lastReceipt.fingerprint, 'conflicting-duplicate'); return Promise.resolve(l.lastReceipt.state); }
@@ -208,6 +231,11 @@ export class RecordedInputBroker {
       check(e.clipSequence > l.lastClip && e.offsetMs >= l.lastOffset && e.trackSequence > p.sequence && (p.sequence === 0 || e.trackSequence === p.sequence + 1 || e.data.type === 'gap' || e.data.type === 'boundary' && e.data.action === 'gap'), 'event-order');
       check(request.phase === 'reconstruct' ? l.phase === 'reconstructing' && e.offsetMs < l.clock.position() : request.phase === 'play' && l.phase !== 'reconstructing' && e.offsetMs >= l.inMs && e.offsetMs < l.outMs && e.offsetMs === l.clock.due, 'event-frontier');
       check(request.nextOffsetMs === null || Number.isFinite(request.nextOffsetMs) && request.nextOffsetMs >= e.offsetMs && request.nextOffsetMs < l.outMs, 'event-frontier');
+      if (request.phase === 'play' && l.inputOffsets !== undefined) {
+        check(l.inputOffsets[t.kind] === e.offsetMs && request.nextInputOffsets !== undefined, 'input-frontier');
+        const next = this.offsets(l.admitted, request.nextInputOffsets, request.nextOffsetMs, e.offsetMs, l.outMs)!;
+        for (const kind of new Set(l.admitted.map(t => t.kind))) if (kind !== t.kind) check(next[kind] === l.inputOffsets[kind], 'input-frontier');
+      } else check(request.nextInputOffsets === undefined, 'input-frontier');
       return new Promise((resolve, reject) => { l.pending = { request: { ...request, event: e }, fingerprint, resolve, reject, applying: false }; this.changed(l); this.tick(); });
     } catch (e) { if (failure(e) !== 'credit-exhausted' && failure(e) !== 'source-unavailable') void this.release(l, failure(e)); return Promise.reject(e); }
   }
@@ -233,10 +261,10 @@ export class RecordedInputBroker {
     pending.work = (async () => {
       try {
         const r = pending.request, event = r.event;
-        const ack = await this.ask(l, { ...this.transaction(l, 'consume', r.deliverySequence), event, mappedTimeMs: l.clock.mapped(event.offsetMs), silent: r.phase === 'reconstruct', ...this.frontiers(l, r.phase === 'reconstruct' ? l.clock.due : r.nextOffsetMs) }, pending.abort);
+        const ack = await this.ask(l, { ...this.transaction(l, 'consume', r.deliverySequence), event, mappedTimeMs: l.clock.mapped(event.offsetMs), silent: r.phase === 'reconstruct', ...this.frontiers(l, r.phase === 'reconstruct' ? l.clock.due : r.nextOffsetMs, r.phase === 'reconstruct' ? l.inputOffsets : r.nextInputOffsets) }, pending.abort);
         check(l.pending === pending && l.timeline === epoch, 'timeline-retired');
         l.progress.set(event.trackId, { sequence: event.data.type === 'gap' ? event.data.throughSequence : event.trackSequence, clipSequence: event.clipSequence, status: ack.trackState ?? (event.data.type === 'gap' ? 'gap' : l.progress.get(event.trackId)!.status) }); l.lastClip = event.clipSequence; l.lastOffset = event.offsetMs; l.consumed = r.deliverySequence; l.pending = undefined; l.dueSince = null;
-        if (r.phase === 'play') { l.clock.next(r.nextOffsetMs); if (!l.paused && !l.controlBusy) l.clock.run(); l.phase = l.paused ? 'paused' : 'playing'; }
+        if (r.phase === 'play') { l.inputOffsets = r.nextInputOffsets; l.clock.next(r.nextOffsetMs); if (!l.paused && !l.controlBusy) l.clock.run(); l.phase = l.paused ? 'paused' : 'playing'; }
         this.changed(l); const state = this.state(l); l.lastReceipt = { fingerprint: pending.fingerprint, state }; pending.resolve(state);
       } catch (e) { pending.reject(e as Error); if (l.pending === pending && l.timeline === epoch) { l.pending = undefined; void this.release(l, failure(e)); } }
     })();
@@ -264,7 +292,7 @@ export class RecordedInputBroker {
     const l = this.leases.get(leaseId); check(l && this.owners.get(l.target) === l && l.target.descriptor.targetId === targetId && l.target.descriptor.consumerEpoch === consumerEpoch && l.timeline === timelineEpoch && ['awaiting-live-resync','failed'].includes(l.phase), 'consumer-ack-invalid');
     try { l.freeActivity(); }
     catch (error) { l.phase = 'failed'; l.reason = 'cleanup-unverified'; this.changed(l); throw error; }
-    l.phase = l.reason ? 'failed' : 'realtime'; this.owners.delete(l.target); this.changed(l);
+    l.phase = l.reason ? 'failed' : 'realtime'; for (const kind of l.kindResults.keys()) l.kindResults.set(kind, 'applied'); this.owners.delete(l.target); this.changed(l);
   }
   /** Core consumer clock snapshot, never an extension capability or a new timeline. */
   consumerClock(targetId: string, consumerEpoch: string) {
@@ -280,7 +308,7 @@ export class RecordedInputBroker {
     }
   }
   private async control(l: Lease, value: RecordedInputControl, fromTarget = false) {
-    const r = recordedInputCopy(value, 1024 * 1024); check(Object.keys(r).every(k => ['leaseId','consumerEpoch','timelineEpoch','commandId','action','positionMs','inMs','outMs','firstOffsetMs','checkpoints'].includes(k)), 'invalid-control'); const fingerprint = hash(r), pauseRevision = l.target.pauseRevision;
+    const r = recordedInputCopy(value, 1024 * 1024); check(Object.keys(r).every(k => ['leaseId','consumerEpoch','timelineEpoch','commandId','action','positionMs','inMs','outMs','firstOffsetMs','firstInputOffsets','checkpoints'].includes(k)), 'invalid-control'); const fingerprint = hash(r), pauseRevision = l.target.pauseRevision;
     if (r.action === 'release') return this.release(l, '');
     check(text(r.consumerEpoch) && uint(r.timelineEpoch) && r.timelineEpoch > 0 && r.consumerEpoch === l.target.descriptor.consumerEpoch && r.timelineEpoch === l.timeline, 'timeline-retired');
     if (r.commandId === l.command && l.lastControl) { check(fingerprint === l.lastControl.fingerprint, 'conflicting-duplicate'); return l.lastControl.state; }
@@ -298,9 +326,12 @@ export class RecordedInputBroker {
         const nextIn = r.action === 'range' ? r.inMs! : l.inMs, nextOut = r.action === 'range' ? r.outMs! : l.outMs;
         check(Number.isFinite(nextIn) && Number.isFinite(nextOut) && nextIn >= 0 && nextIn < nextOut && nextOut <= l.duration && Number.isFinite(r.positionMs) && r.positionMs! >= nextIn && r.positionMs! <= nextOut && r.firstOffsetMs !== undefined, 'invalid-range');
         if (r.checkpoints) { check(Array.isArray(r.checkpoints) && r.checkpoints.length <= l.admitted.length && new Set(r.checkpoints.map(c => c.trackId)).size === r.checkpoints.length && r.checkpoints.every(c => Object.keys(c).length === 2 && Object.hasOwn(c, 'state') && l.progress.has(c.trackId)), 'invalid-checkpoint'); for (const c of r.checkpoints) recordedInputCopy(c.state, RECORDED_INPUT_LIMITS.checkpointBytes); }
+        check(l.inputOffsets === undefined || r.firstInputOffsets !== undefined, 'input-frontier');
+        check(r.firstInputOffsets === undefined || l.target.descriptor.inputFrontiers === 1, 'input-frontiers-unavailable');
+        const inputOffsets = this.offsets(l.admitted, r.firstInputOffsets, r.firstOffsetMs!, r.positionMs!, nextOut);
         // Unlike final retirement, timeline replacement retains the owner-abort subscription.
         const pending = l.pending; l.pending = undefined; pending?.abort?.abort('retired'); pending?.reject(new RecordedInputError('timeline-retired'));
-        l.timeline++; l.inMs = nextIn; l.outMs = nextOut; l.clock.reset(r.positionMs!, nextOut, r.firstOffsetMs); l.phase = 'reconstructing'; l.consumed = l.lastClip = 0; l.lastOffset = -1; l.lastReceipt = undefined; l.progress = new Map(l.admitted.map(t => [t.trackId, { sequence: 0, clipSequence: 0, status: 'reconstructing' }]));
+        l.timeline++; l.inMs = nextIn; l.outMs = nextOut; l.clock.reset(r.positionMs!, nextOut, r.firstOffsetMs); l.inputOffsets = inputOffsets; l.phase = 'reconstructing'; l.consumed = l.lastClip = 0; l.lastOffset = -1; l.lastReceipt = undefined; l.progress = new Map(l.admitted.map(t => [t.trackId, { sequence: 0, clipSequence: 0, status: 'reconstructing' }]));
       }
       const ack = await this.ask(l, { ...this.transaction(l, 'control', r.commandId), action: r.action, ...(r.checkpoints ? { checkpoints: r.checkpoints } : {}) });
       if (r.action === 'seek' || r.action === 'range') l.reconstructDeadline = this.now() + RECORDED_INPUT_LIMITS.deadlineMs;

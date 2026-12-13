@@ -40,6 +40,27 @@ test('single reader merges per-track streams and projects without changing clip 
   assert.equal(r.header.durationMs,1000); assert.equal(r.stats.maxDecodedPayloads,2); assert.equal(r.stats.frontierCount,3);
   assert.deepEqual(await r.checkpoint('mouse',300),{offsetMs:0,state:{known:false}});
 });
+test('timing-only frontiers follow each admitted merge, equal-time group and range without retained payloads', async t => {
+  const h = track(), m = track('mouse'), empty = track('keyboard');
+  const r = await openRecording(await file(t, { ...header(), tracks: [
+    { ...h, events: [event(h, 0, 1, 1), event(h, 16, 2, 5)] },
+    { ...m, events: [event(m, 0, 1, 2), event(m, 4, 2, 3), event(m, 8, 3, 4)] },
+    { ...empty, events: [] },
+  ] }));
+  t.after(() => r.close());
+  const values = [], snapshots = [];
+  for await (const e of r.events()) { values.push(e.clipSequence); snapshots.push(r.frontiers()); }
+  assert.deepEqual(values, [1,2,3,4,5]);
+  assert.deepEqual(snapshots, [{ hands: 0, mouse: 0 }, { hands: 16, mouse: 0 }, { hands: 16, mouse: 4 }, { hands: 16, mouse: 8 }, { hands: 16 }]);
+  assert.ok(snapshots.every(s => Object.isFrozen(s) && Object.values(s).every(Number.isFinite)));
+  assert.deepEqual(r.frontiers(), {}, 'end clears only the current snapshot, not callers\' owned snapshots');
+  const range = r.events({ fromMs: 4, toMs: 16 })[Symbol.asyncIterator]();
+  assert.equal((await range.next()).value.offsetMs, 4); assert.deepEqual(r.frontiers(), { mouse: 4 }, 'Out is half open');
+  await assert.rejects(r.checkpoint('mouse', 4), /./, 'one iterator still owns the reader');
+  await range.return(); assert.deepEqual(r.frontiers(), {});
+  for await (const e of r.events({ trackIds: ['hands'], fromMs: 16 })) { assert.equal(e.offsetMs, 16); assert.deepEqual(r.frontiers(), { hands: 16 }); }
+  assert.equal(r.stats.maxDecodedPayloads, 2); assert.equal(r.stats.frontierCount, 3);
+});
 test('partial finalized prefixes and idle tracks are valid', async t => {
   const h=track(), k=track('keyboard'); const raw=await file(t,{...header(1000,false),tracks:[{...h,events:[event(h)]},{...k,events:[]}]}); const r=await openRecording(raw); t.after(()=>r.close()); assert.equal(r.header.complete,false); assert.equal((await collect(r.events())).length,1);
 });
