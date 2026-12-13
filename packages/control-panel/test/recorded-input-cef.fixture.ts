@@ -83,6 +83,7 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false, 
   };
   t.after(async () => {
     // Join only our fixture process. Never discover/kill a tracker, host singleton or external browser.
+    await stopLiveHand(command);
     await fs.writeFile(path.join(root, 'state.json'), JSON.stringify({ case: t.name, targets: broker.targets(), closed: (run as any).closed, generation: (run as any).generation,
       approvals, lifecycle, cleanup: await Promise.race([(run as any).authority?.cleanup, Promise.resolve('pending')]), documents: [...(run as any).scopes.values()].map((s: any) => ({ generation: s.document.documentGeneration, url: s.document.url, retired: s.retired, alive: s.alive, registered: s.registered })), snapshots: [...snapshots] }, null, 2));
     const exitPage = new URL([...(run as any).scopes.values()].at(-1)?.document.url ?? url).pathname;
@@ -379,18 +380,34 @@ const cleanupTraces = (['pause','blur','release','takeover','seek','range','end'
   (['none','live-move','live-up','live-down','focus-loss','hash','navigation','core-lane-loss','caller-abort'] as const).flatMap(interleave =>
     (['on-time','late','never'] as const).map(receipt => ({ cleanup, interleave, receipt }))));
 type CleanupTrace = typeof cleanupTraces[number];
+type LiveStream = { pose: object; work?: Promise<void>; error?: unknown; stopped: boolean; timer?: ReturnType<typeof setInterval> };
+const liveStreams = new WeakMap<Function, LiveStream>();
+async function stopLiveHand(command: Function) {
+  const stream = liveStreams.get(command); if (!stream) return;
+  stream.stopped = true; clearInterval(stream.timer); await stream.work; liveStreams.delete(command);
+  if (stream.error) throw stream.error;
+}
 async function liveHandStep(f: Awaited<ReturnType<typeof setup>>, fields: object, applied: () => boolean, page: string) {
   const end = performance.now() + 7000, after = handSnapshot(f, page).liveCapture ?? -1;
-  // An actual synthetic provider stream: retry only by publishing a NEW capture
-  // while this pose is current, never by fabricating ACKs or editing Runtime state.
-  // One publication can legitimately age out under concurrent CEF fixture load.
+  let stream = liveStreams.get(f.command);
+  if (!stream) {
+    stream = { pose: fields, stopped: false }; liveStreams.set(f.command, stream);
+    const current = stream;
+    const publish = () => {
+      if (current.stopped || current.work) return;
+      current.work = f.command('hands-live', current.pose, page).then(() => {}, error => {
+        current.error = error; current.stopped = true; clearInterval(current.timer);
+      }).finally(() => { current.work = undefined; });
+    };
+    current.timer = setInterval(publish, 50); current.timer.unref(); publish();
+  } else stream.pose = fields;
+  // Keep the genuine synthetic stream running BETWEEN steps too. Otherwise the
+  // 250-ms live support grace can expire during another command, retire identity,
+  // and correctly disarm the next closing edge. No ACK/state is fabricated.
   do {
-    await f.command('hands-live', fields, page);
-    const until = Math.min(end, performance.now() + 100);
-    do {
-      if (handSnapshot(f, page).liveCapture > after && applied()) return;
-      await new Promise(resolve => setTimeout(resolve, 10));
-    } while (performance.now() < until);
+    if (stream.error) throw stream.error;
+    if (handSnapshot(f, page).liveCapture > after && applied()) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
   } while (performance.now() < end);
   assert.fail('Fresh synthetic live captures did not produce the required processed pose');
 }
