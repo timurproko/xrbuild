@@ -9,6 +9,9 @@
 #include "json_util.h"
 
 namespace recordedinput {
+// This packet is intentionally frozen at the legacy three-field shape. Feature
+// negotiation happens through ready/confirmation, never by extending initial bind.
+inline nlohmann::json consumerBinding(const nlohmann::json& permit) { return {{"version", 1}, {"type", "bind"}, {"permit", permit}}; }
 struct LaneTransaction {
   enum Kind { Consumer, Blur, Takeover, Lost } kind = Consumer;
   std::string scope;

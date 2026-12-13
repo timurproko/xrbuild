@@ -119,7 +119,7 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     CefRefPtr<CefFrame> frame;
     std::string key, url;
     uint64_t generation = 0, rendererSerial = 0;
-    bool retired = false, alive = true, leaseSeen = false;
+    bool retired = false, alive = true, leaseSeen = false, kindResults = false;
     Json permit;
     std::optional<DocumentGrant> grant;
     std::map<uint64_t, bool> operations;  // exact cleanup requests may survive data retirement
@@ -432,7 +432,7 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
         authority->loaded(browser->GetIdentifier(), s.frame->GetIdentifier().ToString(), true, s.url);
         if (!authority->current()) throw std::invalid_argument("native-route");
         s.grant = authority->current(); s.permit = permit;
-        post(s.frame, id, {{"version", 1}, {"type", "bind"}, {"permit", permit}, {"kindResults", 1}}); return;
+        post(s.frame, id, consumerBinding(permit)); return;
       }
       if (type == "cancel") {
         const auto operation = packet.at("id").get<uint64_t>(); s.operations.erase(operation); s.results.erase(operation); s.releaseOps.erase(operation);
@@ -605,7 +605,16 @@ bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
       // State-record support is the runtime's explicit claim; only the exact value 1 crosses the lane.
       if (packet.contains("stateRecords") && packet.at("stateRecords") != 1) packet.erase("stateRecords");
       if (packet.contains("inputFrontiers") && packet.at("inputFrontiers") != 1) packet.erase("inputFrontiers");
-      if (packet.contains("kindResults") && packet.at("kindResults") != 1) packet.erase("kindResults");
+      // Keep bind's legacy three-field shape. A NEW runtime asks through ready,
+      // which older hosts already accept; only a new host confirms this request.
+      // The request and public confirmation use distinct names so an old host
+      // cannot accidentally advertise independent receipts merely by forwarding it.
+      if (packet.value("kindResultProtocol", 0) == 1 && !s.kindResults) {
+        s.kindResults = true;
+        post(s.frame, id, {{"version", 1}, {"type", "features"}, {"kindResults", 1}});
+      }
+      packet.erase("kindResultProtocol"); packet.erase("kindResults");
+      if (s.kindResults) packet["kindResults"] = 1;
     } else if (type == "kind-result") {
       const auto operation = packet.at("id").get<uint64_t>(); const auto pending = s.operations.find(operation);
       if (pending == s.operations.end() || !p_->current(s, pending->second) || !p_->session.pending(operation)) return true;

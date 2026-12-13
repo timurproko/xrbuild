@@ -174,7 +174,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // preserves older single-kind peers. Fixture-only selective receipt faults and the two-active-
 // kind lane matrix exercise independent deadlines; prerequisite consumers/resources/recipes
 // and production input injection remain unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'b2b643c404352f9a9f517f55ab2c7a5a834af365a88dd34bc40ee8a14577e75f';
+// Re-reviewed compatibility fix: consumerBinding preserves the legacy three-field bind;
+// ready's request marker is distinct from confirmed kindResults support. Only new peers
+// receive a separate confirmation; older hosts/runtimes retain single-kind behavior.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'd29c4ebf1dbb1dd78db5c73c0f9a8240cb76281806239262cfeb70c59d1481ed';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

@@ -14,6 +14,11 @@ template <class L = Lane> typename L::Entry entry(Tx::Kind kind, bool release = 
   typename L::Entry e; e.kind = kind; e.op = 1; e.release = release; e.deferred = {{"role", "adopt"}}; return e;
 }
 void slotsAndKinds() {
+  const nlohmann::json permit = {{"targetId", "target"}, {"consumerEpoch", "document"}};
+  const auto bind = recordedinput::consumerBinding(permit);
+  // Main's already-built runtime rejects ANY fourth bind field, before ready.
+  CHECK(bind.size() == 3 && bind.at("version") == 1 && bind.at("type") == "bind" && bind.at("permit") == permit);
+  CHECK(!bind.contains("kindResults"));
   Lane a{"mouse", 0, 256}, b{"other", 1, 256};
   CHECK(a.message("-armed") == "recorded-input-mouse-armed"); CHECK(b.message() == "recorded-input-other");
   const auto data = a.store("doc", 0, entry(Tx::Consumer));
