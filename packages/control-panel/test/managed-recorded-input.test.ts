@@ -33,6 +33,7 @@ async function setup(t: any, options: { kinds?: string[]; enabled?: string[]; re
       gate(ctx) { ctx.assertCurrent(); gates.add(kind); trace.push(`gate:${kind}`); const result = hooks.get(`${kind}:gate`)?.(ctx); assert.equal(result, undefined, 'gates acquire in one synchronous boundary'); },
       async adopt(ctx) { ctx.assertCurrent(); trace.push(`adopt:${kind}`); await hooks.get(`${kind}:adopt`)?.(ctx); ctx.assertCurrent(); },
       async consume(ctx) { ctx.assertCurrent(); await hooks.get(`${kind}:consume`)?.(ctx); ctx.assertCurrent(); delivered.push(`${ctx.request.event!.trackId}:${ctx.request.event!.clipSequence}`); return 'ready'; },
+      advanceClock(ctx) { ctx.assertCurrent(); trace.push(`clock:${kind}`); assert.equal(hooks.get(`${kind}:clock`)?.(ctx), undefined); },
       async control(ctx) { ctx.assertCurrent(); await hooks.get(`${kind}:control`)?.(ctx); ctx.assertCurrent(); trace.push(`${ctx.request.action}:${kind}`); return 'ready'; },
       async release(ctx) { ctx.assertCurrent(); await hooks.get(`${kind}:release`)?.(ctx); ctx.assertCurrent(); trace.push(`release:${kind}`); if (!unready.has(kind)) gates.delete(kind); return { resynced: !unready.has(kind) }; },
     }));
@@ -163,6 +164,14 @@ for (const failing of ['mouse','hands']) for (const action of ['pause','release'
     assert.equal(f.state.credit, 0, 'an incomplete clip cannot continue');
   });
 }
+test('other-kind sampled clocks advance only after the actual consuming sink applies the shared event', async t => {
+  const f = await setup(t, { kinds: ['mouse','hands'] }); await f.adopt(); await f.control('reconstructionComplete');
+  const gate = defer(); let clocks = 0;
+  f.hooks.set('mouse:consume', () => gate.promise);
+  f.hooks.set('hands:clock', b => { assert.equal(b.request.event!.trackId, 'mouse'); assert.deepEqual(b.tracks.map(t => t.kind), ['hands']); clocks++; });
+  const pending = f.send(events[0], null); await flush(); assert.equal(clocks, 0, 'enqueue is not an applied clock boundary');
+  gate.resolve(); await pending; assert.equal(clocks, 1); assert.deepEqual(f.delivered, ['mouse:1']);
+});
 test('release with unverified producer state remains awaiting live resync', async t => {
   const f = await setup(t); await f.adopt(); f.unready.add('keyboard');
   const s = await f.control('release'); assert.equal(s.phase, 'awaiting-live-resync'); assert.ok(f.gates.has('keyboard'));

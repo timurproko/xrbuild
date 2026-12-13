@@ -24,6 +24,8 @@ export interface ManagedInputKindAdapter {
   /** Apply cancellation/reset to the already-gated source before resolving. */
   adopt(boundary: ManagedInputBoundary): Promise<void>;
   consume(boundary: ManagedInputBoundary): Promise<Status>;
+  /** Synchronously advance a sampled kind's shared clock after another kind applies input. */
+  advanceClock?(boundary: ManagedInputBoundary): undefined;
   control(boundary: ManagedInputBoundary): Promise<Status>;
   /** Cancel, discard muted work and establish a new live generation. False means awaiting live resync. */
   release(boundary: ManagedInputBoundary): Promise<{ resynced: boolean }>;
@@ -194,7 +196,12 @@ export class ManagedRecordedInputConsumer implements RecordedInputConsumer {
         || event.data.type === 'state' && (event.origin === 'boundary' || event.origin === 'cleanup' && event.data.action === 'cancel')), 'origin-refused');
       const group = active.groups.find(g => g.adapter.kind === track.kind)!;
       const ctx = this.boundary(r, group, signal); ctx.assertCurrent(); const status = await group.adapter.consume(ctx); ctx.assertCurrent();
-      check(['ready','gap','awaiting-resync'].includes(status), 'consumer-ack-invalid'); active.consumed = r.sequence;
+      check(['ready','gap','awaiting-resync'].includes(status), 'consumer-ack-invalid');
+      for (const other of active.groups) if (other !== group && other.adapter.advanceClock) {
+        const clock = this.boundary(r, other, signal); clock.assertCurrent();
+        check(other.adapter.advanceClock(clock) === undefined, 'invalid-adapter'); clock.assertCurrent();
+      }
+      active.consumed = r.sequence;
       return this.receipt(r, { trackId: event.trackId, clipSequence: event.clipSequence, trackSequence: event.trackSequence, trackState: status });
     }
     check(r.role === 'control' && ['pause','resume','seek','range','reconstructionComplete'].includes(r.action ?? '') && r.sequence === active.command + 1, 'control-order');

@@ -22,9 +22,12 @@ export function createNativeHandsAdapter(lane: NativeHandsLane, ingress: HandFra
   const clock = () => Math.max(position, Math.min(out, frontier ?? Infinity, anchor + (!paused && !warming ? Math.max(0, now() - wall) : 0)));
   const sample = () => { if (!source.active || warming) return []; position = clock(); return source.sample(position); };
   const updateClock = (b: ManagedInputBoundary) => {
-    const r = b.request, next = r.nextInputOffsets?.hands;
-    check(Number.isFinite(r.positionMs) && Number.isFinite(r.outMs) && (next === undefined || Number.isFinite(next) && next >= r.positionMs && next < r.outMs), 'event-frontier');
-    anchor = Math.max(position, r.positionMs); wall = now(); out = r.outMs; frontier = next;
+    const r = b.request, offsets = Object.values(r.nextInputOffsets ?? {});
+    check(Number.isFinite(r.positionMs) && Number.isFinite(r.outMs) && offsets.every(next => Number.isFinite(next) && next >= r.positionMs && next < r.outMs), 'event-frontier');
+    // Per-kind frontiers preserve sampling safety, but a missing due event of ANY
+    // admitted kind must clamp the one shared input clock. Other-kind applied
+    // events advance this boundary without entering the hand observation pipeline.
+    anchor = Math.max(position, r.positionMs); wall = now(); out = r.outMs; frontier = offsets.length ? Math.min(...offsets) : undefined;
   };
   const setPaused = (value: boolean) => {
     // Pause keeps continuous holds frozen. Resume cancels them without activation and requires
@@ -69,6 +72,7 @@ export function createNativeHandsAdapter(lane: NativeHandsLane, ingress: HandFra
       if (!silent) { position = Math.max(position, event.offsetMs); updateClock(b); if (event.data.type === 'hands') hooks.observed?.(event.data.frame.hands.map(h => h.id)); }
       return event.data.type === 'gap' ? 'gap' : 'ready';
     },
+    advanceClock(b) { b.assertCurrent(); updateClock(b); },
     async control(b) {
       b.assertCurrent(); const action = b.request.action;
       if (action === 'seek' || action === 'range') { warming = true; position = b.request.positionMs; source.reset(position, String(b.request.timelineEpoch)); updateClock(b); }
