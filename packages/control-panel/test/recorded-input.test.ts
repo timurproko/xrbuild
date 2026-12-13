@@ -62,6 +62,42 @@ test('input-frontier revision is additive and carries first, next and empty-tail
   await f.control('range', { positionMs: 300, inMs: 300, outMs: 800, firstOffsetMs: null });
   assert.deepEqual(f.requests.at(-1)!.nextInputOffsets, {});
 });
+test('mixed frontiers follow the consumed kind only, including equal times, resets and independent empty tails', async t => {
+  const f = setup(t, { supported: ['hands','mouse'] }); f.registration.update({ ...f.descriptor, inputFrontiers: 1 });
+  await f.adopt({ firstInputOffsets: { hands: 0, mouse: 2 } });
+  assert.deepEqual(f.requests[0].nextInputOffsets, { hands: 0, mouse: 2 });
+  await f.control('reconstructionComplete');
+  const send = async (event: RecordedInputEvent, nextOffsetMs: number | null, nextInputOffsets: Record<string, number>) => {
+    const s = f.state;
+    return f.cap.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: s.consumedSequence + 1, event, nextOffsetMs, nextInputOffsets, phase: 'play' });
+  };
+  await send({ ...events[2], clipSequence: 1 }, 2, { hands: 16, mouse: 2 });
+  assert.deepEqual(f.requests.at(-1)!.nextInputOffsets, { hands: 16, mouse: 2 });
+  f.advance(32); // Global time stops at mouse 2 even though hand sampling has its own 16 frontier.
+  assert.equal(f.state.positionMs, 2);
+  await send({ ...events[0], offsetMs: 2, clipSequence: 2 }, 2, { hands: 16, mouse: 2 });
+  await send({ ...events[0], offsetMs: 2, clipSequence: 3, trackSequence: 2 }, 16, { hands: 16 });
+  assert.deepEqual(f.requests.at(-1)!.nextInputOffsets, { hands: 16 });
+  f.advance(32); await send({ ...events[2], offsetMs: 16, clipSequence: 4, trackSequence: 2 }, null, {});
+  assert.deepEqual(f.requests.at(-1)!.nextInputOffsets, {});
+  await f.control('pause'); await f.control('seek', { positionMs: 100, firstOffsetMs: 120, firstInputOffsets: { hands: 120, mouse: 150 } });
+  assert.deepEqual(f.requests.at(-1)!.nextInputOffsets, { hands: 120, mouse: 150 });
+  await f.control('reconstructionComplete'); assert.equal(f.state.paused, true);
+  assert.deepEqual(f.requests.at(-1)!.nextInputOffsets, { hands: 120, mouse: 150 });
+  await f.control('range', { positionMs: 200, inMs: 200, outMs: 800, firstOffsetMs: null, firstInputOffsets: {} });
+  assert.deepEqual(f.requests.at(-1)!.nextInputOffsets, {});
+});
+test('malformed mixed first frontiers refuse before activity and successor metadata cannot advance another kind', async t => {
+  const f = setup(t, { supported: ['hands','mouse'] }); f.registration.update({ ...f.descriptor, inputFrontiers: 1 });
+  for (const firstInputOffsets of [undefined, {}, { hands: 1 }, { hands: 0, mouse: -1 }, { hands: 0, keyboard: 2 }, { hands: 0, mouse: 1000 }]) {
+    await assert.rejects(f.adopt(firstInputOffsets === undefined ? {} : { firstInputOffsets }), /input-frontier/); assert.equal(f.requests.length, 0);
+  }
+  await f.adopt({ firstInputOffsets: { hands: 0, mouse: 2 } }); await f.control('reconstructionComplete');
+  const s = f.state;
+  await assert.rejects(f.cap.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: 1,
+    event: { ...events[2], clipSequence: 1 }, phase: 'play', nextOffsetMs: 3, nextInputOffsets: { hands: 16, mouse: 3 } }), /input-frontier/);
+  assert.equal(f.delivered.length, 0, 'a successor cannot silently skip another kind\'s promised event');
+});
 test('current consumer support ACK is required before credit and Playing', async t => {
   const f = setup(t), unblock = f.setBarrier('adopt'); let done = false;
   const adoption = f.adopt().then(s => { done = true; return s; }); await flush(); assert.equal(done, false);

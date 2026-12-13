@@ -139,6 +139,20 @@ insert historical text. Mouse-only modifier snapshots reconstruct held state as 
 recorded neutral then fresh evidence; a pointer snapshot cannot clear a keyboard-owned held-modifier barrier.
 Transaction-route conflicts, unknown state and unbounded held/transaction history fail safely.
 
+### Mixed source timing metadata
+
+With `inputFrontiers: 1`, sources can include complete `firstInputOffsets` on adoption/seek/range and
+`nextInputOffsets` on ordinary sends. Keys are admitted kinds, values are next unconsumed offsets and empty/exhausted
+kinds are omitted. The map's minimum must equal the global first/next offset; only the consumed kind's successor
+may change. Wrong-kind, backward, out-of-range or inconsistent metadata refuses without fabricated consumption.
+Silent reconstruction retains the visible frontier map. Single-kind sources omitting these fields keep their
+existing derived frontier, and non-negotiating consumers keep their old request shape.
+
+The sole reader's additive `frontiers()` returns an immutable timing-only snapshot for its current yielded record
+and other pending track heads, cleared at iterator end/return. Snapshot it before the next iterator step; it contains
+no payloads and permits no concurrent iterator. Registered replay policies own normalization, track limits and
+checkpoint/history budgets; the scheduler uses those policies rather than fixed kind names.
+
 ## Hand processing and ordered state seams
 
 `RecordedHandSource` is available through the browser-safe replay entry and

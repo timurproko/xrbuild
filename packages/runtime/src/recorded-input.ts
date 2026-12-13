@@ -54,14 +54,16 @@ export interface RecordedInputAdopt {
   tracks: RecordedInputTrack[]; durationMs: number; inMs: number; outMs: number; positionMs: number;
   /** First admitted event at/after position, or null for a declared empty tail. No reader is called by core. */
   firstOffsetMs: number | null;
+  /** Optional complete kind → first unconsumed offset map (empty/exhausted kinds omitted). */
+  firstInputOffsets?: Record<string, number>;
   /** Omitted for complete normalized fixtures/legacy clips; never bypass reader verification for files. */
   integrity?: RecordedInputIntegrity;
 }
-export interface RecordedInputSend { leaseId: string; consumerEpoch: string; timelineEpoch: number; deliverySequence: number; event: RecordedInputEvent; nextOffsetMs: number | null; phase: 'play' | 'reconstruct' }
+export interface RecordedInputSend { leaseId: string; consumerEpoch: string; timelineEpoch: number; deliverySequence: number; event: RecordedInputEvent; nextOffsetMs: number | null; phase: 'play' | 'reconstruct'; nextInputOffsets?: Record<string, number> }
 export interface RecordedInputControl {
   leaseId: string; consumerEpoch: string; timelineEpoch: number; commandId: number;
   action: 'pause' | 'resume' | 'seek' | 'range' | 'reconstructionComplete' | 'end' | 'release';
-  positionMs?: number; inMs?: number; outMs?: number; firstOffsetMs?: number | null;
+  positionMs?: number; inMs?: number; outMs?: number; firstOffsetMs?: number | null; firstInputOffsets?: Record<string, number>;
   checkpoints?: { trackId: string; state: unknown }[];
 }
 /** Shared core consumer boundary. Registration remains core-only, not an extension operation. */

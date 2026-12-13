@@ -172,7 +172,9 @@ test('unknown checkpoint state is carried, not guessed, and history over budget 
   let flood = 0;
   const wrap = reader => ({ ...reader, events(options) {
     if (options.toMs !== 25 || options.fromMs >= options.toMs) return reader.events(options);
-    const source = reader.events({ trackIds: options.trackIds, fromMs: 0, toMs: 11 })[Symbol.asyncIterator](); let base;
+    // Flood with a record inside the requested history window; the scheduler
+    // now correctly excludes other tracks' older causal history in mixed clips.
+    const source = reader.events({ trackIds: options.trackIds, fromMs: 20, toMs: 21 })[Symbol.asyncIterator](); let base;
     return { [Symbol.asyncIterator]() { return this; }, async next() { if (!base) { base = (await source.next()).value; await source.return(); } return flood++ <= 65536 ? { done: false, value: base } : { done: true }; }, async return() { return { done: true }; } };
   } });
   const second = harness(t, api, home, { wrap });
