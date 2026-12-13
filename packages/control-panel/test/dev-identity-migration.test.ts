@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { IdentityProvenanceRefusal, MIGRATION_RECEIPT, preserveLegacyDevIdentities, recoverDevelopmentIdentityStore } from '../src/dev-identity-migration.ts';
-import { developmentIdentityRoot, developmentLineage, developmentStoreReference, readDevelopmentIdentityIndex, type PrivateRestriction } from '../src/dev-identity-store.ts';
+import { developmentIdentityRoot, developmentLineage, developmentStoreReference, privateRestriction, readDevelopmentIdentityIndex, type PrivateRestriction } from '../src/dev-identity-store.ts';
 import { prepareDevSnapshot } from '../src/dev-workspace.ts';
 import { REPO } from '../src/env.ts';
 
@@ -68,6 +68,39 @@ test('aliases and unknown files are refused before any secret is read or committ
   assert.equal(await fs.lstat(path.join(f.store, 'entries')).catch(() => null), null, 'nothing committed');
 });
 
+test('linked intervening parents never admit foreign signing bytes', async t => {
+  for (const relative of ['workspace', path.join('workspace', 'config'), path.join('workspace', 'config', 'plugins'), path.join('workspace', 'config', 'plugins', 'platform-headset'), SIGNING]) {
+    const f = await fixture(t), root = await f.sandbox('sandbox', isolated, { 'com.example.foreign': pair('foreign-canary') });
+    const link = path.join(root, relative), outside = path.join(f.base, 'foreign-owner');
+    await fs.rename(link, outside); await fs.symlink(outside, link, 'junction');
+    const open = fs.open.bind(fs) as (...args: any[]) => any;
+    t.mock.method(fs, 'open', (...args: any[]) => {
+      assert.ok(!/android\.keystore|secret\.json/.test(String(args[0])), 'no signing member is opened behind a linked parent');
+      return open(...args);
+    });
+    await assert.rejects(preserveLegacyDevIdentities(root, f.home, developmentLineage(root), { restrict: f.restrict }), /plain directory parents|plain/);
+    t.mock.restoreAll();
+    assert.equal(await fs.lstat(f.store).catch(() => null), null, 'no destination was created for foreign bytes');
+    const suffix = path.relative(relative, path.join(SIGNING, 'com.example.foreign', 'android.keystore'));
+    assert.equal(await fs.readFile(path.join(outside, suffix), 'utf8'), 'foreign-canary');
+  }
+});
+
+test('deduplication never certifies a missing changed or incomplete preserved copy', async t => {
+  for (const damage of ['missing', 'changed-bytes', 'extra-member', 'private-admission']) {
+    const f = await fixture(t), root = await f.sandbox('sandbox', isolated, { 'com.example.app': pair('last-surviving-key') }), lineage = developmentLineage(root);
+    const [{ ref }] = (await preserveLegacyDevIdentities(root, f.home, lineage, { restrict: f.restrict })).entries;
+    const dir = path.join(f.store, 'entries', ref);
+    if (damage === 'missing') await fs.rm(dir, { recursive: true });
+    if (damage === 'changed-bytes') await fs.writeFile(path.join(dir, 'android.keystore'), 'different-key');
+    if (damage === 'extra-member') await fs.writeFile(path.join(dir, 'unknown'), 'unique material');
+    const restrict: PrivateRestriction = async file => { if (damage === 'private-admission' && file === dir) throw new Error('inaccessible private copy'); };
+    await assert.rejects(preserveLegacyDevIdentities(root, f.home, lineage, { restrict }), /preserve the sandbox.*restore the original store/);
+    assert.equal(await fs.readFile(path.join(root, SIGNING, 'com.example.app', 'android.keystore'), 'utf8'), 'last-surviving-key');
+    if (damage === 'missing') assert.equal(await fs.lstat(dir).catch(() => null), null, 'missing destination is not silently certified by its index digest');
+  }
+});
+
 test('an interrupted migration is recovered without loss or duplicates', async t => {
   const f = await fixture(t), lineage = developmentLineage(path.join(f.base, 's'));
   const root = await f.sandbox('s', isolated, { 'com.example.app': pair('key') });
@@ -114,7 +147,11 @@ test('refresh and wipe preserve identity without preserving a backup', async t =
   const first = await prepareDevSnapshot(options);
   // An isolation-era sandbox holding a development identity (as created before the store existed).
   await fs.mkdir(path.join(first.workspace, 'config', 'plugins', 'platform-headset', 'signing', 'com.example.dev'), { recursive: true });
-  for (const [name, text] of Object.entries(pair('dev-key'))) await fs.writeFile(path.join(first.workspace, 'config', 'plugins', 'platform-headset', 'signing', 'com.example.dev', name), text);
+  const privateDir = path.join(first.workspace, 'config', 'plugins', 'platform-headset', 'signing', 'com.example.dev');
+  await privateRestriction(privateDir, { create: true });
+  for (const [name, text] of Object.entries(pair('dev-key'))) {
+    const file = path.join(privateDir, name); await fs.writeFile(file, text); await privateRestriction(file, { create: true });
+  }
   const original = fs.open.bind(fs) as (...args: any[]) => any;
   t.mock.method(fs, 'open', (...args: any[]) => {
     assert.ok(!String(args[0]).replaceAll('\\', '/').includes('com.example.real'), 'real source signing is never opened');

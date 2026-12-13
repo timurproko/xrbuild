@@ -334,7 +334,10 @@ is refused with a security error: their development origin cannot be proven, so 
 deleted. The explicit identity reset removes only `keys/dev` after warning: *Development signing identity will be
 removed. Apps on a headset signed with it must be uninstalled before a new build with a new identity installs.* It
 refuses while a development panel or signing operation uses the store, and identities in sandboxes made before the
-reset are never brought back.
+reset are never brought back. Reset rechecks purpose, private ownership and Git tracking before deletion. Its reset
+epoch is committed outside the versioned deletion tree first, so even an interrupted repeated reset cannot resurrect
+old identities; retry the explicit reset to recover that interrupted state. Migration refuses linked intervening
+parents, and deduplication rechecks the private destination's actual bytes before declaring a sandbox disposable.
 
 Cleanup results are recorded in `<home>/.xrb/maintenance/cleanup-pending-v1.json`: every inspected candidate is
 removed, kept with a named reason or failed with a named error, and kept or failed items are retried. `pnpm

@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
-  developmentIdentityResetTime, developmentIdentityRoot, openDevelopmentStore, readDevelopmentIdentityIndex, withDevelopmentIdentityIndex, type DevelopmentIdentityIndex, type StoreOptions,
+  acquireDevelopmentStoreUse, developmentIdentityResetTime, developmentIdentityRoot, openDevelopmentStore, readDevelopmentIdentityIndex, withDevelopmentIdentityIndex, type DevelopmentIdentityIndex, type StoreOptions,
 } from './dev-identity-store.ts';
 import { plainDirectoryParents, privateRestriction } from './private-storage.ts';
 
@@ -31,6 +31,7 @@ async function plainFile(file: string, limit: number) {
   return stat;
 }
 async function readChecked(file: string, limit: number): Promise<Buffer> {
+  await plainDirectoryParents(path.dirname(file));
   const before = await plainFile(file, limit);
   const handle = await fs.open(file, 'r');
   try {
@@ -38,7 +39,8 @@ async function readChecked(file: string, limit: number): Promise<Buffer> {
     if (opened.dev !== before.dev || opened.ino !== before.ino || opened.nlink !== 1n) throw new Error('Development identity file changed while opening');
     const bytes = await handle.readFile();
     const after = await handle.stat({ bigint: true }), named = await fs.lstat(file, { bigint: true });
-    if (BigInt(bytes.length) !== opened.size || after.size !== opened.size || after.mtimeNs !== opened.mtimeNs || named.ino !== opened.ino || named.dev !== opened.dev) throw new Error('Development identity file changed while reading');
+    await plainDirectoryParents(path.dirname(file));
+    if (BigInt(bytes.length) !== opened.size || after.size !== opened.size || after.mtimeNs !== opened.mtimeNs || after.nlink !== 1n || named.nlink !== 1n || named.ino !== opened.ino || named.dev !== opened.dev) throw new Error('Development identity file changed while reading');
     return bytes;
   } finally { await handle.close(); }
 }
@@ -51,19 +53,29 @@ async function admitSnapshot(root: string): Promise<Snapshot & { created: number
   const stat = await fs.lstat(receiptFile).catch(absent);
   if (!stat || !stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw new IdentityProvenanceRefusal(`Development sandbox has no plain receipt; its identities cannot be admitted: ${root}`);
   let receipt: { version?: unknown; signingFileIsolation?: unknown; created?: unknown };
-  try { receipt = JSON.parse(await fs.readFile(receiptFile, 'utf8')); } catch { throw new IdentityProvenanceRefusal(`Development sandbox receipt is unreadable: ${root}`); }
+  try { receipt = JSON.parse((await readChecked(receiptFile, 64 * 1024)).toString('utf8')); } catch { throw new IdentityProvenanceRefusal(`Development sandbox receipt is unreadable: ${root}`); }
   if (receipt.version !== 1) throw new IdentityProvenanceRefusal(`Development sandbox receipt has an unsupported version: ${root}`);
   return { root, isolated: receipt.signingFileIsolation === 1, created: typeof receipt.created === 'string' ? Date.parse(receipt.created) : NaN };
 }
 
 /** Metadata-only enumeration of `workspace/config/plugins/<plugin>/signing/<package ID>/` inside the sandbox itself. */
+async function assertSnapshotDirectory(snapshot: Snapshot, dir: string): Promise<void> {
+  const relative = path.relative(snapshot.root, dir);
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error('Development signing storage escapes its admitted sandbox');
+  // Validate all intervening parents BEFORE enumeration. A plain leaf under a workspace junction is not dev provenance.
+  await plainDirectoryParents(dir);
+  const real = await fs.realpath(dir).catch(absent);
+  if (real && (process.platform === 'win32' ? real.toLowerCase() !== path.resolve(dir).toLowerCase() : real !== path.resolve(dir))) throw new Error('Development signing storage has a foreign canonical owner');
+}
 async function candidates(snapshot: Snapshot): Promise<Candidate[]> {
   const plugins = path.join(snapshot.root, 'workspace', 'config', 'plugins'), found: Candidate[] = [];
+  await assertSnapshotDirectory(snapshot, plugins);
   for (const plugin of await fs.readdir(plugins, { withFileTypes: true }).catch(absent) ?? []) {
+    if (!plugin.isDirectory() || plugin.isSymbolicLink() || !PLUGIN_ID.test(plugin.name)) throw new Error('Development signing folders must be plain');
     const signing = path.join(plugins, plugin.name, 'signing');
+    await assertSnapshotDirectory(snapshot, signing);
     const entries = await fs.readdir(signing, { withFileTypes: true }).catch(absent);
     if (!entries) continue;
-    if (!plugin.isDirectory() || !PLUGIN_ID.test(plugin.name)) throw new Error('Development signing folders must be plain');
     for (const entry of entries) {
       if (entry.name === '.control') continue;
       // A crashed generation is never a finished identity; it is preserved like a partial one only if it holds key bytes.
@@ -72,6 +84,7 @@ async function candidates(snapshot: Snapshot): Promise<Candidate[]> {
       const packageId = generation ?? entry.name;
       if (!PACKAGE_ID.test(packageId)) throw new Error(`Unrecognized development signing folder: ${entry.name}`);
       const dir = path.join(signing, entry.name), files: Candidate['files'] = [];
+      await assertSnapshotDirectory(snapshot, dir);
       for (const member of await fs.readdir(dir)) {
         if (!(member in MEMBERS)) { if (member === 'operation.lock') continue; throw new Error(`Unrecognized file in development signing folder: ${member}`); }
         await plainFile(path.join(dir, member), MEMBERS[member]);
@@ -119,16 +132,23 @@ export async function preserveLegacyDevIdentities(snapshotRoot: string, home: st
   const found = await candidates(snapshot);
   if (!found.length) return { disposable: true, entries: [] };
   // After an explicit reset, identities in sandboxes made before it were deliberately removed: never resurrect them.
-  const reset = await developmentIdentityResetTime(home);
-  if (reset !== null && !(snapshot.created >= reset)) return { disposable: true, entries: [] };
+  const reset = await developmentIdentityResetTime(home, options);
+  if (reset !== null && !(snapshot.created > reset)) return { disposable: true, entries: [] };
   if (!snapshot.isolated) throw new IdentityProvenanceRefusal('Security refusal: this development sandbox predates signing-file identity isolation and holds signing files whose development origin cannot be proven. They were not imported and were not deleted. To discard them, run the development wipe with --include-identity (apps signed with them must then be uninstalled from the headset).');
   const store = await openDevelopmentStore(home, options), root = store.root;
   if (root !== developmentIdentityRoot(home)) throw new Error('Unexpected development identity store');
+  const use = await acquireDevelopmentStoreUse(home);
+  try {
+  const restrict = options.restrict ?? privateRestriction;
   const staging = path.join(root, '.staging');
   await fs.mkdir(staging, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'EEXIST') throw e; });
   const result: PreservationResult['entries'] = [];
   for (const candidate of found) {
-    const members = await Promise.all(candidate.files.map(async ({ name, file }) => ({ name, bytes: await readChecked(file, MEMBERS[name]) })));
+    const members = await Promise.all(candidate.files.map(async ({ name, file }) => {
+      await assertSnapshotDirectory(snapshot, path.dirname(file));
+      await restrict(path.dirname(file)); await restrict(file);
+      return { name, bytes: await readChecked(file, MEMBERS[name]) };
+    }));
     const sum = digest(members), complete = members.length === 2;
     const existing = Object.entries((await readDevelopmentIdentityIndex(root)).entries).find(([, entry]) => entry.packageId === candidate.packageId && entry.digest === sum);
     let ref = existing?.[0], reused = !!existing;
@@ -140,12 +160,12 @@ export async function preserveLegacyDevIdentities(snapshotRoot: string, home: st
         await (options.restrict ?? privateRestriction)(stage, { create: true });
         for (const member of members) {
           const target = path.join(stage, member.name), output = await fs.open(target, 'wx', 0o600);
-          try { await output.writeFile(member.bytes); await output.sync(); } finally { await output.close(); }
+          try { await restrict(target, { create: true }); await output.writeFile(member.bytes); await output.sync(); } finally { await output.close(); }
           if (!(await readChecked(target, MEMBERS[member.name])).equals(member.bytes)) throw new Error('Development identity copy did not read back identically');
         }
         const record: EntryRecord = { packageId: candidate.packageId, plugin: candidate.plugin, origin: 'migrated', digest: sum, complete, staged: new Date().toISOString() };
         const recordFile = await fs.open(path.join(stage, 'entry.json'), 'wx', 0o600);
-        try { await recordFile.writeFile(JSON.stringify(record)); await recordFile.sync(); } finally { await recordFile.close(); }
+        try { await restrict(path.join(stage, 'entry.json'), { create: true }); await recordFile.writeFile(JSON.stringify(record)); await recordFile.sync(); } finally { await recordFile.close(); }
         await fs.mkdir(path.join(root, 'entries'), { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'EEXIST') throw e; });
         let name: string;
         do name = randomBytes(4).toString('hex'); while (await fs.lstat(path.join(root, 'entries', name)).catch(absent));
@@ -154,7 +174,11 @@ export async function preserveLegacyDevIdentities(snapshotRoot: string, home: st
       } catch (error) { await fs.rm(stage, { recursive: true, force: true }); throw error; } // our own uncommitted copy; the sandbox still holds the original
     }
     const committed = ref;
-    await withDevelopmentIdentityIndex(root, index => {
+    await withDevelopmentIdentityIndex(root, async index => {
+      // A digest in the index is not evidence that the only preserved copy still exists. Revalidate under the commit
+      // lock before returning disposal authority, for reused as well as newly published destinations.
+      try { await verifyPreservedEntry(root, committed, candidate.packageId, sum, members, restrict); }
+      catch { throw new Error('Preserved development identity copy is unavailable or changed; preserve the sandbox and restore the original store from a private backup.'); }
       adoptUnindexedSync(index, committed, candidate.packageId, sum, complete);
       // The first preserved identity becomes the app's default and this lineage's binding; distinct older ones stay.
       index.defaults[candidate.packageId] ??= committed;
@@ -164,9 +188,25 @@ export async function preserveLegacyDevIdentities(snapshotRoot: string, home: st
   }
   // Non-secret receipt in the sandbox: which store entries now hold its identities.
   const receipt = path.join(snapshot.root, MIGRATION_RECEIPT), temporary = `${receipt}.${randomUUID().slice(0, 8)}.tmp`;
+  await plainDirectoryParents(snapshot.root);
   await fs.writeFile(temporary, JSON.stringify({ identityStoreVersion: 1, entries: result.map(({ packageId, ref }) => ({ packageId, ref })) }));
   await fs.rename(temporary, receipt);
   return { disposable: true, entries: result };
+  } finally { await use.release(); }
+}
+async function verifyPreservedEntry(root: string, ref: string, packageId: string, sum: string, members: Array<{ name: string; bytes: Buffer }>, restrict: NonNullable<StoreOptions['restrict']>): Promise<void> {
+  if (!/^[0-9a-f]{8}$/.test(ref)) throw new Error('Invalid preserved development identity reference; preserve the sandbox');
+  const dir = path.join(root, 'entries', ref);
+  await plainDirectoryParents(dir); await restrict(dir);
+  const names = (await fs.readdir(dir)).sort(), expected = [...members.map(member => member.name), 'entry.json'].sort();
+  if (JSON.stringify(names) !== JSON.stringify(expected)) throw new Error('Preserved development identity membership changed; preserve the sandbox and restore the original store');
+  for (const member of members) {
+    const file = path.join(dir, member.name); await restrict(file);
+    if (!(await readChecked(file, MEMBERS[member.name])).equals(member.bytes)) throw new Error('Preserved development identity bytes differ; preserve the sandbox and restore the original store');
+  }
+  const recordFile = path.join(dir, 'entry.json'); await restrict(recordFile);
+  const record = JSON.parse((await readChecked(recordFile, 64 * 1024)).toString('utf8')) as EntryRecord;
+  if (record.origin !== 'migrated' || record.packageId !== packageId || record.digest !== sum) throw new Error('Preserved development identity record changed; preserve the sandbox');
 }
 function adoptUnindexedSync(index: DevelopmentIdentityIndex, ref: string, packageId: string, sum: string, complete: boolean): void {
   index.entries[ref] ??= { created: new Date().toISOString(), state: complete ? 'usable' : 'preserved-unverified', origin: 'migrated', packageId, digest: sum };

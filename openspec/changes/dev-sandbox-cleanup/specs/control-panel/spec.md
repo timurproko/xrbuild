@@ -115,6 +115,14 @@ Before deleting an old sandbox or backup, supported dev-only identity material S
 - **WHEN** an old snapshot's private bytes cannot be proven eligible for dev-only migration
 - **THEN** the existing isolation guard is not bypassed, those bytes are not imported or silently discarded, and the affected destructive action reports a security refusal with the explicit identity-reset option and its cost
 
+#### Scenario: Intervening sandbox parents are linked
+- **WHEN** a workspace, configuration, plugin or signing parent resolves through a link outside the admitted sandbox
+- **THEN** migration refuses before enumerating or reading signing members and never grants disposal authority
+
+#### Scenario: An indexed preserved copy is missing or changed
+- **WHEN** deduplication finds a matching digest but its stored entry is absent, unprotected, incomplete or byte-different
+- **THEN** the commit transaction refuses disposal and leaves the sandbox's surviving bytes intact for recovery
+
 #### Scenario: No JDK is provisioned during cleanup
 - **WHEN** admitted legacy bytes can be safely preserved but private-key verification tooling is absent
 - **THEN** checked byte preservation can commit without installing tools, but explicit Build still requires the existing cryptographic verification before using that entry
@@ -222,6 +230,14 @@ Default cleanup SHALL preserve the development identity store and bindings. Only
 #### Scenario: Another custom sandbox uses the store
 - **WHEN** any dev wrapper or signing operation may still use the selected identity store
 - **THEN** reset is refused even if that sandbox is outside the sandbox inventory root, without a force or skip-live-key bypass
+
+#### Scenario: A repeated reset is interrupted
+- **WHEN** reset fails after deleting versioned identity storage and before recreating its marker
+- **THEN** a previously committed reset epoch outside that deletion tree still excludes pre-reset identities, normal opening refuses the interrupted state, and an explicit reset retry safely completes recovery
+
+#### Scenario: Reset admission changes after store creation
+- **WHEN** Git tracking, private ownership or the purpose marker no longer admits the selected development store
+- **THEN** reset refuses before deleting any identity or tracked file rather than bypassing normal storage protection
 
 ### Requirement: Repository test and native-check scratch consumption
 

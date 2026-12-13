@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import {
-  captureDevelopmentIdentityHome, DEV_IDENTITY_ENV, developmentIdentityRoot, developmentLineage, developmentStoreReference, isIssuedDevelopmentIdentityStore,
+  captureDevelopmentIdentityHome, DEV_IDENTITY_ENV, developmentIdentityResetTime, developmentIdentityRoot, developmentLineage, developmentStoreReference, isIssuedDevelopmentIdentityStore,
   issueDevelopmentIdentityStore, openDevelopmentStore, acquireDevelopmentStoreUse, resetDevelopmentIdentities, privateRestriction, verifyDevelopmentStoreIgnore, type PrivateRestriction,
 } from '../src/dev-identity-store.ts';
 import { devSnapshotEnv, prepareDevSnapshot } from '../src/dev-workspace.ts';
@@ -133,6 +133,8 @@ test('the default restriction makes new store folders private to the current use
   const store = await openDevelopmentStore(home, { restrict: privateRestriction });
   await privateRestriction(store.root);
   await privateRestriction(path.join(store.root, 'store.json'));
+  await resetDevelopmentIdentities(home);
+  await privateRestriction(path.join(store.root, 'store.json'));
   const open = path.join(f.base, 'open');
   await fs.mkdir(open);
   if (process.platform !== 'win32') { await fs.chmod(open, 0o755); await assert.rejects(privateRestriction(open), /current user/); }
@@ -236,6 +238,51 @@ test('a sandbox receipt binds one identity home and refuses another', async t =>
   await assert.rejects(prepareDevSnapshot({ core, source, root, sourceUserRoot, identityHome: path.join(f.base, 'other-home') }), /bound to another development identity home/);
 });
 
+test('a repeated interrupted reset retains its anti-resurrection epoch and recovers explicitly', async t => {
+  const f = await fixture(t), home = path.join(f.base, 'home'), root = developmentIdentityRoot(home), lineage = developmentLineage(path.join(f.base, 'sandbox'));
+  await openDevelopmentStore(home, { restrict: f.restrict });
+  await resetDevelopmentIdentities(home, { restrict: f.restrict });
+  const firstEpoch = await developmentIdentityResetTime(home, { restrict: f.restrict }); assert.ok(firstEpoch);
+  const mkdir = fs.mkdir.bind(fs) as (...args: any[]) => any;
+  let interrupted = false;
+  t.mock.method(fs, 'mkdir', (...args: any[]) => {
+    if (path.resolve(String(args[0])) === path.resolve(root)) { interrupted = true; throw new Error('injected failure after deleting v1'); }
+    return mkdir(...args);
+  });
+  await assert.rejects(resetDevelopmentIdentities(home, { restrict: f.restrict }), /injected failure/);
+  t.mock.restoreAll(); assert.equal(interrupted, true);
+  assert.equal(await fs.lstat(root).catch(() => null), null, 'the real destructive boundary was reached');
+  assert.ok((await developmentIdentityResetTime(home, { restrict: f.restrict }))! >= firstEpoch);
+  const snapshot = path.join(f.base, 'old-sandbox'), signing = path.join(snapshot, 'workspace', 'config', 'plugins', 'platform-headset', 'signing', 'com.example.old');
+  await fs.mkdir(signing, { recursive: true });
+  await fs.writeFile(path.join(snapshot, 'snapshot.json'), JSON.stringify({ version: 1, signingFileIsolation: 1, created: '2020-01-01T00:00:00.000Z' }));
+  await fs.writeFile(path.join(signing, 'android.keystore'), 'previously reset identity');
+  assert.deepEqual(await preserveLegacyDevIdentities(snapshot, home, lineage, { restrict: f.restrict }), { disposable: true, entries: [] });
+  await assert.rejects(openDevelopmentStore(home, { restrict: f.restrict }), /reset was interrupted/);
+  await resetDevelopmentIdentities(home, { restrict: f.restrict });
+  assert.deepEqual(await preserveLegacyDevIdentities(snapshot, home, lineage, { restrict: f.restrict }), { disposable: true, entries: [] });
+  const fresh = await developmentStoreReference(home, lineage, { restrict: f.restrict }); assert.ok(fresh.available);
+  assert.equal(fresh.entryName('com.example.old'), null);
+  assert.deepEqual(await fs.readdir(root), ['index.json', 'store.json']);
+});
+
+test('reset revalidates later Git tracking private admission and purpose before deleting anything', async t => {
+  const f = await fixture(t), home = path.join(f.base, 'home'), root = (await openDevelopmentStore(home, { restrict: f.restrict })).root;
+  const entry = path.join(root, 'entries', 'deadbeef'); await fs.mkdir(entry, { recursive: true });
+  const key = path.join(entry, 'android.keystore'); await fs.writeFile(key, 'tracked identity');
+  gitRepository(home); git(home, 'add', '--force', 'keys/dev');
+  await assert.rejects(resetDevelopmentIdentities(home, { restrict: f.restrict }), /tracked by Git/);
+  assert.equal(await fs.readFile(key, 'utf8'), 'tracked identity');
+  assert.equal(git(home, 'diff', '--name-only'), '', 'not even a tracked control file was changed');
+  assert.equal(await fs.lstat(path.join(home, 'keys', 'dev', 'control')).catch(() => null), null, 'no reset journal or lock was written');
+  git(home, 'rm', '-q', '--cached', '-r', 'keys/dev');
+  await assert.rejects(resetDevelopmentIdentities(home, { restrict: async () => { throw new Error('private owner cannot be verified'); } }), /private owner/);
+  assert.equal(await fs.readFile(key, 'utf8'), 'tracked identity');
+  await fs.writeFile(path.join(root, 'store.json'), JSON.stringify({ purpose: 'foreign', version: 1 }));
+  await assert.rejects(resetDevelopmentIdentities(home, { restrict: f.restrict }), /another purpose/);
+  assert.equal(await fs.readFile(key, 'utf8'), 'tracked identity');
+});
+
 test('identity reset is explicit warns and excludes live use', async t => {
   const f = await fixture(t), home = path.join(f.base, 'home'), lineage = developmentLineage(path.join(f.base, 'sandbox'));
   const sibling = path.join(home, 'keys', 'release.txt'), real = path.join(f.base, 'workspace', 'config', 'plugins', 'platform-headset', 'signing', 'com.example.app', 'secret.json');
@@ -247,14 +294,14 @@ test('identity reset is explicit warns and excludes live use', async t => {
   await fs.mkdir(path.join(ref.entries, entry), { recursive: true }); await fs.writeFile(path.join(ref.entries, entry, 'secret.json'), 'dev');
   // A live development wrapper holds the store: reset refuses and deletes nothing.
   const use = await acquireDevelopmentStoreUse(home);
-  await assert.rejects(resetDevelopmentIdentities(home), /running development panel/);
+  await assert.rejects(resetDevelopmentIdentities(home, { restrict: f.restrict }), /running development panel/);
   assert.equal(await fs.readFile(path.join(ref.entries, entry, 'secret.json'), 'utf8'), 'dev');
   await use.release();
   // An active signing operation also refuses.
   await fs.mkdir(path.join(ref.entries, '.control'), { recursive: true }); await fs.writeFile(path.join(ref.entries, '.control', 'com.example.app.lock'), 'x');
-  await assert.rejects(resetDevelopmentIdentities(home), /signing operation is active/);
+  await assert.rejects(resetDevelopmentIdentities(home, { restrict: f.restrict }), /signing operation is active/);
   await fs.rm(path.join(ref.entries, '.control'), { recursive: true });
-  const result = await resetDevelopmentIdentities(home);
+  const result = await resetDevelopmentIdentities(home, { restrict: f.restrict });
   assert.deepEqual(result, { removed: true, warning: 'Development signing identity will be removed. Apps on a headset signed with it must be uninstalled before a new build with a new identity installs.' });
   assert.equal(await fs.lstat(path.join(ref.entries, entry)).catch(() => null), null);
   assert.equal(await fs.readFile(sibling, 'utf8'), 'sibling');

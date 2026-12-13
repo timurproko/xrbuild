@@ -47,6 +47,7 @@ export async function openDevelopmentStore(home: string, options: StoreOptions =
   const root = developmentIdentityRoot(home), namespace = path.dirname(root);
   if (path.resolve(home) === path.resolve(os.homedir())) throw new Error('Development identity home must be an XR Build home, not the user profile itself');
   await plainDirectoryParents(root);
+  if ((await readResetEpoch(home, restrict))?.state === 'pending') throw new Error('Development identity reset was interrupted. Preserve keys/dev and retry the explicit identity reset before signing or migration.');
   const git = await verifyDevelopmentStoreIgnore(home);
   await fs.mkdir(path.dirname(namespace), { recursive: true });
   for (const directory of [namespace, root]) {
@@ -291,42 +292,109 @@ export interface ResetResult { removed: boolean; warning: string }
  * reset lock and proving no live wrapper uses the store and no signing operation holds an entry lock. Real signing,
  * other `keys/` siblings and other homes' stores are untouched. Never uninstalls anything from a device.
  */
-export async function resetDevelopmentIdentities(home: string): Promise<ResetResult> {
+export async function resetDevelopmentIdentities(home: string, options: StoreOptions = {}): Promise<ResetResult> {
   const namespace = developmentIdentityNamespace(home), root = developmentIdentityRoot(home), control = controlDir(home);
-  if (!await fs.lstat(namespace).catch(() => null)) return { removed: false, warning: IDENTITY_RESET_WARNING };
-  await plainDirectoryParents(root);
-  await fs.mkdir(control, { recursive: true, mode: 0o700 });
+  const restrict = options.restrict ?? privateRestriction;
+  if (!await fs.lstat(namespace).catch(missingPrivateState)) return { removed: false, warning: IDENTITY_RESET_WARNING };
+  await plainDirectoryParents(root); await plainDirectoryParents(control);
+  // Reset is a write too: Git initialized/tracking added after creation must refuse before any mutation.
+  await verifyDevelopmentStoreIgnore(home); await restrict(namespace);
+  const created = await fs.mkdir(control, { mode: 0o700 }).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'EEXIST') return false; throw error; });
+  await restrict(control, { create: created });
   const lock = await takeExclusiveLock(path.join(control, 'reset.lock'), { describe: 'Development identity reset', waitMs: 0 });
   try {
+    const previous = await readResetEpoch(home, restrict);
+    const existing = await fs.lstat(root).catch(missingPrivateState);
+    if (existing) {
+      await restrict(root);
+      const marker = await readStoreMarker(root, restrict);
+      if (!marker && previous?.state !== 'pending') throw new Error('Development identity purpose marker is missing; preserve the store');
+      // A pending epoch admits only recovery of this explicitly interrupted reset, never a foreign purpose.
+      if (marker && (marker.purpose !== DEV_IDENTITY_PURPOSE || marker.version !== 1)) throw new Error('Development identity store has another purpose or version; preserve it');
+      await verifyPrivateTree(root, restrict);
+    } else if (previous?.state !== 'pending') throw new Error('Development identity store is missing without a reset journal; preserve keys/dev');
     for (const name of await fs.readdir(control)) {
       if (!name.endsWith('.lease')) continue;
       const lease = await fs.readFile(path.join(control, name), 'utf8').then(text => JSON.parse(text) as { pid?: number }, () => null);
       if (!lease?.pid || leaseAlive(lease.pid)) throw new Error(`A running development panel (process ${lease?.pid ?? 'unknown'}) uses the development identities; stop it before resetting them`);
-      await fs.unlink(path.join(control, name)).catch(() => {}); // lease of a process that is no longer running
+      await fs.unlink(path.join(control, name));
     }
-    const operations = await fs.readdir(path.join(root, 'entries', '.control')).catch(() => [] as string[]);
+    const operations = await fs.readdir(path.join(root, 'entries', '.control')).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; });
     if (operations.length) throw new Error('A development signing operation is active or was interrupted; stop it before resetting identities');
-    const index = await fs.lstat(path.join(root, '.control', 'index.lock')).catch(() => null);
-    if (index) throw new Error('The development identity index is being updated; retry when it is idle');
-    // Delete the versioned store; the namespace keeps only the reset record and control folder.
-    await removePlainTree(root);
-    await fs.mkdir(root, { mode: 0o700 });
-    await fs.writeFile(indexFile(root), JSON.stringify(emptyIndex()) + '\n', { mode: 0o600 });
-    await fs.writeFile(path.join(root, 'store.json'), JSON.stringify({ purpose: DEV_IDENTITY_PURPOSE, version: DEV_IDENTITY_STORE_VERSION, reset: new Date().toISOString() }) + '\n', { mode: 0o600 });
+    const index = await fs.lstat(path.join(root, '.control', 'index.lock')).catch(missingPrivateState);
+    const initialization = await fs.lstat(path.join(root, '.initialize.lock')).catch(missingPrivateState);
+    if (index || initialization) throw new Error('The development identity index is being updated; retry when it is idle');
+    // Commit anti-resurrection evidence OUTSIDE v1 before deleting it. Repeated/interrupted resets cannot erase it.
+    const epoch: ResetEpoch = { purpose: RESET_PURPOSE, version: 1, root, reset: new Date(Math.max(Date.now(), previous ? Date.parse(previous.reset) : 0)).toISOString(), state: 'pending' };
+    await writeResetEpoch(home, epoch, restrict);
+    if (existing) await removePlainTree(root);
+    await fs.mkdir(root, { mode: 0o700 }); await restrict(root, { create: true });
+    await fs.writeFile(indexFile(root), JSON.stringify(emptyIndex()) + '\n', { flag: 'wx', mode: 0o600 }); await restrict(indexFile(root), { create: true });
+    const markerFile = path.join(root, 'store.json');
+    await fs.writeFile(markerFile, JSON.stringify({ purpose: DEV_IDENTITY_PURPOSE, version: DEV_IDENTITY_STORE_VERSION, reset: epoch.reset }) + '\n', { flag: 'wx', mode: 0o600 }); await restrict(markerFile, { create: true });
+    await writeResetEpoch(home, { ...epoch, state: 'complete' }, restrict);
     return { removed: true, warning: IDENTITY_RESET_WARNING };
   } finally { await lock.release(); }
+}
+const missingPrivateState = (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; };
+const RESET_PURPOSE = 'xr-build-development-reset';
+interface ResetEpoch { purpose: typeof RESET_PURPOSE; version: 1; root: string; reset: string; state: 'pending' | 'complete' }
+async function readStoreMarker(root: string, restrict: PrivateRestriction): Promise<{ purpose?: string; version?: number; reset?: string } | null> {
+  const file = path.join(root, MARKER), stat = await fs.lstat(file).catch(missingPrivateState);
+  if (!stat) return null;
+  await restrict(file);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 4096) throw new Error('Unsafe development identity marker; preserve the store');
+  try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { throw new Error('Development identity marker is unreadable; preserve the store'); }
+}
+async function readResetEpoch(home: string, restrict: PrivateRestriction): Promise<ResetEpoch | null> {
+  const control = controlDir(home), file = path.join(control, 'reset-epoch.json');
+  await plainDirectoryParents(control);
+  const stat = await fs.lstat(file).catch(missingPrivateState); if (!stat) return null;
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 4096) throw new Error('Unsafe development reset journal; preserve keys/dev');
+  await restrict(file);
+  let value: ResetEpoch;
+  try { value = JSON.parse(await fs.readFile(file, 'utf8')); } catch { throw new Error('Development reset journal is unreadable; preserve keys/dev'); }
+  if (value?.purpose !== RESET_PURPOSE || value.version !== 1 || value.root !== developmentIdentityRoot(home) || !['pending', 'complete'].includes(value.state) || !Number.isFinite(Date.parse(value.reset))) throw new Error('Invalid development reset journal; preserve keys/dev');
+  return value;
+}
+async function writeResetEpoch(home: string, epoch: ResetEpoch, restrict: PrivateRestriction): Promise<void> {
+  await verifyDevelopmentStoreIgnore(home);
+  const file = path.join(controlDir(home), 'reset-epoch.json'), temporary = `${file}.${randomBytes(4).toString('hex')}.tmp`;
+  const handle = await fs.open(temporary, 'wx', 0o600);
+  try { await restrict(temporary, { create: true }); await handle.writeFile(JSON.stringify(epoch) + '\n'); await handle.sync(); }
+  finally { await handle.close(); }
+  try { await fs.rename(temporary, file); } finally { await fs.unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
+}
+async function verifyPrivateTree(dir: string, restrict: PrivateRestriction): Promise<void> {
+  await plainDirectoryParents(dir); await restrict(dir);
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) throw new Error('Development identity store contains a link; preserve it and check it');
+    if (entry.isDirectory()) await verifyPrivateTree(file, restrict);
+    else { const stat = await fs.lstat(file); if (!stat.isFile() || stat.nlink !== 1) throw new Error('Development identity store contains an unsafe file; preserve it'); await restrict(file); }
+  }
 }
 /** Store contents are plain by construction; a link inside is refused rather than followed. */
 async function removePlainTree(dir: string): Promise<void> {
   for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
     const file = path.join(dir, entry.name);
     if (entry.isSymbolicLink()) throw new Error('Development identity store contains a link; preserve it and check it');
-    if (entry.isDirectory()) await removePlainTree(file); else await fs.unlink(file);
+    if (entry.isDirectory()) await removePlainTree(file); else {
+      const stat = await fs.lstat(file);
+      if (!stat.isFile() || stat.nlink !== 1) throw new Error('Development identity store contains an unsafe file; preserve it');
+      await fs.unlink(file);
+    }
   }
   await fs.rmdir(dir);
 }
 /** When this home's development identities were last reset, if ever. */
-export async function developmentIdentityResetTime(home: string): Promise<number | null> {
-  const marker = await fs.readFile(path.join(developmentIdentityRoot(home), 'store.json'), 'utf8').then(text => JSON.parse(text) as { reset?: string }, () => null);
-  return marker?.reset ? Date.parse(marker.reset) : null;
+export async function developmentIdentityResetTime(home: string, options: StoreOptions = {}): Promise<number | null> {
+  const restrict = options.restrict ?? privateRestriction, epoch = await readResetEpoch(home, restrict);
+  if (epoch) return Date.parse(epoch.reset); // Pending reset still irrevocably excludes pre-reset copies.
+  await plainDirectoryParents(developmentIdentityRoot(home));
+  const marker = await readStoreMarker(developmentIdentityRoot(home), restrict);
+  if (!marker?.reset) return null;
+  const time = Date.parse(marker.reset);
+  if (!Number.isFinite(time)) throw new Error('Development identity reset timestamp is invalid; preserve keys/dev');
+  return time;
 }
