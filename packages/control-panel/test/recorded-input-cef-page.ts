@@ -4,6 +4,9 @@ import type { RecordedInputTrack } from '@app/runtime/recorded-input';
 declare const __RECORDED_INPUT_FIXTURE_TRACKS__: RecordedInputTrack[];
 // Mouse mode binds the REAL managed mouse adapter to the real native sink; other kinds stay synthetic.
 declare const __RECORDED_INPUT_FIXTURE_MOUSE__: boolean;
+declare const __RECORDED_INPUT_FIXTURE_HANDS__: boolean;
+import { handsRuntime } from './recorded-hands-cef-runtime.ts';
+let realHands: ReturnType<typeof handsRuntime> | undefined;
 const mouseMode = __RECORDED_INPUT_FIXTURE_MOUSE__;
 const dom: object[] = [], sdkCancels: string[] = [];
 let painted = false, preventDown = false, forgeEarly = false, lastRequest: any, surface: HTMLElement | undefined, scroller: HTMLElement | undefined;
@@ -36,7 +39,7 @@ const gates = new Set<string>(), unready = new Set<string>(), unavailable = new 
 const blocked = new Map<string, { promise: Promise<void>; resolve(): void }>();
 let releaseIdentity: RecordedInputIdentity | undefined, forge = false, foreign: boolean | undefined, polling = false, lastCommand = 0;
 const snapshot = () => ({ page: location.pathname, gates: [...gates], effects, entered, foreign, lastCommand, blocked: [...blocked.keys()], renderTicks: 0, hostKeys: Object.keys(host ?? {}),
-  dom, sdkCancels, painted, scrollTop: scroller?.scrollTop ?? 0, view: { width: innerWidth, height: innerHeight, scale: devicePixelRatio } });
+  realHands: realHands?.snapshot(), dom, sdkCancels, painted, scrollTop: scroller?.scrollTop ?? 0, view: { width: innerWidth, height: innerHeight, scale: devicePixelRatio } });
 const report = () => void fetch('/fixture-trace', { method: 'POST', body: JSON.stringify(snapshot()) }).catch(() => {});
 const identity = (r: RecordedInputIdentity) => ({ targetId: r.targetId, targetEpoch: r.targetEpoch, consumerEpoch: r.consumerEpoch, leaseId: r.leaseId, timelineEpoch: r.timelineEpoch });
 const synthetic = (track: RecordedInputTrack): ManagedInputKindAdapter => ({ kind: track.kind,
@@ -55,7 +58,7 @@ const synthetic = (track: RecordedInputTrack): ManagedInputKindAdapter => ({ kin
 });
 const adapters = (lane: NativeMouseLane): ManagedInputKindAdapter[] => tracks.map(track => mouseMode && track.kind === 'mouse'
   ? createNativeMouseAdapter(lane, { cancel: reason => { sdkCancels.push(reason); report(); } }) : synthetic(track));
-const driver = connectNativeRecordedInput(host ? {
+const driver = __RECORDED_INPUT_FIXTURE_HANDS__ ? null : connectNativeRecordedInput(host ? {
   recordedInputListen: callback => host.recordedInputListen((text: string) => { const p = JSON.parse(text); if (p.type === 'request') lastRequest = p; callback(text); }),
   recordedInputSend(message) {
     const packet = JSON.parse(message);
@@ -69,12 +72,14 @@ const driver = connectNativeRecordedInput(host ? {
     return sent;
   },
 } : null, adapters);
+if (__RECORDED_INPUT_FIXTURE_HANDS__) realHands = handsRuntime(report);
 report();
 setInterval(async () => {
   if (polling) return; polling = true;
   try {
     const commands = await (await fetch(`/fixture-command?page=${encodeURIComponent(location.pathname)}`)).json();
     for (const command of commands) {
+      await realHands?.command(command);
       if (command.type === 'block') { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r; }); blocked.set(command.kind, { promise, resolve }); }
       if (command.type === 'unblock') { blocked.get(command.kind)?.resolve(); blocked.delete(command.kind); }
       if (command.type === 'unavailable') { unavailable.add(command.kind); driver!.refreshSupport(); }

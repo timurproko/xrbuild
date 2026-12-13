@@ -416,13 +416,15 @@ int main() {
     client->fullscreen = fullscreen;
     if (!iconRender && recordedBootstrap.is_object() && recordedBootstrap.at("root").contains("url")
         && recordedBootstrap.at("root").at("url").is_string() && recordedBootstrap.at("root").at("url").get<std::string>() == url) {
-      // Compiled Desktop backend: only the real native mouse sink. Keyboard and hands registries stay empty.
-      // It is available only on a mono page with Mouse selected; the runtime adapter must also report a bound surface.
+      // Compiled per-kind backends: mouse needs a mono bound surface; hands reuse the app's ingress in either view.
+      // Keyboard remains unregistered. Core policy and actual runtime support still intersect these modes.
       client->recordedInputLane = recordedinput::BrowserBridge::create(recordedBootstrap,
         [&] {
           const bool available = sel.mouse && !stereo;
           return nlohmann::json::array({{{"kind", "mouse"}, {"schema", "app-mouse-v1"}, {"mode", "default"}, {"available", available},
-            {"reason", available ? "" : !sel.mouse ? "mouse-disabled" : "stereo-view"}}});
+            {"reason", available ? "" : !sel.mouse ? "mouse-disabled" : "stereo-view"}},
+            {{"kind", "hands"}, {"schema", "provider-hands-v1"}, {"mode", "raw"}, {"available", !sel.inputs.empty()},
+            {"reason", sel.inputs.empty() ? "hands-disabled" : ""}}});
         },
         [&](int& w, int& h) { return sel.mouse && !stereo && client->viewSize(w, h); });
       if (client->recordedInputLane) {

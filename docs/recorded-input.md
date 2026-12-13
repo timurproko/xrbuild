@@ -4,7 +4,7 @@ PR 179 delivers only the published foundation and common coordinator; no product
 adapter or recorder scheduler/transport integration is included in that foundation PR. The Hands follow-up
 now registers the exact running standalone page after authenticated support acknowledgement; see
 [Hands replay](hands.md#current-processing-recorded-input). The recorder's backend scheduler now consumes the selected component's sole bounded reader and orders
-normalized hands/state records through this broker; the existing recorder strip now follows its acknowledged state without owning playback pacing. The permanent [revision-4 shared contract](recorded-input-contract.md)
+normalized hands/state records through this broker; the existing recorder strip now follows its acknowledged state without owning playback pacing. The permanent [revision-5 shared contract](recorded-input-contract.md)
 preserves C1–C9 and future-adapter H1–H5 for capture and managed-app consumers. Former Hands/transport task
 groups move to a new change/PR to be planned after PR 181 merges; no adapter work starts with this delivery.
 
@@ -12,7 +12,7 @@ groups move to a new change/PR to be planned after PR 181 merges; no adapter wor
 The capture foundation owns the v3 file format, writer and **single bounded reader** (PR 181).
 That reader maps records/checkpoints into this boundary; playback must not read or reinterpret files itself.
 The existing `rawHandPublicationsV1` remains a read-only hand-specific publication capability.
-Contract revision 4 retains revision 3's coordination and adopts capture amendments R1–R3; capability version stays 1.
+Contract revision 5 retains revision 4's capture amendments R1–R3 and adds negotiated per-kind managed sampling frontiers plus bounded fail-open live-input cleanup; capability version stays 1.
 Max clip duration counts **active** capture time. Acknowledged target Pause freezes that clock and Resume rebases
 the backend monotonic remaining-time deadline; no separate wall-duration cap is added. Control/transport/CPU
 safety deadlines remain wall-time based; capture implements the Max clock, not the replay broker.
@@ -121,11 +121,11 @@ receipt once. Unknown gaps carry a normalized `type: gap`, through-sequence and 
 return `trackState`/`trackStates` when state is unknown/disarmed rather than claiming ready.
 
 Release ACK must say `resynced: true` only after real kind-specific live-state barriers pass; otherwise it stays
-`awaiting-live-resync`, retaining ownership. The core consumer later calls `acknowledgeLiveResync` with the
+`awaiting-live-resync`, retaining the replay-admission reservation. The core consumer later calls `acknowledgeLiveResync` with the
 exact target/consumer/lease/**timeline**. Failed cleanup remains failed/busy, not false realtime. Registration
 retirement immediately removes the target and revokes work, but still requires the old consumer's applied
 release receipt before freeing activity. Only that release role can ACK after registration retirement; late
-adoption/consumption receipts cannot. An unreachable sink retains failed/busy cleanup rather than claiming live.
+adoption/consumption receipts cannot. An unreachable sink retains failed/busy replay admission rather than claiming verified neutralization. For managed native kinds, the independent lane terminal invariant still ends replay ownership and live muting by the original five-second deadline; failed admission never authorizes continued live-input suppression.
 After retirement, the core-only registration handle's `whenCleanupComplete()` waits through the intermediate
 `awaiting-live-resync` receipt. It resolves true only after verified activity/ownership cleanup, or false on genuine
 cleanup failure or broker shutdown with ownership still held. Pending resync is not permanent failure.
@@ -169,13 +169,11 @@ alone registers no production target. Only the authenticated, currently running 
 
 ## Managed authority and atomic adoption (slices A/B)
 
-These are integration seams, **not an active managed playback feature**. Core-managed native runs now connect
-actual CEF documents to the common broker/consumer through an ordered lane. Both managed-native production
-kind registries remain empty: native hand, mouse, physical keyboard and text implementations belong to later
-managed-app slices. Transport/codecs, page declarations and synthetic sinks prove none of their input fidelity.
-Revision 4 remains pinned; slice B adds no reader, scheduler, track chooser, consent gate, editable-field
-suppression or recorder UI. The standalone Hands consumer and reader-backed scheduler described above are
-separate from these managed-native kind implementations.
+Core-managed native runs connect actual CEF documents to the common broker/consumer through an ordered lane.
+The original authority/transport slices registered no production kinds. Subsequent mouse and hands slices now
+register the implemented native/runtime modes described below; keyboard/text remain deferred. Schemas or page
+support declarations alone never prove input fidelity. Revision 5 adds no alternate reader, track chooser,
+consent gate, editable-field suppression or recorder UI. Standalone Hands retains its existing protocol/clock.
 
 Core creates one `ManagedRecordedInputAuthority` per managed run, supplying its opaque run epoch, owning native
 browser and exact root/approved-child routes plus resolved enabled-kind snapshots. `observeDocument` accepts
@@ -184,7 +182,7 @@ object-identity capability, not a serializable descriptor. `registerConsumer` re
 and adapter declarations from the authenticated consumer. Enabled flags are overwritten from core launch policy.
 A child/navigation/reconnect gets a fresh consumer epoch, never the old lease. Unknown routes remove eligibility;
 foreign browser/subframe callbacks cannot revoke the owner. Cleanup failure can keep replay authority/activity
-reserved; this is a replay-admission quarantine, never permission to mute the owner's live mouse after unverified
+reserved; this is a replay-admission quarantine, never permission to mute the owner's live input after unverified
 native cleanup ends. A new registration cannot bypass the replay reservation. Normal pending live resync instead keeps
 replacement registration waiting until the old consumer and broker acknowledge cleanup. Only the then-current
 permit may register afterward; the retired lease never transfers.
@@ -255,8 +253,8 @@ Core alone owns pacing, the replay clock, activity and five-second wall deadline
 Original timing/mapping/provenance remains intact; later adapters must prove their actual clock/sink mapping.
 
 Native kind/schema/mode declarations come from compiled native backends and intersect actual SDK adapters.
-Both production registries are empty today. A codec, host connection, copied launch context or page-supplied
-support list cannot advertise an unimplemented mode. Kind implementations must still prove native gates,
+Production now implements mouse and hands only, subject to the per-kind policy below. A codec, host connection,
+copied launch context or page-supplied support list cannot advertise an unimplemented mode. Kind implementations must still prove native gates,
 postprocessing, default actions, cancellation and fresh-live resync before registering their modes.
 
 The explicit `recorded-input-cef.fixture.ts` lane executes real CEF context binding and the actual shared
@@ -273,7 +271,7 @@ This section describes the mouse slice (OpenSpec change `managed-native-mouse-re
 
 **Registration and negotiation.** Production `app-host` declares exactly one compiled mode:
 `mouse`/`app-mouse-v1`/`default`. It is available only on a mono page with Mouse selected; otherwise the reason is
-`mouse-disabled` or `stereo-view`. Keyboard and hands managed-native registries stay empty. The runtime registers
+`mouse-disabled` or `stereo-view`. Keyboard/text managed-native registries stay empty; hands is registered separately as described below. The runtime registers
 `createNativeMouseAdapter` when it is constructed. The adapter reports `mouse-unbound` until `bindMouse()` has bound
 the app's input surface, and support is refreshed on bind and unbind. Native and runtime declarations intersect, and
 the core launch policy alone decides `enabled`. A disabled Mouse therefore refuses as `kind-disabled`; it is never
@@ -387,12 +385,70 @@ resync. No OS hooks, no polling of modifiers or buttons, and no focus activation
 **Coverage and limits.** The real-CEF fixture covers coordinates, all five buttons, modifiers, wheel with default
 scrolling and fractional deltas, back/forward chords, prevented downs, same-point moves (no-op unless modifiers
 change), a live press held at adoption, core-lane loss during a hold, Pause/seek/Stop/focus loss during holds, live fencing and
-resync, and a page-forged early receipt. The pure fail-open table covers all four cleanup kinds against nine
-interruptions and on-time/late/absent receipts; real CEF additionally covers pending Pause with hash retirement,
+resync, and a page-forged early receipt. The pure fail-open table now covers seven cleanup kinds against nine
+interruptions and on-time/late/absent receipts for each of mouse and hands (189 rows per kind); real CEF additionally covers pending Pause with hash retirement,
 navigation and caller abort, including an absent receipt past the production 5000 ms deadline. Moves with nothing held that leave the surface are not delivered: there is
 no off-surface hover. A move is a no-op only when its point, modifiers and buttons are all unchanged. Wheel `line`/`page` units and nonzero Z are
 refused before adoption. Chromium drops input sent before a document's first contentful paint. Such an event never
 reaches the guard, so its consume times out and the lease fails closed rather than counting undelivered input.
+
+## Managed hands replay
+
+**Admission.** An authorized running app with Hand selected and matching native/runtime support advertises
+`hands/provider-hands-v1/raw`, including stereo. Runtime policy must be `native`; missing compiled support cannot
+be supplied by a page declaration. Disabled/unavailable supported kinds refuse before gates/reset. The existing
+normalizer requires exactly one representable hands track for any hands-capable target, not merely a target labelled
+Hands. Unsupported tracks remain reported; a mix of supported mouse and hands still refuses before acquisition.
+The recorder drawer still selects standalone Hands targets only. Managed target selection and mixed transport are
+separate work, not new UI in this slice.
+
+**Processing and time.** `createNativeHandsAdapter` uses the Runtime's existing `RecordedHandSource` and
+`HandFrameIngress`, current profile/correction/geometry, gestures, scene mapping, interaction and optional mesh.
+Geometry applies once; recorded settings have no authority. The ordinary live channel keeps draining and tracking
+source health, but muted observations cannot enter ingress, interaction or mesh. Acquisition is unchanged.
+The mapped input clock drives hand processing/support/contact/mesh pose ages; CPU, control and transport budgets
+remain wall time. Mesh is optional and its completion is not an input ACK.
+
+Targets and consumers negotiate additive `inputFrontiers: 1`; only negotiated core consumer requests include
+optional `nextInputOffsets` (kind to next unconsumed due offset). The broker carries first/next offsets through
+adopt, controls/reset and reconstruction completion. Managed sampling is monotonic, clamped to that frontier and
+Out, and frozen during Pause/warm-up. With no frontier, ordinary gap aging remains. Consume-0/sample-32/receive-16
+therefore samples no farther than 16 without weakening the shared source's event-frontier check. Older consumer
+shapes and standalone Hands scheduling remain unchanged; a future mixed successor needs a real kind frontier.
+
+**Discontinuities.** Seek/range silently reconstruct `[max(0,P-1000),P)`, including before In when needed, with at
+most 2,000 observations/five wall seconds. This is the accepted causal approximation, not app-state rewind or
+full-history equivalence. Hidden gestures, contacts, derived pointers and mesh dispatch do not fire. Paused seek
+keeps the target paused. Pause freezes continuous hand drawing, mesh/hold and input time; Resume cancels old holds
+without click and requires later visible evidence before re-arming.
+
+Adoption, seek/range and return to live reset owned gestures, contacts, drag and hand-derived DOM pointer presses.
+Initially pinched/grabbed/contacting poses cannot activate. Actual visible neutral (using configured release
+thresholds, not cold-start debounce), full volume exit or front-side poke retraction must precede a distinct later
+eligible closing/re-entry/approach. Hidden history, stale/missing hands and repeated renders never supply that
+proof. Reused identities cannot inherit an old armed barrier. Ordinary live behavior before a managed discontinuity
+is unchanged.
+
+**Cleanup and live return.** Hands has an empty takeover, no mouse-style native blur injection and token-bound
+`hands-lost` cleanup acknowledged after actual runtime cancellation. Pause/seek/range/release controls use the same
+reserved lane transaction and original deadline. Stop, Out, focus loss, hash retirement, navigation, lane loss and
+caller abort all end through the shared terminal function. Any unverified ending frees both slots, ends ownership
+and clears live muting by the original five-wall-second deadline, independently of the caller or rendering. Runtime
+also bounds cleanup without render ticks. Old pinch/grab/pointer holds cancel without click; late receipts cannot
+cancel new live input. `cleanup-unverified` describes missing proof, not successful app-state rollback.
+
+Verified release discards muted data and requires a newer source sequence, post-release capture and the ordinary
+250-ms age/future/uncertainty bounds. A paused release also needs post-Resume capture. Unverified cleanup still
+ends muting unconditionally; fresh live input and discontinuity barriers prevent cached poses/inherited activation.
+No publication means Waiting/Stalled, not device fallback or synthetic empty input.
+
+**Synthetic evidence.** The actual Runtime in real CEF (GPU drawing stubbed only) receives writer-created v3
+hands data through the sole reader, existing backend and real native lane. Tests cover current geometry once,
+ordered applied receipts, Pause/seek/range/Stop/Out, contact re-arm, no-render cleanup, stereo and admission refusal.
+The same cleanup/interrupt/receipt table binds both kinds; hands rows keep the core lane connected except for the
+explicit lane-loss interruption, include production-deadline absent receipts, and demonstrate fresh live return
+and ignored late replies. Shared volume/poke/modal and pinch/grab contact oracles also run through the actual
+managed Runtime. This is neither physical tracker acceptance nor certification of arbitrary app callbacks.
 
 ## Shared capture/playback reservation
 

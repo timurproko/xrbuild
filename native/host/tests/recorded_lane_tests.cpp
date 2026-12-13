@@ -1,6 +1,7 @@
 // CEF/device-free tests of the exact ownership/lifetime model used by BrowserBridge.
 #include "recorded_lane.h"
 #include "recorded_mouse.h"
+#include "recorded_hands.h"
 #include <cstdio>
 
 namespace {
@@ -9,8 +10,8 @@ int failures = 0;
 using Tx = recordedinput::LaneTransaction;
 using Lane = recordedinput::Lane<recordedinput::mouse::Policy, recordedinput::mouse::Plan>;
 using End = Lane::End;
-Lane::Entry entry(Tx::Kind kind, bool release = false) {
-  Lane::Entry e; e.kind = kind; e.op = 1; e.release = release; e.deferred = {{"role", "adopt"}}; return e;
+template <class L = Lane> typename L::Entry entry(Tx::Kind kind, bool release = false) {
+  typename L::Entry e; e.kind = kind; e.op = 1; e.release = release; e.deferred = {{"role", "adopt"}}; return e;
 }
 void slotsAndKinds() {
   Lane a{"mouse", 0, 256}, b{"other", 1, 256};
@@ -28,28 +29,36 @@ void slotsAndKinds() {
   CHECK(!a.expire("doc", cancel, 5000)); CHECK(a.slotOf("replacement", next) == 1);
   CHECK(b.store("doc", 1, entry(Tx::Takeover)) == 1);
 }
-void cleanupMatrix() {
+bool live(recordedinput::mouse::Policy& p, const recordedinput::mouse::LiveInput& v, bool* neutral = nullptr) { return p.live(v, neutral); }
+bool live(recordedinput::hands::Policy& p, const recordedinput::mouse::LiveInput& v, bool* neutral = nullptr) {
+  // Model the runtime's verified fresh-capture handshake for the shared policy table only.
+  if (v.action == v.Up && p.awaitingResync()) { p.resync(); if (neutral) *neutral = true; }
+  return !p.gated() && !p.awaitingResync();
+}
+template <class L> void cleanupMatrix(const char* name) {
+  using End = typename L::End;
   int rows = 0;
-  for (const auto* kind : {"pause", "blur", "release", "takeover"})
+  for (const auto* kind : {"pause", "blur", "release", "takeover", "seek", "range", "end"})
     for (const auto* interrupt : {"none", "live-move", "live-up", "live-down", "focus-loss", "hash", "navigation", "core-lane-loss", "caller-abort"})
       for (const auto* receipt : {"on-time", "late", "never"}) {
-        Lane lane{"mouse", 0, 256}; int disarmed = 0, diagnostics = 0;
+        L lane{name, 0, 256}; int disarmed = 0, diagnostics = 0;
         lane.disarm = [&](const std::string& id, uint64_t token) { CHECK(id == "doc" && token == 1); ++disarmed; };
         lane.unverified = [&](int, const auto&) {
           CHECK(!lane.policy.gated() && !lane.policy.awaitingResync()); CHECK(!lane.tx[0] && !lane.tx[1]); ++diagnostics;
         };
-        recordedinput::mouse::LiveInput live; live.action = live.Down; live.heldAfter = 1;
-        if (std::string(kind) == "takeover") CHECK(lane.policy.live(live));
+        recordedinput::mouse::LiveInput input; input.action = input.Down; input.heldAfter = 1;
+        if (std::string(kind) == "takeover") CHECK(live(lane.policy, input));
         lane.policy.acquire(); lane.scope = "doc";
-        if (std::string(kind) != "takeover") CHECK(!lane.policy.live(live));
-        if (std::string(kind) == "release") (void)lane.policy.release();
-        const auto token = lane.store("doc", 1, entry(std::string(kind) == "takeover" ? Tx::Takeover : std::string(kind) == "blur" ? Tx::Blur : Tx::Consumer, std::string(kind) == "release"), 100, 1500);
+        if (std::string(kind) != "takeover") CHECK(!live(lane.policy, input));
+        const bool releasing = std::string(kind) == "release" || std::string(kind) == "end";
+        if (releasing) (void)lane.policy.release();
+        const auto token = lane.store("doc", 1, entry<L>(std::string(kind) == "takeover" ? Tx::Takeover : std::string(kind) == "blur" ? Tx::Blur : Tx::Consumer, releasing), 100, 1500);
         CHECK(lane.tx[1]->cleanup && lane.tx[1]->deadlineMs == 1600);
         const std::string event = interrupt, delivery = receipt;
-        if (event == "live-move") { live.action = live.Move; (void)lane.policy.live(live); }
-        if (event == "live-down") { live.action = live.Down; (void)lane.policy.live(live); }
+        if (event == "live-move") { input.action = input.Move; (void)live(lane.policy, input); }
+        if (event == "live-down") { input.action = input.Down; (void)live(lane.policy, input); }
         if (event == "live-up") {
-          live.action = live.Up; live.heldAfter = 0; bool neutral = false; (void)lane.policy.live(live, &neutral);
+          input.action = input.Up; input.heldAfter = 0; bool neutral = false; (void)live(lane.policy, input, &neutral);
           if (neutral && !lane.policy.gated()) lane.scope.clear();
         }
         if (event == "hash" || event == "navigation" || event == "caller-abort") lane.abandon("doc");
@@ -60,7 +69,7 @@ void cleanupMatrix() {
           // Verified Pause/blur still owns its ongoing replay. The table then performs normal Stop;
           // unlike failure, verified Stop retains its ordinary physical-neutral barrier.
           if (lane.lastError.empty()) {
-            lane.abandon("doc", true); live.action = live.Up; live.heldAfter = 0; (void)lane.policy.live(live);
+            lane.abandon("doc", true); input.action = input.Up; input.heldAfter = 0; (void)live(lane.policy, input);
           }
         } else {
           CHECK(!lane.expire("doc", token, 1599)); (void)lane.expire("doc", token, 1600);
@@ -70,11 +79,11 @@ void cleanupMatrix() {
         if (delivery == "late") { const int slot = lane.slotOf("doc", token); if (slot >= 0) lane.finish(slot, End::Confirmed); }
         CHECK(!lane.expire("doc", token, 2000)); CHECK(disarmed == 1);
         // NO neutral up first on the unverified paths: the next fresh press must work unconditionally.
-        live.action = live.Down; live.heldAfter = 1; CHECK(lane.policy.live(live));
-        live.action = live.Up; live.heldAfter = 0; CHECK(lane.policy.live(live));
+        input.action = input.Down; input.heldAfter = 1; CHECK(live(lane.policy, input));
+        input.action = input.Up; input.heldAfter = 0; CHECK(live(lane.policy, input));
         ++rows;
       }
-  CHECK(rows == 108); std::printf("cleanup fail-open matrix: %d rows passed\n", rows);
+  CHECK(rows == 189); std::printf("%s cleanup fail-open matrix: %d rows passed\n", name, rows);
 }
 void endings() {
   for (const auto* reason : {"confirm", "failure", "cancel", "expiry", "lane-loss", "focus-loss", "abandon", "document-replacement", "slot-replacement"}) {
@@ -98,7 +107,8 @@ void endings() {
 }
 }
 int main() {
-  slotsAndKinds(); cleanupMatrix(); endings();
+  slotsAndKinds(); cleanupMatrix<Lane>("mouse");
+  cleanupMatrix<recordedinput::Lane<recordedinput::hands::Policy, recordedinput::hands::Plan>>("hands"); endings();
   std::printf("recorded per-kind lane: %s\n", failures ? "FAILED" : "passed");
   return failures ? 1 : 0;
 }

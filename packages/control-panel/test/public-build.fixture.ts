@@ -78,7 +78,9 @@ async function minimalSource(root: string) {
 test('public template and embedded apps pass desktop and source targets', { timeout: 480000 }, async t => {
   assert.equal(process.platform, 'win32', 'public build targets require the Windows archive implementation');
   await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'public-targets-'));
+  // Resolve a Windows 8.3 scratch alias once: Vite's realpath-based HTML proxy keys must
+  // use the same spelling as its root (the caller may deliberately use a short test path).
+  const root = await fs.realpath(await fs.mkdtemp(path.join(scratch, 'public-targets-')));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const template = path.join(root, 'template');
   await report('prepare-template', async log => {

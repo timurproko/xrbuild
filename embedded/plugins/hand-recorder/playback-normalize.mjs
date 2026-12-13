@@ -33,8 +33,9 @@ export function playbackNormalizer(api, reader, target) {
     const result = api.recordedInputTrack(normalized); descriptors.set(track.trackId, result); return result;
   });
   if (!admitted.length) throw Error('No recorded tracks are supported by the current target');
-  // The actual Hands ingress is singular: multiple supported providers cannot be silently merged/dropped.
-  if (target.kind === 'hands' && admitted.length !== 1) throw Error('Hands requires one representable provider track');
+  // Every hands-capable target has one ingress, including managed apps. The informational
+  // target kind is not authority to merge multiple providers or silently drop a track.
+  if (admitted.filter(id => descriptors.get(id).kind === 'hands').length > 1) throw Error('Hands requires one representable provider track');
   const kinds = new Set(admitted.map(id => descriptors.get(id).kind)), kind = [...kinds][0];
   // No mixed-kind reconstruction/transport in this slice; one physical Desktop pointer cannot merge tracks.
   if (kinds.size !== 1) throw Error('Mixed supported input kinds are not playable yet');

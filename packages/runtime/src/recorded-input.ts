@@ -42,6 +42,8 @@ export interface RecordedInputEvent {
 export interface RecordedInputTarget {
   targetId: string; targetEpoch: string; consumerEpoch: string; surfaceId: string; label: string; kind: string; running: boolean; paused: boolean;
   stateRecords?: 1;
+  /** Additive consumer-clock frontier protocol; capability version remains 1. */
+  inputFrontiers?: 1;
   supported: { kind: string; schema: string; mode: string; enabled: boolean; available: boolean; reason: string }[];
 }
 export interface RecordedInputIdentity { targetId: string; targetEpoch: string; consumerEpoch: string; leaseId: string; timelineEpoch: number }
@@ -68,6 +70,8 @@ export interface RecordedInputConsumerRequest extends RecordedInputIdentity {
   action?: RecordedInputControl['action']; trackDescriptors?: RecordedInputTrack[];
   event?: RecordedInputSend['event']; mappedTimeMs?: number; silent?: boolean;
   positionMs: number; inMs: number; outMs: number; checkpoints?: RecordedInputControl['checkpoints'];
+  /** Negotiated inputFrontiers:1. Kind → next due not-yet-consumed offset; absent = no known observation. */
+  nextInputOffsets?: Record<string, number>;
 }
 export interface RecordedInputConsumerAck extends RecordedInputIdentity {
   role: RecordedInputConsumerRequest['role']; sequence: number; tracks: string[];

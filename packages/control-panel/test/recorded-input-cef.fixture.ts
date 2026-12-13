@@ -4,11 +4,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { once } from 'node:events';
+import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import { appLaunchUrl } from '@app/runtime/core';
-import { recordedInputConformanceV1, createRecordedInputConformanceHarness } from '@app/runtime/testing';
+import { recordedInputConformanceV1, createRecordedInputConformanceHarness, handsMessage } from '@app/runtime/testing';
+import { decodeMessage } from '@app/runtime';
 import type { RecordedInputEvent, RecordedInputState } from '@app/runtime/recorded-input';
 import { RecordedInputBroker } from '../src/recorded-input.ts';
 import { ManagedNativeInputRun } from '../src/recorded-input-native.ts';
@@ -25,18 +28,27 @@ const wait = async (predicate: () => boolean, timeout = 7000) => {
   const end = performance.now() + timeout;
   while (!predicate()) { if (performance.now() > end) throw new Error('CEF consumer boundary did not reach expected state'); await new Promise(r => setTimeout(r, 10)); }
 };
-async function setup(t: any, noModes = false, crossSite = false, mouse = false) {
+async function setup(t: any, noModes = false, crossSite = false, mouse = false, hands: false | { policy?: 'native' | 'off'; stereo?: boolean } = false) {
   assert.ok(runtime, 'Native runtime is required in this explicit lane');
   // Mouse mode: one real mouse track bound to the real managed adapter and native CEF sink.
-  const tracks = mouse ? conformanceTracks.filter(t => t.kind === 'mouse') : conformanceTracks;
+  const tracks = hands ? conformanceTracks.filter(t => t.kind === 'hands').map(t => ({ ...t, mode: 'raw', stage: 'provider-publication', stateRecords: 1 as const })) : mouse ? conformanceTracks.filter(t => t.kind === 'mouse') : conformanceTracks;
   const scratch = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'recorded-cef-'));
-  const bundle = await build({ entryPoints: [path.join(REPO, 'packages/control-panel/test/recorded-input-cef-page.ts')], bundle: true, format: 'iife', platform: 'browser', write: false, define: { __RECORDED_INPUT_FIXTURE_TRACKS__: JSON.stringify(tracks), __RECORDED_INPUT_FIXTURE_MOUSE__: JSON.stringify(mouse) } });
+  const bundle = await build({ entryPoints: [path.join(REPO, 'packages/control-panel/test/recorded-input-cef-page.ts')], bundle: true, format: 'iife', platform: 'browser', write: false, alias: { three: path.dirname(path.dirname(createRequire(createRequire(import.meta.url).resolve('@app/runtime')).resolve('three'))) }, define: { __RECORDED_INPUT_FIXTURE_TRACKS__: JSON.stringify(tracks), __RECORDED_INPUT_FIXTURE_MOUSE__: JSON.stringify(mouse), __RECORDED_INPUT_FIXTURE_HANDS__: JSON.stringify(!!hands) } });
   const snapshots = new Map<string, any>(), commands = new Map<string, object[]>(); let commandId = 0;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url!, 'http://127.0.0.1'); res.setHeader('cache-control', 'no-store');
     if (url.pathname === '/app.js') { res.setHeader('content-type', 'text/javascript'); res.end(bundle.outputFiles[0].text); return; }
     if (url.pathname === '/fixture-command') { const page = url.searchParams.get('page')!; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(commands.get(page) ?? [])); commands.delete(page); return; }
+    if (url.pathname === '/fixture-input' && hands) {
+      const chunks: Buffer[] = []; let size = 0;
+      req.on('data', data => { chunks.push(data); if ((size += data.length) > 1024) req.destroy(); });
+      req.on('end', () => {
+        const c = JSON.parse(Buffer.concat(chunks).toString());
+        const bytes = handsMessage([{ id: c.handId ?? 2, pinch: !!c.pinch, grabbing: !!c.grab, at: c.at }], c.captureTimeMs);
+        child.stdin!.write('hands-hex ' + Buffer.from(bytes).subarray(16).toString('hex') + '\n'); res.end('ok');
+      }); return;
+    }
     if (url.pathname === '/fixture-trace') {
       let body = ''; req.on('data', data => { body += data; if (body.length > 1024 * 1024) req.destroy(); });
       req.on('end', () => { const trace = JSON.parse(body); snapshots.set(trace.page, trace); res.end('ok'); }); return;
@@ -46,15 +58,15 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false) 
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const origin = `http://127.0.0.1:${(server.address() as any).port}`;
   const rootOrigin = crossSite ? origin.replace('127.0.0.1', 'localhost') : origin;
-  const url = `${rootOrigin}/root?app-panel=${encodeURIComponent(origin + '/')}&app-project=root&app-hand=off&app-mouse=1`;
+  const url = `${rootOrigin}/root?app-panel=${encodeURIComponent(origin + '/')}&app-project=root&app-hand=${hands ? hands.policy ?? 'native' : 'off'}&app-mouse=1`;
   const childUrl = appLaunchUrl(`${origin}/preview/child/index.html`, { returnUrl: url });
   let wall = 1000; const approvals: object[] = [];
   const broker = new RecordedInputBroker({ now: () => wall });
-  const run = new ManagedNativeInputRun(broker, { origin, root: { url, appId: 'root', surfaceId: 'native-main', label: 'Fixture root', enabledKinds: tracks.map(t => t.kind) },
+  const run = new ManagedNativeInputRun(broker, { origin, root: { url, appId: 'root', surfaceId: 'native-main', label: 'Fixture root', enabledKinds: hands && hands.policy === 'off' ? [] : tracks.map(t => t.kind) },
     async approveDocument(href, root) { const result = nativeInputDocumentPolicy(href, root, origin, [{ prefix: '/preview/child/', generations: false, appId: 'child', label: 'Fixture child', enabledKinds: ['hands'] }]); approvals.push({ url: href, approved: result }); return result; } });
   const lifecycle: object[] = []; const receive = (run as any).receive.bind(run);
   (run as any).receive = (bytes: Buffer) => { const p = JSON.parse(bytes.toString()); lifecycle.push({ type: p.type, generation: p.documentGeneration, frameId: p.frameId, error: p.error, reason: p.reason, supported: p.supported }); receive(bytes); };
-  const modes = path.join(root, 'fixture-modes.json'); await fs.writeFile(modes, JSON.stringify(noModes ? [] : tracks.map(t => ({ kind: t.kind, schema: t.schema, mode: t.mode, available: true, reason: '' }))));
+  const modes = path.join(root, 'fixture-modes.json'); await fs.writeFile(modes, JSON.stringify({ stereo: !!hands && !!hands.stereo, modes: noModes ? [] : tracks.map(t => ({ kind: t.kind, schema: t.schema, mode: t.mode, available: true, reason: '' })) }));
   const child = spawn(path.join(runtime!, 'recorded-input-cef-tests.exe'), [url, path.join(root, 'cache'), modes], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, APP_RECORDED_INPUT: JSON.stringify(run.bootstrap) } });
   let output = '', lines = ''; const exited = new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
   child.stdout!.setEncoding('utf8').on('data', (data: string) => {
@@ -86,7 +98,7 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false) 
     // Fixture-only stand-in for presenter window input / focus loss; waits for the host's own echo.
     const before = output.split(expect).length; child.stdin!.write(line + '\n'); await wait(() => output.split(expect).length > before);
   };
-  return { root, run, broker, cap, command, snapshots, childUrl, url, lifecycle, host, abortOwner: () => owner.abort(), output: () => output, target: () => cap.targets().targets[0],
+  return { root, run, broker, cap, command, snapshots, tracks, childUrl, url, lifecycle, host, abortOwner: () => owner.abort(), output: () => output, target: () => cap.targets().targets[0],
     async adopt() { const target = cap.targets().targets[0]; return state = await cap.adopt({ requestId: `fixture-${++requestId}`, targetId: target.targetId, targetEpoch: target.targetEpoch, consumerEpoch: target.consumerEpoch, clipId: 'synthetic-clip', tracks, durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: 0 }); },
     async control(action: Parameters<typeof cap.control>[0]['action'], fields: object = {}) { const s = cap.state(state.leaseId); return state = await cap.control({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, commandId: s.commandId + 1, action, ...fields }); },
     send(event: RecordedInputEvent, nextOffsetMs: number | null) { const s = cap.state(state.leaseId); return cap.send({ leaseId: s.leaseId, consumerEpoch: s.consumerEpoch, timelineEpoch: s.timelineEpoch, deliverySequence: s.consumedSequence + 1, event, nextOffsetMs, phase: 'play' }); },
@@ -172,6 +184,35 @@ test('real CEF transport/codecs and a page declaration do not advertise absent c
   assert.ok(keys.includes('recordedInputListen')); assert.ok(!keys.includes('recordedInputEnabled')); assert.ok(!keys.includes('token')); assert.ok(!keys.includes('nonce'));
 });
 
+// ---- Managed hands: actual Runtime (only GPU drawing stubbed), ordinary native live channel. ----
+const handSnapshot = (f: any, page = '/root') => f.snapshots.get(page)?.realHands;
+function handEvent(sequence: number, offsetMs = 0, options: { pinch?: boolean; grabbing?: boolean; id?: number; point?: [number, number, number] } = {}): RecordedInputEvent {
+  const frame = decodeMessage(handsMessage([{ id: options.id ?? 1, pinch: options.pinch, grabbing: options.grabbing,
+    ...(options.point ? { keypoints: Array.from({ length: 21 }, () => options.point!) } : {}) }], offsetMs, sequence)) as any;
+  return { trackId: 'hands', trackSequence: sequence, clipSequence: sequence, offsetMs, sourceSequence: sequence, originalCaptureMs: offsetMs, originalPublishMs: offsetMs + 5, arrivalMs: null, uncertaintyMs: 0, origin: 'source', data: { type: 'hands', frame } };
+}
+test('real CEF hands: actual Runtime consumes in stereo, fences live and releases without rendering', { skip: !enabled, timeout: 30000 }, async t => {
+  const f = await setup(t, false, false, false, { stereo: true });
+  await wait(() => handSnapshot(f)?.connected); assert.equal(handSnapshot(f).policy, 'native'); assert.equal(handSnapshot(f).stereo, true);
+  assert.equal(f.target().inputFrontiers, 1); assert.equal(f.target().stateRecords, 1);
+  await f.adopt(); await f.control('reconstructionComplete');
+  await f.send(handEvent(1), 16); await wait(() => handSnapshot(f).hands[0]?.id === 1);
+  await f.command('hands-live', { handId: 99 }); await wait(() => handSnapshot(f).received > 0);
+  assert.equal(handSnapshot(f).hands[0].id, 1, 'muted live never enters the shared ingress');
+  f.advance(16); await f.send(handEvent(2, 16), null); assert.equal(f.state.consumedSequence, 2);
+  await f.command('hands-freeze', { value: true }); await f.control('release');
+  assert.equal(f.state.phase, 'awaiting-live-resync'); await wait(() => handSnapshot(f).active === false && !handSnapshot(f).hands.length);
+  await f.command('hands-live', { handId: 3 }); await wait(() => f.state.phase === 'realtime');
+  await f.command('hands-freeze', { value: false }); await wait(() => handSnapshot(f).hands[0]?.id === 3);
+});
+test('real CEF hands: missing native mode cannot be supplied by the actual Runtime declaration', { skip: !enabled, timeout: 20000 }, async t => {
+  const f = await setup(t, true, false, false, {}); await wait(() => handSnapshot(f)?.connected);
+  assert.deepEqual(f.cap.targets().targets, []); assert.equal(handSnapshot(f).active, false);
+});
+test('real CEF hands: disabled policy refuses before acquisition/reset', { skip: !enabled, timeout: 20000 }, async t => {
+  const f = await setup(t, false, false, false, { policy: 'off' }); await assert.rejects(f.adopt(), /kind-disabled/);
+  assert.equal(handSnapshot(f).policy, 'off'); assert.equal(handSnapshot(f).active, false);
+});
 // ---- Managed native mouse: real CEF input into the leased document, observed by real DOM listeners. ----
 const pointer = (seq: number, action: 'down' | 'up' | 'move' | 'wheel', x: number, y: number, button: number, buttons: number, extra: object = {}): RecordedInputEvent => ({
   trackId: 'mouse', trackSequence: seq, clipSequence: seq, offsetMs: 0, sourceSequence: seq, originalCaptureMs: 0, originalPublishMs: 0, arrivalMs: 0, uncertaintyMs: 0, origin: 'source',
@@ -332,9 +373,108 @@ test('real CEF mouse: core lane loss during unconfirmed takeover stays bounded a
   await wait(() => trusted(f, 'click').some(e => e.x === 200));
 });
 
-for (const cleanup of ['pause', 'blur', 'release', 'takeover'] as const)
-  for (const interleave of ['none', 'live-move', 'live-up', 'live-down', 'focus-loss'] as const)
-    test(`real CEF cleanup lifetime matrix: ${cleanup} / ${interleave}`, { skip: !enabled, timeout: 30000 }, async t => {
+// Both actual kind bindings consume this same ending/interruption/receipt table. The legacy mouse
+// subset remains its original 20 late-receipt rows; the pure native table covers all 189 rows for both.
+const cleanupTraces = (['pause','blur','release','takeover','seek','range','end'] as const).flatMap(cleanup =>
+  (['none','live-move','live-up','live-down','focus-loss','hash','navigation','core-lane-loss','caller-abort'] as const).flatMap(interleave =>
+    (['on-time','late','never'] as const).map(receipt => ({ cleanup, interleave, receipt }))));
+type CleanupTrace = typeof cleanupTraces[number];
+async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: CleanupTrace, deadline = 500) {
+  const f = await setup(t, false, false, false, {});
+  if (deadline !== 5000) await f.host(`takeover-deadline ${deadline}`, '@fixture takeover-deadline');
+  if (cleanup === 'takeover') {
+    await f.command('hands-live', { pinch: true, grab: true }); await wait(() => handSnapshot(f).hands[0]?.pinching);
+  } else {
+    await f.adopt(); await f.control('reconstructionComplete'); await f.send(handEvent(1), 0); await wait(() => handSnapshot(f).hands[0]?.id === 1 && !handSnapshot(f).hands[0]?.pinching);
+    await f.send(handEvent(2, 0, { pinch: true, grabbing: true }), cleanup === 'end' ? null : 0); await wait(() => handSnapshot(f).pointerDown && handSnapshot(f).hands[0]?.grabbing);
+  }
+  await f.command('hands-freeze', { value: true }); await f.command('hands-clear-events');
+  await f.host('consumer-hold', '@fixture consumer-hold'); await f.host('guard-hold', '@fixture guard-hold');
+  const previous = cleanup === 'takeover' ? undefined : f.state;
+  type Outcome = { state?: RecordedInputState; error?: any };
+  const observe = (work: Promise<RecordedInputState>): Promise<Outcome> => work.then(state => ({ state }), error => ({ error }));
+  let pending: Promise<Outcome> = Promise.resolve({});
+  if (cleanup === 'takeover') pending = observe(f.adopt());
+  else if (cleanup === 'blur') await f.host('focus-lost', '@fixture focus-lost');
+  else if (cleanup === 'end') f.advance(1000); // Out owns release; an early explicit end correctly refuses
+  else pending = observe(f.control(cleanup, cleanup === 'seek' ? { positionMs: 200, firstOffsetMs: null }
+    : cleanup === 'range' ? { positionMs: 200, firstOffsetMs: null, inMs: 100, outMs: 800 } : {}));
+  // Hand focus loss has no native blur plan/receipt: it terminates immediately through
+  // Lane::finish. Receipt timing still applies to any interrupted control/retirement cleanup.
+  await wait(() => cleanup === 'blur' ? !handSnapshot(f).active : f.output().includes('@fixture consumer-held'));
+  if (cleanup === 'end') {
+    assert.equal(f.state.positionMs, 1000); assert.equal(f.state.phase, 'releasing', 'the real Out release starts before interruption');
+  }
+  if (receipt === 'on-time') {
+    await f.host('guard-flush', '@fixture guard-flush'); const result = await pending;
+    assert.equal(result.error, undefined, `the named ${cleanup} must apply, not pass through command rejection`);
+    if (cleanup === 'pause') {
+      assert.equal(result.state?.phase, 'paused');
+      assert.equal(handSnapshot(f).pointerDown, true, 'verified Pause retains the frozen continuous hold');
+    }
+    if (cleanup === 'seek' || cleanup === 'range') {
+      assert.equal(result.state?.phase, 'reconstructing'); assert.ok(result.state!.timelineEpoch > previous!.timelineEpoch);
+      assert.equal(result.state?.positionMs, 200); assert.equal(result.state?.consumedSequence, 0);
+      if (cleanup === 'range') { assert.equal(result.state?.inMs, 100); assert.equal(result.state?.outMs, 800); }
+      await wait(() => !handSnapshot(f).pointerDown && !handSnapshot(f).hands.length);
+    }
+    if (cleanup === 'takeover') assert.equal(result.state?.phase, 'reconstructing');
+    if (cleanup === 'release' || cleanup === 'end') await wait(() => f.state.phase === 'awaiting-live-resync');
+  }
+  let page = '/root';
+  if (interleave.startsWith('live-')) await f.command('hands-live', { handId: 99, pinch: interleave === 'live-down', grab: interleave === 'live-down' });
+  if (interleave === 'focus-loss') await f.host('focus-lost', '@fixture focus-lost');
+  if (interleave === 'hash') await f.command('hash');
+  if (interleave === 'navigation') {
+    page = '/replacement'; const replacement = new URL(f.url); replacement.pathname = page;
+    await f.command('navigate', { url: replacement.href }, '/root', false);
+    await wait(() => !!handSnapshot(f, page));
+    assert.equal(handSnapshot(f, page).active, false, 'a replacement Runtime never inherits the replay lease');
+    assert.ok(!handSnapshot(f, page).hands.some((h: any) => h.id === 1), 'the recorded hand does not transfer documents');
+    // Takeover may have published a genuine live pose before adoption. The ordinary channel
+    // can seed it into a new document; let its normal freshness/loss path run before freezing
+    // rendering, rather than mislabelling a new live hold as a transferred replay hold.
+    await wait(() => handSnapshot(f, page).connected);
+    if (cleanup === 'takeover' || interleave.startsWith('live-')) await wait(() => handSnapshot(f, page).received > 0);
+    await f.command('hands-draw', {}, page); // drain an arrived seed before observing its ordinary loss
+    await wait(() => !handSnapshot(f, page).hands.length && !handSnapshot(f, page).pointerDown);
+    await f.command('hands-freeze', { value: true }, page);
+  }
+  if (interleave === 'caller-abort') f.abortOwner();
+  if (interleave === 'core-lane-loss') f.run.close();
+  // Verified nonterminal controls retain replay ownership. End them normally rather than
+  // misrepresenting a successful Pause/seek/takeover as an unverified cleanup.
+  const terminal = ['hash','navigation','core-lane-loss','caller-abort'].includes(interleave);
+  if (receipt === 'on-time' && !terminal && !['release','end'].includes(cleanup)) await f.control('release');
+  await new Promise(resolve => setTimeout(resolve, deadline + 150));
+  // Empty hand takeover has no native guard: the common broker's adoption watchdog owns
+  // that timeout. Drive its injected wall clock, not a lane-loss shortcut in every row.
+  f.advance(5001); const result = await pending;
+  if (result.error) {
+    assert.notEqual(receipt, 'on-time');
+    assert.match(result.error.code ?? result.error.message, /^(operation-retired|control-timeout|adopt-timeout|consumer-retired|cleanup-unverified|native-lane-lost)$/, 'only interruption or unverified cleanup may reject this valid named operation');
+  }
+  await wait(() => !handSnapshot(f, page).active && !handSnapshot(f, page).pointerDown && !handSnapshot(f, page).hands.length);
+  assert.equal(handSnapshot(f).dom.includes('click'), false, 'cleanup cannot activate the old document pinch');
+  assert.equal(handSnapshot(f, page).dom.includes('click'), false, 'cleanup cannot activate the old pinch');
+  await f.command('hands-freeze', { value: false }, page);
+  // A replacement document has never adopted replay and retains ordinary cold-live behavior.
+  // Surviving runtimes must instead reject an initially held pinch as inherited activation.
+  const held = interleave !== 'navigation';
+  await f.command('hands-live', { handId: 3, pinch: held, grab: held }, page);
+  await wait(() => handSnapshot(f, page).hands[0]?.id === 3 && handSnapshot(f, page).hands[0]?.grabbing === held);
+  assert.equal(handSnapshot(f, page).pointerDown, false, 'live input returned without an inherited press');
+  await f.command('hands-live', { handId: 3 }, page); await wait(() => !handSnapshot(f, page).hands[0]?.pinching);
+  await f.command('hands-clear-events', {}, page);
+  await f.command('hands-live', { handId: 3, pinch: true, grab: true }, page); await wait(() => handSnapshot(f, page).pointerDown);
+  if (receipt === 'late') { await f.host('guard-flush', '@fixture guard-flush'); await new Promise(resolve => setTimeout(resolve, 50)); assert.equal(handSnapshot(f, page).pointerDown, true, 'late receipt cannot cancel new live input'); }
+  await f.command('hands-live', { handId: 3 }, page); await wait(() => handSnapshot(f, page).dom.includes('click'));
+  assert.equal(handSnapshot(f, page).dom.filter((v: string) => v === 'click').length, 1);
+}
+for (const kind of ['mouse','hands'] as const) for (const trace of cleanupTraces.filter(c => kind === 'hands' || ['pause','blur','release','takeover'].includes(c.cleanup) && ['none','live-move','live-up','live-down','focus-loss'].includes(c.interleave) && c.receipt === 'late')) {
+    const { cleanup, interleave, receipt } = trace;
+    test(`real CEF cleanup lifetime matrix: ${kind} / ${cleanup} / ${interleave} / ${receipt}`, { skip: !enabled, timeout: 30000 }, async t => {
+      if (kind === 'hands') return handsCleanupTrace(t, trace);
       const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true);
       await f.host('takeover-deadline 1500', '@fixture takeover-deadline');
       if (cleanup === 'takeover') {
@@ -367,6 +507,8 @@ for (const cleanup of ['pause', 'blur', 'release', 'takeover'] as const)
       assert.equal(trusted(f, 'pointerup').length, 1); assert.equal(trusted(f, 'mouseup').length, 1); assert.equal(trusted(f, 'click').length, 1);
       assert.deepEqual(domOf(f).filter(e => e.type === 'pointercancel'), [], 'fresh live input is not old cleanup');
     });
+}
+test('real CEF hands fail-open with production deadline and absent receipts', { skip: !enabled, timeout: 30000 }, t => handsCleanupTrace(t, { cleanup: 'pause', interleave: 'hash', receipt: 'never' }, 5000));
 
 for (const interrupt of ['hash', 'navigation', 'caller-abort'] as const)
   for (const receipt of ['on-time', 'late', 'never'] as const)
@@ -514,10 +656,16 @@ function mouseClip(events: [number, string, object, string?][], complete: boolea
   return { kind: 'xrbuild-input-session', version: 3, id, createdUtc: '2026-12-12T12:00:00Z', durationMs: 100, complete, stopReason: 'synthetic',
     integrity: { endMs: 100, reason: complete ? null : 'verified-prefix' }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 }, tracks: extraHands ? [mouse, hands] : [mouse] };
 }
-async function recorder(t: any, f: Awaited<ReturnType<typeof setup>>, clip: ReturnType<typeof mouseClip>) {
-  const home = await fs.mkdtemp(path.join(f.root, 'recorder-')); await fs.mkdir(path.join(home, 'recordings'));
-  await fs.writeFile(path.join(home, 'recordings', clip.id + '.json'), JSON.stringify(clip));
-  await fs.writeFile(path.join(home, 'recordings', clip.id + '.meta.json'), JSON.stringify({ version: 1, id: clip.id, name: 'Synthetic mouse', duration: .1, in: 0, out: .1, createdUtc: clip.createdUtc }));
+async function recorder(t: any, f: Awaited<ReturnType<typeof setup>>, clip: ReturnType<typeof mouseClip>, writer = false) {
+  const home = await fs.mkdtemp(path.join(f.root, 'recorder-'));
+  if (writer) {
+    const plan = path.join(f.root, 'writer-plan.json'); await fs.writeFile(plan, JSON.stringify(clip));
+    await promisify(execFile)(process.execPath, [path.join(REPO, 'embedded/plugins/hand-recorder/test/write-v3-fixture.mjs'), home, plan]);
+  } else {
+    await fs.mkdir(path.join(home, 'recordings'));
+    await fs.writeFile(path.join(home, 'recordings', clip.id + '.json'), JSON.stringify(clip));
+    await fs.writeFile(path.join(home, 'recordings', clip.id + '.meta.json'), JSON.stringify({ version: 1, id: clip.id, name: 'Synthetic mouse', duration: .1, in: 0, out: .1, createdUtc: clip.createdUtc }));
+  }
   const extensions = new PanelExtensions(REPO, home, scope => {
     const cap = f.broker.capability(scope);
     return { recordedInputV1: { ...cap, targets: () => { const v = cap.targets(); return { ...v, targets: v.targets.map(target => ({ ...target, kind: 'hands' })) }; } }, inputActivityV1: f.broker.activities.capability(scope) };
@@ -533,10 +681,90 @@ async function recorder(t: any, f: Awaited<ReturnType<typeof setup>>, clip: Retu
   const entry = (await call()).entries[0]; await call('select', entry);
   return { call, command: (action: string, fields = {}) => call(action, { id: entry.id, revision: entry.revision, ...fields }), state: async () => (await call()).playback };
 }
+function handsClip(observations: [number, Parameters<typeof handEvent>[2]][], durationMs = 1000, complete = true): ReturnType<typeof mouseClip> {
+  const clip = mouseClip([], complete, true), hands = clip.tracks[1];
+  hands.events = observations.map(([offsetMs, options], i) => {
+    const e = handEvent(i + 1, offsetMs, options), frame = (e.data as any).frame;
+    frame.captureTimeMs += 1000; frame.hostTimeMs += 1000;
+    return { trackId: 'hands', trackSequence: i + 1, clipSequence: i + 1, offsetMs, sourceSequence: i + 1,
+      clocks: { captureMs: 1000 + offsetMs, publishMs: 1005 + offsetMs, arrivalMs: 1005 + offsetMs }, uncertaintyMs: 0, origin: 'physical', data: { type: 'publication', sample: { sequence: i + 1, captureTimeMs: frame.captureTimeMs, publishTimeMs: frame.hostTimeMs, frame } } };
+  }) as any;
+  return { ...clip, durationMs, integrity: { endMs: durationMs, reason: complete ? null : 'verified-prefix' }, tracks: [hands] };
+}
 const drive = async (f: any, until: () => boolean | Promise<boolean>, label: string) => {
   for (let n = 0; n < 400 && !await until(); n++) { f.advance(5); await new Promise(r => setTimeout(r, 10)); }
   assert.ok(await until(), label);
 };
+
+async function firstRecordedHandHold(f: Awaited<ReturnType<typeof setup>>) {
+  // Stop advancing the injected broker clock at the first closing offset, not when a
+  // potentially delayed render snapshot arrives. Otherwise a later open/cancel can already
+  // have been consumed before we ask for Pause, making the hold assertion test the wrong pose.
+  await drive(f, () => {
+    const target = f.target(), clock = f.broker.consumerClock(target.targetId, target.consumerEpoch);
+    return !!clock && clock.positionMs >= 16;
+  }, 'first closing offset reached without advancing into later input');
+  await wait(() => handSnapshot(f).pointerDown && handSnapshot(f).hands[0]?.grabbing);
+}
+test('real CEF hands writer round trip: current geometry once, paused seek has no historical actions, Stop clears holds without rendering', { skip: !enabled, timeout: 40000 }, async t => {
+  const f = await setup(t, false, false, false, {}); await f.command('hands-profile', { x: 7 });
+  const r = await recorder(t, f, handsClip([[0, {}], [16, { pinch: true, grabbing: true }], [32, { pinch: true, grabbing: true }], [64, {}]], 1000), true);
+  await r.command('play'); await firstRecordedHandHold(f);
+  assert.ok(Math.abs(handSnapshot(f).hands[0].tip[0] - (-.015 + .007)) < 1e-6, 'current geometry is applied once');
+  assert.equal(handSnapshot(f).hands[0].grabbing, true);
+  f.run.setPaused(true); await drive(f, async () => (await r.state()).paused, 'applied Pause');
+  const pausedTime = handSnapshot(f).inputTime; f.advance(60000);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(handSnapshot(f).inputTime, pausedTime); assert.equal(handSnapshot(f).pointerDown, true, 'minute-long Pause keeps its continuous hold');
+  await f.command('hands-clear-events'); const preview = await r.command('seek', { positionMs: 48 });
+  assert.equal(preview.positionMs, 48); assert.equal(preview.paused, true);
+  await wait(() => handSnapshot(f).capture === null && handSnapshot(f).hands[0]?.pinching && handSnapshot(f).hands[0]?.grabbing);
+  const frozen = handSnapshot(f).inputTime;
+  await new Promise(resolve => setTimeout(resolve, 150)); assert.equal(handSnapshot(f).inputTime, frozen);
+  assert.equal(handSnapshot(f).dom.includes('click'), false); assert.equal(handSnapshot(f).dom.includes('pointerdown'), false, 'hidden reconstruction cannot issue a press');
+  assert.equal(handSnapshot(f).profile.x, 7);
+  const { playback: range } = await r.command('range', { in: .048, out: .2 });
+  assert.equal(range.positionMs, 48); assert.equal(range.inMs, 48); assert.equal(range.outMs, 200); assert.equal(range.paused, true);
+  await wait(() => handSnapshot(f).capture === null && handSnapshot(f).hands[0]?.pinching && handSnapshot(f).hands[0]?.grabbing);
+  assert.equal(handSnapshot(f).pointerDown, false); assert.equal(handSnapshot(f).dom.includes('pointerdown'), false, 'range history is silent too');
+  await f.command('hands-freeze', { value: true }); await r.call('stop', {});
+  await wait(() => !handSnapshot(f).active && !handSnapshot(f).hands.length && !handSnapshot(f).pointerDown);
+  await f.command('hands-live', { handId: 3 }); await drive(f, async () => !(await r.state()).busy, 'fresh live release proof frees recorder');
+  await f.command('hands-freeze', { value: false }); await wait(() => handSnapshot(f).hands[0]?.id === 3);
+});
+test('real CEF hands writer round trip: ordered cancellation state clears holds and later observations re-arm', { skip: !enabled, timeout: 40000 }, async t => {
+  const f = await setup(t, false, false, false, {});
+  const clip = handsClip([[0, {}], [16, { pinch: true, grabbing: true }], [48, { pinch: true, grabbing: true }], [64, {}], [80, { pinch: true, grabbing: true }], [96, {}]]);
+  const records = clip.tracks[0].events as any[];
+  records.push({ trackId: 'hands', offsetMs: 32, sourceSequence: null, clocks: { captureMs: null, publishMs: null, arrivalMs: null },
+    uncertaintyMs: 0, origin: 'boundary', data: { type: 'cancel', reason: 'synthetic-boundary' } });
+  records.sort((a, b) => a.offsetMs - b.offsetMs); records.forEach((e, i) => { e.clipSequence = e.trackSequence = i + 1; });
+  const r = await recorder(t, f, clip, true); await r.command('play');
+  await firstRecordedHandHold(f);
+  await f.command('hands-clear-events');
+  await drive(f, () => !handSnapshot(f).pointerDown && !handSnapshot(f).hands.length, 'ordered state cancels the real source');
+  assert.equal(handSnapshot(f).dom.includes('click'), false);
+  await drive(f, () => !!handSnapshot(f).hands[0]?.pinching, 'later closed observation processed');
+  assert.equal(handSnapshot(f).pointerDown, false, 'state cancellation requires new visible neutral evidence');
+  await drive(f, () => handSnapshot(f).dom.includes('click'), 'neutral then a new closing edge activates normally');
+  assert.equal(handSnapshot(f).dom.filter((v: string) => v === 'click').length, 1);
+  assert.equal((await r.state()).reason, '');
+  await r.call('stop', {}); await f.command('hands-live', { handId: 3 });
+  await drive(f, async () => !(await r.state()).busy, 'fresh live proof releases recorder activity');
+});
+for (const ending of ['Out', 'lane-loss'] as const) test(`real CEF hands writer round trip: ${ending} cancels pinch/grab and later live interaction re-arms`, { skip: !enabled, timeout: 40000 }, async t => {
+  const f = await setup(t, false, false, false, {});
+  const r = await recorder(t, f, handsClip([[0, {}], [16, { pinch: true, grabbing: true }]], ending === 'Out' ? 100 : 1000, false), true);
+  const state = await r.command('play'); assert.equal(state.integrity.complete, false);
+  await firstRecordedHandHold(f); await f.command('hands-clear-events');
+  if (ending === 'lane-loss') f.run.close();
+  await drive(f, () => !handSnapshot(f).active && !handSnapshot(f).pointerDown && !handSnapshot(f).hands.length, 'cleanup retires actual Runtime holds');
+  assert.equal(handSnapshot(f).dom.includes('click'), false);
+  await f.command('hands-live', { handId: 3 }); await wait(() => handSnapshot(f).hands[0]?.id === 3);
+  await f.command('hands-clear-events'); await f.command('hands-live', { handId: 3, pinch: true, grab: true });
+  await wait(() => handSnapshot(f).pointerDown); await f.command('hands-live', { handId: 3 });
+  await wait(() => handSnapshot(f).dom.includes('click')); assert.equal(handSnapshot(f).dom.filter((v: string) => v === 'click').length, 1);
+});
 
 test('real CEF mouse round trip: complete clip plays through the sole reader and backend with one activation; Hands stays reported', { skip: !enabled, timeout: 40000 }, async t => {
   const f = await setup(t, false, false, true); await wait(() => f.snapshots.get('/root')?.painted === true);

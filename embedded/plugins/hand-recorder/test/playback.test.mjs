@@ -89,6 +89,19 @@ test('actual capture writer and sole reader bridge full 255-hand signed-zero pub
   assert.ok(Object.is(normalized[0].data.frame.hands[254].keypoints[20][0], -0)); assert.equal(normalized[1].data.type, 'state'); assert.equal(normalized[1].origin, 'boundary');
   assert.equal(bridge.tracks[0].source.epoch, 'source-1'); assert.equal(bridge.tracks[0].source.trackEpoch, 'track-1'); assert.deepEqual(bridge.tracks[0].clock.mappings, h.clock.mappings); assert.equal(reader.stats.maxDecodedPayloads, 2);
 });
+test('managed and standalone targets require one hands provider; unsupported projection is not a silent supported-track drop', { skip: !apiFile }, async () => {
+  const api = await import(pathToFileURL(apiFile).href), h = rawTrack(), other = { ...h, trackId: 'other-hands' };
+  for (const kind of ['hands', 'desktop', 'managed-app']) {
+    const tgt = { ...target, kind };
+    assert.throws(() => playbackNormalizer(api, { tracks: [h, other] }, tgt), /one representable provider/);
+    const unsupported = track('keyboard');
+    const projected = playbackNormalizer(api, { tracks: [h, unsupported] }, tgt);
+    assert.deepEqual(projected.admitted, ['hands']); assert.deepEqual(projected.unsupported, ['keyboard']);
+    const mouse = { ...track('mouse'), capture: { stage: 'accepted-app-input', fidelity: 'app-delivered' }, bounds: { eventBytes: 8192, stateItems: 256, textBytes: 0 } };
+    assert.throws(() => playbackNormalizer(api, { tracks: [h, mouse] }, { ...tgt, supported: [...tgt.supported, { kind: 'mouse', schema: 'app-mouse-v1', mode: 'default', enabled: true, available: true }] }), /Mixed supported input kinds/);
+    for (const flag of ['enabled', 'available']) assert.throws(() => playbackNormalizer(api, { tracks: [h] }, { ...tgt, supported: [{ ...tgt.supported[0], [flag]: false }] }), /mode is unavailable/);
+  }
+});
 test('writer-finalized incomplete prefix retains verified frontier and larger supported state/budgets fail before adoption', { skip: !apiFile }, async t => {
   const api = await import(pathToFileURL(apiFile).href), home = await scratch(t), h = rawTrack(), writer = await createCaptureWriter(home, { tracks: [h] });
   writer.enqueue(candidate(event(h)), 1); await writer.advanceWatermark(100); assert.equal(writer.enqueue(candidate(event(h,50,2)),2), false); await writer.finish(1000);

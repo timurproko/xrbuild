@@ -1,5 +1,6 @@
 #include "recorded_input_bridge.h"
 #include "recorded_lane.h"
+#include "recorded_hands.h"
 #include "log.h"
 #include "mesh_page_bridge.h" // shared cryptographic credential generator, not mesh authorization
 #include "include/cef_task.h"
@@ -60,7 +61,7 @@ void injectMouse(CefRefPtr<CefBrowser> browser, const mouse::NativeEvent& e, con
   if (transition) transition();
 }
 // Managed native kinds in lane order (renderer side: the same names as the browser's lanes).
-constexpr const char* kKinds[] = {"mouse"};
+constexpr const char* kKinds[] = {"mouse", "hands"};
 int kindOf(const std::string& value, const std::string& prefix = "") {
   for (int i = 0; i < static_cast<int>(std::size(kKinds)); ++i) if (value == prefix + kKinds[i]) return i;
   return -1;
@@ -112,7 +113,7 @@ constexpr char kInputGuard[] = R"JS((function (receipt) {
 }))JS";
 void injectReplayMouse(CefRefPtr<CefBrowser> browser, const mouse::NativeEvent& e, const std::function<void()>& transition) { injectMouse(browser, e, transition); }
 struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
-  enum Index { kMouse = 0, kKinds = 1 };
+  enum Index { kMouse = 0, kHands = 1, kKinds = 2 };
   std::function<void()> mouseTransition;
   struct Scope {
     CefRefPtr<CefFrame> frame;
@@ -128,6 +129,7 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
   };
   using Tx = LaneTransaction;
   using MouseLane = Lane<mouse::Policy, mouse::Plan>;
+  using HandsLane = Lane<hands::Policy, hands::Plan>;
   Session session;
   std::shared_ptr<DocumentAuthority> authority;
   CefRefPtr<CefBrowser> browser;
@@ -135,6 +137,7 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
   std::function<Json()> modes;
   std::function<bool(int&, int&)> mouseView;
   MouseLane mouse{"mouse", kMouse, 256};
+  HandsLane hands{"hands", kHands, 256};
   uint64_t generation = 0, rendererSerial = 0;
   std::string observedFrame;
   bool closed = false;
@@ -144,8 +147,10 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     authority = std::make_shared<DocumentAuthority>(boot.at("epoch"), std::vector<Route>{route(boot.at("root"))}, meshpage::randomCredential);
     mouse.disarm = [this](const std::string& id, uint64_t token) { sendGuard(mouse, id, Json{{"token", token}, {"disarm", true}}); };
     mouse.unverified = [this](int slot, const MouseLane::Entry& tx) { failed(mouse, tx.scope, slot, tx, "cleanup-unverified"); };
+    hands.disarm = [this](const std::string& id, uint64_t token) { sendGuard(hands, id, Json{{"token", token}, {"disarm", true}}); };
+    hands.unverified = [this](int slot, const HandsLane::Entry& tx) { failed(hands, tx.scope, slot, tx, "cleanup-unverified"); };
   }
-  template <class F> void eachLane(F&& f) { f(mouse); }
+  template <class F> void eachLane(F&& f) { f(mouse); f(hands); }
   template <class F> void laneAt(int index, F&& f) { eachLane([&](auto& lane) { if (lane.index == index) f(lane); }); }
   bool current(const Scope& s, bool cleanup = false) const {
     if (closed || !session.active() || !browser || !s.alive || !s.frame || !s.frame->IsValid() || !browser->GetMainFrame()
@@ -197,6 +202,21 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     return nullptr;
   }
   void inject(MouseLane&, const mouse::Plan& plan) { for (const auto& e : plan.events) injectMouse(browser, e, mouseTransition); }
+  bool available(const HandsLane&) const {
+    if (modes) for (const auto& mode : modes()) if (mode.value("kind", "") == "hands" && mode.value("available", false)) return true;
+    return false;
+  }
+  static bool carries(const HandsLane&, const Json&) { return false; } // applied in the runtime's existing ingress, no native pose injection
+  const char* plan(HandsLane&, const Json&, const Json&, hands::Plan&) { return "hands-unassociated"; }
+  void inject(HandsLane&, const hands::Plan&) {} // cleanup is acknowledged by the actual hand runtime
+  void resynced(MouseLane&) {}
+  void resynced(HandsLane& lane) { lane.policy.resync(); if (!lane.policy.gated()) lane.scope.clear(); }
+  void focusLost(HandsLane& lane) {
+    if (!lane.policy.gated()) return;
+    auto found = scopes.find(lane.scope); if (found == scopes.end()) return;
+    // Hands has no mouse-style native blur injection. End through the same fail-open terminal operation.
+    const auto id = found->first; lane.finish(-1); cancelled(lane, found->second, id, "focus-lost");
+  }
   // ---- The shared per-kind lane. ----
   template <class L> void reply(L& lane, const std::string& id, uint64_t seq, const char* slot, const Json& fields) {
     auto found = scopes.find(id); if (found == scopes.end()) return;
@@ -266,6 +286,18 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     }
     // expire() used the single terminal function: disarm, free both slots, fail-open, then diagnose.
   }
+  void request(HandsLane& lane, const std::string& id, Scope& s, const Json& packet) {
+    // The hand release already owns the request-level reserved cleanup transaction. The runtime
+    // has cleared its source before asking here; answer its native association without replacing
+    // that original transaction or deadline. The applied consumer ACK remains the terminal receipt.
+    if (packet.value("slot", "") == "cancel" && packet.value("release", false) && lane.tx[1]
+        && lane.tx[1]->kind == Tx::Consumer && lane.tx[1]->seq == 0 && lane.tx[1]->scope == id
+        && session.pending(lane.tx[1]->op) && current(s, true)) {
+      const auto r = lane.policy.release();
+      reply(lane, id, packet.at("seq").get<uint64_t>(), "cancel", {{"ok", true}, {"dispatched", 0}, {"prevented", false}, {"resynced", r.resynced}}); return;
+    }
+    request<HandsLane>(lane, id, s, packet);
+  }
   template <class L> void request(L& lane, const std::string& id, Scope& s, const Json& packet) {
     const std::string slotName = packet.at("slot"); const uint64_t seq = packet.at("seq");
     const int slot = slotName == "data" ? 0 : slotName == "cancel" ? 1 : -1;
@@ -324,6 +356,8 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     }
     reply(lane, id, tx.seq, slot ? "cancel" : "data", {{"ok", true}, {"dispatched", tx.plan.events.size()}, {"prevented", receipt.value("prevented", false)}, {"resynced", tx.resynced}});
   }
+  template <class L> void convertedLost(L&, const std::string&, uint64_t) {}
+  void convertedLost(HandsLane& lane, const std::string& id, uint64_t token) { sendGuard(lane, id, lane.policy.cancel().guard(token)); }
   /** Cleanup lifetime is transaction-owned: live resync may already have cleared the policy's address. */
   template <class L> void laneLost(L& lane) {
     bool cleaning = false;
@@ -331,7 +365,7 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
       if (!lane.tx[slot]->cleanup) { lane.finish(slot); continue; }
       const auto found = scopes.find(lane.tx[slot]->scope);
       if (found == scopes.end() || !reachable(found->second)) { lane.finish(slot); continue; }
-      lane.convertLost(slot); cleaning = true; // its original document/token/deadline remain unchanged
+      lane.convertLost(slot); convertedLost(lane, lane.tx[slot]->scope, lane.tx[slot]->token); cleaning = true; // original deadline unchanged
     }
     if (cleaning || !lane.policy.gated()) return;
     auto found = scopes.find(lane.scope);
@@ -409,7 +443,7 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
           for (const auto& t : request.at("trackDescriptors")) eachLane([&](auto& lane) { if (t.value("kind", "") == lane.name) tracks[lane.index].insert(t.at("trackId").get<std::string>()); });
         // Gate native live input synchronously BEFORE the renderer sees the adoption: every kind or none.
         const char* refusal = nullptr;
-        eachLane([&](auto& lane) { if (!refusal && !tracks[lane.index].empty() && (!available(lane) || lane.policy.gated())) refusal = available(lane) ? "source-busy" : "kind-unavailable"; });
+        eachLane([&](auto& lane) { if (!refusal && !tracks[lane.index].empty() && (!available(lane) || lane.policy.gated() || lane.policy.awaitingResync())) refusal = available(lane) ? "source-busy" : "kind-unavailable"; });
         if (refusal) { session.finish(operation); session.publish({{"type", "reply"}, {"context", id}, {"id", operation}, {"error", refusal}}); return; }
         for (int k = 0; k < kKinds; ++k) { s.tracks[k] = std::move(tracks[k]); s.events[k].clear(); }
         bool deferred = false;
@@ -427,6 +461,18 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
       if (request.value("role", "") == "consume" && request.contains("event")) {
         const auto& event = request.at("event"); const std::string track = event.value("trackId", "");
         eachLane([&](auto& lane) { if (s.tracks[lane.index].contains(track) && carries(lane, event.at("data"))) s.events[lane.index].emplace(operation, event.at("data")); });
+      }
+      // Runtime-owned hand controls use the SAME reserved lane transaction/deadline while awaiting
+      // their applied consumer ACK. No second cleanup state machine or render-driven watchdog.
+      if (!s.tracks[kHands].empty() && request.value("role", "") == "control"
+          && (cleanup || request.value("action", "") == "pause" || request.value("action", "") == "seek" || request.value("action", "") == "range")) {
+        if (hands.tx[1]) {
+          hands.finish(-1); session.finish(operation);
+          session.publish({{"type", "reply"}, {"context", id}, {"id", operation}, {"error", "cleanup-unverified"}}); return;
+        }
+        HandsLane::Entry tx; tx.op = operation; tx.cleanup = true; tx.plan = hands.policy.cancel();
+        const auto token = hands.store(id, 1, std::move(tx), monotonicMs(), takeoverDeadlineMs);
+        if (!deadline(hands, id, token, hands.tx[1]->deadlineMs)) { hands.finish(1); return; }
       }
       if (cleanup) s.releaseOps.insert(operation);
       s.operations.emplace(operation, cleanup);
@@ -542,15 +588,21 @@ bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
       packet["supported"] = p_->support(packet.at("supported"));
       // State-record support is the runtime's explicit claim; only the exact value 1 crosses the lane.
       if (packet.contains("stateRecords") && packet.at("stateRecords") != 1) packet.erase("stateRecords");
+      if (packet.contains("inputFrontiers") && packet.at("inputFrontiers") != 1) packet.erase("inputFrontiers");
     } else if (type == "reply") {
       const auto operation = packet.at("id").get<uint64_t>(); const auto pending = s.operations.find(operation);
       if (pending == s.operations.end() || !p_->current(s, pending->second) || !p_->session.pending(operation)) return true;
       // An applied kind receipt cannot precede its native dispatch receipt.
       p_->eachLane([&](auto& lane) { if (lane.tx[0] && lane.tx[0]->scope == id && lane.tx[0]->op == operation) throw std::invalid_argument(std::string(lane.name) + "-receipt-early"); });
+      if (p_->hands.tx[1] && p_->hands.tx[1]->scope == id && p_->hands.tx[1]->op == operation)
+        p_->hands.finish(1, packet.contains("error") ? Impl::HandsLane::End::Unverified : Impl::HandsLane::End::Confirmed);
       s.operations.erase(pending); for (auto& events : s.events) events.erase(operation); p_->session.finish(operation);
       // A finished release ends replay ownership even when the kind adapter dispatched nothing natively.
-      if (s.releaseOps.erase(operation)) p_->eachLane([&](auto& lane) { p_->releaseFinished(lane, id, !packet.contains("error") && packet.contains("ack")); });
-    } else if (type == "resync") { if (!p_->current(s, true)) return true; }
+      if (s.releaseOps.erase(operation)) p_->eachLane([&](auto& lane) {
+        p_->releaseFinished(lane, id, !packet.contains("error") && packet.contains("ack"));
+        if (packet.contains("ack") && packet.at("ack").value("resynced", false)) p_->resynced(lane);
+      });
+    } else if (type == "resync") { if (!p_->current(s, true)) return true; p_->resynced(p_->hands); }
     else if (type == "fault") { if (!p_->current(s, true)) return true; }
     else { p_->eachLane([&](auto& lane) { if (type == lane.name) p_->request(lane, id, s, packet); }); return true; } // a kind's native association
     packet["context"] = id; p_->session.publish(std::move(packet));
@@ -602,6 +654,13 @@ bool RendererBridge::message(CefRefPtr<CefProcessMessage> message) {
     try {
       const auto text = args->GetString(1).ToString(); if (text.size() > kResponseBytes) throw std::invalid_argument("native-bound");
       const auto guard = parseLaneJson(text); const auto token = guard.at("token").get<uint64_t>();
+      if (kind == 1) {
+        if (released_ || !context_ || !context_->IsValid()) return true;
+        if (guard.value("disarm", false)) { if (handsToken_ == token) handsToken_ = 0; return true; }
+        handsToken_ = token;
+        send("recorded-input-hands-armed", Json{{"token", token}}.dump());
+        deliver(Json{{"version", 1}, {"type", "hands-lost"}, {"token", token}}.dump()); return true;
+      }
       if (released_ || !guardArm_ || !context_ || !context_->IsValid() || !context_->Enter()) return true; // never confirms: input is not sent
       const auto kindName = CefV8Value::CreateString(kKinds[kind]), id = CefV8Value::CreateDouble(static_cast<double>(token));
       if (guard.value("disarm", false)) { // token-bound, no receipt
@@ -666,6 +725,11 @@ bool RendererBridge::Execute(const CefString& name, CefRefPtr<CefV8Value>, const
       const auto packet = parseLaneJson(text); const std::string type = packet.value("type", "");
       const int kind = kindOf(type);
       if (packet.value("version", 0) != 1 || (type != "ready" && type != "support" && type != "reply" && type != "resync" && type != "fault" && kind < 0)) return true;
+      if (kind == 1 && packet.value("done", false)) {
+        if (!packet.contains("token") || !packet.at("token").is_number_unsigned() || !handsToken_ || packet.at("token") != handsToken_) return true;
+        const auto token = std::exchange(handsToken_, 0);
+        send("recorded-input-hands-done", Json{{"token", token}}.dump()); result = CefV8Value::CreateBool(true); return true;
+      }
       if (kind >= 0) {
         // Per kind, one data and one reserved cancellation association; the browser binds each to an exact operation.
         const std::string slot = packet.value("slot", ""); bool& busy = slots_[kind][slot == "data" ? 0 : 1];

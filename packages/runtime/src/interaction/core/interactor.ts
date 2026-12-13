@@ -121,10 +121,12 @@ export class Interactor {
   /** While set, only targets inside this object take input (an open dialog): nothing behind it reacts. */
   private modal: THREE.Object3D | null = null;
   private recordedBarrier = false;
+  private neutralEvidence: ((hand: SceneHand['hand']) => { pinch: boolean; grab: boolean }) | undefined;
   private rearm = new Map<number, { sequence: number | null; pinch: boolean; grab: boolean; armed: Set<AnyTarget> }>();
   private visibleCapture = new Set<number>();
   /** Explicit input discontinuity only. Ordinary live interaction keeps its existing policy. */
-  resetRecordedInput(): void {
+  resetRecordedInput(neutralEvidence?: (hand: SceneHand['hand']) => { pinch: boolean; grab: boolean }): void {
+    this.neutralEvidence = neutralEvidence;
     for (const [id, c] of [...this.captures]) if (!this.rays.has(id)) this.end(id, c, 'lost');
     this.memory.clear(); this.rearm.clear(); this.visibleCapture.clear(); this.recordedBarrier = true;
   }
@@ -231,8 +233,9 @@ export class Interactor {
         if (!state) { state = { sequence: null, pinch: false, grab: false, armed: new Set() }; this.rearm.set(h.hand.id, state); }
         if (!h.hand.coasting && capture?.visible && Number.isSafeInteger(capture.sequence) && capture.sequence >= 0 && (state.sequence === null || capture.sequence > state.sequence)) {
           state.sequence = capture.sequence; this.visibleCapture.add(h.hand.id);
-          if (!h.hand.pinching && this.observed(h, [KP.THUMB_TIP, KP.INDEX_TIP])) state.pinch = true;
-          if (!h.hand.grabbing && !h.hand.pinching && this.observed(h, HAND_JOINTS)) state.grab = true;
+          const neutral = this.neutralEvidence?.(h.hand) ?? { pinch: !h.hand.pinching, grab: !h.hand.grabbing && !h.hand.pinching };
+          if (neutral.pinch && this.observed(h, [KP.THUMB_TIP, KP.INDEX_TIP])) state.pinch = true;
+          if (neutral.grab && this.observed(h, HAND_JOINTS)) state.grab = true;
         }
       }
     }
