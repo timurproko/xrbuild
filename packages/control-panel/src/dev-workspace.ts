@@ -14,6 +14,7 @@ import { projectStateKey } from './project-run-settings.ts';
 import { privateSigningPath } from './private-signing-path.ts';
 import { signingFileIndex, combineSigningIndexes, copyCheckedInput, type SigningFileIndex } from './private-signing-files.ts';
 import { MESH_RUNTIME_RECEIPT, meshUserRoot } from './hand-mesh-runtime.ts';
+import { developmentIdentityNamespace } from './dev-identity-store.ts';
 export { defaultDevSnapshotRoot } from '@xr-build/dev-panel';
 
 const snapshotIndexes = new AsyncLocalStorage<Map<string, Promise<SigningFileIndex>>>();
@@ -365,6 +366,8 @@ export interface DevSnapshotOptions {
   source: string;
   root: string;
   sourceUserRoot?: string;
+  /** The captured original home whose `keys/dev` store is protected (indexed, never read or copied). */
+  identityHome?: string;
   refresh?: boolean;
   log?: (line: string) => void;
   /** Called after each copied file with the number of files copied so far. */
@@ -389,28 +392,32 @@ export async function devSnapshotPaths(options: DevSnapshotOptions) {
   const source = await fs.realpath(options.source), root = canonicalFuturePath(options.root);
   const sourceUserRoot = canonicalFuturePath(options.sourceUserRoot ?? meshUserRoot());
   const core = await fs.realpath(options.core);
+  const identityStore = options.identityHome ? canonicalFuturePath(developmentIdentityNamespace(options.identityHome)) : undefined;
   await plainParents(options.root);
   // Never replace a source root, its containing checkout, the developer's home, or this core.
   if (overlaps(source, root) || overlaps(sourceUserRoot, root) || inside(root, core) || inside(root, os.homedir()))
     throw new Error('Snapshot destination must not overlap source workspace, runtime storage, home or core');
+  if (identityStore && overlaps(identityStore, root)) throw new Error('Snapshot destination must not overlap the development identity store');
   if (!(await fs.stat(source)).isDirectory()) throw new Error('Source workspace must be a directory');
   // A repository-local workspace also has a containing core checkout that must remain untouched.
   const sourceCore = path.dirname(source);
   if (sourceCore !== core && inside(sourceCore, root) && await fs.lstat(path.join(sourceCore, '.git')).catch(() => null))
     throw new Error('Snapshot destination must not overlap the source core checkout');
-  return { source, root, sourceUserRoot, core };
+  return { source, root, sourceUserRoot, core, identityStore };
 }
 
 export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<DevSnapshot> {
   return snapshotIndexes.run(new Map(), () => prepareDevSnapshotPass(options));
 }
 async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevSnapshot> {
-  const { source, root, sourceUserRoot, core } = await devSnapshotPaths(options);
-  // Index both explicit source owners before any copying; metadata only, never signing contents.
+  const { source, root, sourceUserRoot, core, identityStore } = await devSnapshotPaths(options);
+  // Index both explicit source owners, and the development identity store, before any copying; metadata only,
+  // never signing contents. An alias of a store identity in any owner is then refused.
   const sources = signingFileIndex([source, sourceUserRoot]);
   snapshotIndexes.getStore()!.set(path.resolve(source), sources);
   snapshotIndexes.getStore()!.set(path.resolve(sourceUserRoot), sources);
-  await sources;
+  if (identityStore) snapshotIndexes.getStore()!.set(identityStore, signingFileIndex([identityStore]));
+  await Promise.all(snapshotIndexes.getStore()!.values());
   const log = options.log ?? (() => {});
   let files = 0;
   const copied = () => { options.progress?.(++files); };
