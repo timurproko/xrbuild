@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 // Shows pending cleanup (kept or failed items) and retries it. Read-only unless --retry is given.
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanupLedgerFile, formatPendingCleanup, originalXrbuildHome, pendingCleanupSummary, readCleanupLedger, retryPendingCleanup } from '@xr-build/control-panel/dev';
+import {
+  cleanupDevSandboxes, cleanupLedgerFile, DEV_SANDBOX_OWNER, formatPendingCleanup, originalXrbuildHome, pendingCleanupSummary, readCleanupLedger, retryPendingCleanup, sandboxCleanupOutcomes,
+} from '@xr-build/control-panel/dev';
 
 const checkout = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const USAGE = 'Usage: pnpm cleanup:pending [--json] [--item=<id>] [--retry] [--home=<xr-build-home>]\n' +
@@ -11,6 +14,24 @@ const USAGE = 'Usage: pnpm cleanup:pending [--json] [--item=<id>] [--retry] [--h
 
 /** Retry executors by owner kind; outcomes register theirs. An owner without one is reported as a named failure. */
 export const cleanupExecutors = {};
+
+/**
+ * Development sandbox items are re-decided from fresh facts: a group goes through the same lease, owner recheck and
+ * identity preservation as automatic collection. A backup expires only at a successful panel start, so a retry here
+ * only confirms whether it is gone.
+ */
+export function devSandboxRetry(identityHome) {
+  return async record => {
+    if (record.identity.startsWith('backup:')) {
+      const present = await fs.lstat(record.path).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
+      return present ? { result: 'kept', reason: 'awaiting-successful-start', bytes: record.bytes } : { result: 'removed', reason: 'verified-absent', bytes: 0 };
+    }
+    const [result] = await cleanupDevSandboxes({ root: record.boundary, identityHome, only: path.basename(record.path) });
+    if (!result) return { result: 'removed', reason: 'verified-absent', bytes: 0 };
+    const [{ result: state, reason, bytes, error, partial, unique }] = sandboxCleanupOutcomes(record.boundary, [result]);
+    return { result: state, reason, bytes, ...(error ? { error } : {}), ...(partial ? { partial } : {}), ...(unique ? { unique } : {}) };
+  };
+}
 
 export async function cleanupPending(args = process.argv.slice(2), { core = checkout, env = process.env, out = console.log, executors = cleanupExecutors } = {}) {
   const flags = new Set(), values = new Map();
@@ -21,11 +42,11 @@ export async function cleanupPending(args = process.argv.slice(2), { core = chec
     values.set(match[1], match[2]);
   }
   if (flags.has('--help')) { out(USAGE); return 0; }
-  const file = cleanupLedgerFile(values.has('--home') ? path.resolve(values.get('--home')) : originalXrbuildHome(env));
+  const home = values.has('--home') ? path.resolve(values.get('--home')) : originalXrbuildHome(env), file = cleanupLedgerFile(home);
   const item = values.get('--item');
   // An unknown ID is not the same as an item that is no longer pending (resolved items stay as tombstones).
   if (item && !(await readCleanupLedger(file)).items.some(row => row.id === item)) throw Error(`Unknown cleanup item ${item}`);
-  if (flags.has('--retry')) await retryPendingCleanup(file, executors, { item, core });
+  if (flags.has('--retry')) await retryPendingCleanup(file, { [DEV_SANDBOX_OWNER]: devSandboxRetry(home), ...executors }, { item, core });
   const ledger = await readCleanupLedger(file);
   const selected = item ? { ...ledger, items: ledger.items.filter(row => row.id === item) } : ledger;
   // Totals and warnings describe exactly the selected rows.

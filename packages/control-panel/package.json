@@ -10,6 +10,7 @@
     "@xr-build/app-icon": "workspace:*",
     "@xr-build/dev-panel": "workspace:*",
     "@xr-build/fetch-deps": "workspace:*",
+    "@xr-build/panel-bootstrap": "workspace:*",
     "@xr-build/vendored": "workspace:*",
     "acorn": "8.15.0",
     "esbuild": "0.25.12",
@@ -22,8 +23,7 @@
     "@xr-build/desktop-package": "workspace:*",
     "@xr-build/embedded-tools": "workspace:*",
     "@xr-build/charts": "workspace:*",
-    "@xr-build/ui-kit": "workspace:*",
-    "@xr-build/panel-bootstrap": "workspace:*"
+    "@xr-build/ui-kit": "workspace:*"
   },
   "scripts": {
     "start": "node src/server.ts --open",

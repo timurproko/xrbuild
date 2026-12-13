@@ -23,8 +23,8 @@ test('cleanup:pending prints rows and the version 1 JSON projection read-only', 
   let result = f.run();
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), 'No cleanup is pending.');
-  const [kept] = await recordCleanupOutcomes(cleanupLedgerFile(f.home), [
-    { owner: 'dev-sandbox', boundary: f.boundary, path: path.join(f.boundary, 'xrbuild-0123abcd'), identity: 'a', result: 'kept', reason: 'live-owner', bytes: null },
+  const [kept, failed] = await recordCleanupOutcomes(cleanupLedgerFile(f.home), [
+    { owner: 'unregistered-owner', boundary: f.boundary, path: path.join(f.boundary, 'xrbuild-0123abcd'), identity: 'a', result: 'kept', reason: 'live-owner', bytes: null },
     { owner: 'dev-sandbox', boundary: f.boundary, path: path.join(f.boundary, 'xrbuild-89abcdef'), identity: 'b', result: 'failed', reason: 'held-file', error: 'EBUSY: busy', bytes: 2048 },
   ]);
   const before = await fs.readFile(cleanupLedgerFile(f.home), 'utf8');
@@ -41,6 +41,9 @@ test('cleanup:pending prints rows and the version 1 JSON projection read-only', 
   // Retry without a registered executor is a named failure, not a silent success.
   result = f.run('--retry', `--item=${kept.id}`, '--json');
   assert.equal(JSON.parse(result.stdout).items[0].reason, 'no-retry-executor');
+  // A development sandbox item is re-decided from fresh facts: a group that is gone resolves as verified absent.
+  result = f.run('--retry', `--item=${failed.id}`, '--json');
+  assert.deepEqual([JSON.parse(result.stdout).resolved.state, JSON.parse(result.stdout).resolved.reason], ['removed', 'verified-absent']);
   for (const bad of [['--item'], ['--json', '--json'], ['--force']]) {
     result = f.run(...bad);
     assert.equal(result.status, 2);

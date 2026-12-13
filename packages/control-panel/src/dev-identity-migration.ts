@@ -128,6 +128,8 @@ export interface PreservationResult {
  * proven, and it is neither imported nor discarded. Throws on any failure: the caller must not delete the sandbox.
  */
 export async function preserveLegacyDevIdentities(snapshotRoot: string, home: string, lineage: string, options: StoreOptions = {}): Promise<PreservationResult> {
+  // Metadata-only enumeration first: a sandbox holding no identity files has nothing to preserve, receipt or not.
+  if (!(await candidates({ root: path.resolve(snapshotRoot), isolated: false })).length) return { disposable: true, entries: [] };
   const snapshot = await admitSnapshot(path.resolve(snapshotRoot));
   const found = await candidates(snapshot);
   if (!found.length) return { disposable: true, entries: [] };

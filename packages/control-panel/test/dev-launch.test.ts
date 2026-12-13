@@ -83,6 +83,12 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
   await fs.writeFile(serverFile, `import {createServer} from ${JSON.stringify(new URL('../src/server.ts', import.meta.url).href)};
     const s=createServer({repo:${JSON.stringify(f.core)},workspace:process.env.XRB_HOME,port:Number(process.env.XRB_PANEL_PORT),developerMode:true,devSnapshot:true});
     s.server.listen(s.port,'127.0.0.1');s.panel.onRestart=()=>void s.close().then(()=>process.exit(75));s.panel.onQuit=()=>void s.close().then(()=>process.exit(0));`);
+  // Managed leftovers the launcher collects only after its own child is ready: an orphan whose recorded checkout is gone,
+  // a legacy backup of this group, and an unattributable group that must stay.
+  const managed = path.dirname(defaultDevSnapshotRoot(f.core, home)), current = defaultDevSnapshotRoot(f.core, home);
+  const orphan = path.join(managed, 'gone-0000000b'), unknown = path.join(managed, 'unknown-0000000c');
+  for (const dir of [path.join(orphan, 'workspace'), `${current}.backup-1-0000aaaa`, path.join(unknown, 'workspace')]) await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(orphan, 'snapshot.json'), JSON.stringify({ version: 1, signingFileIsolation: 1, worktree: path.join(f.root, 'removed-checkout') }));
   const entry = path.join(f.core, 'launch.mjs');
   await fs.writeFile(entry, `import {launchDevelopment} from ${JSON.stringify(new URL('../../../tools/dev-panel/dev-panel.mjs', import.meta.url).href)};await launchDevelopment([],{core:${JSON.stringify(f.core)}});`);
   const child = spawn(process.execPath, [entry], {
@@ -119,6 +125,12 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
     assert.equal(await fs.readFile(path.join(f.source, 'xrb-plugins.json'), 'utf8'), prefs);
     assert.equal(await fs.readFile(path.join(plugin, 'xrb-plugin.json'), 'utf8'), manifest);
     assert.equal((await fs.stat(path.join(snapshot, 'plugins/fixture/bin/provider.dll'))).nlink, 1);
+    const gone = async (file: string) => { for (let i = 0; i < 100 && await fs.lstat(file).then(() => true, () => false); i++) await new Promise(resolve => setTimeout(resolve, 100)); return !await fs.lstat(file).then(() => true, () => false); };
+    assert.ok(await gone(orphan), `orphaned sandbox is collected after readiness\n${output}`);
+    assert.ok(await gone(`${current}.backup-1-0000aaaa`), 'an older backup expires at this successful start');
+    assert.ok(await fs.lstat(path.join(unknown, 'workspace')).then(() => true), 'an unattributable group stays');
+    assert.match(output, /unknown-0000000c has no recorded owning checkout/);
+    assert.equal(JSON.parse(await fs.readFile(path.join(current, 'snapshot.json'), 'utf8')).worktree, await fs.realpath(f.core), 'the launch adopted its owner');
   } finally {
     await fetch(origin + '/api/quit', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' }).catch(() => {});
     await exited;

@@ -307,13 +307,46 @@ XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuil
 ```
 
 `--refresh` deliberately replaces development settings with the source copy, preparing a fresh snapshot first.
-The previous snapshot is retained in a reported `<snapshot>.backup-*` sibling for recovering settings; its
-development signing identities are preserved in the development identity store first, so a backup is never the
-only copy of a key. `--workspace=<snapshot-storage>` selects a different storage root for an
+The previous snapshot is kept in one reported `<snapshot>.backup-<time>-<id>` sibling for recovering settings,
+**until the next successful start**: the next launch whose own panel answers on its port removes it (the launch that
+created it, a failed start and an in-panel Restart do not). There is at most one backup; a repeated refresh retires
+the older one first and refuses, before replacing anything, if it cannot. Development signing identities in a
+snapshot or backup are always preserved in the development identity store before it is removed or retired, so a
+backup is never the only copy of a key. `--workspace=<snapshot-storage>` selects a different storage root for an
 independent preview; it is **not** a live workspace selector here. A root inside a Git checkout is
-accepted with a warning, since plugins like MANO will not run from it. Each root records its source and refuses
-reuse with another source. Preparation/running panels hold a sibling `.lock`; refresh refuses while in use.
-After a crash, inspect the PID recorded in that lock and remove it only once its panel is stopped.
+accepted with a warning, since plugins like MANO will not run from it. Each root records its source and owning
+checkout, and refuses reuse with another source or checkout.
+
+Preparation and running panels hold a sibling `.lock` lease that records the wrapper, its phase and its panel child.
+Launch, refresh and cleanup all take this same lease; a live or uncertain owner (including a crash between starting
+a panel and recording it, and older leases that do not record their child) is never removed automatically. A lease
+whose recorded wrapper and child are both positively gone is replaced by the next launch.
+
+#### Automatic cleanup and wipe
+
+After this launch's own panel is ready, the wrapper runs one background pass (it never delays the panel and its
+failures never stop it): it expires the backup described above, then removes managed sandboxes under
+`~/.xrbuild-dev` whose **recorded owning checkout no longer exists** (with their backups and stale lease), one group
+at a time under that group's lease, after preserving their development identities. The running sandbox's group is
+never touched. A sandbox without a recorded owner (made before owners were recorded) is kept and named once in the
+log; age, folder name, source or branch never make a sandbox removable. Custom `--workspace` destinations are never
+swept; only their own backup expires. Removal never follows links, handles paths longer than 260 characters on
+Windows and reports exactly what it removed. Anything kept or failed is listed by `pnpm cleanup:pending` and retried
+at the next start; a sandbox whose old keys cannot be proven to be development keys is kept with that reason.
+
+To remove sandboxes on demand, quit their panels and run:
+
+```bash
+pnpm panel:dev:clean
+```
+
+It lists every recognized sandbox, backup and size first, then removes them all, with their isolated projects,
+settings and files. By default it removes nothing if any sandbox is in use; `--skip-locked` leaves in-use groups
+whole and removes the rest; `--root=<managed-sandbox-root>` selects another managed root. It reports only bytes it
+actually removed. Development signing identities in `<home>/keys/dev` are **kept** by default (their size is listed
+separately). `--include-identity` also removes that development store, only when no development panel uses it:
+apps on a headset signed with it must then be uninstalled before a build with a new identity installs. Nothing is
+uninstalled automatically, and a later Build creates a new development identity only when you ask for one.
 
 ### Development identity store
 
