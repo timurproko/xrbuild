@@ -9,7 +9,7 @@ export const RUN_DECLARATION = Object.freeze({
   capabilities: {},
   parameters: [
     // Hands and Controllers both on by default (a headset uses both); each stored only when turned off.
-    { id: 'inputs', label: 'Input', control: 'multi-select', emptyLabel: 'No input', default: ['hand', 'controller'], disabledWhen: RUNNING,
+    { id: 'inputs', label: 'Input', control: 'multi-select', default: ['hand', 'controller'], disabledWhen: RUNNING,
       options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],
       binding: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, elideDefault: true },
       record: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, list: 'inputs' } },

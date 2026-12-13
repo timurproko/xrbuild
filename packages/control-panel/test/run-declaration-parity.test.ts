@@ -36,18 +36,18 @@ test('Display chips name monitors and providers, and keep a provider\'s last kno
   const providers = [{ name: 'sr-display', role: 'display', screenName: 'Studio 3D', displayMode: '3D' }];
   assert.deepEqual(displayChipLabel({ display: 'desktop', monitor: 1 }, { monitors }), { label: 'Studio 3D', remember: null });
   assert.deepEqual(displayChipLabel({ display: 'desktop', monitor: 2 }), { label: 'Monitor 3', remember: null });
-  assert.deepEqual(displayChipLabel({ display: 'sr-display', monitor: 0 }, { providers }), { label: 'Studio 3D (3D)', remember: { display: 'sr-display', label: 'Studio 3D (3D)' } });
-  assert.deepEqual(displayChipLabel({ display: 'sr-display', monitor: 0 }, { known: { 'sr-display': 'Studio 3D (3D)' } }), { label: 'Studio 3D (3D)', remember: null });
+  assert.deepEqual(displayChipLabel({ display: 'sr-display', monitor: 0 }, { providers }), { label: 'Studio 3D', remember: { display: 'sr-display', label: 'Studio 3D' } });
+  assert.deepEqual(displayChipLabel({ display: 'sr-display', monitor: 0 }, { known: { 'sr-display': 'Studio 3D' } }), { label: 'Studio 3D', remember: null });
   assert.deepEqual(displayChipLabel({ display: 'sr-display', monitor: 0 }), { label: 'sr-display', remember: null });
 });
 
 // Effective inputs (run-effective-inputs-, apps-hands-label-browser): a saved Hands the platform cannot offer stays
 // saved, but is not run, shown, summarized or put in a preset, on Desktop and Browser alike.
-const EFFECTIVE_INPUTS: Array<{ platform: 'desktop' | 'browser'; inputs: string[]; handsAvailable: boolean; stored: string[]; run: string[]; chip: string }> = [
-  { platform: 'desktop', inputs: ['mouse', 'hand'], handsAvailable: false, stored: ['mouse', 'hand'], run: ['mouse'], chip: 'Mouse' },
-  { platform: 'desktop', inputs: ['mouse', 'hand'], handsAvailable: true, stored: ['mouse', 'hand'], run: ['mouse', 'hand'], chip: 'Mouse, Hands' },
-  { platform: 'browser', inputs: ['hand'], handsAvailable: false, stored: ['hand'], run: [], chip: 'No input' },
-  { platform: 'browser', inputs: ['keyboard', 'hand'], handsAvailable: true, stored: ['keyboard', 'hand'], run: ['keyboard', 'hand'], chip: 'Keyboard, Hands' },
+const EFFECTIVE_INPUTS: Array<{ platform: 'desktop' | 'browser'; inputs: string[]; handsAvailable: boolean; stored: string[]; run: string[]; chips: string[] }> = [
+  { platform: 'desktop', inputs: ['mouse', 'hand'], handsAvailable: false, stored: ['mouse', 'hand'], run: ['mouse'], chips: ['Primary monitor', 'Mouse', '3D'] },
+  { platform: 'desktop', inputs: ['mouse', 'hand'], handsAvailable: true, stored: ['mouse', 'hand'], run: ['mouse', 'hand'], chips: ['Primary monitor', 'Mouse, Hands', '3D'] },
+  { platform: 'browser', inputs: ['hand'], handsAvailable: false, stored: ['hand'], run: [], chips: ['Primary monitor', '3D'] },
+  { platform: 'browser', inputs: ['keyboard', 'hand'], handsAvailable: true, stored: ['keyboard', 'hand'], run: ['keyboard', 'hand'], chips: ['Primary monitor', 'Keyboard, Hands', '3D'] },
 ];
 test('effective inputs leave out Hands where it is not offered and keep it saved', () => {
   for (const c of EFFECTIVE_INPUTS) {
@@ -60,7 +60,7 @@ test('effective inputs leave out Hands where it is not offered and keep it saved
     assert.deepEqual(input.value, c.run);
     assert.deepEqual(input.options!.map(o => o.value), c.handsAvailable ? ['mouse', 'keyboard', 'hand'] : ['mouse', 'keyboard'], 'Hands is listed only where offered');
     const chips = runParameterTags(runChipObservations(d, snap.effective, { labels: { display: (v: any) => displayChipLabel(v).label } }));
-    assert.equal(chips[1], c.chip);
+    assert.deepEqual(chips, c.chips);
   }
 });
 
@@ -107,10 +107,10 @@ test('a disabled display provider: the switch shows the saved Fullscreen, chips 
 // apps-hands-label / run-effective-inputs: literal combinations, not expectations filtered by the model.
 // The field's count label and no-hint DOM assertions stay in the browser until page consumers migrate.
 const INPUT_ROWS = [
-  { name: 'none', saved: [], available: [], unavailable: [], chip: 'No input', hiddenChip: 'No input', tabs: [], hiddenTabs: [] },
+  { name: 'none', saved: [], available: [], unavailable: [], chip: '', hiddenChip: '', tabs: [], hiddenTabs: [] },
   { name: 'mouse', saved: ['mouse'], available: ['mouse'], unavailable: ['mouse'], chip: 'Mouse', hiddenChip: 'Mouse', tabs: ['mouse'], hiddenTabs: ['mouse'] },
   { name: 'keyboard', saved: ['keyboard'], available: ['keyboard'], unavailable: ['keyboard'], chip: 'Keyboard', hiddenChip: 'Keyboard', tabs: [], hiddenTabs: [] },
-  { name: 'hands', saved: ['hand'], available: ['hand'], unavailable: [], chip: 'Hands', hiddenChip: 'No input', tabs: ['hands'], hiddenTabs: [] },
+  { name: 'hands', saved: ['hand'], available: ['hand'], unavailable: [], chip: 'Hands', hiddenChip: '', tabs: ['hands'], hiddenTabs: [] },
   { name: 'mouse keyboard', saved: ['mouse', 'keyboard'], available: ['mouse', 'keyboard'], unavailable: ['mouse', 'keyboard'], chip: 'Mouse, Keyboard', hiddenChip: 'Mouse, Keyboard', tabs: ['mouse'], hiddenTabs: ['mouse'] },
   { name: 'mouse hands', saved: ['mouse', 'hand'], available: ['mouse', 'hand'], unavailable: ['mouse'], chip: 'Mouse, Hands', hiddenChip: 'Mouse', tabs: ['mouse', 'hands'], hiddenTabs: ['mouse'] },
   { name: 'keyboard hands', saved: ['keyboard', 'hand'], available: ['keyboard', 'hand'], unavailable: ['keyboard'], chip: 'Keyboard, Hands', hiddenChip: 'Keyboard', tabs: ['hands'], hiddenTabs: [] },
@@ -128,7 +128,9 @@ for (const platform of ['desktop', 'browser'] as const) for (const available of 
     assert.deepEqual(input.value, expected);
     assert.deepEqual(input.options!.map(o => [o.value, o.label]), available
       ? [['mouse', 'Mouse'], ['keyboard', 'Keyboard'], ['hand', 'Hands']] : [['mouse', 'Mouse'], ['keyboard', 'Keyboard']]);
-    assert.equal(runParameterTags(runChipObservations(entry.declaration, snap.effective))[1], available ? row.chip : row.hiddenChip);
+    // Without display labels the first chip is no name; the rest are the input chip, if any, and the view's mode.
+    const chip = available ? row.chip : row.hiddenChip;
+    assert.deepEqual(runParameterTags(runChipObservations(entry.declaration, snap.effective)).slice(1), [...(chip ? [chip] : []), '3D']);
     assert.deepEqual(runFeatureTabs(entry.declaration, { values: snap.stored, facts }), available ? row.tabs : row.hiddenTabs);
     const record = Object.freeze({ id: 'desk', name: 'Desk', ...presetRecord(entry, snap.effective) });
     assert.deepEqual(record.inputs, expected, 'Save uses offered inputs, not retained preferences');
@@ -146,7 +148,7 @@ test('migration live Headset input: controllers, none, failure and preset restor
   const entry = entryOf('headset'), base = Object.freeze({ headset: Object.freeze({ handRay: true }) });
   const rows = [
     { inputs: ['hand'], fields: ['inputs', 'handRay'], tabs: [], chips: ['Hands', 'Hand ray'] },
-    { inputs: [], fields: ['inputs'], tabs: [], chips: ['No input'] },
+    { inputs: [], fields: ['inputs'], tabs: [], chips: [] },
   ];
   let state: any, shown: any = base, remembered = 'controller-left';
   for (const row of rows) {
@@ -189,7 +191,7 @@ const HEADSET_ROWS = [
   { name: 'both', hands: true, controllers: true, fields: ['inputs', 'handRay', 'controllerModels'], inputChip: 'Hands, Controllers', rayVisible: true, modelsVisible: true, tabs: ['controller-left', 'controller-right'] },
   { name: 'Hands', hands: true, controllers: false, fields: ['inputs', 'handRay'], inputChip: 'Hands', rayVisible: true, modelsVisible: false, tabs: [] },
   { name: 'Controllers', hands: false, controllers: true, fields: ['inputs', 'controllerModels'], inputChip: 'Controllers', rayVisible: false, modelsVisible: true, tabs: ['controller-left', 'controller-right'] },
-  { name: 'none', hands: false, controllers: false, fields: ['inputs'], inputChip: 'No input', rayVisible: false, modelsVisible: false, tabs: [] },
+  { name: 'none', hands: false, controllers: false, fields: ['inputs'], inputChip: '', rayVisible: false, modelsVisible: false, tabs: [] },
 ];
 for (const row of HEADSET_ROWS) for (const [models, label] of [['off', 'Off'], ['realistic', 'Realistic'], ['simple', 'Simple ray']]) for (const ray of [false, true]) {
   test(`migration Headset chips: ${row.name}, models ${models}, ray ${ray}`, () => {
@@ -200,7 +202,7 @@ for (const row of HEADSET_ROWS) for (const [models, label] of [['off', 'Off'], [
     assert.deepEqual(fields.map(f => f.id), row.fields);
     assert.deepEqual(runFields(d, { values: snap.values, dialog: true }).map(f => f.id), row.fields, 'same fields in Run and Save preset');
     assert.deepEqual(runFeatureTabs(d, { values: snap.stored }), row.tabs);
-    assert.deepEqual(runParameterTags(runChipObservations(d, snap.effective)), [row.inputChip, ...(row.rayVisible && ray ? ['Hand ray'] : []), ...(row.modelsVisible ? [label] : [])]);
+    assert.deepEqual(runParameterTags(runChipObservations(d, snap.effective)), [...(row.inputChip ? [row.inputChip] : []), ...(row.rayVisible && ray ? ['Hand ray'] : []), ...(row.modelsVisible ? [label] : [])]);
     assert.equal(snap.stored.handRay, ray, 'hidden saved ray is retained, not summarized');
     assert.equal(snap.stored.controllerModels, models, 'hidden saved models are retained, not summarized');
     if (row.modelsVisible) assert.deepEqual(fields.find(f => f.id === 'controllerModels')!.options!.map(o => [o.value, o.label]), [['off', 'Off'], ['realistic', 'Realistic'], ['simple', 'Simple ray']]);
