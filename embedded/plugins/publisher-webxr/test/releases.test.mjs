@@ -468,6 +468,18 @@ test('local releases retain newest three plus live requested readers', async (t)
   assert.deepEqual([background.result, background.reason], ['removed', 'recovered-interrupted-removal']);
   assert.equal(await exists(parked), false);
   assert.deepEqual(JSON.parse(await fs.readFile(journal, 'utf8')).entries, []);
+  // Closed stays closed for maintenance: a later read still serves, but never starts a background pass.
+  await fs.mkdir(parked, { recursive: true }); await fs.writeFile(path.join(parked, 'partial.js'), 'x');
+  await fs.writeFile(journal, JSON.stringify({ version: 1, owner: 'publisher:local', entries: [{ publicationId: publication.id, releaseId: orphan, digest, state: 'quarantined' }] }));
+  const closed = await localPublisher(context, { ...dependencies, startServer: async () => ({ close(cb) { cb(); } }) });
+  await closed.close();
+  assert.equal((await closed.status(publication)).state, 'published');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(closed.releases.lastRetention(), null, 'no background pass after close');
+  assert.equal(await exists(parked), true);
+  await closed.close();
+  pass = await p.releases.reconcile();
+  assert.equal(await exists(parked), false, 'an open publisher finishes it');
 
   // A corrupt journal is preserved and reported; it never fails the committed publication.
   await fs.writeFile(journal, '{broken');

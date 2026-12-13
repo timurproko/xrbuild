@@ -7,7 +7,7 @@ import { containedPath, withinRoot, type ResolvedPlugin } from './extension-cata
 import { embeddedWorkspacePlan, runEmbeddedWorkspace } from './embedded-workspace.ts';
 import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, inputHash, UPGRADE_NOTE, writeBuildReceipt } from './embedded-inputs.ts';
 import type { JobContext } from './jobs.ts';
-import { readOwnedLock, takeOwnedLock } from './owned-lock.ts';
+import { isRetentionLock, readOwnedLock, takeOwnedLock } from './owned-lock.ts';
 import { timed } from './step-timing.ts';
 import { holdOutputLease, notifyOutputCommitted } from './workspace-output-leases.ts';
 
@@ -96,7 +96,7 @@ export async function embeddedServiceReadiness(core: string, workspace: string):
   if (!await fs.lstat(state).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; })) return { root: null, installed: false, needsBuild: false };
   // A held lock means the components are not ready: readers stay blocked and ask for Rebuild, which replaces a leftover
   // from an interrupted rebuild or explains in its output what holds it. Read-only here.
-  if ((await readOwnedLock(path.join(state, SERVICE_LOCK))).kind !== 'none') return { root: null, installed: true, needsBuild: true };
+  if ((await readOwnedLock(path.join(state, SERVICE_LOCK))).kind !== 'none' && !await isRetentionLock(path.join(state, SERVICE_LOCK))) return { root: null, installed: true, needsBuild: true };
   const saved = await buildJson(await containedPath(state, SERVICE_RECEIPT));
   if (saved?.version !== 1 || saved.core !== canonicalFuturePath(core) || saved.source !== canonicalFuturePath(path.join(core, 'embedded'))
     || typeof saved.inputs !== 'string' || !/^[a-f0-9]{64}$/.test(saved.inputs)) throw new Error('Application component state is invalid or belongs to another source; preserve it for recovery before retrying Rebuild');

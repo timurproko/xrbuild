@@ -219,7 +219,7 @@ export async function createPublisher(context,dependencies={}){
       async delete({publication:p,releaseId,expectedRevision,log}){identity(p);return mutate(async begin=>{const c=await getCatalog(p.id);checkRevision(c,expectedRevision);const r=c.releases.find(r=>r.releaseId===releaseId);if(!r)throw Error('Release is not retained');const data=await getInventory();if(data.publications.some(item=>item.id===p.id&&item.releaseId===releaseId)||c.requested?.releaseId===releaseId)throw Error('Release is live or requested; activate another or unpublish');if((await tree(snapshot(p.id,releaseId))).digest!==r.digest)throw Error('Retained local release is corrupt');await begin();await writeJson(catalogFile(p.id),{...c,highWater:highest(c),releases:c.releases.filter(r=>r.releaseId!==releaseId)});await fs.rm(snapshot(p.id,releaseId),{recursive:true});log?.('Retained local release deleted');return{};});},
     },
     // Closing also ends a browser's keep-alive connections, which would otherwise hold close() open.
-    async close(){closed=true;if(maintaining)await maintaining;closed=false;if(starting)await starting.catch(()=>{});
+    async close(){closed=true;if(maintaining)await maintaining;if(starting)await starting.catch(()=>{});
       if(server)await new Promise((resolve,reject)=>{server.close(error=>error?reject(error):resolve());server.closeAllConnections?.();});server=null;starting=null;
       // Closed for good when the panel swaps in a new generation of this module: the next publisher starts afresh.
       if(instances.get(key)===result)instances.delete(key);if(scopes.get(root)?.key===key)scopes.delete(root);},

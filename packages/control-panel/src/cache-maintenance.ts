@@ -149,7 +149,16 @@ export interface OutputRetentionConfig {
   maxRemovals?: number;
   io?: Partial<RetentionIo>;
 }
-let retention: { config: OutputRetentionConfig; running: Promise<RetentionReport | null> | null; queued: { trigger: RetentionTrigger; promise: Promise<RetentionReport | null> } | null } | null = null;
+/** What one pass covers: some roots or all (null), and whether the startup removal cap applies. */
+interface RetentionScope { roots: string[] | null; capped: boolean }
+const scopeOf = (trigger: RetentionTrigger): RetentionScope => trigger.kind === 'lease-release' ? { roots: [trigger.root], capped: false } : { roots: null, capped: trigger.kind === 'startup-idle' };
+/** A trigger joining a queued pass widens it: roots are united, and an uncapped all-roots trigger (a commit) lifts the cap. */
+function widenScope(scope: RetentionScope, next: RetentionScope): void {
+  const lifts = (item: RetentionScope) => item.roots === null && !item.capped;
+  scope.capped = !lifts(scope) && !lifts(next) && (scope.capped || next.capped);
+  scope.roots = scope.roots === null || next.roots === null ? null : [...new Set([...scope.roots, ...next.roots])];
+}
+let retention: { config: OutputRetentionConfig; running: Promise<RetentionReport | null> | null; queued: { scope: RetentionScope; promise: Promise<RetentionReport | null> } | null } | null = null;
 const within = (root: string, file: string) => { const relative = path.relative(path.resolve(root), path.resolve(file)); return !!relative && !relative.startsWith('..') && !path.isAbsolute(relative); };
 
 /** Enables automatic retention for one selected core/workspace (the panel does this once it is ready); null disables. */
@@ -160,25 +169,30 @@ export function configureOutputRetention(config: OutputRetentionConfig | null): 
 
 /** One pass. Every failure, including an unavailable ledger, is reported and logged; it never throws. */
 export async function runOutputRetention(config: OutputRetentionConfig, trigger: RetentionTrigger): Promise<RetentionReport> {
+  return runScopedRetention(config, scopeOf(trigger));
+}
+async function runScopedRetention(config: OutputRetentionConfig, scope: RetentionScope): Promise<RetentionReport> {
   let targets: RetentionTarget[];
   try {
     targets = await retentionRoots({ core: config.core, workspace: config.workspace, projects: config.projects });
     const same = (a: string, b: string) => path.relative(canonicalFuturePath(a), canonicalFuturePath(b)) === '';
-    if (trigger.kind === 'lease-release') targets = targets.filter(target => same(target.root, trigger.root));
+    const roots = scope.roots;
+    if (roots) targets = targets.filter(target => roots.some(root => same(target.root, root)));
   } catch (error) {
     const message = `Output retention could not list its roots: ${(error as Error).message}`;
     config.log?.(message);
     return { roots: [], outcomes: [], removedBytes: 0, retainedBytes: 0, unknownSizes: 0, ledgerError: message };
   }
   const report = await pruneWorkspaceOutputs({ targets, ledger: config.ledger, probe: config.probe, bootTime: config.bootTime, now: config.now, io: config.io,
-    maxRemovals: trigger.kind === 'startup-idle' ? config.maxRemovals ?? STARTUP_MAX_REMOVALS : config.maxRemovals });
+    maxRemovals: scope.capped ? config.maxRemovals ?? STARTUP_MAX_REMOVALS : config.maxRemovals });
   config.log?.(`[panel] ${retentionSummary(report)}`);
   return report;
 }
 
 /**
  * Schedules a pass for a trigger and returns its report (null when retention is not configured or the trigger is not
- * this workspace's). Passes never overlap: triggers during a pass coalesce into one follow-up pass. The startup pass
+ * this workspace's). Passes never overlap: triggers during a pass coalesce into one follow-up pass, widened to cover
+ * every joined trigger's roots (a joining commit also lifts the startup removal cap). The startup pass
  * waits for an idle delay on an unreferenced timer, so it never holds up startup or process exit.
  */
 export function scheduleOutputRetention(trigger: RetentionTrigger): Promise<RetentionReport | null> {
@@ -187,13 +201,14 @@ export function scheduleOutputRetention(trigger: RetentionTrigger): Promise<Rete
   const { config } = state;
   if (trigger.kind === 'commit' && (path.resolve(trigger.core) !== path.resolve(config.core) || path.resolve(trigger.workspace) !== path.resolve(config.workspace))) return Promise.resolve(null);
   if (trigger.kind === 'lease-release' && !within(config.workspace, trigger.root) && !(config.projects && within(config.projects, trigger.root))) return Promise.resolve(null);
-  if (state.queued) return state.queued.promise;
+  if (state.queued) { widenScope(state.queued.scope, scopeOf(trigger)); return state.queued.promise; }
   const delay = trigger.kind === 'startup-idle' ? config.idleDelayMs ?? 5000 : trigger.kind === 'commit' ? config.commitDelayMs ?? 1000 : 0;
+  const scope = scopeOf(trigger);
   const start = (): Promise<RetentionReport | null> => new Promise(resolve => {
     const timer = setTimeout(() => {
       if (retention !== state) { resolve(null); return; }
       state.queued = null;
-      const pass = runOutputRetention(config, trigger).catch(error => { config.log?.(`[panel] Output retention failed: ${(error as Error).message}`); return null; });
+      const pass = runScopedRetention(config, scope).catch(error => { config.log?.(`[panel] Output retention failed: ${(error as Error).message}`); return null; });
       const tracked: Promise<RetentionReport | null> = pass.finally(() => { if (state.running === tracked) state.running = null; });
       state.running = tracked;
       resolve(pass);
@@ -201,6 +216,6 @@ export function scheduleOutputRetention(trigger: RetentionTrigger): Promise<Rete
     timer.unref?.();
   });
   const promise = (state.running ? state.running.then(start) : start());
-  state.queued = { trigger, promise };
+  state.queued = { scope, promise };
   return promise;
 }

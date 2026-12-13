@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 
 /**
  * Exclusive lock files that record their writer as `{ pid, started }`. A lock whose process is no longer running was
@@ -45,7 +46,7 @@ export function ownedLockAdvice(lock: OwnedLock, file: string): string {
  * as unreadable and fail instead of waiting). A file system without hard links falls back to an exclusive create
  * followed by the write.
  */
-async function createLockFile(file: string, text: string): Promise<fs.FileHandle> {
+export async function createLockFile(file: string, text: string): Promise<fs.FileHandle> {
   const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
   await fs.writeFile(temporary, text, { flag: 'wx', mode: 0o600 });
   try {
@@ -66,7 +67,7 @@ async function createLockFile(file: string, text: string): Promise<fs.FileHandle
  * (only if it is still that same file), with a line in the job output; anything else fails with `ownedLockError`.
  */
 export async function takeOwnedLock(file: string, work: string, line: (text: string) => void): Promise<fs.FileHandle> {
-  const open = () => createLockFile(file, JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
+  const open = () => afterRetention(file, () => createLockFile(file, JSON.stringify({ pid: process.pid, started: new Date().toISOString() })));
   const refuse = (lock: OwnedLock) => { line(ownedLockAdvice(lock, file)); return ownedLockError(lock); };
   const handle = await open().catch(async (error: NodeJS.ErrnoException) => {
     if (error.code !== 'EEXIST') throw error;
@@ -78,4 +79,60 @@ export async function takeOwnedLock(file: string, work: string, line: (text: str
     return open().catch((again: NodeJS.ErrnoException) => { if (again.code === 'EEXIST') throw refuse({ kind: 'unknown' }); throw again; });
   });
   return handle;
+}
+
+/**
+ * Automatic output retention briefly takes a producer's lock (marked `maintenance: 'retention'`) only to rename an old
+ * generation into its quarantine. Readers hold reader leases instead, so they ignore such a lock; producers wait for it
+ * (bounded) instead of failing. A retention lock left by a killed pass (its process is gone) is removed here: the
+ * pass's journal, not the lock, carries its state.
+ */
+export const RETENTION_MAINTENANCE = 'retention';
+export const RETENTION_WAIT_MS = 30_000;
+const retentionPid = (text: string): number | null => {
+  try { const value = JSON.parse(text); return value?.maintenance === RETENTION_MAINTENANCE && Number.isSafeInteger(value.pid) && value.pid > 0 ? value.pid : null; }
+  catch { return null; }
+};
+const running = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } };
+
+/** True when `file` is a retention maintenance lock (held or left by a killed pass): a reader may proceed under its lease. */
+export async function isRetentionLock(file: string): Promise<boolean> {
+  const text = await fs.readFile(file, 'utf8').catch(() => null);
+  return text !== null && retentionPid(text) !== null;
+}
+export function isRetentionLockSync(file: string): boolean {
+  try { return retentionPid(readFileSync(file, 'utf8')) !== null; } catch { return false; }
+}
+
+/**
+ * Waits while `file` is a retention lock of a running process (at most `timeoutMs`), and removes one left by a killed
+ * pass. Returns 'none' when the lock is gone, 'other' when another (or an unreadable) lock holds it or the wait ran out.
+ */
+export async function awaitRetentionLock(file: string, { timeoutMs = RETENTION_WAIT_MS, pollMs = 50 } = {}): Promise<'none' | 'other'> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const text = await fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => error.code === 'ENOENT' ? undefined : null);
+    if (text === undefined) return 'none';
+    const pid = text === null ? null : retentionPid(text);
+    if (pid === null) return 'other';
+    if (!running(pid)) {
+      // Only that same leftover file is removed; a replacement is decided again.
+      if (await fs.readFile(file, 'utf8').catch(() => null) === text) await fs.unlink(file).catch(() => {});
+      continue;
+    }
+    if (Date.now() >= end) return 'other';
+    await new Promise(resolve => setTimeout(resolve, pollMs));
+  }
+}
+
+/** Runs an exclusive lock create, retrying while only a retention maintenance lock is in the way. */
+export async function afterRetention<T>(file: string, open: () => Promise<T>, o: { timeoutMs?: number; pollMs?: number } = {}): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await open(); }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= 20 || !(code === 'EEXIST' || process.platform === 'win32' && code === 'EPERM')) throw error;
+      if (await awaitRetentionLock(file, o) !== 'none') throw error;
+    }
+  }
 }

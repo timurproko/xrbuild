@@ -27,6 +27,10 @@ import type { Manifest } from '../src/projects.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { defaultIcon } from '@xr-build/app-icon';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { pruneWorkspaceOutputs, retentionRoots, walkGeneration, embeddedSourceLock } from '../src/workspace-output-retention.ts';
+import { isRetentionLock } from '../src/owned-lock.ts';
+import { embeddedProjectRoot, withEmbeddedProjectLock } from '../src/embedded-project-state.ts';
+import { spawnSync } from 'node:child_process';
 
 async function fixture(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'project-origins' });
@@ -231,6 +235,60 @@ test('independent bundled builders cannot overlap installation or replace anothe
   assert.equal(results.filter(result => result.stdout.trim() === 'built').length, 1);
   assert.equal((await resolveProjectOutput(f.core, f.workspace, f.p)).problem, null);
   await assert.rejects(fs.access(path.join(projectBuildRoot(f.core, f.workspace, f.p), PROJECT_BUILD_LOCK)));
+});
+
+test('a project reader resolves and a Build waits while automatic retention holds the build lock', async t => {
+  const f = await cacheFixture(t);
+  for (let i = 0; i < 4; i++) await rebuildBundledProject(f.core, f.workspace, f.p, f.ctx);
+  const root = projectBuildRoot(f.core, f.workspace, f.p), lock = path.join(root, PROJECT_BUILD_LOCK);
+  const seen = { renames: 0, walks: 0 };
+  let build: Promise<void> | undefined;
+  const report = await pruneWorkspaceOutputs({
+    targets: (await retentionRoots({ core: f.core, workspace: f.workspace })).filter(target => target.producer === 'project-output'),
+    bootTime: Date.now() + 365 * 86_400_000,
+    io: {
+      // Inside the short locked step: the retention lock is no rebuild for a reader, and a Build waits for it.
+      async rename(from, to) {
+        if (path.basename(to).startsWith('q-')) {
+          seen.renames++;
+          assert.ok(await isRetentionLock(lock), 'retention holds the producer lock while it renames');
+          assert.equal((await resolveProjectOutput(f.core, f.workspace, f.p)).problem, null, 'a reader resolves during the retention pass');
+          build ??= rebuildBundledProject(f.core, f.workspace, f.p, f.ctx);
+        }
+        await fs.rename(from, to);
+      },
+      // The full quarantine walk runs without the retention lock.
+      async walk(dir, original) {
+        if (path.basename(dir).startsWith('q-')) { seen.walks++; assert.equal(await isRetentionLock(lock), false, 'no retention lock during the quarantine walk'); }
+        return walkGeneration(dir, original);
+      },
+    },
+  });
+  assert.ok(seen.renames > 0 && seen.walks > 0, JSON.stringify(seen));
+  assert.deepEqual(report.outcomes.filter(item => item.result === 'failed'), []);
+  await build;
+  assert.equal((await resolveProjectOutput(f.core, f.workspace, f.p)).problem, null, 'the Build started during the pass completed');
+  await assert.rejects(fs.access(lock));
+});
+
+test('embedded project operations wait for a retention lock and clear one left by a killed pass', async t => {
+  const f = await cacheFixture(t);
+  const owned = embeddedProjectRoot(f.core, f.p.integrationWorkspace!, f.projects, f.p);
+  const file = embeddedSourceLock({ producer: 'embedded-source', root: owned, core: f.core, owner: f.projects });
+  const retention = (pid: number) => JSON.stringify({ version: 1, project: 'retention', core: f.core, pid, started: new Date().toISOString(), maintenance: 'retention' });
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, retention(process.pid));
+  const released = sleep(300).then(() => fs.unlink(file));
+  assert.equal(await withEmbeddedProjectLock(f.core, f.projects, f.p, async () => 'ran'), 'ran', 'waits instead of answering busy');
+  await released;
+  const gone = spawnSync(process.execPath, ['-e', '']).pid!;
+  await fs.writeFile(file, retention(gone));
+  assert.equal(await withEmbeddedProjectLock(f.core, f.projects, f.p, async () => 'ran'), 'ran', 'a killed pass leaves no lasting busy lock');
+  await assert.rejects(fs.access(file));
+  // Any other lock still answers busy.
+  await fs.writeFile(file, JSON.stringify({ version: 1, pid: process.pid, started: new Date().toISOString(), project: 'other', core: f.core }));
+  await assert.rejects(withEmbeddedProjectLock(f.core, f.projects, f.p, async () => 'ran'), /busy/);
+  await fs.unlink(file);
 });
 
 test('unsupported package inputs fail before cache creation and changed or linked build output cannot publish', async t => {

@@ -82,3 +82,15 @@ test('a run stays while its test command or recent writes survive a killed runne
   await wipeScratchRuns([parent], options);
   assert.ok(await exists(orphaned)); assert.ok(await exists(recent)); assert.equal(await exists(old), false);
 });
+
+test('a run that cannot be inspected is kept with its reason and the other runs are still listed', async t => {
+  const parent = await temporaryDirectory(t, { prefix: 'wipe' });
+  const unreadable = await run(parent, 'r-noread', {}), idle = await run(parent, 'r-idle02', {});
+  const newestChange = async dir => { if (dir === unreadable) throw Object.assign(new Error('permission denied'), { code: 'EACCES' }); return 0; };
+  const options = { mayRun: () => false, newestChange };
+  const listed = await listScratchRuns(parent, options);
+  assert.deepEqual(listed.runs.map(r => r.name), ['r-idle02']);
+  assert.deepEqual(listed.untouched, [{ name: 'r-noread', path: unreadable, reason: 'in use: could not be inspected (EACCES)' }]);
+  await wipeScratchRuns([parent], options);
+  assert.ok(await exists(unreadable)); assert.equal(await exists(idle), false);
+});

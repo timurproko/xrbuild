@@ -27,7 +27,7 @@ export function processMayRun(pid) {
  * Classifies the `r-<6>` children of one scratch parent. `idle` runs are removable; everything else is reported with
  * its reason and left alone. Other names (workflow task content) are not runs and are not listed.
  */
-export async function listScratchRuns(parent, { user = os.userInfo().username, current = process.env.XRB_TEST_RUN, mayRun = processMayRun, recentMs = RECENT_RUN_MS, now = Date.now } = {}) {
+export async function listScratchRuns(parent, { user = os.userInfo().username, current = process.env.XRB_TEST_RUN, mayRun = processMayRun, recentMs = RECENT_RUN_MS, now = Date.now, newestChange = newestTestTreeChange } = {}) {
   const resolved = path.resolve(parent);
   if (!path.isAbsolute(parent) || path.parse(resolved).root === resolved) throw new Error(`A scratch parent must be an absolute folder, not a volume root: ${parent}`);
   let entries;
@@ -44,7 +44,13 @@ export async function listScratchRuns(parent, { user = os.userInfo().username, c
     if (current && marker.token === current) { untouched.push({ name: entry.name, path: run, reason: 'the current run' }); continue; }
     const live = runProcesses(marker).find(pid => mayRun(pid));
     if (live !== undefined) { untouched.push({ name: entry.name, path: run, reason: `in use by process ${live}` }); continue; }
-    if (recentMs > 0 && now() - await newestTestTreeChange(run) < recentMs) { untouched.push({ name: entry.name, path: run, reason: `in use: written to within the last ${Math.round(recentMs / 60000)} minutes` }); continue; }
+    if (recentMs > 0) {
+      // One run that cannot be inspected is kept with its reason; it never stops the listing of the other runs.
+      let changed;
+      try { changed = await newestChange(run); }
+      catch (error) { untouched.push({ name: entry.name, path: run, reason: `in use: could not be inspected (${error.code ?? error.message})` }); continue; }
+      if (now() - changed < recentMs) { untouched.push({ name: entry.name, path: run, reason: `in use: written to within the last ${Math.round(recentMs / 60000)} minutes` }); continue; }
+    }
     runs.push({ name: entry.name, path: run, marker });
   }
   return { parent: resolved, absent: false, runs, untouched };

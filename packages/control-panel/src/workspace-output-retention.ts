@@ -17,7 +17,7 @@ import { hostCachePaths, HOST_LOCK, HOST_RECEIPT } from './host-artifacts.ts';
 import { nativeDependencyPaths } from './native-dependencies.ts';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { withinRoot } from './extension-catalog.ts';
-import { readOwnedLock } from './owned-lock.ts';
+import { createLockFile, readOwnedLock, RETENTION_MAINTENANCE } from './owned-lock.ts';
 import { adoptOutputLeases, readOutputLeases, type ProcessProbe } from './workspace-output-leases.ts';
 import { recordCleanupOutcomes, sanitizeCleanupError, type CleanupOutcome } from './cleanup-pending.ts';
 
@@ -586,10 +586,10 @@ export interface RetentionReport {
 
 async function takeLock(file: string, record: object): Promise<(() => Promise<void>) | null> {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const handle = await fs.open(file, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => { if (error.code === 'EEXIST' || process.platform === 'win32' && error.code === 'EPERM') return null; throw error; });
+  // Created whole (never empty), so a reader always sees `maintenance: 'retention'` and proceeds under its lease.
+  const text = JSON.stringify({ ...record, pid: process.pid, started: new Date().toISOString(), maintenance: RETENTION_MAINTENANCE });
+  const handle = await createLockFile(file, text).catch((error: NodeJS.ErrnoException) => { if (error.code === 'EEXIST' || process.platform === 'win32' && error.code === 'EPERM') return null; throw error; });
   if (!handle) return null;
-  try { await handle.writeFile(JSON.stringify({ ...record, pid: process.pid, started: new Date().toISOString(), maintenance: 'retention' })); }
-  catch (error) { await handle.close(); await fs.unlink(file); throw error; }
   return async () => { await handle.close(); await fs.unlink(file); };
 }
 /** The producer's own lock(s), taken without waiting and never replacing anyone's lock. Null when any is held. */
@@ -622,8 +622,9 @@ const rootOutcome = (target: RetentionTarget, refusal: NonNullable<RootFacts['re
 
 /**
  * One root: inspect and plan without the lock; record what stays; then under the producer lock recheck receipts and
- * leases, journal and rename each removal to a quarantine, recheck leases (a reader that arrived gets it back) and
- * verify the quarantine is exactly what was inspected; finally remove verified quarantines outside the lock.
+ * leases, journal and rename each removal to a quarantine and recheck leases (a reader that arrived gets it back). The
+ * lock is held only for those short steps: each quarantine is verified (a full walk) outside it, then committed for
+ * removal or restored under a second brief lock, and verified quarantines are removed outside the lock.
  */
 async function pruneRoot(target: RetentionTarget, o: PruneOptions, budget: { left: number }, commit: (outcomes: CleanupOutcome[]) => Promise<boolean>): Promise<{ report: RootReport; results: CleanupOutcome[] }> {
   const fsio: RetentionIo = { ...defaultIo, ...o.io };
@@ -651,7 +652,7 @@ async function pruneRoot(target: RetentionTarget, o: PruneOptions, budget: { lef
   try { await fsio.beforeLock(target); release = await producerLocks(target); }
   catch (error) { for (const d of removals) results.push(outcome(target, d.name, id(d.name), { ...d, result: 'failed', reason: 'producer-lock-failed', error: sanitizeCleanupError(error) })); return finish(); }
   if (!release) { for (const d of removals) keep(d, 'producer-lock-held'); return finish(); }
-  const removing: JournalEntry[] = [];
+  const removing: JournalEntry[] = [], pending: JournalEntry[] = [];
   const decisionFor = (entry: JournalEntry): RetentionDecision => decisions.find(item => item.name === entry.generation) ?? { name: entry.generation, action: 'remove', reason: 'interrupted-removal', bytes: entry.bytes };
   try {
     // Fresh facts under the lock: a changed receipt means a producer committed since inspection; decide again later.
@@ -717,25 +718,48 @@ async function pruneRoot(target: RetentionTarget, o: PruneOptions, budget: { lef
         await writeJournal(target.root, journal);
       }
     }
-    // Verify each quarantine is exactly what was inspected before it is committed for removal.
-    for (const entry of [...waiting, ...renamed]) {
-      if (entry.phase === 'removing') { removing.push(entry); continue; }
-      const quarantine = path.join(target.root, entry.quarantine), original = path.join(target.root, entry.generation);
-      const walk = await fsio.walk(quarantine, original);
-      if (walk.probe) { results.push(outcome(target, entry.generation, entry.identity, { ...decisionFor(entry), result: 'failed', reason: 'inspection-failed', error: walk.probe })); continue; }
-      if (walk.signature !== entry.signature) {
-        const restored = !await exists(original) && await fsio.rename(quarantine, original).then(() => true, () => false);
-        if (restored) journal = journal.filter(item => item !== entry);
-        results.push(outcome(target, entry.generation, entry.identity, { ...decisionFor(entry), result: 'kept', reason: restored ? 'changed-during-maintenance' : 'changed-in-quarantine', unique: true }));
-        continue;
-      }
-      entry.phase = 'removing'; removing.push(entry);
-    }
+    // Quarantines are verified after the lock is released; ones already committed for removal go straight on.
+    for (const entry of [...waiting, ...renamed]) (entry.phase === 'removing' ? removing : pending).push(entry);
     await writeJournal(target.root, journal);
   } catch (error) {
+    pending.length = 0;
     const done = new Set(results.map(item => path.basename(item.path)));
     for (const d of removals) if (!done.has(d.name) && !removing.some(entry => entry.generation === d.name)) results.push(outcome(target, d.name, id(d.name), { ...d, result: 'failed', reason: 'maintenance-error', error: sanitizeCleanupError(error) }));
   } finally { await release(); }
+  // Verify each quarantine is exactly what was inspected, outside the producer lock: a quarantine is no generation a
+  // reader or producer resolves, so builds and previews go on during this walk however large the generation is.
+  const verified: JournalEntry[] = [], changed: JournalEntry[] = [];
+  for (const entry of pending) {
+    const walk = await fsio.walk(path.join(target.root, entry.quarantine), path.join(target.root, entry.generation));
+    if (walk.probe) { results.push(outcome(target, entry.generation, entry.identity, { ...decisionFor(entry), result: 'failed', reason: 'inspection-failed', error: walk.probe })); continue; }
+    (walk.signature === entry.signature ? verified : changed).push(entry);
+  }
+  if (verified.length || changed.length) {
+    // A second brief lock commits the verdicts to the journal; when a producer holds it now, the next pass decides.
+    const again = await producerLocks(target).catch(() => null);
+    const reported = new Set<JournalEntry>();
+    if (!again) for (const entry of [...verified, ...changed]) results.push(outcome(target, entry.generation, entry.identity, { ...decisionFor(entry), result: 'kept', reason: 'producer-lock-held' }));
+    else try {
+      let current = (await readJournal(target.root)).entries;
+      for (const entry of changed) {
+        const quarantine = path.join(target.root, entry.quarantine), original = path.join(target.root, entry.generation);
+        const restored = !await exists(original) && await fsio.rename(quarantine, original).then(() => true, () => false);
+        if (restored) current = current.filter(item => item.quarantine !== entry.quarantine);
+        reported.add(entry);
+        results.push(outcome(target, entry.generation, entry.identity, { ...decisionFor(entry), result: 'kept', reason: restored ? 'changed-during-maintenance' : 'changed-in-quarantine', unique: true }));
+      }
+      for (const entry of verified) {
+        const item = current.find(candidate => candidate.quarantine === entry.quarantine);
+        if (!item) { reported.add(entry); results.push(outcome(target, entry.generation, entry.identity, { ...decisionFor(entry), result: 'kept', reason: 'journal-changed-during-maintenance' })); continue; }
+        item.phase = 'removing'; entry.phase = 'removing';
+      }
+      await writeJournal(target.root, current);
+      for (const entry of verified) if (entry.phase === 'removing') removing.push(entry);
+    } catch (error) {
+      removing.length = 0;
+      for (const entry of [...verified, ...changed]) if (!reported.has(entry)) results.push(outcome(target, entry.generation, entry.identity, { ...decisionFor(entry), result: 'failed', reason: 'maintenance-error', error: sanitizeCleanupError(error) }));
+    } finally { await again(); }
+  }
   // Removal outside the producer lock: a quarantine is no generation any producer or reader resolves.
   const finished: JournalEntry[] = [];
   for (const entry of removing) {

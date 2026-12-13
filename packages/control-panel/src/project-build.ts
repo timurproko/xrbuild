@@ -14,6 +14,7 @@ import { HttpError } from './http.ts';
 import type { JobContext } from './jobs.ts';
 import { finalizeBrowserBuild } from './browser-build.ts';
 import { leaseResolvedOutput, notifyOutputCommitted } from './workspace-output-leases.ts';
+import { afterRetention, isRetentionLock } from './owned-lock.ts';
 
 export const PROJECT_BUILD_RECEIPT = 'build.json';
 export const PROJECT_BUILD_LOCK = 'build.lock';
@@ -80,7 +81,8 @@ export async function resolveProjectOutput(core: string, workspace: string, p: P
       return { entry: await packagedProjectEntry(p), origin: 'packaged', generation: null, problem: null };
     }
     if (generation && !/^r-[a-zA-Z0-9]{6}$/.test(generation)) throw new Error('Invalid project output generation');
-    if (!generation && await fs.lstat(path.join(root, PROJECT_BUILD_LOCK)).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; })) throw new Error('Project rebuild is active or has a stale lock; verify the builder before recovery');
+    // A retention maintenance lock is no rebuild: this reader is protected by its output lease.
+    if (!generation && await fs.lstat(path.join(root, PROJECT_BUILD_LOCK)).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; }) && !await isRetentionLock(path.join(root, PROJECT_BUILD_LOCK))) throw new Error('Project rebuild is active or has a stale lock; verify the builder before recovery');
     const recordFile = generation ? `${generation}/${PROJECT_BUILD_RECEIPT}` : PROJECT_BUILD_RECEIPT;
     const saved = await json(await containedPath(root, recordFile)), identity = scope(core, p);
     if (saved?.version !== 1 || saved.status !== 'complete' || typeof saved.inputs !== 'string' || !/^[a-f0-9]{64}$/.test(saved.inputs) || typeof saved.output !== 'string' || !/^[a-f0-9]{64}$/.test(saved.output) || saved.core !== identity.core || saved.source !== identity.source || saved.key !== identity.key
@@ -108,7 +110,7 @@ export async function rebuildBundledProject(core: string, workspace: string, p: 
   const plan = await bundledBuildPlan(core, p), before = await inputs(core, p);
   const prerequisites = embeddedPrerequisites(before.plan, plan.relative);
   const root = await cacheDirectory(core, workspace, p, true), lockFile = path.join(root, PROJECT_BUILD_LOCK);
-  const lock = await fs.open(lockFile, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
+  const lock = await afterRetention(lockFile, () => fs.open(lockFile, 'wx', 0o600)).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'EEXIST') throw new HttpError(409, 'Project build lock exists; verify the previous builder stopped before recovery'); throw error;
   });
   const identity = { version: 1, ...scope(core, p), inputs: before.unit };

@@ -232,3 +232,32 @@ test('maintenance failure never fails the completed producer', async t => {
   assert.equal(JSON.parse(await fs.readFile(path.join(root, 'operation.json'), 'utf8')).working, path.basename(path.dirname(produced.workspace)));
   await fs.access(produced.workspace);
 });
+
+test('triggers coalescing into a queued pass widen it to every joined root', async t => {
+  const f = await fixture(t), embedded = canonicalFuturePath(embeddedStateRoot(f.core, f.workspace));
+  const project = path.join(f.workspace, 'build', 'projects', 'b'.repeat(24)); await fs.mkdir(project, { recursive: true });
+  t.after(() => configureOutputRetention(null));
+  let open!: () => void; const gate = new Promise<void>(resolve => { open = resolve; });
+  let first = true;
+  configureOutputRetention({ ledger: cleanupLedgerFile(path.join(f.root, 'home')), core: f.core, workspace: f.workspace, commitDelayMs: 0, idleDelayMs: 0, ...afterReboot,
+    io: { walk: async (dir, original) => { if (first) { first = false; await gate; } return walkGeneration(dir, original); } } });
+  const running = scheduleOutputRetention({ kind: 'lease-release', root: embedded });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const queued = scheduleOutputRetention({ kind: 'lease-release', root: project });
+  const roots = (report: { roots: Array<{ target: { root: string } }> } | null) => report!.roots.map(item => path.basename(item.target.root)).sort();
+  open();
+  assert.deepEqual(roots(await running), [path.basename(embedded)]);
+  assert.deepEqual(roots(await queued), ['b'.repeat(24)]);
+  // Behind a running pass, a second lease root and then a commit join one queued pass: it covers every root.
+  first = true;
+  let reopen!: () => void; const gate2 = new Promise<void>(resolve => { reopen = resolve; });
+  configureOutputRetention({ ledger: cleanupLedgerFile(path.join(f.root, 'home')), core: f.core, workspace: f.workspace, commitDelayMs: 0, idleDelayMs: 0, ...afterReboot,
+    io: { walk: async (dir, original) => { if (first) { first = false; await gate2; } return walkGeneration(dir, original); } } });
+  const busy = scheduleOutputRetention({ kind: 'lease-release', root: embedded });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const joined = scheduleOutputRetention({ kind: 'lease-release', root: project });
+  const commit = scheduleOutputRetention({ kind: 'commit', core: f.core, workspace: f.workspace });
+  assert.equal(joined, commit, 'the commit joins the queued pass');
+  reopen(); await busy;
+  assert.deepEqual(roots(await commit), [path.basename(embedded), 'b'.repeat(24)].sort());
+});

@@ -38,9 +38,12 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
  * Recipe 1, new hash (dev-sandbox-cleanup): producers announce a committed receipt to automatic output retention after
  *   their lock is released, and output readers (project/effective output, service runtime) take reader leases. Neither
  *   changes what is copied, installed or built, so built output cannot differ.
+ * Recipe 1, new hash (dev-sandbox-cleanup fix round): project-build.ts, service-artifacts.ts and
+ *   embedded-project-state.ts let readers pass a retention maintenance lock and make lock takers wait for it. Only lock
+ *   admission changes; what is copied, installed or built is unchanged, so built output cannot differ.
  */
 // Combined settings-default fixes, plugin API environment and published imports preserve generated app output.
-const RECORDED = { recipe: 1, files: '6379d33f755f8389bf8d9dfb8d209c7238c441e1867e53c98efb01d9aced6e98' };
+const RECORDED = { recipe: 1, files: '870d61d16fb6685796f4b0f01822ce9bc78163e0271303426061ba5532e67e97' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');
