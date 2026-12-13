@@ -19,6 +19,7 @@
     "panel": "node packages/control-panel/src/server.ts --open",
     "panel:repo": "node packages/control-panel/src/server.ts --open --workspace=.xrbuild",
     "panel:dev": "node tools/dev-panel/dev-panel.mjs",
+    "cleanup:pending": "node tools/dev-panel/cleanup-pending.mjs",
     "host": "node packages/control-panel/src/rebuild-host.ts",
     "host:repo": "node packages/control-panel/src/rebuild-host.ts --workspace=.xrbuild",
     "update:repo": "node packages/control-panel/src/update-cli.ts --workspace=.xrbuild",
