@@ -520,6 +520,35 @@ Node-compatible erasable syntax). Root `pnpm test` runs it before suites; privat
 Public embedded/contracts/dependency changes select the Windows frozen/types/compiler boundary lane; full managed host
 and selected bundled native rebuilds keep the nightly/manual lane. Never describe disabled remote Actions as acceptance.
 
+### Test and native-check scratch
+
+Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwise the documented per-run fallback, and clean output unless --keep is requested.
+
+- `pnpm test:focus -- <node --test arguments and files>` runs `node --test` in one owned run folder `r-<6>` with a
+  private `.xrb-run.json` marker. The parent is an explicit `XRB_TEST_ROOT` (a parent folder, never deleted itself),
+  else the workflow's `DELIVERY_SCRATCH`, else the one repository fallback `%ProgramData%/XRBuild/s` on Windows
+  (`$XDG_CACHE_HOME/xrbuild/s`, normally `~/.cache/xrbuild/s`, elsewhere). The run's tests see `XRB_TEST_ROOT`,
+  `APP_TEST_ROOT`, `TEMP`, `TMP` and `TMPDIR` pointing at the run; your own shell's settings are unchanged. Nested
+  test commands reuse the same run.
+- `pnpm native:check --source=<dir> [--target=…] [--test=<exe>]… [-- <node fixtures>]` configures and builds out of
+  tree in `<run>/b`, runs the named test executables and downstream fixtures (`--env=NAME[=<file>]` points a fixture
+  variable at the build output), then removes the run. It never moves the product host cache, plugin install roots,
+  receipts or published runtimes. An explicit `--build-dir` is yours and is never deleted.
+- The run is removed after success, failure and Ctrl+C, after the child has exited; its exit status is kept, and a
+  removal failure is printed and makes a passing run fail. `--keep` or `XRB_TEST_KEEP_OUTPUT=1` keeps it and prints
+  where; kept workflow output still follows the workflow's own task cleanup.
+- Paths are checked before anything runs: the real parent must be a plain, unaliased, writable folder (no junction,
+  short 8.3 name or substituted drive) outside the checkout's sources, short enough for the 196-character public
+  build fixture tail within 254 visible characters (so at most 48 characters). If `%ProgramData%/XRBuild/s` cannot be
+  created, ask an administrator to create it writable for you, or set `DELIVERY_SCRATCH`/`XRB_TEST_ROOT`; no other
+  location is chosen for you. `--path-tail=<n>` declares a shorter fixture tail for runs that do not build the public
+  fixture.
+- New and migrated tests allocate temporary folders with `temporaryDirectory(t, { prefix })` (or `temporaryDirectorySync`) from
+  `@xr-build/test-runner/temp`: one short `<prefix>-<6>` folder directly below the run, removed when the test ends
+  after resources registered with `onTeardown(t, close)` have stopped. Keep suppresses deletion, never shutdown.
+- Task scratch itself (`DELIVERY_SCRATCH`, its marker, crashed-task aging and finish cleanup) belongs to the delivery
+  workflow; this repository adds no task manager or sweeper. A run left by a crash is removed with its task.
+
 Tests: `node --test "test/**/*.test.ts"` in `packages/sdk`, `packages/ui-kit`, `packages/app-icon`,
 `packages/control-panel` (Node runs the .ts directly; no TypeScript parameter properties, type stripping refuses
 them). The control-panel package's `pnpm test` bounds file parallelism to two workers without changing test deadlines

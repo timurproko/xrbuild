@@ -360,7 +360,11 @@ Tests:
 ```text
 native/host/build/Release/host-tests.exe
 pnpm test
+pnpm test:focus -- <test files>
+pnpm native:check --source=native/host --test=host-tests.exe
 ```
+
+Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwise the documented per-run fallback, and clean output unless --keep is requested.
 
 Keep core paths and files neutral: no vendor, product, client or person names outside `.xrbuild/` (the rule in
 [docs/confidentiality.md](docs/confidentiality.md)). The entire private `.xrbuild/` subtree is exempt, including

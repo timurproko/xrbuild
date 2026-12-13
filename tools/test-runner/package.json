@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Consumes workflow task scratch for repository tests: one owned run per invocation, one temporary-directory helper",
-  "exports": { ".": "./scratch.mjs", "./temp": "./temp.mjs", "./run": "./run.mjs" },
-  "dependencies": { "@xr-build/panel-bootstrap": "workspace:*" },
+  "exports": { ".": "./scratch.mjs", "./temp": "./temp.mjs", "./run": "./run.mjs", "./native": "./native.mjs" },
+  "dependencies": { "@xr-build/control-panel": "workspace:*", "@xr-build/panel-bootstrap": "workspace:*" },
   "scripts": { "test": "node run.mjs --path-tail=0 -- --test-concurrency=1 \"test/*.test.mjs\"" }
 }

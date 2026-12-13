@@ -35,21 +35,15 @@ The adopt-cancel CEF case sets native deadline 20000 ms so the core's 5000 ms ad
 Mouse uses the shared lane; pure lane, mouse and authority tests pass; the 108-row pure fail-open table, real-CEF interruption regressions and mouse/reader/backend regressions pass. Every native target is freshly rebuilt after native changes. Integration with main retains both the lane and delivered-input fixes; the reviewed prerequisite-producer fingerprint is recomputed from that combined source.
 
 ```text
-cmake -S native/host -B C:/x/rhb -G "Visual Studio 18 2026" -A x64 -DXRB_THIRD_PARTY=D:/Git/xrbuild/.cache/native-deps
-cmake --build C:/x/rhb --config Release --clean-first --parallel
-C:/x/rhb/Release/recorded-lane-tests.exe
-C:/x/rhb/Release/recorded-mouse-tests.exe
-C:/x/rhb/Release/recorded-input-authority-tests.exe
-XRB_TEST_ROOT=C:/x/rh XRB_TEST_RECORDED_INPUT_HOST=C:/x/rhb/Release node --test --test-concurrency=1 packages/control-panel/test/recorded-input-cef.fixture.ts
-XRB_TEST_ROOT=C:/x/rhd XRB_DELIVERED_INPUT_FIXTURE=C:/x/rhb/Release/delivered-input-tests.exe node --test --test-concurrency=1 packages/control-panel/test/delivered-input-native.fixture.ts
+pnpm native:check --source=native/host --third-party=.cache/native-deps --clean-first --test=recorded-lane-tests.exe --test=recorded-mouse-tests.exe --test=recorded-input-authority-tests.exe --env=XRB_TEST_RECORDED_INPUT_HOST --env=XRB_DELIVERED_INPUT_FIXTURE=delivered-input-tests.exe -- --test-concurrency=1 packages/control-panel/test/recorded-input-cef.fixture.ts packages/control-panel/test/delivered-input-native.fixture.ts
 node --test packages/control-panel/test/prerequisite-producer.test.ts packages/control-panel/test/prerequisite-delivery.test.ts
 pnpm check:types
 node tools/name-guard/name-guard.mjs check
 node --test tools/module-boundaries/entries.test.mjs tools/module-boundaries/scan.test.mjs
-XRB_TEST_ROOT=C:/x/rhpb node --test --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
+pnpm test:focus -- --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
 ```
 
-Embedded owner/fixture checks use a short `XRB_TEST_ROOT`, explicit existing `XRB_TEST_BROWSER`, and `XRB_TEST_NATIVE_WORKSPACE` as previously recorded. No full local suite, tracker/device or ports 5192–5195.
+Embedded owner/fixture checks run through `pnpm test:focus` (workflow scratch, no invented root), explicit existing `XRB_TEST_BROWSER`, and `XRB_TEST_NATIVE_WORKSPACE` as previously recorded. No full local suite, tracker/device or ports 5192–5195.
 
 ## What must not change
 
