@@ -146,9 +146,18 @@ async function protectLedgerFolder(file: string, restrict: PrivateRestriction): 
     const home = path.basename(directory) === 'maintenance' && path.basename(path.dirname(directory)) === '.xrb' ? path.dirname(path.dirname(directory)) : path.dirname(directory);
     await protectFromGit(home, directory, [path.basename(file), `${path.basename(file)}.lock`]);
     await fs.mkdir(path.dirname(directory), { recursive: true });
-    const created = await fs.mkdir(directory, { mode: 0o700 }).then(() => true, (e: NodeJS.ErrnoException) => { if (e.code === 'EEXIST') return false; throw e; });
-    // Ownership and permissions are verified before every mutation, like Git tracking: never remembered.
-    await restrict(directory, { create: created });
+    // Ownership and permissions are verified before every mutation, like Git tracking: never remembered. A new folder
+    // is restricted under a private staging name and then renamed into place, so a concurrent writer never sees it
+    // before it is restricted; the writer that loses that race verifies the winner's folder instead.
+    if (!await fs.lstat(directory).then(() => true, (e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return false; throw e; })) {
+      const stage = `${directory}.${process.pid}.${randomUUID().slice(0, 8)}.new`;
+      await fs.mkdir(stage, { mode: 0o700 });
+      try {
+        await restrict(stage, { create: true });
+        if (await fs.rename(stage, directory).then(() => true, (e: NodeJS.ErrnoException) => { if (['EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES'].includes(e.code ?? '')) return false; throw e; })) return;
+      } finally { await fs.rmdir(stage).catch(() => {}); } // our own empty staging folder only, when it was not renamed
+    }
+    await restrict(directory);
   } catch (e) { throw new CleanupLedgerError(`Cleanup ledger folder is not private local state (${sanitizeCleanupError(e)})`, directory); }
 }
 

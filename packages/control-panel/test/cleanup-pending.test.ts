@@ -313,3 +313,21 @@ test('tracking and ownership are revalidated before every write, also after Git 
   await assert.rejects(recordCleanupOutcome(ledger, f.outcome('c'), { now: f.now, restrict: async () => { throw new Error('Private storage must be owned by and accessible only to the current user'); } }), /current user/);
   assert.equal(await fs.readFile(ledger, 'utf8'), before);
 });
+
+test('a writer racing the first creation of the ledger folder never sees it before it is restricted', async t => {
+  const f = await fixture(t), ledger = cleanupLedgerFile(path.join(f.base, 'race-home')), parent = path.dirname(path.dirname(ledger));
+  // Restriction of a new folder is held until both writers are under way; verifying an existing folder passes only
+  // once some creator's restriction finished, as for a real ACL.
+  let restricted = 0, release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+  const restrict = async (_file: string, { create = false } = {}) => {
+    if (create) { await gate; restricted++; return; }
+    if (!restricted) throw new Error('Private storage must be owned by and accessible only to the current user');
+  };
+  const first = recordCleanupOutcome(ledger, f.outcome('a'), { now: f.now, restrict });
+  while (!(await fs.readdir(parent).catch(() => [])).length) await new Promise(resolve => setTimeout(resolve, 5));
+  const second = recordCleanupOutcome(ledger, f.outcome('b'), { now: f.now, restrict });
+  setTimeout(release, 200);
+  await Promise.all([first, second]);
+  assert.deepEqual((await readCleanupLedger(ledger)).items.map(item => path.basename(item.path)).sort(), ['a', 'b']);
+  assert.deepEqual(await fs.readdir(parent), ['maintenance'], 'no staging folder is left behind');
+});
