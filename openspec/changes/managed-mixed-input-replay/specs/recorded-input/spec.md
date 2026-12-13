@@ -24,22 +24,6 @@ An authorized managed app with Hand selected and matching native/runtime support
 - **THEN** both adopt together and every admitted event follows the shared clock, global order and applied consumption credit
 - **AND** unsupported stored tracks remain honestly reported without entering another sink
 
-### Requirement: Single acknowledged drawer transport
-
-The existing recorder strip SHALL control one selected clip through acknowledged backend state and revision-safe seconds-to-milliseconds conversion. Selection SHALL release the former lease before changing without auto-Play. Stop SHALL retain position without stopping the target. The technical plugin identity/layout SHALL remain, with no track chooser, extra player, speed control, visible loop control or Play/Stop tooltips.
-
-#### Scenario: Drag races a newer selection
-- **WHEN** range/position edits overlap a selection or response-generation change
-- **THEN** stale edits cannot retarget another clip and only the latest admitted acknowledged state updates the strip
-
-#### Scenario: Paused target or position at Out
-- **WHEN** Play adopts an already-paused target or restarts from Out
-- **THEN** Pause is retained, and an explicit restart uses In without pretending a file open or profile response means Playing
-
-#### Scenario: Capture or active file conflict
-- **WHEN** capture owns the shared activity reservation or an edit/delete conflicts with an active clip
-- **THEN** playback/file mutation refuses safely using the common ownership and library revision guards, never an independent in-memory-only flag
-
 ## ADDED Requirements
 
 ### Requirement: Mixed registered-kind scheduling and frontiers
@@ -67,7 +51,7 @@ All admitted kinds SHALL use one bounded ordered scheduler, replay clock and glo
 
 ### Requirement: Atomic mixed transport and kind-specific reconstruction
 
-Play, Pause, Resume, seek, range/repeat reset, Stop and Out SHALL operate on the complete admitted set under one transport transaction. Reconstruction SHALL use each registered kind's checkpoint/history policy silently and within its own bounds. No partial success SHALL be reported as Playing. Max-duration-finalized clips SHALL end all admitted replay at their verified frontier without a new wall-duration cap or capture change.
+Play, Pause, Resume, seek, In/Out range reset, Stop and Out SHALL operate on the complete admitted set under one transport transaction. Reconstruction SHALL use each registered kind's checkpoint/history policy silently and within its own bounds. No partial success SHALL be reported as Playing. Max-duration-finalized clips SHALL end all admitted replay at their verified frontier without a new wall-duration cap or capture change.
 
 #### Scenario: Pause holds different input semantics on one position
 - **WHEN** the app pauses with a replay mouse press and continuous hand hold
@@ -78,11 +62,6 @@ Play, Pause, Resume, seek, range/repeat reset, Stop and Out SHALL operate on the
 - **WHEN** seek or range replaces a mixed timeline while the app remains paused
 - **THEN** mouse reconstructs checkpoint plus required digital history and hands reconstructs only its accepted one-second causal prefix
 - **AND** no historical click, scroll, pinch/grab activation or mesh dispatch occurs, and both acknowledge the same paused position before preview is committed
-
-#### Scenario: Repeat is a whole-set discontinuity
-- **WHEN** the backend explicitly requests a range repeat
-- **THEN** all admitted kinds reset to In together using a new timeline and normal silent reconstruction/re-arm, without a separate kind clock or visible loop control
-- **AND** default non-repeating playback and single-kind behavior remain unchanged
 
 #### Scenario: Stop, end and maximum-duration boundary
 - **WHEN** Stop, Out, end of clip or the verified end of a max-duration-finalized synthetic clip is reached, including an empty tail or paused seek to Out

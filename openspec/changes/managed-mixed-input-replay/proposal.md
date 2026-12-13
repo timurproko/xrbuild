@@ -11,7 +11,7 @@ Managed mouse and hands replay work separately, but the backend rejects a clip c
 - Bind the existing recorder transport to the unambiguous authorized running managed target without a new chooser or UI; preserve standalone and single-kind behavior.
 - Make per-kind cleanup completion independent and report partial/unverified results through existing transport state; never silently continue after dropping an admitted track.
 - First repair the two tool-sensitive fixture scratch paths and strengthen the open-finger contact oracle carried forward from the preceding review.
-- Cover range/repeat boundaries through the same all-kind reset; add no visible loop control, recording change, keyboard replay, device start or OS input injection.
+- Cover the existing In/Out range through the same all-kind reset; add no recording change, keyboard replay, device start or OS input injection.
 
 ## Capabilities
 
