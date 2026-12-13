@@ -2,13 +2,65 @@
 
 ## ADDED Requirements
 
+### Requirement: Isolated durable development identity ownership
+
+Authorized isolated development launches SHALL reference one private development identity store under the original selected XR Build home's keys/dev/v1, never copy it into a sandbox. Real signing paths and non-dev behavior SHALL remain unchanged. The whole dev namespace SHALL be excluded from source copies, snapshots and delivery. A containing Git working tree SHALL require verified untracked and ignored storage before secret writes.
+
+#### Scenario: Default or configured original home
+- **WHEN** a development launch resolves identity storage before redirecting its child environment
+- **THEN** it selects that original home's keys/dev/v1; custom snapshot, source and runtime-copy options do not silently select another identity home
+
+#### Scenario: Real signing exists in that home
+- **WHEN** the dev store is created or used
+- **THEN** existing real config/plugins signing paths and keys siblings remain untouched and cannot be selected as the development store by name or browser/config/environment-only input
+
+#### Scenario: Home is outside Git
+- **WHEN** the selected home has no containing working tree
+- **THEN** no Git setup or remote operation is required and private storage checks still apply
+
+#### Scenario: Home is inside Git
+- **WHEN** an identity operation could create or write private development storage
+- **THEN** it first proves no store path is tracked and verifies an anchored ignore rule for present and future entries, or refuses without writing secrets
+
+#### Scenario: Source copy contains the dev store
+- **WHEN** snapshot copying, rebasing or delivery encounters keys/dev or an alias of its protected file identities
+- **THEN** it excludes the private subtree before content reads and never creates sandbox links or copies to reach the store
+
+#### Scenario: Referenced store is unavailable or unsafe
+- **WHEN** containment, purpose, permissions or ownership cannot be established
+- **THEN** signing refuses without falling back to real signing, another identity home or a newly generated replacement
+
+### Requirement: Verified legacy development identity preservation
+
+Before deleting an old sandbox or backup, supported dev-only identity material SHALL be preserved once in the private store through a checked independent copy, readback and atomic binding commit. Destructive cleanup SHALL depend on that commit. Missing provenance SHALL not be invented or treated as permission to import real keys. Incomplete preserved material SHALL not become a usable signing identity without normal verification.
+
+#### Scenario: Supported isolation-era dev key is the only copy
+- **WHEN** its legacy sandbox or backup becomes eligible for refresh or deletion
+- **THEN** migration verifies private scope and file identities, commits the same bytes and lineage reference in the store, and then permits the entire old tree to be removed automatically
+
+#### Scenario: Several backups carry different dev identities
+- **WHEN** migration finds distinct admitted identities for the same app
+- **THEN** each is preserved as a small distinct entry with its old binding, while identical entries may be privately deduplicated and no full backup must remain for signing
+
+#### Scenario: Migration is interrupted
+- **WHEN** preservation fails before durable readback and index commit
+- **THEN** dependent deletion does not proceed, independent panel startup remains usable and a later attempt resumes idempotently without overwriting an identity
+
+#### Scenario: Pre-isolation provenance is missing
+- **WHEN** an old snapshot's private bytes cannot be proven eligible for dev-only migration
+- **THEN** the existing isolation guard is not bypassed, those bytes are not imported or silently discarded, and the affected destructive action reports a security refusal with the explicit identity-reset option and its cost
+
+#### Scenario: No JDK is provisioned during cleanup
+- **WHEN** admitted legacy bytes can be safely preserved but private-key verification tooling is absent
+- **THEN** checked byte preservation can commit without installing tools, but explicit Build still requires the existing cryptographic verification before using that entry
+
 ### Requirement: Managed development sandbox orphan collection
 
 After successful isolated development startup, the launcher SHALL collect only managed sandboxes whose recorded owning worktree is positively absent. It SHALL preserve the sandbox being started, live or uncertain leases, existing owners and unknown owners. Collection SHALL run outside the startup critical path and report failures without failing the running panel.
 
 #### Scenario: Recorded worktree was removed
 - **WHEN** another managed sandbox has a recorded worktree that no longer exists and an exclusive cleanup lease can be safely acquired
-- **THEN** its primary, paired backups and obsolete lock are removed without touching source workspaces
+- **THEN** accepted legacy dev identities are first committed outside the disposable tree, and its primary, paired backups and obsolete lock are removed without touching real signing or source workspaces
 
 #### Scenario: Owner was never recorded
 - **WHEN** a managed group has no trustworthy recorded worktree owner
@@ -36,15 +88,15 @@ After successful isolated development startup, the launcher SHALL collect only m
 
 ### Requirement: Managed development backup retention
 
-Managed refresh SHALL keep at most one ordinary recovery backup and expire it after the next distinct successful launch following its successful refresh launch. Failed starts and child-only restarts SHALL not expire backups. A backup containing possible private signing material SHALL remain until explicit cleanup or recorded-owner orphan collection; refresh SHALL refuse rather than replace that sole recovery copy.
+Managed refresh SHALL keep at most one recovery backup and remove it automatically after the next distinct successful wrapper start. Failed starts and child-only restarts SHALL not consume expiry. Committed dev identity preservation SHALL make old identity copies disposable; signing presence SHALL NOT create an indefinite-backup retention exception. Actual migration, lock or deletion failures SHALL be reported and retried, not called successful cleanup.
 
 #### Scenario: Ordinary refreshed backup reaches its next successful launch
-- **WHEN** a managed refresh has started successfully and a later distinct invocation of that sandbox reaches its own serving-child readiness
-- **THEN** its ordinary backup is removed after readiness, not during startup preparation
+- **WHEN** a later distinct invocation of a refreshed sandbox reaches its own serving-child readiness
+- **THEN** the backup is removed after readiness and any required identity-store commit, not on the creating invocation or during ordinary startup preparation
 
 #### Scenario: Replacement cannot start successfully
 - **WHEN** preparation, spawn or readiness fails after refreshing a sandbox
-- **THEN** its recovery backup remains through a later successful recovery invocation and is eligible for expiry on the following successful invocation
+- **THEN** that failure does not consume expiry and its next distinct successful recovery start removes the backup after required identity preservation
 
 #### Scenario: Another refresh is requested
 - **WHEN** an idle managed sandbox already has one ordinary backup and a fresh replacement has been staged
@@ -55,16 +107,16 @@ Managed refresh SHALL keep at most one ordinary recovery backup and expire it af
 - **THEN** the retired current snapshot is restored together with consistent recovery bookkeeping
 
 #### Scenario: Recovery copy contains a development identity
-- **WHEN** metadata inspection detects private signing entries in a backup or cannot establish their absence
-- **THEN** the backup is retained with a named recovery notice, secrets are not read or copied, and another refresh refuses before replacing it
+- **WHEN** a backup holds an admitted development identity that is not yet committed in the store
+- **THEN** the narrow migration preserves and readback-verifies it before expiry, and the whole backup is then removable without losing the identity
 
 #### Scenario: Several legacy backups contain protected identities
-- **WHEN** a pre-existing group holds multiple backups that cannot safely be discarded
-- **THEN** the launcher preserves those copies, reports the unresolved retention bound and creates no additional refresh backup until the person resolves it explicitly
+- **WHEN** a pre-existing group holds multiple backups with distinct supported development identities
+- **THEN** migration preserves their small identity entries and bindings, after which backups normalize automatically to the single-backup rule
 
 #### Scenario: Custom storage is outside the managed root
 - **WHEN** a development launch uses custom snapshot storage outside the managed sandbox root
-- **THEN** automatic whole-root collection and backup expiry do not extend to that external location and help explains the boundary
+- **THEN** whole-root collection does not infer or sweep its external parent, while that explicit group's backup maintenance uses its separately verified caller-selected boundary and the same identity-reference and retention rules
 
 ### Requirement: Explicit managed development sandbox cleanup
 
@@ -72,7 +124,7 @@ The repository SHALL offer `pnpm panel:dev:clean` to list managed sandbox paths 
 
 #### Scenario: All groups are idle
 - **WHEN** explicit cleanup targets a safe managed root and all selected groups can be exclusively leased
-- **THEN** recognized sandboxes, paired backups and obsolete locks are listed with sizes and removed, including ownerless groups and protected signing backups
+- **THEN** recognized sandboxes, paired backups and obsolete locks are listed with sizes and removed after required identity preservation, including explicitly selected ownerless groups, while the development identity store remains intact
 
 #### Scenario: One group is locked
 - **WHEN** cleanup without skip mode finds a live, uncertain or newly acquired competing group lease
@@ -89,6 +141,22 @@ The repository SHALL offer `pnpm panel:dev:clean` to list managed sandbox paths 
 #### Scenario: Partial removal failure
 - **WHEN** explicit cleanup cannot remove part of a group
 - **THEN** it reports exact failures, continues safe independent groups, exits nonzero and includes only actually removed file bytes in its explicitly labeled logical-space estimate
+
+### Requirement: Explicit development identity reset
+
+Default cleanup SHALL preserve the development identity store and bindings. Only a separate --include-identity option SHALL authorize deleting that selected home's keys/dev, after an explicit warning that headset apps signed with it must be uninstalled before a new identity's build installs. Reset SHALL refuse live or uncertain store usage and SHALL never delete real signing or install or uninstall device apps.
+
+#### Scenario: Ordinary wipe
+- **WHEN** the person wipes disposable development trees without the identity-reset option
+- **THEN** sandbox and backup deletion leaves stored identity bytes and bindings unchanged and a recreated sandbox can reuse them
+
+#### Scenario: Identity reset was requested
+- **WHEN** the explicit identity option is present and all relevant usage leases are safely exclusive
+- **THEN** the command prints the uninstall-before-new-build warning before mutation and removes only selected development identity storage, not real keys, other homes or the keys parent
+
+#### Scenario: Another custom sandbox uses the store
+- **WHEN** any dev wrapper or signing operation may still use the selected identity store
+- **THEN** reset is refused even if that sandbox is outside the sandbox inventory root, without a force or skip-live-key bypass
 
 ### Requirement: Repository test and native-check scratch consumption
 
