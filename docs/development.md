@@ -217,6 +217,64 @@ start.vbs                                         # user workspace control panel
 start-repo.vbs                                    # this checkout's .xrbuild workspace
 ```
 
+### Start a dev environment
+
+A dev environment is this checkout's core serving the control panel on an isolated copy of an existing workspace,
+with that workspace's projects, plugins, settings and prepared runtimes. Use it for development, and whenever an agent
+is asked to start or open a dev environment. Run it from the main checkout; start one from a linked worktree only to
+run that worktree's own core, since every checkout gets its own copy:
+
+```bash
+pnpm install --frozen-lockfile    # once per checkout; the launcher imports this repository's packages
+pnpm panel:dev --open
+```
+
+1. **Source.** The launcher reads `--from=<workspace>`, else `XRB_DEV_SOURCE`, else the main checkout's private
+   `.xrbuild/` (also from a linked worktree), else this checkout's own `.xrbuild/`. With none it refuses and copies
+   nothing. The source is only read, never written.
+2. **Workspace.** The copy lives in `~/.xrbuild-dev/<checkout-folder>-<hash>/workspace`, one per checkout;
+   `pnpm panel:dev --help` prints this checkout's folder. When it is missing, the launch creates it: it copies the
+   source and the runtimes prepared under `~/.xrbuild`, then builds what is missing, such as the host and native
+   plugins. Meanwhile the address shows a **Preparing workspace** page naming the current step. A first launch copies
+   gigabytes and, with a native build, takes about ten minutes. When the folder exists, the launch reuses it with its
+   settings and edits, bringing in only newly prepared runtimes and changed plugin code. `--refresh` replaces it from
+   the source and keeps the previous copy as a `.backup-*` sibling.
+3. **Port.** The panel answers on `http://127.0.0.1:5192`; `XRB_PANEL_PORT` chooses another. An occupied port is
+   refused and nothing is stopped: if that port already serves this checkout's copy (see the check below), use it;
+   otherwise choose another port.
+4. **Lifetime.** The command keeps running in its terminal. Quit with **Quit** in the panel or Ctrl+C in that
+   terminal. Edits stay in the copy and are never written back to the source.
+
+Check that the dev environment serves the expected projects; with another `XRB_PANEL_PORT`, use that port. First,
+which workspace the panel serves:
+
+```bash
+curl -s http://127.0.0.1:5192/api/ping
+```
+
+`workspace` must be the `.xrbuild-dev` folder that `--help` printed, and `repo` this checkout. Then list the projects
+in the source from step 1, such as the main checkout's `.xrbuild`, and the projects the panel serves from the copy:
+
+```bash
+find "<source>/projects" -maxdepth 3 -name app.json -o -name xrb-project.json
+node -e "fetch('http://127.0.0.1:5192/api/projects').then(r=>r.json()).then(j=>{for(const p of [...j.projects,...j.archived])if(p.origin==='workspace')console.log(p.dir)})"
+```
+
+Every folder with a manifest in the first list must appear in the second, archived ones as `projects/archive/<name>`.
+A folder without `app.json` or `xrb-project.json` is not a project in either list. The panel also lists bundled apps
+from `embedded/`, such as Launcher and UI Kit, with `origin` `bundled`. In the browser, **Active** and **Archive**
+show the same projects. A panel that shows only the bundled apps is not serving the copy.
+
+**Why not start the server directly.** `node packages/control-panel/src/server.ts`, which `pnpm panel` runs, serves
+the workspace it is given: `--workspace=`, else `XRB_HOME`, else `~/.xrbuild`. It creates, copies and prepares
+nothing. Given an empty or scratch folder, it lists only the bundled apps; given the live `.xrbuild/`, it changes that
+workspace itself. Only the launcher selects the source, creates or reuses the copy, copies prepared runtimes, gives the
+panel its own home and settings, builds the missing runtime before the panel opens and runs the panel in development
+mode. `pnpm panel:repo` and `start-repo.vbs` hand over to the launcher only in a checkout without its own `.xrbuild/`
+clone, such as a linked worktree; in the main checkout they open the live `.xrbuild/` itself, on port 5181.
+
+The next section describes each of these steps in detail.
+
 ### Development panel with an existing workspace
 
 Fresh linked worktrees automatically use the existing isolated development launcher when started with
