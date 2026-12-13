@@ -30,6 +30,7 @@
     "@react-three/fiber": { "optional": true }
   },
   "devDependencies": {
+    "@xr-build/test-runner": "workspace:*",
     "three": "0.170.0",
     "@xr-build/react": "workspace:*",
     "react": "19.3.1",

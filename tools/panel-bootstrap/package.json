@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Dependency-free shortcut setup and startup diagnostics",
   "exports": { ".": "./runtime.mjs", "./update": "./update-setup.mjs", "./selection": "./selection.mjs", "./owned-storage": "./owned-storage.mjs" },
-  "devDependencies": { "@xr-build/control-panel": "workspace:*" },
+  "devDependencies": { "@xr-build/test-runner": "workspace:*", "@xr-build/control-panel": "workspace:*" },
   "scripts": {
     "test": "node ../test-runner/run.mjs -- --test-concurrency=1 \"test/*.test.mjs\""
   }

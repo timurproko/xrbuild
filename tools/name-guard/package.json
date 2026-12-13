@@ -2,5 +2,6 @@
   "name": "@xr-build/name-guard", "version": "0.0.0", "private": true, "type": "module",
   "exports": { ".": "./name-guard.mjs" },
   "dependencies": { "@xr-build/vendored": "workspace:*" },
-  "scripts": { "test": "node ../test-runner/run.mjs --" }
+  "scripts": { "test": "node ../test-runner/run.mjs --" },
+  "devDependencies": { "@xr-build/test-runner": "workspace:*" }
 }

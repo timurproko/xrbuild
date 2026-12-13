@@ -11,5 +11,6 @@
   },
   "xrBuild": {
     "packager": "./src/packager.ts"
-  }
+  },
+  "devDependencies": { "@xr-build/test-runner": "workspace:*" }
 }
