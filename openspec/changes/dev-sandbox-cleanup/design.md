@@ -288,7 +288,7 @@ Extend **same** panel:dev:clean to eligible marked xrbuild/current-user-owned id
 
 Files: new `tools/test-runner/{package.json,scratch.mjs,scratch.d.mts,run.mjs,native.mjs}` with scratchParent/withScratchRun/scratchEnvironment/assertScratchPathBudget/runFocusedTests/nativeCheck; shared `tools/panel-bootstrap/owned-storage.mjs` public export/declarations; root/package local workspace links/lock; named central launchers/env forwarding/public fixture prefixes/store; packager/headset fixture early teardown/keep; CI command wrapping/report-copy ordering. No new registry dependency or reduced suite.
 
-Update developer docs, README, `docs/ci-build-gates.md`; retain XRB_BUILD_GATE_REPORTS outside cleaned run before upload. Correct three archived designs without changing selected targets/flags: `2026-12-12-managed-hand-replay` (manual C:/x CMake/CEF commands), `2026-12-12-headset-online-immersive-only` (ad-hoc XRB_TEST_ROOT), `2026-12-12-run-parameter-declaration` (personal scratch examples). The last is its requested **small separate archive-only implementation commit**. Replace paths with managed native/test commands in one live run context, not another C:/xrb/rpd recommendation. AGENTS line remains a workflow-template dependency, not a local edit.
+Update developer docs, README, `docs/ci-build-gates.md`; retain XRB_BUILD_GATE_REPORTS outside cleaned run before upload. Correct three archived designs without changing selected targets/flags: `2026-12-12-managed-hand-replay` (manual C:/x CMake/CEF commands), `2026-12-12-headset-online-immersive-only` (ad-hoc XRB_TEST_ROOT), `2026-12-12-run-parameter-declaration` (personal scratch examples). The last is its requested **small separate archive-only implementation commit**; all three archive edits ship in their own archive-only pull request because one pull request carries one OpenSpec change. Replace paths with managed native/test commands in one live run context, not another C:/xrb/rpd recommendation. AGENTS line remains a workflow-template dependency, not a local edit.
 
 ## Outcome 4 follow-up: bounded real-workspace generated output
 
@@ -400,7 +400,7 @@ Extend `dev-workspace.test.ts`, `dev-launch.test.ts`, `signing-hardlinks.test.ts
 - `path budget covers real longest pinned fixture member`:265/196/48 and generated max60, compact store index/transients, native field-depth boundaries, real generated CI scan; growing dependency fails rather than silently disappear.
 - `embedded tests honor scratch without moving services`: run env and fixture-store containment/key/lock forwarding vs durable non-test behavior.
 - `wipe includes idle xrbuild runs never workflow owners`: marker/user/lease/refusal/skip/sizes/foreign/linked/root sentinel.
-- `contributor and archived commands no longer invent roots`: all three archives and current docs, chosen targets/flags retained; shared AGENTS dependency recorded, no local mutation.
+- `contributor commands no longer invent roots`: current docs (the three archive corrections ship in their own archive-only pull request, chosen targets/flags retained); shared AGENTS dependency recorded, no local mutation.
 
 ## Commands and CI-critical steps
 
