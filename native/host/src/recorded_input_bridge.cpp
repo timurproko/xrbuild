@@ -151,6 +151,8 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
     mouse.unverified = [this](int slot, const MouseLane::Entry& tx) { failed(mouse, tx.scope, slot, tx, "cleanup-unverified"); };
     hands.disarm = [this](const std::string& id, uint64_t token) { sendGuard(hands, id, Json{{"token", token}, {"disarm", true}}); };
     hands.unverified = [this](int slot, const HandsLane::Entry& tx) { failed(hands, tx.scope, slot, tx, "cleanup-unverified"); };
+    mouse.unverifiedEnd = [this] { if (!closed) laneLost(hands); };
+    hands.unverifiedEnd = [this] { if (!closed) laneLost(mouse); };
   }
   template <class F> void eachLane(F&& f) { f(mouse); f(hands); }
   template <class F> void laneAt(int index, F&& f) { eachLane([&](auto& lane) { if (lane.index == index) f(lane); }); }
@@ -251,16 +253,13 @@ struct BrowserBridge::Impl : public std::enable_shared_from_this<Impl> {
         }
         cancelled(lane, found->second, id, "cleanup-unverified");
       }
-      // A kind failure ends shared playback, not the other kind's cleanup opportunity.
-      // Core retirement may race its release caller; independently start/retain the
-      // other owned lane's bounded cleanup on the surviving document now.
-      eachLane([&](auto& other) { if (other.index != lane.index) laneLost(other); });
-    }
+          }
     if (tx.kind == Tx::Consumer) reply(lane, id, tx.seq, slot ? "cancel" : "data", {{"error", code}});
     else if (tx.kind == Tx::Takeover) {
       // Report the replay failure; the lane's terminal invariant already returned live input unconditionally.
       if (session.pending(tx.op)) { session.finish(tx.op); session.publish({{"type", "reply"}, {"context", id}, {"id", tx.op}, {"error", "cleanup-unverified"}}); }
-      abandonAll(id); // every other kind this adoption gated; no live-input quarantine
+      // The sole terminal hook already started the other tentative kinds' bounded
+      // cleanup. Do not abandon those new cleanup tokens before their consumers apply.
     } else session.publish({{"type", "fault"}, {"context", id}, {"error", "cleanup-unverified"}});
   }
   template <class L> void sendGuard(L& lane, const std::string& id, const Json& guard) {
@@ -538,7 +537,7 @@ void BrowserBridge::rendererLost(CefRefPtr<CefBrowser> browser) {
 }
 void BrowserBridge::close(CefRefPtr<CefBrowser> browser) {
   if (p_->closed || browser && !p_->owns(browser)) return;
-  p_->retireCurrent(); p_->eachLane([&](auto& lane) { lane.finish(-1); }); if (p_->browser) p_->authority->close(p_->browser->GetIdentifier()); p_->closed = true; p_->session.close(); p_->scopes.clear(); p_->browser = nullptr;
+  p_->retireCurrent(); p_->closed = true; p_->eachLane([&](auto& lane) { lane.finish(-1); }); if (p_->browser) p_->authority->close(p_->browser->GetIdentifier()); p_->session.close(); p_->scopes.clear(); p_->browser = nullptr;
 }
 bool BrowserBridge::liveMouse(const mouse::LiveInput& input) {
   bool neutral = false; const bool deliver = p_->mouse.policy.live(input, &neutral);
@@ -635,8 +634,7 @@ bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
         if (status == "cleanup-unverified") {
           lane.finish(-1); // also ends ownership when failure preceded a native association
           p_->cancelled(lane, s, id, "cleanup-unverified");
-          p_->eachLane([&](auto& other) { if (other.index != lane.index) p_->laneLost(other); });
-        }
+                  }
         if (s.releaseOps.contains(operation)) {
           p_->releaseFinished(lane, id, status != "cleanup-unverified");
           if (status == "applied") p_->resynced(lane);
@@ -660,7 +658,7 @@ bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
       });
       s.results.erase(operation);
     } else if (type == "resync") { if (!p_->current(s, true)) return true; p_->resynced(p_->hands); }
-    else if (type == "fault") { if (!p_->current(s, true)) return true; }
+    else if (type == "fault") { if (!p_->current(s, true)) return true; p_->eachLane([&](auto& lane) { p_->laneLost(lane); }); }
     else { p_->eachLane([&](auto& lane) { if (type == lane.name) p_->request(lane, id, s, packet); }); return true; } // a kind's native association
     packet["context"] = id; p_->session.publish(std::move(packet));
     if (type == "support") {

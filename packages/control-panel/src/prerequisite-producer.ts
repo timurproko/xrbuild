@@ -177,7 +177,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Re-reviewed compatibility fix: consumerBinding preserves the legacy three-field bind;
 // ready's request marker is distinct from confirmed kindResults support. Only new peers
 // receive a separate confirmation; older hosts/runtimes retain single-kind behavior.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'd29c4ebf1dbb1dd78db5c73c0f9a8240cb76281806239262cfeb70c59d1481ed';
+// Re-reviewed terminal audit: recorded_lane.h notifies unverified owned endings even
+// without a transaction, before per-transaction diagnostics. BrowserBridge starts sibling
+// cleanup there (focus loss, abandon/navigation/cancel included), retaining original tokens
+// and deadlines. Faults initiate bounded cleanup; verified siblings and already-ended kinds
+// are not re-ended. The pure no-transaction regression and real CEF focus matrix cover this.
+export const REVIEWED_PREREQUISITE_PRODUCER = '68bae9fe4f9e26c600e70e480451064599aaf4c5294afb94f1378eb2d0581868';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

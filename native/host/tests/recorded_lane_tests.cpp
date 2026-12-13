@@ -90,6 +90,18 @@ template <class L> void cleanupMatrix(const char* name) {
       }
   CHECK(rows == 189); std::printf("%s cleanup fail-open matrix: %d rows passed\n", name, rows);
 }
+void terminalWithoutTransaction() {
+  Lane mouse{"mouse", 0, 256}; recordedinput::Lane<recordedinput::hands::Policy, recordedinput::hands::Plan> hands{"hands", 1, 256};
+  int terminal = 0;
+  hands.unverifiedEnd = [&] { ++terminal; mouse.convertLost(); };
+  hands.policy.acquire(); hands.scope = "doc"; mouse.policy.acquire(); mouse.scope = "doc";
+  const auto token = mouse.store("doc", 1, entry(Tx::Blur), 100, 5000);
+  hands.finish(-1); // real focus-loss shape: owned hand, no outstanding hand transaction
+  CHECK(terminal == 1); CHECK(!hands.policy.gated());
+  CHECK(mouse.tx[1] && mouse.tx[1]->kind == Tx::Lost && mouse.tx[1]->token == token && mouse.tx[1]->deadlineMs == 5100);
+  hands.finish(-1); CHECK(terminal == 1); // an already-ended kind cannot re-end its sibling
+  CHECK(mouse.finish(1, End::Released)); CHECK(!mouse.policy.gated());
+}
 void mixedCleanupMatrix() {
   int rows = 0;
   for (const auto* ending : {"pause", "blur", "release", "takeover", "seek", "range", "end"})
@@ -173,7 +185,7 @@ void endings() {
 }
 int main() {
   slotsAndKinds(); cleanupMatrix<Lane>("mouse");
-  cleanupMatrix<recordedinput::Lane<recordedinput::hands::Policy, recordedinput::hands::Plan>>("hands"); mixedCleanupMatrix(); endings();
+  cleanupMatrix<recordedinput::Lane<recordedinput::hands::Policy, recordedinput::hands::Plan>>("hands"); mixedCleanupMatrix(); terminalWithoutTransaction(); endings();
   std::printf("recorded per-kind lane: %s\n", failures ? "FAILED" : "passed");
   return failures ? 1 : 0;
 }

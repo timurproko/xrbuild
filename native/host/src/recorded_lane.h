@@ -33,6 +33,7 @@ template <class P, class PlanT> struct Lane {
   uint64_t token = 0;
   std::function<void(const std::string&, uint64_t)> disarm;
   std::function<void(int, const Entry&)> unverified;
+  std::function<void()> unverifiedEnd; // includes owned endings with NO outstanding transaction
   std::string lastError;
   enum class End { Confirmed, Released, Unverified };
 
@@ -43,12 +44,14 @@ template <class P, class PlanT> struct Lane {
   std::optional<Entry> finish(int slot, End end = End::Unverified) {
     if (slot >= 0 && !tx[slot]) return {};
     const bool failOpen = end == End::Unverified && (slot < 0 || tx[slot]->cleanup);
+    const bool owned = policy.gated() || policy.awaitingResync() || !scope.empty() || tx[0] || tx[1];
     std::optional<Entry> ended[2];
     for (int i = 0; i < 2; ++i) if (tx[i] && (i == slot || slot < 0 || failOpen)) ended[i] = std::exchange(tx[i], std::nullopt);
     // Settle ownership before any callbacks can observe a terminal result.
     if (failOpen) { policy.failOpen(); scope.clear(); lastError = "cleanup-unverified"; }
     else if (end == End::Released) { (void)policy.release(); if (!policy.awaitingResync()) scope.clear(); }
     for (int i = 0; i < 2; ++i) if (ended[i] && disarm) disarm(ended[i]->scope, ended[i]->token);
+    if (failOpen && owned && unverifiedEnd) unverifiedEnd();
     for (int i = 0; i < 2; ++i) if (ended[i] && end == End::Unverified && (failOpen || ended[i]->cleanup) && unverified) unverified(i, *ended[i]);
     return slot < 0 ? std::optional<Entry>{} : std::move(ended[slot]);
   }
