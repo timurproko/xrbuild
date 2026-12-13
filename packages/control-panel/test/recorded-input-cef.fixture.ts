@@ -20,6 +20,7 @@ import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
 import { PanelExtensions } from '../src/panel-extensions.ts';
 import { randomUUID } from 'node:crypto';
+import { finishRecordedInputFixture } from './recorded-input-fixture-cleanup.ts';
 const runtime = process.env.XRB_TEST_RECORDED_INPUT_HOST ?? process.env.XRB_TEST_PUBLISHED_HOST ?? (process.env.XRB_TEST_NATIVE_WORKSPACE ? (await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE)).releaseDir : undefined);
 const enabled = process.platform === 'win32' && !!runtime;
 const conformanceTracks = recordedInputConformanceV1.tracks, order = recordedInputConformanceV1.cases.find(c => c.id === 'global-equal-time-order')!;
@@ -83,14 +84,25 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false, 
   };
   t.after(async () => {
     // Join only our fixture process. Never discover/kill a tracker, host singleton or external browser.
-    await stopLiveHand(command);
-    await fs.writeFile(path.join(root, 'state.json'), JSON.stringify({ case: t.name, targets: broker.targets(), closed: (run as any).closed, generation: (run as any).generation,
-      approvals, lifecycle, cleanup: await Promise.race([(run as any).authority?.cleanup, Promise.resolve('pending')]), documents: [...(run as any).scopes.values()].map((s: any) => ({ generation: s.document.documentGeneration, url: s.document.url, retired: s.retired, alive: s.alive, registered: s.registered })), snapshots: [...snapshots] }, null, 2));
-    const exitPage = new URL([...(run as any).scopes.values()].at(-1)?.document.url ?? url).pathname;
-    run.close(); await broker.close();
-    if (child.exitCode === null) { await command('done', {}, exitPage, false); const timer = setTimeout(() => child.kill(), 3000); await exited.catch(() => {}); clearTimeout(timer); }
-    server.closeAllConnections(); await new Promise<void>(r => server.close(() => r()));
-    await fs.writeFile(path.join(root, 'diagnostics.log'), output);
+    let exitPage = '/root';
+    await finishRecordedInputFixture([
+      () => stopLiveHand(command),
+      async () => {
+        exitPage = new URL([...(run as any).scopes.values()].at(-1)?.document.url ?? url).pathname;
+        await fs.writeFile(path.join(root, 'state.json'), JSON.stringify({ case: t.name, targets: broker.targets(), closed: (run as any).closed, generation: (run as any).generation,
+          approvals, lifecycle, cleanup: await Promise.race([(run as any).authority?.cleanup, Promise.resolve('pending')]), documents: [...(run as any).scopes.values()].map((s: any) => ({ generation: s.document.documentGeneration, url: s.document.url, retired: s.retired, alive: s.alive, registered: s.registered })), snapshots: [...snapshots] }, null, 2));
+      },
+      () => run.close(),
+      () => broker.close(),
+      async () => {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        await command('done', {}, exitPage, false);
+        const timer = setTimeout(() => child.kill(), 3000);
+        try { await exited; } finally { clearTimeout(timer); }
+      },
+      async () => { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); },
+      () => fs.writeFile(path.join(root, 'diagnostics.log'), output),
+    ]);
     // Preserve fixture evidence with no bootstrap key, private nonce or routine typed payload logs.
   });
   await wait(() => snapshots.has('/root')); if (!noModes) await wait(() => cap.targets().targets.length === 1);
