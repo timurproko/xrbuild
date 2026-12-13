@@ -696,10 +696,20 @@ const drive = async (f: any, until: () => boolean | Promise<boolean>, label: str
   assert.ok(await until(), label);
 };
 
+async function firstRecordedHandHold(f: Awaited<ReturnType<typeof setup>>) {
+  // Stop advancing the injected broker clock at the first closing offset, not when a
+  // potentially delayed render snapshot arrives. Otherwise a later open/cancel can already
+  // have been consumed before we ask for Pause, making the hold assertion test the wrong pose.
+  await drive(f, () => {
+    const target = f.target(), clock = f.broker.consumerClock(target.targetId, target.consumerEpoch);
+    return !!clock && clock.positionMs >= 16;
+  }, 'first closing offset reached without advancing into later input');
+  await wait(() => handSnapshot(f).pointerDown && handSnapshot(f).hands[0]?.grabbing);
+}
 test('real CEF hands writer round trip: current geometry once, paused seek has no historical actions, Stop clears holds without rendering', { skip: !enabled, timeout: 40000 }, async t => {
   const f = await setup(t, false, false, false, {}); await f.command('hands-profile', { x: 7 });
   const r = await recorder(t, f, handsClip([[0, {}], [16, { pinch: true, grabbing: true }], [32, { pinch: true, grabbing: true }], [64, {}]], 1000), true);
-  await r.command('play'); await drive(f, () => handSnapshot(f).pointerDown, 'writer-created pinch reaches actual Runtime');
+  await r.command('play'); await firstRecordedHandHold(f);
   assert.ok(Math.abs(handSnapshot(f).hands[0].tip[0] - (-.015 + .007)) < 1e-6, 'current geometry is applied once');
   assert.equal(handSnapshot(f).hands[0].grabbing, true);
   f.run.setPaused(true); await drive(f, async () => (await r.state()).paused, 'applied Pause');
@@ -730,7 +740,7 @@ test('real CEF hands writer round trip: ordered cancellation state clears holds 
     uncertaintyMs: 0, origin: 'boundary', data: { type: 'cancel', reason: 'synthetic-boundary' } });
   records.sort((a, b) => a.offsetMs - b.offsetMs); records.forEach((e, i) => { e.clipSequence = e.trackSequence = i + 1; });
   const r = await recorder(t, f, clip, true); await r.command('play');
-  await drive(f, () => handSnapshot(f).pointerDown, 'initial hold applied');
+  await firstRecordedHandHold(f);
   await f.command('hands-clear-events');
   await drive(f, () => !handSnapshot(f).pointerDown && !handSnapshot(f).hands.length, 'ordered state cancels the real source');
   assert.equal(handSnapshot(f).dom.includes('click'), false);
@@ -746,7 +756,7 @@ for (const ending of ['Out', 'lane-loss'] as const) test(`real CEF hands writer 
   const f = await setup(t, false, false, false, {});
   const r = await recorder(t, f, handsClip([[0, {}], [16, { pinch: true, grabbing: true }]], ending === 'Out' ? 100 : 1000, false), true);
   const state = await r.command('play'); assert.equal(state.integrity.complete, false);
-  await drive(f, () => handSnapshot(f).pointerDown && handSnapshot(f).hands[0]?.grabbing, 'recorded hold applied'); await f.command('hands-clear-events');
+  await firstRecordedHandHold(f); await f.command('hands-clear-events');
   if (ending === 'lane-loss') f.run.close();
   await drive(f, () => !handSnapshot(f).active && !handSnapshot(f).pointerDown && !handSnapshot(f).hands.length, 'cleanup retires actual Runtime holds');
   assert.equal(handSnapshot(f).dom.includes('click'), false);
