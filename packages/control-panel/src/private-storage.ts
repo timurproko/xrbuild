@@ -190,8 +190,12 @@ export async function takeExclusiveLock(file: string, { waitMs = 10_000, describ
   for (;;) {
     if (await publishOwner(file, self) === 'created') break;
     const seen = await observe(file);
-    if (seen && abandoned(seen)) { await takeOver(file, seen.key, self); continue; }
-    if (Date.now() > deadline) throw new Error(seen?.owner ? `${describe} is in use by process ${seen.owner.pid}: ${file}` : `${describe} is being locked by another writer: ${file}`);
+    if (seen && abandoned(seen)) {
+      await takeOver(file, seen.key, self);
+      // A live takeover writer may not have released the abandoned lock. It must not bypass the deadline/backoff.
+      if (!await observe(file)) continue;
+    }
+    if (Date.now() >= deadline) throw new Error(seen?.owner ? `${describe} is in use by process ${seen.owner.pid}: ${file}` : `${describe} is being locked by another writer: ${file}`);
     await new Promise(resolve => setTimeout(resolve, 20 + Math.random() * 40));
   }
   const mine = await fs.lstat(file, { bigint: true });

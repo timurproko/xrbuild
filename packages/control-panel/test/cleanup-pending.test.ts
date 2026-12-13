@@ -221,6 +221,37 @@ test('writers that both find one abandoned lock recover it once and both updates
   assert.deepEqual(await fs.readdir(path.dirname(f.ledger)), ['cleanup-pending-v1.json'], 'no lock, takeover or temporary file is left');
 });
 
+test('a live takeover past the acquisition deadline returns a bounded named failure', async t => {
+  const f = await fixture(t), file = path.join(f.base, 'state.lock');
+  const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
+  await fs.writeFile(file, JSON.stringify({ pid: Number(dead.stdout), token: 'dead' }));
+  let published!: () => void, resume!: () => void;
+  const takeover = new Promise<void>(resolve => { published = resolve; });
+  const paused = new Promise<void>(resolve => { resume = resolve; });
+  const link = fs.link.bind(fs);
+  let held = false;
+  t.mock.method(fs, 'link', async (...args: Parameters<typeof fs.link>) => {
+    await link(...args);
+    if (!held && String(args[1]).includes('.takeover-')) { held = true; published(); await paused; }
+  });
+  const first = takeExclusiveLock(file, { waitMs: 2000 });
+  // Attach settlement immediately even if an assertion fails while the first writer is paused.
+  const settled = first.then(lock => ({ lock }), error => ({ error }));
+  try {
+    await takeover;
+    await assert.rejects(Promise.race([
+      takeExclusiveLock(file, { waitMs: 50, describe: 'Timeout regression' }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('acquisition hung')), 750)),
+    ]), /Timeout regression.*in use/);
+    assert.match(await fs.readFile(file, 'utf8'), /dead/);
+  } finally {
+    resume();
+    const result = await settled;
+    if ('lock' in result) await result.lock.release();
+    t.mock.restoreAll();
+  }
+});
+
 test('lock ownership is published complete; an interrupted empty lock is recovered only once abandoned', async t => {
   const f = await fixture(t), dir = path.join(f.base, 'locks'), file = path.join(dir, 'state.lock');
   await fs.mkdir(dir);

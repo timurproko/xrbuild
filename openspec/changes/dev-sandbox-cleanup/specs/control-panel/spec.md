@@ -90,6 +90,11 @@ Authorized isolated development launches SHALL reference one private development
 - **WHEN** containment, purpose, permissions or ownership cannot be established
 - **THEN** signing refuses without falling back to real signing, another identity home or a newly generated replacement
 
+#### Scenario: Committed development storage is lost
+- **WHEN** a previously initialized store loses its index or a committed app entry directory disappears
+- **THEN** existing and reopened references refuse signing with original-store recovery guidance rather than generating replacement keys or another reference
+- **AND** a genuinely new uncommitted allocation can retry its failed first generation using the same reference
+
 ### Requirement: Verified legacy development identity preservation
 
 Before deleting an old sandbox or backup, supported dev-only identity material SHALL be preserved once in the private store through a checked independent copy, readback and atomic binding commit. Destructive cleanup SHALL depend on that commit. Missing provenance SHALL not be invented or treated as permission to import real keys. Incomplete preserved material SHALL not become a usable signing identity without normal verification.

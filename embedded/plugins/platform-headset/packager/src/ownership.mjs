@@ -24,7 +24,7 @@ async function developmentSigning(context,workspace){
  if(!store.available)return{devStore:{problem:String(store.problem||'Development signing is unavailable')}};
  const entries=await plain(store.entries,true);
  if(!inside(store.root,entries)||inside(workspace,entries)||inside(entries,workspace))throw Error('Development signing store must be outside the development sandbox');
- return{devStore:{entries,entryName:id=>store.entryName(id),allocate:id=>store.allocate(id),protect:()=>store.protect()}};
+ return{devStore:{entries,entryName:id=>store.entryName(id),allocate:id=>store.allocate(id),generationAllowed:id=>store.generationAllowed(id),commit:id=>store.commit(id),protect:()=>store.protect()}};
 }
 export async function writable(paths,file){const absolute=await plain(file,true);if(inside(paths.core,absolute)&&!inside(paths.workspace,absolute)||inside(paths.source,absolute))throw Error('Headset output cannot modify product source');return absolute;}
 export async function locked(file,fn){await plain(file,true);if(!await fs.access(path.dirname(file)).then(()=>true,()=>false))await fs.mkdir(path.dirname(file),{recursive:true});const h=await fs.open(file,'wx');const stat=await h.stat();try{await h.writeFile(randomUUID());return await fn();}finally{await h.close();const current=await fs.lstat(file).catch(()=>null);if(current?.ino===stat.ino&&current.dev===stat.dev)await fs.unlink(file);}}

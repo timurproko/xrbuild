@@ -61,7 +61,7 @@ test('store creation outside Git leaves keys siblings and real signing untouched
   assert.equal(store.root, path.join(home, 'keys', 'dev', 'v1'));
   assert.equal(store.git.repository, null);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(store.root, 'store.json'), 'utf8')), { purpose: 'xr-build-development-signing', version: 1 });
-  assert.deepEqual(f.restricted, [[path.join('home', 'keys', 'dev'), true], [path.join('home', 'keys', 'dev', 'v1'), true], [path.join('home', 'keys', 'dev', 'v1', 'store.json'), true]]);
+  assert.deepEqual(f.restricted, [[path.join('home', 'keys', 'dev'), true], [path.join('home', 'keys', 'dev', 'v1'), true], [path.join('home', 'keys', 'dev', 'v1', 'index.json'), true], [path.join('home', 'keys', 'dev', 'v1', 'store.json'), true]]);
   // Reopening verifies; it never re-permissions or adopts.
   f.restricted.length = 0;
   await openDevelopmentStore(home, { restrict: f.restrict });
@@ -187,6 +187,42 @@ test('only core-issued dev reference selects signing store', async t => {
   assert.equal((await pluginServiceContext(plugin, path.join(f.base, 'workspace'))).developmentIdentityStore, ref);
   useDevelopmentIdentityStore(undefined);
   assert.equal('developmentIdentityStore' in await pluginServiceContext(plugin, path.join(f.base, 'workspace')), false, 'normal services get no reference');
+});
+
+for (const missing of ['entry', 'index'] as const) test(`a missing committed development ${missing} refuses replacement keys`, async t => {
+  const f = await fixture(t), home = path.join(f.base, 'home'), lineage = developmentLineage(path.join(f.base, 'sandbox'));
+  const ref = await developmentStoreReference(home, lineage, { restrict: f.restrict }); assert.ok(ref.available);
+  const id = 'com.example.continuity', name = await ref.allocate(id);
+  const dir = path.join(ref.entries, name), index = path.join(ref.root, 'index.json');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'android.keystore'), 'synthetic original identity');
+  await ref.commit(id);
+  const before = await fs.readFile(path.join(dir, 'android.keystore'));
+  if (missing === 'entry') await fs.rm(dir, { recursive: true }); else await fs.unlink(index);
+  if (missing === 'entry') assert.equal(await ref.generationAllowed(id), false, 'a bound committed ref never grants generation');
+  else await assert.rejects(ref.generationAllowed(id), /[Pp]reserve.*restore.*original/);
+  await assert.rejects(ref.allocate(id), /[Pp]reserve.*restore.*original/);
+  const reopened = async () => {
+    const next = await developmentStoreReference(home, lineage, { restrict: f.restrict }); assert.ok(next.available);
+    await next.allocate(id);
+  };
+  await assert.rejects(reopened(), /[Pp]reserve.*restore.*original/);
+  if (missing === 'index') assert.deepEqual(await fs.readFile(path.join(dir, 'android.keystore')), before);
+  else assert.equal(await fs.lstat(dir).catch(() => null), null);
+});
+
+test('new development allocation can retry a failed first generation but not replace a committed key', async t => {
+  const f = await fixture(t), home = path.join(f.base, 'home'), lineage = developmentLineage(path.join(f.base, 'sandbox'));
+  let ref = await developmentStoreReference(home, lineage, { restrict: f.restrict }); assert.ok(ref.available);
+  assert.equal(await ref.generationAllowed('com.example.new'), true);
+  const name = await ref.allocate('com.example.new');
+  // Reopening an allocation that failed before publication still permits the first generation, using the same ref.
+  ref = await developmentStoreReference(home, lineage, { restrict: f.restrict }); assert.ok(ref.available);
+  assert.equal(await ref.generationAllowed('com.example.new'), true);
+  assert.equal(await ref.allocate('com.example.new'), name);
+  await fs.mkdir(path.join(ref.entries, name), { recursive: true });
+  await ref.commit('com.example.new');
+  assert.equal(await ref.generationAllowed('com.example.new'), false);
 });
 
 test('a sandbox receipt binds one identity home and refuses another', async t => {

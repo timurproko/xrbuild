@@ -54,20 +54,32 @@ export async function openDevelopmentStore(home: string, options: StoreOptions =
     await restrict(directory, { create: created });
   }
   await plainDirectoryParents(root);
-  const marker = path.join(root, MARKER);
-  const text = await fs.readFile(marker, 'utf8').catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
-  if (text === null) {
-    const handle = await fs.open(marker, 'wx', 0o600);
-    try { await handle.writeFile(JSON.stringify({ purpose: DEV_IDENTITY_PURPOSE, version: DEV_IDENTITY_STORE_VERSION }) + '\n'); await handle.sync(); }
-    finally { await handle.close(); }
-    await restrict(marker, { create: true });
-  } else {
-    let value: { purpose?: unknown; version?: unknown };
-    try { value = JSON.parse(text); } catch { throw new Error('Development identity store marker is unreadable; preserve the store and check it'); }
-    if (value.purpose !== DEV_IDENTITY_PURPOSE || value.version !== DEV_IDENTITY_STORE_VERSION) throw new Error('Development identity store has another purpose or version; preserve it');
-    await restrict(marker);
-  }
-  return { home: path.resolve(home), namespace, root, git };
+  const initialization = await takeExclusiveLock(path.join(root, '.initialize.lock'), { describe: 'Development identity initialization' });
+  try {
+    const marker = path.join(root, MARKER);
+    const text = await fs.readFile(marker, 'utf8').catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+    if (text === null) {
+      // Only a genuinely new store may start empty. Missing bookkeeping beside existing material is not a reset.
+      const children = await fs.readdir(root);
+      if (children.some(name => !/^\.initialize\.lock(?:\.\d+\.[0-9a-f]{8}\.new|\.takeover-[0-9a-f]{16})?$/.test(name))) throw new Error(STORE_RECOVERY);
+      const index = await fs.open(indexFile(root), 'wx', 0o600);
+      try { await index.writeFile(JSON.stringify(emptyIndex()) + '\n'); await index.sync(); } finally { await index.close(); }
+      await restrict(indexFile(root), { create: true });
+      const handle = await fs.open(marker, 'wx', 0o600);
+      try { await handle.writeFile(JSON.stringify({ purpose: DEV_IDENTITY_PURPOSE, version: DEV_IDENTITY_STORE_VERSION }) + '\n'); await handle.sync(); }
+      finally { await handle.close(); }
+      await restrict(marker, { create: true });
+    } else {
+      let value: { purpose?: unknown; version?: unknown };
+      try { value = JSON.parse(text); } catch { throw new Error('Development identity store marker is unreadable; preserve the store and check it'); }
+      if (value.purpose !== DEV_IDENTITY_PURPOSE || value.version !== DEV_IDENTITY_STORE_VERSION) throw new Error('Development identity store has another purpose or version; preserve it');
+      await restrict(marker);
+      // In particular, never recreate an index that used to bind installed apps to their original keys.
+      await readDevelopmentIdentityIndex(root);
+      await restrict(indexFile(root));
+    }
+    return { home: path.resolve(home), namespace, root, git };
+  } finally { await initialization.release(); }
 }
 
 // ---- Index, lineage bindings and the core-issued reference -------------------------------------------------------
@@ -78,6 +90,8 @@ export interface DevelopmentIdentityEntry {
   created: string; state: 'usable' | 'preserved-unverified'; origin: 'generated' | 'migrated';
   /** The app this identity signs; migrated entries also record a content digest to reuse identical copies. */
   packageId?: string; digest?: string;
+  /** false only for a new allocation whose first generation has not committed; absent on legacy entries means committed. */
+  initialized?: boolean;
 }
 /** Private, bounded bookkeeping: entries by opaque short ref, the default ref per app, and refs per sandbox lineage. */
 export interface DevelopmentIdentityIndex {
@@ -88,10 +102,11 @@ export interface DevelopmentIdentityIndex {
 }
 const emptyIndex = (): DevelopmentIdentityIndex => ({ version: 1, entries: {}, defaults: {}, lineages: {} });
 const indexFile = (root: string) => path.join(root, 'index.json');
+const STORE_RECOVERY = 'Development signing store bookkeeping or a committed identity is missing. Preserve keys/dev and restore the original store from a private backup; do not generate a replacement. An explicit identity reset loses installed-app update continuity.';
 
 export async function readDevelopmentIdentityIndex(root: string): Promise<DevelopmentIdentityIndex> {
   const text = await fs.readFile(indexFile(root), 'utf8').catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
-  if (text === null) return emptyIndex();
+  if (text === null) throw new Error(STORE_RECOVERY);
   let value: DevelopmentIdentityIndex;
   try { value = JSON.parse(text); } catch { throw new Error('Development identity index is unreadable; preserve the store'); }
   if (value?.version !== 1 || typeof value.entries !== 'object' || typeof value.defaults !== 'object' || typeof value.lineages !== 'object') throw new Error('Development identity index has an unsupported version; preserve the store');
@@ -146,6 +161,10 @@ export type DevelopmentIdentityStoreRef = {
   entryName(packageId: string): string | null;
   /** Explicit Build only: binds an app to its entry (reusing an existing one) and returns its folder name. */
   allocate(packageId: string): Promise<string>;
+  /** True only for a genuinely new, not-yet-committed allocation. Revalidates persistent bookkeeping. */
+  generationAllowed(packageId: string): Promise<boolean>;
+  /** Marks a successfully verified/published first generation committed; retries may finish this after publication. */
+  commit(packageId: string): Promise<void>;
   /** Rechecks Git exclusion and private permissions before a secret write. */
   protect(): Promise<void>;
 } | { readonly kind: typeof DEV_IDENTITY_KIND; readonly version: 1; readonly available: false; readonly problem: string };
@@ -164,12 +183,17 @@ export async function developmentStoreReference(home: string, lineage: string, o
     async allocate(packageId: string) {
       if (!PACKAGE_ID.test(packageId)) throw new Error('Invalid package ID');
       await openDevelopmentStore(home, options);
-      const name = await withDevelopmentIdentityIndex(store.root, current => {
+      const name = await withDevelopmentIdentityIndex(store.root, async current => {
         let entry = resolveRef(current, lineage, packageId);
         if (!entry) {
           do entry = randomBytes(4).toString('hex'); while (current.entries[entry]);
-          current.entries[entry] = { created: new Date().toISOString(), state: 'usable', origin: 'generated', packageId };
+          current.entries[entry] = { created: new Date().toISOString(), state: 'usable', origin: 'generated', packageId, initialized: false };
           current.defaults[packageId] ??= entry;
+        }
+        if (!REF.test(entry) || !current.entries[entry]) throw new Error(STORE_RECOVERY);
+        if (current.entries[entry].initialized !== false) {
+          const dir = await fs.lstat(path.join(entries, entry)).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+          if (!dir?.isDirectory() || dir.isSymbolicLink()) throw new Error(STORE_RECOVERY);
         }
         (current.lineages[lineage] ??= {})[packageId] = entry;
         index = structuredClone(current);
@@ -177,6 +201,26 @@ export async function developmentStoreReference(home: string, lineage: string, o
       }, options.restrict);
       if (!REF.test(name)) throw new Error('Development identity index holds an invalid entry reference; preserve the store');
       return name;
+    },
+    async generationAllowed(packageId: string) {
+      await openDevelopmentStore(home, options);
+      const current = await readDevelopmentIdentityIndex(store.root), name = resolveRef(current, lineage, packageId);
+      if (resolveRef(index, lineage, packageId) && name !== resolveRef(index, lineage, packageId)) throw new Error(STORE_RECOVERY);
+      index = current;
+      if (!name) return true;
+      if (!REF.test(name) || !current.entries[name]) throw new Error(STORE_RECOVERY);
+      return current.entries[name].initialized === false;
+    },
+    async commit(packageId: string) {
+      await openDevelopmentStore(home, options);
+      await withDevelopmentIdentityIndex(store.root, async current => {
+        const name = resolveRef(current, lineage, packageId);
+        if (!name || !REF.test(name) || !current.entries[name]) throw new Error(STORE_RECOVERY);
+        const dir = await fs.lstat(path.join(entries, name));
+        if (!dir.isDirectory() || dir.isSymbolicLink()) throw new Error(STORE_RECOVERY);
+        current.entries[name].initialized = true;
+        index = structuredClone(current);
+      }, options.restrict);
     },
     async protect() { await openDevelopmentStore(home, options); },
   });
@@ -267,6 +311,7 @@ export async function resetDevelopmentIdentities(home: string): Promise<ResetRes
     // Delete the versioned store; the namespace keeps only the reset record and control folder.
     await removePlainTree(root);
     await fs.mkdir(root, { mode: 0o700 });
+    await fs.writeFile(indexFile(root), JSON.stringify(emptyIndex()) + '\n', { mode: 0o600 });
     await fs.writeFile(path.join(root, 'store.json'), JSON.stringify({ purpose: DEV_IDENTITY_PURPOSE, version: DEV_IDENTITY_STORE_VERSION, reset: new Date().toISOString() }) + '\n', { mode: 0o600 });
     return { removed: true, warning: IDENTITY_RESET_WARNING };
   } finally { await lock.release(); }

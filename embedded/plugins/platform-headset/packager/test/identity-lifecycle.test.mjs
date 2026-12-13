@@ -96,9 +96,11 @@ test('real provisioned JDK generates and verifies a disposable identity and refu
 });
 // A synthetic stand-in for the core-issued reference: entries outside the sandbox, one opaque folder per app.
 function devStore(root){
- const names=new Map(),calls=[];
+ const names=new Map(),committed=new Set(),calls=[];
  return{calls,entries:path.join(root,'store','entries'),entryName:id=>names.get(id)??null,
   async allocate(id){calls.push('allocate');if(!names.has(id))names.set(id,'a1b2c3d4');return names.get(id);},
+  async generationAllowed(id){return !committed.has(id);},
+  async commit(id){committed.add(id);},
   async protect(){calls.push('protect');}};
 }
 test('development builds sign through the store entry and never inside the sandbox',async t=>{
@@ -117,6 +119,16 @@ test('development builds sign through the store entry and never inside the sandb
  for(const c of f.calls)assert.ok(!JSON.stringify({command:c.command,args:c.args}).includes(password),'no password in argv');
  assert.equal(await identityState(paths,f.id),'complete');
  assert.equal(await ensureIdentity(paths,f.id,f.toolchain,{run:f.run}),false,'reused, not regenerated');
+ assert.equal(f.calls.filter(c=>c.args.includes('-genkeypair')).length,1);
+});
+test('an uncommitted development allocation retries first generation after a tool failure',async t=>{
+ const f=await fixture(t),store=devStore(f.root);await fs.mkdir(path.dirname(store.entries),{recursive:true});
+ const paths={...f.paths,devStore:store};
+ await assert.rejects(ensureIdentity(paths,f.id,f.toolchain,{run:async()=>{throw Error('synthetic failure');}}),/synthetic failure/);
+ assert.equal(await identityState(paths,f.id),'absent');
+ assert.equal(await ensureIdentity(paths,f.id,f.toolchain,{run:f.run}),true);
+ await fs.rm(path.join(store.entries,store.entryName(f.id)),{recursive:true});
+ await assert.rejects(ensureIdentity(paths,f.id,f.toolchain,{run:f.run}),/Committed development signing identity is missing/);
  assert.equal(f.calls.filter(c=>c.args.includes('-genkeypair')).length,1);
 });
 test('an unavailable development store refuses signing without a sandbox fallback',async t=>{

@@ -16,12 +16,16 @@ export const identityLock=(paths,id)=>path.join(signingRoot(paths),'.control',id
 export async function identityState(paths,id){
  if(!/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/.test(id))throw Error('Invalid headset package ID');
  signingRoot(paths);// an unavailable development store refuses here, never falling back to sandbox signing
+ const mayGenerate=paths.devStore&&!paths.signingRoot?await paths.devStore.generationAllowed(id):true;
  if(developmentAbsent(paths,id)){if(await stat(identityLock(paths,id)))throw busy();return 'absent';}
  const dir=signingDir(paths,id),root=path.dirname(dir);
  await plain(dir,true);
  if(await stat(identityLock(paths,id))||await stat(path.join(dir,'operation.lock')))throw busy();
  if(await stat(root))for(const name of await fs.readdir(root))if(name.startsWith('.'+id+'.preparing-'))throw busy();
- if(!await stat(dir))return 'absent';
+ if(!await stat(dir)){
+  if(!mayGenerate)throw Error('Committed development signing identity is missing. Preserve keys/dev and restore the original identity from a private backup; do not generate a replacement. An explicit identity reset loses installed-app update continuity.');
+  return 'absent';
+ }
  await signingKey(paths,id);return 'complete';
 }
 export function credentialInput(key){
@@ -46,7 +50,7 @@ export async function ensureIdentity(paths,id,toolchain,{log=()=>{},signal,run=p
  const initial=await identityState(paths,id);
  // The development store protects itself from Git (local exclude, never a tracked file); a workspace gets its ignore.
  if(paths.devStore)await paths.devStore.protect();else await ignoreSigningStorage(paths);
- if(initial==='complete'){await verifyIdentity(paths,id,toolchain,{run,restrict,signal});return false;}
+ if(initial==='complete'){await verifyIdentity(paths,id,toolchain,{run,restrict,signal});if(paths.devStore)await paths.devStore.commit(id);return false;}
  // Explicit Build only: bind this app to its development entry (reusing an existing one) before generating.
  if(developmentAbsent(paths,id))await paths.devStore.allocate(id);
  const dir=signingDir(paths,id),root=path.dirname(dir);
@@ -61,7 +65,8 @@ export async function ensureIdentity(paths,id,toolchain,{log=()=>{},signal,run=p
   await handle.writeFile(JSON.stringify({pid:process.pid,operation:randomUUID()}));await handle.sync();
   // Recheck under lock without treating our own lock as interruption.
   await plain(dir,true);
-  if(await stat(dir)){await verifyIdentity(paths,id,toolchain,{run,restrict,signal});return false;}
+  if(await stat(dir)){await verifyIdentity(paths,id,toolchain,{run,restrict,signal});if(paths.devStore)await paths.devStore.commit(id);return false;}
+  if(paths.devStore&&!await paths.devStore.generationAllowed(id))throw Error('Committed development signing identity is missing. Preserve keys/dev and restore the original store from a private backup; do not generate a replacement.');
   for(const name of await fs.readdir(root))if(name.startsWith('.'+id+'.preparing-'))throw busy();
   signal?.throwIfAborted();
   generation=path.join(root,'.'+id+'.preparing-'+randomUUID());
@@ -84,6 +89,7 @@ export async function ensureIdentity(paths,id,toolchain,{log=()=>{},signal,run=p
   // JDK move has no REPLACE_EXISTING (Node rename may replace an empty destination on POSIX).
   await run(path.join(toolchain.jdkPath,'bin',process.platform==='win32'?'java.exe':'java'),[helper,'publish',generation,dir],{signal});
   generation=undefined;
+  if(paths.devStore)await paths.devStore.commit(id);
   log(`Local signing identity created for ${id}.`);
   // Development identities are named only by purpose: no store path, entry or key detail reaches the job log.
   log(paths.devStore?'Development signing identity is kept in the development identity store; it survives sandbox refresh and cleanup.':`Signing identity: ${dir}. Keep a private backup of android.keystore and secret.json.`);
