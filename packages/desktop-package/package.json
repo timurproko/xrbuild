@@ -7,7 +7,7 @@
   "exports": { ".": "./src/packager.ts", "./testing": "./src/packager.ts" },
   "dependencies": { "@xr-build/control-panel": "workspace:*" },
   "scripts": {
-    "test": "node --test \"test/**/*.test.ts\""
+    "test": "node ../../tools/test-runner/run.mjs -- \"test/**/*.test.ts\""
   },
   "xrBuild": {
     "packager": "./src/packager.ts"

@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { runProcess, type JobContext } from '../src/jobs.ts';
 import { embeddedWorkspacePlan, runEmbeddedWorkspace, embeddedStateRoot, EMBEDDED_LOCK, EMBEDDED_RECEIPT } from '../src/embedded-workspace.ts';
-import { buildInventory } from '../src/embedded-inputs.ts';
+import { buildInventory, inheritedTestRun } from '../src/embedded-inputs.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { rebuildBundledProject, resolveProjectOutput, projectBuildRoot } from '../src/project-build.ts';
 import { parseEmbeddedArgs } from '@xr-build/embedded-tools';
@@ -49,10 +49,13 @@ async function fixture(t: TestContext) {
     assert.equal(options?.env?.APP_TEST_SUPPORT, core);
     assert.equal(options?.env?.APP_TEST_ROOT, options?.env?.XRB_TEST_ROOT);
     assert.equal(options?.env?.npm_config_enable_pre_post_scripts, 'false');
-    const testRoot = String(options?.env?.XRB_TEST_ROOT);
-    assert.equal(path.basename(path.dirname(testRoot)), 'tests');
-    assert.match(path.basename(testRoot), /^[a-f0-9]{16}$/);
-    assert.ok(testRoot.startsWith(path.join(user, 'build')));
+    const testRoot = String(options?.env?.XRB_TEST_ROOT), run = inheritedTestRun();
+    if (run) assert.equal(testRoot, run.root, 'a managed run is forwarded to embedded tests');
+    else {
+      assert.equal(path.basename(path.dirname(testRoot)), 'tests');
+      assert.match(path.basename(testRoot), /^[a-f0-9]{16}$/);
+      assert.ok(testRoot.startsWith(path.join(user, 'build')));
+    }
     assert.ok(!testRoot.startsWith(core));
     const code = await runProcess(command, args, line => lines.push(line), options);
     assert.equal(code, 0, lines.join('\n'));
@@ -214,7 +217,7 @@ test('CLI rejects ambiguous options, skips only absent roots explicitly, and cor
   const coreWorkspace = await fs.readFile(path.join(REPO, 'pnpm-workspace.yaml'), 'utf8');
   assert.doesNotMatch(coreWorkspace, /embedded|\.xrbuild/);
   const scripts = JSON.parse(await fs.readFile(path.join(REPO, 'package.json'), 'utf8')).scripts;
-  assert.match(scripts.test, /test:embedded/);
+  assert.match(scripts.test, /test-runner\/run\.mjs --exec -- pnpm run test:suite/); assert.match(scripts['test:suite'], /test:embedded/);
   const ci = await fs.readFile(path.join(REPO, '.github/workflows/ci.yml'), 'utf8');
   assert.match(ci, /templates\/\|embedded\/\|/); assert.match(ci, /pnpm test:embedded --workspace=\.artifacts\/embedded-boundary-ci/);
 });

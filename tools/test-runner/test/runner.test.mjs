@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { parseFocusArgs, runInScratch } from '../run.mjs';
+import { execCommand, parseFocusArgs, runFocusedTests, runInScratch } from '../run.mjs';
+import { pathToFileURL } from 'node:url';
 import { withScratchRun } from '../scratch.mjs';
 import { temporaryDirectory } from '../temp.mjs';
 
@@ -23,7 +24,7 @@ test('runner cleans after success failure cancellation', async t => {
   await assert.rejects(withScratchRun(async run => { seen = run.run; await fs.writeFile(path.join(run.run, 'x'), 'x'); throw new Error('cancelled'); }, { env, tail: 0, ...quiet }), /cancelled/);
   await assert.rejects(fs.access(seen));
   assert.deepEqual(await runs(base), ['r-foreign'], 'another run and the parent survive');
-  assert.deepEqual(parseFocusArgs(['--keep', '--path-tail=80', '--', '--keep', 'a.test.mjs']), { keep: true, tail: 80, help: false, forwarded: ['--keep', 'a.test.mjs'] });
+  assert.deepEqual(parseFocusArgs(['--keep', '--path-tail=80', '--', '--keep', 'a.test.mjs']), { keep: true, tail: 80, help: false, exec: false, passthrough: true, forwarded: ['--keep', 'a.test.mjs'] });
   assert.throws(() => parseFocusArgs(['--keep', '--keep']), /Duplicate/);
 });
 
@@ -36,4 +37,22 @@ test('keep retains fixture output and names location', async t => {
   const kept = await runs(base);
   assert.equal(kept.length, 2);
   for (const name of kept) assert.ok(lines.some(line => line.includes(path.join(base, name))), 'the kept location is printed');
+});
+
+test('wrapped entry points share one run', async t => {
+  const base = await temporaryDirectory(t, { prefix: 'exec' }), report = path.join(base, 'report.json');
+  // A wrapped script (outer --exec) starts another wrapped entry point: the inner one reuses the outer run.
+  const scratch = pathToFileURL(path.resolve(import.meta.dirname, '../scratch.mjs')).href;
+  const inner = `import(${JSON.stringify(scratch)}).then(m=>m.withScratchRun(async c=>require('node:fs').writeFileSync(${JSON.stringify(report)},JSON.stringify({outer:process.env.XRB_TEST_ROOT,inner:c.run,nested:c.nested,temp:process.env.TEMP}))))`;
+  const status = await runFocusedTests(['--exec', '--path-tail=0', '--', 'node', '-e', inner], { env: { ...process.env, XRB_TEST_ROOT: base, XRB_TEST_RUN: '' }, log: () => {} });
+  assert.equal(status, 0);
+  const seen = JSON.parse(await fs.readFile(report, 'utf8'));
+  assert.equal(seen.inner, seen.outer); assert.equal(seen.nested, true); assert.equal(seen.temp, seen.outer);
+  assert.equal(path.dirname(seen.outer), base);
+  await assert.rejects(fs.access(seen.outer), 'the shared run is removed once, by its owner');
+  assert.deepEqual(execCommand('node', ['a']), [process.execPath, ['a']]);
+  assert.deepEqual(execCommand('tsx', ['--test', 'test/*.test.ts'], 'linux'), ['tsx', ['--test', 'test/*.test.ts']]);
+  const [shell, args, options] = execCommand('tsx', ['--test', 'a b.ts'], 'win32');
+  assert.match(shell, /cmd/i); assert.deepEqual(args, ['/d', '/s', '/c', '"tsx --test "a b.ts""']); assert.equal(options.windowsVerbatimArguments, true);
+  assert.deepEqual(parseFocusArgs(['--']).passthrough, true, 'package scripts may use node --test discovery');
 });

@@ -7,7 +7,7 @@
   "dependencies": { "@app/runtime": "workspace:*", "@xr-build/sdk": "workspace:*" },
   "exports": { ".": "./src/index.ts", "./testing": "./test/testing.ts" },
   "scripts": {
-    "test": "tsx --test test/*.test.tsx",
+    "test": "node ../../tools/test-runner/run.mjs --exec -- tsx --test test/*.test.tsx",
     "check:types": "tsc -p tsconfig.json"
   },
   "peerDependencies": {

@@ -323,7 +323,7 @@ Use `preset: false` or `summary: false` only when intentionally excluding a para
 
 `test/fixtures/run-declaration-extension.ts` is the synthetic public example. Its pure suite is included in
 `pnpm --filter @xr-build/control-panel test:run-model`; the real discovery/preset/reload path runs in
-`test:run-wiring` with an explicit installed `XRB_TEST_BROWSER` and absolute external `XRB_TEST_ROOT`
+`test:run-wiring` with an explicit installed `XRB_TEST_BROWSER`, in one managed test run
 ([browser command](development.md#fast-runpreset-model-tests)). No device, host build or packager build is started.
 
 ## Raw hand publications (optional server capability version 1)

@@ -168,7 +168,7 @@ test('control-panel runs as four independent shards of its own test command, out
   const script = JSON.parse(readFileSync(new URL('../../packages/control-panel/package.json', import.meta.url), 'utf8')).scripts.test;
   // The package's own command plus the shard: Node splits the file list by index, so the shards run each file once.
   const [runner, files] = script.split(' "');
-  assert.equal(runner, 'node --test --test-concurrency=2', 'same per-runner concurrency as the package script');
+  assert.equal(runner, 'node ../../tools/test-runner/run.mjs -- --test-concurrency=2', 'same managed run and per-runner concurrency as the package script');
   const sharded = `${runner} --test-shard=\${{ matrix.shard }}/4 "${files}`;
   assert.ok(shards.includes(`- run: ${sharded}\n        working-directory: packages/control-panel`), sharded);
   for (const step of ['pnpm install --frozen-lockfile', 'cmake --build .artifacts/mesh-supervisor --config Release', 'corepack install']) assert.ok(shards.includes(step), step);
@@ -185,7 +185,7 @@ test('panel-bootstrap runs alone before the recursive run, which still reports w
   assert.ok(node.indexOf('- run: corepack install') < alone, 'Corepack is ready before the timed suite');
   // The step runs the package's own test command, so every panel-bootstrap test still runs once.
   const script = JSON.parse(readFileSync(new URL('../panel-bootstrap/package.json', import.meta.url), 'utf8')).scripts.test;
-  assert.equal(script, 'node --test --test-concurrency=1 "test/*.test.mjs"');
+  assert.equal(script, 'node ../test-runner/run.mjs -- --test-concurrency=1 "test/*.test.mjs"');
 });
 
 test('public targets run even on drafts and docs-only PRs and cannot silently skip the aggregate', () => {
@@ -210,7 +210,7 @@ test('public targets run even on drafts and docs-only PRs and cannot silently sk
 });
 
 test('Node CI prepares the pinned Corepack manager before timed fixtures', () => {
-  for (const [name, command] of [['node', 'run: pnpm --filter @xr-build/panel-bootstrap test'], ['node', 'run: pnpm -r --no-bail'], ['control-panel', '- run: node --test']]) {
+  for (const [name, command] of [['node', 'run: pnpm --filter @xr-build/panel-bootstrap test'], ['node', 'run: pnpm -r --no-bail'], ['control-panel', '- run: node ../../tools/test-runner/run.mjs --']]) {
     const steps = job(name);
     const bootstrap = steps.indexOf('- run: corepack install');
     const suites = steps.indexOf(command);

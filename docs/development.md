@@ -105,10 +105,11 @@ timer, clock or filesystem. CI runs all of them in the ordinary control-panel sh
 The bounded browser command runs exactly one Desktop, Browser, Headset and public-declaration wiring test serially:
 
 ```bash
-XRB_TEST_BROWSER='<installed browser executable>' XRB_TEST_ROOT='<absolute external scratch folder>' pnpm --filter @xr-build/control-panel test:run-wiring
+XRB_TEST_BROWSER='<installed browser executable>' pnpm --filter @xr-build/control-panel test:run-wiring
 ```
 
-It requires an existing installed browser and writable scratch outside product sources; missing configuration,
+It requires an existing installed browser; the script runs in one managed test run (below `DELIVERY_SCRATCH`, else the
+documented fallback) that is removed afterwards. Missing configuration,
 failed tests or any skipped test refuse acceptance. The existing Windows public-build job runs it with installed
 browser selection and runner-temporary scratch, alongside its unchanged prerequisite, recorder and leak gates.
 The broader Browser/Headset assertions remain intact. This is page/server wiring, not a native/device launch test.

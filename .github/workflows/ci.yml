@@ -168,7 +168,7 @@ jobs:
       - run: cmake --build .artifacts/mesh-supervisor --config Release
       - run: corepack install
       # The package's own test command plus the shard: node splits the sorted file list by index, each file once.
-      - run: node --test --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
+      - run: node ../../tools/test-runner/run.mjs -- --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
         working-directory: packages/control-panel
 
   embedded:

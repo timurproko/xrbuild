@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { runProcess, type JobContext } from '../src/jobs.ts';
-import { embeddedSnapshotRunner, embeddedStateRoot, packageStoreKey, PACKAGE_STORE_COMPLETE } from '../src/embedded-inputs.ts';
+import { embeddedSnapshotRunner, embeddedStateRoot, embeddedTestEnvironment, inheritedTestRun, packageStoreKey, PACKAGE_STORE_COMPLETE } from '../src/embedded-inputs.ts';
 
 const MANAGER = 'pnpm@9.15.9';
 const corepack = (args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env) => process.platform === 'win32'
@@ -228,4 +228,29 @@ test('pnpm\'s in-progress files are not store damage; a lock left by a stopped p
   assert.ok(lines.some(line => /Removed a leftover lock/.test(line)));
   await assert.rejects(lockPackageStore(f.store, { line() {} }, { wait: false }), /in use by an install/);
   await release();
+});
+
+test('embedded tests honor scratch without moving services', async t => {
+  const f = await fixture(t);
+  const generation = await f.generation();
+  const run = path.join(path.dirname(f.core), 'r-abc123'); await fs.mkdir(run);
+  const marker = (token: string) => fs.writeFile(path.join(run, '.xrb-run.json'), JSON.stringify({ purpose: 'xr-build-test-run', version: 1, token }));
+  await marker('token-1');
+  const managed = { ...process.env, XRB_TEST_ROOT: run, XRB_TEST_RUN: 'token-1' };
+  assert.deepEqual(inheritedTestRun(managed), { root: path.resolve(run), token: 'token-1' });
+  const forwarded = embeddedTestEnvironment(f.workspace, generation.work, managed);
+  for (const key of ['XRB_TEST_ROOT', 'APP_TEST_ROOT', 'TEMP', 'TMP', 'TMPDIR'] as const) assert.equal(forwarded[key], path.resolve(run), key);
+  assert.equal(forwarded.XRB_TEST_RUN, 'token-1');
+  // A forged or stale token, a missing marker or a relative root keeps the generation's durable test root.
+  for (const env of [{ ...managed, XRB_TEST_RUN: 'other' }, { ...managed, XRB_TEST_ROOT: 'relative' }, { ...managed, XRB_TEST_RUN: '' }]) {
+    const durable = embeddedTestEnvironment(f.workspace, generation.work, env);
+    assert.equal(path.basename(path.dirname(durable.XRB_TEST_ROOT)), 'tests');
+    assert.ok(durable.XRB_TEST_ROOT.startsWith(path.join(f.workspace, 'build')));
+    assert.equal(durable.TEMP, undefined);
+  }
+  await marker('token-2');
+  assert.equal(inheritedTestRun(managed), null, 'the marker must carry the inherited token');
+  // The package store and the installed snapshot stay where non-test runs keep them.
+  assert.equal(generation.runner.env.npm_config_store_dir, f.store);
+  assert.ok(!generation.runner.env.npm_config_store_dir.startsWith(run));
 });

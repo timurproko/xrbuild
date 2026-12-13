@@ -14,7 +14,7 @@ const repo = realpathSync(path.resolve(import.meta.dirname, '../../..'));
 export function wiringEnvironment(env) {
   const browser = env.XRB_TEST_BROWSER, root = env.XRB_TEST_ROOT;
   if (!browser || !path.isAbsolute(browser) || !statSync(browser, { throwIfNoEntry: false })?.isFile()) throw new Error('test:run-wiring requires XRB_TEST_BROWSER naming an existing installed browser');
-  if (!root || !path.isAbsolute(root)) throw new Error('test:run-wiring requires an absolute external XRB_TEST_ROOT');
+  if (!root || !path.isAbsolute(root)) throw new Error('test:run-wiring requires an absolute external XRB_TEST_ROOT: start it with pnpm --filter @xr-build/control-panel test:run-wiring, which runs it in one managed test run');
   mkdirSync(root, { recursive: true });
   const resolved = realpathSync(root), relative = path.relative(repo, resolved);
   if (!relative || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))) throw new Error('XRB_TEST_ROOT must be outside product sources');

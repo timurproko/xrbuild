@@ -3,6 +3,6 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test" },
+  "scripts": { "test": "node ../test-runner/run.mjs --" },
   "devDependencies": { "typescript": "5.9.3", "@xr-build/panel-bootstrap": "workspace:*" }
 }

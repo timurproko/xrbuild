@@ -32,7 +32,8 @@
     "check:types": "tsc -p tsconfig.json",
     "test:focus": "node tools/test-runner/run.mjs",
     "native:check": "node tools/test-runner/native.mjs",
-    "test": "pnpm check:types && pnpm -r --if-present test && pnpm test:embedded --if-present --workspace=.artifacts/embedded-user",
+    "test": "node tools/test-runner/run.mjs --exec -- pnpm run test:suite",
+    "test:suite": "pnpm check:types && pnpm -r --if-present test && pnpm test:embedded --if-present --workspace=.artifacts/embedded-user",
     "preview:readme": "node tools/preview-readme/preview-readme.mjs"
   },
   "devDependencies": {
