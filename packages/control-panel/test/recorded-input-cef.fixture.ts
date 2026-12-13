@@ -46,8 +46,9 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false, 
       req.on('data', data => { chunks.push(data); if ((size += data.length) > 1024) req.destroy(); });
       req.on('end', () => {
         const c = JSON.parse(Buffer.concat(chunks).toString());
+        if (c.stop) { child.stdin!.write('hands-stream-stop\n'); res.end('ok'); return; }
         const bytes = handsMessage([{ id: c.handId ?? 2, pinch: !!c.pinch, grabbing: !!c.grab, at: c.at }], c.captureTimeMs);
-        child.stdin!.write('hands-hex ' + Buffer.from(bytes).subarray(16).toString('hex') + '\n'); res.end('ok');
+        child.stdin!.write((c.stream ? 'hands-stream-hex ' : 'hands-hex ') + Buffer.from(bytes).subarray(16).toString('hex') + '\n'); res.end('ok');
       }); return;
     }
     if (url.pathname === '/fixture-trace') {
@@ -392,30 +393,31 @@ const cleanupTraces = (['pause','blur','release','takeover','seek','range','end'
   (['none','live-move','live-up','live-down','focus-loss','hash','navigation','core-lane-loss','caller-abort'] as const).flatMap(interleave =>
     (['on-time','late','never'] as const).map(receipt => ({ cleanup, interleave, receipt }))));
 type CleanupTrace = typeof cleanupTraces[number];
-type LiveStream = { pose: object; work?: Promise<void>; error?: unknown; stopped: boolean; timer?: ReturnType<typeof setInterval> };
+type LiveStream = { pose: object; stopSource(): Promise<void>; work?: Promise<void>; error?: unknown; stopped: boolean; timer?: ReturnType<typeof setInterval> };
 const liveStreams = new WeakMap<Function, LiveStream>();
 async function stopLiveHand(command: Function) {
   const stream = liveStreams.get(command); if (!stream) return;
   stream.stopped = true; clearInterval(stream.timer); await stream.work; liveStreams.delete(command);
   if (stream.error) throw stream.error;
+  await stream.stopSource();
 }
 async function liveHandStep(f: Awaited<ReturnType<typeof setup>>, fields: object, applied: () => boolean, page: string) {
   const end = performance.now() + 7000, after = handSnapshot(f, page).liveCapture ?? -1;
   let stream = liveStreams.get(f.command);
   if (!stream) {
-    stream = { pose: fields, stopped: false }; liveStreams.set(f.command, stream);
+    stream = { pose: fields, stopped: false, stopSource: () => f.command('hands-live-stop', {}, page) }; liveStreams.set(f.command, stream);
     const current = stream;
     const publish = () => {
       if (current.stopped || current.work) return;
-      current.work = f.command('hands-live', current.pose, page).then(() => {}, error => {
+      current.work = f.command('hands-live', { ...current.pose, stream: true }, page).then(() => {}, error => {
         current.error = error; current.stopped = true; clearInterval(current.timer);
       }).finally(() => { current.work = undefined; });
     };
     current.timer = setInterval(publish, 50); current.timer.unref(); publish();
   } else stream.pose = fields;
-  // Keep the genuine synthetic stream running BETWEEN steps too. Otherwise the
-  // 250-ms live support grace can expire during another command, retire identity,
-  // and correctly disarm the next closing edge. No ACK/state is fabricated.
+  // The native fixture publishes genuinely new captures continuously BETWEEN steps
+  // too; HTTP commands choose the current pose, not old capture timestamps. This
+  // preserves ordinary live support/identity without fabricating any ACK/state.
   do {
     if (stream.error) throw stream.error;
     if (handSnapshot(f, page).liveCapture > after && applied()) return;

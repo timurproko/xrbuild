@@ -6,6 +6,7 @@
 #include <iostream>
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 namespace {
 class App : public CefApp {
@@ -84,14 +85,24 @@ int main(int argc, char** argv) {
   const auto deadline = GetTickCount64() + 45000;
   // Fixture-only stdin commands stand in for the presenter (live window mouse) and app focus loss.
   HANDLE input = GetStdHandle(STD_INPUT_HANDLE); std::string pending;
+  std::vector<uint8_t> liveHands; ULONGLONG nextHands = 0;
+  const auto publishLiveHands = [&] {
+    if (liveHands.empty()) return;
+    const double capture = channel::hostTimeMs();
+    std::memcpy(liveHands.data(), &capture, sizeof(capture));
+    chan.publish(channel::kHands, liveHands.data(), liveHands.size());
+  };
   auto command = [&](const std::string& line) {
     int x = 0, y = 0; char kind[16] = {};
-    if (line.starts_with("hands-hex ")) {
-      const auto hex = line.substr(10);
+    if (line == "hands-stream-stop") { liveHands.clear(); std::cout << "@fixture hands-stream-stop" << std::endl; return; }
+    if (line.starts_with("hands-hex ") || line.starts_with("hands-stream-hex ")) {
+      const bool stream = line.starts_with("hands-stream-hex ");
+      const auto hex = line.substr(stream ? 17 : 10);
       if (hex.size() < 32 || hex.size() > 2048 || hex.size() % 2) return;
       std::vector<uint8_t> payload;
       for (size_t i = 0; i < hex.size(); i += 2) payload.push_back(static_cast<uint8_t>(std::stoul(hex.substr(i, 2), nullptr, 16)));
-      chan.publish(channel::kHands, payload.data(), payload.size());
+      if (stream) { liveHands = std::move(payload); publishLiveHands(); nextHands = GetTickCount64() + 16; }
+      else chan.publish(channel::kHands, payload.data(), payload.size());
       std::cout << "@fixture hands-published" << std::endl; return;
     }
     if (line == "pause-on" || line == "pause-off") {
@@ -119,6 +130,7 @@ int main(int argc, char** argv) {
   };
   while (!done && GetTickCount64() < deadline) {
     CefDoMessageLoopWork();
+    if (!liveHands.empty() && GetTickCount64() >= nextHands) { publishLiveHands(); nextHands = GetTickCount64() + 16; }
     DWORD available = 0;
     if (input && input != INVALID_HANDLE_VALUE && PeekNamedPipe(input, nullptr, 0, nullptr, &available, nullptr) && available) {
       char buffer[256]; DWORD read = 0;

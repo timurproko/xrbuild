@@ -48,6 +48,7 @@ export function handsRuntime(report: () => void, mouse = false) {
         target.on((e: any) => { contacts.push(`${e.type}:${e.reason ?? ''}`); report(); }); contacts.length = 0;
       }
       if (command.type === 'hands-profile') { internal.handIngress.profile.offsetMm.x = command.x; internal.handIngress.reset(performance.now(), 'geometry'); }
+      if (command.type === 'hands-live-stop') await fetch('/fixture-input', { method: 'POST', body: JSON.stringify({ stop: true }) });
       if (command.type === 'hands-live') {
         const host = (globalThis as any).__APP_HOST__;
         await fetch('/fixture-input', { method: 'POST', body: JSON.stringify({ ...command, captureTimeMs: host.hostNow() }) });

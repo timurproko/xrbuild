@@ -182,7 +182,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // cleanup there (focus loss, abandon/navigation/cancel included), retaining original tokens
 // and deadlines. Faults initiate bounded cleanup; verified siblings and already-ended kinds
 // are not re-ended. The pure no-transaction regression and real CEF focus matrix cover this.
-export const REVIEWED_PREREQUISITE_PRODUCER = '68bae9fe4f9e26c600e70e480451064599aaf4c5294afb94f1378eb2d0581868';
+// Reviewed fixture-only continuous live publication in recorded_input_cef_main.cpp:
+// a bounded selected synthetic pose receives a new native capture timestamp at 60 Hz,
+// with explicit Stop. HTTP chooses pose, not historical time; real live-channel support
+// can remain continuous under fixture load. No production source, gate, recipe or resource changes.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'fef4aa4c80ce5af4cd4c57a32455215396c9aedba21232dd457a58bb03c77a84';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
