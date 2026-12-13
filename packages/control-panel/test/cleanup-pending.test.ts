@@ -179,3 +179,18 @@ test('removed rows are bounded tombstones', async t => {
   await recordCleanupOutcome(f.ledger, f.outcome('pending'), { now: f.now });
   assert.deepEqual((await readCleanupLedger(f.ledger)).items.map(item => path.basename(item.path)), ['pending']);
 });
+
+test('the ledger is private local state that Git never tracks', async t => {
+  const f = await fixture(t), repo = path.join(f.base, 'repo'), home = path.join(repo, 'home'), ledger = cleanupLedgerFile(home);
+  const git = (...args: string[]) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+  await fs.mkdir(home, { recursive: true }); git('init', '-q');
+  await recordCleanupOutcome(ledger, f.outcome('a'), { now: f.now });
+  assert.equal(git('status', '--porcelain', '--untracked-files=all').stdout, '');
+  assert.match(await fs.readFile(path.join(repo, '.git', 'info', 'exclude'), 'utf8'), /^\/home\/\.xrb\/maintenance\/$/m);
+  const tracked = path.join(repo, 'other'), trackedLedger = cleanupLedgerFile(tracked);
+  await fs.mkdir(path.dirname(trackedLedger), { recursive: true });
+  await fs.writeFile(path.join(path.dirname(trackedLedger), 'notes.txt'), 'tracked');
+  git('add', '--force', '.');
+  await assert.rejects(recordCleanupOutcome(trackedLedger, f.outcome('a'), { now: f.now }), (e: unknown) => e instanceof CleanupLedgerError && /tracked by Git/.test(e.message));
+  assert.equal(await fs.lstat(trackedLedger).catch(() => null), null);
+});

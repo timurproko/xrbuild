@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { execFileSync } from 'node:child_process';
+import {
+  captureDevelopmentIdentityHome, developmentIdentityRoot, openDevelopmentStore, privateRestriction, verifyDevelopmentStoreIgnore, type PrivateRestriction,
+} from '../src/dev-identity-store.ts';
+import { devSnapshotEnv } from '../src/dev-workspace.ts';
+import { REPO } from '../src/env.ts';
+
+// Store creation adds a local Git exclude rule to the containing repository. Every fixture therefore owns its
+// repository, or proves it is outside any Git working tree; a test never touches this checkout's exclude file.
+async function fixture(t: TestContext) {
+  const candidates = [process.env.XRB_TEST_ROOT, os.tmpdir(), path.join(REPO, '.artifacts')].filter((root): root is string => !!root);
+  let scratch: string | undefined;
+  for (const root of candidates) { await fs.mkdir(root, { recursive: true }); if (!await insideGit(await fs.realpath(root))) { scratch = root; break; } }
+  if (!scratch) throw new Error('No scratch root outside a Git working tree; set XRB_TEST_ROOT to one');
+  const base = await fs.realpath(await fs.mkdtemp(path.join(scratch, 'dev-identity-')));
+  t.after(() => fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const restricted: Array<[string, boolean]> = [];
+  // Records which files are restricted; the real current-user ACL check runs in its own test.
+  const restrict: PrivateRestriction = async (file, options) => { restricted.push([path.relative(base, file), !!options?.create]); };
+  return { base, restrict, restricted };
+}
+async function insideGit(dir: string): Promise<boolean> {
+  for (let current = dir; ; current = path.dirname(current)) {
+    if (await fs.lstat(path.join(current, '.git')).then(() => true, () => false)) return true;
+    if (path.dirname(current) === current) return false;
+  }
+}
+const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } });
+const gitRepository = (dir: string) => {
+  git(dir, 'init', '-q');
+  git(dir, 'config', 'user.email', 'fixture@example.invalid'); git(dir, 'config', 'user.name', 'Fixture');
+};
+
+test('development store selects keys dev under original configured home', async () => {
+  const configured = path.resolve('/configured/xr-home');
+  assert.equal(captureDevelopmentIdentityHome({ XRB_HOME: configured }), configured);
+  assert.equal(captureDevelopmentIdentityHome({}), path.join(os.homedir(), '.xrbuild'));
+  assert.equal(developmentIdentityRoot(configured), path.join(configured, 'keys', 'dev', 'v1'));
+  assert.throws(() => developmentIdentityRoot('relative/home'), /absolute/);
+  // Inside a sandbox HOME/XRB_HOME are the sandbox's: the store is never selected from there, and --workspace,
+  // --from and --source-user-root never reach it.
+  const sandboxEnv = devSnapshotEnv({ root: path.resolve('/dev/xrbuild-0123abcd'), workspace: path.resolve('/dev/xrbuild-0123abcd/workspace'), home: path.resolve('/dev/xrbuild-0123abcd/home') }, { XRB_HOME: configured });
+  assert.throws(() => captureDevelopmentIdentityHome(sandboxEnv), /before entering a development sandbox/);
+});
+
+test('store creation outside Git leaves keys siblings and real signing untouched', async t => {
+  const f = await fixture(t), home = path.join(f.base, 'home');
+  const sibling = path.join(home, 'keys', 'release.txt'), real = path.join(f.base, 'workspace', 'config', 'plugins', 'platform-headset', 'signing', 'com.example.app', 'secret.json');
+  await fs.mkdir(path.dirname(sibling), { recursive: true }); await fs.writeFile(sibling, 'sibling');
+  await fs.mkdir(path.dirname(real), { recursive: true }); await fs.writeFile(real, 'real secret');
+  const siblingStat = await fs.stat(sibling);
+  const store = await openDevelopmentStore(home, { restrict: f.restrict });
+  assert.equal(store.root, path.join(home, 'keys', 'dev', 'v1'));
+  assert.equal(store.git.repository, null);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(store.root, 'store.json'), 'utf8')), { purpose: 'xr-build-development-signing', version: 1 });
+  assert.deepEqual(f.restricted, [[path.join('home', 'keys', 'dev'), true], [path.join('home', 'keys', 'dev', 'v1'), true], [path.join('home', 'keys', 'dev', 'v1', 'store.json'), true]]);
+  // Reopening verifies; it never re-permissions or adopts.
+  f.restricted.length = 0;
+  await openDevelopmentStore(home, { restrict: f.restrict });
+  assert.ok(f.restricted.every(([, create]) => !create));
+  assert.equal(await fs.readFile(sibling, 'utf8'), 'sibling');
+  assert.equal((await fs.stat(sibling)).mode, siblingStat.mode);
+  assert.equal(await fs.readFile(real, 'utf8'), 'real secret');
+  await fs.writeFile(path.join(store.root, 'store.json'), JSON.stringify({ purpose: 'something-else', version: 1 }));
+  await assert.rejects(openDevelopmentStore(home, { restrict: f.restrict }), /another purpose/);
+});
+
+test('development store is conditionally ignored and never tracked', async t => {
+  const f = await fixture(t), repo = path.join(f.base, 'repo'), home = path.join(repo, 'home');
+  await fs.mkdir(home, { recursive: true }); gitRepository(repo);
+  await fs.writeFile(path.join(repo, 'README.md'), 'x'); git(repo, 'add', 'README.md'); git(repo, 'commit', '-qm', 'init');
+  const head = git(repo, 'rev-parse', 'HEAD');
+  const store = await openDevelopmentStore(home, { restrict: f.restrict });
+  assert.equal(path.resolve(store.git.repository!), path.resolve(repo));
+  assert.match(await fs.readFile(path.join(repo, '.git', 'info', 'exclude'), 'utf8'), /^\/home\/keys\/dev\/$/m);
+  await fs.mkdir(path.join(store.root, 'entries', 'a1'), { recursive: true }); await fs.writeFile(path.join(store.root, 'entries', 'a1', 'secret.json'), '{}');
+  assert.equal(git(repo, 'status', '--porcelain', '--untracked-files=all'), '', 'nothing under the store shows up');
+  assert.equal(git(repo, 'diff', '--cached', '--name-only'), '', 'nothing staged');
+  assert.equal(git(repo, 'rev-parse', 'HEAD'), head, 'nothing committed');
+  assert.equal(await fs.lstat(path.join(repo, '.gitignore')).catch(() => null), null, 'no tracked .gitignore written');
+  // Idempotent: the rule is not repeated.
+  await verifyDevelopmentStoreIgnore(home);
+  assert.equal((await fs.readFile(path.join(repo, '.git', 'info', 'exclude'), 'utf8')).match(/\/home\/keys\/dev\//g)?.length, 1);
+});
+
+test('a tracked store path or a negated ignore refuses before anything is written', async t => {
+  const f = await fixture(t), repo = path.join(f.base, 'repo'), home = path.join(repo, 'home');
+  await fs.mkdir(path.join(home, 'keys', 'dev'), { recursive: true }); gitRepository(repo);
+  await fs.writeFile(path.join(home, 'keys', 'dev', 'tracked.txt'), 'x'); git(repo, 'add', '.');
+  await assert.rejects(openDevelopmentStore(home, { restrict: f.restrict }), /tracked by Git/);
+  assert.equal(await fs.lstat(path.join(home, 'keys', 'dev', 'v1')).catch(() => null), null);
+  git(repo, 'rm', '-q', '--cached', 'home/keys/dev/tracked.txt');
+  await fs.rm(path.join(home, 'keys', 'dev', 'tracked.txt'));
+  // A higher-precedence tracked negation would re-admit future entries: exclusion cannot be proven.
+  // Git cannot re-include a file below an excluded folder, but a higher-precedence folder negation re-admits it.
+  await fs.writeFile(path.join(repo, '.gitignore'), '!/home/keys/dev/\n');
+  await assert.rejects(openDevelopmentStore(home, { restrict: f.restrict }), /Could not exclude/);
+  assert.equal(await fs.lstat(path.join(home, 'keys', 'dev', 'v1')).catch(() => null), null);
+  assert.equal(f.restricted.length, 0);
+});
+
+test('a home inside a linked worktree uses that repository\'s local exclude', async t => {
+  const f = await fixture(t), repo = path.join(f.base, 'main');
+  await fs.mkdir(repo); gitRepository(repo);
+  await fs.writeFile(path.join(repo, 'a'), 'a'); git(repo, 'add', 'a'); git(repo, 'commit', '-qm', 'init');
+  const linked = path.join(f.base, 'linked');
+  git(repo, 'worktree', 'add', '-q', linked);
+  const home = path.join(linked, 'nested', 'home');
+  const store = await openDevelopmentStore(home, { restrict: f.restrict });
+  assert.equal(path.resolve(store.git.repository!), path.resolve(linked));
+  assert.match(await fs.readFile(store.git.excludeFile!, 'utf8'), /^\/nested\/home\/keys\/dev\/$/m);
+  assert.equal(git(linked, 'status', '--porcelain', '--untracked-files=all'), '');
+});
+
+test('linked parents refuse the store', async t => {
+  const f = await fixture(t), target = path.join(f.base, 'elsewhere'), home = path.join(f.base, 'home');
+  await fs.mkdir(target); await fs.mkdir(home);
+  await fs.symlink(target, path.join(home, 'keys'), 'junction');
+  await assert.rejects(openDevelopmentStore(home, { restrict: f.restrict }), /plain directory parents/);
+  assert.deepEqual(await fs.readdir(target), []);
+});
+
+test('the default restriction makes new store folders private to the current user', async t => {
+  const f = await fixture(t), home = path.join(f.base, 'home');
+  const store = await openDevelopmentStore(home, { restrict: privateRestriction });
+  await privateRestriction(store.root);
+  await privateRestriction(path.join(store.root, 'store.json'));
+  const open = path.join(f.base, 'open');
+  await fs.mkdir(open);
+  if (process.platform !== 'win32') { await fs.chmod(open, 0o755); await assert.rejects(privateRestriction(open), /current user/); }
+});
+
+test('a home Git already ignores gets no new exclude rule', async t => {
+  const f = await fixture(t), repo = path.join(f.base, 'repo'), home = path.join(repo, 'ignored', 'home');
+  await fs.mkdir(home, { recursive: true }); gitRepository(repo);
+  await fs.writeFile(path.join(repo, '.gitignore'), '/ignored/\n');
+  const before = await fs.readFile(path.join(repo, '.git', 'info', 'exclude'), 'utf8').catch(() => '');
+  const store = await openDevelopmentStore(home, { restrict: f.restrict });
+  assert.equal(store.git.excludeFile, undefined);
+  assert.equal(await fs.readFile(path.join(repo, '.git', 'info', 'exclude'), 'utf8').catch(() => ''), before);
+});

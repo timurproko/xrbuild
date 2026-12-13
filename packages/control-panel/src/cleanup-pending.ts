@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { readOwnedLock } from './owned-lock.ts';
+import { plainDirectoryParents, privateRestriction, protectFromGit, type PrivateRestriction } from './private-storage.ts';
 
 export const CLEANUP_LEDGER_VERSION = 1;
 export const CLEANUP_RESULTS = ['removed', 'kept', 'failed'] as const;
@@ -82,10 +83,7 @@ export class CleanupLedgerError extends Error {
 export function cleanupLedgerFile(home: string): string {
   return path.join(path.resolve(home), '.xrb', 'maintenance', 'cleanup-pending-v1.json');
 }
-/** The selected original home: configured XRB_HOME, otherwise the user's `.xrbuild`. */
-export function originalXrbuildHome(env: NodeJS.ProcessEnv = process.env): string {
-  return path.resolve(env.XRB_HOME || path.join(os.homedir(), '.xrbuild'));
-}
+export { originalXrbuildHome } from './private-storage.ts';
 
 const canonical = (file: string) => process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file);
 const strictlyInside = (root: string, file: string) => {
@@ -136,9 +134,29 @@ async function writeLedger(file: string, ledger: CleanupLedger): Promise<void> {
 
 const LOCK_WAIT_MS = 10_000;
 /** Serializes every read-modify-write so concurrent cleaners never lose each other's items. */
-async function withLedger<T>(file: string, change: (ledger: CleanupLedger) => T | Promise<T>): Promise<T> {
+const protectedFolders = new Set<string>();
+/**
+ * Private local state: plain parents, never tracked or left unignored by a containing Git working tree, and a
+ * current-user-only folder (created restricted, otherwise verified, never re-permissioned). Checked once per process.
+ */
+async function protectLedgerFolder(file: string, restrict: PrivateRestriction): Promise<void> {
   const directory = path.dirname(file);
-  await fs.mkdir(directory, { recursive: true, mode: 0o700 }).catch(e => { throw new CleanupLedgerError(`Cleanup ledger folder cannot be created (${sanitizeCleanupError(e)})`, directory); });
+  if (protectedFolders.has(canonical(directory))) return;
+  try {
+    await plainDirectoryParents(directory);
+    // The selected home is two levels above `.xrb/maintenance`; other ledger locations protect their own folder.
+    const home = path.basename(directory) === 'maintenance' && path.basename(path.dirname(directory)) === '.xrb' ? path.dirname(path.dirname(directory)) : path.dirname(directory);
+    await protectFromGit(home, directory, [path.basename(file), `${path.basename(file)}.lock`]);
+    await fs.mkdir(path.dirname(directory), { recursive: true });
+    const created = await fs.mkdir(directory, { mode: 0o700 }).then(() => true, (e: NodeJS.ErrnoException) => { if (e.code === 'EEXIST') return false; throw e; });
+    await restrict(directory, { create: created });
+  } catch (e) { throw new CleanupLedgerError(`Cleanup ledger folder is not private local state (${sanitizeCleanupError(e)})`, directory); }
+  protectedFolders.add(canonical(directory));
+}
+
+async function withLedger<T>(file: string, change: (ledger: CleanupLedger) => T | Promise<T>, restrict: PrivateRestriction = privateRestriction): Promise<T> {
+  const directory = path.dirname(file);
+  await protectLedgerFolder(file, restrict);
   const lock = `${file}.lock`, deadline = Date.now() + LOCK_WAIT_MS;
   let handle: fs.FileHandle | undefined;
   while (!handle) {
@@ -203,7 +221,11 @@ function apply(ledger: CleanupLedger, outcome: CleanupOutcome, now: number): Pen
   return { ...record };
 }
 
-export interface LedgerOptions { now?: () => number }
+export interface LedgerOptions {
+  now?: () => number;
+  /** Private-folder check; defaults to current-user-only ACL or 0700. */
+  restrict?: PrivateRestriction;
+}
 
 /**
  * Records attempt results. Removed items become tombstones; kept and failed items stay pending. Throws
@@ -216,7 +238,7 @@ export async function recordCleanupOutcomes(file: string, outcomes: readonly Cle
     const records = outcomes.map(outcome => apply(ledger, outcome, now));
     pruneTombstones(ledger, now);
     return records;
-  });
+  }, options.restrict);
 }
 export async function recordCleanupOutcome(file: string, outcome: CleanupOutcome, options: LedgerOptions = {}): Promise<PendingRecord> {
   return (await recordCleanupOutcomes(file, [outcome], options))[0];
@@ -287,20 +309,20 @@ export async function retryPendingCleanup(file: string, executors: Readonly<Reco
       }
       pruneTombstones(current, now);
       return { ...stored };
-    });
+    }, options.restrict);
     if (record) records.push(record);
   }
   return { records, escalations };
 }
 
 /** Marks an escalation as shown. A changed item has a new fingerprint and is escalated again. */
-export async function acknowledgeCleanupEscalation(file: string, id: string, fingerprint: string): Promise<boolean> {
+export async function acknowledgeCleanupEscalation(file: string, id: string, fingerprint: string, options: LedgerOptions = {}): Promise<boolean> {
   return withLedger(file, ledger => {
     const item = ledger.items.find(candidate => candidate.id === id);
     if (!item?.escalation || item.escalation.fingerprint !== fingerprint) return false;
     item.escalation.notified = true;
     return true;
-  });
+  }, options.restrict);
 }
 
 export interface PendingCleanupRow {
