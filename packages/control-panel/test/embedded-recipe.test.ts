@@ -43,7 +43,8 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
  *   admission changes; what is copied, installed or built is unchanged, so built output cannot differ.
  */
 // Combined settings-default fixes, plugin API environment and published imports preserve generated app output.
-const RECORDED = { recipe: 1, files: '870d61d16fb6685796f4b0f01822ce9bc78163e0271303426061ba5532e67e97' };
+// service-artifacts.ts: a recorded runtime that was deleted is reported as needing a build; built output is unchanged.
+const RECORDED = { recipe: 1, files: '8909f0729ebfcb658137a7ebf80084255d1b7a2f53b0a910494202cec9d585a5' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

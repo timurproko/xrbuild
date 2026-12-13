@@ -265,7 +265,9 @@ run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: 
   `switch`, with ordered `{ value, label }` options (or a core option source) and a default of the control's type.
   Undeclared policies default to: in presets, shown as a chip, in the Run fields. A forced value must be one the
   parameter accepts (its options, distinct); `defaultSource` is only a switch's. `tooltipWhen` replaces the tooltip
-  while its condition holds; a `live` switch shows the running app's reported value while it runs.
+  while its condition holds; a `live` switch shows the running app's reported value while it runs. A switch whose off
+  position is itself a choice declares `offLabel`, its chip while off (Desktop and Browser's 2D switch reads 3D).
+  `emptyLabel` is still accepted from earlier declarations and ignored: an empty multi-select shows no chip.
 - Conditions (`visibleWhen`, `disabledWhen`, `forced`, `tooltipWhen`, option `availableWhen`, tab `visibleWhen`) are data only:
   `equals`, `includes`, `all`, `any`, `not` over declared parameters, core-registered facts and declared capabilities.
   References must exist and must not form a cycle. The `surface` fact is the tab the app's settings are shown on:
@@ -292,11 +294,12 @@ owner is back. Owner-qualified records are new: an older XR Build reports a stor
 after saving a plugin platform preset is not supported (delete that preset first).
 
 The page now consumes that same checked declaration for fields, feature tabs, preset lifecycle, current values,
-application, defaults, selected/Custom state and summary chips. Summaries use effective values in declaration order:
-visible true switches show their label, false or hidden switches show nothing, choices use their selected labels,
-and `summary: false` excludes a parameter (Dev server stays outside presets and chips). A plugin's owner-qualified
-record does not need a separate chip renderer. Display source chips retain existing monitor/provider names and cached
-loading fallbacks; unavailable field wording and the disabled-provider Fullscreen difference remain per-consumer
+application, defaults, selected/Custom state and summary chips. Summaries use effective values in declaration order
+and name only what is selected: visible true switches show their label, false switches their `offLabel` if declared,
+hidden switches nothing; choices use their selected labels and an empty multi-select shows nothing; `summary: false`
+excludes a parameter (Dev server stays outside presets and chips). A plugin's owner-qualified record does not need a
+separate chip renderer. Display source chips use monitor names and a provider's screen name without its default mode
+(the 2D/3D chip names the mode), with cached loading fallbacks; unavailable field wording and the disabled-provider Fullscreen difference remain per-consumer
 compatibility behavior. Actual launch guards and backend dispatch remain explicit; this does not add Headset Run
 support or change packaging/publication policy.
 
@@ -316,7 +319,8 @@ parameters: [
 
 The platform declaration supplies both Run fields and the Run adjustment dialog. The unchanged **Save preset** dialog
 chooses a name/destination for those current values. Both parameters participate in persistence, restore, Custom,
-reset and chips automatically: dropdowns use selected labels; switches emit only their label while visible and true.
+reset and chips automatically: dropdowns use selected labels; switches emit their label while visible and true, and
+their `offLabel`, if declared, while visible and false.
 Dropdowns occupy the existing row before the switch line; chips follow declaration order. Values use
 `plugins.<platform>.run.<id>` and the owner-qualified preset format above; do not claim a core binding or another owner.
 Use `preset: false` or `summary: false` only when intentionally excluding a parameter from those consumers.

@@ -24,7 +24,7 @@ test('a missing display provider reads "(unavailable)" in Run and the Run dialog
     const run = await evaluate(field('#settings')) as any;
     assert.equal(run.label, 'missing-display (unavailable)', 'Run names the missing provider as main does');
     assert.equal(run.offered.includes('missing-display'), false, 'the missing provider is not offered');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent)`), ['missing-display', 'Mouse, Keyboard', 'Fullscreen'], 'chips retain their own fallback text and forced Fullscreen, not the unavailable field label');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent)`), ['missing-display', 'Mouse, Keyboard', 'Fullscreen', '3D'], 'chips retain their own fallback text and forced Fullscreen, not the unavailable field label');
     await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
     await until(`!!${field('.run-adjust-dialog')}`);
     const dialog = await evaluate(field('.run-adjust-dialog')) as any;

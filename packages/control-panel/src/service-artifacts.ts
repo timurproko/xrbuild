@@ -104,7 +104,9 @@ export async function embeddedServiceReadiness(core: string, workspace: string):
   if (saved.status !== 'complete' || typeof saved.runtime !== 'string' || !/^build\/embedded\/e-[a-f0-9]{20}\/w-[a-zA-Z0-9]{6}\/workspace$/.test(saved.runtime)
     || typeof saved.output !== 'string' || !/^[a-f0-9]{64}$/.test(saved.output)) throw new Error('Application component state is incomplete or belongs to another source; inspect preserved state before retrying Rebuild');
   const expected = canonicalFuturePath(path.join(workspace, 'build', 'embedded', path.basename(state)));
-  const runtime = await containedPath(canonicalFuturePath(workspace), saved.runtime);
+  // A recorded runtime that was deleted afterwards is a stale record, not unsafe state: Rebuild replaces it.
+  const runtime = await containedPath(canonicalFuturePath(workspace), saved.runtime).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+  if (!runtime) return { root: null, installed: true, needsBuild: true };
   if (!withinRoot(expected, runtime) || await installedFingerprint(runtime) !== saved.output) throw new Error('Installed application component output changed or is unsafe; inspect preserved files before retrying Rebuild');
   return { root: runtime, installed: true, needsBuild: saved.inputs !== await sourceFingerprint(core) };
 }

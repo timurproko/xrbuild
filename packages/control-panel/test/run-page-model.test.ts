@@ -33,7 +33,7 @@ test('summary composition preserves literal page chip contexts and returns cache
   assert.deepEqual(runSummaryDisplays(view(BROWSER)), []);
   assert.deepEqual(runSummaryDisplays(view(HEADSET)), []);
   assert.deepEqual(runSummary(v, { providers: [{ role: 'display', name: 'stereo-panel', screenName: 'Wall', displayMode: '3D' }] }), {
-    tags: ['Wall (3D)', 'Mouse, Keyboard', 'Fullscreen'], remember: [{ display: 'stereo-panel', label: 'Wall (3D)' }],
+    tags: ['Wall', 'Mouse, Keyboard', 'Fullscreen', '3D'], remember: [{ display: 'stereo-panel', label: 'Wall' }],
   });
 });
 

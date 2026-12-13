@@ -53,6 +53,8 @@ export interface RunSwitchParameterV1 extends RunParameterBaseV1 {
   default?: boolean;
   /** While the app runs, the switch shows the value the running app reports (e.g. a view it can switch live). */
   live?: boolean;
+  /** The summary chip while the switch is off, for a switch whose off position is itself a choice (2D off is 3D). */
+  offLabel?: string;
   forced?: { when: RunConditionV1; value: boolean; reason: string };
 }
 export interface RunDropdownParameterV1 extends RunParameterBaseV1 {
@@ -67,6 +69,7 @@ export interface RunMultiSelectParameterV1 extends RunParameterBaseV1 {
   options?: RunOptionV1[];
   optionSource?: RunOptionSourceV1;
   default?: string[];
+  /** @deprecated Accepted from earlier declarations and ignored: an empty choice shows no summary chip. */
   emptyLabel?: string;
   forced?: { when: RunConditionV1; value: string[]; reason: string };
 }

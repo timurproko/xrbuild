@@ -341,7 +341,7 @@ Each supported platform SHALL have one ordered, checked Run declaration covering
 #### Scenario: Page summary consumes declared observations
 - **WHEN** Desktop, Browser or Headset Run values are summarized
 - **THEN** the checked owner's effective values and declaration determine chip text, order and visibility without per-platform chip lists
-- **AND** true visible switches emit only their label, false or hidden switches emit nothing, selected choice labels and empty-input wording remain exact, and Dev server never emits a chip
+- **AND** true visible switches emit their label, false visible switches emit their declared off label or nothing, hidden switches and empty choices emit nothing, selected choice labels remain exact, and Dev server never emits a chip
 
 #### Scenario: Summary and field availability remain consumer-specific
 - **WHEN** a saved display is unavailable, providers are loading or unavailable Hands is retained in the manifest
@@ -513,7 +513,7 @@ Adding an admitted switch or dropdown to a platform's public Run declaration SHA
 #### Scenario: New conditional controls
 - **WHEN** a discovered public packager declares a new switch and a dropdown whose visibility depends on that switch
 - **THEN** Run and its adjustment dialog use the declared labels, options, defaults, order and visibility condition
-- **AND** a visible true switch emits only its label, a false or hidden switch emits nothing, and a visible dropdown emits its selected value label
+- **AND** a visible true switch emits its label, a false switch without a declared off label or a hidden switch emits nothing, and a visible dropdown emits its selected value label
 
 #### Scenario: Shared Save preset dialog stays unchanged
 - **WHEN** the person saves the current declared Run values as a new preset
@@ -529,3 +529,31 @@ Adding an admitted switch or dropdown to a platform's public Run declaration SHA
 - **WHEN** a saved display has a prototype-property name, no installed provider and no own cached name
 - **THEN** its chip uses the saved raw display ID rather than an inherited property
 - **AND** an own cached provider name still supplies the existing loading fallback
+
+### Requirement: Run summary chips name only selected values
+
+The Run preset summary SHALL show chips only for values the person selected. An empty Input SHALL show no chip, while its selector still reads None. A switch MAY declare an off label shown while it is off; the Desktop and Browser 2D switch SHALL read 2D or 3D. A display provider's chip SHALL name its screen without its default mode.
+
+#### Scenario: No input selected
+- **WHEN** an app's Run Input is None on Desktop, Browser or Headset
+- **THEN** the summary shows no input chip
+- **AND** the Input selector and the saved inputs are unchanged
+
+#### Scenario: Inputs selected
+- **WHEN** Mouse and Keyboard are the selected inputs
+- **THEN** the summary shows one Mouse, Keyboard chip in declaration order
+
+#### Scenario: The active view mode
+- **WHEN** the 2D switch is on or off on Desktop or Browser
+- **THEN** the summary shows 2D or 3D respectively
+- **AND** the switch, its saved preference and what Run starts behave as before
+
+#### Scenario: A 3D display provider shown in 2D
+- **WHEN** a display provider whose default mode is 3D is selected and the 2D switch is on
+- **THEN** the display chip names the provider's screen without its mode and the mode chip reads 2D
+- **AND** the Display selector still names the provider with its mode
+
+#### Scenario: Earlier declarations stay valid
+- **WHEN** a platform declaration still carries `emptyLabel` on a multi-select
+- **THEN** it passes validation and the label is never shown
+- **AND** an off label on a control other than a switch is refused

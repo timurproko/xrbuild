@@ -212,6 +212,26 @@ cmake --build plugins/<p>/build --config Release
 
 ## Run
 
+### Start a dev environment
+
+To run the control panel on an isolated copy of the private `.xrbuild/` workspace, with its projects, run from the
+main checkout (a linked worktree gets a copy of its own):
+
+```text
+pnpm install --frozen-lockfile
+pnpm panel:dev --open
+```
+
+The first launch creates the copy in `~/.xrbuild-dev/<checkout-folder>-<hash>` and builds what it lacks, which can
+take about ten minutes; later launches reuse it with its settings. The panel opens on `http://127.0.0.1:5192`. If
+that port is in use, the launcher stops nothing and exits; when the panel there already serves the same copy, use it.
+Starting `packages/control-panel/src/server.ts` directly is not the same: it creates no copy and serves only the
+workspace it is given, so an empty folder shows only the bundled apps. See
+[Start a dev environment](docs/development.md#start-a-dev-environment) for the details and how to check that the
+expected projects appear.
+
+### Control panel and host
+
 Start the control panel (no console window; a second start only opens the running panel):
 
 ```text

@@ -529,3 +529,38 @@ test('Rebuild all prepares components and compiles the host and plugins although
   const after = f.counts(); await rebuild(f, { all: false });
   assert.deepEqual(f.counts(), after);
 });
+
+// XRBU-10: a recorded complete build whose build/embedded folder was deleted showed a raw ENOENT on Install and Rebuild.
+test('a recorded runtime that no longer exists needs a build instead of failing readiness', async t => {
+  const f = await components(t);
+  await fs.rm(path.join(f.user, 'build', 'embedded'), { recursive: true });
+  const state = await embeddedServiceReadiness(f.core, f.user);
+  assert.deepEqual({ installed: state.installed, needsBuild: state.needsBuild, root: state.root }, { installed: true, needsBuild: true, root: null });
+});
+
+test('Install is admitted while plugin services are pending, and Rebuild then restores a deleted runtime', async t => {
+  const f = await components(t);
+  await fs.rm(path.join(f.user, 'build', 'embedded'), { recursive: true });
+  const restarted = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  t.after(() => restarted.close());
+  await restarted.panel.loadInitialServices();
+  restarted.panel.desktopSetup.isBusy = async () => false;
+  restarted.panel.rebuildDeps.setupServices = (c, w, job) => setupEmbeddedServices(c, w, { ...f.ctx, line: job.line });
+  restarted.panel.rebuildDeps.rebuildNative = async () => ({}) as never;
+  const status = { revision: 'r1', steps: [{ action: 'native-deps', state: 'missing' }], canBuild: false, busy: false, supported: true };
+  restarted.panel.desktopSetup.check = async () => status as never;
+  restarted.panel.desktopSetup.install = async () => ({ restartRequired: false, status } as never);
+  await new Promise<void>(resolve => restarted.server.listen(restarted.port, '127.0.0.1', resolve));
+  const post = async (route: string, body?: unknown) => {
+    const response = await fetch(new URL(route, restarted.url), { method: 'POST', headers: { origin: new URL(restarted.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+    return { status: response.status, body: await response.json() as any };
+  };
+  const install = await post('/api/host/setup', { action: 'native-deps', revision: 'r1', confirm: true });
+  assert.equal(install.status, 202, JSON.stringify(install.body));
+  await restarted.panel.jobs.wait(restarted.panel.jobs.get(install.body.id)!);
+  const rebuild = await post('/api/host/rebuild');
+  assert.equal(rebuild.status, 202, JSON.stringify(rebuild.body));
+  const done = await restarted.panel.jobs.wait(restarted.panel.jobs.get(rebuild.body.id)!);
+  assert.equal(done.state, 'done', done.lines.join('\n'));
+  assert.equal((await embeddedServiceReadiness(f.core, f.user)).needsBuild, false);
+});

@@ -165,18 +165,18 @@ for (const row of BASELINE_PAGE_CHIPS) test(`literal page chip context: ${row.na
 });
 test('actual page keeps an uncached prototype-named display ID, while own cached names still win', () => {
   const uncached = fixture({ display: 'constructor' });
-  assert.deepEqual(chips(uncached), ['constructor', 'Mouse, Keyboard', 'Fullscreen']);
+  assert.deepEqual(chips(uncached), ['constructor', 'Mouse, Keyboard', 'Fullscreen', '3D']);
   assert.deepEqual(uncached.trace, []);
   const cached = fixture({ display: 'constructor' }, { prefs: { 'panel.displayLabel.constructor': 'Saved screen' } });
-  assert.deepEqual(chips(cached), ['Saved screen', 'Mouse, Keyboard', 'Fullscreen']);
+  assert.deepEqual(chips(cached), ['Saved screen', 'Mouse, Keyboard', 'Fullscreen', '3D']);
 });
 
 test('literal provider label cache: remember a known name, then keep it while providers load', () => {
   const f = fixture({ display: 'stereo-panel' }, { providers: [{ role: 'display', name: 'stereo-panel', screenName: 'Wall', displayMode: '3D' }] });
-  assert.deepEqual(chips(f), ['Wall (3D)', 'Mouse, Keyboard', 'Fullscreen']);
-  assert.deepEqual(f.trace, [['set', 'panel.displayLabel.stereo-panel', 'Wall (3D)']]);
+  assert.deepEqual(chips(f), ['Wall', 'Mouse, Keyboard', 'Fullscreen', '3D']);
+  assert.deepEqual(f.trace, [['set', 'panel.displayLabel.stereo-panel', 'Wall']]);
   f.plugins.providers = [];
-  assert.deepEqual(chips(f), ['Wall (3D)', 'Mouse, Keyboard', 'Fullscreen']);
+  assert.deepEqual(chips(f), ['Wall', 'Mouse, Keyboard', 'Fullscreen', '3D']);
 });
 
 test('Auto cursor preview uses backend model values, not an owner-qualified preset or similarly named plugin parameter', () => {

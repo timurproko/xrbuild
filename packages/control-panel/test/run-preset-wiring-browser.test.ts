@@ -38,13 +38,13 @@ test('Desktop preset menu selects, deletes to Custom and resets through the decl
     await until(`document.querySelector('button.proj[data-id="launcher"]').getAttribute('aria-current')==='true' && !!document.querySelector('#act-fullscreen') && !!document.querySelector('.run-settings-group [name="runPreset"]')`);
     await evaluate(`document.querySelector('#act-fullscreen').click()`);
     await until(`document.querySelector('#act-fullscreen').checked`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent).slice(1)`), ['Mouse', 'Fullscreen']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent).slice(1)`), ['Mouse', 'Fullscreen', '3D']);
     await openMenu();
     await until(`!!document.querySelector('.run-presets [data-preset-id="${id}"]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-id="${id}"]').click()`);
     await until(`document.querySelector('.run-settings-group [name="runPreset"]').value==='${id}' && !document.querySelector('#act-fullscreen').checked`);
     assert.deepEqual((await f.get()).manifest.inputs, ['mouse']);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent).slice(1)`), ['Mouse'], 'applying the preset removes false switch chips');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent).slice(1)`), ['Mouse', '3D'], 'applying the preset removes false switch chips');
 
     await openMenu();
     await until(`document.querySelector('.run-presets [data-preset-id="${id}"]')?.getAttribute('aria-checked')==='true'`);

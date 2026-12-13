@@ -21,7 +21,7 @@ test('Desktop Run fields and saved preset survive reload and a Build surface swi
     const chips = () => evaluate(`[...document.querySelectorAll('.run-settings-group .run-chips .state:not([aria-label="All values"])')].map(e=>e.textContent)`);
     await load();
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#settings .runtime-settings [data-run-param]')].map(e=>e.dataset.runParam)`), ['display', 'inputs', 'fullscreen', 'flat']);
-    assert.deepEqual(await chips(), ['Primary monitor', 'Mouse, Keyboard']);
+    assert.deepEqual(await chips(), ['Primary monitor', 'Mouse, Keyboard', '3D']);
     await evaluate(`document.querySelector('#act-fullscreen').click()`);
     await until(`document.querySelector('#act-fullscreen')?.checked && document.querySelector('.run-chips').textContent.includes('Fullscreen')`);
     await evaluate(`document.querySelector('.run-presets [data-presets-button]').click()`);
@@ -35,7 +35,7 @@ test('Desktop Run fields and saved preset survive reload and a Build surface swi
     await until(`document.querySelector('.run-settings-group [name="runPreset"]').value===${JSON.stringify(preset.id)}`);
     await load();
     await until(`document.querySelector('.run-settings-group [name="runPreset"]').value===${JSON.stringify(preset.id)}`);
-    assert.deepEqual(await chips(), ['Primary monitor', 'Mouse, Keyboard', 'Fullscreen']);
+    assert.deepEqual(await chips(), ['Primary monitor', 'Mouse, Keyboard', 'Fullscreen', '3D']);
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
     await until(`document.querySelector('[data-surface="build"][aria-selected="true"]') && !!document.querySelector('[data-choice="host:"][aria-pressed="true"]')`);
     assert.equal(await evaluate(`document.querySelector('.run-settings-group [name="runPreset"]').value`), preset.id);

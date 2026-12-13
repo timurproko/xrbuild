@@ -164,7 +164,7 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
 
   const parameters = d.parameters.map(p => {
     const at = `parameter ${p.id}`;
-    for (const key of unknownKeys(p, ['id', 'label', 'control', 'options', 'optionSource', 'default', 'defaultSource', 'emptyLabel', 'tooltip', 'tooltipWhen', 'live', 'visibleWhen', 'disabledWhen', 'forced', 'preset', 'summary', 'placement', 'binding', 'record'])) fail(`unknown field ${at}.${key}`);
+    for (const key of unknownKeys(p, ['id', 'label', 'control', 'options', 'optionSource', 'default', 'defaultSource', 'emptyLabel', 'offLabel', 'tooltip', 'tooltipWhen', 'live', 'visibleWhen', 'disabledWhen', 'forced', 'preset', 'summary', 'placement', 'binding', 'record'])) fail(`unknown field ${at}.${key}`);
     if (!label(p.label)) fail(`${at} needs a label of 1 to 80 printable characters`);
     if (!RUN_PARAMETER_CONTROLS.includes(p.control)) fail(`${at} control must be ${RUN_PARAMETER_CONTROLS.join(', ')}`);
     const choice = p.control === 'dropdown' || p.control === 'multi-select';
@@ -202,7 +202,9 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
         || !p.default.every(v => typeof v === 'string' && (values ? values.has(v) : VALUE.test(v))))) fail(`${at} default must list distinct options`);
       fallback = p.default ?? [];
     }
+    // Still accepted from earlier declarations, never shown: an empty choice has no chip.
     if (p.emptyLabel !== undefined && (p.control !== 'multi-select' || !label(p.emptyLabel))) fail(`${at} emptyLabel is only a multi-select's label`);
+    if (p.offLabel !== undefined && (p.control !== 'switch' || !label(p.offLabel))) fail(`${at} offLabel is only a switch's label`);
     if (p.tooltip !== undefined && !text(p.tooltip)) fail(`${at} tooltip must be printable text`);
     if (p.tooltipWhen !== undefined) {
       if (!Array.isArray(p.tooltipWhen) || p.tooltipWhen.length > 8) fail(`${at} tooltipWhen must list at most 8 rules`);
@@ -241,7 +243,7 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
       id: p.id, label: p.label, control: p.control,
       ...(p.options !== undefined ? { options: p.options } : {}), ...(p.optionSource !== undefined ? { optionSource: p.optionSource } : {}),
       default: fallback, ...(p.defaultSource !== undefined ? { defaultSource: p.defaultSource } : {}),
-      ...(p.emptyLabel !== undefined ? { emptyLabel: p.emptyLabel } : {}), ...(p.tooltip !== undefined ? { tooltip: p.tooltip } : {}),
+      ...(p.offLabel !== undefined ? { offLabel: p.offLabel } : {}), ...(p.tooltip !== undefined ? { tooltip: p.tooltip } : {}),
       ...(p.tooltipWhen !== undefined ? { tooltipWhen: p.tooltipWhen } : {}), ...(p.live ? { live: true } : {}),
       ...(p.visibleWhen !== undefined ? { visibleWhen: p.visibleWhen } : {}), disabledWhen: p.disabledWhen ?? [],
       ...(p.forced !== undefined ? { forced: p.forced } : {}),
