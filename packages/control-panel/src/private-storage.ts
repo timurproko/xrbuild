@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { createHash, randomUUID } from 'node:crypto';
 
 const exec = promisify(execFile);
 
@@ -115,3 +116,90 @@ foreach($r in $a.GetAccessRules($true,$true,[System.Security.Principal.SecurityI
   }
 };
 
+
+// ---- Exclusive lock files for short private-state transactions ----------------------------------------------------
+
+interface LockOwner { pid: number; token: string; started: string }
+const lockAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
+/** A complete lock or takeover file, published at once by hard-linking a fully written private temporary file. */
+async function publishOwner(file: string, owner: LockOwner): Promise<'created' | 'exists'> {
+  const temporary = `${file}.${owner.pid}.${owner.token.slice(0, 8)}.new`;
+  await fs.writeFile(temporary, JSON.stringify(owner), { flag: 'wx', mode: 0o600 });
+  try { await fs.link(temporary, file); return 'created'; }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') return 'exists'; throw e; }
+  finally { await fs.unlink(temporary).catch(() => {}); } // our own temporary; the published name holds the bytes
+}
+/** Name, identity and bytes of the current lock, or null when absent. */
+async function observe(file: string): Promise<{ key: string; owner: LockOwner | null; ageMs: number } | null> {
+  const stat = await fs.lstat(file, { bigint: true }).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+  if (!stat) return null;
+  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Lock is not a plain file: ${file}`);
+  const text = await fs.readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+  if (text === null) return null;
+  let owner: LockOwner | null = null;
+  // Older writers recorded only their process; liveness still decides for them.
+  try { const value = JSON.parse(text); if (Number.isSafeInteger(value?.pid) && value.pid > 0) owner = value; } catch { /* incomplete creation from an older writer */ }
+  return { key: `${stat.dev}:${stat.ino}:${stat.mtimeNs}:${text}`, owner, ageMs: Date.now() - Number(stat.mtimeMs) };
+}
+/** An empty or torn lock (interrupted older creation) is abandoned once no live writer can still be completing it. */
+const INCOMPLETE_LOCK_MS = 30_000;
+const abandoned = (seen: { owner: LockOwner | null; ageMs: number }) => seen.owner ? !lockAlive(seen.owner.pid) : seen.ageMs > INCOMPLETE_LOCK_MS;
+const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+
+/**
+ * Takes over an abandoned lock. Every takeover of one exact abandoned lock goes through a takeover file named after
+ * that lock's identity and bytes, so exactly one live writer may remove it; a takeover whose writer died is itself
+ * superseded by a deeper takeover file. The winner re-checks the lock is still the same abandoned one before removing it.
+ */
+async function takeOver(file: string, stale: string, self: LockOwner): Promise<void> {
+  let name = `${file}.takeover-${hash(stale)}`;
+  const superseded: string[] = [];
+  for (let depth = 0; depth < 32; depth++) {
+    if (await publishOwner(name, { ...self, token: randomUUID() }) === 'created') {
+      try {
+        const now = await observe(file);
+        if (now?.key === stale) await fs.unlink(file);
+        // Takeover files of writers that died during this same takeover are now meaningless.
+        for (const old of superseded) { const holder = await observe(old).catch(() => null); if (holder && abandoned(holder)) await fs.unlink(old).catch(() => {}); }
+      } finally { await fs.unlink(name).catch(() => {}); } // our own takeover file
+      return;
+    }
+    const holder = await observe(name);
+    if (!holder) continue;              // finished meanwhile: retry the same name
+    if (!abandoned(holder)) return;     // a live writer is taking over: wait for it
+    superseded.push(name);
+    name = `${file}.takeover-${hash(stale + holder.key)}`;
+  }
+}
+
+export interface ExclusiveLock { release(): Promise<void> }
+/**
+ * Takes `file` exclusively, publishing complete ownership metadata atomically, and recovers a lock whose writer is no
+ * longer running (or an incomplete one left by an interrupted creation). A live owner's lock is never removed: after
+ * `waitMs` this fails with a named error. Release removes the lock only while it is still this writer's.
+ */
+export async function takeExclusiveLock(file: string, { waitMs = 10_000, describe = 'Private state' }: { waitMs?: number; describe?: string } = {}): Promise<ExclusiveLock> {
+  const self: LockOwner = { pid: process.pid, token: randomUUID(), started: new Date().toISOString() };
+  const directory = path.dirname(file), base = path.basename(file);
+  // Temporaries of interrupted writers are named by their process; the published lock is unaffected by them.
+  for (const name of await fs.readdir(directory).catch(() => [] as string[])) {
+    const match = name.startsWith(`${base}.`) && /\.(\d+)\.[0-9a-f]{8}\.new$/.exec(name);
+    if (match && Number(match[1]) !== process.pid && !lockAlive(Number(match[1]))) await fs.unlink(path.join(directory, name)).catch(() => {});
+  }
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    if (await publishOwner(file, self) === 'created') break;
+    const seen = await observe(file);
+    if (seen && abandoned(seen)) { await takeOver(file, seen.key, self); continue; }
+    if (Date.now() > deadline) throw new Error(seen?.owner ? `${describe} is in use by process ${seen.owner.pid}: ${file}` : `${describe} is being locked by another writer: ${file}`);
+    await new Promise(resolve => setTimeout(resolve, 20 + Math.random() * 40));
+  }
+  const mine = await fs.lstat(file, { bigint: true });
+  return {
+    async release() {
+      const now = await observe(file);
+      const current = await fs.lstat(file, { bigint: true }).catch(() => null);
+      if (now?.owner?.token === self.token && current?.ino === mine.ino && current.dev === mine.dev) await fs.unlink(file);
+    },
+  };
+}

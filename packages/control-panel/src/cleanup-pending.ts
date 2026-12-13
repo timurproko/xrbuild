@@ -4,8 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
-import { readOwnedLock } from './owned-lock.ts';
-import { plainDirectoryParents, privateRestriction, protectFromGit, type PrivateRestriction } from './private-storage.ts';
+import { plainDirectoryParents, privateRestriction, protectFromGit, takeExclusiveLock, type ExclusiveLock, type PrivateRestriction } from './private-storage.ts';
 
 export const CLEANUP_LEDGER_VERSION = 1;
 export const CLEANUP_RESULTS = ['removed', 'kept', 'failed'] as const;
@@ -133,15 +132,16 @@ async function writeLedger(file: string, ledger: CleanupLedger): Promise<void> {
 }
 
 const LOCK_WAIT_MS = 10_000;
-/** Serializes every read-modify-write so concurrent cleaners never lose each other's items. */
-const protectedFolders = new Set<string>();
+/** Every read-modify-write runs under one exclusive lock, so concurrent cleaners never lose each other's items. */
+/** Folder identities (device:inode) whose private permissions this process verified; a replaced folder is checked again. */
+const privateFolders = new Set<string>();
 /**
- * Private local state: plain parents, never tracked or left unignored by a containing Git working tree, and a
- * current-user-only folder (created restricted, otherwise verified, never re-permissioned). Checked once per process.
+ * Private local state, checked before every write: plain parents; never tracked, staged or left unignored by a
+ * containing Git working tree (rechecked each time, so later tracking cannot bypass it); and a current-user-only folder,
+ * created restricted, otherwise verified and never re-permissioned.
  */
 async function protectLedgerFolder(file: string, restrict: PrivateRestriction): Promise<void> {
   const directory = path.dirname(file);
-  if (protectedFolders.has(canonical(directory))) return;
   try {
     await plainDirectoryParents(directory);
     // The selected home is two levels above `.xrb/maintenance`; other ledger locations protect their own folder.
@@ -149,32 +149,18 @@ async function protectLedgerFolder(file: string, restrict: PrivateRestriction): 
     await protectFromGit(home, directory, [path.basename(file), `${path.basename(file)}.lock`]);
     await fs.mkdir(path.dirname(directory), { recursive: true });
     const created = await fs.mkdir(directory, { mode: 0o700 }).then(() => true, (e: NodeJS.ErrnoException) => { if (e.code === 'EEXIST') return false; throw e; });
-    await restrict(directory, { create: created });
+    const stat = await fs.lstat(directory, { bigint: true }), identity = `${stat.dev}:${stat.ino}`;
+    if (created || !privateFolders.has(identity)) { await restrict(directory, { create: created }); privateFolders.add(identity); }
   } catch (e) { throw new CleanupLedgerError(`Cleanup ledger folder is not private local state (${sanitizeCleanupError(e)})`, directory); }
-  protectedFolders.add(canonical(directory));
 }
 
 async function withLedger<T>(file: string, change: (ledger: CleanupLedger) => T | Promise<T>, restrict: PrivateRestriction = privateRestriction): Promise<T> {
   const directory = path.dirname(file);
   await protectLedgerFolder(file, restrict);
-  const lock = `${file}.lock`, deadline = Date.now() + LOCK_WAIT_MS;
-  let handle: fs.FileHandle | undefined;
-  while (!handle) {
-    handle = await fs.open(lock, 'wx', 0o600).catch(async (e: NodeJS.ErrnoException) => {
-      if (e.code !== 'EEXIST') throw new CleanupLedgerError(`Cleanup ledger lock failed (${e.code})`, lock);
-      const held = await readOwnedLock(lock).catch(() => ({ kind: 'unknown' as const }));
-      if (held.kind === 'stale') {
-        // Replace only the exact stale lock that was read; a new owner's lock is never removed.
-        if (await fs.readFile(lock, 'utf8').catch(() => null) === held.text) await fs.unlink(lock).catch(() => {});
-        return undefined;
-      }
-      if (Date.now() > deadline) throw new CleanupLedgerError(held.kind === 'active' ? `Cleanup ledger is held by process ${held.pid}` : 'Cleanup ledger lock is unreadable', lock);
-      await new Promise(resolve => setTimeout(resolve, 25 + Math.random() * 50));
-      return undefined;
-    });
-  }
+  let lock: ExclusiveLock;
+  try { lock = await takeExclusiveLock(`${file}.lock`, { waitMs: LOCK_WAIT_MS, describe: 'Cleanup ledger' }); }
+  catch (e) { throw new CleanupLedgerError(`Cleanup ledger lock failed (${sanitizeCleanupError(e)})`, `${file}.lock`); }
   try {
-    await handle.writeFile(JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
     // Interrupted writers can leave their uncommitted temporaries; the committed ledger is unaffected.
     const base = path.basename(file);
     for (const name of await fs.readdir(directory)) {
@@ -186,8 +172,7 @@ async function withLedger<T>(file: string, change: (ledger: CleanupLedger) => T 
     if (JSON.stringify(ledger) !== before) await writeLedger(file, ledger);
     return result;
   } finally {
-    await handle.close();
-    await fs.unlink(lock).catch(() => {}); // our own lock
+    await lock.release();
   }
 }
 const isRunning = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };

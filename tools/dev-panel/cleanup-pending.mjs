@@ -23,13 +23,16 @@ export async function cleanupPending(args = process.argv.slice(2), { core = chec
   if (flags.has('--help')) { out(USAGE); return 0; }
   const file = cleanupLedgerFile(values.has('--home') ? path.resolve(values.get('--home')) : originalXrbuildHome(env));
   const item = values.get('--item');
+  // An unknown ID is not the same as an item that is no longer pending (resolved items stay as tombstones).
+  if (item && !(await readCleanupLedger(file)).items.some(row => row.id === item)) throw Error(`Unknown cleanup item ${item}`);
   if (flags.has('--retry')) await retryPendingCleanup(file, executors, { item, core });
-  const summary = pendingCleanupSummary(await readCleanupLedger(file));
-  if (item) {
-    summary.items = summary.items.filter(row => row.id === item);
-    if (!summary.items.length) throw Error(`No pending cleanup item ${item}`);
-  }
-  out(flags.has('--json') ? JSON.stringify(summary, null, 2) : formatPendingCleanup(summary).join('\n'));
+  const ledger = await readCleanupLedger(file);
+  const selected = item ? { ...ledger, items: ledger.items.filter(row => row.id === item) } : ledger;
+  // Totals and warnings describe exactly the selected rows.
+  const summary = pendingCleanupSummary(selected);
+  const resolved = item && selected.items[0]?.state === 'removed' ? selected.items[0] : null;
+  if (flags.has('--json')) out(JSON.stringify(resolved ? { ...summary, resolved: { id: resolved.id, state: resolved.state, reason: resolved.reason, path: resolved.path } } : summary, null, 2));
+  else out(resolved ? `Cleanup item ${resolved.id} is resolved: removed (${resolved.reason}). ${resolved.path}` : formatPendingCleanup(summary).join('\n'));
   return summary.items.some(row => row.state === 'failed') ? 1 : 0;
 }
 

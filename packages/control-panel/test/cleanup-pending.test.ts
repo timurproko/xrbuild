@@ -8,6 +8,7 @@ import {
   readCleanupLedger, recordCleanupOutcome, recordCleanupOutcomes, retryPendingCleanup, shellQuote, TOMBSTONE_LIMIT, type CleanupOutcome,
 } from '../src/cleanup-pending.ts';
 import { REPO } from '../src/env.ts';
+import { takeExclusiveLock } from '../src/private-storage.ts';
 
 const DAY = 86_400_000, GIB = 1024 ** 3;
 // The ledger lives in an injected sibling state root, never inside the candidate boundary and never the real home.
@@ -193,4 +194,73 @@ test('the ledger is private local state that Git never tracks', async t => {
   git('add', '--force', '.');
   await assert.rejects(recordCleanupOutcome(trackedLedger, f.outcome('a'), { now: f.now }), (e: unknown) => e instanceof CleanupLedgerError && /tracked by Git/.test(e.message));
   assert.equal(await fs.lstat(trackedLedger).catch(() => null), null);
+});
+
+test('writers that both find one abandoned lock recover it once and both updates persist', async t => {
+  const f = await fixture(t);
+  await recordCleanupOutcome(f.ledger, f.outcome('seed'), { now: f.now });
+  const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
+  const lock = `${f.ledger}.lock`;
+  await fs.writeFile(lock, JSON.stringify({ pid: Number(dead.stdout), token: 'dead-writer', started: new Date().toISOString() }));
+  // Hold both writers after their first read of the abandoned lock, so both decide to recover it.
+  let readers = 0, release!: () => void;
+  const both = new Promise<void>(resolve => { release = resolve; });
+  const original = fs.readFile.bind(fs) as (...args: any[]) => Promise<any>;
+  t.mock.method(fs, 'readFile', async (...args: any[]) => {
+    const value = await original(...args);
+    if (path.resolve(String(args[0])) === path.resolve(lock) && String(value).includes('dead-writer') && readers < 2) {
+      if (++readers === 2) release();
+      await both;
+    }
+    return value;
+  });
+  await Promise.all([recordCleanupOutcome(f.ledger, f.outcome('a'), { now: f.now }), recordCleanupOutcome(f.ledger, f.outcome('b'), { now: f.now })]);
+  t.mock.restoreAll();
+  assert.equal(readers, 2);
+  assert.deepEqual((await readCleanupLedger(f.ledger)).items.map(item => path.basename(item.path)).sort(), ['a', 'b', 'seed']);
+  assert.deepEqual(await fs.readdir(path.dirname(f.ledger)), ['cleanup-pending-v1.json'], 'no lock, takeover or temporary file is left');
+});
+
+test('lock ownership is published complete; an interrupted empty lock is recovered only once abandoned', async t => {
+  const f = await fixture(t), dir = path.join(f.base, 'locks'), file = path.join(dir, 'state.lock');
+  await fs.mkdir(dir);
+  const held = await takeExclusiveLock(file);
+  const owner = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.equal(owner.pid, process.pid);
+  assert.ok(owner.token);
+  await held.release();
+  // A fresh empty lock may still be a live writer completing an older-style creation: wait, never remove it.
+  await fs.writeFile(file, '');
+  await assert.rejects(takeExclusiveLock(file, { waitMs: 200 }), /being locked by another writer/);
+  assert.equal(await fs.readFile(file, 'utf8'), '');
+  // The same lock left by an interrupted creation long ago is recovered.
+  const old = new Date(Date.now() - 120_000);
+  await fs.utimes(file, old, old);
+  const recovered = await takeExclusiveLock(file, { waitMs: 200 });
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).pid, process.pid);
+  // Release removes only this writer's own lock, never a replacement.
+  await fs.unlink(file);
+  await fs.writeFile(file, JSON.stringify({ pid: process.pid, token: 'someone-else' }));
+  await recovered.release();
+  assert.match(await fs.readFile(file, 'utf8'), /someone-else/);
+  // A live owner is never removed.
+  await assert.rejects(takeExclusiveLock(file, { waitMs: 100 }), new RegExp(`in use by process ${process.pid}`));
+  assert.deepEqual((await fs.readdir(dir)).sort(), ['state.lock']);
+});
+
+test('the ledger refuses a tracked file and an unverifiable private folder without writing', async t => {
+  const f = await fixture(t), home = path.join(f.base, 'git-home'), ledger = cleanupLedgerFile(home);
+  const git = (...args: string[]) => spawnSync('git', ['-C', home, ...args], { encoding: 'utf8' });
+  await fs.mkdir(path.dirname(ledger), { recursive: true }); git('init', '-q');
+  const tracked = '{"version":1,"items":[]}';
+  await fs.writeFile(ledger, tracked);
+  git('add', '--', '.xrb/maintenance/cleanup-pending-v1.json');
+  await assert.rejects(recordCleanupOutcome(ledger, f.outcome('a'), { now: f.now }), (e: unknown) => e instanceof CleanupLedgerError && /tracked by Git/.test(e.message));
+  assert.equal(await fs.readFile(ledger, 'utf8'), tracked);
+  assert.equal(git('diff', '--', '.xrb/maintenance/cleanup-pending-v1.json').stdout, '');
+  // An existing folder whose ownership or permissions cannot be verified refuses too.
+  const other = cleanupLedgerFile(path.join(f.base, 'acl-home'));
+  await fs.mkdir(path.dirname(other), { recursive: true });
+  await assert.rejects(recordCleanupOutcome(other, f.outcome('a'), { now: f.now, restrict: async () => { throw new Error('Private storage must be owned by and accessible only to the current user'); } }), /not private local state.*current user/);
+  assert.equal(await fs.lstat(other).catch(() => null), null);
 });

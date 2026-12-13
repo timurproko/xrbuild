@@ -47,5 +47,25 @@ test('cleanup:pending prints rows and the version 1 JSON projection read-only', 
     assert.match(result.stderr, /Invalid or duplicate|Duplicate/);
   }
   result = f.run('--item=ffffffffffff');
-  assert.match(result.stderr, /No pending cleanup item/);
+  assert.match(result.stderr, /Unknown cleanup item/);
+});
+
+test('a successful single-item retry reports the resolution; unknown IDs and filtered totals are exact', async t => {
+  const f = await fixture(t);
+  const { cleanupPending } = await import('@xr-build/dev-panel/cleanup-pending');
+  const [a] = await recordCleanupOutcomes(cleanupLedgerFile(f.home), [
+    { owner: 'test-run', boundary: f.boundary, path: path.join(f.boundary, 'a'), identity: 'a', result: 'kept', reason: 'live-owner', bytes: 10 },
+    { owner: 'test-run', boundary: f.boundary, path: path.join(f.boundary, 'b'), identity: 'b', result: 'kept', reason: 'live-owner', bytes: 1024 ** 3 },
+  ]);
+  const lines: string[] = [], out = (line: string) => { lines.push(line); };
+  // Selecting one item: totals and warnings describe that item only.
+  assert.equal(await cleanupPending([`--home=${f.home}`, `--item=${a.id}`, '--json'], { out }), 0);
+  const selected = JSON.parse(lines.pop()!) as PendingCleanupSummary;
+  assert.deepEqual([selected.pending, selected.actionableBytes, selected.warnings], [1, 10, []]);
+  const executors = { 'test-run': async () => ({ result: 'removed' as const, reason: 'verified-absent', bytes: 0 }) };
+  assert.equal(await cleanupPending([`--home=${f.home}`, `--item=${a.id}`, '--retry'], { out, executors }), 0);
+  assert.equal(lines.pop(), `Cleanup item ${a.id} is resolved: removed (verified-absent). ${path.join(f.boundary, 'a')}`);
+  assert.equal(await cleanupPending([`--home=${f.home}`, `--item=${a.id}`, '--json'], { out }), 0);
+  assert.deepEqual(JSON.parse(lines.pop()!).resolved, { id: a.id, state: 'removed', reason: 'verified-absent', path: path.join(f.boundary, 'a') });
+  await assert.rejects(cleanupPending([`--home=${f.home}`, '--item=ffffffffffff', '--retry'], { out, executors }), /Unknown cleanup item ffffffffffff/);
 });
