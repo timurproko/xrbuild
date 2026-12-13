@@ -28,7 +28,12 @@ Published entries:
 - App icon: root; Desktop package: root and `/testing`.
 - Control panel: `/packaging`, `/dev` and `/testing` (no executable root import).
 - Tools: dev-panel selection, `/preparing` and `/cli`; embedded-tools CLI; fetch-deps and `/native-deps`; vendored
-  root, `/stage` and `/manifest`; name-guard; public-history; worktree; panel-bootstrap root, `/update` and `/selection`.
+  root, `/stage` and `/manifest`; name-guard; public-history; worktree; panel-bootstrap root, `/update`, `/selection` and `/owned-storage`.
+
+`panel-bootstrap/owned-storage` is dependency-free filesystem machinery, not deletion authorization. Its callers
+must first prove ownership and acquire the owning lease. Inventory never follows links or reads file contents;
+removal preflights the full tree, revalidates identities on retries, supports Windows extended-length paths and
+reports confirmed logical bytes separately from partial or unknown inventory sizes.
 
 Shortcut bootstrap remains dependency-free before installation: it owns launch selection internally and dev-panel
 re-exports that published selection. Bootstrap dependency checks understand subpath-only service packages.
