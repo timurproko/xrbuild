@@ -6,3 +6,5 @@ export { peFixture, vendorPE, vendorBuildFixture, reviewFixture, peImports, effe
 export { recordingReaderSource } from '@app/runtime/testing';
 export { readHandsRecording, recordingDataRoot } from '@xr-build/sdk/testing';
 export { stageDesktopPackage, packager } from '@xr-build/desktop-package/testing';
+// The one repository temporary-directory helper (managed test run, registered teardown, keep honoured).
+export { temporaryDirectory, temporaryDirectorySync, onTeardown } from '@xr-build/test-runner/temp';

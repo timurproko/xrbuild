@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { RawHandPublicationBroker, type RawProducer, validRawHandPublication } from '../src/raw-hand-publications.ts';
 import { rawObservationLaunch, devProcessEnvironment, HostRunner } from '../src/host-runner.ts';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import { withoutRawObserverEnvironment } from '../src/raw-hand-socket.ts';
 import { rawPacket as packet } from './raw-hand.fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 function fixture(sourceCount = 1) {
   let now = 1000;
   const broker = new RawHandPublicationBroker(() => now, () => ({ close() {} }));
@@ -97,8 +97,8 @@ test('abort, source replacement and malformed old-epoch data cannot affect a rep
     assert.throws(() => f.broker.observe(source), /retired/); assert.equal(f.broker.sources().sources[0].eligible, false); assert.notEqual(f.broker.sources().sources[0].sourceEpoch, source.sourceEpoch);
   } finally { f.broker.close(); }
 });
-test('managed host receives only private launch bootstrap; receipts bind to that child and old runtimes stay ordinary runs', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'raw-host-'));
+test('managed host receives only private launch bootstrap; receipts bind to that child and old runtimes stay ordinary runs', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'raw-host' });
   const broker = new RawHandPublicationBroker(() => 1000, () => ({ close() {} }));
   const runner = new HostRunner(async () => [], async () => {}); runner.rawPublications = broker;
   try {
@@ -114,7 +114,7 @@ test('managed host receives only private launch bootstrap; receipts bind to that
       await exit; assert.equal(broker.sources().sources.length, 0);
       assert.ok(runner.logLines().some(line => line === 'private-bootstrap-present true')); assert.equal(runner.logLines().some(line => line.startsWith('@rawhands ')), false);
     }
-  } finally { await runner.stop(10); broker.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await runner.stop(10); broker.close(); }
 });
 test('managed launch proof excludes Debug, Hand-off, browser/unmanaged and absent source identities; ambient secrets are stripped', () => {
   const base = { projectId: 'app', handPolicy: 'native' as const, panelUrl: 'http://127.0.0.1:33333', rawSources: [{ owner: 'core', id: 'simulated', runtimeName: 'simulated' }] };

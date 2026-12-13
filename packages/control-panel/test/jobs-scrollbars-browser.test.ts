@@ -4,17 +4,16 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('Jobs overlays target only usable visible overflow across output, tabs, updates and page switches', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/jobs-scroll-')), core = path.join(root, 'core');
+  const root = await temporaryDirectory(t, { prefix: 'jobs-scroll' }), core = path.join(root, 'core');
   await fs.mkdir(core); await fs.mkdir(path.join(root, 'projects/unsorted/sample'), { recursive: true });
   await fs.writeFile(path.join(root, 'projects/unsorted/sample/xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app' }));
   const port = await freePort(), panel = createServer({ repo: core, workspace: root, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, () => panel.close());
   for (let i = 0; i < 9; i++) { const job = panel.panel.jobs.start('web-build', null, `Fixture ${i}`, async ctx => { for (let j = 0; j < 150; j++) ctx.line(`line ${j}`); }); await panel.panel.jobs.wait(job); }
   await withBrowser(async ({ evaluate, navigate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };

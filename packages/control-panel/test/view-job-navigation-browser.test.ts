@@ -5,12 +5,14 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('standalone View job links still open retained jobs without holding up the destination shell', {skip:!process.env.XRB_TEST_BROWSER,timeout:30000},async()=>{
+test('standalone View job links still open retained jobs without holding up the destination shell', {skip:!process.env.XRB_TEST_BROWSER,timeout:30000},async t=>{
   const root=path.resolve(import.meta.dirname,'../../..'),scratch=process.env.XRB_TEST_ROOT??path.join(root,'.artifacts');
   await fs.mkdir(scratch,{recursive:true});
-  const workspace=await fs.mkdtemp(path.join(scratch,'view-job-')),port=await freePort();
+  const workspace=await temporaryDirectory(t,{prefix:'view-job'}),port=await freePort();
   const panel=createServer({repo:root,workspace,port});
+  onTeardown(t,()=>panel.close());
   panel.panel.remoteUpdates.git=async()=>({code:1,output:''});
   const job=panel.panel.jobs.start('web-build',null,'Retained job',async ctx=>{ctx.line('Retained output');});
   await panel.panel.jobs.wait(job);
@@ -46,5 +48,5 @@ test('standalone View job links still open retained jobs without holding up the 
     }
     const image=await send('Page.captureScreenshot',{format:'png'});
     await fs.writeFile(path.join(scratch,'view-job-after.png'),Buffer.from(image.data,'base64'));
-  });}finally{await panel.close();await fs.rm(workspace,{recursive:true,force:true,maxRetries:20,retryDelay:100});}
+  });}finally{await panel.close();}
 });

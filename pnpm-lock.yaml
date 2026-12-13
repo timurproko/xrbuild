@@ -39,6 +39,9 @@ importers:
       '@xr-build/fetch-deps':
         specifier: workspace:*
         version: link:../../tools/fetch-deps
+      '@xr-build/panel-bootstrap':
+        specifier: workspace:*
+        version: link:../../tools/panel-bootstrap
       '@xr-build/vendored':
         specifier: workspace:*
         version: link:../../tools/vendored
@@ -64,15 +67,15 @@ importers:
       '@xr-build/embedded-tools':
         specifier: workspace:*
         version: link:../../tools/embedded
-      '@xr-build/panel-bootstrap':
-        specifier: workspace:*
-        version: link:../../tools/panel-bootstrap
       '@xr-build/plugin-api':
         specifier: workspace:*
         version: link:../plugin-api
       '@xr-build/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../../tools/test-runner
       '@xr-build/ui-kit':
         specifier: workspace:*
         version: link:../ui-kit
@@ -82,6 +85,10 @@ importers:
       '@xr-build/control-panel':
         specifier: workspace:*
         version: link:../control-panel
+    devDependencies:
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../../tools/test-runner
 
   packages/plugin-api:
     dependencies:
@@ -104,6 +111,9 @@ importers:
       '@xr-build/react':
         specifier: workspace:*
         version: link:../react
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../../tools/test-runner
 
   packages/react:
     dependencies:
@@ -176,6 +186,9 @@ importers:
       '@xr-build/control-panel':
         specifier: workspace:*
         version: link:../control-panel
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../../tools/test-runner
       three:
         specifier: 0.170.0
         version: 0.170.0
@@ -201,6 +214,9 @@ importers:
       '@xr-build/react':
         specifier: workspace:*
         version: link:../react
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../../tools/test-runner
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -219,6 +235,9 @@ importers:
       '@xr-build/panel-bootstrap':
         specifier: workspace:*
         version: link:../panel-bootstrap
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../test-runner
 
   tools/embedded:
     dependencies:
@@ -231,12 +250,19 @@ importers:
       '@xr-build/control-panel':
         specifier: workspace:*
         version: link:../../packages/control-panel
+    devDependencies:
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../test-runner
 
   tools/module-boundaries:
     devDependencies:
       '@xr-build/panel-bootstrap':
         specifier: workspace:*
         version: link:../panel-bootstrap
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../test-runner
       typescript:
         specifier: 5.9.3
         version: 5.9.3
@@ -246,14 +272,25 @@ importers:
       '@xr-build/vendored':
         specifier: workspace:*
         version: link:../vendored
+    devDependencies:
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../test-runner
 
   tools/panel-bootstrap:
     devDependencies:
       '@xr-build/control-panel':
         specifier: workspace:*
         version: link:../../packages/control-panel
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../test-runner
 
-  tools/pr-automation: {}
+  tools/pr-automation:
+    devDependencies:
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../test-runner
 
   tools/public-history:
     dependencies:
@@ -263,14 +300,32 @@ importers:
       '@xr-build/vendored':
         specifier: workspace:*
         version: link:../vendored
+    devDependencies:
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../test-runner
 
-  tools/vendored: {}
+  tools/test-runner:
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  tools/vendored:
+    devDependencies:
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../test-runner
 
   tools/worktree:
     dependencies:
       '@xr-build/fetch-deps':
         specifier: workspace:*
         version: link:../fetch-deps
+    devDependencies:
+      '@xr-build/test-runner':
+        specifier: workspace:*
+        version: link:../test-runner
 
 packages:
 

@@ -1,31 +1,32 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { createServer } from '@xr-build/control-panel/dev';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { navigationItems, managedToolDestination } from '../ui/navigation.js';
 import { validateToolLinks } from '../src/navigation.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // Native-port fitting, scalar import/export and marker/manual UI behavior run in the hand-input owner suite.
 
 const parent = process.env.XRB_TEST_ROOT ?? path.resolve(REPO, '.artifacts');
 const freshRoot = `const old=document.getElementById('calibration-root'),root=old.cloneNode(true);for(const select of root.querySelectorAll('select')){const wrapper=select.closest('.xrb-select');if(wrapper)wrapper.replaceWith(select);delete select.dataset.xrbSelect;select.classList.remove('xrb-native-select');select.removeAttribute('tabindex');}old.replaceWith(root);`;
-async function fixture(disabled: boolean, run: (base: string, root: string, app: ReturnType<typeof createServer>) => Promise<void>) {
-  await fs.mkdir(parent, { recursive: true }); const root = await fs.mkdtemp(path.join(parent, 'calibration-')), port = await freePort();
+async function fixture(t: TestContext, disabled: boolean, run: (base: string, root: string, app: ReturnType<typeof createServer>) => Promise<void>) {
+  const root = await temporaryDirectory(t, { prefix: 'calibration' }), port = await freePort();
   if (disabled) await fs.writeFile(path.join(root, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'], settings: {} }));
   const app = createServer({ repo: REPO, workspace: root, port });
   await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
-  try { await run(`http://127.0.0.1:${port}`, root, app); } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  try { await run(`http://127.0.0.1:${port}`, root, app); } finally { await app.close(); }
 }
-test('Calibration is a reserved core module, not an optional or old laboratory route', async () => {
+test('Calibration is a reserved core module, not an optional or old laboratory route', async t => {
   const items = navigationItems('http://127.0.0.1:5180', [], 'calibration');
   assert.equal(items.find(i => i.id === 'calibration')?.current, true);
   assert.equal(items.find(i => i.id === 'calibration')?.href, 'http://127.0.0.1:5180/calibration/');
   assert.throws(() => managedToolDestination('/calibration/', 'http://127.0.0.1:5180'));
   assert.throws(() => validateToolLinks({ tools: [{ id: 'calibration', label: 'Other', route: '/other/', module: 'other.mjs' }] }));
-  await fixture(false, async (base, root, app) => {
+  await fixture(t, false, async (base, root, app) => {
     const page = await fetch(base + '/calibration/'); assert.equal(page.status, 200); const html = await page.text(); assert.doesNotMatch(html, /Camera B → A transform|Checking calibration plugin/); assert.match(html, /xrb-loading-card[\s\S]*xrb-progress-spinner[\s\S]*Loading/);
     const status = await fetch(base + '/api/calibration').then(r => r.json());
     assert.equal(status.available, true, status.reason); assert.equal(status.capture.available, false); assert.match(status.capture.reason, /Native bridge|Camera device SDK/);
@@ -38,8 +39,8 @@ test('Calibration is a reserved core module, not an optional or old laboratory r
     await assert.rejects(fs.stat(path.join(root, 'config')), /ENOENT/); assert.equal(app.panel.jobs.list().length, 0); assert.equal(app.panel.runner.busy, false);
   });
 });
-test('shared capture exclusion blocks competing tools, setup and app preparation until release', async () => {
-  await fixture(false, async (base, _root, app) => {
+test('shared capture exclusion blocks competing tools, setup and app preparation until release', async t => {
+  await fixture(t, false, async (base, _root, app) => {
     const release = app.panel.acquireCapture('Calibration');
     assert.throws(() => app.panel.acquireCapture('Other'), /owns capture/);
     assert.throws(() => app.panel.setupBundledServices(), /owns capture/);
@@ -59,14 +60,14 @@ test('shared capture exclusion blocks competing tools, setup and app preparation
     release(); release(); const next = app.panel.acquireCapture('Other'); next();
   });
 });
-test('missing calibration contribution does not remove the page or silently start setup', async () => {
-  await fixture(true, async (base, root) => {
+test('missing calibration contribution does not remove the page or silently start setup', async t => {
+  await fixture(t, true, async (base, root) => {
     const status = await fetch(base + '/api/calibration').then(r => r.json()); assert.equal(status.available, false); assert.match(status.reason, /not installed/);
     assert.equal((await fetch(base + '/calibration/')).status, 200); await assert.rejects(fs.stat(path.join(root, 'config')), /ENOENT/);
   });
 });
-test('Calibration browser opens passively in existing panel styles', { skip: !process.env.XRB_TEST_BROWSER }, async () => {
-  await fixture(false, async (base, root) => withBrowser(async browser => {
+test('Calibration browser opens passively in existing panel styles', { skip: !process.env.XRB_TEST_BROWSER }, async t => {
+  await fixture(t, false, async (base, root) => withBrowser(async browser => {
     await browser.navigate(base + '/calibration/', "document.querySelector('#calibration-root')?.hidden === false");
     assert.equal(await browser.evaluate("document.querySelector('#cal-connect').disabled"), true);
     assert.match(await browser.evaluate("document.querySelector('[data-toast-id=calibration-availability]').textContent"), /Native bridge|Camera device SDK/);
@@ -86,8 +87,8 @@ test('Calibration browser opens passively in existing panel styles', { skip: !pr
   }));
 });
 
-test('fewer than two native depth cameras gives a concise reason and cannot start capture', { skip: !process.env.XRB_TEST_BROWSER }, async () => {
-  await fixture(false, async base=>withBrowser(async browser=>{
+test('fewer than two native depth cameras gives a concise reason and cannot start capture', { skip: !process.env.XRB_TEST_BROWSER }, async t => {
+  await fixture(t, false, async base=>withBrowser(async browser=>{
     await browser.navigate(base+'/calibration/',"document.querySelector('#calibration-root')?.hidden === false");
     await browser.evaluate(`(async()=>{const {mountCalibration,calibrationRequest}=await import('/calibration/tools/calibration-browser.mjs');${freshRoot}window.__started=0;window.__dispose=await mountCalibration(root,{capture:{available:true},request:(url,options)=>url==='/api/calibration/capture'?Promise.resolve({id:'fake',cameras:[{},{}]}):calibrationRequest(url,options),createCamera:()=>({async connect(){},async start(){window.__started++;},async stop(){},disconnect(){},snapshot(){return{devices:[]};}})});document.getElementById('cal-connect').click();})()`);
     await new Promise(r=>setTimeout(r,30));assert.equal(await browser.evaluate("document.getElementById('cal-capture-status').textContent"),'Two compatible depth cameras are required.');assert.equal(await browser.evaluate("document.getElementById('cal-start').disabled"),true);assert.equal(await browser.evaluate('window.__started'),0);await browser.evaluate('window.__dispose()');

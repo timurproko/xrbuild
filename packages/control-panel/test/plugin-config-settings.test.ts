@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig } from '../src/plugin-config.ts';
 import { pluginMeta, type PluginSetting } from '../src/plugin-manager.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const fields: PluginSetting[] = [
   { key: 'configured', label: 'Configured', type: 'boolean', default: false },
@@ -13,9 +13,7 @@ const fields: PluginSetting[] = [
 ];
 
 async function workspace(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/plugin-config-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'plugin-config' });
   return { root, file: path.join(root, 'config/plugins/publisher/config.json') };
 }
 

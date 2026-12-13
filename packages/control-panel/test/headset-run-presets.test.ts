@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { headsetRunValues } from '../ui/headset-inputs.js';
 import { runValues as valuesOf, sameRunValues as same } from '../ui/run-presets.js';
 import { mutateRunPresets as mutate, readRunPresets as read, runPresetValues as check, withRunPresetValues as apply } from '../src/run-presets-state.ts';
@@ -20,9 +21,7 @@ const legacy = { name: 'Sample', kind: 'app' as const, target: 'webxr' as const,
 const desktop = { display: 'desktop', monitor: 1, inputs: ['mouse'], fullscreen: true, flat: true };
 
 test('development-only values are ignored on load and comparison and dropped on the next preset save', async t => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'run-development-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'run-development' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const file = path.join(workspace, 'config/run/presets.json'); await fs.mkdir(path.dirname(file), { recursive: true });
   const id = `r-${crypto.randomUUID()}`, record = { id, name: 'Legacy', ...desktop, dev: true, devServer: true };
   const before = JSON.stringify({ version: 1, presets: [record] }); await fs.writeFile(file, before);
@@ -49,9 +48,7 @@ test('legacy headset build choices become Custom run values without rewriting or
 });
 
 test('headset presets validate, persist, select and overwrite alongside existing desktop presets', async t => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'headset-run-presets-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'headset-run-presets' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   let store = await readRunPresets(core, workspace);
   const first = await mutateRunPresets(core, workspace, 'add', undefined, { name: 'Desktop', values: desktop, revision: store.revision });
   const values = headsetRunValues(legacy);
@@ -88,11 +85,10 @@ test('over HTTP, the discovered Headset owner supplies its declaration, and its 
   const { createServer } = await import('../src/server.ts');
   const { freePort } = await import('../src/host-runner.ts');
   const { HEADSET_DECLARATION } = await import('./fixtures/headset-run-declaration.ts');
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts')); await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'headset-run-http-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'headset-run-http' });
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  t.after(async () => { await server.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   const panel = server.panel as any;
   await panel.loadPackagers();
   const base = `http://127.0.0.1:${server.port}/api`;
@@ -125,10 +121,9 @@ test('a Headset build packages no cursor; a host build carries cursor and scale'
   const { REPO } = await import('../src/env.ts');
   const { createServer } = await import('../src/server.ts');
   const { freePort } = await import('../src/host-runner.ts');
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts')); await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'headset-cursor-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'headset-cursor' });
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
-  t.after(async () => { await server.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   const panel = server.panel as any;
   panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await panel.loadPackagers();

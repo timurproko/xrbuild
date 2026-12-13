@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
 import { collect, violations, repo } from './scan.mjs';
 
 test('repository has no module boundary violations or baseline escape hatch', () => {
@@ -11,8 +11,7 @@ test('repository has no module boundary violations or baseline escape hatch', ()
   for (const file of ['baseline.json', 'prune.mjs']) assert.equal(fs.existsSync(new URL(file, import.meta.url)), false, `${file} must not return`);
 });
 test('all import syntaxes, export maps, embedded rule and reasoned data reads', t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'module-boundaries-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const root = temporaryDirectorySync(t, { prefix: 'module-boundaries' });
   const put = (name, value) => { const f = path.join(root, name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, value); };
   put('packages/a/package.json', JSON.stringify({ name: '@test/a', exports: { '.': './index.ts', './testing': './test.ts' } }));
   put('packages/a/index.ts', '');

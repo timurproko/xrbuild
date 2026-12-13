@@ -9,10 +9,11 @@ import { readHandPreset, writeHandPresetState } from '../src/hands-presets-state
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { CPU_PACKAGE_REASON } from '../src/hand-package-support.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Build alone is disabled with the shared reason; the Ready pill stays unchanged across preset mode and Embed changes', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'hand-build-browser-'));
+test('Build alone is disabled with the shared reason; the Ready pill stays unchanged across preset mode and Embed changes', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'hand-build-browser' });
   const project = path.join(workspace, 'projects/Apps/cpu-example'), plugin = path.join(workspace, 'plugins/surface');
   await fs.mkdir(project, { recursive: true }); await fs.mkdir(path.join(plugin, 'runtime'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'CPU example', kind: 'app', entry: '.', display: 'desktop', inputs: ['hand'] }));
@@ -67,5 +68,5 @@ test('Build alone is disabled with the shared reason; the Ready pill stays uncha
       await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true'`);
       assert.equal(await evaluate(`!!document.querySelector('[data-build-hand-guard]')`), false, 'Run is not gated by package support');
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await server.close(); }
 });

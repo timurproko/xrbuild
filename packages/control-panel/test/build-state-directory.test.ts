@@ -3,13 +3,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { buildStateDirectory } from '../src/embedded-inputs.ts';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('build state refuses product and fetched-dependency roots, including .cache, and accepts a separate workspace', async (t) => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'build-state-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'build-state' });
   const core = path.join(root, 'core');
   for (const name of ['.cache', '.cache/native-deps', 'third_party', 'tools']) {
     const workspace = path.join(core, name, 'ws');

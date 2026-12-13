@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const repo = path.resolve(import.meta.dirname, '../../..');
 test('Hands no longer mounts resolution preferences or monitor overlay code', async () => {
@@ -19,10 +20,8 @@ test('Hands no longer mounts resolution preferences or monitor overlay code', as
 
 test('Hands ignores old resolution preferences, preserves saved files and keeps the remaining View controls', {
   skip: !process.env.XRB_TEST_BROWSER, timeout: 60000,
-}, async () => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'hands-monitor-'));
+}, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-monitor' });
   const file = path.join(workspace, 'config/hands/profile.json');
   const saved = JSON.stringify({ version: 1, scope: path.resolve(workspace), provider: null, sizeFactor: 1.2,
     monitor: { resolution: 'custom', width: 1920, height: 1080 }, future: { retained: true } });
@@ -68,5 +67,5 @@ test('Hands ignores old resolution preferences, preserves saved files and keeps 
       assert.equal(await evaluate(`localStorage.getItem('xrb.hands.customResolution')`), '{old-invalid-json');
       assert.equal(await fs.readFile(file, 'utf8'), saved);
     });
-  } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
+  } finally { await panel.close(); }
 });

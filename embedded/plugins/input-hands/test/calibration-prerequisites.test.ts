@@ -3,18 +3,19 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import os from 'node:os';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { bridgeReadiness } from '../samples/hand-tracking/bridge/readiness.mjs';
 import { runtimePaths, sourceSha256, assertRuntimeSync, runtimeValueSha256 } from '../samples/hand-tracking/bridge/runtime.mjs';
 import { sensorDependency } from '../samples/hand-tracking/bridge/sensor-dependency.mjs';
 import { rebuildNative, nativeCurrent } from '../native-rebuild.mjs';
 import { calibrationCapture } from '../samples/hand-tracking/calibration-capture.mjs';
 
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 async function fixture(t: any) {
-  const parent = process.env.XRB_TEST_ROOT ?? os.tmpdir(); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'cal-prereq-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'cal-prereq' });
   const context = { core: path.join(root, 'core'), workspace: path.join(root, 'user') };
   await fs.mkdir(context.core); await fs.mkdir(context.workspace);
   const write = async (file: string, value: any) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };

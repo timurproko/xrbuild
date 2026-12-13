@@ -4,16 +4,15 @@ import { readFileSync, createReadStream, openSync, readSync, closeSync } from 'n
 import { execFile } from 'node:child_process';
 import { Worker } from 'node:worker_threads';
 import { pathToFileURL } from 'node:url';
-import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { peFixture } from './pe.fixture.ts';
 import { buildDelivery } from '../src/build-pipeline.ts';
 import type { PackagerBuildOptions } from '../src/packagers.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'delivery-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'delivery' });
   const write = async (file: string, data: string | Buffer) => { await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true }); await fs.writeFile(path.join(root, file), data); };
   await write('app/index.html', '<html>App</html>');
   await write('runtime/app-host.exe', 'host');

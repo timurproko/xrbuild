@@ -2,16 +2,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import test from 'node:test';
 import { CalibrationTools } from '../src/calibration-tools.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('core discovery distinguishes absent, disabled, conflicting and incompatible calibration contributions', async t => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'cal-discovery-'));
+  const root = await temporaryDirectory(t, { prefix: 'cal-discovery' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'user');
   await fs.mkdir(core); await fs.mkdir(workspace);
   const tools = new CalibrationTools(core, workspace, () => { assert.fail('passive discovery must not acquire'); });
-  t.after(async () => { await tools.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, () => tools.close());
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   assert.equal((await tools.status()).code, 'plugin-unavailable');
   const plugin = async (name: string) => {

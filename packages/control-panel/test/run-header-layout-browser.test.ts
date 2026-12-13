@@ -1,15 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('Apps, Hands and shared active-app headers keep Ready and identical status/button geometry', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'header-layout-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'header-layout' });
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -17,7 +15,7 @@ test('Apps, Hands and shared active-app headers keep Ready and identical status/
   const original = server.panel.runner.state.bind(server.panel.runner); let active = false;
   server.panel.runner.state = () => active ? { ...original(), phase: 'running', projectId: 'example', startedMs: 1 } : original();
   await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
-  t.after(async () => { await server.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (js: string) => { for (let i=0;i<200;i++) { if (await evaluate(js)) return; await sleep(40); } assert.fail(js); };
     for (const [page, selector] of [['/', '#run-dock .xrb-run-control'], ['/hands/', '.hands-header-run'], ['/settings/', '[data-app-run-header]']]) {

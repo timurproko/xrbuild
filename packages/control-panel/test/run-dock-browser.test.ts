@@ -5,17 +5,17 @@ import path from 'node:path';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
+import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
 test('header Start stays in the app bar on every tab without flashing, scroll or a duplicate in content', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
-  const artifacts=path.resolve(import.meta.dirname,'../../../.artifacts');await fs.mkdir(artifacts,{recursive:true});
-  const root=await fs.mkdtemp(path.join(artifacts,'run-dock-')),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
+  const root=await temporaryDirectory(t,{prefix:'run-dock'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
   await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});
   await fs.writeFile(path.join(project,'xrb-project.json'),JSON.stringify({name:'Sample',kind:'app',entry:'dist',target:'host',publication:{enabled:true,publisher:'fixture',slug:'sample',id:'55555555-5555-4555-8555-555555555555'}}));
   const port=await freePort(),panel=createServer({repo,workspace,port});
   panel.panel.awaitPublicationStatus=true;
   panel.panel.publishers={found:[{dir:workspace,publisher:{name:'fixture',origin:'https://example.test',routePrefix:'apps',validate:()=>[],status:async()=>({state:'unpublished',selectedUrl:'https://example.test/apps/sample/'}),publish:async()=>{throw Error('No publish permitted');},unpublish:async()=>{throw Error('No unpublish permitted');}}}],problems:[]};
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
-  t.after(async()=>{await panel.close();await fs.rm(root,{recursive:true,force:true});});
+  onTeardown(t,()=>panel.close());
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(panel.url,`!!document.querySelector('[data-surface=publish]')&&!document.querySelector('#run-dock').hidden`);
     assert.deepEqual(await evaluate(`[document.querySelector('#run-dock .xrb-run-button').getAttribute('aria-label'),!!document.querySelector('#run-dock img,#run-dock .name'),!!document.querySelector('#act-run')]`),['Start',false,false],'the header holds only the Start icon; content has no Run');

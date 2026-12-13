@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
-import { resolve, join } from 'node:path';
 import { RecordedInputBroker } from '../src/recorded-input.ts';
 import { HandsRecordedInput } from '../src/hands-recorded-input.ts';
 import { createHandsRecordedInput } from '../ui/hands-recorded-input.js';
 import { RecordedHandSource } from '@app/runtime/recorded-hand-source';
 import { HandInput, HandFrameIngress } from '@app/runtime/core';
 import { recordedInputConformanceV1 } from '@app/runtime/testing';
+import { onTeardown, temporaryDirectorySync } from '@xr-build/test-runner/temp';
 const tick = () => new Promise(r => setTimeout(r, 5));
 const hand = { ...recordedInputConformanceV1.tracks.find(t => t.kind === 'hands')!, mode: 'raw' };
 const event = recordedInputConformanceV1.cases.find(c => c.id === 'global-equal-time-order')!.steps.find(s => (s.payload as any).trackId === hand.trackId)!.payload as any;
@@ -15,8 +14,8 @@ async function until(check: () => boolean) { for (let n = 0; n < 200; n++) { if 
 function fixture(t: any) {
   let wall = 1000, paused = false;
   const broker = new RecordedInputBroker({ now: () => wall }), endpoint = new HandsRecordedInput(broker, 'session', 'epoch', false);
-  const abort = new AbortController(), root = resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/hands-recorded-tests'); mkdirSync(root, { recursive: true });
-  const workspace = mkdtempSync(join(root, 'home-')), cap = broker.capability({ owner: 'recorder', workspace, signal: abort.signal });
+  const abort = new AbortController();
+  const workspace = temporaryDirectorySync(t, { prefix: 'hands-recorded' }), cap = broker.capability({ owner: 'recorder', workspace, signal: abort.signal });
   const input = new HandInput(), ingress = new HandFrameIngress(input, 'native'), source = new RecordedHandSource(ingress, { wallNow: () => wall });
   const applied: any[] = [], modes: boolean[] = []; let position = 0, releaseCount = 0;
   const view = { beginRecorded(p: number, epoch: string) { position = p; source.reset(p, epoch); }, consumeRecorded(e: any, track: any, silent: boolean) { source.consume(e, track, silent); applied.push(e); if (!silent) source.sample(e.offsetMs); }, completeRecorded() { source.reconstructionComplete(); source.sample(position); }, recordedPosition(p: number) { position = p; }, recordedPause(v: boolean) { source.setPaused(v); }, releaseRecorded() { if (source.active) releaseCount++; source.release(); } };
@@ -30,7 +29,7 @@ function fixture(t: any) {
     assert.fail(action);
   };
   const client = createHandsRecordedInput({ view, request, paused: () => paused, now: () => wall, onMode(v: boolean) { modes.push(v); } });
-  t.after(async () => { client.close(); endpoint.retire(); await broker.close(); ingress.close(); rmSync(workspace, { recursive: true, force: true }); });
+  onTeardown(t, async () => { client.close(); endpoint.retire(); await broker.close(); ingress.close(); });
   return { broker, endpoint, client, cap, source, applied, modes, get releases() { return releaseCount; }, setPaused(v: boolean) { paused = v; return client.setPaused(v); }, advance(ms: number) { wall += ms; broker.tick(); },
     control(state: any, action: any, fields = {}) { state = cap.state(state.leaseId); return cap.control({ leaseId: state.leaseId, consumerEpoch: state.consumerEpoch, timelineEpoch: state.timelineEpoch, commandId: state.commandId + 1, action, ...fields }); },
   };

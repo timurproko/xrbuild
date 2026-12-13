@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import os from 'node:os';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { panelFixture } from './panel-fixture.mjs';
 import { withBrowser } from './browser-fixture.ts';
 import { inputFixture } from '../samples/hand-tracking/test/calibration-helpers.ts';
@@ -10,23 +11,25 @@ import { plane } from '../samples/hand-tracking/test/reconstruction-helpers.ts';
 import { fitSpatialCalibration, exportSpatialCalibration, importSpatialCalibration } from '../samples/hand-tracking/src/live/multiview/calibration.ts';
 import { json } from '../samples/hand-tracking/src/live/recording/format.ts';
 
-const parent = process.env.XRB_TEST_ROOT ?? os.tmpdir();
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
+function screenshots() { const root = process.env.XRB_TEST_ROOT; if (!root) throw new Error('Tests require XRB_TEST_ROOT'); return root; }
 const freshRoot = `const old=document.getElementById('calibration-root'),root=old.cloneNode(true);for(const select of root.querySelectorAll('select')){const wrapper=select.closest('.xrb-select');if(wrapper)wrapper.replaceWith(select);delete select.dataset.xrbSelect;select.classList.remove('xrb-native-select');select.removeAttribute('tabindex');}old.replaceWith(root);`;
-async function fixture(disabled: boolean, run: (base: string, root: string) => Promise<void>) {
-  await fs.mkdir(parent, { recursive: true }); const root = await fs.mkdtemp(path.join(parent, 'calibration-owner-'));
+async function fixture(t: any, disabled: boolean, run: (base: string, root: string) => Promise<void>) {
+  const root = await temporaryDirectory(t, { prefix: 'calibration-owner' });
   if (disabled) await fs.writeFile(path.join(root, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'], settings: {} }));
   const panel = await panelFixture(root);
-  try { await run(panel.base, root); } finally { await panel.close(); await fs.rm(root, { recursive: true, force: true }); }
+  try { await run(panel.base, root); } finally { await panel.close(); }
 }
 // Core route, exclusion, passive styling and minimum-camera integration remain in the core suite.
-test('offline saved results, scalar/setup imports and export work with no bridge and preserve preferences', { skip: !process.env.XRB_TEST_BROWSER }, async () => {
+test('offline saved results, scalar/setup imports and export work with no bridge and preserve preferences', { skip: !process.env.XRB_TEST_BROWSER }, async t => {
   const result=await fitSpatialCalibration(inputFixture()),scalar=await exportSpatialCalibration(result).text();
-  await fixture(false, async(base,root)=>{
+  await fixture(t, false, async(base,root)=>{
     const preferences=path.join(root,'config/plugins/input-hands/preferences.json');await fs.mkdir(path.dirname(preferences),{recursive:true});
     const original=JSON.stringify({version:1,owner:'input-hands',values:{'handtracking.capture-preferences.v1':'{"keep":true}','handtracking.fusion-calibrations.v1':JSON.stringify({version:1,values:[scalar]})}});await fs.writeFile(preferences,original);
     const imported=path.join(root,'legacy-setup.json'),invalid=path.join(root,'invalid.json'),download=path.join(root,'downloads');await fs.mkdir(download);
     await fs.writeFile(imported,await json({format:'xrbuild-two-view-setup',version:1,privateEvaluationOnly:true,exposureSyncVerified:false,spatial:result,timing:null,options:{}}).text());await fs.writeFile(invalid,'{"format":"forged"}');
-    await withBrowser(async browser=>{
+    await withBrowser(t, async browser=>{
       await browser.navigate(base+'/calibration/',"document.querySelector('#calibration-root')?.hidden === false");assert.equal(await browser.evaluate("document.getElementById('cal-connect').disabled"),true);
       await browser.evaluate("document.getElementById('cal-load').click()");
       for(let i=0;i<40;i++){if(await browser.evaluate("document.getElementById('cal-quality').textContent.includes('Spatial checks passed')"))break;await new Promise(r=>setTimeout(r,20));}
@@ -45,9 +48,9 @@ test('offline saved results, scalar/setup imports and export work with no bridge
   });
 });
 
-test('marker UI shows progress and quality without inference, cancellation releases both ports', { skip: !process.env.XRB_TEST_BROWSER }, async () => {
+test('marker UI shows progress and quality without inference, cancellation releases both ports', { skip: !process.env.XRB_TEST_BROWSER }, async t => {
   const sources = inputFixture().sources;
-  await fixture(false, async base => withBrowser(async browser => {
+  await fixture(t, false, async base => withBrowser(t, async browser => {
     await browser.navigate(base + '/calibration/', "document.querySelector('#calibration-root')?.hidden === false");
     await browser.evaluate(`(async()=>{
       const {mountCalibration,calibrationRequest}=await import('/calibration/tools/calibration-browser.mjs');const {encodePacket,framePacket}=await import('/calibration/tools/src/live/rgbd/protocol.ts');
@@ -68,16 +71,16 @@ test('marker UI shows progress and quality without inference, cancellation relea
     for(let i=0;i<40;i++){if(await browser.evaluate("document.getElementById('cal-quality').textContent.includes('Saved.')"))break;await new Promise(r=>setTimeout(r,20));}
     assert.match(await browser.evaluate("document.getElementById('cal-quality').textContent"),/Saved\./);
     const prefs=await fetch(base+'/api/calibration/preferences').then(r=>r.json());assert.equal(JSON.parse(prefs.values['handtracking.fusion-calibrations.v1']).values.length,1);
-    const metrics=await browser.send('Page.getLayoutMetrics');const shot=await browser.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:metrics.cssContentSize.width,height:metrics.cssContentSize.height,scale:1}});await fs.writeFile(path.join(parent,'calibration-marker-software.png'),Buffer.from(shot.data,'base64'));
+    const metrics=await browser.send('Page.getLayoutMetrics');const shot=await browser.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:metrics.cssContentSize.width,height:metrics.cssContentSize.height,scale:1}});await fs.writeFile(path.join(screenshots(),'calibration-marker-software.png'),Buffer.from(shot.data,'base64'));
     await browser.evaluate("document.getElementById('cal-stop').click()");await new Promise(r=>setTimeout(r,30));
     assert.equal(await browser.evaluate('window.__calls.filter(v=>v.stop).length'),2);
     await browser.evaluate('window.__dispose()');
   }));
 });
 
-test('manual UI completes fit and held-out probes using injected native ports only', { skip: !process.env.XRB_TEST_BROWSER }, async () => {
+test('manual UI completes fit and held-out probes using injected native ports only', { skip: !process.env.XRB_TEST_BROWSER }, async t => {
   const input = inputFixture({ rotationRowMajor: [1,0,0,0,1,0,0,0,1], translationMeters: { x:0,y:0,z:0 } });
-  await fixture(false, async (base, root) => withBrowser(async browser => {
+  await fixture(t, false, async (base, root) => withBrowser(t, async browser => {
     await browser.navigate(base + '/calibration/', "document.querySelector('#calibration-root')?.hidden === false");
     await browser.evaluate(`(async () => {
       const {mountCalibration,calibrationRequest} = await import('/calibration/tools/calibration-browser.mjs');
@@ -115,7 +118,7 @@ test('manual UI completes fit and held-out probes using injected native ports on
     for(let i=0;i<40;i++){if(await browser.evaluate("document.getElementById('cal-quality').textContent.includes('Saved.')"))break;await new Promise(r=>setTimeout(r,20));}
     assert.match(await browser.evaluate("document.getElementById('cal-quality').textContent"),/Saved\./);
     assert.equal(JSON.parse((await fetch(base+'/api/calibration/preferences').then(r=>r.json())).values['handtracking.fusion-calibrations.v1']).values.length,1);
-    const metrics=await browser.send('Page.getLayoutMetrics');const shot=await browser.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:metrics.cssContentSize.width,height:metrics.cssContentSize.height,scale:1}});await fs.writeFile(path.join(parent,'calibration-manual-software.png'),Buffer.from(shot.data,'base64'));
+    const metrics=await browser.send('Page.getLayoutMetrics');const shot=await browser.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:metrics.cssContentSize.width,height:metrics.cssContentSize.height,scale:1}});await fs.writeFile(path.join(screenshots(),'calibration-manual-software.png'),Buffer.from(shot.data,'base64'));
     await browser.evaluate("document.getElementById('cal-stop').click()"); await new Promise(r=>setTimeout(r,30));
     assert.equal(await browser.evaluate('window.__controller.snapshot().phase'), 'idle');
     await browser.evaluate('window.__dispose()'); await assert.rejects(fs.stat(path.join(root,'config/hands/profile.json')), /ENOENT/);

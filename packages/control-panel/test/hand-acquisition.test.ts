@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { checkHandAcquisitionHost, reserveHandAcquisition } from '../src/hand-acquisition.ts';
 import { HostRunner } from '../src/host-runner.ts';
 
@@ -54,8 +54,8 @@ test('missing native helper fails with Rebuild guidance rather than unprotected 
   await assert.rejects(reserveHandAcquisition('xrb-nonexistent-acquisition-test.exe', 'App'), /Rebuild the host/);
 });
 
-test('managed Hand reservation is acquired before starting dev/display, keeps ticket out of logs and closes on rejection', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hand-lease-runner-'));
+test('managed Hand reservation is acquired before starting dev/display, keeps ticket out of logs and closes on rejection', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'hand-lease-runner' });
   const script = path.join(root, 'fake.mjs'); await fs.writeFile(path.join(root, 'index.html'), 'test');
   await fs.writeFile(script, `if(process.env.APP_HAND_LEASE_TICKET!=='secret-ticket')process.exitCode=9;`);
   const runner = new HostRunner(async () => [], async () => {});
@@ -73,11 +73,10 @@ test('managed Hand reservation is acquired before starting dev/display, keeps ti
   let devStarted = false; (runner as any).startDev = async () => { devStarted = true; return 'http://127.0.0.1:1/'; };
   await assert.rejects(runner.start({ projectId: 'blocked', mode: 'dev', hostExe: process.execPath, entryDir: root, projectDir: root, hostArgs: [script], handPolicy: 'native', acquisitionHelper: 'helper.exe' }), /Hands.*stop it first/);
   assert.equal(devStarted, false); assert.equal(runner.state().pid, null);
-  await fs.rm(root, { recursive: true, force: true });
 });
 
-test('Hand-off does not reserve native acquisition and cancellation cannot launch after delayed reservation', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hand-lease-cancel-'));
+test('Hand-off does not reserve native acquisition and cancellation cannot launch after delayed reservation', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'hand-lease-cancel' });
   await fs.writeFile(path.join(root, 'index.html'), 'test'); const script = path.join(root, 'fake.mjs'); await fs.writeFile(script, '');
   const runner = new HostRunner(async () => [], async () => {});
   runner.checkAcquisitionHost = async () => {};
@@ -90,5 +89,4 @@ test('Hand-off does not reserve native acquisition and cancellation cannot launc
   await Promise.resolve(); // The metadata-only capability check precedes reservation.
   await runner.stop(); release(); await assert.rejects(starting, /cancelled/);
   assert.equal(closed, 1); assert.equal(runner.state().pid, null);
-  await fs.rm(root, { recursive: true, force: true });
 });

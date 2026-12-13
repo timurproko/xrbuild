@@ -13,10 +13,10 @@ import { handsMessage } from '@xr-build/sdk/testing';
 import { handProfile } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { surfaceFor, poseAt } from '@xr-build/sdk/testing';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('opaque SDK skin has single-sided lighting from front and rear without inheriting skeleton opacity', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
-  const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(root, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(root, 'mesh-material-')), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
+test('opaque SDK skin has single-sided lighting from front and rear without inheriting skeleton opacity', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'mesh-material' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   const app = createServer({ repo: core, workspace, port }); app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
   await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
   const surface = surfaceFor(poseAt(0, 'still', 1));
@@ -41,12 +41,11 @@ test('opaque SDK skin has single-sided lighting from front and rear without inhe
       }
       await evaluate(`skinVisual.disposeMeshes();skinRenderer.dispose();dispatchEvent(new Event('pagehide'))`);
     });
-  } finally { await app.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });
 
-test('Hands viewport loads the complete SDK mesh graph, samples final pose and clears/disposes retired geometry', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 60000 }, async () => {
-  const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(root, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(root, 'mesh-view-')), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
+test('Hands viewport loads the complete SDK mesh graph, samples final pose and clears/disposes retired geometry', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'mesh-view' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   const app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
   await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
@@ -75,5 +74,5 @@ test('Hands viewport loads the complete SDK mesh graph, samples final pose and c
       await evaluate(`v.clearSession()`); assert.equal(await evaluate(`v.meshState`), null); assert.equal(await evaluate(`v.setMeshRuntime(${JSON.stringify(descriptor)})`), false);
       await evaluate(`dispatchEvent(new Event('pagehide'))`);
     });
-  } finally { await run.stop(); await app.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await run.stop(); await app.close(); }
 });

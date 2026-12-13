@@ -11,7 +11,8 @@
     "./theme-choices": "./src/theme-choices.ts"
   },
   "scripts": {
-    "test": "node --test \"test/**/*.test.ts\" && tsx --test test/*.test.tsx",
+    "test": "node ../../tools/test-runner/run.mjs --exec -- pnpm run test:all",
+    "test:all": "node --test \"test/**/*.test.ts\" && tsx --test test/*.test.tsx",
     "test:react": "tsx --test test/*.test.tsx"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
     "@react-three/fiber": { "optional": true }
   },
   "devDependencies": {
+    "@xr-build/test-runner": "workspace:*",
     "three": "0.170.0",
     "@xr-build/react": "workspace:*",
     "react": "19.3.1",

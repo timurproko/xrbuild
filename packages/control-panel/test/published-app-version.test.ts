@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { appVersionDocument } from '../src/publication.ts';
 import { getAppVersion } from '@app/runtime/core';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const freePort = async () => {
   const probe = http.createServer(); await new Promise<void>(r => probe.listen(0, '127.0.0.1', r));
@@ -32,10 +33,9 @@ test('the stamp replaces any app-version meta and goes first in the head', () =>
 // Through the bundled Localhost publisher on a free port, with the panel's real publication staging: each versioned
 // publish serves its own version, activating an older release serves that release's version, and the bytes handed to
 // the publisher meet the stamped-page contract. Provider-owned retention/activation runs in its own suite.
-test('each published release reports its own version; activation serves the activated release; legacy publishes carry none', { timeout: 120000 }, async () => {
-  const root = path.resolve(import.meta.dirname, '../../..'), artifacts = process.env.XRB_TEST_ROOT ?? path.join(root, '.artifacts');
-  await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'app-version-'));
+test('each published release reports its own version; activation serves the activated release; legacy publishes carry none', { timeout: 120000 }, async t => {
+  const root = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'app-version' });
   const app = async (slug: string, publisher: string, id: string, staleStamp: boolean) => {
     const dir = path.join(workspace, 'projects/Apps', slug);
     await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
@@ -59,6 +59,7 @@ export const publisher={name:'legacy-fixture',origin:'https://legacy.example.tes
   const defaults = Object.fromEntries(JSON.parse(await fs.readFile(path.join(root, 'embedded/plugins/publisher-webxr/xrb-plugin.json'), 'utf8')).config.map((f: { key: string; default: unknown }) => [f.key, f.default]));
   await fs.writeFile(path.join(config, 'config.json'), JSON.stringify({ ...defaults, localPort }));
   const port = await freePort(), panel = createServer({ repo: root, workspace, port });
+  onTeardown(t, () => panel.close());
   panel.panel.awaitPublicationStatus = true;
   panel.panel.publicationStatusMaxAgeMs = 0;
   await panel.panel.loadPublishers();
@@ -116,6 +117,5 @@ export const publisher={name:'legacy-fixture',origin:'https://legacy.example.tes
   } finally {
     await found('local-test')?.close?.();
     await panel.close();
-    await fs.rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

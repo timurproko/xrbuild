@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 type State = 'published' | 'unpublished' | 'failed';
 
@@ -12,10 +13,9 @@ type State = 'published' | 'unpublished' | 'failed';
 // names the publisher and how long ago it was published, links the address (new tab, keyboard, tooltip) and says
 // whether it is served, with the reason when it is not. No list when the app is published nowhere; no address in the
 // project header on any tab.
-test('the Publish tab lists every publisher where the app is live, in place of the header address', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async () => {
-  const root = path.resolve(import.meta.dirname, '../../..'), artifacts = path.join(root, '.artifacts');
-  await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'publication-live-section-'));
+test('the Publish tab lists every publisher where the app is live, in place of the header address', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const root = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'publication-live-sect' });
   const project = path.join(workspace, 'projects/Apps/sample');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   const manifest = { name: 'Sample', kind: 'app', entry: 'dist', target: 'webxr',
@@ -28,6 +28,7 @@ test('the Publish tab lists every publisher where the app is live, in place of t
   const port = (reserve.address() as { port: number }).port;
   await new Promise<void>(resolve => reserve.close(() => resolve()));
   const panel = createServer({ repo: root, workspace, port });
+  onTeardown(t, () => panel.close());
   panel.panel.awaitPublicationStatus = true;
   panel.panel.publicationStatusMaxAgeMs = 0;
   const states: Record<string, State> = { alpha: 'published', beta: 'failed', gamma: 'unpublished' };
@@ -191,5 +192,5 @@ test('the Publish tab lists every publisher where the app is live, in place of t
       await sleep(800);  // the Build tab's height animation settles before measuring
       assert.deepEqual(await look('#packages'), liveLook, 'a Live row and a Builds row share height, font, size, weight, colour and separator');
     });
-  } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  } finally { await panel.close(); }
 });

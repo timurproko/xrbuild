@@ -8,11 +8,10 @@ import { REPO } from '../src/env.ts';
 import { neutralAppSource, neutralViteConfig, migrateApp } from '../src/app-migration.ts';
 import { createProject } from '../src/workspace.ts';
 import { readProject } from '../src/projects.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const scratch = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'conservative-migration-'));
-  t.after(() => fs.rm(workspace, { recursive: true, force: true, maxRetries: 5 }));
+  const workspace = await temporaryDirectory(t, { prefix: 'conservative-migration' });
   await createProject(REPO, workspace, 'example');
   const dir = path.join(workspace, 'projects/unsorted/example');
   await fs.rm(path.join(dir, 'runtime'), { recursive: true });

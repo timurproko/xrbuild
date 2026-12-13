@@ -6,6 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { withBrowser } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // Exercise the actual public React card, not an extracted obsolete imperative class with stub controls.
 test('Launcher default geometry renders on its first component mount without destination navigation', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
@@ -18,8 +19,7 @@ test('Launcher default geometry renders on its first component mount without des
   const previous=process.cwd();process.chdir(app);
   let config;
   try{config=configFactory();}finally{process.chdir(previous);}
-  const scratch=process.env.XRB_TEST_ROOT??path.join(core,'.artifacts');await fs.mkdir(scratch,{recursive:true});
-  const root=await fs.mkdtemp(path.join(scratch,'launcher-component-browser-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const root=await temporaryDirectory(t,{prefix:'launcher-component'});
   const entry=path.join(root,'main.tsx'),out=path.join(root,'dist');
   await fs.writeFile(entry,`import React from 'react';
 import * as THREE from 'three';
@@ -37,7 +37,7 @@ window.addEventListener('pagehide',()=>void mount.dispose(),{once:true});mount.a
       const name=path.basename(new URL(req.url!,'http://127.0.0.1').pathname);res.setHeader('content-type',name.endsWith('.js')?'text/javascript':'application/octet-stream');res.end(await fs.readFile(path.join(out,name)));
     }catch{res.statusCode=404;res.end();}
   });
-  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));onTeardown(t,()=>new Promise<void>(resolve=>server.close(()=>resolve())));
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`http://127.0.0.1:${(server.address() as {port:number}).port}/`,'!!window.result');
     assert.equal(await evaluate('beforeDraw'),true);const result=await evaluate('result');

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { catalogRevision, normalizeCatalog } from '../src/production.mjs';
+import { createPublisher as localPublisher } from '../src/local-service.mjs';
 import { normalizeInventory as launcherInventory } from './launcher-contract.mjs';
 import { config, fixture, git, id, log } from './fixture.mjs';
 
@@ -348,4 +349,145 @@ test('unsafe artifacts and release-namespace collisions are refused before any c
   await assert.rejects(f.plugin.releases.publish({ app: f.app, publication, version: '0.1.0', expectedRevision: catalog.revision, log }), /private or excluded/);
   assert.equal(git(f.root, '--git-dir', f.remote, 'branch', '--list', config.branch), '', 'nothing left the machine');
   await assert.rejects(f.plugin.releases.catalog({ id: '../escape', slug: 'x' }), /publication ID is invalid/);
+});
+
+test('local releases retain newest three plus live requested readers', async (t) => {
+  // The production publisher shares the plugin; local retention must never call it or touch its remote.
+  const remote = await fixture(t), refs = () => git(remote.root, '--git-dir', remote.remote, 'for-each-ref'), remoteRefs = refs();
+  const workspace = path.join(remote.root, 'user'), configRoot = path.join(workspace, 'config/plugins/publisher-webxr');
+  await fs.mkdir(configRoot, { recursive: true });
+  await fs.writeFile(path.join(configRoot, 'config.json'), JSON.stringify({ localPort: 8443 }));
+  const context = { workspace, plugin: { id: 'publisher-webxr', key: 'bundled:publisher-webxr', sourceRoot: path.resolve(import.meta.dirname, '..') }, config: { file: path.join(configRoot, 'config.json'), values: { localPort: 8443 } } };
+  const state = path.join(workspace, '.xrb/publication/publisher-webxr/local'), publication = { id: id('7'), slug: 'retained' };
+  const app = path.join(remote.root, 'local-app'); await fs.mkdir(app);
+  const held = new Set(); let handler;
+  const dependencies = { startServer: async ({ handle }) => { handler = handle; return { close(cb) { cb(); } }; }, readers: () => [...held] };
+  const p = await localPublisher(context, dependencies);
+  t.after(() => p.close());
+  const snapshot = (releaseId) => path.join(state, 'releases', publication.id, releaseId);
+  const journal = path.join(state, 'retention.json');
+  const exists = (file) => fs.stat(file).then(() => true, () => false);
+  const outcome = (result, releaseId) => result.retention.outcomes.find((o) => o.releaseId === releaseId);
+  const ids = async () => (await p.releases.catalog(publication)).releases.map((r) => r.releaseId);
+  const get = async (url) => { let status; await handler({ url }, { writeHead(code) { status = code; }, end() {} }); return status; };
+  const release = {};
+  async function publish(n) {
+    await fs.writeFile(path.join(app, 'index.html'), `v${n}`);
+    const c = await p.releases.catalog(publication);
+    const result = await p.releases.publish({ app, publication, version: `${n}.0.0`, expectedRevision: c.revision, log });
+    release[n] = result.releaseId; return result;
+  }
+
+  // Ordinary publish: an external reader keeps v1 past the newest three; v2 is the first release outside them.
+  await publish(1); held.add(release[1]);
+  for (const n of [2, 3]) assert.ok((await publish(n)).retention.outcomes.every((o) => o.result === 'kept'), 'three or fewer releases are all kept');
+  let result = await publish(4);
+  assert.deepEqual([outcome(result, release[1]).result, outcome(result, release[1]).reason], ['kept', 'active-reader']);
+  result = await publish(5);
+  assert.deepEqual([outcome(result, release[2]).result, outcome(result, release[2]).reason, outcome(result, release[2]).version], ['removed', 'outside-newest-three', '2.0.0']);
+  for (const n of [3, 4]) assert.equal(outcome(result, release[n]).reason, 'newest-three');
+  assert.equal(outcome(result, release[5]).reason, 'live');
+  assert.deepEqual(await ids(), [release[1], release[3], release[4], release[5]]);
+  assert.equal(await exists(snapshot(release[2])), false);
+  assert.deepEqual(await fs.readdir(path.join(state, 'quarantine', publication.id)), [], 'the quarantine holds nothing after a completed removal');
+  assert.deepEqual(JSON.parse(await fs.readFile(journal, 'utf8')).entries, []);
+  assert.equal(await get(`/releases/${publication.id}/${release[2]}/`), 404, 'a pruned release is no longer served');
+  assert.equal(await get(`/releases/${publication.id}/${release[3]}/`), 200);
+
+  // Pinned older live release: activating v1 keeps it as live and requested beside the newest three.
+  held.clear();
+  let c = await p.releases.catalog(publication);
+  result = await p.releases.activate({ publication, releaseId: release[1], expectedRevision: c.revision, log });
+  assert.equal(outcome(result, release[1]).reason, 'live');
+  assert.equal(await fs.readFile(path.join(state, 'site/apps/retained/index.html'), 'utf8'), 'v1');
+  assert.equal((await p.releases.catalog(publication)).liveReleaseId, release[1]);
+
+  // High-water: a pruned version can never be published again, and the highest version is never forgotten.
+  c = await p.releases.catalog(publication);
+  assert.equal(c.highWaterVersion, '5.0.0');
+  await fs.writeFile(path.join(app, 'index.html'), 'reuse');
+  await assert.rejects(p.releases.publish({ app, publication, version: '2.0.0', expectedRevision: c.revision, log }), /does not exceed highest published version/);
+  assert.equal(JSON.parse(await fs.readFile(path.join(state, 'releases', publication.id, 'catalog.json'), 'utf8')).highWater, '5.0.0');
+
+  // A hold taken through the public API keeps v3; v1 is removed once it is no longer live.
+  const done = p.releases.hold({ publication, releaseId: release[3] });
+  result = await publish(6);
+  assert.deepEqual([outcome(result, release[1]).result, outcome(result, release[3]).reason], ['removed', 'active-reader']);
+  done();
+
+  // Unpublish keeps the same bounded history rather than every prior payload.
+  c = await p.releases.catalog(publication);
+  result = await p.unpublish({ publication, log });
+  assert.deepEqual([outcome(result, release[3]).result, outcome(result, release[3]).reason], ['removed', 'outside-newest-three']);
+  c = await p.releases.catalog(publication);
+  assert.deepEqual(c.releases.map((r) => r.version), ['4.0.0', '5.0.0', '6.0.0']);
+  assert.equal(c.requestedReleaseId, null);
+
+  // Digest tamper is a named failure: the bytes and the catalog entry stay for review, and the publish still succeeds.
+  await fs.writeFile(path.join(snapshot(release[4]), 'index.html'), 'v9');
+  result = await publish(7);
+  assert.equal(result.url, `${p.origin}/apps/retained/`);
+  assert.deepEqual([outcome(result, release[4]).result, outcome(result, release[4]).reason], ['failed', 'digest-mismatch']);
+  assert.match(outcome(result, release[4]).error, /do not match the catalog digest/);
+  assert.equal(await fs.readFile(path.join(snapshot(release[4]), 'index.html'), 'utf8'), 'v9');
+  assert.ok((await ids()).includes(release[4]));
+
+  // Stale catalog: listed bytes that are missing are a named failure and the catalog is preserved, never silently skipped.
+  await fs.rm(snapshot(release[4]), { recursive: true });
+  let pass = await p.releases.reconcile();
+  assert.deepEqual([pass.outcomes.find((o) => o.releaseId === release[4]).result, pass.outcomes.find((o) => o.releaseId === release[4]).reason], ['failed', 'stale-catalog']);
+  assert.ok((await ids()).includes(release[4]));
+  await fs.mkdir(snapshot(release[4])); await fs.writeFile(path.join(snapshot(release[4]), 'index.html'), 'v4');
+  pass = await p.releases.reconcile();
+  assert.equal(pass.outcomes.find((o) => o.releaseId === release[4]).result, 'removed', 'restored bytes are verified and removed by the next pass');
+
+  // Interrupted deletion: an orphan without a journal entry is preserved; with one, the next pass finishes the removal.
+  const digest = (await p.releases.catalog(publication)).releases.find((r) => r.releaseId === release[7]).digest;
+  const orphan = `zz-${digest.slice(0, 12)}`;
+  await fs.cp(snapshot(release[7]), snapshot(orphan), { recursive: true });
+  pass = await p.releases.reconcile();
+  assert.deepEqual([pass.outcomes.find((o) => o.releaseId === orphan).result, pass.outcomes.find((o) => o.releaseId === orphan).reason], ['kept', 'uncatalogued-preserved']);
+  assert.equal(await exists(snapshot(orphan)), true);
+  // Planned after the catalog commit (orphan), and planned before it (v6, still listed: judged again, kept as newest).
+  await fs.writeFile(journal, JSON.stringify({ version: 1, owner: 'publisher:local', entries: [
+    { publicationId: publication.id, releaseId: orphan, digest, state: 'planned' },
+    { publicationId: publication.id, releaseId: release[6], digest, state: 'planned' }] }));
+  pass = await p.releases.reconcile();
+  assert.deepEqual([pass.outcomes.find((o) => o.releaseId === orphan).result, pass.outcomes.find((o) => o.releaseId === orphan).reason], ['removed', 'recovered-interrupted-removal']);
+  assert.equal(pass.outcomes.find((o) => o.releaseId === release[6]).reason, 'newest-three');
+  assert.equal(await exists(snapshot(orphan)), false);
+  assert.equal(await exists(snapshot(release[6])), true);
+  // Quarantined and partly deleted: a new publisher's background pass after start finishes it by identity.
+  const parked = path.join(state, 'quarantine', publication.id, orphan);
+  await fs.mkdir(parked, { recursive: true }); await fs.writeFile(path.join(parked, 'partial.js'), 'x');
+  await fs.writeFile(journal, JSON.stringify({ version: 1, owner: 'publisher:local', entries: [{ publicationId: publication.id, releaseId: orphan, digest, state: 'quarantined' }] }));
+  const restarted = await localPublisher(context, { ...dependencies, startServer: async () => ({ close(cb) { cb(); } }) });
+  assert.equal((await restarted.status(publication)).state, 'published');
+  await restarted.close();
+  const background = restarted.releases.lastRetention().outcomes.find((o) => o.releaseId === orphan);
+  assert.deepEqual([background.result, background.reason], ['removed', 'recovered-interrupted-removal']);
+  assert.equal(await exists(parked), false);
+  assert.deepEqual(JSON.parse(await fs.readFile(journal, 'utf8')).entries, []);
+  // Closed stays closed for maintenance: a later read still serves, but never starts a background pass.
+  await fs.mkdir(parked, { recursive: true }); await fs.writeFile(path.join(parked, 'partial.js'), 'x');
+  await fs.writeFile(journal, JSON.stringify({ version: 1, owner: 'publisher:local', entries: [{ publicationId: publication.id, releaseId: orphan, digest, state: 'quarantined' }] }));
+  const closed = await localPublisher(context, { ...dependencies, startServer: async () => ({ close(cb) { cb(); } }) });
+  await closed.close();
+  assert.equal((await closed.status(publication)).state, 'published');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(closed.releases.lastRetention(), null, 'no background pass after close');
+  assert.equal(await exists(parked), true);
+  await closed.close();
+  pass = await p.releases.reconcile();
+  assert.equal(await exists(parked), false, 'an open publisher finishes it');
+
+  // A corrupt journal is preserved and reported; it never fails the committed publication.
+  await fs.writeFile(journal, '{broken');
+  result = await publish(8);
+  assert.deepEqual([result.retention.outcomes[0].result, result.retention.outcomes[0].reason], ['failed', 'journal-unreadable']);
+  assert.equal(await fs.readFile(journal, 'utf8'), '{broken');
+  assert.equal((await p.releases.catalog(publication)).liveReleaseId, release[8]);
+
+  assert.equal(refs(), remoteRefs, 'the remote site is untouched');
+  assert.equal(remote.deployments.length, 0, 'no remote deployment was requested');
 });

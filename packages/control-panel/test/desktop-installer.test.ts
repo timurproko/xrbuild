@@ -4,15 +4,13 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { BUILD_TOOLS_INSTALLER, MAX_INSTALLER_BYTES, DIRECT_INSTALLER_SCRIPT, directInstallerArgs, installBuildToolsDirect, systemPowerShell } from '../src/desktop-installer.ts';
 import { runProcess, type JobContext } from '../src/jobs.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), {recursive:true});
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/direct-installer-')), core = path.join(root,'core'), storage = path.join(root,'setup');
+  const root = await temporaryDirectory(t, { prefix: 'direct-installer' }), core = path.join(root,'core'), storage = path.join(root,'setup');
   await fs.mkdir(core);
-  t.after(() => fs.rm(root, {recursive:true,force:true,maxRetries:5,retryDelay:100}));
   const lines: string[] = [], ctx: JobContext = {line:text=>lines.push(text),async run(){assert.fail('No real installer may run');}};
   return {root,core,storage,lines,ctx};
 }

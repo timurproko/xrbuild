@@ -5,11 +5,11 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('pending plugin services show Rebuild in the status bar, so closing the toast keeps it at hand', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'status-rebuild-browser-'));
+test('pending plugin services show Rebuild in the status bar, so closing the toast keeps it at hand', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'status-rebuild-browser' });
   const project = path.join(workspace, 'projects/Apps/pending');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Pending', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
@@ -17,6 +17,7 @@ test('pending plugin services show Rebuild in the status bar, so closing the toa
   const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const server = createServer({ repo, workspace, port });
+  onTeardown(t, () => server.close());
   server.panel.packagers = { found: [], problems: [] };
   server.panel.publishers = { found: [], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
@@ -61,5 +62,5 @@ test('pending plugin services show Rebuild in the status bar, so closing the toa
       await until(`JSON.stringify(${shown}) === '["restart"]'`, 'Restart once the rebuild is done and a restart is still needed');
     });
     assert.equal(settled.componentsNeedRebuild, false, 'settled services need no rebuild');
-  } finally { pending(false); await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { pending(false); await server.close(); }
 });

@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
+import {onTeardown,temporaryDirectorySync} from '@xr-build/test-runner/temp';
 import {createCoordinator} from '../bootstrap.mjs';
 export const task = path.resolve(import.meta.dirname, '../../..');
 export function fixture(t) {
-  const parent = process.env.XRB_TEST_ARTIFACTS || path.join(task,'.artifacts'); fs.mkdirSync(parent,{recursive:true});
-  const root = fs.mkdtempSync(path.join(parent,'startup-'));
+  const root = temporaryDirectorySync(t,{prefix:'startup'});
   const put = (file, value) => { fs.mkdirSync(path.dirname(path.join(root,file)),{recursive:true}); fs.writeFileSync(path.join(root,file),value); };
   put('package.json',JSON.stringify({name:'fixture-core',private:true,packageManager:'pnpm@9.15.9'}));
   put('pnpm-workspace.yaml','packages:\n  - packages/*\n  - tools/*\n'); put('pnpm-lock.yaml',"lockfileVersion: '9.0'\n");
@@ -13,7 +13,7 @@ export function fixture(t) {
   fs.mkdirSync(path.join(root,'tools'),{recursive:true});
   const install = (version = '1.2.3') => { put('packages/control-panel/node_modules/fixture-lib/package.json',JSON.stringify({name:'fixture-lib',version,main:'index.js'})); put('packages/control-panel/node_modules/fixture-lib/index.js','module.exports = true;\n'); };
   const cleanups=[];
-  t.after(async()=>{for(const cleanup of cleanups.reverse())await cleanup();fs.rmSync(root,{recursive:true,force:true,maxRetries:20,retryDelay:100});});
+  onTeardown(t,async()=>{for(const cleanup of cleanups.reverse())await cleanup();});
   const coordinator = async (deps = {}, extra = {}) => {
     const c = await createCoordinator({root,directory:path.join(root,'runtime'),pipe:process.platform === 'win32' ? undefined : '\0xr-test-' + randomBytes(12).toString('hex'),pollInterval:5,startTimeout:200,releaseDelay:60000,...extra,deps:{inUse:()=>false,...deps}});
     cleanups.push(()=>c.close()); return c;

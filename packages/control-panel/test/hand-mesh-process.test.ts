@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HandMeshProcess } from '../src/hand-mesh-process.ts';
 import { meshFixtureDirectory, meshFixtureOutput, stopMeshFixture } from './helpers/mesh-process-fixture.ts';
+import { onTeardown } from '@xr-build/test-runner/temp';
 const supervisor = process.env.XRB_TEST_MESH_SUPERVISOR;
 const childFile = fileURLToPath(new URL('./fixtures/mesh-process-child.mjs', import.meta.url));
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -34,13 +35,10 @@ test('supervisor forwards binary bytes unchanged and Stop is idempotent', { skip
   } finally { await p.stop(); }
 });
 test('owner death ends an uncooperative contained grandchild tree', { skip: !supervisor }, async t => {
-  const root = await meshFixtureDirectory('mesh-parent-');
+  const root = await meshFixtureDirectory(t, 'mesh-parent');
   let owner: ReturnType<typeof spawn> | null = null;
-  t.after(async () => {
-    try { if (owner) await stopMeshFixture(owner); }
-    // The supervisor also runs in root and may still be exiting after the owner's tree is gone: retry Windows EBUSY.
-    finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
-  });
+  // Stops before the run removes root; the remover retries Windows EBUSY while the supervisor finishes exiting.
+  onTeardown(t, async () => { if (owner) await stopMeshFixture(owner); });
   const script = path.join(root, 'owner.mjs');
   await fs.writeFile(script, `import {HandMeshProcess} from ${JSON.stringify(new URL('../src/hand-mesh-process.ts', import.meta.url).href)};
     const p=await HandMeshProcess.start(${JSON.stringify(supervisor)},process.execPath,[${JSON.stringify(childFile)},'tree'],${JSON.stringify(root)});

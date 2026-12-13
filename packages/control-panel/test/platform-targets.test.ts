@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { writeFileSync } from 'node:fs';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
 import { platformSource } from './helpers/platform-source.ts';
@@ -11,10 +10,10 @@ import { buildDelivery } from '../src/build-pipeline.ts';
 import { discoverPackagers } from '../src/packagers.ts';
 import type { PackagerBuildOptions, PipelineTarget } from '../src/packagers.ts';
 import { peFixture } from './pe.fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'platform-target-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'platform-target' });
   for (const dir of ['app', 'runtime', 'plugin']) await fs.mkdir(path.join(root, dir));
   await fs.writeFile(path.join(root, 'app/index.html'), '<html>Station</html>');
   await fs.writeFile(path.join(root, 'runtime/app-host.exe'), 'host');

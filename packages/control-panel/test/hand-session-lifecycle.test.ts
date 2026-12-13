@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import http from 'node:http';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { PanelExtensions } from '../src/panel-extensions.ts';
 import { InputCaptureTargets } from '../src/capture-targets.ts';
 import { InputActivityRegistry } from '../src/recorded-input.ts';
@@ -15,6 +13,7 @@ import { RecordedInputBroker } from '../src/recorded-input.ts';
 import { RawHandPublicationBroker, type RawProducer } from '../src/raw-hand-publications.ts';
 import { createHandsSession } from '../ui/hands-session.js';
 import { handProfile } from '@app/runtime/core';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 const delay = (ms = 5) => new Promise<void>(r => setTimeout(r, ms));
 const selection = { provider: { owner: 'core', id: 'simulated' }, revision: 'a'.repeat(64), registryRevision: 'registry' };
 async function until(check: () => boolean) { for (let i = 0; i < 200; i++) { if (check()) return; await delay(); } assert.fail('Lifecycle transition did not settle'); }
@@ -61,13 +60,13 @@ async function fixture(t: any, heartbeatMs = 1000000, rawPublications?: RawHandP
     get acquired() { return acquired; }, get released() { return released; }, get reserved() { return reserved; }, get reservationClosed() { return reservationClosed; }, get bootstraps() { return bootstraps; },
     finishPrepare() { finishPrepare?.(); }, finishReserve() { finishReserve?.(); },
     async recorder(broker: RawHandPublicationBroker){
-      const base=process.env.XRB_TEST_ROOT??path.join(REPO,'.artifacts');await fs.mkdir(base,{recursive:true});home=await fs.mkdtemp(path.join(base,'pause-owner-'));
+      home=await temporaryDirectory(t,{prefix:'pause-owner'});
       captureTargets=new InputCaptureTargets(broker,()=>{const state=service.captureState();return state?[state]:[];});
       const activities=new InputActivityRegistry();extensions=new PanelExtensions(REPO,home,scope=>({inputCaptureTargetsV1:captureTargets!.capability(scope),rawHandPublicationsV1:broker.capability(scope),inputActivityV1:activities.capability(scope)}));
       assert.ok((await extensions.status()).extensions.some(e=>e.key==='bundled:hand-recorder'));
       return async(action='state',body?:object)=>{const response=await fetch(origin+'/api/panel-extensions/bundled%3Ahand-recorder/'+action,{method:body?'POST':'GET',headers:{'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));return result;};
     },
-    async close() { mode = 'running'; children.forEach(c => c.exit()); await extensions?.close();captureTargets?.close();await service.close();await new Promise<void>(r => server.close(() => r()));if(home)await fs.rm(home,{recursive:true,force:true,maxRetries:5}); },
+    async close() { mode = 'running'; children.forEach(c => c.exit()); await extensions?.close();captureTargets?.close();await service.close();await new Promise<void>(r => server.close(() => r())); },
   };
 }
 test('acknowledged Hands Pause is owner-bound and visible to capture independently of frames',async t=>{

@@ -5,15 +5,14 @@ import type http from 'node:http';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { REPO } from '../src/env.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 // App list icons are fetched once and kept across list redraws: switching between ACTIVE and ARCHIVE never fetches an
 // icon again or blanks a card. A slow icon shows a soft placeholder of the same size until it arrives; a failing one
 // shows the plain default sphere, never the browser's broken-image box.
 test('app list icons survive tab switches, with a placeholder while loading and the default for a failing one', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(REPO, '.artifacts/project-icons-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'project-icons' });
   const core = path.join(workspace, 'core');
   for (const rel of ['Unsorted/one', 'Unsorted/two', 'archive/slow', 'archive/broken', 'archive/plain']) {
     const dir = path.join(workspace, 'projects', rel);
@@ -35,7 +34,7 @@ test('app list icons survive tab switches, with a placeholder while loading and 
     handlers.forEach(h => h(req, res));
   });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+  onTeardown(t, () => panel.close());
   await withBrowser(async ({ evaluate, navigate }) => {
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };
     const cards = () => evaluate(`[...document.querySelectorAll('#projects .proj')].map(card => { const img = card.querySelector('img'), box = img.getBoundingClientRect();

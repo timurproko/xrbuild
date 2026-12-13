@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import {ensureIdentity,identityState,identityLock,verifyIdentity} from '../src/identity-lifecycle.mjs';
 import {privateStorage} from '../src/private-storage.mjs';
 import {privateProcess} from '../src/private-process.mjs';
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 async function fixture(t){
- const scratch=process.env.XRB_TEST_ROOT;assert.ok(scratch,'Set XRB_TEST_ROOT to disposable task storage');await fs.mkdir(scratch,{recursive:true});
- const root=await fs.mkdtemp(path.join(scratch,'identity-')),paths={workspace:root,config:path.join(root,'config')};await fs.mkdir(paths.config);
+ assert.ok(process.env.XRB_TEST_ROOT,'Set XRB_TEST_ROOT to disposable task storage');
+ const root=await temporaryDirectory(t,{prefix:'identity'}),paths={workspace:root,config:path.join(root,'config')};await fs.mkdir(paths.config);
  const id='com.example.synthetic',dir=path.join(paths.config,'signing',id),toolchain={jdkPath:process.env.XRB_TEST_JDK??path.join(root,'jdk')},calls=[];
  const run=async(command,args,o={})=>{
   calls.push({command,args:[...args],input:Buffer.from(o.input??'')});o.signal?.throwIfAborted();
@@ -18,7 +22,7 @@ async function fixture(t){
    if(key.password!==password||key.alias!==alias)throw Error('wrong synthetic key');
   }else assert.fail('Unexpected tool call');
  };
- t.after(()=>fs.rm(root,{recursive:true,force:true}));return {root,paths,id,dir,toolchain,run,calls};
+ return {root,paths,id,dir,toolchain,run,calls};
 }
 test('new files get explicit user ownership before verification, including elevated-token default owners',async t=>{
  const f=await fixture(t),owned=new Set(),created=[];
@@ -93,4 +97,48 @@ test('real provisioned JDK generates and verifies a disposable identity and refu
  const helper=new URL('../src/SigningIdentity.java',import.meta.url);const {fileURLToPath}=await import('node:url');
  await assert.rejects(privateProcess(path.join(f.toolchain.jdkPath,'bin',process.platform==='win32'?'java.exe':'java'),[fileURLToPath(helper),'publish',from,to]));
  assert.equal(await fs.readFile(path.join(from,'sentinel'),'utf8'),'keep');assert.deepEqual(await fs.readdir(to),[]);
+});
+// A synthetic stand-in for the core-issued reference: entries outside the sandbox, one opaque folder per app.
+function devStore(root){
+ const names=new Map(),committed=new Set(),calls=[];
+ return{calls,entries:path.join(root,'store','entries'),entryName:id=>names.get(id)??null,
+  async allocate(id){calls.push('allocate');if(!names.has(id))names.set(id,'a1b2c3d4');return names.get(id);},
+  async generationAllowed(id){return !committed.has(id);},
+  async commit(id){committed.add(id);},
+  async protect(){calls.push('protect');}};
+}
+test('development builds sign through the store entry and never inside the sandbox',async t=>{
+ const f=await fixture(t),store=devStore(f.root),logs=[];await fs.mkdir(path.dirname(store.entries),{recursive:true});
+ const paths={...f.paths,devStore:store};
+ assert.equal(await identityState(paths,f.id),'absent');
+ assert.equal(await ensureIdentity(paths,f.id,f.toolchain,{run:f.run,log:s=>logs.push(s)}),true);
+ assert.deepEqual(store.calls,['protect','allocate']);
+ const secret=await fs.readFile(path.join(store.entries,'a1b2c3d4','secret.json'),'utf8');
+ assert.ok(JSON.parse(secret).password);
+ assert.deepEqual(await fs.readdir(f.paths.config),[],'no signing folder in the sandbox config');
+ await assert.rejects(fs.access(path.join(f.paths.workspace,'.gitignore')),'the sandbox workspace gets no signing ignore rule');
+ assert.ok(!logs.join('\n').includes(store.entries)&&!logs.join('\n').includes('a1b2c3d4'),'logs name no store path or entry');
+ // secrets never enter logs subprocess argv or artifacts: the password only travels on private stdin.
+ const password=JSON.parse(secret).password;assert.ok(!logs.join('\n').includes(password));
+ for(const c of f.calls)assert.ok(!JSON.stringify({command:c.command,args:c.args}).includes(password),'no password in argv');
+ assert.equal(await identityState(paths,f.id),'complete');
+ assert.equal(await ensureIdentity(paths,f.id,f.toolchain,{run:f.run}),false,'reused, not regenerated');
+ assert.equal(f.calls.filter(c=>c.args.includes('-genkeypair')).length,1);
+});
+test('an uncommitted development allocation retries first generation after a tool failure',async t=>{
+ const f=await fixture(t),store=devStore(f.root);await fs.mkdir(path.dirname(store.entries),{recursive:true});
+ const paths={...f.paths,devStore:store};
+ await assert.rejects(ensureIdentity(paths,f.id,f.toolchain,{run:async()=>{throw Error('synthetic failure');}}),/synthetic failure/);
+ assert.equal(await identityState(paths,f.id),'absent');
+ assert.equal(await ensureIdentity(paths,f.id,f.toolchain,{run:f.run}),true);
+ await fs.rm(path.join(store.entries,store.entryName(f.id)),{recursive:true});
+ await assert.rejects(ensureIdentity(paths,f.id,f.toolchain,{run:f.run}),/Committed development signing identity is missing/);
+ assert.equal(f.calls.filter(c=>c.args.includes('-genkeypair')).length,1);
+});
+test('an unavailable development store refuses signing without a sandbox fallback',async t=>{
+ const f=await fixture(t),paths={...f.paths,devStore:{problem:'Development signing is unavailable: the sandbox receipt does not bind this development identity store'}};
+ await assert.rejects(identityState(paths,f.id),/Development signing is unavailable/);
+ await assert.rejects(ensureIdentity(paths,f.id,f.toolchain,{run:f.run}),/Development signing is unavailable/);
+ assert.deepEqual(await fs.readdir(f.paths.config),[]);
+ assert.equal(f.calls.length,0);
 });

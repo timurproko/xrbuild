@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
 import { test } from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
@@ -19,8 +20,7 @@ import { handsMessage } from '@xr-build/sdk/testing';
 
 test('managed mesh gateway survives dev startup, follows None and keeps missing choices without blocking input', { skip: !process.env.XRB_TEST_MESH_SUPERVISOR }, async t => {
   let cleanupFails = false;
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'mesh-api-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'mesh-api' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   const dir = path.join(workspace, 'projects/unsorted/example');
   await write(path.join(core, 'native/host/build/Release/app-host.exe'), 'fake host; run intercepted');
@@ -34,7 +34,7 @@ test('managed mesh gateway survives dev startup, follows None and keeps missing 
   const port = await freePort(), app = createServer({ repo: core, workspace, port }), panel = app.panel as any;
   panel.nativeProviders = async () => ({ providers: [{ name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'fake' }], rejected: [], error: null });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
-  t.after(async () => { cleanupFails = false; panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); await app.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, async () => { cleanupFails = false; panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); await app.close(); });
   const url = `http://127.0.0.1:${port}/api/hands/postprocessing`;
   const target = () => fetch(`http://127.0.0.1:${port}/api/hands/runtime`).then(r => r.json());
   const get = async () => { const { presetId } = await target(); return fetch(url + (presetId ? `?presetId=${encodeURIComponent(presetId)}` : '')).then(r => r.json()); };

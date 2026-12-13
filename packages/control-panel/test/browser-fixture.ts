@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Opt-in real-browser checks use isolated profiles and task-owned scratch. */
 export async function withBrowser(run: (browser: { send(method: string, params?: object): Promise<any>; evaluate(expression: string): Promise<any>; navigate(url: string, ready: string, options?: { loading?: boolean }): Promise<void> }) => Promise<void>) {
-  const artifacts = process.env.XRB_TEST_ROOT ?? path.resolve(import.meta.dirname, '../../../.artifacts');
-  await mkdir(artifacts, { recursive: true });
-  const profile = await mkdtemp(path.join(artifacts, 'shell-browser-'));
+  // No test context here: the run boundary owns the profile; it is still removed below once the browser has exited.
+  const profile = await temporaryDirectory(undefined, { prefix: 'shell-browser' });
   const startup = browserStartupBudget();
   const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile), { stdio: ['ignore', 'ignore', 'pipe'] });
   let socket: WebSocket | undefined, launchError: Error | undefined, stderr = Buffer.alloc(0);

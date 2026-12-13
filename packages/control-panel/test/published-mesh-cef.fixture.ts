@@ -21,6 +21,7 @@ import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { inspectZip } from '../src/artifact-zip.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const exec = promisify(execFile);
 const runtime = process.env.XRB_TEST_PUBLISHED_HOST ?? (process.env.XRB_TEST_NATIVE_WORKSPACE
@@ -32,9 +33,7 @@ test('native admission and prerequisite document fences', { skip: !enabled, time
   }
 });
 test('real CEF isolates published mesh to the admitted top-frame context and retires navigation', { skip: !enabled, timeout: 180000 }, async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'published-cef-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const root = await temporaryDirectory(t, { prefix: 'published-cef' });
   const key = path.join(root, 'key.pem'), cert = path.join(root, 'cert.pem');
   const openssl = process.env.XRB_TEST_OPENSSL ?? (process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'Git/usr/bin/openssl.exe') : 'openssl');
   await exec(openssl, ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1']);
@@ -48,7 +47,7 @@ test('real CEF isolates published mesh to the admitted top-frame context and ret
     res.writeHead(req.method === 'OPTIONS' ? 204 : 200, { 'Access-Control-Allow-Origin': allowed ? sender : 'null', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'content-type', 'Cache-Control': 'no-store' }); res.end(req.method === 'OPTIONS' ? undefined : 'probe');
   });
   await new Promise<void>(r => probe.listen(0, '127.0.0.1', r));
-  t.after(async () => { probe.closeAllConnections(); await new Promise<void>(r => probe.close(() => r())); });
+  onTeardown(t, async () => { probe.closeAllConnections(); await new Promise<void>(r => probe.close(() => r())); });
   const probeUrl = `http://127.0.0.1:${(probe.address() as any).port}/probe`;
   const bundle = await build({ stdin: { contents: `
     import * as THREE from 'three';
@@ -173,10 +172,10 @@ test('real CEF isolates published mesh to the admitted top-frame context and ret
     res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<!doctype html><title>Published hand fixture</title>${action === 'early-replace' ? '<script>history.replaceState({}, "", "?boot=1")</script>' : ''}<script type="module">${script.replaceAll('__ACTION__', action).replaceAll('__FOREIGN_ORIGIN__', foreignOrigin)}</script>`);
   });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
-  t.after(async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); });
+  onTeardown(t, async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); });
   const foreign = https.createServer({ key: await fs.readFile(key), cert: certificate }, server.listeners('request')[0] as any);
   await new Promise<void>(r => foreign.listen(0, '127.0.0.1', r));
-  t.after(async () => { foreign.closeAllConnections(); await new Promise<void>(r => foreign.close(() => r())); });
+  onTeardown(t, async () => { foreign.closeAllConnections(); await new Promise<void>(r => foreign.close(() => r())); });
   origin = `https://localhost:${(server.address() as any).port}`;
   foreignOrigin = `https://localhost:${(foreign.address() as any).port}`;
   const policy = publishedMeshAdmission(origin + '/apps/surface/', { publisher: 'fixture', id: 'surface' });

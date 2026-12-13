@@ -3,15 +3,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { projectIconSource } from '../src/project-icons.ts';
 import { readProject, validateManifest } from '../src/projects.ts';
 import { Panel } from '../src/panel.ts';
 import { EventHub } from '../src/http.ts';
 
 test('cold template icon detection is read-only and does not misclassify authored geometry', async t => {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/project-icons-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'project-icons' });
   await fs.cp(path.join(REPO, 'templates/app'), root, { recursive: true });
   await fs.writeFile(path.join(root, 'xrb-project.json'), JSON.stringify({ name: 'Fresh', kind: 'app' }));
   const p = (await readProject(root, 'fresh', 'unsorted'))!;
@@ -25,8 +24,7 @@ test('cold template icon detection is read-only and does not misclassify authore
 });
 
 test('catalog capability is read from refreshed project state before a development preview opens', async t => {
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/refreshed-catalog-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'refreshed-catalog' });
   const panel = new Panel(REPO, root, new EventHub());
   panel.panelUrl = 'http://127.0.0.1:5191/';
   const dir = path.join(root, 'projects/core/demo');
@@ -43,8 +41,7 @@ test('catalog capability is read from refreshed project state before a developme
 });
 
 test('only explicit catalog launch prepares active authored icons; ordinary launches and discovery do not', async t => {
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/catalog-preparation-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'catalog-preparation' });
   const make = async (id: string, generated = false) => {
     const dir = path.join(root, 'projects', id);
     await fs.mkdir(path.join(dir, 'src'), { recursive: true });

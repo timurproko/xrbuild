@@ -6,11 +6,11 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Build takes Fullscreen from the Run values: no Build toggle, the RUN section shows what the package starts with', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'package-fullscreen-browser-'));
+test('Build takes Fullscreen from the Run values: no Build toggle, the RUN section shows what the package starts with', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'package-fullscreen' });
   const project = path.join(workspace, 'projects/Apps/full-proof');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Full proof', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
@@ -38,5 +38,5 @@ test('Build takes Fullscreen from the Run values: no Build toggle, the RUN secti
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       await until(`/Fullscreen/.test(document.querySelector('.run-settings-group .run-chips')?.textContent ?? '')`);
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await server.close(); }
 });

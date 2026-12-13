@@ -3,18 +3,16 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { installNativeDependencies, nativeDependencyPaths, nativeDependencyRoot, nativeDependencyStatus } from '../src/native-dependencies.ts';
 import { nativeBinaryFingerprint } from '../src/plugin-artifacts.ts';
 import { rebuildHost } from '../src/host-build.ts';
 import type { JobContext } from '../src/jobs.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const header = 'synthetic pinned native header';
 const headerHash = createHash('sha256').update(header).digest('hex');
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/native-dependencies-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'native-dependencies' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, value: string | object) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   await write(path.join(core, 'tools/fetch-deps/deps.lock.json'), { 'archive:cef': 'a'.repeat(64), 'nlohmann/nlohmann/json.hpp': headerHash });
   await write(path.join(core, 'tools/fetch-deps/sources.mjs'), '// synthetic public sources');

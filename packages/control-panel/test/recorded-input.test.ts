@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { RecordedInputBroker, InputActivityRegistry, type RecordedInputConsumerRequest, type RecordedInputConsumerAck } from '../src/recorded-input.ts';
 import { RecordedDigitalState } from '@app/runtime/recorded-input-source';
 import { recordedInputConformanceV1, createRecordedInputConformanceHarness } from '@app/runtime/testing';
 import type { RecordedInputState, RecordedInputEvent, RecordedInputTarget, RecordedInputAdopt } from '@app/runtime/recorded-input';
+import { onTeardown, temporaryDirectorySync } from '@xr-build/test-runner/temp';
 const flush = async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); };
 const defer = () => { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r; }); return { promise, resolve }; };
 const fixture = recordedInputConformanceV1;
@@ -15,8 +16,7 @@ const events = order.steps.map(s => s.payload as RecordedInputEvent);
 function setup(t: any, options: { first?: number | null; duration?: number; supported?: string[]; paused?: boolean; activities?: InputActivityRegistry } = {}) {
   let wall = 1000, resynced = true, epoch = 0;
   const broker = new RecordedInputBroker({ now: () => wall, activities: options.activities });
-  const root = resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/recorded-input-tests'); mkdirSync(root, { recursive: true });
-  const abort = new AbortController(), scope = { owner: 'fixture-recorder', workspace: mkdtempSync(join(root, 'home-')), signal: abort.signal };
+  const abort = new AbortController(), scope = { owner: 'fixture-recorder', workspace: temporaryDirectorySync(t, { prefix: 'recorded-input-home' }), signal: abort.signal };
   const digital = new RecordedDigitalState(), delivered: string[] = [], requests: RecordedInputConsumerRequest[] = [], cancellations: string[] = [];
   let barrier: { role: string; gate: ReturnType<typeof defer> } | undefined; let mutateAck: ((a: RecordedInputConsumerAck, r: RecordedInputConsumerRequest) => RecordedInputConsumerAck) | undefined;
   const descriptor: RecordedInputTarget = { targetId: 'target-1', targetEpoch: 'run-1', consumerEpoch: 'document-1', surfaceId: 'app-surface', kind: 'fixture', label: 'Fixture target', running: true, paused: options.paused ?? false,
@@ -31,7 +31,7 @@ function setup(t: any, options: { first?: number | null; duration?: number; supp
       ...(r.event ? { trackId: r.event.trackId, clipSequence: r.event.clipSequence, trackSequence: r.event.trackSequence, trackState: r.event.data.type === 'hands' || digital.snapshot().known ? 'ready' as const : 'awaiting-resync' as const } : {}), ...(r.action === 'release' ? { resynced } : {}), trackStates: r.tracks.map(trackId => ({ trackId, status: trackId === 'hands' || digital.snapshot().known ? 'ready' : 'awaiting-resync' })) };
     return mutateAck ? mutateAck(a, r) : a;
   } });
-  t.after(async () => { registration.retire(); await broker.close(); rmSync(scope.workspace, { recursive: true, force: true }); });
+  onTeardown(t, async () => { registration.retire(); await broker.close(); });
   const cap = broker.capability(scope);
   const request: RecordedInputAdopt = { requestId: 'request-1', targetId: descriptor.targetId, targetEpoch: descriptor.targetEpoch, consumerEpoch: descriptor.consumerEpoch, clipId: 'fixture-clip', tracks: fixture.tracks, durationMs: options.duration ?? 1000, inMs: 0, outMs: options.duration ?? 1000, positionMs: 0, firstOffsetMs: options.first === undefined ? 0 : options.first };
   let state: RecordedInputState;

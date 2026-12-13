@@ -6,11 +6,11 @@ import { readHandsState, saveHandsState, saveHandAdjustments } from '../src/hand
 import { meshChoice, saveMeshChoice } from '../src/hand-mesh-state.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import type { HandMeshRegistry } from '../src/hand-mesh-plugins.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('mesh settings share the profile transaction and retain other editors and unselected plugin data', async t => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'mesh-state-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
-  await fs.mkdir(core); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'mesh-state' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  await fs.mkdir(core);
   const selected = { owner: 'workspace:example', id: 'mesh' }, provider = { owner: 'core', id: 'simulated' };
   const declaration = handMeshDeclaration({ version: 1, id: 'mesh', label: 'Mesh', program: 'mesh.exe', settingsVersion: 1,
     settings: [{ key: 'quality', label: 'Quality', type: 'number', min: 1, max: 3, default: 2 }] });

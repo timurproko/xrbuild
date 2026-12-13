@@ -2,15 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { createPanelExtension } from '../server.mjs';
 
 const apiFile = process.env.XRB_PLUGIN_API;
 test('standard plugin config uses defaults passively and reads a revision-checked saved duration', { skip: !apiFile }, async t => {
   const api = await import(pathToFileURL(apiFile).href);
-  const base = process.env.XRB_TEST_ROOT; if (!base) throw new Error('Tests require XRB_TEST_ROOT');
-  await fs.mkdir(base, { recursive: true }); const home = await fs.mkdtemp(path.join(base, 'recorder-config-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true, maxRetries: 5 }));
+  const { temporaryDirectory } = await import(pathToFileURL(createRequire(apiFile).resolve('@xr-build/plugin-api/testing-temp')).href);
+  const home = await temporaryDirectory(t, { prefix: 'recorder-config' });
   const meta = JSON.parse(await fs.readFile(new URL('../xrb-plugin.json', import.meta.url), 'utf8'));
   assert.equal(meta.config[0].default, 120); assert.equal(meta.config[0].min, 5); assert.equal(meta.config[0].max, 600); assert.equal(meta.config[0].step, 1);
   const ctl = new AbortController();

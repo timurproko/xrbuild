@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import {once} from 'node:events';
 import test from 'node:test';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
 import {REPO} from '../src/env.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
+import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
 test('text, activity, compact, legacy and icon tabs share underline geometry and selection motion',{skip:!process.env.XRB_TEST_BROWSER,timeout:45000},async t=>{
-  const workspace=await fs.mkdtemp(path.join(REPO,'.artifacts/tab-style-')),app=createServer({repo:REPO,workspace,port:await freePort()});
+  const workspace=await temporaryDirectory(t,{prefix:'tab-style'}),app=createServer({repo:REPO,workspace,port:await freePort()});
   app.panel.nativeProviders=async()=>({providers:[],error:null,rejected:[]});app.server.listen(app.port,'127.0.0.1');await once(app.server,'listening');
-  t.after(async()=>{await app.close();await fs.rm(workspace,{recursive:true,force:true,maxRetries:5});});
+  onTeardown(t,()=>app.close());
   await withBrowser(async({send,navigate,evaluate})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,deviceScaleFactor:1,mobile:false});
     await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});

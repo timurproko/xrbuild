@@ -4,6 +4,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
+import {createRequire} from 'node:module';
 import {createPublisher as local} from '../src/local-service.mjs';
 import {createPublisher as production} from '../src/production-service.mjs';
 import {reviewLegacy} from '../src/legacy-review.mjs';
@@ -12,18 +13,20 @@ import {fixture as productionFixture,config as productionConfig} from './fixture
 const candidate=path.resolve(import.meta.dirname,'..'),core=process.env.XRB_CORE,scratch=process.env.XRB_TEST_ROOT;
 if(!path.isAbsolute(core??'')||!path.isAbsolute(scratch??''))throw Error('Explicit selected core and private test scratch are required');
 const {discoverPublishers}=await import(pathToFileURL(process.env.XRB_PLUGIN_API??path.join(core,'packages/plugin-api/index.ts')));
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory,onTeardown}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 const meta=JSON.parse(await fs.readFile(path.join(candidate,'xrb-plugin.json'),'utf8'));
 const defaults=Object.fromEntries(meta.config.map(f=>[f.key,f.default]));
 const id=n=>`11111111-1111-4111-8111-${String(n).padStart(12,'0')}`,pub=(n=1)=>({id:id(n),slug:'demo-'+n});
 async function absent(file){await assert.rejects(fs.stat(file),{code:'ENOENT'});}
-async function fixture(t){await fs.mkdir(scratch,{recursive:true});const root=await fs.mkdtemp(path.join(scratch,'candidate-'));t.after(async()=>{await permissions(root,0o644);await fs.rm(root,{recursive:true,force:true});});
+async function fixture(t){const root=await temporaryDirectory(t,{prefix:'candidate'});onTeardown(t,()=>permissions(root,0o644));
   const workspace=path.join(root,'user'),configRoot=path.join(workspace,'config/plugins/publisher-webxr');await fs.mkdir(configRoot,{recursive:true});
   const context={workspace,core,plugin:{id:'publisher-webxr',key:'bundled:publisher-webxr',sourceRoot:candidate,origin:'bundled'},config:{file:path.join(configRoot,'config.json'),values:{...defaults},created:false}};
   await fs.writeFile(context.config.file,JSON.stringify({...defaults,untouched:'keep'}));const app=path.join(root,'app');await fs.mkdir(app);await fs.writeFile(path.join(app,'index.html'),'one');
   return{root,workspace,configRoot,context,app,state:path.join(workspace,'.xrb/publication/publisher-webxr/local')};
 }
 async function wired(t,f){let starts=0;await fs.writeFile(path.join(f.configRoot,'localhost-key.pem'),'not-a-real-private-key');await fs.writeFile(path.join(f.configRoot,'localhost-cert.pem'),'not-a-real-certificate');
-  const publisher=await local(f.context,{startServer:async()=>{starts++;return{close(callback){callback();}};}});t.after(()=>publisher.close());return{publisher,starts:()=>starts};
+  const publisher=await local(f.context,{startServer:async()=>{starts++;return{close(callback){callback();}};}});onTeardown(t,()=>publisher.close());return{publisher,starts:()=>starts};
 }
 async function permissions(root,mode){for(const e of await fs.readdir(root,{withFileTypes:true})){if(e.isDirectory()&&!e.isSymbolicLink())await permissions(path.join(root,e.name),mode);else if(e.isFile())await fs.chmod(path.join(root,e.name),mode);}}
 async function digest(root){const result=[];async function walk(dir,prefix=''){for(const e of(await fs.readdir(dir,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){const relative=prefix+e.name;if(e.isDirectory())await walk(path.join(dir,e.name),relative+'/');else result.push([relative,createHash('sha256').update(await fs.readFile(path.join(dir,e.name))).digest('hex')]);}}await walk(root);return JSON.stringify(result);}
@@ -51,19 +54,19 @@ const freePort=async()=>{const net=await import('node:net'),probe=net.createServ
 // A fresh workspace publishes with no certificate: loopback http is a secure context. Nothing is generated or written to
 // the user's config folder; user-supplied cert and key switch to https, one of them alone is a setup error.
 test('with no certificate the local publisher serves over http on loopback; one TLS file alone is a setup error',async t=>{const f=await fixture(t);f.context.config.values={...defaults,localPort:await freePort()};
-  const p=await local(f.context);t.after(()=>p.close());assert.match(p.origin,/^http:\/\/127\.0\.0\.1:\d+$/);
+  const p=await local(f.context);onTeardown(t,()=>p.close());assert.match(p.origin,/^http:\/\/127\.0\.0\.1:\d+$/);
   const c=await p.releases.catalog(pub());const done=await p.releases.publish({app:f.app,publication:pub(),version:'0.1.0',expectedRevision:c.revision});
   assert.equal(done.url,`${p.origin}/apps/demo-1/`);const page=await fetch(done.url);assert.equal(page.status,200);assert.equal(await page.text(),'one');
   assert.equal((await p.status(pub())).state,'published');assert.equal((await p.releases.catalog(pub())).liveReleaseId,done.releaseId);
   await absent(path.join(f.configRoot,'localhost-key.pem'));await absent(path.join(f.configRoot,'localhost-cert.pem'));
   const g=await fixture(t);await fs.writeFile(path.join(g.configRoot,'localhost-cert.pem'),'only-the-certificate');g.context.config.values={...defaults,localPort:await freePort()};
-  const partial=await local(g.context);t.after(()=>partial.close());assert.match(partial.origin,/^https:/);
+  const partial=await local(g.context);onTeardown(t,()=>partial.close());assert.match(partial.origin,/^https:/);
   await assert.rejects(partial.publish({app:g.app,publication:pub()}),/both localhost-cert\.pem and localhost-key\.pem/);await absent(path.join(g.state,'transaction.json'));assert.equal((await partial.status(pub())).state,'unpublished');});
 
 // Another program on the port: the publish fails with what to do, and nothing is written.
 test('a busy loopback port is a clear error, not a half-made publication',async t=>{const f=await fixture(t),net=await import('node:net'),blocker=net.createServer();
-  await new Promise(r=>blocker.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>blocker.close(r)));f.context.config.values={...defaults,localPort:blocker.address().port};
-  const p=await local(f.context);t.after(()=>p.close());
+  await new Promise(r=>blocker.listen(0,'127.0.0.1',r));onTeardown(t,()=>new Promise(r=>blocker.close(r)));f.context.config.values={...defaults,localPort:blocker.address().port};
+  const p=await local(f.context);onTeardown(t,()=>p.close());
   await assert.rejects(p.publish({app:f.app,publication:pub()}),new RegExp(`Port ${blocker.address().port} on 127\.0\.0\.1 is used by another program\. Close it, or choose another Loopback port in Settings > WebXR`));
   await absent(path.join(f.state,'transaction.json'));assert.equal((await p.status(pub())).state,'unpublished');});
 
@@ -75,20 +78,20 @@ test('a new generation of the module serves the live release on the same port af
   const {createPublisher:next}=await import(`../src/local-service.mjs?generation=${Date.now()}`);
   const open=await fetch(done.url,{keepalive:true});await open.text();
   await p.close();
-  const q=await next(f.context);t.after(()=>q.close());assert.notEqual(q,p,'a new module makes its own publisher');
+  const q=await next(f.context);onTeardown(t,()=>q.close());assert.notEqual(q,p,'a new module makes its own publisher');
   const after=await q.status(pub());assert.equal(after.state,'published');assert.equal(after.error,undefined);
   assert.equal(await (await fetch(done.url)).text(),'one','the same port serves the live release from the new module');
-  const again=await local(f.context);t.after(()=>again.close());assert.notEqual(again,p,'a closed publisher is not handed out again');
+  const again=await local(f.context);onTeardown(t,()=>again.close());assert.notEqual(again,p,'a closed publisher is not handed out again');
 });
 // After a panel restart nothing listens until something starts it: the first status or release read serves what was live
 // again by itself, so the app is published and reachable, never "pending". A port another program took meanwhile leaves
 // the app published, not served, with why and what to do.
 test('after a restart the local publisher serves the live release again by itself, or says why it cannot',async t=>{const f=await fixture(t),port=await freePort();f.context.config.values={...defaults,localPort:port};
-  const p=await local(f.context);t.after(()=>p.close());const c=await p.releases.catalog(pub());const done=await p.releases.publish({app:f.app,publication:pub(),version:'0.1.0',expectedRevision:c.revision});
+  const p=await local(f.context);onTeardown(t,()=>p.close());const c=await p.releases.catalog(pub());const done=await p.releases.publish({app:f.app,publication:pub(),version:'0.1.0',expectedRevision:c.revision});
   await p.close();await assert.rejects(fetch(done.url),'nothing listens after the restart');
   const after=await p.status(pub());assert.equal(after.state,'published');assert.equal(after.error,undefined);assert.equal(after.deployedUrl,done.url);
   assert.equal(await (await fetch(done.url)).text(),'one','the live release is served again');assert.equal((await p.releases.catalog(pub())).liveReleaseId,done.releaseId);
-  await p.close();const net=await import('node:net'),blocker=net.createServer();await new Promise(r=>blocker.listen(port,'127.0.0.1',r));t.after(()=>new Promise(r=>blocker.close(r)));
+  await p.close();const net=await import('node:net'),blocker=net.createServer();await new Promise(r=>blocker.listen(port,'127.0.0.1',r));onTeardown(t,()=>new Promise(r=>blocker.close(r)));
   const blocked=await p.status(pub());assert.equal(blocked.state,'failed','still published, not served');
   assert.equal(blocked.error,`Port ${port} on 127.0.0.1 is used by another program. Close it, or choose another Loopback port in Settings > WebXR, then reload this page.`);
 });
@@ -125,7 +128,7 @@ test('same-scope factories reuse one local instance and refuse changed live list
 
 test('local HTTP serving exposes only owned routes, inventoried releases and version-one public inventory',async t=>{
   const f=await fixture(t);await fs.writeFile(path.join(f.configRoot,'localhost-key.pem'),'not-a-real-private-key');await fs.writeFile(path.join(f.configRoot,'localhost-cert.pem'),'not-a-real-certificate');let handler;
-  const p=await local(f.context,{startServer:async({handle})=>{handler=handle;return{close(cb){cb();}};}});t.after(()=>p.close());const c=await p.releases.catalog(pub());const release=await p.releases.publish({app:f.app,publication:pub(),version:'1.0.0',expectedRevision:c.revision});
+  const p=await local(f.context,{startServer:async({handle})=>{handler=handle;return{close(cb){cb();}};}});onTeardown(t,()=>p.close());const c=await p.releases.catalog(pub());const release=await p.releases.publish({app:f.app,publication:pub(),version:'1.0.0',expectedRevision:c.revision});
   async function get(url){let status,body;await handler({url},{writeHead(code){status=code;},end(value){body=String(value);}});return{status,body};}
   assert.equal((await get('/apps/demo-1/')).body,'one');assert.equal((await get(`/releases/${pub().id}/${release.releaseId}/`)).body,'one');const listing=await get('/.app-publications.json');assert.equal(listing.status,200);assert.equal(JSON.parse(listing.body).version,1);
   for(const url of ['/apps/unknown/','/apps/demo-1/%2e%2e/%2e%2e/config.json',`/releases/${pub().id}/unknown/`,'/inventory.json','/../config/plugins/publisher-webxr/localhost-key.pem'])assert.equal((await get(url)).status,404);
@@ -143,7 +146,7 @@ test('publisher children cannot inherit routing into a developer Git directory o
 
 test('a source change during explicit publication leaves failed state and blocks automatic reuse',async t=>{
   const f=await fixture(t);await fs.writeFile(path.join(f.configRoot,'localhost-key.pem'),'not-a-real-private-key');await fs.writeFile(path.join(f.configRoot,'localhost-cert.pem'),'not-a-real-certificate');
-  const p=await local(f.context,{startServer:async()=>{await fs.writeFile(path.join(f.app,'index.html'),'changed-during-publication');return{close(cb){cb();}};}});t.after(()=>p.close());
+  const p=await local(f.context,{startServer:async()=>{await fs.writeFile(path.join(f.app,'index.html'),'changed-during-publication');return{close(cb){cb();}};}});onTeardown(t,()=>p.close());
   await assert.rejects(p.publish({app:f.app,publication:pub()}),/changed|corrupt/);assert.equal(JSON.parse(await fs.readFile(path.join(f.state,'transaction.json'))).state,'failed');assert.equal((await p.status(pub())).state,'unavailable');await assert.rejects(p.publish({app:f.app,publication:pub()}),/incomplete or failed/);
 });
 

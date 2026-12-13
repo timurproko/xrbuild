@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { meshFixtureOutput, stopMeshFixture } from './helpers/mesh-process-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { decodeMeshResult, MESH_MAX_SOURCE_AGE_MS, type MeshFrame } from '@app/runtime/core';
 const fixture = fileURLToPath(new URL('./fixtures/hand-mesh-sidecar.mjs', import.meta.url));
@@ -92,8 +93,7 @@ test('unattached startup remains bounded even without an owning app-start signal
   await assert.rejects(f.request('/connect'));
 });
 test('owner process death closes the private pipe and the real child exits', async t => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'mesh-owner-')); let childPid = 0;
+  const root = await temporaryDirectory(t, { prefix: 'mesh-owner' }); let childPid = 0;
   const script = path.join(root, 'owner.mjs');
   await fs.writeFile(script, `import {HandMeshRun} from ${JSON.stringify(new URL('../src/hand-mesh-run.ts', import.meta.url).href)};
     const run = new HandMeshRun(()=>['https://app.local'],()=>{}, {supervisor:${JSON.stringify(process.env.XRB_TEST_MESH_SUPERVISOR)}}); await run.start(${JSON.stringify(plugin('normal', 0, 3))}, {});
@@ -102,10 +102,7 @@ test('owner process death closes the private pipe and the real child exits', asy
     if(!run.stage?.owned?.pid) { await run.stop(); throw new Error('Owned fixture failed before process birth'); }
     console.log(run.stage.owned.pid);`);
   const owner = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  t.after(async () => {
-    try { await stopMeshFixture(owner); }
-    finally { await fs.rm(root, { recursive: true, force: true }); }
-  });
+  onTeardown(t, () => stopMeshFixture(owner));
   childPid = Number((await meshFixtureOutput(owner)).toString().trim());
   assert.ok(childPid > 0); owner.kill();
   let alive = true;

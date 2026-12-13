@@ -1,19 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { defaultIcon } from '@xr-build/app-icon';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from '../src/browser-build.ts';
 import { verifyBuildReceipt, writeBuildReceipt } from '../src/publication.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-const roots: string[] = [];
-async function root() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-browser-build-'));
-  roots.push(dir);
-  return dir;
+async function root(t: TestContext) {
+  return temporaryDirectory(t, { prefix: 'xrb-browser-build' });
 }
-afterEach(async () => { await Promise.all(roots.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true }))); });
 
 const faviconLinks = (html: string) => [...html.matchAll(/<link\b[^>]*>/gi)]
   .map((match) => match[0])
@@ -22,8 +18,8 @@ const faviconLinks = (html: string) => [...html.matchAll(/<link\b[^>]*>/gi)]
     return (rel?.[1] ?? rel?.[2] ?? rel?.[3] ?? '').toLowerCase().split(/\s+/).includes('icon');
   });
 
-test('uses the custom project icon and replaces only page favicons', async () => {
-  const dir = await root(), entry = path.join(dir, 'dist'), icon = path.join(dir, 'icon.png');
+test('uses the custom project icon and replaces only page favicons', async (t) => {
+  const dir = await root(t), entry = path.join(dir, 'dist'), icon = path.join(dir, 'icon.png');
   const image = defaultIcon(32, 'purple', 'cube');
   await fs.mkdir(entry);
   await fs.writeFile(icon, image);
@@ -60,8 +56,8 @@ test('uses the custom project icon and replaces only page favicons', async () =>
   assert.equal(await fs.readFile(path.join(entry, 'index.html'), 'utf8'), before);
 });
 
-test('uses the selected generated default when a custom icon is absent', async () => {
-  const dir = await root(), entry = path.join(dir, 'dist');
+test('uses the selected generated default when a custom icon is absent', async (t) => {
+  const dir = await root(t), entry = path.join(dir, 'dist');
   await fs.mkdir(entry);
   await fs.writeFile(path.join(entry, 'index.html'), '<h1>No explicit head</h1>');
   await finalizeBrowserBuild(entry, { file: path.join(dir, 'missing.png'), color: 'green', shape: 'diamond' });
@@ -72,8 +68,8 @@ test('uses the selected generated default when a custom icon is absent', async (
   assert.match(html, /<meta name="app-card" content="default" data-color="green" data-shape="diamond" data-model="0">/, 'launchers render the generated default icon like a local preview');
 });
 
-test('stamps the manifest card copy and the 3D icon flag, without overriding an authored description', async () => {
-  const dir = await root(), entry = path.join(dir, 'dist');
+test('stamps the manifest card copy and the 3D icon flag, without overriding an authored description', async (t) => {
+  const dir = await root(t), entry = path.join(dir, 'dist');
   await fs.mkdir(entry);
   await fs.writeFile(path.join(entry, 'icon.js'), 'export default {}');
   await fs.writeFile(path.join(entry, 'index.html'), '<!doctype html>\n<html><head><title>Demo</title></head><body></body></html>');
@@ -95,8 +91,8 @@ test('stamps the manifest card copy and the 3D icon flag, without overriding an 
   assert.doesNotMatch(html, /Manifest copy/, 'an authored page description wins over the manifest copy');
 });
 
-test('refreshes the finalized icon and build receipt when icon bytes change', async () => {
-  const workspace = await root(), entry = path.join(workspace, 'dist'), icon = path.join(workspace, 'icon.png');
+test('refreshes the finalized icon and build receipt when icon bytes change', async (t) => {
+  const workspace = await root(t), entry = path.join(workspace, 'dist'), icon = path.join(workspace, 'icon.png');
   await fs.mkdir(entry);
   await fs.writeFile(path.join(entry, 'index.html'), '<!doctype html><html><head><title>Demo</title></head><body></body></html>');
   await fs.writeFile(icon, defaultIcon(24, 'blue', 'sphere'));

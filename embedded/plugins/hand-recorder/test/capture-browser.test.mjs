@@ -13,7 +13,7 @@ const ready=!!process.env.XRB_TEST_BROWSER&&!!process.env.XRB_PLUGIN_API;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 test('synthetic published host: Record/Pause/Max/Saving, new selection and retired header fencing', {skip:!ready,timeout:60000},async t=>{
   const apiFile=process.env.XRB_PLUGIN_API,api=await import(pathToFileURL(apiFile).href),base=process.env.XRB_TEST_ROOT;
-  if(!base)throw new Error('Tests require XRB_TEST_ROOT');await fs.mkdir(base,{recursive:true});const home=await fs.mkdtemp(path.join(base,'capture-browser-'));
+  if(!base)throw new Error('Tests require XRB_TEST_ROOT');await fs.mkdir(base,{recursive:true});const {temporaryDirectory}=await import(pathToFileURL(createRequire(apiFile).resolve('@xr-build/plugin-api/testing-temp')).href);const home=await temporaryDirectory(t,{prefix:'capture-browser'});
   const meta=JSON.parse(await fs.readFile(new URL('../xrb-plugin.json',import.meta.url),'utf8'));
   const config=await api.readUserPluginConfigState(home,'hand-recorder',meta.config);await api.writeUserPluginConfig(home,'hand-recorder',meta.config,{maxClipDurationSeconds:5},config.revision);
   let held=false,starts=0,stops=0;const listeners=new Set(),abort=new AbortController();
@@ -116,5 +116,5 @@ test('synthetic published host: Record/Pause/Max/Saving, new selection and retir
       await evaluate('window.replaceHeader();window.oldRecord.click()');update({headerId:'new-header',targetEpoch:'new-run'});await pause(600);
       assert.equal(starts,4);assert.equal(await evaluate('document.querySelector(".xrb-run-status").textContent'),'Ready');assert.equal(await evaluate('document.querySelector(".recorder-record").disabled'),true);
     });
-  }finally{await service.close();abort.abort();await new Promise(resolve=>server.close(resolve));await fs.rm(home,{recursive:true,force:true,maxRetries:5});}
+  }finally{await service.close();abort.abort();await new Promise(resolve=>server.close(resolve));}
 });

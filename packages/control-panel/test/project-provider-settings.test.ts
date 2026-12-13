@@ -2,19 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { readProjectRunSettings, saveProjectRunSettings, projectRunSettingsFile, withRunSettings } from '../src/project-run-settings.ts';
 import { savePluginPrefs } from '../src/plugin-manager.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { readHandPresetsState, mutateHandPresets, writeHandPresetState } from '../src/hands-presets-state.ts';
 import type { ProviderList } from '../src/host-build.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'provider-overrides-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'provider-overrides' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (relative: string, value: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); return file; };
   const fields = [{ key: 'quality', label: 'Quality', type: 'number', min: 0, max: 10, default: 1 }, { key: 'debug', label: 'Debug', type: 'boolean', default: false }, { key: 'mode', label: 'Mode', type: 'select', default: 'balanced', options: [{ value: 'balanced', label: 'Balanced' }, { value: 'fast', label: 'Fast' }] }, { key: 'destination', label: 'Destination', type: 'text' }, { key: 'recordFile', label: 'Recording', type: 'boolean', default: false }];
   for (const owner of ['core/embedded', 'user']) {

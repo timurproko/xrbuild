@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('a job log shows every line, follows only at its end, and scrolled up offers an arrow back to the latest output', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const root = path.resolve(import.meta.dirname, '../../..'), parent = process.env.XRB_TEST_ROOT ?? path.join(root, '.artifacts');
-  await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'log-follow-')), port = await freePort();
+test('a job log shows every line, follows only at its end, and scrolled up offers an arrow back to the latest output', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const root = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'log-follow' }), port = await freePort();
   const panel = createServer({ repo: root, workspace, port, developerMode: true });
+  onTeardown(t, () => panel.close());
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(panel.url, `!!document.querySelector('#jobs')`);
       await evaluate(`(async () => {
@@ -45,17 +44,15 @@ test('a job log shows every line, follows only at its end, and scrolled up offer
       assert.equal(v.atEnd, true, 'at the end again, new output is followed');
       assert.match(await evaluate(`${log}.textContent`), /build line 122$/);
     });
-  } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });
 
-test('a job log filled while its card or the console is closed opens at its latest output', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const root = path.resolve(import.meta.dirname, '../../..'), parent = process.env.XRB_TEST_ROOT ?? path.join(root, '.artifacts');
-  await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'log-open-')), port = await freePort();
+test('a job log filled while its card or the console is closed opens at its latest output', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const root = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'log-open' }), port = await freePort();
   const panel = createServer({ repo: root, workspace, port, developerMode: true });
+  onTeardown(t, () => panel.close());
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(panel.url, `!!document.querySelector('#jobs')`);
       // A Jobs card in a hidden console: its log has no height while the job's output arrives, the first time included.
@@ -76,5 +73,4 @@ test('a job log filled while its card or the console is closed opens at its late
       assert.equal(v.atEnd, true, 'opening the console shows the latest output');
       assert.equal(v.jump, false, 'with no arrow, since it follows');
     });
-  } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

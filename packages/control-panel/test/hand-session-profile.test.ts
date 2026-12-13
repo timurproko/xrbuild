@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { LiveHands } from '../src/hands-live.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
-test('Apply tracks module and Hand-off app acknowledgements independently, ignoring retired/foreign replies', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hands-target-acks-'));
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+test('Apply tracks module and Hand-off app acknowledgements independently, ignoring retired/foreign replies', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'hands-target-acks' });
   const port = await freePort(), app = createServer({ repo: REPO, workspace: root, port }), panel = app.panel as any;
   panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
   let state = await readHandsState(REPO, root); state = await saveHandsState(REPO, root, null, state.revision);
@@ -27,5 +25,5 @@ test('Apply tracks module and Hand-off app acknowledgements independently, ignor
     b.acknowledge(b.envelope); current = await (await fetch(app.url + 'api/hands')).json(); assert.equal(current.deliveryState, 'applied');
     b.close(); b.deliveryState = 'pending'; assert.equal(b.acknowledge(b.envelope), false);
     panel.runner.s.phase = 'idle'; panel.handSessions.current.ended = true;
-  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

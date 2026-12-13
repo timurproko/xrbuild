@@ -7,15 +7,15 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { saveHandsState, readHandsState } from '../src/hands-state.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const settled = `document.querySelector('#hands-adjustments-root').dataset.saving==='false' && document.querySelector('#hands-adjustments-root').dataset.dirty==='false'`;
 async function until(evaluate: (s: string) => Promise<any>, expression: string) {
   for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(25); }
   assert.fail(expression);
 }
-test('autosave retains network failures, queues finished edits with source writes, validates fields and respects the active view owner', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'hands-auto-')), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
+test('autosave retains network failures, queues finished edits with source writes, validates fields and respects the active view owner', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-auto' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   // Two metadata-only workspace trackers: the picker lists installed workspace providers, not built-in sources.
   for (const id of ['alpha', 'beta']) {
     const plugin = path.join(workspace, 'plugins', id); await fs.mkdir(plugin, { recursive: true });
@@ -61,5 +61,5 @@ test('autosave retains network failures, queues finished edits with source write
       await evaluate(`document.querySelector('[data-field="offsetMm.y"]').closest('.xrb-number-control').querySelector('[data-number-step="up"]').click()`); await until(evaluate, settled);
       assert.equal((await readHandsState(core, workspace)).profile.offsetMm.y, 9);
     });
-  } finally { await app.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

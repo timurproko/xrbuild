@@ -9,10 +9,10 @@ import { REPO } from '../src/env.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { discoverHandProviders } from '../src/hand-providers.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 const worker = process.env.XRB_TEST_PROVIDER_WORKER, helper = process.env.XRB_TEST_ACQUISITION_HELPER;
-test('real supervised Synthetic session feeds SDK scene, observed fps, profile ACK and teardown in an isolated browser', { skip: !worker || !helper || !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const root = process.env.XRB_TEST_ROOT!; await fs.mkdir(root, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(root, 'hands-session-browser-')), port = await freePort();
+test('real supervised Synthetic session feeds SDK scene, observed fps, profile ACK and teardown in an isolated browser', { skip: !worker || !helper || !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-session-browser' }), port = await freePort();
   await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'], settings: {} }));
   let saved = await readHandsState(REPO, workspace); saved = await saveHandsState(REPO, workspace, { owner: 'core', id: 'simulated' }, saved.revision);
   const seed = path.join(workspace, 'calibration-do-not-change.bin'); await fs.writeFile(seed, 'unrelated fixture bytes');
@@ -47,5 +47,5 @@ test('real supervised Synthetic session feeds SDK scene, observed fps, profile A
       assert.equal(app.panel.handSessions.busy, false);
     });
     assert.equal(await fs.readFile(seed, 'utf8'), 'unrelated fixture bytes');
-  } finally { await app.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

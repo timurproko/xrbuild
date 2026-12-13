@@ -13,6 +13,8 @@ import { projectManifest, manifestFile, defaultEntry, type Project } from './pro
 import { HttpError } from './http.ts';
 import type { JobContext } from './jobs.ts';
 import { finalizeBrowserBuild } from './browser-build.ts';
+import { leaseResolvedOutput, notifyOutputCommitted } from './workspace-output-leases.ts';
+import { afterRetention, isRetentionLock } from './owned-lock.ts';
 
 export const PROJECT_BUILD_RECEIPT = 'build.json';
 export const PROJECT_BUILD_LOCK = 'build.lock';
@@ -79,12 +81,15 @@ export async function resolveProjectOutput(core: string, workspace: string, p: P
       return { entry: await packagedProjectEntry(p), origin: 'packaged', generation: null, problem: null };
     }
     if (generation && !/^r-[a-zA-Z0-9]{6}$/.test(generation)) throw new Error('Invalid project output generation');
-    if (!generation && await fs.lstat(path.join(root, PROJECT_BUILD_LOCK)).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; })) throw new Error('Project rebuild is active or has a stale lock; verify the builder before recovery');
+    // A retention maintenance lock is no rebuild: this reader is protected by its output lease.
+    if (!generation && await fs.lstat(path.join(root, PROJECT_BUILD_LOCK)).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; }) && !await isRetentionLock(path.join(root, PROJECT_BUILD_LOCK))) throw new Error('Project rebuild is active or has a stale lock; verify the builder before recovery');
     const recordFile = generation ? `${generation}/${PROJECT_BUILD_RECEIPT}` : PROJECT_BUILD_RECEIPT;
     const saved = await json(await containedPath(root, recordFile)), identity = scope(core, p);
     if (saved?.version !== 1 || saved.status !== 'complete' || typeof saved.inputs !== 'string' || !/^[a-f0-9]{64}$/.test(saved.inputs) || typeof saved.output !== 'string' || !/^[a-f0-9]{64}$/.test(saved.output) || saved.core !== identity.core || saved.source !== identity.source || saved.key !== identity.key
       || typeof saved.generation !== 'string' || !/^r-[a-zA-Z0-9]{6}$/.test(saved.generation) || generation && saved.generation !== generation)
       throw new Error('Project build is incomplete, failed or belongs to another source');
+    // Leased before its output is verified: retention never removes it under this reader (renewed per resolution).
+    await leaseResolvedOutput(root, saved.generation);
     if (!generation && (await inputs(core, p)).unit !== saved.inputs) throw new Error('Bundled build inputs changed; rebuild the project');
     const entry = await containedPath(root, `${saved.generation}/out`);
     const output = await inventory(entry);
@@ -105,11 +110,11 @@ export async function rebuildBundledProject(core: string, workspace: string, p: 
   const plan = await bundledBuildPlan(core, p), before = await inputs(core, p);
   const prerequisites = embeddedPrerequisites(before.plan, plan.relative);
   const root = await cacheDirectory(core, workspace, p, true), lockFile = path.join(root, PROJECT_BUILD_LOCK);
-  const lock = await fs.open(lockFile, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
+  const lock = await afterRetention(lockFile, () => fs.open(lockFile, 'wx', 0o600)).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'EEXIST') throw new HttpError(409, 'Project build lock exists; verify the previous builder stopped before recovery'); throw error;
   });
   const identity = { version: 1, ...scope(core, p), inputs: before.unit };
-  let started = false;
+  let started = false, committed = false;
   let stage: Awaited<ReturnType<typeof prepareEmbeddedSnapshot>> | undefined;
   try {
     await lock.writeFile(JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
@@ -149,10 +154,13 @@ export async function rebuildBundledProject(core: string, workspace: string, p: 
     const complete = { ...identity, status: 'complete', generation: path.basename(generation), working: path.basename(stage.work), output: copied.fingerprint };
     await stage.markWorking('complete');
     await receipt(generation, PROJECT_BUILD_RECEIPT, complete, core, workspace);
-    await receipt(root, PROJECT_BUILD_RECEIPT, complete, core, workspace);
+    await receipt(root, PROJECT_BUILD_RECEIPT, complete, core, workspace); committed = true;
   } catch (error) {
     if (stage) await stage.markWorking('failed');
     if (started) await receipt(root, PROJECT_BUILD_RECEIPT, { ...identity, status: 'failed', working: stage ? path.basename(stage.work) : undefined }, core, workspace);
     throw error;
-  } finally { await lock.close(); await fs.unlink(lockFile); }
+  } finally {
+    await lock.close(); await fs.unlink(lockFile);
+    if (committed) notifyOutputCommitted(core, workspace);
+  }
 }

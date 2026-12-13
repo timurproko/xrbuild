@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import {createPackager,launcherRoute,serveIcon} from '../src/packager.mjs';
 import {contextPaths,read} from '../src/ownership.mjs';
 import {signingStep} from '../src/signing.mjs';
@@ -11,9 +13,11 @@ import {buildApk,twaManifestData,embedAssets} from '../src/mobile-build.mjs';
 import {toolchainDescriptor} from '../src/toolchain.mjs';
 import {verifyApkAssets} from '../src/apk-assets.mjs';
 import {apkFixture,unzipFixture} from './zip-fixture.mjs';
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 const hash=b=>createHash('sha256').update(b).digest('hex');
 async function fixture(t){
- const scratch=process.env.XRB_TEST_ROOT??path.join(process.env.XRB_CORE??process.cwd(),'.artifacts');await fs.mkdir(scratch,{recursive:true});const root=await fs.mkdtemp(path.join(scratch,'headset-'));
+ const root=await temporaryDirectory(t,{prefix:'headset'});
  const core=path.join(root,'core'),workspace=path.join(root,'user'),sourceRoot=path.join(core,'embedded/plugins/platform-headset'),config=path.join(workspace,'config/plugins/platform-headset');
  await fs.mkdir(sourceRoot,{recursive:true});await fs.mkdir(config,{recursive:true});
  const context={core,workspace,plugin:{id:'platform-headset',origin:'bundled',sourceRoot},config:{file:path.join(config,'config.json'),values:{toolchainConfigured:false,toolchainFile:'toolchain.json'}}};
@@ -27,7 +31,7 @@ async function fixture(t){
  const built=path.join(workspace,'built');await write(path.join(built,'app/index.html'),'<title>test</title>');await write(path.join(built,'app-icon.png'),icon);
  const options={built:await tree(built),source:await tree(source),out,project:{identity:{id:'com.example.app',title:'Test',version:'0.1.0'},launchUrl:'https://example.test/apps/test/'},log(){}};
  const fake=async o=>{await fs.mkdir(o.projectDir);const file=path.join(o.projectDir,'signed.apk');await fs.writeFile(file,await apkFixture(o.assets));return file;};
- t.after(()=>fs.rm(root,{recursive:true,force:true}));return{root,core,workspace,context,config,keyDir,key,secret,write,options,iconFile,fake};
+ return{root,core,workspace,context,config,keyDir,key,secret,write,options,iconFile,fake};
 }
 // Unit tests invoke the prepared operation directly; core integration tests exercise its access broker.
 async function build(p,o){const definitions=await p.prepare(o);return p.build({...o,tools:Object.fromEntries(Object.entries(definitions).map(([key,value])=>[key,()=>value.run()]))});}
@@ -200,4 +204,17 @@ test('the library build uses offline child configuration, no global PATH changes
  const work=path.join(f.workspace,'mobile');const result=await buildApk({projectDir:work,packageId:'com.example.app',title:'Test',host:'example.test',scopePath:'/apps/test/',iconUrl:'http://127.0.0.1:1/icon.png',version:'0.1.0',versionCode:100,assets:{source:f.options.source},keystore:'existing',alias:'mobile',password:'secret',log(){}},{library,jdkPath:f.root,sdkPath:f.root,paths:{workspace:f.workspace},gradleCommand:'configured',manifestOptions:{}},async(command,dir,env)=>{assert.equal(command,'configured');assert.equal(dir,work);assert.equal(env.GRADLE_USER_HOME,path.join(f.workspace,'gradle'));assert.equal(env.TEMP,path.join(f.workspace,'temp'));assert.equal(env.TMP,env.TEMP);assert.equal(env.ANDROID_AAPT_IGNORE,'!.');assert.match(await fs.readFile(path.join(dir,'app/build.gradle'),'utf8'),/ignoreAssetsPattern = "!\."/);assert.equal(await fs.readFile(path.join(dir,'app/src/main/assets/source/src/main.js'),'utf8'),'export const value=42;');await assert.rejects(fs.access(path.join(dir,'app/src/main/assets/app')),'no local app copy');calls.push('offline');},async o=>(await library.AndroidSdkTools.create()).apksigner(o.keystore,o.password,o.alias,o.password,o.aligned,o.signed));
  assert.equal(verifyApkAssets(await fs.readFile(result),{source:f.options.source}),true);assert.deepEqual(calls,['offline','signed']);assert.equal(process.env.PATH,before);
  const m=twaManifestData({packageId:'com.example.app',host:'example.test',scopePath:'/apps/test/',title:'Test',version:'0.1.0',versionCode:100,keystore:'existing',alias:'mobile',iconUrl:'http://127.0.0.1:1/icon.png'},{immersive:true});assert.equal(m.fullScopeUrl,'https://example.test/apps/test/');assert.equal(m.immersive,true);assert.equal(m.startUrl,'/apps/test/?app-xr=enter');
+});
+test('the headset context accepts only a development store outside its sandbox',async t=>{
+ const {contextPaths}=await import('../src/ownership.mjs');
+ const scratch=process.env.XRB_TEST_ROOT;assert.ok(scratch);
+ const root=await temporaryDirectory(t,{prefix:'dev-context'});
+ const workspace=path.join(root,'workspace'),core=path.join(root,'core'),source=path.join(root,'source');for(const d of[workspace,core,source])await fs.mkdir(d,{recursive:true});
+ const base={workspace,core,plugin:{id:'platform-headset',sourceRoot:source},config:{file:path.join(workspace,'config','plugins','platform-headset','config.json')}};
+ const store=entries=>({kind:'xr-build-development-identity-store',version:1,available:true,root:path.dirname(entries),entries,entryName:()=>null,allocate:async()=>'a1b2c3d4',protect:async()=>{}});
+ assert.equal((await contextPaths(base)).devStore,undefined,'normal launches keep real-workspace signing');
+ assert.ok((await contextPaths({...base,developmentIdentityStore:store(path.join(root,'home','keys','dev','v1','entries'))})).devStore.entries);
+ await assert.rejects(contextPaths({...base,developmentIdentityStore:store(path.join(workspace,'keys','dev','v1','entries'))}),/outside the development sandbox/);
+ await assert.rejects(contextPaths({...base,developmentIdentityStore:{kind:'dev'}}),/unsupported development signing store/);
+ assert.match((await contextPaths({...base,developmentIdentityStore:{kind:'xr-build-development-identity-store',version:1,available:false,problem:'unavailable here'}})).devStore.problem,/unavailable here/);
 });

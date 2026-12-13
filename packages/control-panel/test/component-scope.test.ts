@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import syncFs from 'node:fs';
 import module from 'node:module';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { runProcess, type JobContext } from '../src/jobs.ts';
 import { setupEmbeddedServices, embeddedServiceReadiness, embeddedServiceRuntime, serviceStateRoot, SERVICE_RECEIPT } from '../src/service-artifacts.ts';
 import { discoverPublishers } from '../src/publishers.ts';
@@ -22,9 +22,7 @@ async function inScope<T>(scope: 'units' | 'whole', work: () => Promise<T>): Pro
 
 /** Two plugin packages (a publisher and the library it imports) and one app package whose build fails if it ever runs. */
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/component-scope-')), core = path.join(root, 'core'), user = path.join(root, 'user'), embedded = path.join(core, 'embedded');
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'component-scope' }), core = path.join(root, 'core'), user = path.join(root, 'user'), embedded = path.join(core, 'embedded');
   const write = async (relative: string, value: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); return file; };
   await write('core/embedded/package.json', { name: 'scope-fixture', private: true, packageManager: 'pnpm@9.15.9' });
   await write('core/embedded/pnpm-workspace.yaml', "packages:\n  - 'projects/*/*'\n  - 'plugins/*'\n");

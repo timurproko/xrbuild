@@ -12,12 +12,11 @@ import { verifyDelivery, DeliveryGateError } from '../src/delivery-gates.ts';
 import { sourceInputs } from '../src/source-inputs.ts';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
 import { platformSource } from './helpers/platform-source.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const synthetic = JSON.stringify({ alias: 'mobile', password: 'SYNTHETIC-ONLY-DO-NOT-SHIP' });
 async function fixture(t: TestContext, name = 'secret.json') {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const base = await fs.mkdtemp(path.join(scratch, 'signing-hardlink-'));
-  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const base = await temporaryDirectory(t, { prefix: 'signing-hardlink' });
   const source = path.join(base, 'source'), core = path.join(base, 'core'), root = path.join(base, 'snapshot'), sourceUserRoot = path.join(base, 'runtimes');
   for (const dir of [source, core, sourceUserRoot]) await fs.mkdir(dir);
   const key = path.join(source, 'config/plugins/platform-headset/signing/com.example.synthetic', name);

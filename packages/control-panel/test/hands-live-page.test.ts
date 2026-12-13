@@ -9,10 +9,10 @@ import { REPO } from '../src/env.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { discoverHandProviders } from '../src/hand-providers.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 const worker = process.env.XRB_TEST_PROVIDER_WORKER, helper = process.env.XRB_TEST_ACQUISITION_HELPER, dll = process.env.XRB_TEST_PROVIDER_DLL;
-test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve appearance holds, clear geometry/Stop, and report empty frames honestly', { skip: !worker || !helper || !dll || !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async () => {
-  const root = process.env.XRB_TEST_ROOT!; await fs.mkdir(root, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(root, 'hands-live-page-')), port = await freePort(), plugin = path.join(workspace, 'plugins/fixture');
+test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve appearance holds, clear geometry/Stop, and report empty frames honestly', { skip: !worker || !helper || !dll || !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-live-page' }), port = await freePort(), plugin = path.join(workspace, 'plugins/fixture');
   await fs.mkdir(path.join(plugin, 'bin'), { recursive: true }); const binary = path.join(plugin, 'bin/xrb_session_test.dll'); await fs.copyFile(dll!, binary);
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Fixture input', type: 'input', version: '1.0.0', handProviders: [{ version: 1, id: 'fixture', runtimeName: 'session-test', transport: 'native', purpose: 'tracked' }] }));
   await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'], settings: {} }));
@@ -175,5 +175,5 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
     });
     for (const [file, bytes] of immutable) assert.deepEqual(await fs.readFile(file), bytes, path.relative(workspace, file));
     assert.deepEqual(JSON.parse(await fs.readFile(profileFile, 'utf8')).unrelated, { keep: [1, 2, 3] });
-  } finally { await app.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

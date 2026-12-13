@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 
-test('Hands recording tools read existing data with checked scoped assets and no user-data migration or startup', async () => {
-  const parent = process.env.XRB_TEST_ROOT ?? os.tmpdir(); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'hands-data-')), port = await freePort();
+test('Hands recording tools read existing data with checked scoped assets and no user-data migration or startup', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'hands-data' }), port = await freePort();
   const preferences = path.join(root, 'config/plugins/input-hands/preferences.json'), recordings = path.join(root, '.xrb/hand-tracking/recordings');
   const existing = JSON.stringify({ version: 1, owner: 'input-hands', values: { 'handtracking.fusion-calibrations.v1': JSON.stringify({ version: 1, values: [] }) } });
   const csv = '# xrbuild-hand-tracking-csv v1\n# {"createdUtc":"2026-11-26T00:00:00Z","durationMs":0,"frames":1}\ntime_ms,space,hand_id,handedness,joint,x,y,z,valid\n' + Array.from({ length: 21 }, (_, i) => `0,hand-relative,1,left,${i},0,0,0,1`).join('\n') + '\n';
@@ -29,16 +28,15 @@ test('Hands recording tools read existing data with checked scoped assets and no
     assert.equal(await fs.readFile(preferences, 'utf8'), existing); assert.equal(await fs.readFile(path.join(recordings, 'hand-tracking-archive.csv'), 'utf8'), csv);
     await assert.rejects(fs.stat(path.join(root, 'config/hands/profile.json')), /ENOENT/);
     assert.equal(app.panel.jobs.list().length, 0); assert.equal(app.panel.runner.busy, false);
-  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });
-test('missing optional recording owner leaves core Hands open with a concise reason', async () => {
-  const parent = process.env.XRB_TEST_ROOT ?? os.tmpdir(); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'hands-no-tools-')), port = await freePort();
+test('missing optional recording owner leaves core Hands open with a concise reason', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'hands-no-tools' }), port = await freePort();
   await fs.writeFile(path.join(root, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'], settings: {} }));
   const app = createServer({ repo: REPO, workspace: root, port }); await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
   try {
     const base = `http://127.0.0.1:${port}`, status = await fetch(base + '/api/hands/tools').then(r => r.json());
     assert.equal(status.available, false); assert.match(status.reason, /not installed/); assert.equal((await fetch(base + '/hands/')).status, 200);
     assert.equal(app.panel.jobs.list().length, 0);
-  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

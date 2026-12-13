@@ -5,9 +5,9 @@ import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
-test('Hands and diagnostic SDK browser graphs use bounded installed imports and reject unrelated sources', async () => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'hands-sdk-')), port = await freePort();
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+test('Hands and diagnostic SDK browser graphs use bounded installed imports and reject unrelated sources', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'hands-sdk' }), port = await freePort();
   const app = createServer({ repo: REPO, workspace: root, port });
   await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
   try {
@@ -32,5 +32,5 @@ test('Hands and diagnostic SDK browser graphs use bounded installed imports and 
     for (const name of ['/vendor/three.module.js', '/vendor/OrbitControls.js']) assert.equal((await fetch(base + name)).status, 200);
     for (const name of ['/sdk/index.js', '/sdk/pointer.js', '/sdk/debug-overlay-live.js', '/sdk/component-settings-client.js', '/sdk/hands.ts', '/sdk/../../package.json']) assert.equal((await fetch(base + name)).status, 404, name);
     assert.equal(app.panel.jobs.list().length, 0); assert.equal(app.panel.runner.busy, false);
-  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

@@ -5,11 +5,11 @@ import http from 'node:http';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('published host app uses Unpublish and locked destination across stale package-specific metadata', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
-  const root = path.resolve(import.meta.dirname, '../../..'), artifacts = path.join(root, '.artifacts');
-  await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'publication-ui-'));
+test('published host app uses Unpublish and locked destination across stale package-specific metadata', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async t => {
+  const root = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'publication-ui' });
   const project = path.join(workspace, 'projects/Apps/sample');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   const manifest = { name: 'Sample', kind: 'app', entry: 'dist', target: 'host', platform: 'station-fixture',
@@ -21,6 +21,7 @@ test('published host app uses Unpublish and locked destination across stale pack
   const port = (reserve.address() as { port: number }).port;
   await new Promise<void>(resolve => reserve.close(() => resolve()));
   const panel = createServer({ repo: root, workspace, port });
+  onTeardown(t, () => panel.close());
   let state: 'published' | 'unpublished' | 'failed' | 'pending' = 'published', removals = 0;
   panel.panel.awaitPublicationStatus = true;
   panel.panel.publicationStatusMaxAgeMs = 0;
@@ -63,5 +64,5 @@ test('published host app uses Unpublish and locked destination across stale pack
       state = 'pending'; await show(); await until(`!!document.querySelector('#act-publish:disabled')`);
       assert.equal(await evaluate(`document.querySelector('[name="publication.slug"]').disabled`), true);
     });
-  } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });

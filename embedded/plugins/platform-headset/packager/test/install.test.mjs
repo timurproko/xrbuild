@@ -2,16 +2,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import {ANDROID_SDK,GRADLE,JDK,LIBRARY,installAndroidSdk,installGradle,installJdk,installLibrary,installedAndroidSdk,installedGradle,installedJdk} from '../src/install.mjs';
 import {createPackager} from '../src/packager.mjs';
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
 async function fixture(t){
- const scratch=process.env.XRB_TEST_ROOT??path.join(process.env.XRB_CORE??process.cwd(),'.artifacts');await fs.mkdir(scratch,{recursive:true});
- const root=await fs.mkdtemp(path.join(scratch,'headset-install-'));
+ const root=await temporaryDirectory(t,{prefix:'headset-install'});
  const core=path.join(root,'core'),workspace=path.join(root,'user'),sourceRoot=path.join(core,'embedded/plugins/platform-headset'),config=path.join(workspace,'config/plugins/platform-headset');
  await fs.mkdir(sourceRoot,{recursive:true});await fs.mkdir(config,{recursive:true});
  const context={core,workspace,plugin:{id:'platform-headset',origin:'bundled',sourceRoot},config:{file:path.join(config,'config.json'),values:{toolchainConfigured:false,toolchainFile:'toolchain.json'}}};
- t.after(()=>fs.rm(root,{recursive:true,force:true}));return{context,config};
+ return{context,config};
 }
 // A response whose bytes hash to the pinned value is impossible to fake, so the hash check is exercised by refusal,
 // and the success path swaps in a pin for synthetic bytes through the same download function.

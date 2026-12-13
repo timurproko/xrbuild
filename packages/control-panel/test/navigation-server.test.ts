@@ -7,6 +7,7 @@ import { createServer, developerModeForLaunch } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // These fixtures test workspace-only navigation, not the presence/absence of shipped product tools.
 async function workspaceToolsOnly(workspace: string) {
@@ -14,7 +15,6 @@ async function workspaceToolsOnly(workspace: string) {
   await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: catalog.plugins.filter(plugin => plugin.origin === 'bundled').map(plugin => plugin.key) }));
 }
 
-const parent = path.resolve(import.meta.dirname, '../../../.artifacts');
 const waitFor = async (check: () => Promise<boolean>) => {
   const until = performance.now() + 3_000;
   while (performance.now() < until) { if (await check()) return; await new Promise((resolve) => setTimeout(resolve, 20)); }
@@ -30,11 +30,9 @@ test('developer navigation follows the explicit shortcut marker before workspace
   assert.equal(developerModeForLaunch(undefined, 'explicit'), false);
 });
 
-test('only Dev navigation includes the reserved Design System entry without initializing storage', async () => {
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'developer-navigation-')), repo = path.join(root, 'core'), workspace = path.join(root, 'absent');
+test('only Dev navigation includes the reserved Design System entry without initializing storage', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'developer-navigation' }), repo = path.join(root, 'core'), workspace = path.join(root, 'absent');
   await fs.mkdir(repo);
-  try {
     for (const developerMode of [false, true]) {
       const port = await freePort(), panel = createServer({ repo, workspace, port, developerMode });
       panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
@@ -47,12 +45,10 @@ test('only Dev navigation includes the reserved Design System entry without init
         await assert.rejects(fs.stat(workspace), {code:'ENOENT'});
       } finally { await panel.close(); }
     }
-  } finally { await fs.rm(root, {recursive:true,force:true}); }
 });
 
-test('navigation API reads only the selected integration workspace and starts nothing', async () => {
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'navigation-http-')), workspace = path.join(root, 'integration'), projects = path.join(root, 'projects');
+test('navigation API reads only the selected integration workspace and starts nothing', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'navigation-http' }), workspace = path.join(root, 'integration'), projects = path.join(root, 'projects');
   await fs.mkdir(workspace); await fs.mkdir(projects); await workspaceToolsOnly(workspace);
   await fs.writeFile(path.join(workspace, 'xrb-tools.json'), JSON.stringify({ tools: [{ id: 'tracker', label: 'Hand tracking', url: 'http://127.0.0.1:5220/' }] }));
   await fs.writeFile(path.join(projects, 'xrb-tools.json'), JSON.stringify({ tools: [{ id: 'other', label: 'Wrong workspace', url: 'http://127.0.0.1:5221/' }] }));
@@ -63,11 +59,11 @@ test('navigation API reads only the selected integration workspace and starts no
     await fs.writeFile(path.join(workspace, 'xrb-tools.json'), '{');
     const invalid = await fetch(base + '/api/navigation').then((response) => response.json()); assert.deepEqual(invalid.tools, []); assert.match(invalid.error, /invalid JSON/); assert.equal((await fetch(base + '/api/ping')).status, 200);
     assert.equal((await fetch(base + '/api/navigation', { method: 'POST', headers: { Origin: 'https://example.test' } })).status, 403);
-  } finally { await panel.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });
 
-test('Design short route and legacy redirect preserve queries without exposing a normal-user menu entry',async()=>{
-  await fs.mkdir(parent,{recursive:true});const root=await fs.mkdtemp(path.join(parent,'design-route-'));
+test('Design short route and legacy redirect preserve queries without exposing a normal-user menu entry',async t=>{
+  const root=await temporaryDirectory(t,{prefix:'design-route'});
   const port=await freePort(),panel=createServer({workspace:root,port});panel.server.listen(port,'127.0.0.1');await once(panel.server,'listening');
   try{
     const base=`http://127.0.0.1:${port}`;
@@ -78,12 +74,11 @@ test('Design short route and legacy redirect preserve queries without exposing a
     const response=await fetch(base+'/design');assert.equal(response.status,200);assert.match(await response.text(),/<title>XR Build · Design<\/title>/);
     assert.equal((await fetch(base+'/design',{method:'POST',headers:{Origin:base}})).status,405);
     const navigation=await fetch(base+'/api/navigation').then(response=>response.json());assert.ok(!navigation.tools.some((tool:{id:string})=>tool.id==='design-system'));
-  }finally{await panel.close();await fs.rm(root,{recursive:true,force:true});}
+  }finally{await panel.close();}
 });
 
-test('managed tool starts once on its panel route and owns only declared paths', async () => {
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'managed-tool-http-')), workspace = path.join(root, 'integration');
+test('managed tool starts once on its panel route and owns only declared paths', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'managed-tool-http' }), workspace = path.join(root, 'integration');
   await fs.mkdir(path.join(workspace, 'tools'), { recursive: true });
   await workspaceToolsOnly(workspace);
   await fs.writeFile(path.join(workspace, 'tools', 'fixture.mjs'), `let starts=0;export async function createWorkspaceTool(){starts++;return{handle(req,res,next){if(req.url.startsWith('/managed/')){res.setHeader('content-type','application/json');res.end(JSON.stringify({starts,path:req.url}));return;}if(req.url.startsWith('/__fixture/')){res.end('endpoint');return;}next();}}}`);
@@ -106,12 +101,11 @@ test('managed tool starts once on its panel route and owns only declared paths',
     assert.equal(await fetch(base + '/__fixture/value').then((response) => response.text()), 'endpoint');
     assert.equal((await fetch(base + '/not-owned')).status, 404);
     assert.equal(panel.panel.runner.state().phase, 'idle'); assert.equal(panel.panel.jobs.list().length, 0);
-  } finally { await panel.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });
 
-test('managed tool failure stays bounded and can retry without breaking the panel', async () => {
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'managed-tool-error-')), workspace = path.join(root, 'integration'); await fs.mkdir(path.join(workspace, 'tools'), { recursive: true });
+test('managed tool failure stays bounded and can retry without breaking the panel', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'managed-tool-error' }), workspace = path.join(root, 'integration'); await fs.mkdir(path.join(workspace, 'tools'), { recursive: true });
   await fs.writeFile(path.join(workspace, 'tools', 'broken.mjs'), `export async function createWorkspaceTool(){throw new Error('fixture failed')}`);
   await fs.writeFile(path.join(workspace, 'xrb-tools.json'), JSON.stringify({ tools: [{ id: 'broken', label: 'Broken Tool', route: '/broken/', module: 'tools/broken.mjs' }] }));
   const port = await freePort(), panel = createServer({ workspace, port }); panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
@@ -122,12 +116,11 @@ test('managed tool failure stays bounded and can retry without breaking the pane
     assert.equal((await fetch(base + '/api/tools/broken/retry', { method: 'POST', headers: { Origin: 'https://example.test' } })).status, 403);
     assert.equal((await fetch(base + '/api/tools/broken/retry', { method: 'POST', headers: { Origin: base } })).status, 202);
     assert.equal((await fetch(base + '/api/ping')).status, 200);
-  } finally { await panel.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });
 
-test('panel shutdown aborts an in-flight managed startup', async () => {
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'managed-tool-shutdown-')), workspace = path.join(root, 'integration'); await fs.mkdir(path.join(workspace, 'tools'), { recursive: true });
+test('panel shutdown aborts an in-flight managed startup', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'managed-tool-shutdown' }), workspace = path.join(root, 'integration'); await fs.mkdir(path.join(workspace, 'tools'), { recursive: true });
   await fs.writeFile(path.join(workspace, 'tools', 'slow.mjs'), `export async function createWorkspaceTool(context){await new Promise((resolve,reject)=>{if(context.signal.aborted)return reject(new Error('cancelled'));context.signal.addEventListener('abort',()=>reject(new Error('cancelled')),{once:true})});return{handle(){}}}`);
   await fs.writeFile(path.join(workspace, 'xrb-tools.json'), JSON.stringify({ tools: [{ id: 'slow', label: 'Slow Tool', route: '/slow/', module: 'tools/slow.mjs' }] }));
   const port = await freePort(), panel = createServer({ workspace, port }); panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
@@ -136,19 +129,18 @@ test('panel shutdown aborts an in-flight managed startup', async () => {
     await waitFor(async () => (await fetch(base + '/api/tools/slow/status').then((response) => response.json())).state === 'starting');
     panel.server.closeIdleConnections(); const started = performance.now(); await panel.close(); assert.ok(performance.now() - started < 1_000);
     assert.equal((await request).status, 503);
-  } finally { await panel.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });
 
 test('managed module realpath cannot escape through a workspace junction', async (t) => {
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'managed-tool-containment-')), workspace = path.join(root, 'integration'), outside = path.join(root, 'outside');
+  const root = await temporaryDirectory(t, { prefix: 'managed-tool-containment' }), workspace = path.join(root, 'integration'), outside = path.join(root, 'outside');
   await fs.mkdir(path.join(workspace, 'tools'), { recursive: true }); await fs.mkdir(outside);
   await fs.writeFile(path.join(outside, 'fixture.mjs'), `export async function createWorkspaceTool(){return{handle(){}}}`);
-  try { await fs.symlink(outside, path.join(workspace, 'tools', 'linked'), 'junction'); } catch (error) { await fs.rm(root, { recursive: true, force: true }); t.skip(`junction unavailable: ${error}`); return; }
+  try { await fs.symlink(outside, path.join(workspace, 'tools', 'linked'), 'junction'); } catch (error) { t.skip(`junction unavailable: ${error}`); return; }
   await fs.writeFile(path.join(workspace, 'xrb-tools.json'), JSON.stringify({ tools: [{ id: 'escape', label: 'Escape', route: '/escape/', module: 'tools/linked/fixture.mjs' }] }));
   const port = await freePort(), panel = createServer({ workspace, port }); panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
   try {
     const base = `http://127.0.0.1:${port}`; assert.equal((await fetch(base + '/escape/')).status, 503);
     assert.match((await fetch(base + '/api/tools/escape/status').then((response) => response.json())).error, /symbolic link or junction/);
-  } finally { await panel.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });

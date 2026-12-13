@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('the diagnostic scene publishes real nonempty renderer counters without devices or project writes', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
-  const artifacts = path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'debug-scene-'));
+test('the diagnostic scene publishes real nonempty renderer counters without devices or project writes', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'debug-scene' });
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   try {
@@ -42,5 +42,5 @@ test('the diagnostic scene publishes real nonempty renderer counters without dev
       assert.equal(server.panel.jobs.list().length, 0);
       assert.deepEqual(await fs.readdir(workspace), []);
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await server.close(); }
 });

@@ -380,7 +380,11 @@ Tests:
 ```text
 native/host/build/Release/host-tests.exe
 pnpm test
+pnpm test:focus -- <test files>
+pnpm native:check --source=native/host --test=host-tests.exe
 ```
+
+Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwise the documented per-run fallback, and clean output unless --keep is requested.
 
 Keep core paths and files neutral: no vendor, product, client or person names outside `.xrbuild/` (the rule in
 [docs/confidentiality.md](docs/confidentiality.md)). The entire private `.xrbuild/` subtree is exempt, including
@@ -409,7 +413,8 @@ workspace into it. To preview this worktree's core with an existing workspace's 
 hand-processing runtimes and projects, use the [isolated development launcher](docs/development.md#development-panel-with-an-existing-workspace):
 `XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --open` (automatic main-workspace source in linked worktrees;
 `--from` or `XRB_DEV_SOURCE` selects a source elsewhere).
-It reuses a local snapshot with separate settings; `--refresh` explicitly adopts source changes and retains a backup.
+It reuses a local snapshot with separate settings; `--refresh` explicitly adopts source changes and keeps one backup until the next successful start.
+Sandboxes of removed checkouts are cleaned up automatically after the panel is ready; `pnpm panel:dev:clean` removes them on demand.
 It never updates the original workspace or switches another running panel. Private source, plugin builds, app output and packages stay local to the task.
 
 ```text

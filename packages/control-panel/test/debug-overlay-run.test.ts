@@ -2,18 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { once } from 'node:events';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort, HostRunner } from '../src/host-runner.ts';
-import { debugScratchRoot } from './helpers/debug-scratch.ts';
 
 /** The built-in Cameras preset: the cameras card, then a second one showing the IR stream. */
 const CAMERAS_CARDS = ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }];
 
 test('Run carries debugPreset through launch preparation into host config and the runner request', async t => {
-  const parent = debugScratchRoot(); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'overlay-run-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'overlay-run' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, data: string) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, data); };
   await write(path.join(core, 'native/host/build/Release/app-host.exe'), 'inert fixture');
   await fs.cp(path.join(REPO, 'embedded/plugins/debug'), path.join(core, 'embedded/plugins/debug'), { recursive: true });
@@ -25,7 +24,7 @@ test('Run carries debugPreset through launch preparation into host config and th
   let request: any, config: any;
   app.panel.runner.start = async r => { request = r; config = JSON.parse(await fs.readFile(r.hostArgs.find(a => a.startsWith('--config='))!.slice(9), 'utf8')); };
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
-  t.after(async () => { await app.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, () => app.close());
   const base = `http://127.0.0.1:${port}`;
   await write(path.join(root, 'index.html'), '<html></html>');
   await write(path.join(root, 'fake-host.mjs'), 'setTimeout(() => process.exit(0), 100);');

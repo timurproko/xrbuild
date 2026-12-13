@@ -6,11 +6,11 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('Hands post-processing autosaves independently through real profile APIs and disposes polling', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'mesh-ui-')), core = path.resolve(import.meta.dirname, '../../..'), workspace = path.join(root, 'user'), plugin = path.join(workspace, 'plugins/example');
+test('Hands post-processing autosaves independently through real profile APIs and disposes polling', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'mesh-ui' }), core = path.resolve(import.meta.dirname, '../../..'), workspace = path.join(root, 'user'), plugin = path.join(workspace, 'plugins/example');
   await fs.mkdir(plugin, { recursive: true });
   const manifest = path.join(plugin, 'xrb-plugin.json');
   await fs.writeFile(manifest, JSON.stringify({ title: 'Example mesh', type: 'plugin', version: '1.0.0', handMesh: { version: 1, id: 'surface', label: 'Example mesh', program: 'runtime.exe', settingsVersion: 1,
@@ -68,5 +68,5 @@ test('Hands post-processing autosaves independently through real profile APIs an
       const stopped = await evaluate('meshReads'); await sleep(1100);
       assert.equal(await evaluate('meshReads'), stopped);
     });
-  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

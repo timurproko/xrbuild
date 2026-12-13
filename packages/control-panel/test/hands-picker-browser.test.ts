@@ -7,15 +7,15 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function until(evaluate: (s: string) => Promise<any>, expression: string) {
   for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); }
   assert.fail(expression);
 }
 // Fake provider metadata only; no device or native host is started.
-test('provider autosaves quietly, preserves failed choices, refreshes missing choices and hides empty tools', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'hands-picker-')), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
+test('provider autosaves quietly, preserves failed choices, refreshes missing choices and hides empty tools', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-picker' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   // Two metadata-only workspace trackers: the picker lists installed workspace providers, not built-in sources.
   for (const id of ['alpha', 'beta']) {
     const plugin = path.join(workspace, 'plugins', id); await fs.mkdir(plugin, { recursive: true });
@@ -63,5 +63,5 @@ test('provider autosaves quietly, preserves failed choices, refreshes missing ch
       assert.equal(await evaluate('captureCalls'), 0);
       assert.equal(app.panel.runner.state().phase, 'idle');
     });
-  } finally { await app.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

@@ -6,11 +6,11 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('a platform choice stays selected when projects reload while its save is still pending', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'platform-switch-'));
+test('a platform choice stays selected when projects reload while its save is still pending', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'platform-switch' });
   const project = path.join(workspace, 'projects/Apps/switch-proof');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Switch proof', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
@@ -76,5 +76,5 @@ test('a platform choice stays selected when projects reload while its save is st
       await reloadWhilePending();
       assert.equal(await evaluate(pressed), 'webxr:headset', 'no pending choice lingers after a failed save');
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await server.close(); }
 });

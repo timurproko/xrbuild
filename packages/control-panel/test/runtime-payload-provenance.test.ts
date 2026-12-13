@@ -2,16 +2,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, resolveMeshRuntime, verifiedMeshGeneration, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { readPluginPayload } from '../src/plugin-payload.ts';
 import { copyContent, runtimePortableFile } from '../src/package-content.ts';
 import { prepareDelivery } from '../src/build-pipeline.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'runtime-proof-')); t.after(() => fs.rm(root, { force: true, recursive: true }));
+  const root = await temporaryDirectory(t, { prefix: 'runtime-proof' });
   const write = async (name: string, value: unknown) => { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); return file; };
   const declaration = handMeshDeclaration({ version: 2, id: 'surface', label: 'Surface', program: 'worker.exe', runtime: { id: 'surface', generation: 'cpu1' }, capabilities: [], packagePolicy: { version: 1 }, settingsVersion: 1 });
   const sourceRoot = path.join(root, 'plugin'), runtime = path.join(root, 'user/plugins/surface/cpu1');

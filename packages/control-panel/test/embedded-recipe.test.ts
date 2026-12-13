@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { COMPONENT_RECIPE, COMPONENT_RECIPE_FILES } from '../src/embedded-inputs.ts';
 import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 /**
  * Per-package fingerprints carry COMPONENT_RECIPE instead of the panel's own build source files. When one of those
@@ -34,10 +35,16 @@ import { REPO } from '../src/env.ts';
  * Recipe 1, new hash (cumulative-panel-fixes): plugin-manager.ts validates a setting's `inUse` label, stores only
  *   settings that differ from their defaults and reads run status lines. Effective settings are unchanged (defaults
  *   still apply), so built output cannot differ.
+ * Recipe 1, new hash (dev-sandbox-cleanup): producers announce a committed receipt to automatic output retention after
+ *   their lock is released, and output readers (project/effective output, service runtime) take reader leases. Neither
+ *   changes what is copied, installed or built, so built output cannot differ.
+ * Recipe 1, new hash (dev-sandbox-cleanup fix round): project-build.ts, service-artifacts.ts and
+ *   embedded-project-state.ts let readers pass a retention maintenance lock and make lock takers wait for it. Only lock
+ *   admission changes; what is copied, installed or built is unchanged, so built output cannot differ.
  */
 // Combined settings-default fixes, plugin API environment and published imports preserve generated app output.
 // service-artifacts.ts: a recorded runtime that was deleted is reported as needing a build; built output is unchanged.
-const RECORDED = { recipe: 1, files: 'ed4b2a949ca84df2f11cdc2761fbcb0484ddd5e5d9b0d5f18e145d98fedcf485' };
+const RECORDED = { recipe: 1, files: '8909f0729ebfcb658137a7ebf80084255d1b7a2f53b0a910494202cec9d585a5' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');
@@ -52,10 +59,7 @@ test('the build recipe version and the hash of the panel build source files were
 });
 
 test('the recipe hash ignores checkout line endings and changes with any recipe file', async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const copy = await fs.mkdtemp(path.join(scratch, 'recipe-'));
-  t.after(() => fs.rm(copy, { recursive: true, force: true }));
+  const copy = await temporaryDirectory(t, { prefix: 'recipe' });
   for (const relative of COMPONENT_RECIPE_FILES) {
     await fs.mkdir(path.dirname(path.join(copy, relative)), { recursive: true });
     await fs.writeFile(path.join(copy, relative), (await fs.readFile(path.join(REPO, relative), 'utf8')).replace(/\r?\n/g, '\r\n'));

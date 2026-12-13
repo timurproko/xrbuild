@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import React from 'react';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const { componentApp }=await import(pathToFileURL(createRequire(path.join(process.env.XRB_CORE,'packages/plugin-api/index.ts')).resolve('@xr-build/react/testing')));
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 const all=state=>{const controls=[];state.app.scene.updateMatrixWorld(true);state.app.scene.traverse(o=>{if(o.userData.control===o)controls.push(o);});return controls;};
 
 test('public entry exports scene and controls without running the showcase',async()=>{
@@ -16,10 +18,7 @@ test('public entry exports scene and controls without running the showcase',asyn
  assert.equal(state.app,undefined);assert.equal(state.pending.size,0);assert.deepEqual(state.calls,[]);
 });
 test('relocated public entry resolves core metadata without checkout-relative traversal',async t=>{
- const artifacts=process.env.XRB_TEST_ROOT??path.join(process.env.XRB_CORE,'.artifacts');
- await fs.mkdir(artifacts,{recursive:true});
- const relocated=await fs.mkdtemp(path.join(artifacts,'ui-kit-public-'));
- t.after(()=>fs.rm(relocated,{recursive:true,force:true}));
+ const relocated=await temporaryDirectory(t,{prefix:'ui-kit-public'});
  await fs.cp(path.join(root,'src'),path.join(relocated,'src'),{recursive:true});
  const state=await componentApp(relocated,{entry:'index.ts'});
  assert.equal(typeof state.exports.UiKitScene,'function');

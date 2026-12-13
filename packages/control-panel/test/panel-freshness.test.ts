@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { panelFreshness, panelSourceRoots } from '../src/panel-freshness.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function write(root: string, rel: string, mtimeMs: number) {
   const file = path.join(root, rel);
@@ -14,8 +14,7 @@ async function write(root: string, rel: string, mtimeMs: number) {
 }
 
 test('panel code changed after the start makes the panel outdated, naming the newest file', async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-freshness-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'panel-freshness' });
   const repo = path.join(root, 'core'), workspace = path.join(root, 'ws');
   const publisher = path.join(workspace, 'plugins', 'publisher-web');
   const started = Date.now() - 60_000;
@@ -42,8 +41,7 @@ test('panel code changed after the start makes the panel outdated, naming the ne
 });
 
 test('a service loaded from an application component generation counts from its load, not the process start or its source', async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-freshness-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'panel-freshness' });
   const repo = path.join(root, 'core'), workspace = path.join(root, 'ws');
   const source = path.join(repo, 'embedded', 'plugins', 'publisher-web');
   const generation = path.join(workspace, 'build', 'embedded', 'e-1', 'w-2', 'workspace', 'plugins', 'publisher-web');

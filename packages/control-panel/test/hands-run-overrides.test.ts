@@ -11,6 +11,7 @@ import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, decodeProfileControl, encodeProfileControl } from '@app/runtime/core';
 import { handsRuntimeRequests } from '../ui/hands-runtime-target.js';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('profile/drawing revision binding preserves the exact mesh generation without starting processing', async () => {
   const run = new HandMeshRun(() => []);
@@ -25,8 +26,7 @@ test('profile/drawing revision binding preserves the exact mesh generation witho
 });
 
 test('Hands overrides target the running app, deliver generic mesh settings and never persist; stop/relaunch fences all old writes', async t => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'hands-runtime-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'hands-runtime' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   await write(path.join(core, 'native/host/build/Release/app-host.exe'), 'inert fixture; launch intercepted');
   const dir = path.join(workspace, 'projects/unsorted/example'), manifest = path.join(dir, 'xrb-project.json');
@@ -69,7 +69,7 @@ test('Hands overrides target the running app, deliver generic mesh settings and 
   };
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
   const stop = async () => { panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); await panel.stopMesh(); };
-  t.after(async () => { await stop(); await app.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, async () => { await stop(); await app.close(); });
   const send = async (method: string, body: unknown, endpoint = '/api/hands') => {
     const response = await fetch(base + endpoint, { method, headers: { origin: base, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const data = await response.json(); if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status }); return data;

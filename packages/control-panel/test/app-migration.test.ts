@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { execFile, spawn } from 'node:child_process';
@@ -12,6 +11,7 @@ import { readProject } from '../src/projects.ts';
 import { createProject } from '../src/workspace.ts';
 import { copyBundledProject } from '../src/embedded-projects.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 const exec = promisify(execFile);
 const oldConfig = `import path from 'node:path';
 import { defineConfig, searchForWorkspaceRoot } from 'vite';
@@ -23,8 +23,8 @@ export default defineConfig({base:'./',plugins:[react()],resolve:{alias:{'@xr-bu
 `;
 async function root(t: TestContext) {
   // Windows TEMP may be an 8.3 alias; Vite's HTML proxy must use the same real root as its module graph.
-  const dir = await fs.realpath(await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'app-migration-')));
-  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5 })); return dir;
+  const dir = await fs.realpath(await temporaryDirectory(t, { prefix: 'app-migration' }));
+  return dir;
 }
 // A real pnpm install and Vite build: 48-69 s on hosted Windows CI with other suites running, so 90 s left no margin.
 test('explicit migration logs a diff, preserves settings and builds outside core with no core variable', { timeout: 180000 }, async t => {

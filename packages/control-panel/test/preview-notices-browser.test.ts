@@ -6,6 +6,7 @@ import http from 'node:http';
 import { stripTypeScriptTypes } from 'node:module';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { previewNoticesDocument } from '../src/preview-notices-document.ts';
 import { relayPreviewNotice } from '@app/runtime/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
@@ -73,10 +74,8 @@ test('dev notice relay requires a bounded loopback preview scope and the expecte
 
 test('browser previews reuse isolated shared toasts with dismissal, replacement and clearing', {
   skip: !process.env.XRB_TEST_BROWSER, timeout: 60000,
-}, async () => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'preview-notices-'));
+}, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'preview-notices' });
   const project = path.join(workspace, 'projects/Apps/notice');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Notice', kind: 'app', entry: 'dist', target: 'webxr' }));
@@ -129,15 +128,13 @@ test('browser previews reuse isolated shared toasts with dismissal, replacement 
         await send('Emulation.clearDeviceMetricsOverride');
       }
     });
-  } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });
 
 test('managed separate dev-origin iframe relays early notices, dismissal and removal without panel assets in the app', {
   skip: !process.env.XRB_TEST_BROWSER, timeout: 60000,
-}, async () => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'dev-preview-notices-'));
+}, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'dev-preview-notices' });
   const panel = createServer({ repo, workspace, port: await freePort() });
   const origin = panel.url.replace(/\/$/, '');
   const requests: string[] = [];
@@ -227,6 +224,6 @@ test('managed separate dev-origin iframe relays early notices, dismissal and rem
     });
   } finally {
     dev.closeAllConnections(); await new Promise<void>(resolve => dev.close(() => resolve()));
-    await panel.close(); await fs.rm(workspace, { recursive: true, force: true });
+    await panel.close();
   }
 });

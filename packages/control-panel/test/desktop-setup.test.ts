@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { DesktopSetup, desktopInstallerArgs, desktopInstallerNeedsRestart, type DesktopTools } from '../src/desktop-setup.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -11,14 +10,14 @@ import { JobRunner, type JobContext } from '../src/jobs.ts';
 import { desktopChecklistHtml } from '../ui/desktop-setup.js';
 import { rebuildPresentation } from '../ui/rebuild-dialog.js';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/desktop-setup-'));
+  const root = await temporaryDirectory(t, { prefix: 'desktop-setup' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'user'), storage = path.join(root, 'setup');
   await fs.mkdir(core);
   const cleanup = { stop: async () => {} };
-  t.after(async () => { await cleanup.stop(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  onTeardown(t, () => cleanup.stop());
   let tools: DesktopTools = { cmake: null, compiler: null, sdk: null, manager: path.join(root, 'synthetic-manager.exe') };
   const state = { libraries: false, runtime: false, code: 0, calls: 0, downloads: 0, boot: Date.now() - 100000, gate: null as Promise<void> | null, verified: true };
   const lines: string[] = [];

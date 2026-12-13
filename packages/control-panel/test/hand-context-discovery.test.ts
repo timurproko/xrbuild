@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { readProject } from '../src/projects.ts';
@@ -13,8 +13,8 @@ import { discoverHandProviders } from '../src/hand-providers.ts';
 import { providerRunSchemas } from '../src/project-provider-settings.ts';
 import { appLaunchUrl, appResumeUrl } from '@app/runtime/core';
 
-async function fixture() {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hand-context-')));
+async function fixture(t: TestContext) {
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'hand-context' }));
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   await fs.mkdir(core); await fs.mkdir(workspace);
@@ -22,13 +22,13 @@ async function fixture() {
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
   return { root, core, workspace, app, base: `http://127.0.0.1:${port}`, write,
     choose: async (owner: string, id: string) => saveHandsState(core, workspace, { owner, id }, (await readHandsState(core, workspace)).revision),
-    close: async () => { Reflect.deleteProperty(app.panel.runner, 'busy'); Reflect.deleteProperty(app.panel.runner, 'projectId'); app.panel.runner.emit('state', { phase: 'idle' }); await app.close(); await fs.rm(root, { recursive: true, force: true }); },
+    close: async () => { Reflect.deleteProperty(app.panel.runner, 'busy'); Reflect.deleteProperty(app.panel.runner, 'projectId'); app.panel.runner.emit('state', { phase: 'idle' }); await app.close(); },
   };
 }
 const simulated = { name: 'simulated', role: 'input' as const, builtin: true, path: null, version: '1', description: 'fake metadata only' };
 
-test('native Launcher destinations and returns reuse native hands, not browser resolution or a newly selected provider', async () => {
-  const f = await fixture();
+test('native Launcher destinations and returns reuse native hands, not browser resolution or a newly selected provider', async t => {
+  const f = await fixture(t);
   try {
     await f.write(path.join(f.core, 'native/host/build/Release/app-host.exe'), 'fake; start is intercepted');
     const project = async (id: string, inputs: string[]) => {
@@ -80,8 +80,8 @@ test('native Launcher destinations and returns reuse native hands, not browser r
   } finally { await f.close(); }
 });
 
-test('disabled duplicate runtime names affect presentation only, never usable discovery, dropdowns, schemas or launch', async () => {
-  const f = await fixture();
+test('disabled duplicate runtime names affect presentation only, never usable discovery, dropdowns, schemas or launch', async t => {
+  const f = await fixture(t);
   try {
     await f.write(path.join(f.core, 'native/host/build/Release/app-host.exe'), 'fake; queries are intercepted');
     for (const id of ['a', 'b']) {

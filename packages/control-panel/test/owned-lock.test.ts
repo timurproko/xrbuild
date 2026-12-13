@@ -1,17 +1,14 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { REPO } from '../src/env.ts';
-import { readOwnedLock, takeOwnedLock } from '../src/owned-lock.ts';
+import { afterRetention, awaitRetentionLock, readOwnedLock, takeOwnedLock } from '../src/owned-lock.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function scratch(t: test.TestContext) {
-  const root = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(root, { recursive: true });
-  const dir = await fs.mkdtemp(path.join(root, 'owned-lock-'));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  return dir;
+  return temporaryDirectory(t, { prefix: 'owned-lock' });
 }
 
 test('a lock appears with its owner already recorded and leaves no other file behind', async t => {
@@ -33,7 +30,7 @@ test('a reader racing lock creation in another process sees an active lock, neve
     await new Promise(resolve => process.stdin.once('data', resolve));`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', script, dir, String(rounds)], { stdio: ['pipe', 'ignore', 'inherit'] });
   const exited = new Promise(resolve => child.once('exit', resolve));
-  t.after(async () => { child.stdin.end('\n'); await exited; });
+  onTeardown(t, async () => { child.stdin.end('\n'); await exited; });
   const seen: Record<string, number> = {};
   for (let i = 0; i < rounds; i++) {
     const file = path.join(dir, `operation-${i}.lock`), deadline = Date.now() + 10_000;
@@ -50,4 +47,38 @@ test('an empty or vanished lock file reads as unreadable or absent respectively'
   assert.equal((await readOwnedLock(file)).kind, 'unknown', 'an empty lock is never mistaken for no lock');
   await fs.unlink(file);
   assert.equal((await readOwnedLock(file)).kind, 'none');
+});
+
+test('a killed retention pass whose lock cannot be removed is waited on with the deadline, then refused, and the lock is kept', async t => {
+  const posixRoot = process.platform !== 'win32' && process.getuid?.() === 0;
+  if (posixRoot) { t.skip('root can remove a file from a read-only folder'); return; }
+  const dir = await scratch(t), file = path.join(dir, 'build.lock');
+  const dead = spawnSync(process.execPath, ['-e', '']).pid, text = JSON.stringify({ pid: dead, maintenance: 'retention' });
+  const leftover = path.join(dir, 'operation.lock'), leftoverText = JSON.stringify({ pid: dead, started: new Date().toISOString() });
+  await fs.writeFile(file, text); await fs.writeFile(leftover, leftoverText);
+  // Removal fails persistently: on Windows another process holds the file open without delete sharing; elsewhere the
+  // folder is read-only.
+  if (process.platform === 'win32') {
+    const hold = `$h = $args | ForEach-Object { [System.IO.File]::Open($_, 'Open', 'Read', 'Read') }; Write-Output READY; [Console]::ReadLine() | Out-Null; $h | ForEach-Object { $_.Dispose() }`;
+    const holder = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `& {${hold}}`, file, leftover], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const exited = once(holder, 'exit');
+    onTeardown(t, async () => { if (holder.exitCode === null) { holder.stdin.end('\n'); await exited; } });
+    assert.match(String((await once(holder.stdout, 'data'))[0]), /READY/);
+  } else {
+    await fs.chmod(dir, 0o555);
+    onTeardown(t, () => fs.chmod(dir, 0o755));
+  }
+  await assert.rejects(fs.unlink(file), 'the fixture makes removal fail');
+  const bounded = <T>(work: Promise<T>) => Promise.race([work, new Promise<'still waiting'>(resolve => setTimeout(() => resolve('still waiting'), 5000))]);
+  const start = Date.now();
+  assert.equal(await bounded(awaitRetentionLock(file, { timeoutMs: 100, pollMs: 10 })), 'other');
+  assert.ok(Date.now() - start >= 100, 'it waited for the deadline instead of giving up at once');
+  const create = () => fs.open(file, 'wx');
+  assert.equal(await bounded(afterRetention(file, create, { timeoutMs: 100, pollMs: 10 }).then(() => 'opened', (error: NodeJS.ErrnoException) => error.code)), 'EEXIST');
+  assert.equal(await fs.readFile(file, 'utf8'), text, 'the lock is kept');
+  // An ordinary leftover from a killed operation that cannot be removed is the named lock refusal, not a raw error.
+  const lines: string[] = [];
+  await assert.rejects(takeOwnedLock(leftover, 'check', line => lines.push(line)), /An unreadable lock blocks Rebuild/);
+  assert.match(lines.join('\n'), /delete .*operation\.lock/);
+  assert.equal(await fs.readFile(leftover, 'utf8'), leftoverText, 'the leftover is kept');
 });

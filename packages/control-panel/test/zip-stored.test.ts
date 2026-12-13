@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { inspectZip } from '../src/artifact-zip.ts';
 import { writeStoredZip, STORED_ZIP_MAX_MEMBERS, type StoredMember } from '../src/zip-writer.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Shared with native/packaged-mesh-tests: the host must unpack exactly what this writer produces.
@@ -15,9 +15,7 @@ export const FIXTURE_FILES: Record<string, string> = { 'worker.txt': 'worker byt
 const sha = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 
 async function scratch(t: { after(fn: () => Promise<void>): void }, name: string) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), name));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
-  return root;
+  return await temporaryDirectory(t, { prefix: name });
 }
 async function sources(root: string, files: Record<string, string>, order = Object.keys(files)) {
   const members: StoredMember[] = [];
@@ -30,7 +28,7 @@ async function sources(root: string, files: Record<string, string>, order = Obje
 }
 
 test('stored archives are reproducible and readable as standard ZIP', async t => {
-  const root = await scratch(t, 'zip-stored-');
+  const root = await scratch(t, 'zip-stored');
   const first = await sources(path.join(root, 'a'), FIXTURE_FILES);
   const secondOrder = Object.keys(FIXTURE_FILES).reverse();
   const second = await sources(path.join(root, 'b'), FIXTURE_FILES, secondOrder);
@@ -53,7 +51,7 @@ test('stored archives are reproducible and readable as standard ZIP', async t =>
 });
 
 test('the writer reproduces the archive fixture shared with the native host tests', async t => {
-  const root = await scratch(t, 'zip-fixture-');
+  const root = await scratch(t, 'zip-fixture');
   const written = path.join(root, 'runtime.zip');
   await writeStoredZip(await sources(root, FIXTURE_FILES), written, 'mesh runtime');
   if (process.env.XRB_UPDATE_FIXTURES === '1') await fs.copyFile(written, FIXTURE);
@@ -61,7 +59,7 @@ test('the writer reproduces the archive fixture shared with the native host test
 });
 
 test('stored archives refuse changed bytes, unsafe names and the classic limits with clear messages', async t => {
-  const root = await scratch(t, 'zip-refuse-');
+  const root = await scratch(t, 'zip-refuse');
   const [member] = await sources(root, { 'a.txt': 'a' });
   await assert.rejects(writeStoredZip([{ ...member, hash: sha('b') }], path.join(root, 'x.zip'), 'mesh runtime'), /a\.txt changed while it was archived/);
   await assert.rejects(fs.stat(path.join(root, 'x.zip')), /ENOENT/, 'a failed archive is removed');

@@ -1,20 +1,19 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // An isolated development snapshot can never Update (the panel refuses it), so it never offers Update: the panel's
 // background check may still push "new commits" over the live events, and the status bar stays without Update. The same
 // push on a normal panel shows Update, so the push does reach the page.
-test('an isolated development snapshot never offers Update, even when a live event says core moved', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const root = path.resolve(import.meta.dirname, '../../..'), parent = process.env.XRB_TEST_ROOT ?? path.join(root, '.artifacts');
-  await fs.mkdir(parent, { recursive: true });
+test('an isolated development snapshot never offers Update, even when a live event says core moved', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const root = path.resolve(import.meta.dirname, '../../..');
   const moved = { available: true, core: { available: true, branch: 'main', checkedMs: Date.now() }, workspace: null };
   for (const devSnapshot of [false, true]) {
-    const workspace = await fs.mkdtemp(path.join(parent, 'dev-snapshot-update-')), port = await freePort();
+    const workspace = await temporaryDirectory(t, { prefix: 'dev-snapshot-update' }), port = await freePort();
     const panel = createServer({ repo: root, workspace, port, developerMode: true, devSnapshot });
     // No Git reads: the only "new commits" news is the push below.
     panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -44,6 +43,6 @@ test('an isolated development snapshot never offers Update, even when a live eve
         await sleep(300);
         assert.deepEqual(await evaluate('updateCalls'), [], 'nothing leads to the refused Update');
       });
-    } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+    } finally { await panel.close(); }
   }
 });

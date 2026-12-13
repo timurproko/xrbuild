@@ -2,16 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { RecordingLibrary } from '../library.mjs';
 import { clipLimit, validFrame, validateRecording, rawJSON } from '../format.mjs';
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
 async function fixture(t) {
-  const base = process.env.XRB_TEST_ROOT;
-  if (!base) throw new Error('Tests require an explicit XRB_TEST_ROOT');
-  await fs.mkdir(base, { recursive: true });
-  const home = await fs.mkdtemp(path.join(base, 'recorder-')), library = new RecordingLibrary(home);
-  t.after(() => fs.rm(home, { recursive: true, force: true, maxRetries: 5 }));
+  const home = await temporaryDirectory(t, { prefix: 'recorder' }), library = new RecordingLibrary(home);
   return { home, library };
 }
 const entry = id => ({ version: 1, id, name: 'Example take', duration: 24, in: 0, out: 24, createdUtc: '2026-01-01T00:00:00Z' });

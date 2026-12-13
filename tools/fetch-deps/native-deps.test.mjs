@@ -2,15 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { coreNativeDepsDir, coreDownloadsDir, gitEnv, migrateLegacyNativeDeps } from './native-deps.mjs';
 import { sha256File, syncSources } from './fetch-deps.mjs';
+import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
 
 const quiet = () => { const lines = []; return { lines, log: (l) => lines.push(l), warn: (l) => lines.push(`warn: ${l}`) }; };
 function checkout(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-deps-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = temporaryDirectorySync(t, { prefix: 'native-deps' });
   execFileSync('git', ['init', '-q', dir]);
   fs.mkdirSync(path.join(dir, 'third_party'));
   fs.writeFileSync(path.join(dir, 'third_party', 'README.md'), 'ours');
@@ -112,8 +111,7 @@ test('a checkout Git cannot read moves nothing and warns', (t) => {
 });
 
 test('a folder that is not a checkout still moves its fetched entries', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-deps-plain-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = temporaryDirectorySync(t, { prefix: 'native-deps-plain' });
   write(path.join(dir, 'third_party/README.md'), 'ours');
   write(path.join(dir, 'third_party/nlohmann/json.hpp'), 'json');
   const result = migrateLegacyNativeDeps(dir, quiet());

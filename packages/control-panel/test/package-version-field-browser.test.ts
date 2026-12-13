@@ -6,11 +6,11 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('a package version set by hand stays through redraws and is saved for its platform', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'version-field-browser-'));
+test('a package version set by hand stays through redraws and is saved for its platform', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'version-field-browser' });
   const project = path.join(workspace, 'projects/Apps/version-field');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Version field', kind: 'app', entry: 'dist', display: 'desktop', inputs: [],
@@ -55,5 +55,5 @@ test('a package version set by hand stays through redraws and is saved for its p
       await until(`/dotted numbers/.test(document.querySelector('#detail').textContent)`, 'a malformed version shows an error');
       assert.equal(await saved(), '0.1.0');
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await server.close(); }
 });

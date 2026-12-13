@@ -9,6 +9,6 @@
     "app-icon": "./src/cli.ts"
   },
   "scripts": {
-    "test": "node --test \"test/**/*.test.ts\""
+    "test": "node ../../tools/test-runner/run.mjs -- \"test/**/*.test.ts\""
   }
 }

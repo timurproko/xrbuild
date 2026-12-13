@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { syncSources, HashMismatchError, freshOutputRoot, LOCK_PATH } from './fetch-deps.mjs';
 
-async function fixture() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fetch-deps-'));
+async function fixture(t) {
+  const dir = await temporaryDirectory(t, { prefix: 'fetch-deps' });
   const src = path.join(dir, 'src');
   await fs.mkdir(path.join(src, 'models', 'sub'), { recursive: true });
   await fs.writeFile(path.join(src, 'a.dll'), 'binary-a');
@@ -22,8 +22,7 @@ async function fixture() {
 }
 
 test('managed core output must be fresh and plain, preserving unknown and linked trees', async t => {
-  const artifacts = path.resolve(import.meta.dirname, '../../.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'fetch-output-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'fetch-output' });
   const output = path.join(root, 'output');
   assert.equal(await freshOutputRoot(output), output); await assert.rejects(fs.access(output));
   await fs.mkdir(output); assert.equal(await freshOutputRoot(output), output);
@@ -35,8 +34,7 @@ test('managed core output must be fresh and plain, preserving unknown and linked
 });
 
 test('managed fetch preserves newly appeared output and forbids repinning or workspace routing', async t => {
-  const artifacts = path.resolve(import.meta.dirname, '../../.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'fetch-managed-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'fetch-managed' });
   await fs.mkdir(path.join(root, 'cef')); await fs.writeFile(path.join(root, 'cef/KEEP'), 'preserve');
   await assert.rejects(syncSources([{ id:'cef',kind:'archive',dest:'cef',url:'https://example.invalid/no-download.tar.bz2' }], {root,lock:{},fresh:true}), /Fresh dependency output changed/);
   assert.equal(await fs.readFile(path.join(root,'cef/KEEP'),'utf8'),'preserve');
@@ -54,8 +52,7 @@ test('managed fetch preserves newly appeared output and forbids repinning or wor
 });
 
 test('managed archive failures preserve foreign cache files and their own failed download', async t => {
-  const artifacts = path.resolve(import.meta.dirname, '../../.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'fetch-archive-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'fetch-archive' });
   await fs.mkdir(path.join(root, '.cache'));
   const foreign = path.join(root, '.cache/runtime.tar.bz2'); await fs.writeFile(foreign, 'foreign data');
   const original = globalThis.fetch; let downloads = 0;
@@ -72,8 +69,8 @@ test('managed archive failures preserve foreign cache files and their own failed
   } finally { globalThis.fetch = original; }
 });
 
-test('pins, installs and re-verifies a clean tree', async () => {
-  const { root, sources } = await fixture();
+test('pins, installs and re-verifies a clean tree', async t => {
+  const { root, sources } = await fixture(t);
   const lock = {};
   await syncSources(sources, { root, lock, updateLock: true });
   assert.deepEqual(Object.keys(lock).sort(), ['x/a.dll', 'x/models/m.onnx', 'x/models/sub/n.onnx']);
@@ -83,8 +80,8 @@ test('pins, installs and re-verifies a clean tree', async () => {
   assert.deepEqual(summary.a, { kept: 1 });
 });
 
-test('a tampered source fails the hash check and is not installed', async () => {
-  const { src, root, sources } = await fixture();
+test('a tampered source fails the hash check and is not installed', async t => {
+  const { src, root, sources } = await fixture(t);
   const lock = {};
   await syncSources(sources, { root, lock, updateLock: true });
   await fs.rm(root, { recursive: true });
@@ -94,8 +91,8 @@ test('a tampered source fails the hash check and is not installed', async () => 
   await assert.rejects(fs.access(path.join(root, 'x/a.dll')));
 });
 
-test('a tampered installed file is replaced from the good source', async () => {
-  const { root, sources } = await fixture();
+test('a tampered installed file is replaced from the good source', async t => {
+  const { root, sources } = await fixture(t);
   const lock = {};
   await syncSources(sources, { root, lock, updateLock: true });
   await fs.writeFile(path.join(root, 'x/a.dll'), 'corrupted');
@@ -104,8 +101,8 @@ test('a tampered installed file is replaced from the good source', async () => {
   assert.equal(await fs.readFile(path.join(root, 'x/a.dll'), 'utf8'), 'binary-a');
 });
 
-test('an unpinned file is rejected without --update-lock', async () => {
-  const { root, sources } = await fixture();
+test('an unpinned file is rejected without --update-lock', async t => {
+  const { root, sources } = await fixture(t);
   await assert.rejects(syncSources(sources, { root, lock: {} }), /no pinned hash/);
 });
 
@@ -119,10 +116,10 @@ test('plugin paths: XRB_<NAME> overrides the deps.json default, which may use ot
   assert.throws(() => expandVars('${A}', { A: '${B}', B: '${A}' }, {}), /loop/);
 });
 
-test('groups: the core alone, or the workspace plugins with a deps.json (or the named ones), each with its own lock', async () => {
+test('groups: the core alone, or the workspace plugins with a deps.json (or the named ones), each with its own lock', async t => {
   const { depGroups } = await import('./fetch-deps.mjs');
-  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'fetch-deps-repo-'));
-  const ws = await fs.mkdtemp(path.join(os.tmpdir(), 'fetch-deps-ws-'));
+  const repo = await temporaryDirectory(t, { prefix: 'fetch-deps-repo' });
+  const ws = await temporaryDirectory(t, { prefix: 'fetch-deps-ws' });
   const deps = (name, from) => fs.mkdir(path.join(ws, 'plugins', name), { recursive: true })
     .then(() => fs.writeFile(path.join(ws, 'plugins', name, 'deps.json'), JSON.stringify({ vars: { ROOT: '${GIT}/r' }, sources: [{ id: name, kind: 'file', from, dest: `${name}/x.dll` }] })));
   await deps('display-test', '${ROOT}/d.dll');
@@ -141,10 +138,10 @@ test('groups: the core alone, or the workspace plugins with a deps.json (or the 
   await assert.rejects(depGroups(repo, core, { workspace: ws, plugins: ['missing'] }, {}), /no plugins\/<plugin>\/deps.json in .* for: missing/);
 });
 
-test('a workspace plugin dependency with a wrong hash fails naming the plugin, the file and both hashes; the installed copy stays', async () => {
+test('a workspace plugin dependency with a wrong hash fails naming the plugin, the file and both hashes; the installed copy stays', async t => {
   const { depGroups, syncGroup } = await import('./fetch-deps.mjs');
-  const { src } = await fixture();
-  const ws = await fs.mkdtemp(path.join(os.tmpdir(), 'fetch-deps-ws-'));
+  const { src } = await fixture(t);
+  const ws = await temporaryDirectory(t, { prefix: 'fetch-deps-ws' });
   await fs.mkdir(path.join(ws, 'plugins', 'input-test'), { recursive: true });
   await fs.writeFile(path.join(ws, 'plugins', 'input-test', 'deps.json'), JSON.stringify({ vars: { SRC: src.split(path.sep).join('/') }, sources: [{ id: 'a', kind: 'file', from: '${SRC}/a.dll', dest: 'test/a.dll' }] }));
   const [group] = await depGroups('unused', [], { workspace: ws }, {});
@@ -158,18 +155,14 @@ test('a workspace plugin dependency with a wrong hash fails naming the plugin, t
   assert.equal(await fs.readFile(path.join(ws, 'third_party', 'test', 'a.dll'), 'utf8'), 'stale but present', 'the existing copy is left in place');
 });
 
-test('the workspace resolves like the panel: XRB_HOME, else ~/.xrbuild', async () => {
+test('the workspace resolves like the panel: XRB_HOME, else ~/.xrbuild', async t => {
   const { workspaceDir } = await import('./fetch-deps.mjs');
   assert.equal(workspaceDir({ XRB_HOME: 'D:/work/x', USERPROFILE: 'C:/Users/u' }), path.resolve('D:/work/x'));
   assert.equal(workspaceDir({ USERPROFILE: 'C:/Users/u' }), path.join('C:/Users/u', '.xrbuild'));
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'fetch-deps-default-'));
-  try {
-    await fs.mkdir(path.join(home, '.xr-build'));
-    assert.equal(workspaceDir({ USERPROFILE: home }), path.join(home, '.xrbuild'), 'legacy folder is not migrated or chosen');
-    assert.equal(workspaceDir({ USERPROFILE: home, XRB_HOME: path.join(home, '.xr-build') }), path.join(home, '.xr-build'));
-  } finally {
-    await fs.rm(home, { recursive: true, force: true });
-  }
+  const home = await temporaryDirectory(t, { prefix: 'fetch-deps-default' });
+  await fs.mkdir(path.join(home, '.xr-build'));
+  assert.equal(workspaceDir({ USERPROFILE: home }), path.join(home, '.xrbuild'), 'legacy folder is not migrated or chosen');
+  assert.equal(workspaceDir({ USERPROFILE: home, XRB_HOME: path.join(home, '.xr-build') }), path.join(home, '.xr-build'));
 });
 
 test('only the repository dependency command explicitly selects .xrbuild', async () => {

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { HostRunner, type RunRequest } from '../src/host-runner.ts';
 
 function deferred<T = void>() {
@@ -13,7 +13,7 @@ function deferred<T = void>() {
 }
 
 async function fixture(t: TestContext, kill: (pid: number, force: boolean) => Promise<void>) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'host-start-cleanup-'));
+  const root = await temporaryDirectory(t, { prefix: 'host-start-cleanup' });
   await fs.writeFile(path.join(root, 'index.html'), 'fixture');
   const script = path.join(root, 'host.mjs');
   await fs.writeFile(script, "console.log('@channel ws://127.0.0.1:1/'); setInterval(() => {}, 1000);");
@@ -24,12 +24,11 @@ async function fixture(t: TestContext, kill: (pid: number, force: boolean) => Pr
     const child = (runner as any).host as ChildProcess | null;
     if (child && !children.has(child)) children.set(child, new Promise(resolve => child.once('close', () => resolve())));
   });
-  t.after(async () => {
+  onTeardown(t, async () => {
     for (const [child, closed] of children) {
       if (child.pid && child.exitCode === null && child.signalCode === null) process.kill(child.pid);
       await closed;
     }
-    await fs.rm(root, { recursive: true, force: true });
   });
   const req: RunRequest = { projectId: 'fixture', mode: 'built', hostExe: process.execPath, hostArgs: [script],
     projectDir: root, entryDir: root, handPolicy: 'native', acquisitionHelper: 'fake-helper.exe' };

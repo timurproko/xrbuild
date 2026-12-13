@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { ManagedRecordedInputConsumer, type ManagedInputKindAdapter, type ManagedInputBoundary } from '@app/runtime/core';
 import { recordedInputConformanceV1, createRecordedInputConformanceHarness } from '@app/runtime/testing';
 import type { RecordedInputConsumerRequest, RecordedInputEvent, RecordedInputState, RecordedInputAdopt } from '@app/runtime/recorded-input';
@@ -20,8 +21,7 @@ const observation = { runEpoch: 'managed-run-1', browserId: 7, frameId: 'main-fr
 async function setup(t: any, options: { kinds?: string[]; enabled?: string[]; register?: boolean; paused?: boolean; first?: number | null } = {}) {
   let wall = 1000;
   const broker = new RecordedInputBroker({ now: () => wall });
-  const root = resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/managed-recorded-input-tests'); mkdirSync(root, { recursive: true });
-  const scope = { owner: 'fixture-recorder', workspace: mkdtempSync(join(root, 'home-')), signal: new AbortController().signal };
+  const scope = { owner: 'fixture-recorder', workspace: await temporaryDirectory(t, { prefix: 'home' }), signal: new AbortController().signal };
   const authority = new ManagedRecordedInputAuthority(broker, 7, { runEpoch: observation.runEpoch, root: { ...rootRoute, enabledKinds: options.enabled ?? rootRoute.enabledKinds }, children: [childRoute], paused: options.paused });
   const permit = authority.observeDocument(observation)!;
   const trace: string[] = [], delivered: string[] = [], gates = new Set<string>(), unavailable = new Set<string>(), unready = new Set<string>();
@@ -44,7 +44,7 @@ async function setup(t: any, options: { kinds?: string[]; enabled?: string[]; re
   const cap = broker.capability(scope);
   const request: RecordedInputAdopt = { requestId: 'fixture-request', targetId: permit.targetId, targetEpoch: permit.targetEpoch, consumerEpoch: permit.consumerEpoch, clipId: 'synthetic-clip', tracks: fixture.tracks,
     durationMs: 1000, inMs: 0, outMs: 1000, positionMs: 0, firstOffsetMs: options.first === undefined ? 0 : options.first };
-  t.after(async () => { hooks.clear(); unready.clear(); const retirement = authority.retire(); await broker.close(); await retirement; rmSync(scope.workspace, { recursive: true, force: true }); });
+  onTeardown(t, async () => { hooks.clear(); unready.clear(); const retirement = authority.retire(); await broker.close(); await retirement; });
   let state: RecordedInputState;
   return { broker, authority, permit, consumer, cap, request, trace, delivered, gates, hooks, unavailable, unready, bind, scope,
     async adopt(overrides: Partial<RecordedInputAdopt> = {}) { return state = await cap.adopt({ ...request, ...overrides }); },

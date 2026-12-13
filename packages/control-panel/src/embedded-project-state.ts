@@ -14,6 +14,8 @@ import { projectManifest, manifestFile, defaultEntry, liveId, MANIFEST, readProj
 import { HttpError } from './http.ts';
 import { sourceFiles, normalizedSourceFiles, refreshManifest, writeSourceBaseline, readSourceBaseline, relocateFiles, mergeSourceFiles, preservePersonalFiles, type SourceBaseline } from './embedded-source-refresh.ts';
 import type { JobContext } from './jobs.ts';
+import { notifyOutputCommitted } from './workspace-output-leases.ts';
+import { afterRetention } from './owned-lock.ts';
 
 function identity(core: string, workspace: string, projects: string, p: Project) {
   const source = canonicalFuturePath(p.productDir ?? p.dir);
@@ -182,12 +184,15 @@ export async function refreshEmbeddedProject(core: string, workspace: string, pr
   if (p.origin !== 'bundled') return null;
   const owned = { ...p, productDir: p.productDir ?? p.dir, integrationWorkspace: workspace };
   try {
-    return await withEmbeddedProjectLock(core, projects, owned, async () => {
+    const refreshed = await withEmbeddedProjectLock(core, projects, owned, async () => {
       const root = embeddedProjectRoot(core, workspace, projects, owned);
       assertWritablePath(core, projects, root);
       if (!await fs.lstat(root).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; })) return null;
       return prepareProject(core, workspace, projects, owned);
     });
+    // A refresh may have superseded a source generation: retention reconsiders it after the lock is released.
+    if (refreshed) notifyOutputCommitted(core, workspace);
+    return refreshed;
   } catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(409, `Embedded project update failed: ${(error as Error).message}`); }
 }
 
@@ -273,7 +278,7 @@ export async function withEmbeddedProjectLock<T>(core: string, projects: string,
   // throw EPERM even after its owner released it; exclusive creation must decide admission.
   assertWritablePath(core, projects, path.dirname(file));
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const open = () => fs.open(file, 'wx');
+  const open = () => afterRetention(file, () => fs.open(file, 'wx'));
   const busy = () => new HttpError(409, 'Embedded project is busy or has an interrupted operation; inspect its operation lock');
   const handle = await open().catch(async (e: NodeJS.ErrnoException) => {
     if (process.platform === 'win32' && e.code === 'EPERM') throw busy();

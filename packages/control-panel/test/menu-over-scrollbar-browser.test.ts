@@ -5,13 +5,13 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // The overlay scrollbars live in a top-layer layer of their own. A menu opened over a scrolling list (the Apps list in
 // a small window) must paint above them: the menu, not the list's scrollbar, is what lies under the pointer.
-test('an open menu paints above the scrolling Apps list scrollbar, and so do its submenu and the dropdown lists', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'menu-scrollbar-browser-'));
+test('an open menu paints above the scrolling Apps list scrollbar, and so do its submenu and the dropdown lists', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'menu-scrollbar-browser' });
   for (let i = 1; i <= 30; i++) {
     const project = path.join(workspace, 'projects/Apps', `app-${i}`);
     await fs.mkdir(path.join(project, 'dist'), { recursive: true });
@@ -21,10 +21,10 @@ test('an open menu paints above the scrolling Apps list scrollbar, and so do its
   const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const server = createServer({ repo, workspace, port });
+  onTeardown(t, () => server.close());
   server.panel.packagers = { found: [], problems: [] };
   server.panel.publishers = { found: [], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
-  try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 420, deviceScaleFactor: 1, mobile: false });
       await navigate(server.url, `document.querySelectorAll('nav .proj').length >= 30`);
@@ -64,5 +64,4 @@ test('an open menu paints above the scrolling Apps list scrollbar, and so do its
       assert.deepEqual(placed, { left: Math.round(Math.min(x, 900 - 8 - (await evaluate(`document.querySelector('#ctx-menu').getBoundingClientRect().width`) as number))), top: Math.round(y) }, 'the menu opens at the pointer');
       assert.ok(((await over('#ctx-menu')) as any).all, 'reopened, the row menu is still above the scrollbar');
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

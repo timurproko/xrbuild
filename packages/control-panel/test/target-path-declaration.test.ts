@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { effectiveSettings, pluginMeta, validateSettings } from '../src/plugin-manager.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('target-machine annotation is checked runtime text metadata, not another settings editor', async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? os.tmpdir();
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'target-declaration-'));
-  t.after(() => fs.rm(workspace, { recursive: true, force: true }));
+  const workspace = await temporaryDirectory(t, { prefix: 'target-declaration' });
   const dir = path.join(workspace, 'plugins', 'tracker');
   await fs.mkdir(dir, { recursive: true });
   const field = { key: 'calibrationPath', label: 'Calibration data path', type: 'text', default: '' };

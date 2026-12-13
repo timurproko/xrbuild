@@ -28,7 +28,12 @@ Published entries:
 - App icon: root; Desktop package: root and `/testing`.
 - Control panel: `/packaging`, `/dev` and `/testing` (no executable root import).
 - Tools: dev-panel selection, `/preparing` and `/cli`; embedded-tools CLI; fetch-deps and `/native-deps`; vendored
-  root, `/stage` and `/manifest`; name-guard; public-history; worktree; panel-bootstrap root, `/update` and `/selection`.
+  root, `/stage` and `/manifest`; name-guard; public-history; worktree; panel-bootstrap root, `/update`, `/selection` and `/owned-storage`.
+
+`panel-bootstrap/owned-storage` is dependency-free filesystem machinery, not deletion authorization. Its callers
+must first prove ownership and acquire the owning lease. Inventory never follows links or reads file contents;
+removal preflights the full tree, revalidates identities on retries, supports Windows extended-length paths and
+reports confirmed logical bytes separately from partial or unknown inventory sizes.
 
 Shortcut bootstrap remains dependency-free before installation: it owns launch selection internally and dev-panel
 re-exports that published selection. Bootstrap dependency checks understand subpath-only service packages.
@@ -102,10 +107,11 @@ timer, clock or filesystem. CI runs all of them in the ordinary control-panel sh
 The bounded browser command runs exactly one Desktop, Browser, Headset and public-declaration wiring test serially:
 
 ```bash
-XRB_TEST_BROWSER='<installed browser executable>' XRB_TEST_ROOT='<absolute external scratch folder>' pnpm --filter @xr-build/control-panel test:run-wiring
+XRB_TEST_BROWSER='<installed browser executable>' pnpm --filter @xr-build/control-panel test:run-wiring
 ```
 
-It requires an existing installed browser and writable scratch outside product sources; missing configuration,
+It requires an existing installed browser; the script runs in one managed test run (below `DELIVERY_SCRATCH`, else the
+documented fallback) that is removed afterwards. Missing configuration,
 failed tests or any skipped test refuse acceptance. The existing Windows public-build job runs it with installed
 browser selection and runner-temporary scratch, alongside its unchanged prerequisite, recorder and leak gates.
 The broader Browser/Headset assertions remain intact. This is page/server wiring, not a native/device launch test.
@@ -362,12 +368,161 @@ XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuil
 ```
 
 `--refresh` deliberately replaces development settings with the source copy, preparing a fresh snapshot first.
-The previous snapshot is retained in a reported `<snapshot>.backup-*` sibling for recovery; backups
-are not deleted automatically. `--workspace=<snapshot-storage>` selects a different storage root for an
+The previous snapshot is kept in one reported `<snapshot>.backup-<time>-<id>` sibling for recovering settings,
+**until the next successful start**: the next launch whose own panel answers on its port removes it (the launch that
+created it, a failed start and an in-panel Restart do not). There is at most one backup; a repeated refresh retires
+the older one first and refuses, before replacing anything, if it cannot. Development signing identities in a
+snapshot or backup are always preserved in the development identity store before it is removed or retired, so a
+backup is never the only copy of a key. `--workspace=<snapshot-storage>` selects a different storage root for an
 independent preview; it is **not** a live workspace selector here. A root inside a Git checkout is
-accepted with a warning, since plugins like MANO will not run from it. Each root records its source and refuses
-reuse with another source. Preparation/running panels hold a sibling `.lock`; refresh refuses while in use.
-After a crash, inspect the PID recorded in that lock and remove it only once its panel is stopped.
+accepted with a warning, since plugins like MANO will not run from it. Each root records its source and owning
+checkout, and refuses reuse with another source or checkout.
+
+Preparation and running panels hold a sibling `.lock` lease that records the wrapper, its phase and its panel child.
+Launch, refresh and cleanup all take this same lease; a live or uncertain owner (including a crash between starting
+a panel and recording it, and older leases that do not record their child) is never removed automatically. A lease
+whose recorded wrapper and child are both positively gone is replaced by the next launch.
+
+#### Automatic cleanup and wipe
+
+After this launch's own panel is ready, the wrapper runs one background pass (it never delays the panel and its
+failures never stop it): it expires the backup described above, then removes managed sandboxes under
+`~/.xrbuild-dev` whose **recorded owning checkout no longer exists** (with their backups and stale lease), one group
+at a time under that group's lease, after preserving their development identities. The running sandbox's group is
+never touched. A sandbox without a recorded owner (made before owners were recorded) is kept and named once in the
+log; age, folder name, source or branch never make a sandbox removable. Custom `--workspace` destinations are never
+swept; only their own backup expires. Removal never follows links, handles paths longer than 260 characters on
+Windows and reports exactly what it removed. Anything kept or failed is listed by `pnpm cleanup:pending` and retried
+at the next start; a sandbox whose old keys cannot be proven to be development keys is kept with that reason.
+
+To remove sandboxes on demand, quit their panels and run:
+
+```bash
+pnpm panel:dev:clean
+```
+
+It lists every recognized sandbox, backup and size first, then removes them all, with their isolated projects,
+settings and files. By default it removes nothing if any sandbox is in use; `--skip-locked` leaves in-use groups
+whole and removes the rest; `--root=<managed-sandbox-root>` selects another managed root, which must be a folder
+named `.xrbuild-dev` (any other root is refused). Only a sandbox with a valid `snapshot.json` receipt (or the backup
+or lease of one) is recognized, plus a lone `<name>-<8 hex>.lock` that holds this tool's own lease record: it goes
+when its lease is stale. Any other folder, even one named like a sandbox, is listed and left untouched; a sandbox whose
+`snapshot.json` is missing or damaged is listed with that reason (and named once at each panel start), and you remove
+it by hand after checking it holds nothing you need. It reports only bytes it actually removed.
+
+The same command also removes idle test runs: marked `r-<6>` folders of the current user whose recorded process is
+gone, below `DELIVERY_SCRATCH`, the documented fallback (`%ProgramData%/XRBuild/s`) and `--scratch-root=<parent>`.
+A run in use, the current run, unmarked or malformed folders, another user's runs, links and the workflow's own task
+folders and markers are listed and left untouched; old short-path folders made by hand are never adopted.
+
+Once, it also removes test folders that older repository tests left in your system temp folder: only names made of a
+reviewed literal prefix from this repository's tests (for example `panel-host-`) plus exactly six generated characters,
+whose content looks like a test fixture. Folders with a link, a KEEP marker, key-like files, a Git repository (other
+than the old `finalize-` fixture), or recent writes are listed and left; nothing is checked while a repository test
+runs. A completed pass is recorded in `<home>/.xrb/maintenance/test-temp-migration-v1.json` and is not repeated.
+
+Tests allocate temporary folders only with `temporaryDirectory`/`temporaryDirectorySync` from
+`@xr-build/test-runner/temp` (embedded tests: `@xr-build/plugin-api/testing-temp`), with `onTeardown` for servers and
+processes that must stop first. `pnpm check:temp` (also run by the module-boundary tests) refuses any other direct
+`mkdtemp`/`tmpdir` use, aliases included, apart from individually reviewed production entries. Development signing identities in `<home>/keys/dev` are **kept** by default (their size is listed
+separately). `--include-identity` also removes that development store, only when no development panel uses it:
+apps on a headset signed with it must then be uninstalled before a build with a new identity installs. Nothing is
+uninstalled automatically, and a later Build creates a new development identity only when you ask for one.
+
+### Development identity store
+
+Development signing keys live in `<original XR Build home>/keys/dev/v1` (normally `~/.xrbuild/keys/dev/v1`; a
+configured `XRB_HOME` selects its own store). The launcher captures that home before it redirects HOME/XRB_HOME into
+the sandbox; `--workspace`, `--from` and `--source-user-root` never select it. Real signing stays in its real
+workspace (`config/plugins/platform-headset/signing/<package ID>`) and is never read, moved or copied; other `keys/`
+siblings are untouched. Before any secret write the store is checked: plain parents, current-user-only permissions,
+and, only when the home is inside a Git working tree, no tracked path below `keys/dev` plus an anchored rule in that
+repository's local `info/exclude` (never a tracked `.gitignore`, staging or commit). Snapshots, rebasing, runtime
+mirroring and delivery skip the whole `keys/dev` subtree, including hardlink and symlink aliases.
+
+The core issues the store to plugin services only in a development launch whose sandbox receipt binds it; an
+environment path alone grants nothing. Headset signing then uses one opaque entry per app (`entries/<ref>`), created
+only by an explicit Build; toolchain configuration and build output stay in the sandbox. If the store is unavailable,
+signing refuses instead of writing keys into the disposable sandbox. Refresh and recreation of the same sandbox
+lineage reuse its entries; a new sandbox uses the app's stable default.
+
+Before refresh retires a sandbox, its isolation-era development identities are copied once into the store through
+checked handles, read back and committed (identical copies are reused, different ones kept as separate entries; a
+partial pair is preserved but not activated). A sandbox that predates signing-file isolation and holds signing files
+is refused with a security error: their development origin cannot be proven, so they are neither imported nor
+deleted. The explicit identity reset removes only `keys/dev` after warning: *Development signing identity will be
+removed. Apps on a headset signed with it must be uninstalled before a new build with a new identity installs.* It
+refuses while a development panel or signing operation uses the store, and identities in sandboxes made before the
+reset are never brought back. Reset rechecks purpose, private ownership and Git tracking before deletion. Its reset
+epoch is committed outside the versioned deletion tree first, so even an interrupted repeated reset cannot resurrect
+old identities; retry the explicit reset to recover that interrupted state. Migration refuses linked intervening
+parents, and deduplication rechecks the private destination's actual bytes before declaring a sandbox disposable.
+
+Cleanup results are recorded in `<home>/.xrb/maintenance/cleanup-pending-v1.json`: every inspected candidate is
+removed, kept with a named reason or failed with a named error, and kept or failed items are retried. `pnpm
+cleanup:pending` lists them (`--json`, `--item=<id>`, `--retry`); unknown sizes print as unknown. A warning appears at
+1 GiB of actionable pending bytes or 24 hours, with required-current storage counted apart. After 3 attempts or 7 days
+an item gets fresh proof or one escalation naming a single next-action command; live, unique, KEEP or unmerged data is
+never deleted because of its age.
+
+#### Bounded workspace output
+
+The panel keeps only a fixed number of generations of the output it owns in the selected workspace. Only proven,
+regenerable output it owns is ever removed. `build/` as a whole, `build/project-state` (recordings), `builds/`
+(published packages and ZIPs), keys, `.xrb/publication`, `.xrb/maintenance` and `third_party` are not retention roots.
+
+| Owned output | Kept |
+| --- | --- |
+| Embedded and project working generations (`w-*`) | The current one, plus at most 1 latest failed diagnostic; after a failure, also the last successful one |
+| Immutable project output (`r-*`) and service runtimes | The current one plus 1 verified prior |
+| Package stores | The store of the current lock file and the store of every retained generation's lock |
+| `.xrb/embedded-projects` source generations | The current one plus 1 rollback proven redundant; unique, legacy or unreferenced source stays |
+| Publication, source and package job stages (`build/publication-inputs/p-*`, `build/source-inputs/s-*`, `build/package-inputs/p-*`) | None after the job; a `KEEP` file in the stage or `XRB_KEEP_STAGING=1` keeps it for debugging |
+| Local publication releases (`.xrb/publication/<provider>`) | The newest 3 per publication, plus the live release, the requested release and any release being read |
+| Managed archive downloads (`<workspace>/build/dependency-downloads/sha256/<hash>.archive`) | One verified blob for each hash any declared plugin lock pins, optional sources included, plus blobs in use |
+
+When retention runs:
+- Generations: after a producer commits its receipt (1 s later), when the last reader lease is released, and once
+  5 s after panel readiness while idle. That startup pass removes at most 32 entries.
+- Releases: inside the local publisher's own lock, after a publish, activate or unpublish commits, plus once after start
+  and when the last reader of a deferred release ends.
+- Downloads: after a successful plugin dependency sync.
+
+A retention failure never fails the build, publish or sync it follows.
+
+Readers take leases before anything is pruned:
+- Preview, run, package and export resolve output under a 30-minute lease, renewed on each request.
+- Service runtimes, host paths and native dependencies are leased for the life of the panel.
+
+Leases are files under `<root>/.xrb-leases/`.
+- A lease whose process is uncertain keeps its generation.
+- Older panels without lease support: the first lease-aware panel writes `.xrb-leases/protocol.json`, and older output
+  and service runtimes are kept as `old-client-fence` until the machine has rebooted after that time.
+
+Removal moves the exact generation into a quarantine under its producer lock. It is rechecked there and deleted, and
+`<root>/.xrb-retention-journal.json` lets an interrupted removal finish later.
+
+Every kept or failed entry goes to the cleanup ledger, under these owner kinds:
+- `workspace-output`: generations
+- `publication-staging`: job stages
+- `local-release`: releases
+
+`pnpm cleanup:pending --retry` re-checks them. A local release retry only confirms absence: release bytes are removed
+by the local publisher alone.
+
+Some things stay on purpose:
+- Host `r-*` and native `n-*` generations have no receipt of their own, so only their current one is identified. Older
+  ones are kept as `no-per-generation-receipt` until their producers write one.
+- Unmarked legacy stages are reported, never removed.
+- An unknown, tampered or changed entry is kept with a named reason (for example `unknown-receipt`,
+  `output-changed-since-receipt`, `digest-mismatch`, `extracted-tree-modified`), never counted as reclaimed.
+
+`.fetched-sha256` alone does not prove an extracted tree is unmodified:
+- An extraction now writes `.fetched-inventory.json`, with a hash per entry.
+- A legacy tree with only the marker is adopted only when it matches a scratch extraction of the cached, verified
+  pinned archive. Without that archive it stays as `marker-only-without-pinned-archive`; nothing is downloaded.
+- A destination tracked by Git, or in a checkout Git cannot read, is never replaced.
+- The core's `.cache/native-deps` downloads keep their own owner.
 
 On Windows, the launcher starts its serving child and every in-place replacement hidden without creating a new
 visible console. Output still goes to the originating terminal or redirected log. Preparation/native workers use the
@@ -385,7 +540,7 @@ workspace copying; first provisioning or an explicit source refresh is different
 
 Git metadata and build caches are excluded; CMake caches are not copied because they retain absolute source/output
 paths. Process locks and partial temporary/preparing/importing generations are omitted too; authored dependency
-lockfiles are retained. Private plugin signing directories (including control and temporary generations) receive metadata-only device/file-ID enumeration, never content reads/copies, so neutral hardlink aliases are refused before copying as well as symlink aliases and saved-JSON rebasing. Common keystore/secret filenames are also omitted in legacy or tool-created folders. Authored and installed dependency hardlinks, including pnpm's default links to an external content-addressed store, are materialized as independent copies when their file identity is not an indexed signing file. Signing identity checks apply first everywhere, including node_modules and prepared runtimes; those folders have no blanket exception. Snapshot preparation neither scans an external package store nor needs all of a non-signing file's external aliases. All snapshot audits and copies, including reuse, use one combined protected file-ID set from the source workspace, the runtime root and the existing snapshot, so an alias in one owner of another owner's identity is refused. Copies use checked open handles and recheck identity/link counts before and after reading. Snapshots made before this identity isolation must use explicit `--refresh` or a new `--workspace`: their independent copies have lost provenance and cannot be silently certified. Refresh keeps the previous snapshot and its keys as a backup; it does not copy old credentials into the new workspace. New dev snapshots create their own local identities on first Build and cannot update an app signed with another workspace's key. Reuse preserves existing dev-only keys; Refresh atomically retains the old snapshot as a backup without reading/copying those keys into the new workspace. Keep encrypted identity backups separately. The source's active leases are never removed or adopted by the snapshot. Internal package-manager links are materialized as independent files; escaping/cyclic links are refused.
+lockfiles are retained. Private plugin signing directories (including control and temporary generations) receive metadata-only device/file-ID enumeration, never content reads/copies, so neutral hardlink aliases are refused before copying as well as symlink aliases and saved-JSON rebasing. Common keystore/secret filenames are also omitted in legacy or tool-created folders. Authored and installed dependency hardlinks, including pnpm's default links to an external content-addressed store, are materialized as independent copies when their file identity is not an indexed signing file. Signing identity checks apply first everywhere, including node_modules and prepared runtimes; those folders have no blanket exception. Snapshot preparation neither scans an external package store nor needs all of a non-signing file's external aliases. All snapshot audits and copies, including reuse, use one combined protected file-ID set from the source workspace, the runtime root and the existing snapshot, so an alias in one owner of another owner's identity is refused. Copies use checked open handles and recheck identity/link counts before and after reading. Snapshots made before this identity isolation must use explicit `--refresh` or a new `--workspace`: their independent copies have lost provenance and cannot be silently certified. Development signing identities live outside every sandbox, in the **development identity store** described below; refresh never copies credentials into the new workspace. The source's active leases are never removed or adopted by the snapshot. Internal package-manager links are materialized as independent files; escaping/cyclic links are refused.
 Dangling links inside `node_modules` are reported and omitted without repairing the source; required missing
 packages still fail through their normal diagnostics. pnpm's absolute virtual-store metadata is rebased to the
 copy, and package-manager caches live under its isolated home, so later builds do not write through old store paths.
@@ -504,6 +659,35 @@ Public production TypeScript is checked with `pnpm check:types` (exact pinned co
 Node-compatible erasable syntax). Root `pnpm test` runs it before suites; private/embedded package workspaces remain separate.
 Public embedded/contracts/dependency changes select the Windows frozen/types/compiler boundary lane; full managed host
 and selected bundled native rebuilds keep the nightly/manual lane. Never describe disabled remote Actions as acceptance.
+
+### Test and native-check scratch
+
+Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwise the documented per-run fallback, and clean output unless --keep is requested.
+
+- `pnpm test:focus -- <node --test arguments and files>` runs `node --test` in one owned run folder `r-<6>` with a
+  private `.xrb-run.json` marker. The parent is an explicit `XRB_TEST_ROOT` (a parent folder, never deleted itself),
+  else the workflow's `DELIVERY_SCRATCH`, else the one repository fallback `%ProgramData%/XRBuild/s` on Windows
+  (`$XDG_CACHE_HOME/xrbuild/s`, normally `~/.cache/xrbuild/s`, elsewhere). The run's tests see `XRB_TEST_ROOT`,
+  `APP_TEST_ROOT`, `TEMP`, `TMP` and `TMPDIR` pointing at the run; your own shell's settings are unchanged. Nested
+  test commands reuse the same run.
+- `pnpm native:check --source=<dir> [--target=…] [--test=<exe>]… [-- <node fixtures>]` configures and builds out of
+  tree in `<run>/b`, runs the named test executables and downstream fixtures (`--env=NAME[=<file>]` points a fixture
+  variable at the build output), then removes the run. It never moves the product host cache, plugin install roots,
+  receipts or published runtimes. An explicit `--build-dir` is yours and is never deleted.
+- The run is removed after success, failure and Ctrl+C, after the child has exited; its exit status is kept, and a
+  removal failure is printed and makes a passing run fail. `--keep` or `XRB_TEST_KEEP_OUTPUT=1` keeps it and prints
+  where; kept workflow output still follows the workflow's own task cleanup.
+- Paths are checked before anything runs: the real parent must be a plain, unaliased, writable folder (no junction,
+  short 8.3 name or substituted drive) outside the checkout's sources, short enough for the 196-character public
+  build fixture tail within 254 visible characters (so at most 48 characters). If `%ProgramData%/XRBuild/s` cannot be
+  created, ask an administrator to create it writable for you, or set `DELIVERY_SCRATCH`/`XRB_TEST_ROOT`; no other
+  location is chosen for you. `--path-tail=<n>` declares a shorter fixture tail for runs that do not build the public
+  fixture.
+- New and migrated tests allocate temporary folders with `temporaryDirectory(t, { prefix })` (or `temporaryDirectorySync`) from
+  `@xr-build/test-runner/temp`: one short `<prefix>-<6>` folder directly below the run, removed when the test ends
+  after resources registered with `onTeardown(t, close)` have stopped. Keep suppresses deletion, never shutdown.
+- Task scratch itself (`DELIVERY_SCRATCH`, its marker, crashed-task aging and finish cleanup) belongs to the delivery
+  workflow; this repository adds no task manager or sweeper. A run left by a crash is removed with its task.
 
 Tests: `node --test "test/**/*.test.ts"` in `packages/sdk`, `packages/ui-kit`, `packages/app-icon`,
 `packages/control-panel` (Node runs the .ts directly; no TypeScript parameter properties, type stripping refuses

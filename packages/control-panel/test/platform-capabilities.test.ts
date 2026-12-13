@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runRegistryOf } from '../src/run-declarations.ts';
 import { platformCapabilities } from '../ui/platform-declarations.js';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('Debug overlay support is declared data: a packager declaration wins, else its build target decides', () => {
   const plugins = { platformCapabilities: { visor: { debugOverlay: true }, kiosk: {} } };
@@ -15,12 +16,12 @@ test('Debug overlay support is declared data: a packager declaration wins, else 
   assert.equal(platformCapabilities({ target: 'webxr', platform: 'visor' }, undefined).debugOverlay, undefined, 'before plugins load, only targets count');
 });
 
-test('the panel serves only checked Run declarations and one normalized capability source', async () => {
+test('the panel serves only checked Run declarations and one normalized capability source', async t => {
   const { createServer } = await import('../src/server.ts');
   const { freePort } = await import('../src/host-runner.ts');
   const { once } = await import('node:events');
-  const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path');
-  const root = await fs.realpath(await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'run-decl-')));
+  const fs = await import('node:fs/promises'), path = await import('node:path');
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'run-decl' }));
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const platform = async (name: string, body: string) => {
     const dir = path.join(workspace, 'plugins', name);
@@ -56,5 +57,5 @@ test('the panel serves only checked Run declarations and one normalized capabili
     assert.equal(debug({ platform: 'plain' }), true, 'an undeclared host platform keeps its target\'s overlay');
     assert.equal(debug({ platform: 'kiosk' }), false, 'earlier capability metadata is still honored');
     assert.equal(debug({ target: 'webxr', platform: 'visor' }), true);
-  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

@@ -15,13 +15,11 @@ import { stageDesktopPackage, packager } from '@xr-build/desktop-package/testing
 import { readZipEntry } from '../src/packages.ts';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
 import { bindPrerequisiteResources, buildPrerequisiteResources, SETUP_RESOURCE_PREFIX } from '../src/prerequisite-resources.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const destination = 'C:/Rig data/calib_param_v1.json';
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'target-settings-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'target-settings' });
   const put = async (name: string, value: string | Buffer | object) => {
     const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)); return file;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { once } from 'node:events';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -20,10 +20,7 @@ const fields: PluginSetting[] = [
   { key: 'destination', label: 'Destination', type: 'text', default: '' },
 ];
 async function fixture(t: TestContext) {
-  const artifacts = path.join(REPO, '.artifacts');
-  await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'extension-test-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'extension-test' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'user'), embedded = path.join(core, 'embedded');
   await fs.mkdir(core); await fs.mkdir(workspace);
   async function write(root: string, rel: string, value: unknown) {

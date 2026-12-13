@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { pluginContent, copyContent } from '../src/package-content.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'payload-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'payload' });
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true }); await fs.writeFile(path.join(root, file), typeof value === 'string' ? value : JSON.stringify(value)); };
   const context = { sourceRoot: path.join(root, 'plugin'), dependencyRoot: path.join(root, 'third_party') };
   const bin = path.join(root, 'plugin/bin');

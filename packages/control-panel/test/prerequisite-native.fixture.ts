@@ -8,18 +8,17 @@ import { test } from 'node:test';
 import { buildPrerequisiteResources } from '../src/prerequisite-resources.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { assertIsolatedWindowsDesktop } from './isolated-windows.ts';
 
 const explicitExecutable = process.env.XRB_TEST_PREREQUISITE_DIALOG;
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
-test('native trusted shared dialog, local picker, Done, owned close cancellation and declared help', { skip: !explicitExecutable && !workspace, timeout: 120000 }, async () => {
+test('native trusted shared dialog, local picker, Done, owned close cancellation and declared help', { skip: !explicitExecutable && !workspace, timeout: 120000 }, async t => {
   await assertIsolatedWindowsDesktop();
   const executable = explicitExecutable ?? path.join((await resolvedHostPaths(path.resolve(import.meta.dirname, '../../..'), path.resolve(workspace!))).releaseDir, 'prerequisite-dialog-tests.exe');
   assert.ok(process.env.XRB_TEST_ROOT, 'explicit task-owned scratch is required');
   assert.ok(process.env.XRB_TEST_PREREQUISITE_WORKER, 'the real contained fixture worker is required');
-  await fs.mkdir(process.env.XRB_TEST_ROOT!, { recursive: true });
-  const root = await fs.mkdtemp(path.join(path.resolve(process.env.XRB_TEST_ROOT!), 'native-dialog-'));
-  try {
+  const root = await temporaryDirectory(t, { prefix: 'native-dialog' });
     const bundle = await buildPrerequisiteResources();
     const prerequisite = { ...surfacePrerequisite(), resources: { view: 'prerequisites/index.html', module: 'prerequisites/setup.mjs', files: bundle.hashes } };
     await fs.mkdir(path.join(root, 'runtime/prerequisites'), { recursive: true });
@@ -48,5 +47,4 @@ test('native trusted shared dialog, local picker, Done, owned close cancellation
       assert.equal(result.code, 0, `${action}: ${result.output}`);
       assert.match(result.output, /passed/);
     }
-  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });

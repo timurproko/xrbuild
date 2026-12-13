@@ -8,8 +8,8 @@ import {fixture} from './fixture.mjs';
 test('package runner serializes complete test files so cold native probes do not compete', t => {
   const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const command = manifest.scripts.test.match(/"[^"]*"|\S+/g);
-  assert.deepEqual(command, ['node', '--test', '--test-concurrency=1', '"test/*.test.mjs"'],
-    'Keep every test enrolled, but do not overlap independent PowerShell owner probes');
+  assert.deepEqual(command, ['node', '../test-runner/run.mjs', '--', '--test-concurrency=1', '"test/*.test.mjs"'],
+    'Keep every test enrolled in one managed run, but do not overlap independent PowerShell owner probes');
   const f = fixture(t);
   const source = `import test from 'node:test';
 import fs from 'node:fs';
@@ -19,7 +19,8 @@ test('exclusive fixture', async () => {
   finally { fs.closeSync(fd); fs.unlinkSync('exclusive.lock'); fs.appendFileSync('events', 'exit\\n'); }
 });\n`;
   for (const name of ['a', 'b']) f.put(`test/${name}.test.mjs`, source);
-  const args = command.slice(1).map(arg => arg.startsWith('"') ? arg.slice(1, -1) : arg);
+  // The managed runner forwards everything after `--` to node --test unchanged.
+  const args = ['--test', ...command.slice(command.indexOf('--') + 1)].map(arg => arg.startsWith('"') ? arg.slice(1, -1) : arg);
   // Start a real nested runner, not another worker on this runner's private protocol.
   const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
   const result = spawnSync(process.execPath, args, {cwd:f.root, env, encoding:'utf8', windowsHide:true, timeout:10000});

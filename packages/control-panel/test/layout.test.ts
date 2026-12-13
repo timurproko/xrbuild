@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { applyLayout, archiveProject, LAYOUT_FILE, readLayout, removeEmptyProjectSection, unarchiveProject, validateLayout } from '../src/layout.ts';
 import { discoverArchived, discoverProjects } from '../src/projects.ts';
 
@@ -21,8 +21,8 @@ test('layout rules: named, unique sections that can be folders; a project in at 
   assert.match(validateLayout({ sections: [], colors: { a: 'pink' } })!, /unknown colour/);
 });
 
-async function workspace() {
-  const ws = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-layout-'));
+async function workspace(t: TestContext) {
+  const ws = await temporaryDirectory(t, { prefix: 'panel-layout' });
   const project = async (rel: string, kind = 'app') => {
     await fs.mkdir(path.join(ws, 'projects', rel), { recursive: true });
     await fs.writeFile(path.join(ws, 'projects', rel, 'xrb-project.json'), JSON.stringify({ name: path.basename(rel), kind }));
@@ -30,8 +30,8 @@ async function workspace() {
   return { ws, project };
 }
 
-test('sections are the folders under projects/, in the saved order; Unsorted is not a section', async () => {
-  const { ws, project } = await workspace();
+test('sections are the folders under projects/, in the saved order; Unsorted is not a section', async t => {
+  const { ws, project } = await workspace(t);
   await project('Demos/b');
   await project('Demos/a');
   await project('Checks/rig', 'test');
@@ -48,8 +48,7 @@ test('sections are the folders under projects/, in the saved order; Unsorted is 
 });
 
 test('mixed origins share case-insensitive sections and never make a named Unsorted group', async t => {
-  const { ws, project } = await workspace();
-  t.after(() => fs.rm(ws, { recursive: true, force: true }));
+  const { ws, project } = await workspace(t);
   await project('Demos/user');
   await project('Unsorted/loose');
   const user = (await discoverProjects(ws)).find(p => p.id === 'user')!;
@@ -66,16 +65,16 @@ test('mixed origins share case-insensitive sections and never make a named Unsor
   assert.deepEqual(await fs.readdir(path.join(ws, 'projects')), before, 'read-only normalization never moves sources');
 });
 
-test('layout ignores orphan empty folders but keeps explicitly saved empty sections', async () => {
-  const { ws } = await workspace();
+test('layout ignores orphan empty folders but keeps explicitly saved empty sections', async t => {
+  const { ws } = await workspace(t);
   await fs.mkdir(path.join(ws, 'projects', 'orphan'), { recursive: true });
   await fs.mkdir(path.join(ws, 'projects', 'intentional'), { recursive: true });
   await fs.writeFile(path.join(ws, LAYOUT_FILE), JSON.stringify({ sections: [{ name: 'intentional', items: [] }] }));
   assert.deepEqual((await readLayout(ws, [])).sections, [{ name: 'intentional', items: [] }]);
 });
 
-test('moving the final project removes its source section but keeps a deliberately empty section', async () => {
-  const { ws, project } = await workspace();
+test('moving the final project removes its source section but keeps a deliberately empty section', async t => {
+  const { ws, project } = await workspace(t);
   await project('demos/a');
   await project('apps/b');
   await applyLayout(ws, { sections: [{ name: 'demos', items: ['a'] }, { name: 'apps', items: ['b'] }, { name: 'empty', items: [] }] }, await discoverProjects(ws));
@@ -84,8 +83,8 @@ test('moving the final project removes its source section but keeps a deliberate
   await assert.rejects(fs.access(path.join(ws, 'projects', 'demos')));
 });
 
-test('saving a layout moves project folders: drag, new, renamed and deleted sections', async () => {
-  const { ws, project } = await workspace();
+test('saving a layout moves project folders: drag, new, renamed and deleted sections', async t => {
+  const { ws, project } = await workspace(t);
   await project('Demos/a');
   await project('Demos/b');
   await project('unsorted/c');
@@ -107,8 +106,8 @@ test('saving a layout moves project folders: drag, new, renamed and deleted sect
   assert.deepEqual((await readLayout(ws, await discoverProjects(ws))).sections.map((s) => s.name), ['showcase', 'empty'], 'the saved order (section folders are lower case)');
 });
 
-test('a section holding other files renames as one folder and deletes completely', async () => {
-  const { ws, project } = await workspace();
+test('a section holding other files renames as one folder and deletes completely', async t => {
+  const { ws, project } = await workspace(t);
   await project('Tests/rig');
   await fs.writeFile(path.join(ws, 'projects', 'Tests', 'README.md'), '# Test projects');
   const recycled: string[] = [];
@@ -128,9 +127,9 @@ test('a section holding other files renames as one folder and deletes completely
   assert.deepEqual((await discoverProjects(ws)).map((p) => [p.id, p.section]), [['rig', 'unsorted']], 'its project moved to Unsorted');
 });
 
-test('the platform tab order is saved with the layout and kept by archive moves', async () => {
+test('the platform tab order is saved with the layout and kept by archive moves', async t => {
   assert.match(validateLayout({ sections: [], platformOrder: [1] })!, /platformOrder/);
-  const { ws, project } = await workspace();
+  const { ws, project } = await workspace(t);
   await project('Demos/a');
   const order = ['webxr:', 'host:station', 'host:'];
   await applyLayout(ws, { sections: [{ name: 'Demos', items: ['a'] }], platformOrder: order }, await discoverProjects(ws));
@@ -141,8 +140,8 @@ test('the platform tab order is saved with the layout and kept by archive moves'
   assert.deepEqual((await readLayout(ws, await discoverProjects(ws))).platformOrder, order, 'a layout without one keeps the saved order');
 });
 
-test('section folders are lower case: a name with capitals is saved lower case and its folder renamed', async () => {
-  const { ws, project } = await workspace();
+test('section folders are lower case: a name with capitals is saved lower case and its folder renamed', async t => {
+  const { ws, project } = await workspace(t);
   await project('CORE/launcher');
   await applyLayout(ws, { sections: [{ name: 'CORE', items: ['launcher'] }, { name: 'New Apps', items: [] }] }, await discoverProjects(ws));
   assert.deepEqual((await readLayout(ws, await discoverProjects(ws))).sections.map((s) => s.name), ['core', 'new apps']);
@@ -150,8 +149,8 @@ test('section folders are lower case: a name with capitals is saved lower case a
   assert.deepEqual((await fs.readdir(path.join(ws, 'projects'))).sort(), ['core', 'new apps']);
 });
 
-test('archive and delete cleanup remove a section after its final project leaves', async () => {
-  const { ws, project } = await workspace();
+test('archive and delete cleanup remove a section after its final project leaves', async t => {
+  const { ws, project } = await workspace(t);
   await project('plugins/sample');
   await applyLayout(ws, { sections: [{ name: 'plugins', items: ['sample'] }] }, await discoverProjects(ws));
   await archiveProject(ws, (await discoverProjects(ws))[0]);
@@ -168,8 +167,8 @@ test('archive and delete cleanup remove a section after its final project leaves
   assert.ok(!(await readLayout(ws, await discoverProjects(ws))).sections.some((section) => section.name === 'solo'));
 });
 
-test('archive is flat and unarchive returns a project to its section', async () => {
-  const { ws, project } = await workspace();
+test('archive is flat and unarchive returns a project to its section', async t => {
+  const { ws, project } = await workspace(t);
   await project('Demos/a');
   await project('Demos/keep');
   const [a] = (await discoverProjects(ws)).filter((p) => p.id === 'a');

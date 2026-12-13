@@ -4,12 +4,11 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
-import {REPO} from '../src/env.ts';
 import {withBrowser} from './browser-fixture.ts';
+import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
 test('Theme has no Cursor beside it (Cursor is per app); plugin groups keep their dividers and field spacing', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
-  await fs.mkdir(path.join(REPO,'.artifacts'),{recursive:true});
-  const root=await fs.mkdtemp(path.join(REPO,'.artifacts/settings-divider-')),core=path.join(root,'core'),plugin=path.join(root,'plugins/mock-input');
+  const root=await temporaryDirectory(t,{prefix:'settings-divider'}),core=path.join(root,'core'),plugin=path.join(root,'plugins/mock-input');
   await fs.mkdir(core);await fs.mkdir(plugin,{recursive:true});
   await fs.writeFile(path.join(plugin,'xrb-plugin.json'),JSON.stringify({title:'Mock settings',type:'input',version:'1.0.0',settings:[
     {key:'enabled',label:'Enabled',section:'First group',type:'boolean',default:true},
@@ -17,7 +16,7 @@ test('Theme has no Cursor beside it (Cursor is per app); plugin groups keep thei
     {key:'mode',label:'Mode',section:'Second group',type:'select',default:'one',options:[{value:'one',label:'One'}],hint:'A regular dropdown description.'},
   ]}));
   const port=await freePort(),panel=createServer({repo:core,workspace:root,port});await new Promise<void>(r=>panel.server.listen(port,'127.0.0.1',r));
-  t.after(async()=>{await panel.close();await fs.rm(root,{recursive:true,force:true});});
+  onTeardown(t,()=>panel.close());
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(panel.url+'settings/',`!!document.querySelector('#panel-appearance') && !!document.querySelector('[data-plugin-settings]')`);
     assert.equal(await evaluate(`!!document.querySelector('#app-preferences, [name=cursor]')`),false,'the Settings page has no global Cursor');

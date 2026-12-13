@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const freePort = async () => {
   const probe = http.createServer(); await new Promise<void>(r => probe.listen(0, '127.0.0.1', r));
@@ -15,10 +16,9 @@ const freePort = async () => {
 // Publish to Localhost on a fresh workspace, with the bundled publisher and no certificate: the job dialog ends with the
 // version that is live and its http://127.0.0.1 address, the Publish tab's Live list links to it, and the published page is a
 // secure context where what the runtime uses works: a WebXR session request and crypto.subtle.
-test('Publish to Localhost works on a fresh workspace over loopback http, and the published app is a secure context', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async () => {
-  const root = path.resolve(import.meta.dirname, '../../..'), artifacts = process.env.XRB_TEST_ROOT ?? path.join(root, '.artifacts');
-  await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'local-publish-'));
+test('Publish to Localhost works on a fresh workspace over loopback http, and the published app is a secure context', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
+  const root = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'local-publish' });
   const project = path.join(workspace, 'projects/Apps/sample');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist', target: 'webxr',
@@ -32,6 +32,7 @@ test('Publish to Localhost works on a fresh workspace over loopback http, and th
   // Production on too, unconfigured, so there is another publisher to switch to.
   await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: [], settings: { 'publisher-webxr': { production: true } }, panelSettings: {} }));
   const port = await freePort(), panel = createServer({ repo: root, workspace, port });
+  onTeardown(t, () => panel.close());
   panel.panel.awaitPublicationStatus = true;
   panel.panel.publicationStatusMaxAgeMs = 0;
   // The bundled publishers, as the panel loads them at start.
@@ -43,7 +44,6 @@ test('Publish to Localhost works on a fresh workspace over loopback http, and th
   (panel.panel as any).ensureBrowserBuild = async () => {}; (panel.panel as any).rebuildBrowserOutput = async () => {};
   (panel.panel as any).publicationApp = async () => path.join(project, 'dist');
   await new Promise<void>(r => panel.server.listen(port, '127.0.0.1', r));
-  try {
     const live = `http://127.0.0.1:${localPort}/apps/sample/`;
     await withBrowser(async ({ evaluate, navigate }) => {
       const until = async (expression: string, message: string) => { for (let i = 0; i < 300; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(`${message}: ${await evaluate(`document.querySelector('#job-progress')?.innerText ?? ''`)}`); };
@@ -104,5 +104,4 @@ ${live}`, 'the question ends in the loopback address on its own line, with no fu
       })()`) as { secure: boolean; origin: string; session: string; digest: number };
       assert.deepEqual(page, { secure: true, origin: `http://127.0.0.1:${localPort}`, session: 'granted', digest: 32 }, 'loopback http is a secure context: WebXR and crypto.subtle work');
     });
-  } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });

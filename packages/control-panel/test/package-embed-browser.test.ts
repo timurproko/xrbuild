@@ -6,11 +6,11 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Build preserves Embed across overlapping platform/settings writes, blocks unpublished packages and offers no Headset Embed', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'embed-browser-'));
+test('Build preserves Embed across overlapping platform/settings writes, blocks unpublished packages and offers no Headset Embed', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'embed-browser' });
   const project = path.join(workspace, 'projects/Apps/embed-proof');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Embed proof', kind: 'app', entry: 'dist', display: 'desktop', inputs: [], plugins: { headset: { embed: 'false', keep: 'yes' } } }));
@@ -107,5 +107,5 @@ test('Build preserves Embed across overlapping platform/settings writes, blocks 
       await navigate(server.url, `!!document.querySelector('#act-embed')`);
       assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false, 'Station keeps its saved online mode after the overlapping Desktop save and reload');
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await server.close(); }
 });

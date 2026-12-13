@@ -17,14 +17,14 @@ import { buildDelivery } from '../src/build-pipeline.ts';
 import { DebugTools } from '../src/debug-tools.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { nativeBuildRootLeak } from '../src/portable-native.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
 const enabled = process.platform === 'win32' && !!(workspace || process.env.XRB_TEST_HOST_RUNTIME && process.env.XRB_TEST_HAND_BIN);
 test('real compiled host, CEF resources and a bundled provider pass the desktop delivery gates', { skip: !enabled, timeout: 360000 }, async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? os.tmpdir(); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'native-package-'));
+  const root = await temporaryDirectory(t, { prefix: 'native-package' });
   const debugTools = new DebugTools(REPO, path.join(root, 'workspace'));
-  t.after(async () => { await debugTools.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => debugTools.close());
   let runtimeDir = process.env.XRB_TEST_HOST_RUNTIME, binaryRoot = process.env.XRB_TEST_HAND_BIN, runtimeName = 'hand-tracking';
   if (workspace) {
     runtimeDir = (await resolvedHostPaths(REPO, workspace)).releaseDir;

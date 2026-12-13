@@ -19,11 +19,10 @@ import { reviewWorkingCache, cleanWorkingCache } from '../src/cache-maintenance.
 import { readProjectRunSettings, saveProjectRunSettings } from '../src/project-run-settings.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import type { Manifest } from '../src/projects.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const artifacts = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'embedded-workflows-'));
+  const root = await temporaryDirectory(t, { prefix: 'embedded-workflows' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace'), projects = path.join(root, 'projects-home');
   for (const dir of [core, workspace, projects]) await fs.mkdir(dir);
   const write = async (file: string, value: unknown) => {
@@ -40,7 +39,7 @@ async function fixture(t: TestContext) {
   await project(path.join(core, 'embedded'), 'archive', 'archived');
   const port = await freePort(), server = createServer({ repo: core, workspace, projects, port });
   await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   const request = async (method: string, route: string, body?: unknown) => {
     const response = await fetch(new URL(route, server.url), { method, headers: { origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: body === undefined ? undefined : Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body) });
     const text = await response.text(); let json: any; try { json = JSON.parse(text); } catch { /* static content */ }
@@ -546,13 +545,13 @@ test('working state and cooperating operation locks reject malformed, interrupte
 
 test('embedded publication and web packaging refresh installed sources and use neutral finalized inputs', async t => {
   const f = await fixture(t);
-  let published = '', packaged = '', setupCalls = 0;
+  let published = '', publishedHtml = '', packaged = '', packagedHtml = '', setupCalls = 0;
   f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', validate: () => [],
-    status: async () => ({ state: 'unpublished', selectedUrl: '' }), publish: async input => { published = input.app; return { url: 'https://example.test/sample/' }; },
+    status: async () => ({ state: 'unpublished', selectedUrl: '' }), publish: async input => { published = input.app; publishedHtml = await fs.readFile(path.join(input.app, 'index.html'), 'utf8'); return { url: 'https://example.test/sample/' }; },
     unpublish: async () => ({}) } }], problems: [] };
   f.server.panel.packagers = { found: [{ dir: f.workspace, packager: { name: 'fixture', target: 'webxr', standalone: true, identityFields: [], validate: () => [],
     setupStatus: async () => ({ state: setupCalls ? 'ready' : 'setup-required' }), setup: async () => { setupCalls++; },
-    build: async input => { packaged = input.app; return { file: 'fixture.zip', sizeBytes: 100 }; } } }], problems: [] };
+    build: async input => { packaged = input.app; packagedHtml = await fs.readFile(path.join(input.app, 'index.html'), 'utf8'); return { file: 'fixture.zip', sizeBytes: 100 }; } } }], problems: [] };
   assert.equal((await f.request('GET', '/api/projects/bundled%3Asample/package/setup-status')).json.state, 'setup-required');
   await assert.rejects(fs.access(path.join(f.projects, '.xrb')), 'prerequisite status discovery stays read-only');
   const setup = await f.request('POST', '/api/projects/bundled%3Asample/package-setup', { acceptTerms: true });
@@ -568,14 +567,15 @@ test('embedded publication and web packaging refresh installed sources and use n
   assert.equal(response.status, 202, response.text);
   let done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(response.json.id)!); assert.equal(done.state, 'done', done.error ?? '');
   assert.match(published, /publication-inputs[\\/]p-[a-zA-Z0-9]{6}[\\/]inputs[\\/]app$/);
-  const publishedHtml = await fs.readFile(path.join(published, 'index.html'), 'utf8');
+  await assert.rejects(fs.access(published), 'the publication job removed its staged inputs');
   assert.match(publishedHtml, /current publication source/); assert.match(publishedHtml, /__APP_HAND_POLICY__="off"/);
   await f.write(path.join(f.source, 'dist/index.html'), '<html><head></head><body>current package source</body></html>');
   const before = (await buildInventory(f.core)).fingerprint;
   response = await f.request('POST', '/api/projects/bundled%3Asample/package', {});
   assert.equal(response.status, 202, response.text);
   done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(response.json.id)!); assert.equal(done.state, 'done', done.error ?? '');
-  assert.match(packaged, /package-inputs/); assert.match(await fs.readFile(path.join(packaged, 'index.html'), 'utf8'), /current package source/);
+  assert.match(packaged, /package-inputs/); assert.match(packagedHtml, /current package source/);
+  await assert.rejects(fs.access(packaged), 'the package job removed its staged inputs');
   await f.request('POST', '/api/projects/bundled%3Asample/archive');
   p = (await f.catalog()).archived.find((p: any) => p.id === 'bundled:archive/sample');
   assert.equal(p.manifest.publication.id, saved.json.manifest.publication.id);

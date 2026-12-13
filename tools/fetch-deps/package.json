@@ -2,5 +2,6 @@
   "name": "@xr-build/fetch-deps", "version": "0.0.0", "private": true, "type": "module",
   "exports": { ".": "./fetch-deps.mjs", "./native-deps": "./native-deps.mjs" },
   "dependencies": { "@xr-build/control-panel": "workspace:*" },
-  "scripts": { "test": "node --test" }
+  "scripts": { "test": "node ../test-runner/run.mjs --" },
+  "devDependencies": { "@xr-build/test-runner": "workspace:*" }
 }

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { test } from 'node:test';
@@ -9,10 +8,10 @@ import { probeDesktopTools } from '../src/desktop-setup.ts';
 import { findCmake, nativePluginPlan, resolvedHostFreshness } from '../src/host-build.ts';
 import { rebuildForUpdate, updatedOutputsReady } from '../src/update-rebuild.ts';
 import type { JobContext } from '../src/jobs.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('scoped workspace builds retain the embedded-product storage boundary', async t => {
-  const core = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'update-scope-'));
-  t.after(() => fs.rm(core, { recursive: true, force: true }));
+  const core = await temporaryDirectory(t, { prefix: 'update-scope' });
   const workspace = path.join(core, 'embedded/user'); await fs.mkdir(workspace, { recursive: true });
   const plan = await nativePluginPlan(core, workspace, false, 'workspace');
   assert.deepEqual(plan.projects, []); assert.match(plan.problems.join('; '), /outside embedded/);
@@ -21,12 +20,11 @@ test('scoped workspace builds retain the embedded-product storage boundary', asy
 // Fake executable files and synchronous probe output; configure/build are intercepted, never executed.
 test('Update host and plugin builds reuse the checked bundled CMake despite competing PATH installations', { skip: process.platform !== 'win32' }, async t => {
   // Configure commands use canonical paths, not a possible 8.3 TEMP alias.
-  const root = await fs.realpath(await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'update-tools-')));
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'update-tools' }));
   const beforeEnv = { PATH: process.env.PATH, ProgramW6432: process.env.ProgramW6432 };
-  t.after(async () => {
+  onTeardown(t, async () => {
     t.mock.restoreAll(); syncBuiltinESMExports();
     for (const [key, value] of Object.entries(beforeEnv)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   const write = async (relative: string, text: string) => {
     const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, text);

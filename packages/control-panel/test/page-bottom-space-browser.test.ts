@@ -4,16 +4,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
+import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 import {withBrowser,sleep} from './browser-fixture.ts';
 
 test('pages end the same distance above the status bar as their top padding: Hands fits the window; scrolled Debug, Settings and Plugins end there', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
-  const artifacts=path.resolve(import.meta.dirname,'../../../.artifacts');await fs.mkdir(artifacts,{recursive:true});
-  const root=await fs.mkdtemp(path.join(artifacts,'page-bottom-')),repo=path.join(root,'core'),workspace=path.join(root,'workspace');
+  const root=await temporaryDirectory(t,{prefix:'page-bottom'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace');
   await fs.mkdir(repo);await fs.mkdir(path.join(workspace,'projects/unsorted/demo'),{recursive:true});
   await fs.writeFile(path.join(workspace,'projects/unsorted/demo/xrb-project.json'),JSON.stringify({name:'Demo',kind:'app'}));
   const port=await freePort(),panel=createServer({repo,workspace,port});
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
-  t.after(async()=>{await panel.close();await fs.rm(root,{recursive:true,force:true});});
+  onTeardown(t,()=>panel.close());
   await withBrowser(async({send,navigate,evaluate})=>{
     for(const [width,height] of [[1400,900],[1009,800],[1009,420]]){
       await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});

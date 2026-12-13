@@ -5,15 +5,15 @@ import path from 'node:path';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
+import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
 test('the status bar holds Restart, Rebuild and Update on every page: coloured and clickable only when needed and runnable, disabled with a reason otherwise, only the next step shown', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
-  const artifacts=path.resolve(import.meta.dirname,'../../../.artifacts');await fs.mkdir(artifacts,{recursive:true});
-  const root=await fs.mkdtemp(path.join(artifacts,'status-bar-')),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
+  const root=await temporaryDirectory(t,{prefix:'status-bar'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
   await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});
   await fs.writeFile(path.join(project,'xrb-project.json'),JSON.stringify({name:'Sample',kind:'app',entry:'dist'}));
   const port=await freePort(),panel=createServer({repo,workspace,port});
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
-  t.after(async()=>{await panel.close();await fs.rm(root,{recursive:true,force:true});});
+  onTeardown(t,()=>panel.close());
   await withBrowser(async({navigate,evaluate})=>{
     const until=async(expr:string)=>{for(let i=0;i<100;i++){if(await evaluate(expr))return;await sleep(30);}assert.fail(expr);};
     const items=`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(b=>b.dataset.statusItem+':'+b.dataset.needed)`;

@@ -6,14 +6,14 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // A packager whose tools need setup (a headset packager's JDK, SDK and build tool) is checked on every platform or app
 // switch. The very first check shows a disabled, busy Setup with why on hover and a hint, never a plain disabled button;
 // a re-check of a packager last known to need setup keeps Setup pressable and opens the remembered checklist at once.
-test('Setup is never a plain disabled button: the first check is busy with a tooltip and a hint; a re-check opens the remembered checklist at once', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'setup-recheck-browser-'));
+test('Setup is never a plain disabled button: the first check is busy with a tooltip and a hint; a re-check opens the remembered checklist at once', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'setup-recheck-browser' });
   for (const [folder, name] of [['setup-app', 'Setup app'], ['other-app', 'Other app']]) {
     const project = path.join(workspace, 'projects/Apps', folder);
     await fs.mkdir(path.join(project, 'dist'), { recursive: true });
@@ -77,5 +77,5 @@ test('Setup is never a plain disabled button: the first check is busy with a too
       await sleep(300);
       assert.ok(await evaluate(`document.querySelector('dialog[data-package-setup]').open`), 'the checklist stays open and updates when the check lands');
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await server.close(); }
 });

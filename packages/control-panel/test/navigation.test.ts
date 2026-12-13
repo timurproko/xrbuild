@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
+import {temporaryDirectory} from '@xr-build/test-runner/temp';
 import {readToolLinks,validateToolLinks,TOOLS_FILE} from '../src/navigation.ts';
 import {panelOrigin,panelDestination,toolDestination,managedToolDestination,navigationItems,requestedNavigation,menuKeyboard,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable,isReplacementPanel,replaceActiveDocument} from '../ui/navigation.js';
 const fixture={id:'tracker',label:'Hand Tracking',url:'http://127.0.0.1:5220/'};
@@ -19,18 +20,17 @@ test('tool links are bounded local navigation metadata, not commands or credenti
   assert.throws(()=>validateToolLinks({tools:[{...fixture,aliases:['/old/']}]}));
   assert.throws(()=>validateToolLinks({tools:[{...managed,aliases:['/other/']},{...managed,id:'other',route:'/other/',endpoints:[]}]}));
 });
-test('tool configuration is optional, BOM tolerant, bounded and workspace-local',async()=>{
-  const parent=process.env.XRB_TEST_ROOT??path.resolve(import.meta.dirname,'../../../.artifacts');await fs.mkdir(parent,{recursive:true});const root=await fs.mkdtemp(path.join(parent,'navigation-'));
-  try{assert.deepEqual(await readToolLinks(root),[]);await fs.writeFile(path.join(root,TOOLS_FILE),'\uFEFF'+JSON.stringify({tools:[fixture]}));assert.deepEqual(await readToolLinks(root),[fixture]);await fs.writeFile(path.join(root,TOOLS_FILE),'x'.repeat(16385));await assert.rejects(readToolLinks(root),/16 KiB/);await fs.writeFile(path.join(root,TOOLS_FILE),'{');await assert.rejects(readToolLinks(root),/invalid JSON/);}finally{await fs.rm(root,{recursive:true,force:true});}
+test('tool configuration is optional, BOM tolerant, bounded and workspace-local',async t=>{
+  const root=await temporaryDirectory(t,{prefix:'navigation'});
+  assert.deepEqual(await readToolLinks(root),[]);await fs.writeFile(path.join(root,TOOLS_FILE),'\uFEFF'+JSON.stringify({tools:[fixture]}));assert.deepEqual(await readToolLinks(root),[fixture]);await fs.writeFile(path.join(root,TOOLS_FILE),'x'.repeat(16385));await assert.rejects(readToolLinks(root),/16 KiB/);await fs.writeFile(path.join(root,TOOLS_FILE),'{');await assert.rejects(readToolLinks(root),/invalid JSON/);
 });
-test('enabled plugins provision bounded managed menu tools and disabled plugins start nothing',async()=>{
-  const parent=process.env.XRB_TEST_ROOT??path.resolve(import.meta.dirname,'../../../.artifacts');await fs.mkdir(parent,{recursive:true});const root=await fs.mkdtemp(path.join(parent,'plugin-navigation-')),plugin=path.join(root,'plugins','input-hands');
-  try{await fs.mkdir(plugin,{recursive:true});await fs.writeFile(path.join(plugin,'tool.mjs'),'export const fixture=true;');const declaration={id:'hand-tracking',label:'Hand Tracking',route:'/sample-tool/',aliases:['/legacy-tool/'],module:'tool.mjs',endpoints:['/__sample/']};await fs.writeFile(path.join(plugin,'xrb-plugin.json'),JSON.stringify({title:'Hand Tracking',type:'input',version:'0.1.0',panel:{tools:[declaration]}}));
+test('enabled plugins provision bounded managed menu tools and disabled plugins start nothing',async t=>{
+  const root=await temporaryDirectory(t,{prefix:'plugin-navigation'}),plugin=path.join(root,'plugins','input-hands');
+  await fs.mkdir(plugin,{recursive:true});await fs.writeFile(path.join(plugin,'tool.mjs'),'export const fixture=true;');const declaration={id:'hand-tracking',label:'Hand Tracking',route:'/sample-tool/',aliases:['/legacy-tool/'],module:'tool.mjs',endpoints:['/__sample/']};await fs.writeFile(path.join(plugin,'xrb-plugin.json'),JSON.stringify({title:'Hand Tracking',type:'input',version:'0.1.0',panel:{tools:[declaration]}}));
     assert.deepEqual(await readToolLinks(root),[{...declaration,module:'plugins/input-hands/tool.mjs',owner:{key:'workspace:input-hands',root:await fs.realpath(plugin),module:'tool.mjs'}}]);
     await fs.writeFile(path.join(root,'xrb-plugins.json'),JSON.stringify({disabled:['input-hands'],settings:{}}));assert.deepEqual(await readToolLinks(root),[]);
     await fs.writeFile(path.join(root,'xrb-plugins.json'),JSON.stringify({disabled:[],settings:{}}));await fs.writeFile(path.join(root,TOOLS_FILE),JSON.stringify({tools:[{...fixture,id:'hand-tracking'}]}));await assert.rejects(readToolLinks(root),/distinct across plugins/);
     await fs.writeFile(path.join(root,TOOLS_FILE),JSON.stringify({tools:[]}));await fs.writeFile(path.join(plugin,'xrb-plugin.json'),JSON.stringify({title:'Hand Tracking',type:'input',version:'0.1.0',panel:{tools:[{...declaration,url:fixture.url}]}}));await assert.rejects(readToolLinks(root),/managed route\/module/);
-  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
 test('shared navigation has exact order, explicit active page and same-panel return',()=>{
   const items=navigationItems('http://127.0.0.1:5182',[fixture],'tracker');assert.deepEqual(items.map(i=>i.label??'separator'),['Apps','Hands','Hand Tracking','Plugins','Settings','Cameras']);assert.deepEqual(items.filter(i=>i.current).map(i=>i.id),['tracker']);

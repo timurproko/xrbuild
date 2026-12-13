@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import test from 'node:test';
 import {
   CONTROLLER_MAPPINGS_FILE, controllerMappingsPayload, mutateControllerMappings, readControllerMappings, resolveAppControllerMapping, schemaRevision,
@@ -8,9 +9,7 @@ import {
 import { DEFAULT_CONTROLLER_MAPPING } from '@app/runtime';
 
 async function roots(t: test.TestContext) {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'controller-mappings-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'controller-mappings' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   return { core, workspace, file: path.join(workspace, CONTROLLER_MAPPINGS_FILE) };
 }
 

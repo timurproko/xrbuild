@@ -3,6 +3,8 @@
 // projects in the user's workspace (projects/<section>/<project>): settings, web and package builds, runs on the
 // display, live status and debug views. Start: start.vbs (no console) or `pnpm panel`.
 import { pluginEnvironment } from './plugin-api-location.ts';
+import { useDevelopmentIdentityStore } from './plugin-service.ts';
+import { issueDevelopmentIdentityStore } from './dev-identity-store.ts';
 import { controllerMappingDocument } from './controller-mapping-document.ts';
 import { execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -36,6 +38,8 @@ import {
   readProject,
 } from './projects.ts';
 import { Panel } from './panel.ts';
+import { configureOutputRetention, scheduleOutputRetention } from './cache-maintenance.ts';
+import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { refreshManifest } from './embedded-source-refresh.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
@@ -1145,6 +1149,11 @@ async function main(): Promise<void> {
   const port = selection?.port ?? panelPort(explicitWorkspace, process.env, explicitProjects ?? process.env.XRB_PROJECTS_HOME);
   const workspaceKind: WorkspaceKind = selection?.kind ?? (explicitWorkspace ? 'repository' : 'user');
   openLog((await probe(port)) === 'free');
+  // A development child gets the development signing store its wrapper bound into the sandbox receipt; a problem is
+  // kept as an unavailable reference so signing refuses instead of writing identities into the disposable sandbox.
+  const identityStore = await issueDevelopmentIdentityStore(process.env);
+  if (identityStore && !identityStore.available) log(`[panel] ${identityStore.problem}`);
+  useDevelopmentIdentityStore(identityStore);
   if (workspaceSelected?.reason) log(`[panel] workspace ${workspaceSelected.path}: ${workspaceSelected.reason}`);
   const r = await launch({
     port,
@@ -1159,6 +1168,10 @@ async function main(): Promise<void> {
   if (r.result === 'port-taken' || r.result === 'workspace-mismatch') process.exitCode = 1;
   if (r.server) {
     const s = r.server;
+    // Bounded retention of this workspace's generated output: once after readiness when idle, after each producer
+    // commit and on the last reader lease release. Its results go to the cleanup ledger; it never delays the panel.
+    configureOutputRetention({ ledger: cleanupLedgerFile(originalXrbuildHome()), core: s.panel.repo, workspace: s.panel.workspace, projects, log });
+    void scheduleOutputRetention({ kind: 'startup-idle' });
     if (process.env.XRB_DEV_SNAPSHOT) {
       // A console Ctrl+C can reach both wrapper and child; both must drain owned runs cleanly.
       const stop = () => { void s.close().then(() => process.exit(0)); };

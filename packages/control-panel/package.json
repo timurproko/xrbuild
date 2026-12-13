@@ -10,6 +10,7 @@
     "@xr-build/app-icon": "workspace:*",
     "@xr-build/dev-panel": "workspace:*",
     "@xr-build/fetch-deps": "workspace:*",
+    "@xr-build/panel-bootstrap": "workspace:*",
     "@xr-build/vendored": "workspace:*",
     "acorn": "8.15.0",
     "esbuild": "0.25.12",
@@ -21,15 +22,15 @@
     "@xr-build/sdk": "workspace:*",
     "@xr-build/desktop-package": "workspace:*",
     "@xr-build/embedded-tools": "workspace:*",
+    "@xr-build/test-runner": "workspace:*",
     "@xr-build/charts": "workspace:*",
-    "@xr-build/ui-kit": "workspace:*",
-    "@xr-build/panel-bootstrap": "workspace:*"
+    "@xr-build/ui-kit": "workspace:*"
   },
   "scripts": {
     "start": "node src/server.ts --open",
     "test:serve": "node test/http-server.fixture.ts",
-    "test": "node --test --test-concurrency=2 \"test/**/*.test.ts\"",
-    "test:run-wiring": "node test/run-wiring.mjs",
-    "test:run-model": "node --test --test-concurrency=2 test/run-model.test.ts test/run-preset-model.test.ts test/platform-state.test.ts test/settings-save-state.test.ts test/run-declaration-parity.test.ts test/run-parameter-summary.test.ts test/platform-order.test.ts test/run-declaration-extension.test.ts"
+    "test": "node ../../tools/test-runner/run.mjs -- --test-concurrency=2 \"test/**/*.test.ts\"",
+    "test:run-wiring": "node ../../tools/test-runner/run.mjs --exec --path-tail=0 -- node test/run-wiring.mjs",
+    "test:run-model": "node ../../tools/test-runner/run.mjs -- --test-concurrency=2 test/run-model.test.ts test/run-preset-model.test.ts test/platform-state.test.ts test/settings-save-state.test.ts test/run-declaration-parity.test.ts test/run-parameter-summary.test.ts test/platform-order.test.ts test/run-declaration-extension.test.ts"
   }
 }

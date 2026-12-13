@@ -14,12 +14,12 @@ import { readProject } from '../src/projects.ts';
 import { handProfile } from '@app/runtime/core';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { MESH_CAPABILITIES } from '@app/runtime/core';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 const wait = (ms = 5) => new Promise(r => setTimeout(r, ms));
 async function until(check: () => boolean) { for (let i = 0; i < 400; i++) { if (check()) return; await wait(); } assert.fail('Mesh session did not settle'); }
 
 async function fixture(t: any) {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'hands-mesh-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'hands-mesh' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   await fs.mkdir(workspace, { recursive: true }); await fs.mkdir(core, { recursive: true });
   const port = await freePort(), app = createServer({ repo: core, workspace, port }), panel = app.panel as any;
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
@@ -45,7 +45,7 @@ async function fixture(t: any) {
   };
   const owner = (await call('/bootstrap', { document: crypto.randomUUID() })).value.capability;
   const start = () => call('', { provider: { owner: 'core', id: 'simulated' }, revision: state.revision, registryRevision: 'fixture' }, owner);
-  t.after(async () => { children.forEach(c => c.exit()); await app.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, async () => { children.forEach(c => c.exit()); await app.close(); });
   return { app, panel, service, deps, productionAcquire, origin, core, workspace, children, call, owner, start, get release() { return release; }, get reserved() { return reserved; } };
 }
 

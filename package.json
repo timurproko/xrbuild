@@ -10,6 +10,7 @@
     "fetch-deps": "node tools/fetch-deps/fetch-deps.mjs",
     "fetch-deps:repo": "node tools/fetch-deps/fetch-deps.mjs --workspace=.xrbuild",
     "check:names": "node tools/name-guard/name-guard.mjs check",
+    "check:temp": "node tools/test-runner/check-temp-usage.mjs",
     "names": "node tools/name-guard/name-guard.mjs",
     "vendored": "node tools/vendored/vendored.mjs",
     "hooks": "git config core.hooksPath .githooks",
@@ -19,6 +20,8 @@
     "panel": "node packages/control-panel/src/server.ts --open",
     "panel:repo": "node packages/control-panel/src/server.ts --open --workspace=.xrbuild",
     "panel:dev": "node tools/dev-panel/dev-panel.mjs",
+    "panel:dev:clean": "node tools/dev-panel/clean.mjs",
+    "cleanup:pending": "node tools/dev-panel/cleanup-pending.mjs",
     "host": "node packages/control-panel/src/rebuild-host.ts",
     "host:repo": "node packages/control-panel/src/rebuild-host.ts --workspace=.xrbuild",
     "update:repo": "node packages/control-panel/src/update-cli.ts --workspace=.xrbuild",
@@ -28,7 +31,10 @@
     "build:embedded": "node tools/embedded/embedded.ts build",
     "test:embedded": "node tools/embedded/embedded.ts test",
     "check:types": "tsc -p tsconfig.json",
-    "test": "pnpm check:types && pnpm -r --if-present test && pnpm test:embedded --if-present --workspace=.artifacts/embedded-user",
+    "test:focus": "node tools/test-runner/run.mjs",
+    "native:check": "node tools/dev-panel/native-check.mjs",
+    "test": "node tools/test-runner/run.mjs --exec -- pnpm run test:suite",
+    "test:suite": "pnpm check:types && pnpm -r --if-present test && pnpm test:embedded --if-present --workspace=.artifacts/embedded-user",
     "preview:readme": "node tools/preview-readme/preview-readme.mjs"
   },
   "devDependencies": {

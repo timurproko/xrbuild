@@ -3,22 +3,25 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { recordingStorePlugin } from '../recording-store.mjs';
 import { statePaths, userPath } from '../state-paths.mjs';
 import { prepareAssets, runtimeAssets, visionAssetsPlugin } from '../prepare-assets.mjs';
 import { runtimePaths, stageRuntime, verifyRuntime } from '../bridge/runtime.mjs';
 import { createHandsTools } from '../hands-tools.mjs';
 const API = '/api/hands/tools';
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory, onTeardown } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 async function fixture(t: any) {
-  const parent = process.env.XRB_TEST_ROOT || path.join(process.env.XRB_CORE!, '.artifacts/hand-tests'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'ownership-')), options = { core: path.join(root, 'core'), workspace: path.join(root, 'user') };
-  await fs.mkdir(options.core); await fs.mkdir(options.workspace); t.after(() => fs.rm(root, { recursive: true, force: true })); return { root, options };
+  const root = await temporaryDirectory(t, { prefix: 'ownership' }), options = { core: path.join(root, 'core'), workspace: path.join(root, 'user') };
+  await fs.mkdir(options.core); await fs.mkdir(options.workspace); return { root, options };
 }
 async function serve(t: any, plugins: any[]) {
   const handlers: any[] = [], server = http.createServer((req, res) => { let index = 0; const next = () => { const handler = handlers[index++]; if (handler) void handler(req, res, next); else res.writeHead(404).end(); }; next(); });
   for (const plugin of plugins) plugin.configureServer({ httpServer: server, middlewares: { use: (handler: any) => handlers.push(handler) } });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
+  onTeardown(t, async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
   const origin = `http://127.0.0.1:${(server.address() as any).port}`;
   return { origin, request: (route: string, method = 'GET', body?: any, other: any = {}) => fetch(origin + route, { method, headers: { Origin: origin, 'Content-Type': 'application/json', ...other }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }) };
 }
@@ -61,7 +64,7 @@ test('retained future-provider vision setup stays explicit, verifies runtime and
 test('recording contribution serves only format modules and cannot serve the old page or a capture boot', async t => {
   const { options } = await fixture(t), instance = await createHandsTools(options);
   const server = http.createServer((req, res) => { void instance.handle(req, res).then(handled => { if (!handled) res.writeHead(404).end(); }); });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); onTeardown(t, async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
   const origin = `http://127.0.0.1:${(server.address() as any).port}`;
   assert.equal((await fetch(origin + '/hands/tools/browser.mjs')).status, 200); assert.equal((await fetch(origin + '/hands/tools/src/live/recording/archive.ts')).status, 200);
   for (const name of ['/hand-tracking/', '/hands-diagnostics/', '/hands/tools/src/main.ts', '/hands/tools/src/live/session.ts', '/hands/tools/calibration.html']) assert.equal((await fetch(origin + name)).status, 404);

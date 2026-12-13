@@ -3,17 +3,15 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { audit } from './audit.mjs';
 import { hashOf } from '@xr-build/name-guard';
+import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
 
-const scratch = fileURLToPath(new URL('../../.artifacts/', import.meta.url));
 const banned = new Set([hashOf('restrictedfixture')]);
 const options = { banned };
 function fixture(t) {
-  fs.mkdirSync(scratch, { recursive: true });
-  const root = fs.mkdtempSync(path.join(scratch, 'history-test-'));
+  const root = temporaryDirectorySync(t, { prefix: 'history-test' });
   const repo = path.join(root, 'source');
   fs.mkdirSync(repo);
   const g = (...args) => execFileSync('git', ['-C', repo, ...args], {
@@ -32,7 +30,6 @@ function fixture(t) {
   const commit = (message = 'fixture') => { g('add', '-A'); g('commit', '--quiet', '-m', message); return g('rev-parse', 'HEAD'); };
   write('README.md', 'Core documentation may mention .xrbuild/ without containing private files.\n');
   commit();
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return { root, repo, g, write, commit };
 }
 const kinds = (result) => result.findings.map((finding) => finding.kind);

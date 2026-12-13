@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test, type TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -9,15 +10,14 @@ import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 async function fixture(t: TestContext, realRepo = false) {
-  const artifacts = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'console-')), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
+  const root = await temporaryDirectory(t, { prefix: 'console' }), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(repo); await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
   const port = await freePort(), panel = createServer({ repo: realRepo ? REPO : repo, workspace, port });
   if (realRepo) panel.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => panel.close());
   return panel;
 }
 const ready = `document.querySelectorAll('.xrb-status-bar [data-console-item]').length===3 && !!document.xrbConsole`;

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
 import { apiClients, failureComment, failureSummary, jobLog, logTail, planTriage, prBody, scaffold } from './nightly-triage.mjs';
 
 // The shared delivery workflow's OpenSpec version validates the generated scaffold, the same version finalization uses.
@@ -70,8 +71,8 @@ test('job logs use the read-only Actions credential', async () => {
   assert.equal(text, 'failure log');
 });
 
-test('the scaffold is valid, preserves evidence, and the PR body is promotion-compatible but incomplete', () => {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'triage-'));
+test('the scaffold is valid, preserves evidence, and the PR body is promotion-compatible but incomplete', t => {
+  const repo = temporaryDirectorySync(t, { prefix: 'triage' });
   fs.mkdirSync(path.join(repo, 'openspec', 'specs'), { recursive: true });
   fs.writeFileSync(path.join(repo, 'openspec', 'config.yaml'), 'schema: spec-driven\n');
   const input = {

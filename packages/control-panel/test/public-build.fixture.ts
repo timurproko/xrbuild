@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { parse } from 'yaml';
 import { REPO } from '../src/env.ts';
 import { copyAppRuntime } from '../src/app-runtime.ts';
@@ -20,7 +21,8 @@ import type { PackagerBuildOptions } from '../src/packagers.ts';
 import { peFixture } from './pe.fixture.ts';
 
 const scratch = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/build-gate');
-const reports = path.resolve(process.env.XRB_BUILD_GATE_REPORTS ?? path.join(scratch, 'reports'));
+// Reports are retained outside the (removed) test run by default, in the same place CI uploads them from.
+const reports = path.resolve(process.env.XRB_BUILD_GATE_REPORTS ?? path.join(REPO, '.artifacts', 'public-build-reports'));
 
 async function report(name: string, action: (log: (line: string) => void) => Promise<void>) {
   const started = performance.now(), lines: string[] = [];
@@ -74,14 +76,35 @@ async function minimalSource(root: string) {
   return source;
 }
 
+/** The measured limiting tail below a run root; `@xr-build/test-runner` FIXTURE_TAIL budgets the same number. */
+export const FIXTURE_TAIL = 196;
+/**
+ * pnpm virtual-store folder cap for the fixture. The design's 60 measured 198 on the real tree (an @babel source map);
+ * at 56 or less the longest real path is 196 (use-sync-external-store, not shortened by the cap). 50 keeps margin.
+ */
+export const VIRTUAL_STORE_CAP = 50;
+/** Longest path below `base` in a tree, without following links (installed workspace links point back into it). */
+export async function longestGeneratedPath(tree: string, base: string) {
+  let longest = { length: 0, path: '' };
+  const walk = async (dir: string): Promise<void> => {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name), relative = path.relative(base, file);
+      if (relative.length > longest.length) longest = { length: relative.length, path: relative };
+      if (entry.isDirectory() && !entry.isSymbolicLink()) await walk(file);
+    }
+  };
+  await walk(tree);
+  return longest;
+}
+
 // Not enrolled by *.test.ts: this lane performs its own installs and is called explicitly by CI.
 test('public template and embedded apps pass desktop and source targets', { timeout: 480000 }, async t => {
   assert.equal(process.platform, 'win32', 'public build targets require the Windows archive implementation');
   await fs.mkdir(scratch, { recursive: true });
   // Resolve a Windows 8.3 scratch alias once: Vite's realpath-based HTML proxy keys must
   // use the same spelling as its root (the caller may deliberately use a short test path).
-  const root = await fs.realpath(await fs.mkdtemp(path.join(scratch, 'public-targets-')));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  // Compact names (`p-`, `e`) keep the longest pinned package member inside the workflow path budget.
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'p', env: { ...process.env, XRB_TEST_ROOT: scratch } }));
   const template = path.join(root, 'template');
   await report('prepare-template', async log => {
     await fs.cp(path.join(REPO, 'templates/app'), template, { recursive: true });
@@ -101,10 +124,10 @@ test('public template and embedded apps pass desktop and source targets', { time
   });
   let embedded!: string, owner!: string;
   await report('prepare-embedded', async log => {
-    const workspace = path.join(root, 'embedded-cache'); await fs.mkdir(workspace);
+    const workspace = path.join(root, 'e'); await fs.mkdir(workspace);
     const plan = await embeddedWorkspacePlan(REPO), inputs = await embeddedInputs(REPO, plan.excluded);
     const state = await buildStateDirectory(REPO, workspace, path.join(workspace, 'build'), true);
-    const snapshot = await prepareEmbeddedSnapshot(REPO, workspace, state, inputs, plan.excluded);
+    const snapshot = await prepareEmbeddedSnapshot(REPO, workspace, state, inputs, plan.excluded, inputs.fingerprint, { packageStoreRoot: path.join(workspace, 's'), virtualStoreDirMaxLength: VIRTUAL_STORE_CAP });
     const ctx = { line: log, async run(command: string, args: string[], options?: import('node:child_process').SpawnOptions) {
       assert.equal(await runProcess(command, args, log, options), 0, `command failed: ${command}`);
     } };
@@ -113,6 +136,10 @@ test('public template and embedded apps pass desktop and source targets', { time
     await snapshot.run(ctx, 'projects/archive/hello-cube', 'test');
     await snapshot.markWorking('complete');
     owner = snapshot.snapshot; embedded = path.join(owner, 'projects/archive/hello-cube');
+    // The real generated tree, not string arithmetic: every installed and stored path fits the declared fixture tail.
+    const longest = await longestGeneratedPath(workspace, await fs.realpath(scratch));
+    log(`longest generated path below the test root: ${longest.length} characters (${longest.path})`);
+    assert.ok(longest.length <= FIXTURE_TAIL, `generated path ${longest.path} is ${longest.length} > ${FIXTURE_TAIL} characters below the test root`);
   });
   for (const [name, source, dependencyRoot] of [['template', template, template], ['embedded', embedded, owner]]) {
     for (const target of ['desktop', 'source']) await t.test(`${name} ${target}`, async () => report(`${name}-${target}`, async output => {
@@ -153,8 +180,7 @@ test('public template and embedded apps pass desktop and source targets', { time
 
 test('public gates reject private signing storage and standalone identity files without reading them', async t => {
   await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'signing-leaks-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'signing-leaks', env: { ...process.env, XRB_TEST_ROOT: scratch } });
   let forbidden = '';
   for (const method of ['open', 'readFile'] as const) {
     const original = fs[method].bind(fs) as (...args: any[]) => any;
@@ -174,8 +200,7 @@ test('public gates reject private signing storage and standalone identity files 
 // A refusal must be the intended gate finding, never just any thrown setup/target error.
 test('public build gates refuse planted leaks for desktop and source profiles', { timeout: 60000 }, async t => {
   await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'negative-targets-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'negative-targets', env: { ...process.env, XRB_TEST_ROOT: scratch } });
   for (const target of ['desktop', 'source'] as const) for (const kind of ['marker', 'absolute-path', 'undeclared', 'missing-payload', 'missing-import'] as const) {
     await t.test(`${target} refuses ${kind}`, async () => report(`negative-${target}-${kind}`, async log => {
       const folder = path.join(root, `${target}-${kind}`), app = path.join(folder, 'app');

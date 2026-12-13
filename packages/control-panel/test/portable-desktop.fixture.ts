@@ -13,14 +13,14 @@ import { buildDelivery } from '../src/build-pipeline.ts';
 import { inspectZip } from '../src/artifact-zip.ts';
 import { copyContent, digest, hostContent } from '../src/package-content.ts';
 import { packager } from '@xr-build/desktop-package/testing';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const exec = promisify(execFile);
 const runtime = process.env.XRB_TEST_PORTABLE_HOST_RUNTIME ?? (process.env.XRB_TEST_NATIVE_WORKSPACE
   ? (await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE)).releaseDir : undefined);
 
 test('real Desktop package renders from a relocated read-only install without author app/runtime or ambient tools', { skip: process.platform !== 'win32' || !runtime, timeout: 240000 }, async t => {
-  const base = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(base, { recursive: true });
-  const root = await fs.mkdtemp(path.join(base, 'portable-desktop-')), app = path.join(root, 'author-app'), authorRuntime = path.join(root, 'author-runtime'), install = path.join(root, 'Relocated app ü');
+  const root = await temporaryDirectory(t, { prefix: 'portable-desktop' }), app = path.join(root, 'author-app'), authorRuntime = path.join(root, 'author-runtime'), install = path.join(root, 'Relocated app ü');
   const capture = process.env.XRB_TEST_PORTABLE_CAPTURE ?? path.join(root, 'rendered.png');
   const system = process.env.SystemRoot ?? 'C:\\Windows';
   const icacls = path.join(system, 'System32/icacls.exe'), powershell = path.join(system, 'System32/WindowsPowerShell/v1.0/powershell.exe');
@@ -34,14 +34,13 @@ test('real Desktop package renders from a relocated read-only install without au
     const { stdout } = await exec(powershell, ['-NoProfile', '-NonInteractive', '-Command', script]);
     return JSON.parse(stdout.trim() || '[]');
   };
-  t.after(async () => {
+  onTeardown(t, async () => {
     for (const pid of await processes()) await exec(path.join(system, 'System32/taskkill.exe'), ['/PID', String(pid)]).catch(() => {});
     if (denied) await exec(icacls, [install, '/remove:d', `*${sid}`, '/T', '/Q']);
     if (hiddenApp) {
       await fs.rename(app + '.unavailable', app);
       await fs.rename(authorRuntime + '.unavailable', authorRuntime);
     }
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
   });
   await fs.mkdir(app);
   await fs.writeFile(path.join(app, 'index.html'), '<!doctype html><html><head><title>Portable native smoke</title><style>body{background:#14532d;color:white;font:36px sans-serif;padding:60px}</style></head><body>Offline app rendered<script>document.body.dataset.ready="yes"</script></body></html>');

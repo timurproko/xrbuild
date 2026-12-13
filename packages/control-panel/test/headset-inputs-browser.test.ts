@@ -3,15 +3,15 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
-test('the headset Build tab offers Hands and Controllers checked, Hand ray unchecked and Realistic controller models by default, and saves each change', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'headset-inputs-browser-'));
+test('the headset Build tab offers Hands and Controllers checked, Hand ray unchecked and Realistic controller models by default, and saves each change', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'headset-inputs-browser' });
   const project = path.join(workspace, 'projects/Apps/headset-proof');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Headset proof', kind: 'app', entry: 'dist', display: 'desktop', inputs: ['mouse'] }));
@@ -76,5 +76,5 @@ test('the headset Build tab offers Hands and Controllers checked, Hand ray unche
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.textContent.trim() === 'Realistic').click()`);
       await until(`fetch('/api/projects').then(r=>r.json()).then(d=>!Object.hasOwn(d.projects.find(p=>p.id==='headset-proof')?.manifest.headset ?? {}, 'controllerModels'))`);
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await server.close(); }
 });

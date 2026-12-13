@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { Panel } from '../src/panel.ts';
 import { readHandsState, resolveHeadsetInput, saveHandsState } from '../src/hands-state.ts';
 import { headsetInputsOf, isHeadsetBuild, validateManifest, type Manifest } from '../src/projects.ts';
@@ -41,7 +41,7 @@ test('headset resolution takes core WebXR hands whatever the inputs say, or none
 });
 
 test('a headset build gets WebXR hands by default without touching Hands; host and Browser targets are unchanged', async t => {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'headset-input-')));
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'headset-input' }));
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'input-example');
   await fs.mkdir(core); await fs.mkdir(path.join(plugin, 'bin'), { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Desktop tracker', type: 'input', version: '1.0.0',
@@ -49,7 +49,7 @@ test('a headset build gets WebXR hands by default without touching Hands; host a
   const list: ProviderList = { providers: [{ name: 'live', role: 'input', builtin: false, path: path.join(plugin, 'bin/live.dll'), description: '', version: '1' }], error: null, rejected: [], pluginBins: [path.join(plugin, 'bin')] };
   const panel = new Panel(core, workspace, { send() {} } as ConstructorParameters<typeof Panel>[2]);
   panel.nativeProviders = async () => list;
-  t.after(async () => { await panel.dispose(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, () => panel.dispose());
   const select = (m: Manifest, context: 'webxr' | 'native') => (panel as unknown as { effectiveSelection(m: Manifest, c: string): Promise<{ handPolicy: string; handSource: unknown; handSkipped?: string; inputs?: string[]; headsetInputs?: unknown }> }).effectiveSelection(m, context);
 
   // A fresh app (Mouse only) built for the headset, with no Hands choice saved yet.
@@ -84,8 +84,7 @@ test('a headset build gets WebXR hands by default without touching Hands; host a
 });
 
 test('headset pages stamp their declared inputs next to the hand policy; other pages carry none', async t => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'headset-stamp-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'headset-stamp' });
   const html = '<!doctype html><html><head><script type="module" src="main.js"></script></head><body></body></html>';
   const stamped = handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: false, handRay: false, controllerModels: 'off' });
   assert.ok(stamped.includes('__APP_HAND_POLICY__="webxr";globalThis.__APP_XR_INPUTS__={"hands":true,"controllers":false,"handRay":false,"controllerModels":"off"};'));

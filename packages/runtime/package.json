@@ -22,7 +22,7 @@
     "./ui/react": "./src/ui/react/index.ts",
     "./ui/theme-choices": "./src/ui/theme-choices.ts"
   },
-  "scripts": { "test": "tsx --test test/*.test.ts" },
+  "scripts": { "test": "node ../../tools/test-runner/run.mjs --exec -- tsx --test test/*.test.ts" },
   "dependencies": { "lucide": "^1.54.0" },
   "peerDependencies": {
     "three": "0.170.0",

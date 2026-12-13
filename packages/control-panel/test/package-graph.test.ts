@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {Panel,lockImporters,packageGraphReady} from '../src/panel.ts';
+import {temporaryDirectory} from '@xr-build/test-runner/temp';
 
 const hub={send(){}} as ConstructorParameters<typeof Panel>[2];
 
 test('workspace package readiness detects stale locks and package manifests',async(t)=>{
-  const root=await fs.mkdtemp(path.join(os.tmpdir(),'panel-package-graph-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const root=await temporaryDirectory(t,{prefix:'panel-package-graph'});
   assert.equal(await packageGraphReady(root),false);
   await fs.writeFile(path.join(root,'package.json'),'{}\n');
   await fs.mkdir(path.join(root,'node_modules'),{recursive:true});
@@ -30,7 +30,7 @@ test('workspace package readiness detects stale locks and package manifests',asy
 });
 
 test('user and repository workspaces refresh mutable graphs while explicit workspaces stay frozen',async(t)=>{
-  const root=await fs.mkdtemp(path.join(os.tmpdir(),'panel-package-install-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const root=await temporaryDirectory(t,{prefix:'panel-package-install'});
   await fs.writeFile(path.join(root,'package.json'),'{}\n');
   const commands:string[]=[];
   const projectModules=path.join(root,'projects','unsorted','new-app','node_modules');
@@ -65,7 +65,7 @@ test('user and repository workspaces refresh mutable graphs while explicit works
 });
 
 test('with a lockfile, only the folders it installs need dependency links',async(t)=>{
-  const root=await fs.mkdtemp(path.join(os.tmpdir(),'panel-package-importers-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const root=await temporaryDirectory(t,{prefix:'panel-package-importers'});
   const lock="lockfileVersion: '9.0'\r\n\r\nimporters:\r\n\r\n  .: {}\r\n\r\n  plugins/pack:\r\n    dependencies:\r\n      png:\r\n        specifier: 1.0.0\r\n\r\npackages:\r\n\r\n  png@1.0.0:\r\n    resolution: {}\r\n";
   assert.deepEqual([...lockImporters(lock)],['.','plugins/pack']);
   const write=async(file:string,value:string)=>{await fs.mkdir(path.dirname(path.join(root,file)),{recursive:true});await fs.writeFile(path.join(root,file),value);};

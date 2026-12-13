@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn } from 'node:child_process';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from 'node:http';
 import { HandMeshClient } from '@app/runtime/core';
@@ -11,6 +10,7 @@ import { decodeMessage, type HandsMessage } from '@app/runtime';
 import { handsMessage } from '@app/runtime/testing';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function until(check: () => boolean, message: string, ms = 15000) {
@@ -24,8 +24,7 @@ test('real SDK connects during stalled native launch and reaches geometry withou
   const binaries = process.env.XRB_TEST_HOST_RUNTIME ?? (process.env.XRB_TEST_NATIVE_WORKSPACE
     ? (await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE)).releaseDir : undefined);
   const executable = process.env.XRB_TEST_PACKAGED_MESH ?? path.join(binaries!, 'packaged-mesh-tests.exe');
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'mesh-sdk-'));
+  const root = await temporaryDirectory(t, { prefix: 'mesh-sdk' });
   const child = spawn(executable, ['--sdk-launch', root], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], timeout: 40000 });
   let lines = '', errors = '', exit: number | null | undefined;
   const messages: any[] = [];
@@ -40,13 +39,12 @@ test('real SDK connects during stalled native launch and reaches geometry withou
   const closed = new Promise<void>(resolve => { child.once('close', code => { exit = code; resolve(); }); });
   child.on('error', error => { errors += String(error); });
   let client: HandMeshClient | undefined;
-  t.after(async () => {
+  onTeardown(t, async () => {
     client?.close(); child.stdin.end();
     const end = performance.now() + 10000;
     while (exit === undefined && performance.now() < end) await sleep(10);
     const exited = exit !== undefined;
     if (!exited) { child.kill(); await closed; }
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
     assert.ok(exited, `Native fixture cleanup must finish without forced runner termination: ${errors}`);
   });
   const message = async (kind: string) => {

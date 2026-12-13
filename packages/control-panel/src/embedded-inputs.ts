@@ -301,7 +301,30 @@ async function completeStore(store: string, key: string): Promise<boolean> {
   catch { return false; }
 }
 /** `inputs` is what the generation's `.xrb-working.json` records (a working copy records its app's fingerprint). */
-export async function prepareEmbeddedSnapshot(core: string, workspace: string, root: string, before: Awaited<ReturnType<typeof embeddedInputs>>, excluded: string | string[] = [], inputs = before.fingerprint) {
+/**
+ * Test-only layout controls for fixtures that must fit a short path budget (the public-build fixture). Production
+ * callers pass none: the shared `store-<key>` below the embedded state root and pnpm's own defaults stay unchanged.
+ * `packageStoreRoot` is one store folder inside the fixture's workspace; `virtualStoreDirMaxLength` caps the
+ * `node_modules/.pnpm/<package>` component pnpm generates.
+ */
+export interface EmbeddedLayoutOptions { packageStoreRoot?: string; virtualStoreDirMaxLength?: number }
+
+function layoutEnvironment(core: string, workspace: string, options: EmbeddedLayoutOptions) {
+  const env: Record<string, string> = {};
+  if (options.packageStoreRoot !== undefined) {
+    const root = path.resolve(options.packageStoreRoot);
+    if (!path.isAbsolute(options.packageStoreRoot) || !withinRoot(workspace, root) || path.resolve(workspace) === root) throw new Error('A fixture package store must be a folder inside its test workspace');
+    assertWritablePath(core, workspace, root);
+  }
+  if (options.virtualStoreDirMaxLength !== undefined) {
+    if (!Number.isInteger(options.virtualStoreDirMaxLength) || options.virtualStoreDirMaxLength < 40 || options.virtualStoreDirMaxLength > 120) throw new Error('virtualStoreDirMaxLength must be an integer from 40 to 120');
+    env.npm_config_virtual_store_dir_max_length = String(options.virtualStoreDirMaxLength);
+  }
+  return env;
+}
+
+export async function prepareEmbeddedSnapshot(core: string, workspace: string, root: string, before: Awaited<ReturnType<typeof embeddedInputs>>, excluded: string | string[] = [], inputs = before.fingerprint, layout: EmbeddedLayoutOptions = {}) {
+  layoutEnvironment(core, workspace, layout);
   await buildStateDirectory(core, workspace, root);
   const work = await fs.mkdtemp(path.join(root, 'w-')), snapshot = path.join(work, 'workspace'); await fs.mkdir(snapshot);
   const markWorking = (status: 'working' | 'complete' | 'failed') => writeBuildReceipt(work, '.xrb-working.json', { version: 1, core: canonicalFuturePath(core), workspace: canonicalFuturePath(workspace), cacheRoot: canonicalFuturePath(root), source: before.root, generation: path.basename(work), inputs, status }, core, workspace);
@@ -319,7 +342,7 @@ export async function prepareEmbeddedSnapshot(core: string, workspace: string, r
     const declaration = await embeddedDeclaration(core, snapshot);
     if (declaration.patterns.includes(RUNTIME_PACKAGE)) await copyAppRuntime(core, workspace, path.join(snapshot, RUNTIME_PACKAGE));
   }
-  return { ...embeddedSnapshotRunner(core, workspace, work, snapshot), markWorking };
+  return { ...embeddedSnapshotRunner(core, workspace, work, snapshot, layout), markWorking };
 }
 
 /**
@@ -327,15 +350,42 @@ export async function prepareEmbeddedSnapshot(core: string, workspace: string, r
  * store of its lock file (`store-<key>` in the embedded state root); a generation that already has its own `store`
  * (made before stores were shared) keeps using it.
  */
-export function embeddedSnapshotRunner(core: string, workspace: string, work: string, snapshot: string) {
+/**
+ * The managed test run this process inherited from `@xr-build/test-runner` (`pnpm test:focus` and the wrapped test
+ * scripts), or null. Only a run whose private marker carries the inherited token counts; anything else keeps the
+ * durable per-generation test root.
+ */
+export function inheritedTestRun(env: NodeJS.ProcessEnv = process.env): { root: string; token: string } | null {
+  const root = env.XRB_TEST_ROOT, token = env.XRB_TEST_RUN;
+  if (!root || !token || !path.isAbsolute(root)) return null;
+  try {
+    const marker = path.join(root, '.xrb-run.json'), stat = lstatSync(marker);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 4096) return null;
+    const value = JSON.parse(readFileSync(marker, 'utf8'));
+    return value?.purpose === 'xr-build-test-run' && value.version === 1 && value.token === token ? { root: path.resolve(root), token } : null;
+  } catch { return null; }
+}
+
+/** Test-root variables for an embedded child: the inherited managed run, else the generation's durable test root. */
+export function embeddedTestEnvironment(workspace: string, work: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const run = inheritedTestRun(env);
+  if (run) return { XRB_TEST_ROOT: run.root, APP_TEST_ROOT: run.root, XRB_TEST_RUN: run.token, TEMP: run.root, TMP: run.root, TMPDIR: run.root };
+  const root = path.join(workspace, 'build', 'tests', inputHash(work).slice(0, 16));
+  return { XRB_TEST_ROOT: root, APP_TEST_ROOT: root };
+}
+
+export function embeddedSnapshotRunner(core: string, workspace: string, work: string, snapshot: string, layout: EmbeddedLayoutOptions = {}) {
   const config = path.join(work, 'user.npmrc'), globalConfig = path.join(work, 'global.npmrc');
   const own = path.join(work, 'store'), key = workspacePackageStoreKey(snapshot);
-  const shared = !!key && !lstatQuiet(own);
-  const store = shared ? path.join(embeddedStateRoot(core, workspace), `store-${key}`) : own;
+  const layoutEnv = layoutEnvironment(core, workspace, layout);
+  // A fixture store keeps the shared store's key marker, lock and offline reuse, only at a shorter fixture path.
+  const fixtureStore = layout.packageStoreRoot !== undefined && !!key;
+  const shared = fixtureStore || !!key && !lstatQuiet(own);
+  const store = fixtureStore ? path.resolve(layout.packageStoreRoot!) : shared ? path.join(embeddedStateRoot(core, workspace), `store-${key}`) : own;
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:npm_|pnpm_|git_|node_(?:options|path|auth_token)$|ssh_(?:auth_sock|askpass)$|corepack_npm_)/i.test(key)));
-  const env = { ...inherited, GIT_CEILING_DIRECTORIES: snapshot, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', COREPACK_ENABLE_PROJECT_SPEC: '1', COREPACK_ENABLE_STRICT: '1', XRB_CORE: canonicalFuturePath(core), XRB_PLUGIN_API: pluginApiPath(core), XRB_HOME: snapshot, XRB_PROJECTS_HOME: snapshot, XRB_TEST_ROOT: path.join(workspace, 'build', 'tests', inputHash(work).slice(0, 16)),
-    APP_TEST_SUPPORT: canonicalFuturePath(core), APP_TEST_ROOT: path.join(workspace, 'build', 'tests', inputHash(work).slice(0, 16)),
-    npm_config_userconfig: config, npm_config_globalconfig: globalConfig, npm_config_store_dir: store, npm_config_enable_pre_post_scripts: 'false' };
+  const env = { ...inherited, GIT_CEILING_DIRECTORIES: snapshot, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', COREPACK_ENABLE_PROJECT_SPEC: '1', COREPACK_ENABLE_STRICT: '1', XRB_CORE: canonicalFuturePath(core), XRB_PLUGIN_API: pluginApiPath(core), XRB_HOME: snapshot, XRB_PROJECTS_HOME: snapshot,
+    APP_TEST_SUPPORT: canonicalFuturePath(core), ...embeddedTestEnvironment(workspace, work),
+    npm_config_userconfig: config, npm_config_globalconfig: globalConfig, npm_config_store_dir: store, npm_config_enable_pre_post_scripts: 'false', ...layoutEnv };
   const pnpm = async (ctx: JobContext, args: string[], cwd: string) => {
     assertWritablePath(core, workspace, cwd);
     if (process.platform === 'win32') await ctx.run('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd, env });

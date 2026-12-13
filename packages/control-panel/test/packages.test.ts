@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { PackageList, packageOutput, readZipEntry, versionFolder } from '../src/packages.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('lists zips with their identity, caches by size and time', async () => {
-  const out = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-out-'));
+test('lists zips with their identity, caches by size and time', async t => {
+  const out = await temporaryDirectory(t, { prefix: 'panel-out' });
   await fs.mkdir(path.join(out, 'desktop'));
   await fs.mkdir(path.join(out, 'cx'));
   await fs.writeFile(path.join(out, 'desktop', 'Demo App.zip'), 'zip-a');
@@ -49,8 +49,8 @@ test('reads package.json of a real package zip with Windows tar', { skip: proces
   assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
 });
 
-test('versions publish into their own folders beside the earlier flat layout: both listed, counted, deletable', async () => {
-  const out = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-out-'));
+test('versions publish into their own folders beside the earlier flat layout: both listed, counted, deletable', async t => {
+  const out = await temporaryDirectory(t, { prefix: 'panel-out' });
   const station = path.join(out, 'station');
   await fs.mkdir(path.join(station, '0.1.1'), { recursive: true }); await fs.mkdir(path.join(station, '0.1.2'));
   await fs.mkdir(path.join(station, '.delivery-x')); await fs.mkdir(path.join(station, 'notes'));

@@ -6,14 +6,14 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 /** Hands' choice of the built-in synthetic provider, which runs on Desktop only. */
 const chooseSynthetic = async (core: string, workspace: string) =>
   saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);
 
-test('Apps Input shows Hands in option and summary, persists hand, and hides it while keeping it saved once unavailable', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'apps-hands-label-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+test('Apps Input shows Hands in option and summary, persists hand, and hides it while keeping it saved once unavailable', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'apps-hands-label' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const dir = path.join(workspace, 'projects/unsorted/example'); await fs.mkdir(dir, { recursive: true }); await fs.mkdir(core);
   const file = path.join(dir, 'xrb-project.json');
   await fs.writeFile(file, JSON.stringify({ name: 'Example', kind: 'app', entry: 'dist', display: 'desktop', inputs: ['hand'] }));
@@ -48,12 +48,11 @@ test('Apps Input shows Hands in option and summary, persists hand, and hides it 
       for (let i = 0; i < 100 && await evaluate('inputSaveStatus===null'); i++) await sleep(30);
       assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).inputs, ['mouse', 'keyboard', 'hand'], 'the hidden Hands choice stays saved');
     });
-  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });
 
-test('Apps Input offers Hands per platform: a Desktop-only provider is hidden on Browser and the saved Hand input returns on Desktop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'apps-hands-platform-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+test('Apps Input offers Hands per platform: a Desktop-only provider is hidden on Browser and the saved Hand input returns on Desktop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'apps-hands-platform' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const dir = path.join(workspace, 'projects/unsorted/example'); await fs.mkdir(dir, { recursive: true }); await fs.mkdir(core);
   const file = path.join(dir, 'xrb-project.json');
   const write = (target?: 'webxr') => fs.writeFile(file, JSON.stringify({ name: 'Example', kind: 'app', entry: 'dist', display: 'desktop', ...(target ? { target } : {}), inputs: ['mouse', 'hand'] }));
@@ -78,5 +77,5 @@ test('Apps Input offers Hands per platform: a Desktop-only provider is hidden on
       await evaluate(`document.querySelector('#settings [name="inputs"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
       assert.equal(await evaluate(`[...document.querySelectorAll('[role="option"]')].some(e=>e.textContent.trim()==='Hands')`), true, 'Desktop offers Hands again');
     });
-  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

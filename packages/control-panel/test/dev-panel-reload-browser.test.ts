@@ -6,17 +6,17 @@ import { createServer, type PanelServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { PANEL_DIR, REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const browser = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
 
 /** A development panel that serves and watches a copy of the panel's ui folder, so a test can save its files. */
 async function developmentPanel(t: { after(fn: () => Promise<void>): void }, name: string, developerMode = true, realCore = false): Promise<{ panel: PanelServer; ui: string }> {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, `.artifacts/${name}-`)), ui = path.join(root, 'ui');
+  const root = await temporaryDirectory(t, { prefix: name }), ui = path.join(root, 'ui');
   await fs.cp(path.join(PANEL_DIR, 'ui'), ui, { recursive: true });
   const port = await freePort(), panel = createServer({ repo: realCore ? REPO : path.join(root, 'core'), workspace: path.join(root, 'workspace'), port, developerMode, uiDir: ui });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  onTeardown(t, () => panel.close());
   return { panel, ui };
 }
 

@@ -7,10 +7,10 @@ import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext, mode = 'enabled', realRepo = false) {
-  const artifacts = path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'app-debug-'));
+  const root = await temporaryDirectory(t, { prefix: 'app-debug' });
   const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(repo);
   if (mode !== 'absent') {
@@ -30,9 +30,9 @@ async function fixture(t: TestContext, mode = 'enabled', realRepo = false) {
     status: async () => ({ state: 'unpublished', selectedUrl: 'https://example.test/apps/sample/' }),
     publish: async () => { throw Error('No publication permitted'); }, unpublish: async () => { throw Error('No publication permitted'); } } }], problems: [] };
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  t.after(async () => {
+  onTeardown(t, async () => {
     (server.panel.runner as any).s = { ...server.panel.runner.state(), phase: 'idle' };
-    await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+    await server.close();
   });
   return server;
 }

@@ -3,9 +3,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runProcess, type JobContext } from '../src/jobs.ts';
-import { embeddedSnapshotRunner, embeddedStateRoot, packageStoreKey, PACKAGE_STORE_COMPLETE } from '../src/embedded-inputs.ts';
+import { embeddedSnapshotRunner, embeddedStateRoot, embeddedTestEnvironment, inheritedTestRun, packageStoreKey, PACKAGE_STORE_COMPLETE } from '../src/embedded-inputs.ts';
 
 const MANAGER = 'pnpm@9.15.9';
 const corepack = (args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env) => process.platform === 'win32'
@@ -17,9 +17,7 @@ const corepack = (args: string[], cwd: string, env: NodeJS.ProcessEnv = process.
  * network. Each `generation` copies it into a new working generation, as prepareEmbeddedSnapshot does.
  */
 async function fixture(t: TestContext) {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'package-store-')), core = path.join(root, 'core'), workspace = path.join(root, 'user'), template = path.join(root, 'template');
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'package-store' }), core = path.join(root, 'core'), workspace = path.join(root, 'user'), template = path.join(root, 'template');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   await write(path.join(core, 'embedded/package.json'), { private: true, packageManager: MANAGER });
   const dependency = path.join(root, 'dependency');
@@ -228,4 +226,54 @@ test('pnpm\'s in-progress files are not store damage; a lock left by a stopped p
   assert.ok(lines.some(line => /Removed a leftover lock/.test(line)));
   await assert.rejects(lockPackageStore(f.store, { line() {} }, { wait: false }), /in use by an install/);
   await release();
+});
+
+test('embedded tests honor scratch without moving services', async t => {
+  const f = await fixture(t);
+  const generation = await f.generation();
+  const run = path.join(path.dirname(f.core), 'r-abc123'); await fs.mkdir(run);
+  const marker = (token: string) => fs.writeFile(path.join(run, '.xrb-run.json'), JSON.stringify({ purpose: 'xr-build-test-run', version: 1, token }));
+  await marker('token-1');
+  const managed = { ...process.env, XRB_TEST_ROOT: run, XRB_TEST_RUN: 'token-1' };
+  assert.deepEqual(inheritedTestRun(managed), { root: path.resolve(run), token: 'token-1' });
+  const forwarded = embeddedTestEnvironment(f.workspace, generation.work, managed);
+  for (const key of ['XRB_TEST_ROOT', 'APP_TEST_ROOT', 'TEMP', 'TMP', 'TMPDIR'] as const) assert.equal(forwarded[key], path.resolve(run), key);
+  assert.equal(forwarded.XRB_TEST_RUN, 'token-1');
+  // A forged or stale token, a missing marker or a relative root keeps the generation's durable test root.
+  for (const env of [{ ...managed, XRB_TEST_RUN: 'other' }, { ...managed, XRB_TEST_ROOT: 'relative' }, { ...managed, XRB_TEST_RUN: '' }]) {
+    const durable = embeddedTestEnvironment(f.workspace, generation.work, env);
+    assert.equal(path.basename(path.dirname(durable.XRB_TEST_ROOT)), 'tests');
+    assert.ok(durable.XRB_TEST_ROOT.startsWith(path.join(f.workspace, 'build')));
+    assert.equal(durable.TEMP, undefined);
+  }
+  await marker('token-2');
+  assert.equal(inheritedTestRun(managed), null, 'the marker must carry the inherited token');
+  // The package store and the installed snapshot stay where non-test runs keep them.
+  assert.equal(generation.runner.env.npm_config_store_dir, f.store);
+  assert.ok(!generation.runner.env.npm_config_store_dir.startsWith(run));
+});
+
+test('a fixture-scoped package store and virtual-store cap stay inside the test workspace', { timeout: 240_000 }, async t => {
+  const f = await fixture(t);
+  const first = await f.generation(), fixtureStore = path.join(f.workspace, 's');
+  const layout = { packageStoreRoot: fixtureStore, virtualStoreDirMaxLength: 60 };
+  const runner = embeddedSnapshotRunner(f.core, f.workspace, first.work, first.snapshot, layout);
+  assert.equal(runner.env.npm_config_store_dir, fixtureStore, 'the fixture store replaces store-<key> for this fixture only');
+  assert.equal(runner.env.npm_config_virtual_store_dir_max_length, '60', 'forwarded past the inherited npm_ filter');
+  const commands: string[][] = [];
+  await runner.install(f.job([], commands));
+  assert.equal(await f.installed(first.snapshot), 'module.exports = "original package content";\n');
+  assert.equal(JSON.parse(await fs.readFile(path.join(fixtureStore, PACKAGE_STORE_COMPLETE), 'utf8')).key, f.key, 'the key marker is kept');
+  await assert.rejects(fs.access(f.store), 'the shared store-<key> default is not created');
+  for (const name of await fs.readdir(path.join(first.snapshot, 'node_modules/.pnpm'))) assert.ok(name.length <= 60, name);
+  // A second generation reuses the complete fixture store offline, as the shared store would.
+  const second = await f.generation(), offline: string[][] = [];
+  await embeddedSnapshotRunner(f.core, f.workspace, second.work, second.snapshot, layout).install(f.job([], offline));
+  assert.ok(offline.at(-1)!.join(' ').includes('--offline'));
+  // Production callers pass no layout: their environment does not change.
+  assert.equal(first.runner.env.npm_config_store_dir, f.store);
+  assert.equal(first.runner.env.npm_config_virtual_store_dir_max_length, undefined);
+  for (const bad of [{ packageStoreRoot: path.join(path.dirname(f.workspace), 'outside') }, { packageStoreRoot: f.workspace }, { packageStoreRoot: 'relative' }, { virtualStoreDirMaxLength: 7 }]) {
+    assert.throws(() => embeddedSnapshotRunner(f.core, f.workspace, first.work, first.snapshot, bad), /fixture package store|virtualStoreDirMaxLength/);
+  }
 });

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { REPO } from '../src/env.ts';
@@ -40,9 +41,7 @@ async function serviceModules(runtime: string): Promise<string[]> {
 }
 
 test('every bundled plugin service module imports from a narrowed component generation of the real core', { timeout: 600_000 }, async t => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'component-real-')), core = path.join(root, 'core'), user = path.join(root, 'user');
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'component-real' }), core = path.join(root, 'core'), user = path.join(root, 'user');
   const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'embedded', 'packages', 'tools/fetch-deps/deps.lock.json', 'package.json', 'pnpm-lock.yaml'], { cwd: REPO, encoding: 'utf8' }).split('\0').filter(Boolean);
   for (const relative of files) {
     const from = path.join(REPO, relative), to = path.join(core, relative);

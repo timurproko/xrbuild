@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { readHandsState } from '../src/hands-state.ts';
 import { LiveHands } from '../src/hands-live.ts';
@@ -12,12 +13,11 @@ import { decodeMessage } from '@app/runtime';
 import { handsMessage } from '@app/runtime/testing';
 
 test('correction reuses layer controls, stays Off by default and saves without capture or altering mesh/adjustment drafts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const parent = process.env.XRB_TEST_ROOT ?? '.artifacts'; await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'correction-browser-')), core = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'correction-browser' }), core = path.resolve(import.meta.dirname, '../../..');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
   await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
-  t.after(async () => { await app.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  onTeardown(t, () => app.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};` });
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-correction-selector] option[value="core/experimental-refiner"]')`);
@@ -41,8 +41,7 @@ test('correction reuses layer controls, stays Off by default and saves without c
 });
 
 test('checked correction drives the same app/Hands pose and the existing raw checkbox only changes drawing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const parent = process.env.XRB_TEST_ROOT ?? '.artifacts'; await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'correction-compare-')), core = path.resolve(import.meta.dirname, '../../..'), plugin = path.join(workspace, 'plugins/example');
+  const workspace = await temporaryDirectory(t, { prefix: 'correction-compare' }), core = path.resolve(import.meta.dirname, '../../..'), plugin = path.join(workspace, 'plugins/example');
   await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Example', type: 'plugin', version: '1.0.0', handCorrection: { version: 1, id: 'clean', label: 'Example correction', module: 'main.js', settingsVersion: 1, filteringPolicy: 'pre-filter', settings: [] } }));
   await fs.writeFile(path.join(plugin, 'main.js'), `export default {filteringPolicy:'pre-filter',create(){return {process(c){return {version:1,token:c.token,hands:c.hands.map(h=>({id:h.id,handedness:h.handedness,keypoints:h.keypoints.map((p,j)=>j===8?[p[0]+.015,p[1],p[2]]:p),provenance:h.keypoints.map((p,j)=>({kind:j===8?'constrained':'unchanged',reason:'fixture',residualM:null}))}))}},sample(){throw Error('unused')},reset(){},dispose(){}}}};`);
@@ -52,7 +51,7 @@ test('checked correction drives the same app/Hands pose and the existing raw che
   const live = new LiveHands(handProfile(), 'a'.repeat(64)); panel.liveHands = live;
   const descriptor = await panel.correctionArtifacts.prepare(core, workspace, { version: 1, selected: { owner: 'workspace:example', id: 'clean' }, settings: {} }, live.envelope.runId, 'core/test', `http://127.0.0.1:${port}`);
   assert.equal(descriptor.problem, undefined);
-  t.after(async () => { await app.close(); live.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  onTeardown(t, async () => { await app.close(); live.close(); });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-correction-selector] option[value="workspace:example/clean"]')`);

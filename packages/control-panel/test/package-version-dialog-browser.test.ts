@@ -7,14 +7,14 @@ import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import type { JobContext } from '../src/jobs.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // Build with a version that is already packaged asks one plain question: Cancel or a red Delete, Cancel focused so Enter
 // never deletes. Delete sends the same build again with the delete confirmation, and the open progress dialog follows
 // that job; Cancel closes everything and sends nothing more. The question covers the progress dialog behind it.
-test('the "Version already packaged" dialog: Cancel or a red Delete; Delete continues the build, Cancel changes nothing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'package-version-dialog-'));
+test('the "Version already packaged" dialog: Cancel or a red Delete; Delete continues the build, Cancel changes nothing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'package-version-dialog' });
   const project = path.join(workspace, 'projects/Apps/progress');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Progress', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
@@ -116,6 +116,5 @@ test('the "Version already packaged" dialog: Cancel or a red Delete; Delete cont
     finish?.();
     await server.panel.jobs.wait(job);
     await server.close();
-    await fs.rm(workspace, { recursive: true, force: true });
   }
 });

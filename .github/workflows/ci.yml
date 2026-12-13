@@ -168,7 +168,7 @@ jobs:
       - run: cmake --build .artifacts/mesh-supervisor --config Release
       - run: corepack install
       # The package's own test command plus the shard: node splits the sorted file list by index, each file once.
-      - run: node --test --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
+      - run: node ../../tools/test-runner/run.mjs -- --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
         working-directory: packages/control-panel
 
   embedded:
@@ -191,9 +191,9 @@ jobs:
           $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $browser) { throw 'An existing browser is required for embedded calibration UI checks' }
           $env:XRB_TEST_BROWSER = $browser
-          pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci
+          node tools/test-runner/run.mjs --exec -- pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci
       # Compiles both synthetic origins against the public ABI header without CEF, devices or private assets.
-      - run: node --test --test-concurrency=1 packages/control-panel/test/native-build.fixture.ts packages/control-panel/test/embedded-workflows.fixture.ts packages/control-panel/test/service-artifacts.test.ts packages/control-panel/test/package-staging.test.ts packages/control-panel/test/project-provider-settings.test.ts packages/control-panel/test/cache-maintenance.test.ts
+      - run: node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/native-build.fixture.ts packages/control-panel/test/embedded-workflows.fixture.ts packages/control-panel/test/service-artifacts.test.ts packages/control-panel/test/package-staging.test.ts packages/control-panel/test/project-provider-settings.test.ts packages/control-panel/test/cache-maintenance.test.ts
 
   public-build:
     name: Public build targets and leak gates
@@ -218,7 +218,7 @@ jobs:
           if (-not $browser) { throw 'An existing browser is required for the shared prerequisite view checks' }
           $env:XRB_TEST_BROWSER = $browser
           New-Item -ItemType Directory -Force $env:XRB_TEST_ROOT | Out-Null
-          node --test --test-concurrency=1 packages/control-panel/test/browser-launch.test.ts packages/control-panel/test/user-prerequisite.test.ts packages/control-panel/test/setup-adapters.test.ts packages/control-panel/test/setup-help.test.ts packages/control-panel/test/setup-file-row-browser.test.ts packages/control-panel/test/run-header-layout-browser.test.ts packages/control-panel/test/panel-extensions-browser.test.ts packages/control-panel/test/session-closed-browser.test.ts packages/control-panel/test/design-gallery-browser.test.ts packages/control-panel/test/prerequisite-view-browser.test.ts packages/control-panel/test/prerequisite-delivery.test.ts packages/control-panel/test/prerequisite-foundation.test.ts packages/control-panel/test/hand-mesh-setup-browser.test.ts
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/browser-launch.test.ts packages/control-panel/test/user-prerequisite.test.ts packages/control-panel/test/setup-adapters.test.ts packages/control-panel/test/setup-help.test.ts packages/control-panel/test/setup-file-row-browser.test.ts packages/control-panel/test/run-header-layout-browser.test.ts packages/control-panel/test/panel-extensions-browser.test.ts packages/control-panel/test/session-closed-browser.test.ts packages/control-panel/test/design-gallery-browser.test.ts packages/control-panel/test/prerequisite-view-browser.test.ts packages/control-panel/test/prerequisite-delivery.test.ts packages/control-panel/test/prerequisite-foundation.test.ts packages/control-panel/test/hand-mesh-setup-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-foundation
       - name: Bounded Run declaration wiring
@@ -239,10 +239,10 @@ jobs:
           $env:XRB_TEST_BROWSER = $browser
           $env:XRB_CORE = (Get-Location).Path
           $env:XRB_PLUGIN_API = Join-Path $env:XRB_CORE 'packages/plugin-api/index.ts'
-          corepack pnpm --dir embedded/plugins/hand-recorder test
+          node tools/test-runner/run.mjs --exec -- corepack pnpm --dir embedded/plugins/hand-recorder test
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/recorder-browser
-      - run: node --test --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
+      - run: node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/public-build-gate
       - name: Upload gate diagnostics on failure
@@ -282,20 +282,20 @@ jobs:
       - run: cmake --build .artifacts/provider-session --config Release
       - run: .artifacts/provider-session/Release/acquisition-tests.exe
       - run: .artifacts/provider-session/Release/provider-frame-tests.exe
-      - run: node --test packages/control-panel/test/hand-provider-worker.test.ts packages/control-panel/test/hand-session-selection.test.ts packages/control-panel/test/hand-worker-transport.test.ts packages/control-panel/test/hand-session.test.ts
+      - run: node tools/test-runner/run.mjs -- packages/control-panel/test/hand-provider-worker.test.ts packages/control-panel/test/hand-session-selection.test.ts packages/control-panel/test/hand-worker-transport.test.ts packages/control-panel/test/hand-session.test.ts
         env:
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
           XRB_TEST_PROVIDER_SUPERVISOR: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-supervisor.exe
           XRB_TEST_PROVIDER_WORKER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-session-test.exe
           XRB_TEST_PROVIDER_DLL: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb_session_test.dll
-      - run: node --test packages/control-panel/test/hand-acquisition.test.ts
+      - run: node tools/test-runner/run.mjs -- packages/control-panel/test/hand-acquisition.test.ts
         env:
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
           XRB_TEST_ACQUISITION_CHILD: ${{ github.workspace }}/.artifacts/provider-session/Release/acquisition-tests.exe
       # Same user-cache path as installed-product consumers; no source-local host build or private workspace.
       - run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- cmd.exe /d /s /c "pnpm host --workspace=.artifacts/native-ci --core-only --tests"
       - name: Real Desktop and station first-run packages in both Embed modes
-        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test --test-concurrency=1 packages/control-panel/test/prerequisite-built-package.fixture.ts
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/prerequisite-built-package.fixture.ts
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
@@ -309,14 +309,14 @@ jobs:
       - name: Native prerequisite help declaration corpus
         run: node native/prerequisite-tests/help-link-parity.mjs .artifacts/prerequisite-native/Release/prerequisite-tests.exe "${{ runner.temp }}/prerequisite-help"
       - name: Native prerequisite immutable external help bridge
-        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node native/prerequisite-tests/dialog-help.fixture.mjs
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs --exec -- node native/prerequisite-tests/dialog-help.fixture.mjs
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
           XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-help
       # The ordinary managed host build also produced the real shared-dialog harness.
       # Resolve its immutable runtime read-only; do not create a second host build recipe.
-      - run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test --test-concurrency=1 packages/control-panel/test/isolated-windows.test.ts packages/control-panel/test/prerequisite-native.fixture.ts
+      - run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/isolated-windows.test.ts packages/control-panel/test/prerequisite-native.fixture.ts
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
@@ -324,17 +324,17 @@ jobs:
       # Keep the real package acceptance ahead of independent live-session checks;
       # their earlier failures must not prevent this lane's actual artifact exercise.
       - name: Published app mesh admission and real CEF transport
-        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test --test-concurrency=1 packages/control-panel/test/published-mesh-cef.fixture.ts
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/published-mesh-cef.fixture.ts
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_ROOT: ${{ runner.temp }}/published-app-mesh
       - name: Ordered recorded-input actual CEF consumer boundary
-        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test --test-concurrency=1 packages/control-panel/test/recorded-input-cef.fixture.ts
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/recorded-input-cef.fixture.ts
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_ROOT: ${{ runner.temp }}/recorded-input-cef
       - name: Delivered Desktop input actual windowless CEF source
-        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test --test-concurrency=1 packages/control-panel/test/delivered-input-native.fixture.ts
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/delivered-input-native.fixture.ts
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_ROOT: ${{ runner.temp }}/delivered-input-native
@@ -345,7 +345,7 @@ jobs:
           if (-not $browser) { throw 'An existing browser is required for isolated live-session checks' }
           $env:XRB_TEST_BROWSER = $browser
           New-Item -ItemType Directory -Force $env:XRB_TEST_ROOT | Out-Null
-          & $env:XRB_TEST_DESKTOP_RUNNER -- node --test --test-concurrency=1 packages/control-panel/test/hand-session-browser.test.ts packages/control-panel/test/hands-live-page.test.ts
+          & $env:XRB_TEST_DESKTOP_RUNNER -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/hand-session-browser.test.ts packages/control-panel/test/hands-live-page.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/hands-live-session-state
           XRB_TEST_PROVIDER_WORKER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-session-test.exe
@@ -353,7 +353,7 @@ jobs:
           XRB_TEST_PROVIDER_DLL: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb_session_test.dll
       - run: pnpm host --workspace=.artifacts/native-ci --plugins-only
       - name: Package the compiled host and bundled provider
-        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test packages/control-panel/test/native-package.fixture.ts
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- packages/control-panel/test/native-package.fixture.ts
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_ROOT: ${{ runner.temp }}/native-package-checks

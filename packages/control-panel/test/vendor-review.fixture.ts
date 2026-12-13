@@ -1,15 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import type { TestContext } from 'node:test';
 import { digest } from '../src/package-content.ts';
 import { readPluginPayload } from '../src/plugin-payload.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 export async function reviewFixture(t: TestContext, data: Buffer | string = 'supplier library') {
-  const scratch = process.env.XRB_TEST_ROOT ?? os.tmpdir();
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'vendor-review-'));
-  t.after(() => fs.rm(root, { force: true, recursive: true }));
+  const root = await temporaryDirectory(t, { prefix: 'vendor-review' });
   const write = async (relative: string, value: any) => {
     const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)); return file;

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { hostPaths } from '../src/host-artifacts.ts';
 import { prerequisiteProducerFingerprint, REVIEWED_PREREQUISITE_PRODUCER, assertManagedPrerequisiteProducer, writePrerequisiteHostMetadata } from '../src/prerequisite-producer.ts';
 import { assertPrerequisiteHost } from '../src/prerequisite-support.ts';
@@ -10,8 +11,7 @@ import { buildPrerequisiteResources } from '../src/prerequisite-resources.ts';
 
 test('enrolled native source and recipe identity is explicit and copied metadata cannot grant support', async t => {
   assert.equal(await prerequisiteProducerFingerprint(REPO), REVIEWED_PREREQUISITE_PRODUCER);
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO,'.artifacts'); await fs.mkdir(scratch,{recursive:true});
-  const root=await fs.mkdtemp(path.join(scratch,'producer-proof-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const root=await temporaryDirectory(t,{prefix:'producer-proof'});
   const artifacts={'app-host.exe':'HOST','mesh-supervisor.exe':'SUPERVISOR'}, hashes:Record<string,string>={};
   const {createHash}=await import('node:crypto');
   for(const [name,text] of Object.entries(artifacts)){await fs.writeFile(path.join(root,name),text);hashes[name]=createHash('sha256').update(text).digest('hex');}
@@ -42,8 +42,7 @@ test('enrolled native source and recipe identity is explicit and copied metadata
 // Rebuild ends with this step (host-build.ts): once the source pin matches, it also builds the audited setup resources, so
 // a re-pinned producer with a stale AUDITED_SETUP_RESOURCES fails every Rebuild. Both pins must move together.
 test('the Rebuild metadata step succeeds on this tree: the producer pin and the audited setup resources agree', async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const runtime = await fs.mkdtemp(path.join(scratch, 'rebuild-metadata-')); t.after(() => fs.rm(runtime, { recursive: true, force: true }));
+  const runtime = await temporaryDirectory(t, { prefix: 'rebuild-metadata' });
   for (const name of ['app-host.exe', 'mesh-supervisor.exe']) await fs.writeFile(path.join(runtime, name), name);
   await writePrerequisiteHostMetadata(REPO, runtime);
   const metadata = JSON.parse(await fs.readFile(path.join(runtime, 'host-prerequisites.json'), 'utf8'));

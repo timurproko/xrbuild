@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import os from 'node:os';
-import { register } from 'node:module';
+import { createRequire, register } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { after } from 'node:test';
 import { panelFixture } from './panel-fixture.mjs';
 // @ts-ignore browser modules without type declarations
@@ -18,16 +18,15 @@ import { createCards, CORE_TOPICS, defaultReason, formatValue } from '../browser
 import { libraryGroups } from '../browser/board.mjs';
 import { FakeDocument } from './fake-dom.mjs';
 
-const parent = process.env.XRB_TEST_ROOT ?? os.tmpdir();
-await fs.mkdir(parent, { recursive: true });
-const httpWorkspace = await fs.mkdtemp(path.join(parent, 'debug-charts-'));
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
+const httpWorkspace = await temporaryDirectory(undefined, { prefix: 'debug-charts' });
 const httpPanel = await panelFixture(httpWorkspace);
-after(async () => { await httpPanel.close(); await fs.rm(httpWorkspace, { recursive: true, force: true }); });
+after(async () => { await httpPanel.close(); });
 register(new URL('./http-loader.mjs', import.meta.url));
 let charts;
 try { charts = await import(httpPanel.base + '/charts/index.js'); }
-catch (error) { await httpPanel.close(); await fs.rm(httpWorkspace, { recursive: true, force: true }); throw error; }
-async function scratch(name: string) { await fs.mkdir(parent, { recursive: true }); return fs.mkdtemp(path.join(parent, `${name}-`)); }
+catch (error) { await httpPanel.close(); throw error; }
 
 // ---- presets
 
@@ -49,7 +48,7 @@ test('built-in presets, validation and reset keep user presets', () => {
   assert.equal(reset.defaultPreset, 'mine-2');
 });
 
-test('built-in Performance and System presets are the shipped defaults; edited presets keep theirs', async () => {
+test('built-in Performance and System presets are the shipped defaults; edited presets keep theirs', async t => {
   const builtins = Object.fromEntries(presets.defaultPresets().presets.map((p: any) => [p.id, p.cards]));
   assert.deepEqual(builtins.performance, ['core.frame', 'core.renderer', 'core.session', 'core.machine']);
   assert.deepEqual(builtins.everything, [{ id: 'core.system', topic: 'core.system', width: 'fill' }]);
@@ -57,20 +56,18 @@ test('built-in Performance and System presets are the shipped defaults; edited p
   assert.deepEqual(presets.defaultPresets().overlay, { position: 'bottom', opacity: 0.35, size: 'medium' });
   for (const topic of ['core.machine', 'core.renderer', 'core.system']) assert.ok(CORE_TOPICS[topic], `${topic} is in the library before an app runs`);
   // A presets file saved before this change (Performance edited to frame and session) reads back unchanged.
-  const dir = await scratch('debug-presets-edited');
-  try {
-    const before = { version: 1, defaultPreset: 'performance', presets: [
-      { id: 'performance', name: 'Performance', cards: ['core.session', 'core.frame'] },
-      { id: 'everything', name: 'Everything', cards: ['core.frame', 'core.session', 'core.cameras'] },
-    ] };
-    await fs.writeFile(path.join(dir, 'presets.json'), JSON.stringify(before));
-    const store = createPresetStore(dir);
-    const read = await store.read();
-    assert.deepEqual(read.document.presets.map((p: any) => [p.id, p.cards]), before.presets.map(p => [p.id, p.cards]));
-    // Reset to defaults applies the new built-ins.
-    const reset = await store.reset(read.revision);
-    assert.deepEqual(reset.document.presets.find((p: any) => p.id === 'performance').cards, builtins.performance);
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  const dir = await temporaryDirectory(t, { prefix: 'debug-presets-edited' });
+  const before = { version: 1, defaultPreset: 'performance', presets: [
+    { id: 'performance', name: 'Performance', cards: ['core.session', 'core.frame'] },
+    { id: 'everything', name: 'Everything', cards: ['core.frame', 'core.session', 'core.cameras'] },
+  ] };
+  await fs.writeFile(path.join(dir, 'presets.json'), JSON.stringify(before));
+  const store = createPresetStore(dir);
+  const read = await store.read();
+  assert.deepEqual(read.document.presets.map((p: any) => [p.id, p.cards]), before.presets.map(p => [p.id, p.cards]));
+  // Reset to defaults applies the new built-ins.
+  const reset = await store.reset(read.revision);
+  assert.deepEqual(reset.document.presets.find((p: any) => p.id === 'performance').cards, builtins.performance);
 });
 
 test('presets menu edits: add, rename, duplicate, delete', () => {
@@ -147,43 +144,41 @@ test('old presets gain overlay defaults; overlay edits and duplicates survive va
 
 // ---- store
 
-test('preset store: defaults, atomic writes, conflicts, corrupt files and interrupted saves', async () => {
-  const dir = await scratch('debug-presets');
-  try {
-    const store = createPresetStore(dir);
-    const first = await store.read();
-    assert.equal(first.revision, 'missing');
-    assert.deepEqual(first.document, presets.defaultPresets());
-    await assert.rejects(fs.stat(path.join(dir, 'presets.json')), /ENOENT/, 'reading never creates the file');
-    const edited = presets.setCards(first.document, 'performance', ['core.session', 'core.frame']);
-    const saved = await store.write(edited, first.revision);
-    assert.deepEqual(saved.document, edited);
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'presets.json'), 'utf8')), edited);
-    await assert.rejects(store.write(first.document, first.revision), (e: any) => e.status === 409);
-    await assert.rejects(store.write({ version: 1 }, saved.revision), /Invalid debug presets/);
+test('preset store: defaults, atomic writes, conflicts, corrupt files and interrupted saves', async t => {
+  const dir = await temporaryDirectory(t, { prefix: 'debug-presets' });
+  const store = createPresetStore(dir);
+  const first = await store.read();
+  assert.equal(first.revision, 'missing');
+  assert.deepEqual(first.document, presets.defaultPresets());
+  await assert.rejects(fs.stat(path.join(dir, 'presets.json')), /ENOENT/, 'reading never creates the file');
+  const edited = presets.setCards(first.document, 'performance', ['core.session', 'core.frame']);
+  const saved = await store.write(edited, first.revision);
+  assert.deepEqual(saved.document, edited);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'presets.json'), 'utf8')), edited);
+  await assert.rejects(store.write(first.document, first.revision), (e: any) => e.status === 409);
+  await assert.rejects(store.write({ version: 1 }, saved.revision), /Invalid debug presets/);
 
-    // An interrupted save (the rename never happens) leaves the previous file readable and no staged file.
-    const failing = createPresetStore(dir, { open: fs.open, rename: async () => { throw new Error('power loss'); } });
-    await assert.rejects(failing.write(presets.setCards(edited, 'performance', []), saved.revision), /power loss/);
-    assert.deepEqual((await store.read()).document, edited);
-    assert.deepEqual((await fs.readdir(dir)).filter(f => f.endsWith('.tmp')), []);
+  // An interrupted save (the rename never happens) leaves the previous file readable and no staged file.
+  const failing = createPresetStore(dir, { open: fs.open, rename: async () => { throw new Error('power loss'); } });
+  await assert.rejects(failing.write(presets.setCards(edited, 'performance', []), saved.revision), /power loss/);
+  assert.deepEqual((await store.read()).document, edited);
+  assert.deepEqual((await fs.readdir(dir)).filter(f => f.endsWith('.tmp')), []);
 
-    // A corrupt file reads as the defaults with a problem; the next save keeps a copy and replaces it.
-    await fs.writeFile(path.join(dir, 'presets.json'), '{ not json');
-    const corrupt = await store.read();
-    assert.match(corrupt.problem, /could not be read/);
-    assert.deepEqual(corrupt.document, presets.defaultPresets());
-    const repaired = await store.reset(corrupt.revision);
-    assert.equal(repaired.problem, undefined);
-    assert.equal(await fs.readFile(path.join(dir, 'presets.corrupt.json'), 'utf8'), '{ not json');
+  // A corrupt file reads as the defaults with a problem; the next save keeps a copy and replaces it.
+  await fs.writeFile(path.join(dir, 'presets.json'), '{ not json');
+  const corrupt = await store.read();
+  assert.match(corrupt.problem, /could not be read/);
+  assert.deepEqual(corrupt.document, presets.defaultPresets());
+  const repaired = await store.reset(corrupt.revision);
+  assert.equal(repaired.problem, undefined);
+  assert.equal(await fs.readFile(path.join(dir, 'presets.corrupt.json'), 'utf8'), '{ not json');
 
-    // Reset restores the built-ins and keeps user presets.
-    const added = presets.addPreset(repaired.document, 'Lab', ['core.cameras']);
-    const withUser = await store.write(presets.setCards(added.document, 'everything', []), repaired.revision);
-    const reset = await store.reset(withUser.revision);
-    assert.deepEqual(reset.document.presets.find((p: any) => p.id === 'everything').cards, [{ id: 'core.system', topic: 'core.system', width: 'fill' }]);
-    assert.ok(reset.document.presets.some((p: any) => p.id === 'lab'));
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  // Reset restores the built-ins and keeps user presets.
+  const added = presets.addPreset(repaired.document, 'Lab', ['core.cameras']);
+  const withUser = await store.write(presets.setCards(added.document, 'everything', []), repaired.revision);
+  const reset = await store.reset(withUser.revision);
+  assert.deepEqual(reset.document.presets.find((p: any) => p.id === 'everything').cards, [{ id: 'core.system', topic: 'core.system', width: 'fill' }]);
+  assert.ok(reset.document.presets.some((p: any) => p.id === 'lab'));
 });
 
 // ---- topic client

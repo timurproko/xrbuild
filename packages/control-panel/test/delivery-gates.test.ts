@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test, type TestContext } from 'node:test';
 import { digest } from '../src/package-content.ts';
 import { deliveryFindings, verifyDelivery } from '../src/delivery-gates.ts';
@@ -9,8 +9,7 @@ import { peImports } from '../src/pe-imports.ts';
 import { peFixture } from './pe.fixture.ts';
 
 async function fixture(t: TestContext) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'gates-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'gates' });
   const declared: Record<string, string> = {};
   const write = async (file: string, data: string | Buffer, declare = true) => {
     const destination = path.join(root, file); await fs.mkdir(path.dirname(destination), { recursive: true }); await fs.writeFile(destination, data);

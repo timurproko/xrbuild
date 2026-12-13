@@ -4,13 +4,16 @@ import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import {verifyApkAssets} from '../src/apk-assets.mjs';
 import {buildApk,embedAssets,configureAssetPackaging,ASSET_IGNORE_PATTERN} from '../src/mobile-build.mjs';
 import {assetEntries,zipFixture,unzipFixture} from './zip-fixture.mjs';
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
 async function fixture(t){
- const scratch=process.env.XRB_TEST_ROOT??path.resolve('.artifacts');await fs.mkdir(scratch,{recursive:true});
- const root=await fs.mkdtemp(path.join(scratch,'apk-assets-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const root=await temporaryDirectory(t,{prefix:'apk-assets'});
  const tree=async(name,files)=>{const dir=path.join(root,name),inventory={};for(const[relative,value]of Object.entries(files)){const file=path.join(dir,relative);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,value);inventory[relative]=createHash('sha256').update(value).digest('hex');}return{root:dir,files:inventory};};
  const built=await tree('built',{'app/index.html':'<html>test</html>'});
  const source=await tree('source',{'package.json':JSON.stringify({imports:{'#hidden':'./.hidden/required.js'}}),'.hidden/required.js':'export const hidden=true;','_parts/helper.js':'export const part=1;','vendor/runtime/.compiled/index.js':'export const compiled=1;'});

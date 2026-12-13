@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { peFixture } from './pe.fixture.ts';
 import { stagePackagerInputs } from '../src/package-staging.ts';
 import { stageDesktopPackage } from '@xr-build/desktop-package/testing';
@@ -11,10 +11,7 @@ import { handProfile } from '@app/runtime/core';
 import { stagedHostConfig } from '../src/host-package-config.ts';
 
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'adapter-staging-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'adapter-staging' });
   const write = async (file: string, value: unknown) => { const target = path.join(root, file); await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)); return target; };
   for (const file of ['app-host.exe', 'libcef.dll', 'testpages/test.html', 'test-plugins/test.dll', 'host-tests.exe', '.env', '.git/config', 'plugins/unused/unused.dll']) await write(`runtime/${file}`, file);
   await write('app/index.html', '<html>Public app</html>');

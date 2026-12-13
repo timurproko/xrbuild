@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { containingGitCheckout, defaultDevSnapshotRoot, devPluginStamp, devSnapshotEnv, lockDevSnapshot, prepareDevSnapshot } from '../src/dev-workspace.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT, resolveMeshRuntime } from '../src/hand-mesh-runtime.ts';
@@ -14,12 +13,11 @@ import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
+import { privateSigningPath } from '../src/private-signing-path.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const base = await fs.mkdtemp(path.join(scratch, 'dev-workspace-'));
-  t.after(() => fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const base = await temporaryDirectory(t, { prefix: 'dev-workspace' });
   const source = path.join(base, 'source'), core = path.join(base, 'core'), root = path.join(base, 'snapshot'), sourceUserRoot = path.join(base, 'runtimes');
   const write = async (relative: string, value: unknown) => { const file = path.join(source, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   await fs.mkdir(core); await fs.mkdir(sourceUserRoot);
@@ -96,6 +94,39 @@ test('snapshot skips signing before reads, including aliases, and refresh preser
   const refreshed = await prepareDevSnapshot({ ...f.options, refresh: true });
   await assert.rejects(fs.access(path.join(refreshed.workspace, signing)));
   assert.equal(await originalRead(path.join(refreshed.backup!, 'workspace', signing, 'com.example.dev/secret.json'), 'utf8'), 'dev-only-identity');
+});
+
+test('real source and dev store never enter snapshots or delivery', async t => {
+  const f = await fixture(t), identityHome = path.join(f.base, 'identity-home'), store = path.join(identityHome, 'keys', 'dev', 'v1');
+  // Synthetic canaries only: a source that is itself a home with a store, and the separately captured identity home.
+  await f.write('keys/dev/v1/entries/a1/secret.json', 'synthetic-source-store-secret');
+  await f.write('keys/release/notes.txt', 'ordinary keys sibling');
+  await fs.mkdir(path.join(store, 'entries', 'b2'), { recursive: true });
+  await fs.writeFile(path.join(store, 'entries', 'b2', 'android.keystore'), 'synthetic-dev-key');
+  await fs.writeFile(path.join(store, 'store.json'), '{}');
+  await fs.symlink(store, path.join(f.source, 'alias-to-dev-store'), 'junction');
+  for (const method of ['readFile', 'copyFile', 'open'] as const) {
+    const original = fs[method].bind(fs) as (...args: any[]) => any;
+    t.mock.method(fs, method, (...args: any[]) => {
+      assert.ok(!/\/keys\/dev(?:\/|$)/i.test(String(args[0]).replaceAll('\\', '/')), `must not ${method} development identity storage`);
+      return original(...args);
+    });
+  }
+  const options = { ...f.options, identityHome };
+  const snapshot = await prepareDevSnapshot(options);
+  await assert.rejects(fs.access(path.join(snapshot.workspace, 'keys/dev')));
+  await assert.rejects(fs.access(path.join(snapshot.workspace, 'alias-to-dev-store')));
+  assert.equal(await fs.readFile(path.join(snapshot.workspace, 'keys/release/notes.txt'), 'utf8'), 'ordinary keys sibling');
+  t.mock.restoreAll();
+  // A hardlink alias of a store identity under an ordinary source name is refused, not copied.
+  await fs.link(path.join(store, 'entries', 'b2', 'android.keystore'), path.join(f.source, 'projects', 'unsorted', 'sample', 'dist', 'innocent.bin'));
+  await assert.rejects(prepareDevSnapshot({ ...options, refresh: true }), /aliases private signing material/);
+  // The snapshot cannot be placed in the store, and delivery classification excludes the whole namespace only.
+  await assert.rejects(prepareDevSnapshot({ ...options, root: path.join(identityHome, 'keys', 'dev', 'sandbox') }), /development identity store/);
+  assert.equal(privateSigningPath('home/keys/dev'), true);
+  assert.equal(privateSigningPath('home\\keys\\dev\\v1\\index.json'), true);
+  assert.equal(privateSigningPath('home/keys/release/a.txt'), false);
+  assert.equal(privateSigningPath('home/keys/developer/a.txt'), false);
 });
 
 test('snapshot retains independent copies of authored shared dependency files', async t => {
@@ -314,7 +345,7 @@ test('snapshot Update is refused before plugin services/Git; another panel remai
   const f = await fixture(t), snapshot = await prepareDevSnapshot(f.options);
   const own = createServer({ repo: f.core, workspace: snapshot.workspace, port: await freePort(), devSnapshot: true });
   const other = createServer({ repo: f.core, workspace: f.source, port: await freePort() });
-  t.after(async () => { await own.close(); await other.close(); });
+  onTeardown(t, async () => { await own.close(); await other.close(); });
   for (const panel of [own, other]) await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   own.panel.synchronizePluginServices = async () => { throw Error('Must not reach services'); };
   const response = await fetch(own.url + 'api/update', { method: 'POST', headers: { origin: new URL(own.url).origin, 'content-type': 'application/json' }, body: '{}' });
@@ -372,8 +403,7 @@ test('pnpm metadata and inherited cache overrides cannot target the live workspa
 });
 
 test('the default development snapshot lives outside Git, one per checkout', async (t: TestContext) => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-dev-home-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await temporaryDirectory(t, { prefix: 'xrb-dev-home' });
   const first = defaultDevSnapshotRoot(path.join(home, 'a', 'xrbuild'), home), second = defaultDevSnapshotRoot(path.join(home, 'b', 'xrbuild'), home);
   assert.equal(path.dirname(first), path.join(home, '.xrbuild-dev'));
   assert.match(path.basename(first), /^xrbuild-[0-9a-f]{8}$/);

@@ -5,13 +5,13 @@ import http from 'node:http';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 interface Release { releaseId: string; version: string | null; digest: string; createdMs: number; url?: string }
 
-test('release-capable publishing: Update, version bumps, history, Make live, legacy, Unpublish and responsive keyboard use', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async () => {
-  const root = path.resolve(import.meta.dirname, '../../..'), artifacts = path.join(root, '.artifacts');
-  await fs.mkdir(artifacts, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(artifacts, 'publication-releases-ui-'));
+test('release-capable publishing: Update, version bumps, history, Make live, legacy, Unpublish and responsive keyboard use', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const root = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'publication-releases-ui' });
   const project = path.join(workspace, 'projects/Apps/sample');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   const manifest = { name: 'Sample', kind: 'app', entry: 'dist', target: 'webxr',
@@ -23,6 +23,7 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
   const port = (reserve.address() as { port: number }).port;
   await new Promise<void>(resolve => reserve.close(() => resolve()));
   const panel = createServer({ repo: root, workspace, port });
+  onTeardown(t, () => panel.close());
   const store = { releases: [] as Release[], live: null as string | null, requested: null as string | null, legacy: false, publishes: 0, activations: 0, removals: 0, deletions: 0, failDelete: '' };
   const revision = () => JSON.stringify([store.releases.map(r => r.releaseId), store.live, store.requested]).length.toString(36) + ':' + store.releases.length + ':' + (store.live ?? '-');
   const url = 'https://example.test/apps/sample/';
@@ -382,5 +383,5 @@ ${url}`, 'every publish asks in the same sentence');
       assert.equal(await evaluate(`!!${liveBtn}`), false, 'a legacy deployment without history has no dropdown');
       assert.deepEqual(JSON.parse(await fs.readFile(path.join(project, 'xrb-project.json'), 'utf8')).publication.id, manifest.publication.id, 'identity is untouched');
     });
-  } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });

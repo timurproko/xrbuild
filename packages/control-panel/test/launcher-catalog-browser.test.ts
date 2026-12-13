@@ -7,10 +7,10 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('development Launcher reads the selected panel across ports and recovers without inventory fallback', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(REPO, '.artifacts/launcher-catalog-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'launcher-catalog' });
   const core = path.join(workspace, 'core');
   const project = async (root: string, relative: string, kind = 'app') => {
     const dir = path.join(root, 'projects', relative);
@@ -41,10 +41,9 @@ test('development Launcher reads the selected panel across ports and recovers wi
     </script>`);
   });
   await new Promise<void>(resolve => dev.listen(0, '127.0.0.1', resolve));
-  t.after(async () => {
+  onTeardown(t, async () => {
     await panel.close();
     await new Promise<void>((resolve, reject) => dev.close(error => error ? reject(error) : resolve()));
-    await fs.rm(workspace, { recursive: true, force: true });
   });
   const href = new URL(`http://127.0.0.1:${(dev.address() as { port: number }).port}/`);
   href.searchParams.set('app-panel', panel.url);

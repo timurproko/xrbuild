@@ -5,11 +5,11 @@ import { once } from 'node:events';
 import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('workspace presets import once, reload all editors, retain their check and list only added presets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const scratch = await fs.mkdtemp(path.join(parent, 'preset-menu-'));
+test('workspace presets import once, reload all editors, retain their check and list only added presets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const scratch = await temporaryDirectory(t, { prefix: 'preset-menu' });
   const port = await freePort(), app = createServer({ repo: path.resolve(import.meta.dirname, '../../..'), workspace: path.join(scratch, 'workspace'), port });
   app.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
@@ -123,5 +123,5 @@ test('workspace presets import once, reload all editors, retain their check and 
       assert.equal(await evaluate(`fetch('/api/hands?presetId=${id}').then(r=>r.json()).then(s=>s.profile.sizeFactor)`), 1.4);
       assert.equal(await evaluate(`fetch('/api/hands?presetId=default').then(r=>r.json()).then(s=>s.profile.sizeFactor)`), 1);
     });
-  } finally { await app.close(); await fs.rm(scratch, { recursive: true, force: true }); }
+  } finally { await app.close(); }
 });

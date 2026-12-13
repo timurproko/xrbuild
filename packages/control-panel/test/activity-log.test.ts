@@ -4,9 +4,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { ACTIVITY_KEEP, ACTIVITY_TEXT_MAX, ActivityLog, ActivityRejected, validActivity } from '../src/activity-log.ts';
-import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('activity lines are validated, capped, deduplicated per source and bounded', () => {
   const heard: unknown[] = [];
@@ -47,12 +47,11 @@ function request(port: number, method: string, route: string, body?: string, ori
 }
 
 test('activity routes list, append, refuse foreign or invalid lines, clear, and stream each new line', { timeout: 30000 }, async t => {
-  const artifacts = path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'activity-')), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  const root = await temporaryDirectory(t, { prefix: 'activity' }), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(repo); await fs.mkdir(workspace);
   const port = await freePort(), server = createServer({ repo, workspace, port });
   await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
 
   // The live stream: one `activity` event per appended line.
   const streamed: string[] = [];

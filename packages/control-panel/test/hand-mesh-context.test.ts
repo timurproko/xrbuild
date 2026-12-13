@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { Panel } from '../src/panel.ts';
 import { readHandsState, writeHandsState } from '../src/hands-state.ts';
 import { portableHostConfig } from '../src/package-content.ts';
 import { handPolicyDocument } from '../src/hand-policy-document.ts';
 
 test('saved optional mesh choice does not block preview/publication/offline profiles or leak run metadata', async t => {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'mesh-context-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'mesh-context' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   await fs.mkdir(core); const panel = new Panel(core, workspace, { send() {} } as any);
-  t.after(async () => { await panel.dispose(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, () => panel.dispose());
   const missing = { version: 1, selected: { owner: 'workspace:removed', id: 'surface' }, settings: {} };
   await writeHandsState(core, workspace, (await readHandsState(core, workspace)).revision, () => ({ provider: { owner: 'core', id: 'webxr' }, postprocessing: missing }));
   panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });

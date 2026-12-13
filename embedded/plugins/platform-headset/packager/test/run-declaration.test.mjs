@@ -2,7 +2,7 @@
 // packager factory unchanged; the check is the public one, with Headset's reviewed `headset` compatibility admission.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import {createRequire} from 'node:module';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {test} from 'node:test';
@@ -10,6 +10,8 @@ import {RUN_DECLARATION} from '../src/run-declaration.mjs';
 import {createPackager} from '../src/packager.mjs';
 
 const api=await import(pathToFileURL(process.env.XRB_PLUGIN_API??path.join(process.env.XRB_CORE??path.resolve(import.meta.dirname,'../../../../..'),'packages/plugin-api/index.ts')).href);
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
 test('Headset declares Input, Hand ray and Controller models (summary order) with its conditions, through the public contract',async()=>{
  const checked=api.validateRunDeclaration(RUN_DECLARATION,{admitted:{paths:['headset'],legacyRecords:true}});
@@ -25,7 +27,7 @@ test('Headset declares Input, Hand ray and Controller models (summary order) wit
  assert.ok(Object.isFrozen(RUN_DECLARATION));
 });
 test('the packager factory publishes the declaration without any setup, device or config activity',async t=>{
- const root=await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT??os.tmpdir(),'headset-run-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const root=await temporaryDirectory(t,{prefix:'headset-run'});
  const core=path.join(root,'core'),workspace=path.join(root,'user'),sourceRoot=path.join(core,'embedded/plugins/platform-headset'),config=path.join(workspace,'config/plugins/platform-headset');
  await fs.mkdir(sourceRoot,{recursive:true});await fs.mkdir(config,{recursive:true});
  const before=await fs.readdir(root,{recursive:true});

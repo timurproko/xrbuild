@@ -8,13 +8,12 @@ import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-const parent = path.resolve(import.meta.dirname, '../../../.artifacts');
 const browserOnly = { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 };
 
-test('browser returns from changed source/old route through one non-modal idle restart', browserOnly, async () => {
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'recovery-browser-')), workspace = path.join(root, 'workspace');
+test('browser returns from changed source/old route through one non-modal idle restart', browserOnly, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'recovery-browser' }), workspace = path.join(root, 'workspace');
   await fs.mkdir(path.join(workspace, 'tools'), { recursive: true });
   const catalog = await resolvePluginCatalog(workspace, REPO, true);
   await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: catalog.plugins.filter(plugin => plugin.origin === 'bundled').map(plugin => plugin.key) }));
@@ -24,6 +23,7 @@ test('browser returns from changed source/old route through one non-modal idle r
   await fs.writeFile(module, source('original')); await fs.writeFile(declaration, tools('/fixture/'));
   const port = await freePort(), original = createServer({ workspace, port }), base = `http://127.0.0.1:${port}`;
   let replacement: ReturnType<typeof createServer> | undefined, restartError: unknown, restarts = 0;
+  onTeardown(t, async () => { await original.close(); await replacement?.close(); });
   await original.panel.loadInitialServices(); original.server.listen(port, '127.0.0.1'); await once(original.server, 'listening');
   original.panel.onRestart = () => { restarts++; void (async () => {
     await original.close(); replacement = createServer({ workspace, port });
@@ -47,18 +47,18 @@ test('browser returns from changed source/old route through one non-modal idle r
       assert.notEqual(replacement.panel.instanceId, original.panel.instanceId);
       assert.equal(replacement.panel.runner.state().phase, 'idle'); assert.equal(replacement.panel.jobs.active().length, 0);
     });
-  } finally { await original.close(); await replacement?.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await original.close(); await replacement?.close(); }
 });
 
-test('Apps sidebar embedded labels and inset focus rings fit rows and section boundaries', browserOnly, async () => {
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'sidebar-origin-browser-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+test('Apps sidebar embedded labels and inset focus rings fit rows and section boundaries', browserOnly, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'sidebar-origin-browser' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   for (const [directory, name] of [[path.join(core, 'embedded/projects/core/fixture'), 'Embedded fixture'], [path.join(workspace, 'projects/unsorted/hello'), 'Hello fixture']]) {
     await fs.mkdir(path.join(directory, 'dist'), { recursive: true });
     await fs.writeFile(path.join(directory, 'xrb-project.json'), JSON.stringify({ name, kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
     await fs.writeFile(path.join(directory, 'dist/index.html'), '<h1>Static fixture</h1>');
   }
   const port = await freePort(), panel = createServer({ repo: core, workspace, port });
+  onTeardown(t, () => panel.close());
   panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -77,5 +77,5 @@ test('Apps sidebar embedded labels and inset focus rings fit rows and section bo
         assert.ok(layout.labels.every((text: string) => !/bundled|read-only/i.test(text))); assert.ok(layout.labels.some((text: string) => text.includes('embedded')));
       }
     });
-  } finally { await panel.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await panel.close(); }
 });

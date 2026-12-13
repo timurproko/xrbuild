@@ -14,6 +14,9 @@ import { projectStateKey } from './project-run-settings.ts';
 import { privateSigningPath } from './private-signing-path.ts';
 import { signingFileIndex, combineSigningIndexes, copyCheckedInput, type SigningFileIndex } from './private-signing-files.ts';
 import { MESH_RUNTIME_RECEIPT, meshUserRoot } from './hand-mesh-runtime.ts';
+import { developmentIdentityNamespace, developmentIdentityRoot, developmentLineage } from './dev-identity-store.ts';
+import { preserveLegacyDevIdentities } from './dev-identity-migration.ts';
+import { pruneBackupsForRefresh } from './dev-sandbox-cleanup.ts';
 export { defaultDevSnapshotRoot } from '@xr-build/dev-panel';
 
 const snapshotIndexes = new AsyncLocalStorage<Map<string, Promise<SigningFileIndex>>>();
@@ -55,6 +58,7 @@ const inside = (root: string, file: string) => {
   return !relative || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 };
 const overlaps = (a: string, b: string) => inside(a, b) || inside(b, a);
+const sameFile = (a: string, b: string) => process.platform === 'win32' ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b);
 async function plainParents(file: string): Promise<void> {
   let current = path.parse(path.resolve(file)).root;
   for (const part of path.resolve(file).slice(current.length).split(path.sep)) {
@@ -65,18 +69,7 @@ async function plainParents(file: string): Promise<void> {
   }
 }
 
-/** A short-lived exclusive preparation/launch lease. Never removes a possibly live owner's lock. */
-export async function lockDevSnapshot(root: string): Promise<() => Promise<void>> {
-  await plainParents(path.dirname(root));
-  await fs.mkdir(path.dirname(root), { recursive: true });
-  const file = `${root}.lock`;
-  const handle = await fs.open(file, 'wx').catch((e: NodeJS.ErrnoException) => {
-    if (e.code === 'EEXIST') throw new Error(`Snapshot is in use (or a previous launch stopped unexpectedly): ${file}. Stop its panel first; remove the lock only after checking its owner.`);
-    throw e;
-  });
-  await handle.writeFile(JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
-  return async () => { await handle.close(); await fs.unlink(file); };
-}
+export { lockDevSnapshot } from './dev-snapshot-lock.ts';
 
 /** Metadata scan only: normal relaunch never copies or hashes large binary/runtime payloads. */
 export async function devPluginStamp(source: string, part: 'all' | 'code' | 'settings' = 'all'): Promise<string> {
@@ -365,6 +358,12 @@ export interface DevSnapshotOptions {
   source: string;
   root: string;
   sourceUserRoot?: string;
+  /** The captured original home whose `keys/dev` store is protected (indexed, never read or copied). */
+  identityHome?: string;
+  /** The checkout launching this sandbox; adopted as its recorded owner only under the launch lease. */
+  worktree?: string;
+  /** This launcher invocation. A backup it creates survives it and expires at the next distinct successful start. */
+  invocation?: string;
   refresh?: boolean;
   log?: (line: string) => void;
   /** Called after each copied file with the number of files copied so far. */
@@ -382,6 +381,14 @@ interface SnapshotReceipt {
   signingFileIsolation?: 1;
   /** Stamps of the source plugin code and preferences this snapshot holds; absent in snapshots made before the split. */
   pluginCode?: string; pluginSettings?: string;
+  /** The development signing store this sandbox lineage uses, bound by the wrapper under its lease. */
+  identityStore?: { root: string; lineage: string };
+  /** Canonical owning checkout. Collectors treat only a positively absent recorded owner as an orphan. */
+  worktree?: string;
+  /** Publication generation of this tree. */
+  generation?: string;
+  /** The single backup retired by this generation's publication and the invocation that created it. */
+  backup?: { name: string; invocation: string };
 }
 const locations = (root: string) => ({ root, workspace: path.join(root, 'workspace'), home: path.join(root, 'home') });
 
@@ -389,33 +396,39 @@ export async function devSnapshotPaths(options: DevSnapshotOptions) {
   const source = await fs.realpath(options.source), root = canonicalFuturePath(options.root);
   const sourceUserRoot = canonicalFuturePath(options.sourceUserRoot ?? meshUserRoot());
   const core = await fs.realpath(options.core);
+  const identityStore = options.identityHome ? canonicalFuturePath(developmentIdentityNamespace(options.identityHome)) : undefined;
   await plainParents(options.root);
   // Never replace a source root, its containing checkout, the developer's home, or this core.
   if (overlaps(source, root) || overlaps(sourceUserRoot, root) || inside(root, core) || inside(root, os.homedir()))
     throw new Error('Snapshot destination must not overlap source workspace, runtime storage, home or core');
+  if (identityStore && overlaps(identityStore, root)) throw new Error('Snapshot destination must not overlap the development identity store');
   if (!(await fs.stat(source)).isDirectory()) throw new Error('Source workspace must be a directory');
   // A repository-local workspace also has a containing core checkout that must remain untouched.
   const sourceCore = path.dirname(source);
   if (sourceCore !== core && inside(sourceCore, root) && await fs.lstat(path.join(sourceCore, '.git')).catch(() => null))
     throw new Error('Snapshot destination must not overlap the source core checkout');
-  return { source, root, sourceUserRoot, core };
+  return { source, root, sourceUserRoot, core, identityStore };
 }
 
 export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<DevSnapshot> {
   return snapshotIndexes.run(new Map(), () => prepareDevSnapshotPass(options));
 }
 async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevSnapshot> {
-  const { source, root, sourceUserRoot, core } = await devSnapshotPaths(options);
-  // Index both explicit source owners before any copying; metadata only, never signing contents.
+  const { source, root, sourceUserRoot, core, identityStore } = await devSnapshotPaths(options);
+  // Index both explicit source owners, and the development identity store, before any copying; metadata only,
+  // never signing contents. An alias of a store identity in any owner is then refused.
   const sources = signingFileIndex([source, sourceUserRoot]);
   snapshotIndexes.getStore()!.set(path.resolve(source), sources);
   snapshotIndexes.getStore()!.set(path.resolve(sourceUserRoot), sources);
-  await sources;
+  if (identityStore) snapshotIndexes.getStore()!.set(identityStore, signingFileIndex([identityStore]));
+  await Promise.all(snapshotIndexes.getStore()!.values());
   const log = options.log ?? (() => {});
   let files = 0;
   const copied = () => { options.progress?.(++files); };
   const plugins = await devPluginStamp(source);
   const receiptFile = path.join(root, RECEIPT);
+  const identityBinding = options.identityHome ? { root: canonicalFuturePath(developmentIdentityRoot(options.identityHome)), lineage: developmentLineage(root) } : undefined;
+  const worktree = options.worktree ? await fs.realpath(options.worktree) : undefined;
   const existing = await fs.lstat(root).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
   // An existing snapshot is an owner too: index it before any audit or copy, so its identities join the combined set.
   if (existing) await ownIndex(root);
@@ -426,6 +439,9 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
     if (!receiptStat.isFile() || receiptStat.isSymbolicLink() || receiptStat.nlink !== 1) throw new Error('Unsafe development snapshot receipt');
     const receipt = JSON.parse(await readSnapshotMetadata(receiptFile, root)) as SnapshotReceipt;
     if (receipt.version !== 1 || receipt.source !== source || receipt.sourceUserRoot !== sourceUserRoot) throw new Error('Snapshot belongs to another source; use a different --workspace destination');
+    if (worktree && receipt.worktree && !sameFile(receipt.worktree, worktree)) throw new Error(`Snapshot is owned by another checkout (${receipt.worktree}); use a different --workspace destination`);
+    if (identityBinding && receipt.identityStore && receipt.identityStore.root !== identityBinding.root)
+      throw new Error('Snapshot is bound to another development identity home; its development keys stay there. Use that XRB_HOME or a different --workspace destination.');
     if (!options.refresh) {
       if (receipt.signingFileIsolation !== 1) throw new Error('Snapshot predates signing-file identity isolation. Preserve its identities and use --refresh or a new --workspace destination.');
       // Reusing copies nothing: the first step only checks the snapshot.
@@ -450,7 +466,7 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
       // A receipt from before the split cannot tell preference changes from code changes; it starts tracking now.
       const stale = receipt.pluginSettings !== undefined && receipt.pluginSettings !== settings;
       if (stale) log('[dev-panel] WARNING: source plugin preferences (xrb-plugins.json) changed since this snapshot was made; rerun with --refresh to adopt them.');
-      next = { ...next, plugins, pluginSettings: receipt.pluginSettings ?? settings };
+      next = { ...next, plugins, pluginSettings: receipt.pluginSettings ?? settings, ...(identityBinding ? { identityStore: identityBinding } : {}), ...(worktree && !receipt.worktree ? { worktree } : {}) };
       if (JSON.stringify(next) !== JSON.stringify(receipt)) await fs.writeFile(receiptFile, JSON.stringify(next, null, 2));
       log(`[dev-panel] Reusing ${root}; development settings kept.`);
       // Prepared runtimes are not development state: they follow the regular user root on every start.
@@ -473,14 +489,22 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
     await rebaseSavedPaths(staged.workspace, [[source, final.workspace], [sourceUserRoot, path.join(final.home, '.xrbuild')]]);
     await rebasePackageMetadata(staged.workspace, final.workspace, source, final.home);
     if (plugins !== await devPluginStamp(source)) throw new Error('Source plugins changed during snapshot preparation; retry when source work is idle');
+    const backupName = existing ? `${path.basename(root)}.backup-${Date.now()}-${randomUUID().slice(0, 8)}` : undefined;
     const receipt: SnapshotReceipt = { version: 1, source, sourceUserRoot, plugins, created: new Date().toISOString(), packageMetadata: 1, embeddedProjects: 1, signingFileIsolation: 1,
-      pluginCode: await devPluginStamp(source, 'code'), pluginSettings: await devPluginStamp(source, 'settings') };
+      pluginCode: await devPluginStamp(source, 'code'), pluginSettings: await devPluginStamp(source, 'settings'), ...(identityBinding ? { identityStore: identityBinding } : {}),
+      ...(worktree ? { worktree } : {}), generation: randomUUID(), ...(backupName ? { backup: { name: backupName, invocation: options.invocation ?? 'unrecorded' } } : {}) };
     await fs.writeFile(path.join(stage, RECEIPT), JSON.stringify(receipt, null, 2));
-    if (existing) { backup = `${root}.backup-${Date.now()}-${randomUUID().slice(0, 8)}`; await fs.rename(root, backup); }
+    // Development identities move to the store before the old sandbox is retired; a failed or refused preservation
+    // stops the refresh before anything is replaced, so the only copy is never lost.
+    if (existing && options.identityHome && identityBinding) await preserveLegacyDevIdentities(root, options.identityHome, identityBinding.lineage);
+    // At most one backup: older ones are preserved (identities) and removed first, or this refresh is refused here,
+    // before the current tree is retired. Without an identity home nothing can be preserved, so nothing is pruned.
+    if (existing && options.identityHome) await pruneBackupsForRefresh({ root, identityHome: options.identityHome });
+    if (existing) { backup = path.join(path.dirname(root), backupName!); await fs.rename(root, backup); }
     try { await fs.rename(stage, root); }
     catch (error) { if (backup) await fs.rename(backup, root); throw error; }
     log(`[dev-panel] Snapshot ready: ${root}. Settings are isolated; nothing syncs back.`);
-    if (backup) log(`[dev-panel] Previous development settings/files retained at ${backup}`);
+    if (backup) log(`[dev-panel] Previous development settings/files retained at ${backup} until the next successful start.`);
     return { ...final, stale: false, reused: false, ...(backup ? { backup } : {}) };
   } finally { await fs.rm(stage, { recursive: true, force: true }); }
 }

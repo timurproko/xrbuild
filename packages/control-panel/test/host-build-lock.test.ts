@@ -6,12 +6,10 @@ import { spawnSync } from 'node:child_process';
 import { acquireHostBuildLock } from '../src/host-build-lock.ts';
 import { hostCachePaths, rebuildHost } from '../src/host-build.ts';
 import { rebuildHostInWorker } from '../src/host-build-worker.ts';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'host-lock-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'host-lock' });
   return { root, file: path.join(root, '.app-host-build.lock') };
 }
 

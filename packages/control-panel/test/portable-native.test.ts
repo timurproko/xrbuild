@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import { REPO } from '../src/env.ts';
 import { findCmake, visualStudioGenerator } from '../src/host-build.ts';
@@ -12,18 +12,16 @@ import { verifyDelivery } from '../src/delivery-gates.ts';
 import { scanDeliveryFile } from '../src/delivery-scan.ts';
 import { containsProtectedAuthorPath } from '../src/vendor-path-reviews.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const exec = promisify(execFile);
 const policy = path.join(REPO, 'native/cmake/PortableArtifacts.cmake').replaceAll('\\', '/');
-async function scratch() {
-  const base = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
-  await fs.mkdir(base, { recursive: true });
-  return fs.mkdtemp(path.join(base, 'portable-native-'));
+async function scratch(t: TestContext) {
+  return temporaryDirectory(t, { prefix: 'portable-native' });
 }
 
 test('portable compiler policy maps nested source/dependency/generated paths and preserves opt-out', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
-  const root = await scratch();
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const root = await scratch(t);
   const core = path.join(root, 'Source with spaces ü'), deps = path.join(core, 'dependencies'), build = path.join(core, 'generated build');
   await fs.mkdir(deps, { recursive: true });
   await fs.writeFile(path.join(core, 'main.cpp'), '#include <cstdio>\nconst char* dependency(); const char* generated();\nint main(){puts(__FILE__);puts(dependency());puts(generated());}\n');
@@ -59,8 +57,7 @@ xrb_portable_artifact(probe)
 const runtime = process.env.XRB_TEST_PORTABLE_HOST_RUNTIME ?? (process.env.XRB_TEST_NATIVE_WORKSPACE
   ? (await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE)).releaseDir : undefined);
 test('real built host and supervisor pass the unchanged delivery gate; all native members reject author roots', { skip: !runtime, timeout: 180000 }, async t => {
-  const root = await scratch();
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const root = await scratch(t);
   const plan = await hostContent(runtime!);
   plan.files.push({ relative: 'mesh-supervisor.exe', hash: await digest(path.join(runtime!, 'mesh-supervisor.exe')) });
   const staged = path.join(root, 'runtime');

@@ -72,6 +72,22 @@ the delete button on that publisher's row of the Publish tab's Live list, for an
 confirmation. A developer removes a retained release that is not live with the confirmed Delete action. Version drafts live in the
 project manifest (`publication.versions.<publisher>`), independent of package versions.
 
+The bundled local provider bounds its history itself.
+- What it keeps: the newest 3 releases per publication, plus the live release, the requested release and any release
+  being read (a preview request, a `releases.hold({publication, releaseId})` or its `dependencies.readers` hook).
+- When it prunes: inside its own lock, after a publish, activate or unpublish commits.
+- How it removes a release: it rechecks the digest, journals the removal, commits the catalog without the release,
+  then quarantines and deletes it.
+- Version numbers: the catalog keeps a `highWater` version, so a pruned version can never be reused and the next
+  version never goes backwards.
+- What it reports: the mutation result carries `retention: { keep: 3, outcomes }`, and the panel records kept and
+  failed releases in its cleanup ledger.
+- What it never deletes: tampered, missing and uncatalogued releases stay with a named reason, and a production
+  publisher's remote releases are never touched.
+- Legacy store: the old `.xrb/local-publication` store is removed only by an explicit, confirmed
+  `retireLegacyLocal`. That needs a completed import whose every copied file still matches its recorded hash, with no
+  extra file, no writer and no enabled legacy service.
+
 ## Optional account and prerequisite
 
 A publisher that publishes as the person using the panel adds an `account` object; the panel validates it at discovery

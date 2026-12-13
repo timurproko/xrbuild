@@ -1,12 +1,17 @@
-// Test-owned process helpers: CI may omit XRB_TEST_ROOT or supply a relative one.
+// Test-owned process helpers. Fixture folders come from the managed run; a nested folder below a caller-owned parent
+// (which may be given relative) is resolved to an absolute path before it crosses the process boundary.
 import type { ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-export async function meshFixtureDirectory(prefix: string, parent = process.env.XRB_TEST_ROOT ?? '.artifacts'): Promise<string> {
-  const absolute = path.resolve(parent);
-  await fs.mkdir(absolute, { recursive: true });
-  return fs.mkdtemp(path.join(absolute, prefix));
+export async function meshFixtureDirectory(t: TestContext, prefix: string, parent?: string): Promise<string> {
+  if (parent === undefined) return temporaryDirectory(t, { prefix });
+  const folder = path.join(path.resolve(parent), `${prefix}-${randomBytes(3).toString('hex')}`);
+  await fs.mkdir(folder);
+  return folder;
 }
 
 /** Read a complete fixture line (or exact byte count), rejecting startup exit/EOF/error instead of hanging. */

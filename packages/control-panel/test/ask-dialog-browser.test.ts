@@ -4,19 +4,18 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { REPO } from '../src/env.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 test('panel dialogs close on Cancel; Delete project stays busy until the project leaves the list, then closes', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(REPO, '.artifacts/ask-dialog-'));
+  const workspace = await temporaryDirectory(t, { prefix: 'ask-dialog' });
   const core = path.join(workspace, 'core');
   const dir = path.join(workspace, 'projects/Unsorted/doomed');
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'xrb-project.json'), JSON.stringify({ name: 'doomed', kind: 'app', entry: 'dist' }));
   const port = await freePort(), panel = createServer({ repo: core, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); });
+  onTeardown(t, () => panel.close());
   await withBrowser(async ({ evaluate, navigate }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(30); } assert.fail(expr); };
     await navigate(panel.url, `!!document.querySelector('.proj[data-id="doomed"]')`);

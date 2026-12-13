@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { handPackageSupport, meshPackageReason, CPU_PACKAGE_REASON, portableCorrectionWarning } from '../src/hand-package-support.ts';
 import { handBuildReason } from '../ui/hand-package-support.js';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { prepareDelivery } from '../src/build-pipeline.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const raw = () => ({ version: 2, id: 'surface', label: 'Surface', program: 'worker.exe', runtime: { id: 'surface', generation: 'cpu1' }, capabilities: [], settingsVersion: 1,
   settings: [{ key: 'compute', label: 'Processor', type: 'select', default: 'threaded', options: [{ value: 'threaded', label: 'CPU' }, { value: 'accelerated', label: 'Other' }] }],
@@ -51,8 +51,7 @@ test('correction omission is separate from CPU policy and the pill has no packag
   assert.match(source, /handPresetStatus\.get\(id\) !== request/);
 });
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'cpu-package-')); t.after(() => fs.rm(root, { force: true, recursive: true }));
+  const root = await temporaryDirectory(t, { prefix: 'cpu-package' });
   const write = async (name: string, value: unknown) => { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); return file; };
   await write('app/index.html', '<html>CPU fixture</html>'); await write('host/app-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'SUPERVISOR');
   await write('layer/xrb-mesh-payload.json', { version: 2, notices: ['LICENSE.txt'], files: [{ from: 'runtime', include: ['worker.exe', 'LICENSE.txt'], redistributable: true }] });

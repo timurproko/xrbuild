@@ -10,12 +10,13 @@
     "./testing": "./test/testing.ts"
   },
   "scripts": {
-    "test": "node --test \"test/**/*.test.ts\""
+    "test": "node ../../tools/test-runner/run.mjs -- \"test/**/*.test.ts\""
   },
   "peerDependencies": {
     "three": ">=0.160.0"
   },
   "devDependencies": {
+    "@xr-build/test-runner": "workspace:*",
     "@xr-build/control-panel": "workspace:*",
     "three": "0.170.0"
   }

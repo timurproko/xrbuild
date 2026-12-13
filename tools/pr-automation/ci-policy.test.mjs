@@ -111,6 +111,12 @@ test('the full host build is scheduled only at night or by explicit dispatch', (
   ]) assert.ok(native.includes(step), `nightly job keeps ${step}`);
 });
 
+test('every CI test command runs inside one managed run', () => {
+  const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  assert.doesNotMatch(ci, /\bnode --test\b/, 'direct node --test bypasses the managed run');
+  for (const command of ['run.mjs --exec -- pnpm test:embedded', 'run.mjs --exec -- corepack pnpm --dir embedded/plugins/hand-recorder test', 'run.mjs --exec -- node native/prerequisite-tests/dialog-help.fixture.mjs']) assert.ok(ci.includes(command), command);
+});
+
 test('native GUI isolation preserves the canonical host CLI and runs actual packages before independent live checks', () => {
   const native = job('native');
   assert.match(native, /XRB_TEST_DESKTOP_RUNNER:.*prerequisite-desktop-runner\.exe/);
@@ -119,7 +125,7 @@ test('native GUI isolation preserves the canonical host CLI and runs actual pack
   const packages = native.indexOf('name: Real Desktop and station first-run packages in both Embed modes');
   const live = native.indexOf('name: Isolated live session SDK browser checks');
   assert.ok(packages >= 0 && live > packages);
-  assert.match(native.slice(packages, live), /prerequisite-desktop-runner\.exe -- node --test[^\n]*prerequisite-built-package\.fixture\.ts/);
+  assert.match(native.slice(packages, live), /prerequisite-desktop-runner\.exe -- node tools\/test-runner\/run\.mjs -- [^\n]*prerequisite-built-package\.fixture\.ts/);
 });
 
 test('fast PR checks remain path-selected and the required check accepts only intentional skips', () => {
@@ -168,7 +174,7 @@ test('control-panel runs as four independent shards of its own test command, out
   const script = JSON.parse(readFileSync(new URL('../../packages/control-panel/package.json', import.meta.url), 'utf8')).scripts.test;
   // The package's own command plus the shard: Node splits the file list by index, so the shards run each file once.
   const [runner, files] = script.split(' "');
-  assert.equal(runner, 'node --test --test-concurrency=2', 'same per-runner concurrency as the package script');
+  assert.equal(runner, 'node ../../tools/test-runner/run.mjs -- --test-concurrency=2', 'same managed run and per-runner concurrency as the package script');
   const sharded = `${runner} --test-shard=\${{ matrix.shard }}/4 "${files}`;
   assert.ok(shards.includes(`- run: ${sharded}\n        working-directory: packages/control-panel`), sharded);
   for (const step of ['pnpm install --frozen-lockfile', 'cmake --build .artifacts/mesh-supervisor --config Release', 'corepack install']) assert.ok(shards.includes(step), step);
@@ -185,7 +191,7 @@ test('panel-bootstrap runs alone before the recursive run, which still reports w
   assert.ok(node.indexOf('- run: corepack install') < alone, 'Corepack is ready before the timed suite');
   // The step runs the package's own test command, so every panel-bootstrap test still runs once.
   const script = JSON.parse(readFileSync(new URL('../panel-bootstrap/package.json', import.meta.url), 'utf8')).scripts.test;
-  assert.equal(script, 'node --test --test-concurrency=1 "test/*.test.mjs"');
+  assert.equal(script, 'node ../test-runner/run.mjs -- --test-concurrency=1 "test/*.test.mjs"');
 });
 
 test('public targets run even on drafts and docs-only PRs and cannot silently skip the aggregate', () => {
@@ -196,10 +202,10 @@ test('public targets run even on drafts and docs-only PRs and cannot silently sk
   // runner is available to step env, not jobs.<job_id>.env; GitHub rejects the whole workflow otherwise.
   const jobSettings = build.split(/^    steps:/m)[0];
   assert.doesNotMatch(jobSettings, /\$\{\{\s*runner\./);
-  assert.match(build, /- run: node --test --test-concurrency=1 packages\/control-panel\/test\/public-build\.fixture\.ts\r?\n        env:\r?\n          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/public-build-gate/);
+  assert.match(build, /- run: node tools\/test-runner\/run\.mjs -- --test-concurrency=1 packages\/control-panel\/test\/public-build\.fixture\.ts\r?\n        env:\r?\n          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/public-build-gate/);
   assert.match(build, /pnpm install --frozen-lockfile --ignore-scripts/);
   assert.match(build, /corepack install/);
-  assert.match(build, /node --test --test-concurrency=1 packages\/control-panel\/test\/public-build\.fixture\.ts/);
+  assert.match(build, /node tools\/test-runner\/run\.mjs -- --test-concurrency=1 packages\/control-panel\/test\/public-build\.fixture\.ts/);
   assert.match(build, /if: failure\(\)/);
   assert.match(build, /uses: actions\/upload-artifact@[a-f0-9]{40}/);
   assert.match(build, /path: \.artifacts\/public-build-reports/);
@@ -210,7 +216,7 @@ test('public targets run even on drafts and docs-only PRs and cannot silently sk
 });
 
 test('Node CI prepares the pinned Corepack manager before timed fixtures', () => {
-  for (const [name, command] of [['node', 'run: pnpm --filter @xr-build/panel-bootstrap test'], ['node', 'run: pnpm -r --no-bail'], ['control-panel', '- run: node --test']]) {
+  for (const [name, command] of [['node', 'run: pnpm --filter @xr-build/panel-bootstrap test'], ['node', 'run: pnpm -r --no-bail'], ['control-panel', '- run: node ../../tools/test-runner/run.mjs --']]) {
     const steps = job(name);
     const bootstrap = steps.indexOf('- run: corepack install');
     const suites = steps.indexOf(command);

@@ -10,13 +10,13 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser } from './browser-fixture.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('real native compiler builds cached host and both origins against selected SDK/dependencies without product writes', { skip: process.platform !== 'win32', timeout: 240_000 }, async t => {
   const artifacts = path.resolve(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts')); await fs.mkdir(artifacts, { recursive: true });
   // Keep the actual canonical tool paths short too: an 8.3 caller alias alone is
   // expanded by containment checks before CMake creates its nested compiler probe.
-  const root = await fs.realpath(await fs.mkdtemp(path.join(artifacts, 'n-')));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'n' }));
   const core = path.join(root, 'c'), workspace = path.join(root, 'u');
   async function write(file: string, text: string) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, text); }
   await write(path.join(core, 'native/plugin-sdk/include/fixture-sdk.h'), '#define FIXTURE_SDK 7\n');

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import {
   defaultManifest,
   discoverProjects,
@@ -101,8 +101,8 @@ test('next version is the patch after the highest', () => {
   assert.equal(nextVersion('bad'), '0.1.0');
 });
 
-async function tempRepo() {
-  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-projects-'));
+async function tempRepo(t: TestContext) {
+  const repo = await temporaryDirectory(t, { prefix: 'panel-projects' });
   const write = async (rel: string, text: string) => {
     await fs.mkdir(path.dirname(path.join(repo, rel)), { recursive: true });
     await fs.writeFile(path.join(repo, rel), text);
@@ -110,8 +110,8 @@ async function tempRepo() {
   return { repo, write };
 }
 
-test('discovers projects by manifest, lists broken ones, finds unregistered apps', async () => {
-  const { repo, write } = await tempRepo();
+test('discovers projects by manifest, lists broken ones, finds unregistered apps', async t => {
+  const { repo, write } = await tempRepo(t);
   await write('projects/Demos/good/xrb-project.json', JSON.stringify({ name: 'Good', kind: 'app' }));
   await write('projects/Demos/good/package.json', '{}');
   await write('projects/unsorted/plain/package.json', JSON.stringify({ name: '@x/plain', scripts: { build: 'vite build', dev: 'vite' } }));
@@ -144,8 +144,8 @@ test('discovers projects by manifest, lists broken ones, finds unregistered apps
   assert.deepEqual(validateManifest(m, path.join(repo, 'projects/unsorted/plain')), []);
 });
 
-test('saves valid manifests and refuses stale or invalid ones', async () => {
-  const { repo, write } = await tempRepo();
+test('saves valid manifests and refuses stale or invalid ones', async t => {
+  const { repo, write } = await tempRepo(t);
   await write('projects/unsorted/a/xrb-project.json', JSON.stringify({ name: 'A', kind: 'app' }));
   const dir = path.join(repo, 'projects/unsorted/a');
   // Windows file times move in ~16 ms ticks: date the file back so the save below surely changes it.

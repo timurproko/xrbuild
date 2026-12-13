@@ -9,6 +9,7 @@ import { handProfile } from '@app/runtime/core';
 import { MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, decodeProfileControl, encodeProfileControl } from '@app/runtime/core';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function until(evaluate: (s: string) => Promise<any>, expression: string) {
   for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(25); }
@@ -16,8 +17,7 @@ async function until(evaluate: (s: string) => Promise<any>, expression: string) 
 }
 for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${presetName} icon-only with stable tabs across run and idle`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const presetId = presetName === 'Default' ? 'default' : 'p-launch-fixture';
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(parent, 'hands-tuning-ui-')), core = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-tuning-ui' }), core = path.resolve(import.meta.dirname, '../../..');
   const plugin = path.join(workspace, 'plugins/example'); await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'runtime.exe'), 'inert fixture, never executed');
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Example', type: 'plugin', version: '1.0.0', handMesh: { version: 1, id: 'surface', label: 'Example hand mesh', program: 'runtime.exe', settingsVersion: 1,
@@ -44,7 +44,7 @@ for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${
     state: () => ({ runId: 'fixture-mesh', phase: 'Ready', requestedGeneration: generation, appliedGeneration: generation, savedRevision: meshRevision, owner: selected.owner, id: selected.id, drawingGeneration: generation, reason: null, progress: null }) };
   panel.runner.s = { ...panel.runner.s, projectId: 'fixture', phase: 'running', channelUrl: 'ws://fixture' };
   await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
-  t.after(async () => { panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); await panel.stopMesh(); await app.close(); await fs.rm(workspace, { recursive: true, force: true }); });
+  onTeardown(t, async () => { panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); await panel.stopMesh(); await app.close(); });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('xrb.hands.display','["skeleton","mesh"]');localStorage.setItem('xrb.hands.meshBrightness','1');localStorage.setItem('xrb.hands.presets.v2',JSON.stringify([{name:'Legacy hands',values:{adjust:{sizeFactor:1.1}}}]));` });
     await navigate(`${app.url}hands/`, `document.body?.dataset.handsView==='ready' && document.querySelector('[data-field="sizeFactor"]')?.value==='0.8' && document.querySelectorAll('#hands-display-choices input').length===2`);

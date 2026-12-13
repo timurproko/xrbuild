@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { finishUpdateWork, type BuildScope, type FollowupDeps } from '../src/update-followup.ts';
 import type { RepoOutcome } from '../src/update.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function setup(t: TestContext) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'xrb-followup-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'xrb-followup' });
   const repos: RepoOutcome[] = [];
   for (const role of ['core', 'workspace'] as const) {
     const dir = path.join(root, role); await fs.mkdir(path.join(dir, '.git'), { recursive: true });

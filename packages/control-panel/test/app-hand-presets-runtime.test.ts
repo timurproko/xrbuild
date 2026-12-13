@@ -10,16 +10,16 @@ import { readHandsState, saveHandsState, saveHandAdjustments } from '../src/hand
 import { readHandPreset, readHandPresetsState, mutateHandPresets, writeHandPresetState } from '../src/hands-presets-state.ts';
 import { stagePackagerInputs } from '../src/package-staging.ts';
 import { appLaunchUrl } from '@app/runtime/core';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: test.TestContext) {
-  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'preset-runtime-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const root = await temporaryDirectory(t, { prefix: 'preset-runtime' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   await write(path.join(core, 'native/host/build/Release/app-host.exe'), 'inert host; start intercepted');
   const port = await freePort(), app = createServer({ repo: core, workspace, port }), panel = app.panel as any;
   app.panel.nativeProviders = async () => ({ providers: [{ name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'inert' }], rejected: [], error: null });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
-  t.after(async () => { panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); await app.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, async () => { panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); await app.close(); });
   const preset = async (name: string, provider: string, size: number) => {
     let list = await mutateHandPresets(core, workspace, 'add', undefined, { name, revision: (await readHandPresetsState(core, workspace)).revision });
     const id = list.selected;
@@ -98,8 +98,8 @@ test('publication and staged packages embed one resolved snapshot and never carr
   const selection = await f.panel.effectiveSelection(p.manifest, 'webxr');
   assert.equal(selection.handPolicy, 'webxr'); assert.equal(selection.handPresetId, id);
   await writeHandPresetState(f.core, f.workspace, id, (await readHandPreset(f.core, f.workspace, id)).state.revision, () => ({ sizeFactor: .6 }));
-  const published = await f.panel.publicationApp(p, p.manifest, selection.handPolicy, selection.handProfile);
-  const html = await fs.readFile(path.join(published, 'index.html'), 'utf8');
+  // Publication stages a fresh copy for the job and disposes it afterwards: the copy is checked while it exists.
+  const html = await f.panel.withPublicationInputs({ line() {}, async run() {} }, p, p.manifest, selection, undefined, undefined, (published: string) => fs.readFile(path.join(published, 'index.html'), 'utf8'));
   assert.match(html, /"sizeFactor":1.2/); assert.match(html, /__APP_HAND_PROFILE_FROZEN__=true/); assert.doesNotMatch(html, /handMeshRuntime/);
   const nativeId = await f.preset('Native', 'simulated', .9), native = await f.project('native', nativeId);
   const nativeSelection = await f.panel.effectiveSelection(native.manifest, 'native');

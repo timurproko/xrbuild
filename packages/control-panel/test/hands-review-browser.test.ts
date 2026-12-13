@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { once } from 'node:events';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { saveHandsState, readHandsState } from '../src/hands-state.ts';
@@ -11,16 +10,17 @@ import { LiveHands } from '../src/hands-live.ts';
 import { handProfile } from '@app/runtime/core';
 import { MSG_HAND_PROFILE_ACK, MSG_SET_HAND_PROFILE, decodeProfileControl, encodeProfileControl } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-async function fixture() {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hands-review-ui-'));
+async function fixture(t: TestContext) {
+  const root = await temporaryDirectory(t, { prefix: 'hands-review-ui' });
   const core = path.resolve(import.meta.dirname, '../../..'), workspace = path.join(root, 'workspace');
   const state = await saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [{ name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'fake metadata only' }], error: null, rejected: [] });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
   const base = `http://127.0.0.1:${port}`;
-  return { app, core, workspace, state, base, close: async () => { await app.close(); await fs.rm(root, { recursive: true, force: true }); } };
+  return { app, core, workspace, state, base, close: async () => { await app.close(); } };
 }
 async function waitFor(evaluate: (expression: string) => Promise<any>, expression: string) {
   for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(30); }
@@ -28,8 +28,8 @@ async function waitFor(evaluate: (expression: string) => Promise<any>, expressio
 }
 const editX = `(()=>{const x=document.querySelector('[data-field="offsetMm.x"]');x.value='25';x.dispatchEvent(new Event('change',{bubbles:true}));})()`;
 
-test('clean source refresh and a committed adjustment preserve another client selection without Reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
-  const f = await fixture();
+test('clean source refresh and a committed adjustment preserve another client selection without Reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const f = await fixture(t);
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(f.base + '/hands/', `document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
@@ -47,8 +47,8 @@ test('clean source refresh and a committed adjustment preserve another client se
   } finally { await f.close(); }
 });
 
-test('failed native delivery offers Retry for unchanged persisted values and succeeds after connectivity returns', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
-  const f = await fixture(), panel = f.app.panel as any;
+test('failed native delivery offers Retry for unchanged persisted values and succeeds after connectivity returns', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const f = await fixture(t), panel = f.app.panel as any;
   panel.liveHands = new LiveHands(handProfile(), f.state.revision); panel.nativeHandPolicy = 'native';
   panel.runner.s.phase = 'running'; panel.runner.s.channelUrl = null;
   let sends = 0;

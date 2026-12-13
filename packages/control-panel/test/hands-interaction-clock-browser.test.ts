@@ -1,19 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 for (const pause of [true, false]) {
   test(`actual Hands interaction grace follows frozen input during ${pause ? 'Pause/Resume' : 'buffering'} and restores the live clock`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
-    const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/hands-interaction-clock'); await fs.mkdir(root, { recursive: true });
-    const home = await fs.mkdtemp(path.join(root, 'home-'));
+    const home = await temporaryDirectory(t, { prefix: 'hands-clock-home' });
     const app = createServer({ repo: REPO, workspace: home, port: await freePort() });
     await new Promise<void>(r => app.server.listen(Number(new URL(app.url).port), '127.0.0.1', r));
-    t.after(async () => { await app.close(); await fs.rm(home, { recursive: true, force: true, maxRetries: 5 }); });
+    onTeardown(t, async () => { await app.close(); });
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(app.url + 'hands/', `document.body?.dataset.handsView==='ready'`);
       await evaluate(`(async () => { window.view = (await import('/hands.js')).handsPage.view; window.requestAnimationFrame = () => 0; })()`);

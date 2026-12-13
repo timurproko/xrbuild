@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { runEmbeddedWorkspace, embeddedStateRoot, EMBEDDED_LOCK } from '../src/embedded-workspace.ts';
 import { setupEmbeddedServices } from '../src/service-artifacts.ts';
-import { reviewWorkingCache, cleanWorkingCache } from '../src/cache-maintenance.ts';
+import { reviewWorkingCache, cleanWorkingCache, configureOutputRetention, runOutputRetention, scheduleOutputRetention, type OutputRetentionConfig } from '../src/cache-maintenance.ts';
+import { cleanupLedgerFile, readCleanupLedger, retryPendingCleanup } from '../src/cleanup-pending.ts';
+import { RETENTION_JOURNAL, WORKSPACE_OUTPUT_OWNER, walkGeneration, workspaceOutputRetry } from '../src/workspace-output-retention.ts';
+import { canonicalFuturePath } from '../src/plugin-artifacts.ts';
+import { afterReboot } from './workspace-output.fixture.ts';
 import { lockPackageStore, packageStoreKey } from '../src/embedded-inputs.ts';
 import { Panel } from '../src/panel.ts';
 import { EventHub } from '../src/http.ts';
@@ -13,11 +16,10 @@ import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { rebuildBundledProject, requireProjectOutput, projectPreviewRoute } from '../src/project-build.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/cache-maintenance-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = await temporaryDirectory(t, { prefix: 'cache-maintenance' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, data: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof data === 'string' ? data : JSON.stringify(data)); };
   await write(path.join(core, 'embedded/package.json'), { name: 'cache-fixture', private: true, packageManager: 'pnpm@9.15.9' });
   await write(path.join(core, 'embedded/pnpm-workspace.yaml'), "packages:\n  - 'projects/*/*'\n");
@@ -156,4 +158,106 @@ test('cleanup keeps the package store of the current lock file and offers the st
   assert.deepEqual(removed.removed, [obsolete]);
   await assert.rejects(fs.access(path.join(root, obsolete)));
   await fs.access(path.join(root, current));
+});
+
+test('maintenance failure never fails the completed producer', async t => {
+  const f = await fixture(t), root = embeddedStateRoot(f.core, f.workspace), home = path.join(f.root, 'home');
+  t.after(() => configureOutputRetention(null));
+  // 1. The ledger cannot be committed (a file where its folder belongs): the producer still completes, and the pass
+  //    refuses every deletion with a named failure instead of deleting without durable state.
+  await f.write(path.join(home, '.xrb'), 'not a folder');
+  const base: OutputRetentionConfig = { ledger: cleanupLedgerFile(home), core: f.core, workspace: f.workspace, commitDelayMs: 0, idleDelayMs: 0, ...afterReboot };
+  configureOutputRetention(base);
+  const produced = await runEmbeddedWorkspace(f.core, f.workspace, 'setup', f.ctx);
+  assert.equal(produced.status, 'complete');
+  let report = (await scheduleOutputRetention({ kind: 'commit', core: f.core, workspace: f.workspace }))!;
+  assert.match(report.ledgerError ?? '', /ledger/i);
+  assert.ok(report.outcomes.some(item => item.result === 'failed' && item.reason === 'ledger-unavailable'));
+  assert.equal(report.outcomes.filter(item => item.result === 'removed').length, 0);
+  await fs.access(f.first.workspace);
+  assert.equal(JSON.parse(await fs.readFile(path.join(root, 'operation.json'), 'utf8')).status, 'complete');
+  await fs.rm(path.join(home, '.xrb'));
+
+  // 2. Held file, permission and long path: each item ends removed, kept with a reason or failed with its error.
+  const long = path.join(root, 'w-LONGPT'), deep = path.join(long, 'workspace', ...Array(10).fill('a-long-directory-name-for-path-limits'));
+  await fs.mkdir(path.toNamespacedPath(deep), { recursive: true });
+  await fs.writeFile(path.toNamespacedPath(path.join(deep, 'payload.bin')), 'long path payload');
+  await fs.writeFile(path.join(long, '.xrb-working.json'), JSON.stringify({ version: 1, core: canonicalFuturePath(f.core), workspace: canonicalFuturePath(f.workspace), cacheRoot: canonicalFuturePath(root), source: canonicalFuturePath(path.join(f.core, 'embedded')), generation: 'w-LONGPT', inputs: 'a'.repeat(64), status: 'complete' }));
+  const longBytes = (await walkGeneration(long)).bytes!;
+  const held = path.basename(path.dirname(f.first.workspace)), denied = path.basename(path.dirname(f.current.workspace));
+  const io: OutputRetentionConfig['io'] = {
+    remove: async (boundary, name, options) => {
+      const journal = JSON.parse(await fs.readFile(path.join(root, RETENTION_JOURNAL), 'utf8'));
+      if (journal.entries.some((entry: { quarantine: string; generation: string }) => entry.quarantine === name && entry.generation === held))
+        return { result: 'failed', reason: 'owned-removal-failed', removedBytes: 0, removedFiles: 0, errors: [{ path: name, code: 'EBUSY', error: 'resource busy or locked' }], inventory: { path: name, bytes: 1, files: 1, size: 'complete', fingerprint: null, entries: [], errors: [], absent: false } };
+      const { removeOwnedTree } = await import('@xr-build/panel-bootstrap/owned-storage');
+      return removeOwnedTree(boundary, name, options);
+    },
+    rename: async (from, to) => { if (path.basename(from) === denied) throw Object.assign(new Error('operation not permitted'), { code: 'EACCES' }); await fs.rename(from, to); },
+  };
+  const config = { ...base, io };
+  configureOutputRetention(config);
+  const started = Date.now(), pending = scheduleOutputRetention({ kind: 'startup-idle' });
+  assert.ok(Date.now() - started < 50, 'scheduling the startup pass never waits for it');
+  report = (await pending)!;
+  const result = (name: string) => report.outcomes.find(item => path.basename(item.path) === name)!;
+  assert.equal(result(held).result, 'failed'); assert.match(result(held).error!, /EBUSY/);
+  assert.equal(result(denied).result, 'failed'); assert.equal(result(denied).reason, 'quarantine-failed'); assert.match(result(denied).error!, /EACCES/);
+  await fs.access(path.dirname(f.current.workspace));
+  assert.equal(result('w-LONGPT').result, 'removed');
+  await assert.rejects(fs.access(path.toNamespacedPath(long)));
+  // Truthful accounting: confirmed removed bytes only.
+  assert.equal(report.removedBytes, longBytes);
+  assert.equal(result(path.basename(path.dirname(f.protectedWork.workspace))).reason, 'keep-git-or-private-data');
+  // The interrupted removal is journaled; both failures stay pending in the ledger.
+  const journal = JSON.parse(await fs.readFile(path.join(root, RETENTION_JOURNAL), 'utf8'));
+  assert.deepEqual(journal.entries.map((entry: { generation: string; phase: string }) => [entry.generation, entry.phase]), [[held, 'removing']]);
+  let ledger = await readCleanupLedger(base.ledger);
+  const state = (name: string) => ledger.items.find(item => item.owner === WORKSPACE_OUTPUT_OWNER && path.basename(item.path) === name && item.state !== 'removed')?.state ?? 'resolved';
+  assert.equal(state(held), 'failed'); assert.equal(state(denied), 'failed');
+
+  // 3. A probe that fails is a failure, never an empty success.
+  report = await runOutputRetention({ ...base, io: { ...io, walk: async (dir, original) => path.basename(dir) === denied ? { identity: '', signature: null, bytes: null, links: [], protection: null, probe: 'EACCES: permission denied' } : walkGeneration(dir, original) } }, { kind: 'startup-idle' });
+  assert.equal(result(denied).result, 'failed'); assert.equal(result(denied).reason, 'inspection-failed');
+  assert.equal(result(held).result, 'failed', 'the held file still holds its journaled removal');
+
+  // 4. The next retry, with the filesystem working again, finishes both from fresh facts and the journal.
+  await retryPendingCleanup(base.ledger, { [WORKSPACE_OUTPUT_OWNER]: workspaceOutputRetry(afterReboot) });
+  ledger = await readCleanupLedger(base.ledger);
+  assert.equal(state(held), 'resolved'); assert.equal(state(denied), 'resolved');
+  await assert.rejects(fs.access(path.dirname(f.first.workspace)));
+  await assert.rejects(fs.access(path.join(root, RETENTION_JOURNAL)));
+  assert.deepEqual((await fs.readdir(root)).filter(name => name.startsWith('q-')), []);
+  // The producer's own state was never touched by any of it.
+  assert.equal(JSON.parse(await fs.readFile(path.join(root, 'operation.json'), 'utf8')).working, path.basename(path.dirname(produced.workspace)));
+  await fs.access(produced.workspace);
+});
+
+test('triggers coalescing into a queued pass widen it to every joined root', async t => {
+  const f = await fixture(t), embedded = canonicalFuturePath(embeddedStateRoot(f.core, f.workspace));
+  const project = path.join(f.workspace, 'build', 'projects', 'b'.repeat(24)); await fs.mkdir(project, { recursive: true });
+  t.after(() => configureOutputRetention(null));
+  let open!: () => void; const gate = new Promise<void>(resolve => { open = resolve; });
+  let first = true;
+  configureOutputRetention({ ledger: cleanupLedgerFile(path.join(f.root, 'home')), core: f.core, workspace: f.workspace, commitDelayMs: 0, idleDelayMs: 0, ...afterReboot,
+    io: { walk: async (dir, original) => { if (first) { first = false; await gate; } return walkGeneration(dir, original); } } });
+  const running = scheduleOutputRetention({ kind: 'lease-release', root: embedded });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const queued = scheduleOutputRetention({ kind: 'lease-release', root: project });
+  const roots = (report: { roots: Array<{ target: { root: string } }> } | null) => report!.roots.map(item => path.basename(item.target.root)).sort();
+  open();
+  assert.deepEqual(roots(await running), [path.basename(embedded)]);
+  assert.deepEqual(roots(await queued), ['b'.repeat(24)]);
+  // Behind a running pass, a second lease root and then a commit join one queued pass: it covers every root.
+  first = true;
+  let reopen!: () => void; const gate2 = new Promise<void>(resolve => { reopen = resolve; });
+  configureOutputRetention({ ledger: cleanupLedgerFile(path.join(f.root, 'home')), core: f.core, workspace: f.workspace, commitDelayMs: 0, idleDelayMs: 0, ...afterReboot,
+    io: { walk: async (dir, original) => { if (first) { first = false; await gate2; } return walkGeneration(dir, original); } } });
+  const busy = scheduleOutputRetention({ kind: 'lease-release', root: embedded });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const joined = scheduleOutputRetention({ kind: 'lease-release', root: project });
+  const commit = scheduleOutputRetention({ kind: 'commit', core: f.core, workspace: f.workspace });
+  assert.equal(joined, commit, 'the commit joins the queued pass');
+  reopen(); await busy;
+  assert.deepEqual(roots(await commit), [path.basename(embedded), 'b'.repeat(24)].sort());
 });

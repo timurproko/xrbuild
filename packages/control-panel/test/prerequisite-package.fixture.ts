@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { resolveMeshPackage, type MeshPackageInput } from '../src/hand-mesh-package.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
@@ -12,9 +12,7 @@ import { stagedContentFingerprint } from '../src/package-content.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 
 export async function prerequisitePackageFixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'prerequisite-package-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'prerequisite-package' });
   const write = async (name: string, value: any) => { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); return file; };
   await write('app/index.html', '<!doctype html><title>Surface</title>Surface');
   await write('host/app-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'SUPERVISOR');

@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { readHandsState, saveHandsState, selectedHandProvider, resolveHandInput, prepareHandInput } from '../src/hands-state.ts';
 import type { HandRegistry, HandProvider } from '../src/hand-providers.ts';
 const real: HandProvider = { owner: 'workspace:example', id: 'tracker', label: 'Example', transport: 'native', runtimeName: 'tracker', purpose: 'tracked', available: true, reason: 'Not started', aliases: [] };
 const registry = (providers = [real]): HandRegistry => ({ providers, revision: 'fixture', problems: [] });
-async function fixture(fn: (core: string, workspace: string) => Promise<void>) {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hands-state-'));
-  try { await fn(path.join(root, 'core'), path.join(root, 'workspace')); } finally { await fs.rm(root, { recursive: true, force: true }); }
+async function fixture(t: TestContext, fn: (core: string, workspace: string) => Promise<void>) {
+  const root = await temporaryDirectory(t, { prefix: 'hands-state' });
+  await fn(path.join(root, 'core'), path.join(root, 'workspace'));
 }
 
-test('Hands reads are passive; exactly one real provider is the initial default, never synthetic/replay', async () => fixture(async (core, workspace) => {
+test('Hands reads are passive; exactly one real provider is the initial default, never synthetic/replay', async t => fixture(t, async (core, workspace) => {
   const state = await readHandsState(core, workspace);
   assert.equal(state.exists, false);
   await assert.rejects(fs.stat(workspace), /ENOENT/);
@@ -26,7 +26,7 @@ test('Hands reads are passive; exactly one real provider is the initial default,
   assert.deepEqual(resolveHandInput(['keyboard'], state, registry(), 'native').policy, 'off');
 }));
 
-test('explicit preparation pins unique default; changing availability never replaces a choice', async () => fixture(async (core, workspace) => {
+test('explicit preparation pins unique default; changing availability never replaces a choice', async t => fixture(t, async (core, workspace) => {
   await prepareHandInput(core, workspace, registry(), ['hand'], 'native');
   const state = await readHandsState(core, workspace);
   assert.equal(state.exists, true);
@@ -37,7 +37,7 @@ test('explicit preparation pins unique default; changing availability never repl
   assert.equal((await readHandsState(core, workspace)).revision, state.revision);
 }));
 
-test('Hands writes preserve unknown data, require revisions and reject unsafe/foreign/malformed state', async () => fixture(async (core, workspace) => {
+test('Hands writes preserve unknown data, require revisions and reject unsafe/foreign/malformed state', async t => fixture(t, async (core, workspace) => {
   const absent = await readHandsState(core, workspace);
   await saveHandsState(core, workspace, null, absent.revision);
   const file = path.join(workspace, 'config/hands/profile.json');

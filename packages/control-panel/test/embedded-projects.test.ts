@@ -6,7 +6,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { handProfile } from '@app/runtime/core';
 import { handPolicyDocument } from '../src/hand-policy-document.ts';
@@ -26,10 +25,14 @@ import { assertWritablePath } from '../src/project-access.ts';
 import type { Manifest } from '../src/projects.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { defaultIcon } from '@xr-build/app-icon';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { pruneWorkspaceOutputs, retentionRoots, walkGeneration, embeddedSourceLock } from '../src/workspace-output-retention.ts';
+import { isRetentionLock } from '../src/owned-lock.ts';
+import { embeddedProjectRoot, withEmbeddedProjectLock } from '../src/embedded-project-state.ts';
+import { spawnSync } from 'node:child_process';
 
 async function fixture(t: TestContext) {
-  const artifacts = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'project-origins-'));
+  const root = await temporaryDirectory(t, { prefix: 'project-origins' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'integration'), projects = path.join(root, 'editable');
   for (const dir of [core, workspace, projects]) await fs.mkdir(dir);
   async function write(base: string, relative: string, data: unknown) {
@@ -52,7 +55,7 @@ async function fixture(t: TestContext) {
     try { json = JSON.parse(text); } catch { /* asset */ }
     return { status: response.status, text, json };
   };
-  t.after(async () => { await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 3 }); });
+  onTeardown(t, () => server.close());
   const bundled = async (id: string) => (await discoverProjectCatalog(core, workspace, projects)).projects.find(p => p.project.id === `bundled:${id}`)!.project;
   return { root, core, workspace, projects, embedded, write, project, request, panel: server.panel, url: server.url, bundled };
 }
@@ -210,7 +213,7 @@ test('real frozen pnpm workspace install and declared build execute only inside 
     assert.deepEqual(await snapshot(f.core), before);
     await assert.rejects(fs.access(path.join(f.projects, 'node_modules')));
     await assert.rejects(fs.access(path.join(f.workspace, 'node_modules')));
-  } finally { await fs.writeFile(path.join(REPO, '.artifacts/project-cache-real-build.log'), lines.join('\n')); }
+  } catch (error) { t.diagnostic(lines.join('\n')); throw error; }
 });
 
 test('independent bundled builders cannot overlap installation or replace another writer lock', async t => {
@@ -231,6 +234,60 @@ test('independent bundled builders cannot overlap installation or replace anothe
   assert.equal(results.filter(result => result.stdout.trim() === 'built').length, 1);
   assert.equal((await resolveProjectOutput(f.core, f.workspace, f.p)).problem, null);
   await assert.rejects(fs.access(path.join(projectBuildRoot(f.core, f.workspace, f.p), PROJECT_BUILD_LOCK)));
+});
+
+test('a project reader resolves and a Build waits while automatic retention holds the build lock', async t => {
+  const f = await cacheFixture(t);
+  for (let i = 0; i < 4; i++) await rebuildBundledProject(f.core, f.workspace, f.p, f.ctx);
+  const root = projectBuildRoot(f.core, f.workspace, f.p), lock = path.join(root, PROJECT_BUILD_LOCK);
+  const seen = { renames: 0, walks: 0 };
+  let build: Promise<void> | undefined;
+  const report = await pruneWorkspaceOutputs({
+    targets: (await retentionRoots({ core: f.core, workspace: f.workspace })).filter(target => target.producer === 'project-output'),
+    bootTime: Date.now() + 365 * 86_400_000,
+    io: {
+      // Inside the short locked step: the retention lock is no rebuild for a reader, and a Build waits for it.
+      async rename(from, to) {
+        if (path.basename(to).startsWith('q-')) {
+          seen.renames++;
+          assert.ok(await isRetentionLock(lock), 'retention holds the producer lock while it renames');
+          assert.equal((await resolveProjectOutput(f.core, f.workspace, f.p)).problem, null, 'a reader resolves during the retention pass');
+          build ??= rebuildBundledProject(f.core, f.workspace, f.p, f.ctx);
+        }
+        await fs.rename(from, to);
+      },
+      // The full quarantine walk runs without the retention lock.
+      async walk(dir, original) {
+        if (path.basename(dir).startsWith('q-')) { seen.walks++; assert.equal(await isRetentionLock(lock), false, 'no retention lock during the quarantine walk'); }
+        return walkGeneration(dir, original);
+      },
+    },
+  });
+  assert.ok(seen.renames > 0 && seen.walks > 0, JSON.stringify(seen));
+  assert.deepEqual(report.outcomes.filter(item => item.result === 'failed'), []);
+  await build;
+  assert.equal((await resolveProjectOutput(f.core, f.workspace, f.p)).problem, null, 'the Build started during the pass completed');
+  await assert.rejects(fs.access(lock));
+});
+
+test('embedded project operations wait for a retention lock and clear one left by a killed pass', async t => {
+  const f = await cacheFixture(t);
+  const owned = embeddedProjectRoot(f.core, f.p.integrationWorkspace!, f.projects, f.p);
+  const file = embeddedSourceLock({ producer: 'embedded-source', root: owned, core: f.core, owner: f.projects });
+  const retention = (pid: number) => JSON.stringify({ version: 1, project: 'retention', core: f.core, pid, started: new Date().toISOString(), maintenance: 'retention' });
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, retention(process.pid));
+  const released = sleep(300).then(() => fs.unlink(file));
+  assert.equal(await withEmbeddedProjectLock(f.core, f.projects, f.p, async () => 'ran'), 'ran', 'waits instead of answering busy');
+  await released;
+  const gone = spawnSync(process.execPath, ['-e', '']).pid!;
+  await fs.writeFile(file, retention(gone));
+  assert.equal(await withEmbeddedProjectLock(f.core, f.projects, f.p, async () => 'ran'), 'ran', 'a killed pass leaves no lasting busy lock');
+  await assert.rejects(fs.access(file));
+  // Any other lock still answers busy.
+  await fs.writeFile(file, JSON.stringify({ version: 1, pid: process.pid, started: new Date().toISOString(), project: 'other', core: f.core }));
+  await assert.rejects(withEmbeddedProjectLock(f.core, f.projects, f.p, async () => 'ran'), /busy/);
+  await fs.unlink(file);
 });
 
 test('unsupported package inputs fail before cache creation and changed or linked build output cannot publish', async t => {
@@ -346,7 +403,7 @@ test('packaged browser preview and icons are read-only, skip scripts/finalizatio
   await f.write(dir, 'icon.png', Buffer.from('89504e470d0a1a0a', 'hex'));
   const before = await snapshot(f.core);
   const locked = path.join(dir, 'dist/index.html'); await fs.chmod(locked, 0o444);
-  t.after(() => fs.chmod(locked, 0o644).catch(() => {}));
+  onTeardown(t, () => fs.chmod(locked, 0o644).catch(() => {}));
   const page = await f.request('GET', '/preview/bundled%3Aarchive/demo/');
   // A WebXR app's preview also carries its controller mapping (Default here), before its hand policy and the app.
   const controllers = stampedControllerMapping({ id: 'default', name: 'Default', revision: schemaRevision(DEFAULT_CONTROLLER_MAPPING.bindings), mapping: DEFAULT_CONTROLLER_MAPPING, notices: [], appActions: 0 });

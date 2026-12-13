@@ -5,8 +5,11 @@ import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { buildApk, twaManifestData } from '../src/mobile-build.mjs';
 import { launcherRoute } from '../src/packager.mjs';
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
 test('headset-generated start URLs request the runtime XR-entry contract', () => {
   const manifest = twaManifestData({ packageId: 'com.example.app', host: 'example.test', scopePath: '/apps/demo/', title: 'Demo', version: '1.0.0', versionCode: 10000, keystore: 'existing', alias: 'mobile', iconUrl: 'https://example.test/icon.png' });
@@ -31,8 +34,7 @@ test('the online launcher manifest is main\'s: canonical HTTPS scope, XR-entry s
 });
 
 test('every build generates the project only through the library\'s online generator, with no launcher of its own', async t => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'launch-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'launch' });
   const generated = [];
   const library = {
     JdkHelper: class {}, AndroidSdkTools: { async create() { return { checkBuildTools: async () => true, zipalign: async () => { throw Error('stop after generation'); } }; } },
@@ -65,8 +67,7 @@ test('the real generator makes the browser-helper launcher: its activity, catego
   const server = http.createServer((req, res) => { res.writeHead(req.url === '/icon.png' ? 200 : 404, { 'content-type': 'image/png' }); res.end(req.url === '/icon.png' ? png : undefined); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
-  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'launch-real-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'launch-real' });
   const library = { ...real, JdkHelper: class {}, AndroidSdkTools: { async create() { return { checkBuildTools: async () => true }; } } };
   const stopped = Error('stop before native compilation');
   const project = path.join(root, 'mobile');

@@ -8,10 +8,10 @@ import { cameraProjectionFromLaunch } from '@app/runtime';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('real Apps load renders cards and icons, and Open JSON uses each selected manifest', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const scratch = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'app-panel-load-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  const root = await temporaryDirectory(t, { prefix: 'app-panel-load' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(core);
   for (const [id, file] of [['legacy', 'xrb-project.json'], ['modern', 'app.json']]) {
     const dir = path.join(workspace, 'projects/unsorted', id); await fs.mkdir(dir, { recursive: true });
@@ -25,7 +25,7 @@ test('real Apps load renders cards and icons, and Open JSON uses each selected m
   await fs.writeFile(path.join(dist, 'legacy.js'), oldBundle + `\nconst ctx=appLaunchContext();const q=new URLSearchParams(location.search);document.body.dataset.projection=ctx?.projection;document.body.dataset.hand=handSourcePolicy(false,location.search);document.body.dataset.mouse=q.get('xrb-mouse');const link=document.createElement('a');link.id='legacy-return';link.href=appResumeUrl(ctx.returnUrl,ctx.projection);link.textContent='Return';document.body.append(link);`);
   const server = createServer({ repo: core, workspace, port: await freePort() });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  t.after(async () => { await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  onTeardown(t, () => server.close());
   await withBrowser(async ({ send, navigate, evaluate }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: 'globalThis.__errors=[];addEventListener("error",e=>__errors.push(e.message));addEventListener("unhandledrejection",e=>__errors.push(String(e.reason)));' });
     await navigate(server.url, `document.querySelectorAll('#projects .proj').length===2`);

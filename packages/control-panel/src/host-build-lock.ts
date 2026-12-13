@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { lstatSync, readFileSync, unlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { ownProcessBirth, recordedOwnerAlive } from './process-owner.ts';
+import { afterRetention } from './owned-lock.ts';
 
 /** How long a just-created, still empty lock is given for its owner to write itself into it. */
 const LOCK_WRITE_MS = 2000;
@@ -16,7 +17,7 @@ export async function acquireHostBuildLock(file: string, log: (line: string) => 
   const settled = Date.now() + LOCK_WRITE_MS;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const handle = await fs.open(file, 'wx', 0o600);
+      const handle = await afterRetention(file, () => fs.open(file, 'wx', 0o600));
       try { await handle.writeFile(content); await handle.sync(); }
       catch (error) { await handle.close(); await fs.unlink(file); throw error; }
       return async () => {

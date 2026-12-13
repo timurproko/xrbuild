@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { REPO } from '../src/env.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
 import { assertPackageDestination, checkedCopy, verifyContent, digest, entriesFingerprint, plainPath, stagedContentFingerprint, withPathPass } from '../src/package-content.ts';
 import { verifyDelivery } from '../src/delivery-gates.ts';
@@ -15,8 +15,7 @@ import { meshRuntimeReceipt, meshSourceFingerprint, MESH_RUNTIME_RECEIPT } from 
 import { peFixture } from './pe.fixture.ts';
 
 export async function scratch(t: TestContext, name: string) {
-  const base = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(base, { recursive: true });
-  const root = await fs.mkdtemp(path.join(base, `${name}-`)); t.after(() => fs.rm(root, { force: true, recursive: true }));
+  const root = await temporaryDirectory(t, { prefix: name });
   const write = async (relative: string, value: unknown) => {
     const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)); return file;

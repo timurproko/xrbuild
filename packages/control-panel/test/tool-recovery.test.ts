@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
@@ -9,6 +9,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const identity = { app: 'xrb-control-panel', instanceId: 'original', repo: '/core', workspace: '/user', projects: '/projects' };
 function recoveryFixture(overrides: Record<string, any> = {}) {
@@ -84,10 +85,8 @@ test('invalid recovery links perform no requests and disabled storage cannot cre
   assert.equal((await recoverManagedTool(f.options)).state, 'blocked'); assert.equal(f.calls.some(call => call.route === '/api/restart'), false);
 });
 
-const parent = path.resolve(import.meta.dirname, '../../../.artifacts');
-async function managedRecoveryFixture(closeDelay = 0) {
-  await fs.mkdir(parent, { recursive: true });
-  const root = await fs.mkdtemp(path.join(parent, 'tool-recovery-')), workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'fixture-tool');
+async function managedRecoveryFixture(t: TestContext, closeDelay = 0) {
+  const root = await temporaryDirectory(t, { prefix: 'tool-recovery' }), workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'fixture-tool');
   await fs.mkdir(plugin, { recursive: true });
   const catalog = await resolvePluginCatalog(workspace, REPO, true);
   const preferences = { disabled: catalog.plugins.filter(plugin => plugin.origin === 'bundled').map(plugin => plugin.key) };
@@ -97,14 +96,15 @@ async function managedRecoveryFixture(closeDelay = 0) {
   const writeModule = async (version: string) => fs.writeFile(module, `export function createWorkspaceTool(){return{handle(req,res){res.setHeader('content-type','text/html');res.end('<h1 id="fixture-ready">${version}</h1>')},async close(){await new Promise(resolve=>setTimeout(resolve,${closeDelay}))}}}`);
   await writeModule('original');
   const port = await freePort(), panel = createServer({ workspace, port });
+  onTeardown(t, () => panel.close());
   await panel.panel.loadInitialServices(); panel.panel.discoveryMaxAgeMs = 0;
   panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
   const base = `http://127.0.0.1:${port}`;
-  return { root, workspace, preferences, module, writeModule, port, panel, base, cleanup: async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true }); } };
+  return { root, workspace, preferences, module, writeModule, port, panel, base, cleanup: async () => { await panel.close(); } };
 }
 
-test('unchanged managed tools survive preference refresh; real code change exposes restart-required routing', async () => {
-  const f = await managedRecoveryFixture();
+test('unchanged managed tools survive preference refresh; real code change exposes restart-required routing', async t => {
+  const f = await managedRecoveryFixture(t);
   try {
     assert.match(await fetch(f.base + '/fixture/').then(response => response.text()), /original/);
     await fs.writeFile(path.join(f.workspace, 'xrb-plugins.json'), JSON.stringify({ ...f.preferences, settings: { unrelated: { value: true } } }));
@@ -122,8 +122,8 @@ test('unchanged managed tools survive preference refresh; real code change expos
   } finally { await f.cleanup(); }
 });
 
-test('restart-required discovery also recovers a tool that has not started yet', async () => {
-  const f = await managedRecoveryFixture();
+test('restart-required discovery also recovers a tool that has not started yet', async t => {
+  const f = await managedRecoveryFixture(t);
   try {
     await f.writeModule('changed-before-first-navigation'); await fetch(f.base + '/api/navigation');
     const state = await fetch(f.base + '/api/tools/fixture/status').then(response => response.json());
@@ -134,8 +134,8 @@ test('restart-required discovery also recovers a tool that has not started yet',
   } finally { await f.cleanup(); }
 });
 
-test('idle-only restart is instance-bound, cannot force preparation, and coalesces accepted requests', async () => {
-  const f = await managedRecoveryFixture(); let restarts = 0, held: http.ClientRequest | undefined;
+test('idle-only restart is instance-bound, cannot force preparation, and coalesces accepted requests', async t => {
+  const f = await managedRecoveryFixture(t); let restarts = 0, held: http.ClientRequest | undefined;
   f.panel.panel.onRestart = () => { restarts++; };
   const post = (body: any) => fetch(f.base + '/api/restart', { method: 'POST', headers: { Origin: f.base, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const body = { confirm: false, ifIdle: true, expectedInstanceId: f.panel.panel.instanceId };
@@ -160,8 +160,8 @@ test('idle-only restart is instance-bound, cannot force preparation, and coalesc
   } finally { held?.destroy(); (f.panel.panel as any).pluginConsumers = 0; await f.cleanup(); }
 });
 
-test('shutdown refuses reconnecting event streams while draining an owned tool', async () => {
-  const f = await managedRecoveryFixture(150);
+test('shutdown refuses reconnecting event streams while draining an owned tool', async t => {
+  const f = await managedRecoveryFixture(t, 150);
   try {
     assert.equal((await fetch(f.base + '/fixture/')).status, 200);
     const events = await fetch(f.base + '/api/events'), reader = events.body!.getReader(); await reader.read();

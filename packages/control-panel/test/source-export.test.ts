@@ -12,6 +12,7 @@ import { exportSource, archiveSourceDelivery } from '../src/source-export.ts';
 import { readZipEntry } from '../src/packages.ts';
 import { peFixture } from './pe.fixture.ts';
 import { buildInventory } from '../src/embedded-inputs.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 function fixturePnpm(args: string[], cwd: string, overrides: NodeJS.ProcessEnv = {}) {
   // Fixture authors initialize their own lock; exported clients must retain frozen installation.
@@ -22,10 +23,7 @@ function fixturePnpm(args: string[], cwd: string, overrides: NodeJS.ProcessEnv =
 }
 
 export async function sourceFixture(t: { after(fn: () => Promise<void>): void }) {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const root = await fs.mkdtemp(path.join(scratch, 'source-export-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'source-export' });
   const owner = path.join(root, 'owner'), source = path.join(owner, 'app');
   await fs.mkdir(path.join(root, 'core'));
   const put = async (name: string, content: string) => { const file = path.join(owner, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, content); };

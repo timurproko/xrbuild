@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import test from 'node:test';
-import path from 'node:path';
-import os from 'node:os';
-import { register } from 'node:module';
+import { createRequire, register } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { panelFixture } from './panel-fixture.mjs';
 // @ts-ignore standalone browser modules
 import { createDebugClient } from '../browser/client.mjs';
@@ -13,14 +12,16 @@ import { createDebugClient } from '../browser/client.mjs';
 import { createCards } from '../browser/cards.mjs';
 import { FakeDocument } from './fake-dom.mjs';
 const exe = process.env.XRB_PLUGIN_DEBUG_TEST_EXE;
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory, onTeardown } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 async function until(predicate: () => boolean, label: string) {
   const deadline = Date.now() + 5000;
   while (!predicate()) { if (Date.now() >= deadline) throw new Error(`Timed out: ${label}`); await new Promise(resolve => setTimeout(resolve, 10)); }
 }
 test('synthetic DLL -> native host callbacks -> channel -> Debug client -> generic metrics card', { skip: !exe }, async t => {
-  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'debug-native-'));
+  const root = await temporaryDirectory(t, { prefix: 'debug-native' });
   const panel = await panelFixture(root);
-  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true }); });
+  onTeardown(t, () => panel.close());
   register(new URL('./http-loader.mjs', import.meta.url));
   const charts = await import(panel.base + '/charts/index.js');
   const host = spawn(exe!, ['--sample-server'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });

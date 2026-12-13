@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import {signApk} from '../src/apk-signing.mjs';
 import {ensureIdentity} from '../src/identity-lifecycle.mjs';
 import {signingKey} from '../src/signing.mjs';
 import {privateProcess} from '../src/private-process.mjs';
 import {ANDROID_SDK} from '../src/install.mjs';
+if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
+const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 async function fixture(t){
- assert.ok(process.env.XRB_TEST_ROOT);await fs.mkdir(process.env.XRB_TEST_ROOT,{recursive:true});const root=await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT,'signer-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));return root;
+ assert.ok(process.env.XRB_TEST_ROOT);return temporaryDirectory(t,{prefix:'signer'});
 }
 test('actual signer call uses fixed helper and binary stdin, never passwords in process arguments',async t=>{
  const root=await fixture(t),toolchain={jdkPath:path.join(root,'jdk'),sdkPath:path.join(root,'sdk')};

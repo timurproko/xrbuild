@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('every page status bar shows the update indication and its Update runs the same action', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async()=>{
-  const root=path.resolve(import.meta.dirname,'../../..'),parent=process.env.XRB_TEST_ROOT??path.join(root,'.artifacts');await fs.mkdir(parent,{recursive:true});
-  const workspace=await fs.mkdtemp(path.join(parent,'remote-ui-')),port=await freePort(),panel=createServer({repo:root,workspace,port,developerMode:true});
+test('every page status bar shows the update indication and its Update runs the same action', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const root=path.resolve(import.meta.dirname,'../../..');
+  const workspace=await temporaryDirectory(t,{prefix:'remote-ui'}),port=await freePort(),panel=createServer({repo:root,workspace,port,developerMode:true});
+  onTeardown(t,()=>panel.close());
   panel.panel.remoteUpdates.git=async()=>({code:1,output:''});
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
   try {await withBrowser(async({send,navigate,evaluate})=>{
@@ -35,5 +36,5 @@ test('every page status bar shows the update indication and its Update runs the 
       assert.equal(await evaluate(`${update}.dataset.needed`),'false','no notice returns Update to grey, still present');
     }
     assert.equal(panel.panel.jobs.list().length,0,'browser fixtures never run Update');
-  });}finally{await panel.close();await fs.rm(workspace,{recursive:true,force:true});}
+  });}finally{await panel.close();}
 });

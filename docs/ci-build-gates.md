@@ -23,7 +23,7 @@ Each preparation and app/target case writes a JSON report with status, duration,
 Install the root pinned dependencies and Corepack manager, then run:
 
 ```sh
-node --test --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
+pnpm test:focus -- --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
 ```
 
-`XRB_TEST_ROOT` selects disposable build storage; `XRB_BUILD_GATE_REPORTS` selects retained JSON diagnostics. The fixture removes its build snapshot on exit and starts no long-lived process. Without overrides both live under ignored `.artifacts/build-gate/`.
+The runner gives the fixture one owned run below `DELIVERY_SCRATCH` (otherwise the documented fallback; see [development](development.md#test-and-native-check-scratch)) and removes it afterwards; `--keep` retains it. JSON diagnostics are retained outside the run, in ignored `.artifacts/public-build-reports/` (the folder CI uploads on failure), unless `XRB_BUILD_GATE_REPORTS` selects another folder; they survive the run's removal. The fixture uses compact names (`p-<6>/e/...`), a fixture-scoped package store and a 50-character pnpm virtual-store cap, and checks its real generated tree against the 196-character tail the runner budgets; CI runs it through the same runner below `runner.temp`. It removes its build snapshot on exit and starts no long-lived process. Run directly with `node --test`, it still falls back to ignored `.artifacts/build-gate/`.

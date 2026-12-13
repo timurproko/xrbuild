@@ -6,11 +6,11 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('one press on Build right after typing a package title builds, with that title saved first', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'build-click-browser-'));
+test('one press on Build right after typing a package title builds, with that title saved first', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'build-click-browser' });
   const project = path.join(workspace, 'projects/Apps/build-click');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Build click', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
@@ -53,13 +53,12 @@ test('one press on Build right after typing a package title builds, with that ti
       const saved = writes.findIndex((w: any) => w.title === 'Renamed build'), built = writes.findIndex((w: any) => w.url.endsWith('/package'));
       assert.ok(saved >= 0 && saved < built, `the new title is saved before the build is requested: ${JSON.stringify(writes)}`);
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await server.close(); }
 });
 
-test('a press on Build while the packager is checked again disables Build and opens the dialog at once; the build waits for the check', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
-  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
-  await fs.mkdir(scratch, { recursive: true });
-  const workspace = await fs.mkdtemp(path.join(scratch, 'build-recheck-browser-'));
+test('a press on Build while the packager is checked again disables Build and opens the dialog at once; the build waits for the check', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'build-recheck-browser' });
   const project = path.join(workspace, 'projects/Apps/build-recheck');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Build recheck', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
@@ -113,5 +112,5 @@ test('a press on Build while the packager is checked again disables Build and op
       await evaluate(`window.__release()`);
       await until(`window.__writes.some(u => u.endsWith('/package'))`, 'the build is requested once the check answers ready');
     });
-  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+  } finally { await server.close(); }
 });

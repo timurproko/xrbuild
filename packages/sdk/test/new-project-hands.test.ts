@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { decodeMessage, type HandsMessage } from '../src/protocol.ts';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as THREE from 'three';
@@ -10,6 +9,7 @@ import { FakeSocket, handsMessage, openHand } from './fixtures.ts';
 import { createProject } from '@xr-build/control-panel/dev';
 import { readProject, saveManifest } from '@xr-build/control-panel/dev';
 import { Panel } from '@xr-build/control-panel/dev';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const core = path.resolve(import.meta.dirname, '../../..');
 function renderer() {
@@ -20,8 +20,8 @@ function renderer() {
   } as unknown as THREE.WebGLRenderer & { rendered: THREE.Scene[] };
 }
 
-test('a newly created Unsorted project resolves Hand and shows SDK hands from fake binary provider frames without app wiring', async () => {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'fresh-project-hands-')));
+test('a newly created Unsorted project resolves Hand and shows SDK hands from fake binary provider frames without app wiring', async t => {
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'fresh-project-hands' }));
   const g = globalThis as Record<string, any>, previous = { host: g.__XRB_HOST__, socket: g.WebSocket, location: g.location, width: g.innerWidth, height: g.innerHeight };
   let app: ReturnType<typeof createXrbApp> | undefined;
   try {
@@ -89,7 +89,6 @@ test('a newly created Unsorted project resolves Hand and shows SDK hands from fa
     for (const [name, value] of Object.entries({ __XRB_HOST__: previous.host, WebSocket: previous.socket, location: previous.location, innerWidth: previous.width, innerHeight: previous.height })) {
       if (value === undefined) delete g[name]; else g[name] = value;
     }
-    await fs.rm(root, { recursive: true, force: true });
   }
 });
 

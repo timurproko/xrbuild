@@ -102,6 +102,9 @@ import { discoverPublishers, readSetupStatus, normalizeReleaseCatalog, publicati
 import { appVersionDocument, compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
+import { openJobStage, recoverJobStages, stagingRoot, type JobStage, type StageKind, type StagingCleanup } from './job-staging.ts';
+import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
+import { recordReleaseRetention } from './release-retention.ts';
 
 /** Providers compiled into app-host: never shipped as plugin folders. */
 /** How long Run and Preview wait for a plugin services update already in flight before refusing. */
@@ -298,6 +301,8 @@ const handSkippedNotice = (reason: string) => `Hands: ${reason}; running without
 interface DeliveryNeeds { owners: DeliveryOwner[]; use: DeliveryUse; mesh?: DeliveryOwner }
 /** An app's cursor style and scale as runs and packages start it (Settings > Mouse). */
 interface AppCursor { cursor?: string; cursorScale?: number }
+/** What a publication stages: the browser hand policy, its profile and the Headset inputs. */
+interface PublicationSelection { handPolicy: 'off' | 'native' | 'webxr'; handProfile?: HandProfile; headsetInputs?: XrInputs }
 const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners, needs.mesh] : needs.owners;
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
 const READY: PreparationCheck = { ready: true };
@@ -492,6 +497,13 @@ export class Panel {
   publicationStatusMaxAgeMs = 15_000;
   /** tests: wait for a refresh instead of answering from the cache */
   awaitPublicationStatus = false;
+  /**
+   * Per-job staging (publication, source and package inputs): the cleanup ledger that records stages a job could not
+   * remove, the removal and owner probe (fixtures inject failures), and the explicit debug keep (`XRB_KEEP_STAGING=1`).
+   */
+  stagingCleanup: StagingCleanup;
+  /** Recover finished jobs' leftover stages before the next staging job: at the first one and after a failed removal. */
+  private stagingRecovery = true;
   /** Opaque identity for this running panel instance; restart recovery waits for it to change. */
   readonly instanceId = randomUUID();
   /** loopback URL supplied to panel-launched native apps for local workspace navigation */
@@ -521,6 +533,10 @@ export class Panel {
     assertUserRoot(repo, projects);
     this.repo = repo;
     this.workspace = workspace;
+    // The private ledger of the selected original home, which `pnpm cleanup:pending` reads (never a workspace or sandbox).
+    // Inside a managed test run it lives in the run, so tests never write the real home.
+    const testRun = process.env.XRB_TEST_RUN && process.env.XRB_TEST_ROOT;
+    this.stagingCleanup = { ledger: cleanupLedgerFile(testRun ? path.join(process.env.XRB_TEST_ROOT!, 'xrb-home') : originalXrbuildHome()), keep: process.env.XRB_KEEP_STAGING === '1' };
     this.debugTools = new DebugTools(repo, workspace);
     this.captureTargets = new InputCaptureTargets(this.rawHandPublications, () => [this.runner.captureState(),this.handSessions?.captureState()].filter((t): t is NonNullable<typeof t> => !!t), () => performance.now(), this.deliveredAppInputs);
     this.runner.on('state',()=>this.captureTargets.changed());
@@ -1361,21 +1377,56 @@ export class Panel {
     return (await resolveAppHandPreset(this.repo, this.workspace, effective?.manifest ?? {})).profile;
   }
 
-  /** A fresh staged copy of the app for one publish; a versioned publish also stamps its release version into the page. */
-  private async publicationApp(p: Project, m: Manifest, policy: 'off' | 'native' | 'webxr', profile: HandProfile, version?: string, headsetInputs?: XrInputs, controllers?: ResolvedControllerMapping | null): Promise<string> {
-    const root = path.join(this.workspace, 'build', 'publication-inputs');
-    assertWritablePath(this.repo, this.workspace, root); await fs.mkdir(root, { recursive: true });
-    const generation = await fs.mkdtemp(path.join(root, 'p-'));
-    const staged = await stagePackagerInputs({ app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m),
-      runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: policy, handProfile: profile, headsetInputs,
-      ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}),
-      projectName: m.name, identity: {}, out: path.join(generation, 'out'), workDir: path.join(generation, 'work'), log: () => {},
-    }, path.join(generation, 'inputs'), this.entryOf(p, m) === p.dir);
-    if (version !== undefined) {
-      const index = path.join(staged.app, 'index.html');
-      await fs.writeFile(index, appVersionDocument(await fs.readFile(index, 'utf8'), version));
-    }
-    return staged.app;
+  /**
+   * A fresh owned staging folder for one job under `build/<kind>-inputs`. Finished jobs' leftover stages are recovered
+   * first when due (the first staging job of this panel, and after a removal that did not complete).
+   */
+  private async openStage(kind: StageKind, line: (text: string) => void): Promise<JobStage> {
+    if (this.stagingRecovery) await this.recoverJobStages(line).catch(error => line(`WARNING: staging recovery did not complete: ${(error as Error).message}`));
+    assertWritablePath(this.repo, this.workspace, stagingRoot(this.workspace, kind));
+    const stage = await openJobStage(this.workspace, kind, this.stagingCleanup, line), dispose = stage.dispose;
+    return { ...stage, dispose: async () => { const outcome = await dispose(); if (outcome.result === 'failed') this.stagingRecovery = true; return outcome; } };
+  }
+  /** Runs `use` with a fresh owned stage and disposes it after `use` has finished, whatever the result. */
+  private async withStage<T>(kind: StageKind, line: (text: string) => void, use: (stage: JobStage) => Promise<T>): Promise<T> {
+    const stage = await this.openStage(kind, line);
+    try { return await use(stage); } finally { await stage.dispose(); }
+  }
+  /** Removes stages whose marker proves a dead owner; live, unknown and unmarked legacy stages are recorded as kept. */
+  async recoverJobStages(line: (text: string) => void = text => log(`[panel] ${text}`)) {
+    this.stagingRecovery = false;
+    const outcomes = await recoverJobStages(this.workspace, this.stagingCleanup, line);
+    if (outcomes.some(outcome => outcome.result === 'failed')) this.stagingRecovery = true;
+    return outcomes;
+  }
+  /**
+   * A fresh owned staged copy of the app for one publish; a versioned publish also stamps its release version into the
+   * page. The caller owns `dispose`; a failure while staging disposes before it is rethrown.
+   */
+  private async publicationInputs(p: Project, m: Manifest, selection: PublicationSelection, controllers: ResolvedControllerMapping | null | undefined, version: string | undefined, line: (text: string) => void) {
+    const stage = await this.openStage('publication', line);
+    try {
+      const staged = await stagePackagerInputs({ app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m),
+        runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: selection.handPolicy, handProfile: selection.handProfile!, headsetInputs: selection.headsetInputs,
+        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}),
+        projectName: m.name, identity: {}, out: path.join(stage.root, 'out'), workDir: path.join(stage.root, 'work'), log: () => {},
+      }, path.join(stage.root, 'inputs'), this.entryOf(p, m) === p.dir);
+      if (version !== undefined) {
+        const index = path.join(staged.app, 'index.html');
+        await fs.writeFile(index, appVersionDocument(await fs.readFile(index, 'utf8'), version));
+      }
+      return { app: staged.app, dispose: stage.dispose };
+    } catch (error) { await stage.dispose(); throw error; }
+  }
+  /** Runs one publisher call with staged inputs and disposes them after it has finished reading, whatever the result. */
+  /** Records a release mutation's retention report (kept/failed releases stay pending) and returns the result unchanged. */
+  private async retained<T>(ctx: JobContext, result: T): Promise<T> {
+    await recordReleaseRetention(this.stagingCleanup.ledger, result, ctx.line);
+    return result;
+  }
+  private async withPublicationInputs<T>(ctx: JobContext, p: Project, m: Manifest, selection: PublicationSelection, controllers: ResolvedControllerMapping | null | undefined, version: string | undefined, use: (app: string) => Promise<T>): Promise<T> {
+    const inputs = await this.publicationInputs(p, m, selection, controllers, version, ctx.line);
+    try { return await use(inputs.app); } finally { await inputs.dispose(); }
   }
 
   private async runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor: number }): Promise<RoleSelection & { plugins: Record<string, unknown>; debugTopics: import('./debug-topic-contract.ts').PluginDebugConfig }> {
@@ -1972,7 +2023,7 @@ ${target.identity.slug}`;
       if (body.version !== undefined) throw new HttpError(409, `publisher "${publisher.name}" has no versioned release support`);
       return this.startJob('publication', p.id, `build and publish (${publisher.name}): ${m.name}`, async (ctx) => {
         await build(ctx);
-        return publisher.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, undefined, selection.headsetInputs, controllers), publication: identity, card: await this.cardOf(p, m), log: ctx.line });
+        return this.withPublicationInputs(ctx, p, m, selection, controllers, undefined, async app => publisher.publish({ app, publication: identity, card: await this.cardOf(p, m), log: ctx.line }));
       }, 'publish', snapshot);
     }
     const version = body.version;
@@ -1989,7 +2040,7 @@ ${target.identity.slug}`;
     const release = { version: version as string, expectedRevision: catalog.revision };
     return this.startJob('publication', p.id, `build and ${operation} ${version} (${publisher.name}): ${m.name}`, async (ctx) => {
       await build(ctx);
-      return releases.publish({ app: await this.publicationApp(p, m, selection.handPolicy, selection.handProfile!, release.version, selection.headsetInputs, controllers), publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line });
+      return this.withPublicationInputs(ctx, p, m, selection, controllers, release.version, async app => this.retained(ctx, await releases.publish({ app, publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line })));
     }, operation, snapshot, release);
   }
 
@@ -2017,7 +2068,7 @@ ${target.identity.slug}`;
     return this.startJob('publication', p.id, `make ${target.version ?? 'legacy release'} live (${publisher.name}): ${m.name}`, async (ctx) => {
       await this.checkEffectiveManifest(p);
       ctx.line(`Activating retained release ${target.version ?? 'legacy'} without rebuilding current source.`);
-      return releases.activate({ publication: identity, releaseId: release.releaseId, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line });
+      return this.retained(ctx, await releases.activate({ publication: identity, releaseId: release.releaseId, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line }));
     }, 'activate', snapshot, release);
   }
 
@@ -2072,7 +2123,7 @@ ${target.identity.slug}`;
     }
     return this.startJob('publication', p.id, `unpublish (${publisher.name}): ${m.name}`, async (ctx) => {
       await this.checkEffectiveManifest(p);
-      return publisher.unpublish({ publication: identity, log: ctx.line });
+      return this.retained(ctx, await publisher.unpublish({ publication: identity, log: ctx.line }));
     }, 'unpublish', snapshot);
   }
 
@@ -2217,14 +2268,11 @@ ${target.identity.slug}`;
             mesh: selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined,
             projectName: m.name, identity: {}, out, workDir, signal: ctx.signal, log: ctx.line };
         }
-        const inputRoot = path.join(this.workspace, 'build', 'source-inputs');
-        assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
-        const generation = await fs.mkdtemp(path.join(inputRoot, 's-'));
         if (native) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(native) }, DELIVERY_PREPARATIONS);
         // Named like the app's package: its package title, else the app name.
         const packageTitle = m.plugins?.[this.packagingOf(m).platform]?.title;
         const title = typeof packageTitle === 'string' && packageTitle.trim() ? packageTitle : m.name;
-        const result = await exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, title, handPolicy: selection.handPolicy, handProfile: selection.handProfile, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), log: ctx.line }, path.join(generation, 'inputs'), out, workDir);
+        const result = await this.withStage('source', ctx.line, stage => exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, title, handPolicy: selection.handPolicy, handProfile: selection.handProfile, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), log: ctx.line }, path.join(stage.root, 'inputs'), out, workDir));
         this.openInShell(out);
         return { zip: result.file, sizeBytes: result.sizeBytes };
       });
@@ -2433,9 +2481,6 @@ ${target.identity.slug}`;
         await fs.mkdir(path.dirname(packageIcon), { recursive: true });
         await fs.writeFile(packageIcon, defaultIcon(512, m.iconColor, m.iconShape));
       }
-      const inputRoot = path.join(this.workspace, 'build', 'package-inputs');
-      assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
-      const inputGeneration = await fs.mkdtemp(path.join(inputRoot, 'p-'));
       const options: import('./packagers.ts').PackagerBuildOptions = {
         workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
@@ -2448,7 +2493,8 @@ ${target.identity.slug}`;
       // What the package needs that was never prepared on this machine: runtimes, then declared plugin dependencies, by their plugins.
       if (!headset) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(options) }, DELIVERY_PREPARATIONS);
       // A build that publishes nothing leaves no empty version folder behind; one holding anything stays.
-      const r = await buildDelivery(packager, options, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir))
+      // The staged inputs are this job's only: removed once the target has finished, whatever the result.
+      const r = await this.withStage('package', ctx.line, stage => buildDelivery(packager, options, path.join(stage.root, 'inputs'), path.resolve(entry) === path.resolve(p.dir)))
         .catch(async (error) => { await fs.rmdir(out).catch(() => {}); throw error; });
       await this.updateManifest(p.id, (cur) => ({ ...cur, plugins: { ...cur.plugins, [platform]: { ...cur.plugins?.[platform], ...identity, lastPackaged: version, version: nextVersion(version) } } }));
       ctx.line(`package ${label} ${version}: ${r.file} (${(r.sizeBytes / 1e9).toFixed(2)} GB). Next version: ${nextVersion(version)}`);
