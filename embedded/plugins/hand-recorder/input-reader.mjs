@@ -57,7 +57,7 @@ export async function openRecording(file) {
       Object.assign(header, { normalizedDurationMs: durationMs });
     }
     const assertPinned = async () => { demand(same(stat, await handle.stat()) && same(stat, await regular(absolute)), 'Recording changed while pinned'); };
-    let closed = false, iterating = false;
+    let closed = false, iterating = false, timing = Object.freeze({});
     const merged = async function* ({ trackIds = streams.map(s => s.track.trackId), fromMs = 0, toMs = legacy ? header.normalizedDurationMs : header.durationMs } = {}) {
       demand(!closed && !iterating, 'Reader is closed or already iterating'); demand(Array.isArray(trackIds) && new Set(trackIds).size === trackIds.length && trackIds.every(id => streams.some(s => s.track.trackId === id))); demand(Number.isFinite(fromMs) && Number.isFinite(toMs) && fromMs >= 0 && toMs >= fromMs);
       iterating = true;
@@ -90,12 +90,15 @@ export async function openRecording(file) {
           if (front.offsetMs >= fromMs) {
             await assertPinned(); let event = (await new JSONCursor(handle, front.start, front.end).value(s.stream.track.bounds.eventBytes)).value;
             if (legacy) event = { trackId: s.stream.track.trackId, trackSequence: front.clipSequence, clipSequence: front.clipSequence, offsetMs: front.offsetMs, sourceSequence: event.sequence, clocks: { captureMs: event.captureTimeMs, publishMs: event.publishTimeMs, arrivalMs: null }, uncertaintyMs: null, origin: 'physical', data: { type: 'publication', sample: event } };
+            // The current event and every other track's next head are timing only.
+            // Consumers snapshot this before asking for the next merged record.
+            timing = Object.freeze(Object.fromEntries(cursors.filter(c => c.head && c.head.offsetMs < toMs).map(c => [c.stream.track.trackId, c.head.offsetMs])));
             yield owned(event);
           }
           await advance(s);
         }
         await assertPinned();
-      } finally { iterating = false; }
+      } finally { iterating = false; timing = Object.freeze({}); }
     };
     // Preflight the union as well as each track before offering playback any data.
     for await (const ignored of merged()) { void ignored; }
@@ -103,6 +106,8 @@ export async function openRecording(file) {
     return {
       header: owned(legacy ? { kind: 'xrbuild-input-session', version: 3, id: header.id, createdUtc: header.createdUtc ?? null, durationMs: header.normalizedDurationMs, complete: header.complete !== false, stopReason: header.stopReason ?? 'legacy-v2', integrity: { endMs: header.normalizedDurationMs, reason: header.complete === false ? 'legacy-partial' : null }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 } } : header),
       tracks: Object.freeze(streams.map(s => s.track)), hash, stats: Object.freeze({ events: total, indexEntries: indexCount, maxDecodedPayloads: 2, frontierCount: streams.length }), events: merged,
+      // Additive metadata for the sole active iterator; never payloads or another index.
+      frontiers: () => timing,
       async checkpoint(trackId, positionMs) {
         demand(!closed && !iterating && Number.isFinite(positionMs) && positionMs >= 0); await assertPinned(); const s = streams.find(s => s.track.trackId === trackId); demand(s, 'Unknown track');
         const hit = s.checkpoints.filter(i => i.offsetMs <= positionMs).at(-1);
