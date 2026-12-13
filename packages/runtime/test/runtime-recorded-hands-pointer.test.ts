@@ -7,11 +7,11 @@ import * as THREE from 'three';
 import { Runtime } from '../src/index.ts';
 import { DEFAULT_DISPLAY } from '../src/host.ts';
 import { decodeMessage } from '../src/protocol.ts';
-import { PinchTarget, GrabTarget } from '../src/interaction/core/targets.ts';
+import { PinchTarget, GrabTarget, VolumeTarget, PokeTarget } from '../src/interaction/core/targets.ts';
 import { pointerProvenance } from '../src/pointer.ts';
 import { handsMessage, openHand } from './fixtures.ts';
 import type { Vec3 } from '../src/protocol.ts';
-import { recordedInputConformanceV1 } from './recorded-input-conformance.ts';
+import { recordedInputConformanceV1, createRecordedInputConformanceHarness } from './recorded-input-conformance.ts';
 const g = globalThis as any;
 g.innerWidth = 640; g.innerHeight = 480;
 g.document.addEventListener ??= () => {}; g.document.removeEventListener ??= () => {}; g.document.elementFromPoint = () => null;
@@ -59,7 +59,7 @@ function fixture(t: any, options: ConstructorParameters<typeof Runtime>[1] = { h
     await request('consume', { event, silent }); if (!silent) draw();
   };
   return { runtime, dom, draw, consume, sent,
-    async adopt() { await request('adopt', { trackDescriptors: [track] }); await request('control', { action: 'reconstructionComplete' }); },
+    async adopt(at = 0, warmup?: () => Promise<void>) { position = at; await request('adopt', { trackDescriptors: [track] }); await warmup?.(); await request('control', { action: 'reconstructionComplete' }); },
     async control(action: string) {
       if (['seek','range','release'].includes(action)) identity.timelineEpoch++;
       if (['seek','range'].includes(action)) { sequence = 0; position = 2000; }
@@ -108,6 +108,32 @@ test('Runtime Resume cannot use a repeated pre-Pause neutral pose to re-arm a po
   await f.consume(true, false, 48); await f.consume(false, false, 64);
   assert.deepEqual(f.dom.map(e => e.type), ['pointerdown','pointerup','click']);
 });
+for (const trace of recordedInputConformanceV1.cases.filter(c => c.subset === 'hands')) for (const action of ['adopt','seek','range','return-live'] as const) {
+  test(`managed Runtime shared contact oracle: ${trace.id}/${action}`, async t => {
+    const center = new THREE.Vector3(4, -2, 3), rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), .4);
+    let point: Vec3 = [1, 1, 1], activations = 0, position = 500;
+    const f = fixture(t, { hands: { smoothing: false, prediction: false }, mapping: { mode: 'world', center, scale: 2, quaternion: rotation } }, () => Array.from({ length: 21 }, () => [...point] as Vec3));
+    const seen = new Set<number>();
+    await createRecordedInputConformanceHarness({ async dispatch(operation, payload: any) {
+      if (operation === 'contact-reset') {
+        const object = new THREE.Object3D(); object.position.copy(center); object.quaternion.copy(rotation); object.updateMatrixWorld(true);
+        if (payload.shape === 'modal-poke') f.runtime.interaction.setModal(object);
+        const target = f.runtime.interaction.add(payload.shape === 'volume' ? new VolumeTarget(object, { radius: .05 })
+          : new PokeTarget(object, { inside: (x, y) => Math.abs(x) < .05 && Math.abs(y) < .05, top: 0, travel: .01 }));
+        target.on(e => { if (e.type === 'start') activations++; });
+        // The trace's hidden neutral history is fed through the actual consumer in its legal
+        // causal prefix, before its first visible pose. It is not a fabricated visible observation.
+        await f.adopt(500, () => f.consume(false, false, 400, true));
+        if (action === 'seek' || action === 'range') { await f.control(action); position = 2000; await f.consume(false, false, 1990, true); await f.control('reconstructionComplete'); }
+        if (action === 'return-live') await f.control('release');
+      } else if (payload.visible && !seen.has(payload.capture)) {
+        seen.add(payload.capture); point = payload.point;
+        if (action === 'return-live') await f.live(false);
+        else { await f.consume(false, false, position); position += 16; }
+      } else f.draw(); // hidden prefix/repeated capture cannot provide another publication
+    }, drive() {}, snapshot() { return { activations }; } }).run(trace);
+  });
+}
 function distancePose(closed: boolean): Vec3[] {
   const points = openHand([0, 0, .2]);
   if (closed) {
