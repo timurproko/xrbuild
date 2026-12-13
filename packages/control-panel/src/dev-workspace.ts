@@ -67,18 +67,7 @@ async function plainParents(file: string): Promise<void> {
   }
 }
 
-/** A short-lived exclusive preparation/launch lease. Never removes a possibly live owner's lock. */
-export async function lockDevSnapshot(root: string): Promise<() => Promise<void>> {
-  await plainParents(path.dirname(root));
-  await fs.mkdir(path.dirname(root), { recursive: true });
-  const file = `${root}.lock`;
-  const handle = await fs.open(file, 'wx').catch((e: NodeJS.ErrnoException) => {
-    if (e.code === 'EEXIST') throw new Error(`Snapshot is in use (or a previous launch stopped unexpectedly): ${file}. Stop its panel first; remove the lock only after checking its owner.`);
-    throw e;
-  });
-  await handle.writeFile(JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
-  return async () => { await handle.close(); await fs.unlink(file); };
-}
+export { lockDevSnapshot } from './dev-snapshot-lock.ts';
 
 /** Metadata scan only: normal relaunch never copies or hashes large binary/runtime payloads. */
 export async function devPluginStamp(source: string, part: 'all' | 'code' | 'settings' = 'all'): Promise<string> {

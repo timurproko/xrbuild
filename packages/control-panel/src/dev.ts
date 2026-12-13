@@ -1,5 +1,6 @@
 // Published development services; importing this entry does not launch a panel.
 export * from './dev-workspace.ts';
+export { acquireDevSnapshotLease, readDevSnapshotLock, type DevSnapshotLease, type DevSnapshotLock, type DevSnapshotPhase, type DevProcessProbe } from './dev-snapshot-lock.ts';
 export { probe, launch, createServer } from './server.ts';
 export { REPO, WORKSPACE, workspaceDir, workspaceSelection, workspaceChoice, projectsDir, log } from './env.ts';
 export { runProcess, JobCancelled, type JobContext } from './jobs.ts';

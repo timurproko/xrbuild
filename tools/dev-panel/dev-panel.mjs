@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
-import { acquireDevelopmentStoreUse, captureDevelopmentIdentityHome, containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnapshotPaths, DEV_IDENTITY_ENV, lockDevSnapshot, openDevelopmentStore, prepareDevSnapshot, probe, runProcess } from '@xr-build/control-panel/dev';
+import { acquireDevelopmentStoreUse, acquireDevSnapshotLease, captureDevelopmentIdentityHome, containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnapshotPaths, DEV_IDENTITY_ENV, openDevelopmentStore, prepareDevSnapshot, probe, runProcess } from '@xr-build/control-panel/dev';
 import { failureReason, startPreparingPage } from './preparing.mjs';
 import { devWorkspaceSource } from './selection.mjs';
 
@@ -45,9 +45,10 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
   options.phase = (at, step) => preparing.phase(at, step);
   let unlock = async () => {};
   try {
-    let snapshot, store;
+    let snapshot, store, lease;
     try {
-      unlock = await lockDevSnapshot(root);
+      lease = await acquireDevSnapshotLease(root);
+      unlock = () => lease.release();
       store = await openDevelopmentStore(identityHome);
       // The store stays in use for the wrapper's whole life, so an identity reset cannot remove a key it may sign with.
       const use = await acquireDevelopmentStoreUse(identityHome), sandboxUnlock = unlock;
@@ -69,7 +70,11 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
     let code;
     do {
       console.log(`[dev-panel] Running this core on http://127.0.0.1:${port}/; settings/home isolated under ${snapshot.root}`);
+      await lease.setPhase('starting'); // A crash between spawn and PID registration must remain uncertain.
       const child = spawn(process.execPath, childArgs, { cwd: core, env, stdio: 'inherit', windowsHide: true, detached: false });
+      // Listen immediately: even a child that fails/exits during registration must be observed and drained.
+      const exited = new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', value => resolve(value ?? 1)); });
+      void exited.catch(() => {});
       const quit = async () => {
         try {
           const ping = await fetch(`http://127.0.0.1:${port}/api/ping`).then(r => r.json());
@@ -80,8 +85,15 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
       };
       process.on('SIGINT', quit); process.on('SIGTERM', quit);
       try {
-        code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', (value) => resolve(value ?? 1)); });
-      } finally { process.off('SIGINT', quit); process.off('SIGTERM', quit); }
+        if (child.pid) await lease.setPhase('running', child.pid);
+        code = await exited;
+      } finally {
+        process.off('SIGINT', quit); process.off('SIGTERM', quit);
+        // If registration failed while the owned child started, do not release its storage beneath it.
+        if (child.pid && child.exitCode === null && child.signalCode === null) await quit();
+        await exited.catch(() => {});
+        await lease.setPhase('between-children');
+      }
     } while (code === 75);
     process.exitCode = code;
   } finally { await unlock(); }
