@@ -74,7 +74,11 @@ export async function openDevelopmentStore(home: string, options: StoreOptions =
 
 const PACKAGE_ID = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
 const REF = /^[0-9a-f]{8}$/;
-export interface DevelopmentIdentityEntry { created: string; state: 'usable' | 'preserved-unverified'; origin: 'generated' | 'migrated' }
+export interface DevelopmentIdentityEntry {
+  created: string; state: 'usable' | 'preserved-unverified'; origin: 'generated' | 'migrated';
+  /** The app this identity signs; migrated entries also record a content digest to reuse identical copies. */
+  packageId?: string; digest?: string;
+}
 /** Private, bounded bookkeeping: entries by opaque short ref, the default ref per app, and refs per sandbox lineage. */
 export interface DevelopmentIdentityIndex {
   version: 1;
@@ -164,7 +168,7 @@ export async function developmentStoreReference(home: string, lineage: string, o
         let entry = resolveRef(current, lineage, packageId);
         if (!entry) {
           do entry = randomBytes(4).toString('hex'); while (current.entries[entry]);
-          current.entries[entry] = { created: new Date().toISOString(), state: 'usable', origin: 'generated' };
+          current.entries[entry] = { created: new Date().toISOString(), state: 'usable', origin: 'generated', packageId };
           current.defaults[packageId] ??= entry;
         }
         (current.lineages[lineage] ??= {})[packageId] = entry;

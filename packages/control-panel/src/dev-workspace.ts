@@ -15,6 +15,7 @@ import { privateSigningPath } from './private-signing-path.ts';
 import { signingFileIndex, combineSigningIndexes, copyCheckedInput, type SigningFileIndex } from './private-signing-files.ts';
 import { MESH_RUNTIME_RECEIPT, meshUserRoot } from './hand-mesh-runtime.ts';
 import { developmentIdentityNamespace, developmentIdentityRoot, developmentLineage } from './dev-identity-store.ts';
+import { preserveLegacyDevIdentities } from './dev-identity-migration.ts';
 export { defaultDevSnapshotRoot } from '@xr-build/dev-panel';
 
 const snapshotIndexes = new AsyncLocalStorage<Map<string, Promise<SigningFileIndex>>>();
@@ -488,6 +489,9 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
     const receipt: SnapshotReceipt = { version: 1, source, sourceUserRoot, plugins, created: new Date().toISOString(), packageMetadata: 1, embeddedProjects: 1, signingFileIsolation: 1,
       pluginCode: await devPluginStamp(source, 'code'), pluginSettings: await devPluginStamp(source, 'settings'), ...(identityBinding ? { identityStore: identityBinding } : {}) };
     await fs.writeFile(path.join(stage, RECEIPT), JSON.stringify(receipt, null, 2));
+    // Development identities move to the store before the old sandbox is retired; a failed or refused preservation
+    // stops the refresh before anything is replaced, so the only copy is never lost.
+    if (existing && options.identityHome && identityBinding) await preserveLegacyDevIdentities(root, options.identityHome, identityBinding.lineage);
     if (existing) { backup = `${root}.backup-${Date.now()}-${randomUUID().slice(0, 8)}`; await fs.rename(root, backup); }
     try { await fs.rename(stage, root); }
     catch (error) { if (backup) await fs.rename(backup, root); throw error; }
