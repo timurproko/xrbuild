@@ -51,7 +51,7 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false, 
     }
     if (url.pathname === '/fixture-trace') {
       let body = ''; req.on('data', data => { body += data; if (body.length > 1024 * 1024) req.destroy(); });
-      req.on('end', () => { const trace = JSON.parse(body); snapshots.set(trace.page, trace); res.end('ok'); }); return;
+      req.on('end', () => { const trace = JSON.parse(body); if (!snapshots.has(trace.page) || trace.revision > snapshots.get(trace.page).revision) snapshots.set(trace.page, trace); res.end('ok'); }); return;
     }
     res.setHeader('content-type', 'text/html'); res.end('<!doctype html><body><script src="/app.js"></script>');
   });
@@ -482,7 +482,9 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
   await f.command('hands-live', { handId: 3, pinch: held, grab: held }, page);
   await wait(() => handSnapshot(f, page).hands[0]?.id === 3 && handSnapshot(f, page).hands[0]?.grabbing === held);
   assert.equal(handSnapshot(f, page).pointerDown, false, 'live input returned without an inherited press');
-  await f.command('hands-live', { handId: 3 }, page); await wait(() => !handSnapshot(f, page).hands[0]?.pinching);
+  const neutralAfter = handSnapshot(f, page).liveCapture;
+  await f.command('hands-live', { handId: 3 }, page);
+  await wait(() => handSnapshot(f, page).liveCapture > neutralAfter && handSnapshot(f, page).hands[0]?.id === 3 && handSnapshot(f, page).hands[0]?.pinching === false);
   await f.command('hands-clear-events', {}, page);
   await f.command('hands-live', { handId: 3, pinch: true, grab: true }, page); await wait(() => handSnapshot(f, page).pointerDown);
   if (receipt === 'late') { await f.host('guard-flush', '@fixture guard-flush'); await new Promise(resolve => setTimeout(resolve, 50)); assert.equal(handSnapshot(f, page).pointerDown, true, 'late receipt cannot cancel new live input'); }
@@ -500,6 +502,7 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
 // The two-active-kind binding uses the SAME named-ending/interruption/receipt rows.
 // A withheld-kind parameter selects which kind's evidence is late/absent; on-time
 // rows confirm that delayed evidence before the deadline is not a failure.
+for (const kind of ['mouse','hands','both'] as const) test(`real CEF mixed production deadline: pause / hash / never / ${kind}`, { skip: !enabled, timeout: 30000 }, t => handsCleanupTrace(t, { cleanup: 'pause', interleave: 'hash', receipt: 'never' }, 5000, kind));
 for (const kind of ['mouse','hands','both'] as const) for (const trace of cleanupTraces) {
   test(`real CEF mixed cleanup matrix: ${trace.cleanup} / ${trace.interleave} / ${trace.receipt} / ${kind}`, { skip: !enabled, timeout: 30000 }, t => handsCleanupTrace(t, trace, 500, kind));
 }
@@ -786,6 +789,19 @@ test('real CEF mixed writer: interleaved equal-time tracks reach Out with one cl
   await f.command('hands-live', { handId: 7 }); await drive(f, async () => !(await r.state()).busy, 'Out completes after fresh capture');
   await f.command('hands-clear-events'); await f.command('hands-live', { handId: 7, pinch: true, grab: true });
   await wait(() => handSnapshot(f).pointerDown); await f.command('hands-live', { handId: 7 }); await wait(() => handSnapshot(f).dom.includes('click'));
+});
+test('real CEF mixed writer: max-duration-finalized empty tail ends both holds at the verified file frontier', { skip: !enabled, timeout: 40000 }, async t => {
+  const f = await setup(t, false, false, true, {}); await wait(() => f.snapshots.get('/root')?.painted === true);
+  const clip = { ...mixedClip(5000), maxDurationSeconds: 5, stopReason: 'max-duration' };
+  for (const track of clip.tracks) track.events = track.events.filter(e => (e as any).offsetMs <= 16);
+  const r = await recorder(t, f, clip, true); const initial = await r.command('play'); assert.equal(initial.durationMs, 5000);
+  await firstRecordedHandHold(f);
+  await wait(() => f.broker.consumerClock(f.target().targetId, f.target().consumerEpoch)?.consumedSequence === 4);
+  await f.command('hands-clear-events'); f.advance(5000 - (await r.state()).positionMs);
+  await wait(() => !handSnapshot(f).active && !handSnapshot(f).pointerDown && !handSnapshot(f).hands.length);
+  assert.equal((await r.state()).positionMs, 5000); assert.equal(mixedMouse(f, 'click').length, 0);
+  assert.equal(handSnapshot(f).dom.includes('click'), false);
+  await f.command('hands-live', { handId: 7 }); await drive(f, async () => !(await r.state()).busy, 'max-duration frontier releases the shared activity after fresh live proof');
 });
 test('real CEF hands writer round trip: current geometry once, paused seek has no historical actions, Stop clears holds without rendering', { skip: !enabled, timeout: 40000 }, async t => {
   const f = await setup(t, false, false, false, {}); await f.command('hands-profile', { x: 7 });

@@ -30,7 +30,7 @@ export function handsRuntime(report: () => void, mouse = false) {
     snapshot() { return { active: source()?.active, inputTime: source()?.source.inputTime, capture: source()?.source.visibleCapture,
       pointerDown: app.pointer?.state.down ?? false, dom, mouseDom, hands: app.currentHands.map(h => ({ id: h.id, pinching: h.pinching, grabbing: h.grabbing, tip: h.tip })), events, contacts,
       held: target?.state.held ?? false, renders, policy: internal.handIngress.policy, stereo: app.stereo,
-      received: internal.channel?.counts.hands ?? 0, connected: internal.channel?.connected, profile: internal.handIngress.profile.offsetMm }; },
+      liveCapture: internal.liveHandCapture, received: internal.channel?.counts.hands ?? 0, connected: internal.channel?.connected, profile: internal.handIngress.profile.offsetMm }; },
     async command(command: any) {
       if (command.type === 'hands-freeze') frozen = command.value;
       if (command.type === 'hands-draw') draw();

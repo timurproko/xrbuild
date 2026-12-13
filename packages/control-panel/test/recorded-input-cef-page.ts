@@ -40,7 +40,8 @@ const blocked = new Map<string, { promise: Promise<void>; resolve(): void }>();
 let releaseIdentity: RecordedInputIdentity | undefined, forge = false, foreign: boolean | undefined, polling = false, lastCommand = 0;
 const snapshot = () => ({ page: location.pathname, gates: [...gates], effects, entered, foreign, lastCommand, blocked: [...blocked.keys()], renderTicks: 0, hostKeys: Object.keys(host ?? {}),
   realHands: realHands?.snapshot(), dom, sdkCancels, painted, scrollTop: scroller?.scrollTop ?? 0, view: { width: innerWidth, height: innerHeight, scale: devicePixelRatio } });
-const report = () => void fetch('/fixture-trace', { method: 'POST', body: JSON.stringify(snapshot()) }).catch(() => {});
+let snapshotRevision = 0;
+const report = () => void fetch('/fixture-trace', { method: 'POST', body: JSON.stringify({ ...snapshot(), revision: ++snapshotRevision }) }).catch(() => {});
 const identity = (r: RecordedInputIdentity) => ({ targetId: r.targetId, targetEpoch: r.targetEpoch, consumerEpoch: r.consumerEpoch, leaseId: r.leaseId, timelineEpoch: r.timelineEpoch });
 const synthetic = (track: RecordedInputTrack): ManagedInputKindAdapter => ({ kind: track.kind,
   support: () => [{ schema: track.schema, mode: track.mode, available: !unavailable.has(track.kind), reason: unavailable.has(track.kind) ? 'fixture-unavailable' : '' }],
