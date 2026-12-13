@@ -19,6 +19,8 @@ if (result.ok) { const first: string = result.declaration.parameters[0].id; void
 
 // @ts-expect-error a switch's default is a boolean
 export const badSwitch: RunParameterV1 = { id: 'a', label: 'A', control: 'switch', default: 'on' };
+// @ts-expect-error only a switch has an off position to label
+export const badOffLabel: RunParameterV1 = { id: 'a', label: 'A', control: 'dropdown', options: [], offLabel: 'Off' };
 // @ts-expect-error a multi-select's default is a list
 export const badMulti: RunParameterV1 = { id: 'a', label: 'A', control: 'multi-select', options: [], default: 'x' };
 // @ts-expect-error controls are dropdown, multi-select or switch

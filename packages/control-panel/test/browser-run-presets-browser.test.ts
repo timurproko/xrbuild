@@ -26,7 +26,7 @@ test('Run > Browser has its own Run presets, RUN first and chips of the values i
     await until(`!document.querySelector('.runtime-settings').textContent.includes('Refreshing')`);
     assert.equal(await evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [role=tab]')?.dataset.tab`), 'run', 'RUN is the first settings tab on Browser');
     assert.equal(await evaluate(`!!document.querySelector('.project-workflow-tabs .run-presets [data-presets-button]')`), true, 'the Run presets icon sits in the upper header');
-    assert.deepEqual(await chips(), [await shownDisplay(), 'Mouse'], 'chips are the monitor and inputs Browser shows, never the saved native display');
+    assert.deepEqual(await chips(), [await shownDisplay(), 'Mouse', '3D'], 'chips are the monitor and inputs Browser shows, never the saved native display');
 
     // What a preset holds is a field, what it does not is a chip: Fullscreen and 2D are labelled switches under the dropdowns.
     const layout = () => evaluate(`(()=>{const line=document.querySelector('.runtime-settings .xrb-field-switches'),display=document.querySelector('#settings [name="display"]').closest('.dropdown').getBoundingClientRect();

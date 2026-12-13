@@ -149,7 +149,7 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
       assert.equal(await evaluate(`document.querySelector('#settings .runtime-settings').children.length`), 1 + Number(inputs.includes('hand')) + Number(inputs.includes('controller')));
       assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="left"]')`), inputs.includes('controller'), 'mapping tabs follow Controllers');
       const chips = await evaluate(`[...document.querySelectorAll('.run-chips > .state')].map(e=>e.textContent.trim()).filter(s=>s&&s!=='…')`);
-      assert.deepEqual(chips, [inputs.map(s=>s==='hand'?'Hands':'Controllers').join(', ')||'No input', ...(inputs.includes('hand')?['Hand ray']:[]), ...(inputs.includes('controller')?['Off']:[])]);
+      assert.deepEqual(chips, [...(inputs.length?[inputs.map(s=>s==='hand'?'Hands':'Controllers').join(', ')]:[]), ...(inputs.includes('hand')?['Hand ray']:[]), ...(inputs.includes('controller')?['Off']:[])]);
       const saved = (await f.get()).manifest.headset;
       assert.equal(saved.handRay, true); assert.equal(saved.controllerModels, 'off', 'hidden preferences remain saved');
       if (inputs.length === 1 && inputs[0] === 'hand') {

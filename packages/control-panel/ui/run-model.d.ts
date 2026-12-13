@@ -48,7 +48,7 @@ export interface RunFieldDescriptor {
   id: string; label: string; control: 'dropdown' | 'multi-select' | 'switch';
   group: 'dropdowns' | 'switches' | 'platform-row';
   value: unknown; options: Array<{ value: string; label: string }> | null; tooltip: string | null;
-  disabled: boolean; reason: string | null; forced: boolean; refreshing: boolean; emptyLabel?: string;
+  disabled: boolean; reason: string | null; forced: boolean; refreshing: boolean;
   /** The selected value's label when no offered option carries it (shown, never offered). */
   valueLabel?: string;
 }
@@ -56,9 +56,9 @@ export function runFields(declaration: Readonly<CheckedRunDeclarationV1>, contex
   values: RunValues; facts?: Record<string, unknown>; sources?: Record<string, RunOptionSource>; live?: Record<string, unknown>; dialog?: boolean; factsPending?: boolean;
 }): RunFieldDescriptor[];
 export type RunChipObservation =
-  | { control: 'switch'; label: string; value: unknown; visible: boolean }
+  | { control: 'switch'; label: string; offLabel?: string; value: unknown; visible: boolean }
   | { control: 'select'; value: unknown; optionLabels?: Record<string, string>; visible: boolean }
-  | { control: 'multi'; value: unknown; optionLabels: Record<string, string>; emptyLabel?: string; visible: boolean };
+  | { control: 'multi'; value: unknown; optionLabels: Record<string, string>; visible: boolean };
 export function runChipObservations(declaration: Readonly<CheckedRunDeclarationV1>, values: RunValues, options?: { facts?: Record<string, unknown>; labels?: Record<string, (value: unknown) => string> }): RunChipObservation[];
 export function runFeatureTabs(declaration: Readonly<CheckedRunDeclarationV1>, context: { values: RunValues; facts?: Record<string, unknown> }): string[];
 export function settingsTabSelection(tabs: readonly string[], remembered: string | null | undefined): { active: string | null; remember: string | null };

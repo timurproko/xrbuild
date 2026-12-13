@@ -33,6 +33,16 @@ test('a valid declaration is normalized, frozen and keeps declared order', () =>
   assert.equal(RUN_DECLARATION_VERSION, 1);
 });
 
+// The 2D switch's chip reads 3D while off; a summary never shows an empty choice, so emptyLabel is accepted but unused.
+test('a switch keeps its declared off label, and an earlier declaration with emptyLabel stays valid without it', () => {
+  const result = validateRunDeclaration(base([sw('flat', { label: '2D', offLabel: '3D' }),
+    { id: 'inputs', label: 'Input', control: 'multi-select', options: [{ value: 'hand', label: 'Hands' }], emptyLabel: 'No input' }]));
+  assert.ok(result.ok, JSON.stringify(result));
+  if (!result.ok) return;
+  assert.equal((result.declaration.parameters[0] as { offLabel?: string }).offLabel, '3D');
+  assert.equal('emptyLabel' in result.declaration.parameters[1], false);
+});
+
 test('defaults follow the control when undeclared: off, first option, nothing selected', () => {
   const result = validateRunDeclaration(base([sw('a'), dd('b', ['x', 'y']), { id: 'c', label: 'C', control: 'multi-select', options: [{ value: 'x', label: 'X' }] }]));
   assert.ok(result.ok);
@@ -49,6 +59,8 @@ const refusals: Array<[string, unknown, RegExp]> = [
   ['missing label', base([{ id: 'a', control: 'switch' }]), /needs a label/],
   ['switch with options', base([sw('a', { options: [{ value: 'x', label: 'X' }] })]), /a switch has no options/],
   ['switch default not boolean', base([sw('a', { default: 'on' })]), /default must be true or false/],
+  ['off label on a dropdown', base([dd('a', ['x'], { offLabel: 'None' })]), /offLabel is only a switch's label/],
+  ['blank off label', base([sw('a', { offLabel: '' })]), /offLabel is only a switch's label/],
   ['dropdown default not an option', base([dd('a', ['x'], { default: 'z' })]), /default must be one of its options/],
   ['dropdown without options', base([{ id: 'a', label: 'A', control: 'dropdown' }]), /needs options or an optionSource/],
   ['repeated option', base([dd('a', ['x', 'x'])]), /repeats option x/],

@@ -420,7 +420,6 @@ export function runFields(declaration, { values, facts = {}, sources = {}, live 
       group: p.placement === 'platform-row' ? 'platform-row' : p.control === 'switch' ? 'switches' : 'dropdowns',
       value: null, options: null, tooltip: forced ? forced.reason : firstHolding(p.tooltipWhen, context, 'text') ?? p.tooltip ?? null,
       disabled: !!reason, reason, forced: !!forced, refreshing: false,
-      ...(p.emptyLabel !== undefined ? { emptyLabel: p.emptyLabel } : {}),
     };
     if (p.control === 'switch') field.value = forced ? forced.value : p.live && facts.running === true && typeof live[p.id] === 'boolean' ? live[p.id] : values[p.id] === true;
     else {
@@ -438,9 +437,9 @@ export function runFields(declaration, { values, facts = {}, sources = {}, live 
 }
 
 /**
- * The summary chips of Run values, in declaration order: a visible true switch is its label, a false or hidden one
- * nothing; choices show their option labels (`labels` supplies those of option sources, by parameter id). Parameters
- * with `summary: false` never show.
+ * The summary chips of Run values, in declaration order: a visible true switch is its label, a false one its
+ * `offLabel` (else nothing), a hidden one nothing; choices show their selected option labels, an empty multi-select
+ * nothing (`labels` supplies those of option sources, by parameter id). Parameters with `summary: false` never show.
  * @param {object} declaration
  * @param {Record<string, unknown>} values effective values
  * @param {{ facts?: Record<string, unknown>, labels?: Record<string, (value: unknown) => string> }} [options]
@@ -449,11 +448,11 @@ export function runChipObservations(declaration, values, { facts = {}, labels = 
   const context = { values, facts: valueFacts(declaration, values, facts), capabilities: declaration.capabilities };
   return declaration.parameters.filter(p => p.summary).map(p => {
     const visible = !p.visibleWhen || evaluateCondition(p.visibleWhen, context);
-    if (p.control === 'switch') return { control: 'switch', label: p.label, value: values[p.id], visible };
+    if (p.control === 'switch') return { control: 'switch', label: p.label, ...(p.offLabel !== undefined ? { offLabel: p.offLabel } : {}), value: values[p.id], visible };
     const optionLabels = Object.fromEntries((p.options ?? []).map(o => [o.value, o.label]));
     if (labels[p.id]) return { control: 'select', value: labels[p.id](values[p.id]), visible };
     return p.control === 'multi-select'
-      ? { control: 'multi', value: values[p.id] ?? [], optionLabels, emptyLabel: p.emptyLabel, visible }
+      ? { control: 'multi', value: values[p.id] ?? [], optionLabels, visible }
       : { control: 'select', value: values[p.id], optionLabels, visible };
   });
 }
@@ -523,8 +522,9 @@ export function displayOptions({ value, monitors = [], providers = [], disabled 
 }
 
 /**
- * A Display value's chip: the monitor's name (else Primary monitor / Monitor N), or the provider's screen name with its
- * mode. While providers are not loaded, the last known name (`known`) stands in, never the bare id once seen; `remember`
+ * A Display value's chip: the monitor's name (else Primary monitor / Monitor N), or the provider's screen name. The
+ * provider's mode is left out: it is only the display's default, and the 2D switch's own chip names the mode it runs
+ * in. While providers are not loaded, the last known name (`known`) stands in, never the bare id once seen; `remember`
  * is the name to keep for that.
  * @returns {{ label: string, remember: { display: string, label: string } | null }}
  */
@@ -535,7 +535,7 @@ export function displayChipLabel(value, { monitors = [], providers = [], known =
   }
   const provider = providers.find(candidate => candidate.role === 'display' && candidate.name === value.display);
   if (provider) {
-    const label = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
+    const label = provider.screenName ?? provider.name;
     return { label, remember: { display: value.display, label } };
   }
   return { label: (Object.hasOwn(known, value.display) ? known[value.display] : undefined) ?? value.display, remember: null };
