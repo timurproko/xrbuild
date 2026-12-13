@@ -342,7 +342,9 @@ pnpm panel:dev:clean
 
 It lists every recognized sandbox, backup and size first, then removes them all, with their isolated projects,
 settings and files. By default it removes nothing if any sandbox is in use; `--skip-locked` leaves in-use groups
-whole and removes the rest; `--root=<managed-sandbox-root>` selects another managed root. It reports only bytes it
+whole and removes the rest; `--root=<managed-sandbox-root>` selects another managed root, which must be a folder
+named `.xrbuild-dev` (any other root is refused). Only a sandbox with a valid `snapshot.json` receipt (or the backup
+or lease of one) is recognized; any other folder, even one named like a sandbox, is listed and left untouched. It reports only bytes it
 actually removed. Development signing identities in `<home>/keys/dev` are **kept** by default (their size is listed
 separately). `--include-identity` also removes that development store, only when no development panel uses it:
 apps on a headset signed with it must then be uninstalled before a build with a new identity installs. Nothing is

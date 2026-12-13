@@ -89,6 +89,7 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
   const orphan = path.join(managed, 'gone-0000000b'), unknown = path.join(managed, 'unknown-0000000c');
   for (const dir of [path.join(orphan, 'workspace'), `${current}.backup-1-0000aaaa`, path.join(unknown, 'workspace')]) await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(orphan, 'snapshot.json'), JSON.stringify({ version: 1, signingFileIsolation: 1, worktree: path.join(f.root, 'removed-checkout') }));
+  await fs.writeFile(path.join(unknown, 'snapshot.json'), JSON.stringify({ version: 1, signingFileIsolation: 1 }));
   const entry = path.join(f.core, 'launch.mjs');
   await fs.writeFile(entry, `import {launchDevelopment} from ${JSON.stringify(new URL('../../../tools/dev-panel/dev-panel.mjs', import.meta.url).href)};await launchDevelopment([],{core:${JSON.stringify(f.core)}});`);
   const child = spawn(process.execPath, [entry], {

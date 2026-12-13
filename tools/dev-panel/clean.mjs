@@ -3,7 +3,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { captureDevelopmentIdentityHome, cleanupLedgerFile, IDENTITY_RESET_WARNING, recordCleanupOutcomes, sandboxCleanupOutcomes, wipeDevSandboxes } from '@xr-build/control-panel/dev';
+import { assertManagedSandboxRoot, captureDevelopmentIdentityHome, cleanupLedgerFile, IDENTITY_RESET_WARNING, recordCleanupOutcomes, sandboxCleanupOutcomes, wipeDevSandboxes } from '@xr-build/control-panel/dev';
 
 export const USAGE = 'Usage: pnpm panel:dev:clean [--skip-locked] [--include-identity] [--root=<managed-sandbox-root>]\n' +
   'Removes every recognized development sandbox, backup and obsolete lease under the managed root (default ~/.xrbuild-dev),\n' +
@@ -29,6 +29,7 @@ export async function cleanDevelopmentSandboxes(args = process.argv.slice(2), { 
   if (flags.has('--help')) { out(USAGE); return 0; }
   const identityHome = captureDevelopmentIdentityHome(env);
   const root = path.resolve(values.get('--root') ?? path.join(home, '.xrbuild-dev'));
+  try { assertManagedSandboxRoot(root); } catch (error) { out(`${error.message}. Nothing was removed.`); return 2; }
   const report = await wipeDevSandboxes({ root, identityHome, skipLocked: flags.has('--skip-locked'), includeIdentity: flags.has('--include-identity'), probe, log: out });
   if (report.absent) { out(`Nothing to remove: ${root} does not exist (0 bytes freed).`); return 0; }
   let planned = 0, unknown = false;
@@ -40,6 +41,7 @@ export async function cleanDevelopmentSandboxes(args = process.argv.slice(2), { 
   if (!report.inventory.length) out('  (no recognized sandboxes)');
   out(`Total: ${human(planned)}${unknown ? ' plus entries of unknown size' : ''}. Isolated development projects, settings and files in these sandboxes are lost.`);
   for (const entry of report.untouched) out(`Left untouched: ${entry.root} (${entry.reason})`);
+  for (const name of report.unrelated) out(`Left untouched (not a recognized sandbox): ${path.join(root, name)}`);
   if (report.refused) { out('Nothing was removed: the sandboxes above are in use or uncertain. Stop their panels, or rerun with --skip-locked.'); return 1; }
   const failures = report.groups.filter(group => group.result !== 'removed');
   for (const group of failures) {

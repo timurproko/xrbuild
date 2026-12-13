@@ -1,7 +1,7 @@
 // Published development services; importing this entry does not launch a panel.
 export * from './dev-workspace.ts';
 export {
-  listDevSandboxes, inspectDevSandboxGroup, readSandboxReceipt, recordedOwnerState, groupOwner, planDevSandboxCleanup, backupRetentionDecision, cleanupDevSandboxes, expireDevSnapshotBackups,
+  listDevSandboxes, inspectDevSandboxGroup, assertManagedSandboxRoot, MANAGED_ROOT_NAME, readSandboxReceipt, recordedOwnerState, groupOwner, planDevSandboxCleanup, backupRetentionDecision, cleanupDevSandboxes, expireDevSnapshotBackups,
   pruneBackupsForRefresh, wipeDevSandboxes, sandboxCleanupOutcomes, backupCleanupOutcomes, DEV_SANDBOX_OWNER,
   type DevSandboxGroup, type DevSandboxInventory, type SandboxDecision, type SandboxPlanFacts, type GroupResult, type MemberResult, type WipeReport, type WipeOptions, type CollectOptions,
 } from './dev-sandbox-cleanup.ts';

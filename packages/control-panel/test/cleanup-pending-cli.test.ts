@@ -25,7 +25,7 @@ test('cleanup:pending prints rows and the version 1 JSON projection read-only', 
   assert.equal(result.stdout.trim(), 'No cleanup is pending.');
   const [kept, failed] = await recordCleanupOutcomes(cleanupLedgerFile(f.home), [
     { owner: 'unregistered-owner', boundary: f.boundary, path: path.join(f.boundary, 'xrbuild-0123abcd'), identity: 'a', result: 'kept', reason: 'live-owner', bytes: null },
-    { owner: 'dev-sandbox', boundary: f.boundary, path: path.join(f.boundary, 'xrbuild-89abcdef'), identity: 'b', result: 'failed', reason: 'held-file', error: 'EBUSY: busy', bytes: 2048 },
+    { owner: 'dev-sandbox', boundary: path.join(f.base, '.xrbuild-dev'), path: path.join(f.base, '.xrbuild-dev', 'xrbuild-89abcdef'), identity: 'b', result: 'failed', reason: 'held-file', error: 'EBUSY: busy', bytes: 2048 },
   ]);
   const before = await fs.readFile(cleanupLedgerFile(f.home), 'utf8');
   result = f.run();

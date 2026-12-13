@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
-  backupRetentionDecision, cleanupDevSandboxes, expireDevSnapshotBackups, inspectDevSandboxGroup, listDevSandboxes, planDevSandboxCleanup, sandboxCleanupOutcomes, type DevSandboxGroup,
+  backupRetentionDecision, cleanupDevSandboxes, wipeDevSandboxes, expireDevSnapshotBackups, inspectDevSandboxGroup, listDevSandboxes, planDevSandboxCleanup, sandboxCleanupOutcomes, type DevSandboxGroup,
 } from '../src/dev-sandbox-cleanup.ts';
 import { prepareDevSnapshot } from '../src/dev-workspace.ts';
 import { developmentIdentityRoot, developmentLineage, readDevelopmentIdentityIndex, type PrivateRestriction } from '../src/dev-identity-store.ts';
@@ -52,8 +52,9 @@ test('orphan decision requires recorded missing owner', async t => {
   await fs.writeFile(path.join(f.managed, 'lockonly-00000010.lock'), '{}');
   await fs.writeFile(path.join(f.managed, 'unrelated.txt'), 'keep');
   await f.sandbox('current-00000011', f.owner(f.gone));
+  await f.sandbox('plain-00000012', null); // a <name>-<8 hex> folder without a receipt is not a sandbox
   const inventory = await listDevSandboxes(f.managed);
-  assert.deepEqual(inventory.unrelated, ['unrelated.txt']);
+  assert.deepEqual(inventory.unrelated, ['lockonly-00000010.lock', 'malformed-0000000d', 'plain-00000012', 'unrelated.txt']);
   const owners = new Map([[f.present.toLowerCase(), 'present'], [f.present, 'present'], [f.gone.toLowerCase(), 'missing'], [f.gone, 'missing']] as const);
   const locks = new Map(inventory.groups.map(g => [g.root, 'missing'] as const));
   const decisions = planDevSandboxCleanup(inventory.groups, { current: path.join(f.managed, 'current-00000011'), owners, locks });
@@ -62,12 +63,11 @@ test('orphan decision requires recorded missing owner', async t => {
   assert.equal(by['orphan-0000000b'].action, 'remove');
   assert.equal(by['backuponly-0000000e'].action, 'remove', 'a consistent recorded owner admits a backup-only group');
   assert.equal(by['current-00000011'].reason, 'current-group', 'the running group is excluded even with a missing owner');
-  for (const [name, reason] of [['noowner-0000000c', 'no-recorded-owner'], ['malformed-0000000d', 'malformed-receipt'], ['conflict-0000000f', 'conflicting-backup-owners']]) {
+  for (const [name, reason] of [['noowner-0000000c', 'no-recorded-owner'], ['conflict-0000000f', 'conflicting-backup-owners']]) {
     assert.equal(by[name].action, 'keep'); assert.equal(by[name].reason, `unknown-owner:${reason}`);
     assert.equal(by[name].notice?.split('\n').length, 1, 'one named line per unattributable group');
   }
-  assert.equal(by['lockonly-00000010'].reason, 'unknown-owner:lock-only-no-owner-evidence');
-  assert.equal(by['lockonly-00000010'].notice, undefined);
+  assert.equal(by['lockonly-00000010'], undefined); assert.equal(by['malformed-0000000d'], undefined);
   // Uncertain inspection and protected leases always keep; no age, source or hash inference exists to override them.
   const uncertain = planDevSandboxCleanup([by['orphan-0000000b'].group], { owners: new Map([[f.gone.toLowerCase(), 'uncertain'], [f.gone, 'uncertain']]), locks });
   assert.equal(uncertain[0].reason, 'owner-uncertain');
@@ -156,13 +156,17 @@ test('clean command lists sizes then refuses or skips locked groups', async t =>
   const env = { XRB_HOME: f.home }, run = (...args: string[]) => cleanDevelopmentSandboxes(args, { env, home: f.base, out: line => out.push(line), probe: pid => pid === process.pid ? 'live' : 'absent' });
   assert.equal(await run('--bogus'), 2);
   assert.equal(await run('--skip-locked', '--skip-locked'), 2);
-  assert.equal(await run(`--root=${path.join(f.base, 'missing')}`), 0);
+  assert.equal(await run(`--root=${path.join(f.base, 'missing', '.xrbuild-dev')}`), 0);
   assert.match(out.at(-1)!, /Nothing to remove/);
   await assert.rejects(fs.access(path.join(f.base, 'missing')), 'a missing root is not created');
+  assert.equal(await run(`--root=${f.base}`), 2, 'a root that is not a managed sandbox root is refused');
+  assert.match(out.at(-1)!, /Not a managed development sandbox root.*Nothing was removed/);
   const busy = await f.sandbox('busy-0000000a', f.owner(f.present));
   await fs.writeFile(`${busy}.lock`, JSON.stringify({ purpose: 'xr-build-dev-snapshot', version: 2, token: 't', pid: process.pid, started: '2020-01-01', phase: 'preparing' }));
-  const ownerless = await f.sandbox('ownerless-0000000b', null);
+  const ownerless = await f.sandbox('ownerless-0000000b', { version: 1, signingFileIsolation: 1 });
   await f.sandbox('ownerless-0000000b.backup-1-0000aaaa', null);
+  const lookalike = await f.sandbox('myproject-deadbeef', null);
+  await fs.writeFile(path.join(lookalike, 'user-data.txt'), 'not a sandbox');
   out.length = 0;
   assert.equal(await run(), 1, 'default mode refuses when any group is in use');
   assert.ok(out.some(line => line.includes('ownerless-0000000b') && /\d+ B/.test(line)), 'sizes are listed before deletion');
@@ -172,7 +176,10 @@ test('clean command lists sizes then refuses or skips locked groups', async t =>
   assert.equal(await run('--skip-locked', '--include-identity'), 1, 'a requested identity reset is not performed while a group is in use');
   assert.equal(await exists(ownerless), false); assert.equal(await exists(`${ownerless}.backup-1-0000aaaa`), false);
   assert.ok(await exists(path.join(busy, 'workspace', 'projects', 'data.bin')));
-  assert.ok(out.some(line => line.startsWith('Removed: 200 B of logical file data')), 'only actually removed bytes are reported');
+  assert.equal(await fs.readFile(path.join(lookalike, 'user-data.txt'), 'utf8'), 'not a sandbox', 'a name-shaped folder without a receipt is never wiped');
+  assert.ok(out.some(line => line.includes('not a recognized sandbox') && line.includes('myproject-deadbeef')));
+  const removed = 200 + JSON.stringify({ version: 1, signingFileIsolation: 1 }).length;
+  assert.ok(out.some(line => line.startsWith(`Removed: ${removed} B of logical file data`)), 'only actually removed bytes are reported');
   assert.ok(out.some(line => /identity was NOT removed \(reset-not-performed/.test(line)));
   const ledger = await readCleanupLedger(path.join(f.home, '.xrb', 'maintenance', 'cleanup-pending-v1.json'));
   assert.ok(ledger.items.some(item => item.state === 'removed' && item.path.endsWith('ownerless-0000000b')));
@@ -208,16 +215,28 @@ test('launcher cleanup starts only after its own child is ready', async t => {
 
 test('wipe reports partial failures exactly and continues independent groups', async t => {
   const f = await fixture(t), out: string[] = [];
-  const blocked = await f.sandbox('protected-0000000a', null);
+  const blocked = await f.sandbox('protected-0000000a', { version: 1 });
   await fs.mkdir(path.join(blocked, 'workspace', '.git'));
-  await f.sandbox('idle-0000000b', null);
+  await f.sandbox('idle-0000000b', { version: 1 });
   await fs.writeFile(path.join(f.managed, 'unrelated.txt'), 'keep');
   const code = await cleanDevelopmentSandboxes([`--root=${f.managed}`], { env: { XRB_HOME: f.home }, out: line => out.push(line), probe: () => 'absent' });
   assert.equal(code, 1);
   assert.ok(out.some(line => line.includes('protected-0000000a') && /failed \(owned-removal-failed\)/.test(line)));
   assert.ok(out.some(line => /protected Git\/KEEP data/.test(line)), 'the exact failing path and reason are printed');
-  assert.ok(out.some(line => line.startsWith('Removed: 100 B')), 'only the independent group\'s removed bytes count');
+  const receipt = JSON.stringify({ version: 1 }).length;
+  assert.ok(out.some(line => line.startsWith(`Removed: ${100 + receipt} B`)), 'only the independent group\'s removed bytes count');
   assert.equal(await exists(path.join(f.managed, 'idle-0000000b')), false);
   assert.ok(await exists(path.join(blocked, 'workspace', 'projects', 'data.bin')), 'a failed preflight removes nothing from that group');
   assert.equal(await fs.readFile(path.join(f.managed, 'unrelated.txt'), 'utf8'), 'keep');
+});
+
+test('an identity reset that removes no store never skips preservation', async t => {
+  const f = await fixture(t);
+  await f.sandbox('keys-0000000a', f.owner(f.gone), { 'com.example.dev': 'only-copy' });
+  const report = await wipeDevSandboxes({ root: f.managed, identityHome: f.home, includeIdentity: true, store: { restrict }, probe: () => 'absent', log: () => {} });
+  assert.deepEqual([report.identity.removed, report.identity.reason], [false, 'no-identity-store']);
+  assert.equal(report.groups[0].result, 'removed');
+  const index = await readDevelopmentIdentityIndex(developmentIdentityRoot(f.home));
+  const [ref] = Object.keys(index.entries);
+  assert.equal(await fs.readFile(path.join(developmentIdentityRoot(f.home), 'entries', ref, 'android.keystore'), 'utf8'), 'only-copy', 'the never-migrated key was preserved before deletion');
 });

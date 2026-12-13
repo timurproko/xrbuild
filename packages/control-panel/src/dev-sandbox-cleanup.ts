@@ -103,7 +103,24 @@ async function listBoundary(root: string, classify: (name: string) => { kind: 'p
       else g.primary = await readSandboxReceipt(path.join(root, entry.name));
     } else unrelated.push(entry.name);
   }
-  return { root, absent: false, groups: [...groups.values()], unrelated };
+  // Only a group with a valid receipt (its primary's, or a backup's) is a sandbox. A name alone never is: a plain
+  // `<name>-<8 hex>` folder, or a lock or backup-shaped name without a receipted sibling, stays untouched as unrelated.
+  const recognized = [...groups.values()].filter(g => g.primary?.state === 'valid' || g.backups.some(b => b.receipt.state === 'valid'));
+  for (const g of groups.values()) if (!recognized.includes(g)) {
+    if (g.primary) unrelated.push(g.name);
+    for (const b of g.backups) unrelated.push(b.name);
+    if (g.lock) unrelated.push(`${g.name}.lock`);
+    if (g.unsafe) unrelated.push(g.unsafe.slice(g.unsafe.indexOf(':') + 1));
+  }
+  unrelated.sort();
+  return { root, absent: false, groups: recognized, unrelated };
+}
+/** The managed sandbox root is a folder named `.xrbuild-dev` (normally `~/.xrbuild-dev`); collection refuses any other root. */
+export const MANAGED_ROOT_NAME = '.xrbuild-dev';
+export function assertManagedSandboxRoot(root: string): string {
+  const resolved = path.resolve(root);
+  if (path.basename(resolved) !== MANAGED_ROOT_NAME) throw new Error(`Not a managed development sandbox root (its folder must be named ${MANAGED_ROOT_NAME}): ${resolved}`);
+  return resolved;
 }
 /** Groups only exact `<name>-<8 hex>` roots with their `.backup-<time>-<8 hex>` and `.lock` siblings. Nothing is followed. */
 export function listDevSandboxes(root: string): Promise<DevSandboxInventory> {
@@ -271,7 +288,7 @@ export interface CollectOptions {
  */
 export async function cleanupDevSandboxes(o: CollectOptions): Promise<GroupResult[]> {
   const log = o.log ?? (() => {});
-  const listed = await listDevSandboxes(o.root);
+  const listed = await listDevSandboxes(assertManagedSandboxRoot(o.root));
   const inventory = o.only ? { ...listed, groups: listed.groups.filter(g => g.name === o.only) } : listed;
   if (inventory.absent) return [];
   const facts = await gatherFacts(inventory, o.probe);
@@ -399,7 +416,7 @@ export interface WipeReport {
  */
 export async function wipeDevSandboxes(o: WipeOptions): Promise<WipeReport> {
   const log = o.log ?? (() => {});
-  const inventory = await listDevSandboxes(o.root);
+  const inventory = await listDevSandboxes(assertManagedSandboxRoot(o.root));
   const report: WipeReport = { root: inventory.root, absent: inventory.absent, refused: false, inventory: [], groups: [], untouched: [], unrelated: inventory.unrelated, removedBytes: 0,
     identity: { requested: !!o.includeIdentity, removed: false, reason: o.includeIdentity ? 'not-performed' : 'preserved-by-default', protectedBytes: null } };
   const facts = await gatherFacts(inventory, o.probe);
@@ -430,7 +447,7 @@ export async function wipeDevSandboxes(o: WipeOptions): Promise<WipeReport> {
       if (blocked.length) report.identity.reason = 'reset-not-performed:sandbox-in-use';
       else {
         log(`[dev-panel] ${IDENTITY_RESET_WARNING}`);
-        try { const r = await resetDevelopmentIdentities(o.identityHome, o.store); reset = true; report.identity = { ...report.identity, removed: r.removed, reason: r.removed ? 'reset' : 'no-identity-store' }; }
+        try { const r = await resetDevelopmentIdentities(o.identityHome, o.store); reset = r.removed; /* no store removed: keys in sandboxes may be the only copies */ report.identity = { ...report.identity, removed: r.removed, reason: r.removed ? 'reset' : 'no-identity-store' }; }
         catch (error) { report.identity.reason = `reset-refused:${safeError(error)}`; }
       }
     }
