@@ -2,6 +2,66 @@
 
 ## ADDED Requirements
 
+### Requirement: Cleanup has an explicit terminal outcome
+
+Every inspected cleanup candidate SHALL end an attempt as removed, kept with a named reason or failed with a named error. Probe, ownership, path-length, permission and sharing failures SHALL NOT become silent skips, empty-success results or deletion authority from a fallback. Protected-current data SHALL remain distinguishable from failed reclamation, with unknown sizes reported as unknown rather than zero.
+
+#### Scenario: Another owner or unsafe state blocks removal
+- **WHEN** a cleanup candidate cannot be removed because of a live or uncertain lease, KEEP, current reference or unverified material
+- **THEN** it is named as kept with its actual protection reason, or failed with the specific invalid/probe error, rather than disappearing from the report
+
+#### Scenario: Removal or probe fails
+- **WHEN** a long path, held file, permission error or pool/owner probe failure occurs
+- **THEN** the attempt reports its named error and does not silently select another root or report no candidates as successful cleanup
+
+### Requirement: Pending cleanup is durable and retried
+
+Kept and failed cleanup candidates SHALL remain in durable owner-scoped pending state with sizes or partial-size status, first-seen age, identity, reason, attempts and escalation state until removal or verified absence. Applicable next starts, finishes and cleanup runs SHALL re-evaluate them automatically using fresh ownership and reader evidence. Pending state SHALL be outside its deletion candidates and safe across concurrent writers and crashes.
+
+#### Scenario: Process restarts after incomplete cleanup
+- **WHEN** a later applicable start, finish or cleanup run encounters a durable kept or failed item
+- **THEN** it retries classification and eligible contained long-path-safe removal instead of abandoning the item or replaying a stale deletion decision
+
+#### Scenario: Same path now belongs to new content
+- **WHEN** a candidate was replaced after the prior attempt
+- **THEN** its new identity cannot inherit old age or removal permission and must be independently admitted
+
+#### Scenario: Pending state cannot be committed
+- **WHEN** the ledger write or journal recovery fails
+- **THEN** that failure is visible, dependent unsafe mutation is refused and later discovery can reconstruct unresolved work without falsely claiming it was removed
+
+### Requirement: Pending cleanup is visible where work is managed
+
+Cleanup reports and existing maintenance status SHALL show pending paths, reasons, logical sizes and first-seen ages, with a warning at one GiB total or any item age of24hours. The project SHALL expose a versioned read-only pending projection for workflow and Crew integration. Their owners SHALL surface applicable task/project summaries at Crew start and status; unavailable bridge evidence SHALL be shown, never silently treated as an empty list.
+
+#### Scenario: Pending footprint or age crosses its warning threshold
+- **WHEN** pending bytes reach one GiB or an item reaches24hours
+- **THEN** existing cleanup/maintenance surfaces show the warning and distinguish protected-current bytes from actionable failed reclamation without repeated blocking prompts
+
+#### Scenario: Crew or workflow requests project summary
+- **WHEN** the owning integration reads the versioned project projection
+- **THEN** it receives stable item IDs, sizes, ages, reasons and safe action descriptors without secrets or arbitrary commands to execute
+
+#### Scenario: Integration is unavailable
+- **WHEN** a pending projection or pool probe cannot be read
+- **THEN** that named unavailable error remains visible rather than an apparently clean fallback, while project code does not claim it changed external task lifecycle policy
+
+### Requirement: Pending cleanup has bounded silent deferral
+
+After three completed attempts or seven days, cleanup SHALL refresh proof and remove owner-authorized expendable items with no live or uncertain process and no unique data. Unique, protected, unmerged or unverifiable material SHALL never be discarded by age; it SHALL receive one durable state-bound escalation naming the item and an exact safe next-action command. The item SHALL stay visible and be rechecked until resolved rather than silently remain pending forever.
+
+#### Scenario: Old stale item is now proven disposable
+- **WHEN** retry or age threshold is reached and fresh owning-flow proof establishes regenerability or preserved remote work, no unique data and no active owner
+- **THEN** automatic cleanup removes it through the checked remover and records actual bytes, subject to normal merged-task and boundary protections
+
+#### Scenario: Item contains unique or protected work
+- **WHEN** threshold review cannot safely discard it
+- **THEN** the person receives one exact safely quoted review or explicit-resolution command for that item, escalation persists across restart and unchanged state does not spam notifications
+
+#### Scenario: Active handle or insufficient proof still blocks deletion
+- **WHEN** a live owner, kernel sharing refusal, KEEP or missing provenance remains
+- **THEN** cleanup preserves the safety boundary, records and retries the concrete blocker and never pretends that a time threshold guarantees physical deletion
+
 ### Requirement: Isolated durable development identity ownership
 
 Authorized isolated development launches SHALL reference one private development identity store under the original selected XR Build home's keys/dev/v1, never copy it into a sandbox. Real signing paths and non-dev behavior SHALL remain unchanged. The whole dev namespace SHALL be excluded from source copies, snapshots and delivery. A containing Git working tree SHALL require verified untracked and ignored storage before secret writes.
@@ -185,6 +245,42 @@ Repository test and disposable native-check commands SHALL use workflow-provided
 #### Scenario: Durable runtime or caller folder exists
 - **WHEN** scratch is selected for validation
 - **THEN** production host/plugin build caches and published runtime locations remain unchanged, and the runner never recursively deletes the caller's storage parent
+
+### Requirement: One owned temporary-directory helper for tests
+
+Every repository test or fixture helper that allocates temporary storage SHALL use one owned helper below its managed run root and register removal immediately. Test or run termination SHALL stop owned readers before removing storage, including on failure and graceful cancellation. Keep-for-debugging SHALL suppress deletion but not process shutdown. New direct temporary allocation or system-temp selection outside reviewed boundaries SHALL fail a static guard.
+
+#### Scenario: An old leaking test helper is migrated
+- **WHEN** a host, layout, host-build, projects, server, fetch, name-guard, desktop or packager fixture requests a temporary directory
+- **THEN** the shared helper creates and registers it under the run scratch folder, including synchronous callers, without a new system-temp family
+
+#### Scenario: Fixture setup throws early
+- **WHEN** setup fails after exclusive allocation but before the fixture returns
+- **THEN** the registered test/run boundary still removes the owned directory after its owned resources stop, unless keep was explicitly requested
+
+#### Scenario: Direct temp use is added through an alias
+- **WHEN** new test/tool code imports or requires mkdtemp or tmpdir through named, namespace, destructured or renamed forms outside its reviewed boundary
+- **THEN** the import-aware guard fails with the file and call site rather than grandfathering a broad test or production folder
+
+#### Scenario: Native child uses OS temp APIs
+- **WHEN** an explicitly disposable test/native child runs
+- **THEN** its TEMP, TMP and TMPDIR point to the run root while the parent and normal product environment remain unchanged
+
+### Requirement: One-time source-proven legacy temp-family cleanup
+
+The development wipe command SHALL offer an idempotent one-time migration of this repository's legacy system-temp fixture directories. Candidates SHALL match reviewed source-proven literal prefixes and exact generated suffixes with recognizable fixture ownership. Live, uncertain, linked, foreign or protected data SHALL remain. Aggregate survey wildcards SHALL NOT become deletion patterns; completion and partial failures SHALL be reported truthfully.
+
+#### Scenario: Known old fixture is idle
+- **WHEN** a current-user temp child matches a reviewed current or historical repository fixture shape and exact name, with no possible live owner
+- **THEN** cleanup lists its size and removes only that child using contained long-path-safe operations, then records successful migration progress
+
+#### Scenario: A similarly named folder is not this fixture
+- **WHEN** a folder merely starts with xrb, panel or finalize or contains foreign Git, KEEP, private or unknown data
+- **THEN** it is not enrolled by the aggregate family name and remains with a diagnostic
+
+#### Scenario: Pass is interrupted or blocked
+- **WHEN** a legacy migration has failed, locked or uncertain candidates
+- **THEN** the completion receipt does not falsely claim all cleaned, and a later attempt compares identities and resumes safely without deleting a same-name replacement from stale inventory
 
 ### Requirement: Short real fixture path budget
 
