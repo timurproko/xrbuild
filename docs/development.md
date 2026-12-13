@@ -405,6 +405,65 @@ cleanup:pending` lists them (`--json`, `--item=<id>`, `--retry`); unknown sizes 
 an item gets fresh proof or one escalation naming a single next-action command; live, unique, KEEP or unmerged data is
 never deleted because of its age.
 
+#### Bounded workspace output
+
+The panel keeps only a fixed number of generations of the output it owns in the selected workspace. Only proven,
+regenerable output it owns is ever removed. `build/` as a whole, `build/project-state` (recordings), `builds/`
+(published packages and ZIPs), keys, `.xrb/publication`, `.xrb/maintenance` and `third_party` are not retention roots.
+
+| Owned output | Kept |
+| --- | --- |
+| Embedded and project working generations (`w-*`) | The current one, plus at most 1 latest failed diagnostic; after a failure, also the last successful one |
+| Immutable project output (`r-*`) and service runtimes | The current one plus 1 verified prior |
+| Package stores | The store of the current lock file and the store of every retained generation's lock |
+| `.xrb/embedded-projects` source generations | The current one plus 1 rollback proven redundant; unique, legacy or unreferenced source stays |
+| Publication, source and package job stages (`build/publication-inputs/p-*`, `build/source-inputs/s-*`, `build/package-inputs/p-*`) | None after the job; a `KEEP` file in the stage or `XRB_KEEP_STAGING=1` keeps it for debugging |
+| Local publication releases (`.xrb/publication/<provider>`) | The newest 3 per publication, plus the live release, the requested release and any release being read |
+| Managed archive downloads (`<workspace>/build/dependency-downloads/sha256/<hash>.archive`) | One verified blob for each hash any declared plugin lock pins, optional sources included, plus blobs in use |
+
+When retention runs:
+- Generations: after a producer commits its receipt (1 s later), when the last reader lease is released, and once
+  5 s after panel readiness while idle. That startup pass removes at most 32 entries.
+- Releases: inside the local publisher's own lock, after a publish, activate or unpublish commits, plus once after start
+  and when the last reader of a deferred release ends.
+- Downloads: after a successful plugin dependency sync.
+
+A retention failure never fails the build, publish or sync it follows.
+
+Readers take leases before anything is pruned:
+- Preview, run, package and export resolve output under a 30-minute lease, renewed on each request.
+- Service runtimes, host paths and native dependencies are leased for the life of the panel.
+
+Leases are files under `<root>/.xrb-leases/`.
+- A lease whose process is uncertain keeps its generation.
+- Older panels without lease support: the first lease-aware panel writes `.xrb-leases/protocol.json`, and older output
+  and service runtimes are kept as `old-client-fence` until the machine has rebooted after that time.
+
+Removal moves the exact generation into a quarantine under its producer lock. It is rechecked there and deleted, and
+`<root>/.xrb-retention-journal.json` lets an interrupted removal finish later.
+
+Every kept or failed entry goes to the cleanup ledger, under these owner kinds:
+- `workspace-output`: generations
+- `publication-staging`: job stages
+- `local-release`: releases
+
+`pnpm cleanup:pending --retry` re-checks them. A local release retry only confirms absence: release bytes are removed
+by the local publisher alone.
+
+Some things stay on purpose:
+- Host `r-*` and native `n-*` generations have no receipt of their own, so only their current one is identified. Older
+  ones are kept as `no-per-generation-receipt` until their producers write one.
+- Unmarked legacy stages are reported, never removed.
+- An unknown, tampered or changed entry is kept with a named reason (for example `unknown-receipt`,
+  `output-changed-since-receipt`, `digest-mismatch`, `extracted-tree-modified`), never counted as reclaimed.
+
+`.fetched-sha256` alone does not prove an extracted tree is unmodified:
+- An extraction now writes `.fetched-inventory.json`, with a hash per entry.
+- A legacy tree with only the marker is adopted only when it matches a scratch extraction of the cached, verified
+  pinned archive. Without that archive it stays as `marker-only-without-pinned-archive`; nothing is downloaded.
+- A destination tracked by Git, or in a checkout Git cannot read, is never replaced.
+- The core's `.cache/native-deps` downloads keep their own owner.
+
 On Windows, the launcher starts its serving child and every in-place replacement hidden without creating a new
 visible console. Output still goes to the originating terminal or redirected log. Preparation/native workers use the
 same hidden, cancellable process runner. Updating launcher code requires a clean Quit and relaunch of the wrapper;
