@@ -112,6 +112,9 @@ test('development builds sign through the store entry and never inside the sandb
  assert.deepEqual(await fs.readdir(f.paths.config),[],'no signing folder in the sandbox config');
  await assert.rejects(fs.access(path.join(f.paths.workspace,'.gitignore')),'the sandbox workspace gets no signing ignore rule');
  assert.ok(!logs.join('\n').includes(store.entries)&&!logs.join('\n').includes('a1b2c3d4'),'logs name no store path or entry');
+ // secrets never enter logs subprocess argv or artifacts: the password only travels on private stdin.
+ const password=JSON.parse(secret).password;assert.ok(!logs.join('\n').includes(password));
+ for(const c of f.calls)assert.ok(!JSON.stringify({command:c.command,args:c.args}).includes(password),'no password in argv');
  assert.equal(await identityState(paths,f.id),'complete');
  assert.equal(await ensureIdentity(paths,f.id,f.toolchain,{run:f.run}),false,'reused, not regenerated');
  assert.equal(f.calls.filter(c=>c.args.includes('-genkeypair')).length,1);

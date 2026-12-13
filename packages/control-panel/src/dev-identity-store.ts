@@ -215,3 +215,73 @@ export async function issueDevelopmentIdentityStore(env: NodeJS.ProcessEnv = pro
     return unavailable(`Development signing is unavailable: ${(error as Error).message}`);
   }
 }
+
+// ---- Store use leases and explicit reset ------------------------------------------------------------------------
+
+export const IDENTITY_RESET_WARNING = 'Development signing identity will be removed. Apps on a headset signed with it must be uninstalled before a new build with a new identity installs.';
+const controlDir = (home: string) => path.join(developmentIdentityNamespace(home), 'control');
+const leaseAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
+
+export interface StoreUse { release(): Promise<void> }
+/**
+ * Marks the store as in use for the lifetime of a development wrapper (including custom external sandboxes), so an
+ * identity reset cannot remove a key that a running panel may sign with. Refuses while a reset is in progress.
+ */
+export async function acquireDevelopmentStoreUse(home: string): Promise<StoreUse> {
+  const control = controlDir(home);
+  await plainDirectoryParents(control);
+  await fs.mkdir(control, { recursive: true, mode: 0o700 });
+  const file = path.join(control, `use-${process.pid}-${randomBytes(4).toString('hex')}.lease`);
+  await fs.writeFile(file, JSON.stringify({ pid: process.pid, started: new Date().toISOString() }), { flag: 'wx', mode: 0o600 });
+  // Lease first, then check for a reset: either the reset sees this lease or this sees the reset.
+  if (await fs.lstat(path.join(control, 'reset.lock')).then(() => true, () => false)) {
+    await fs.unlink(file);
+    throw new Error('Development signing identities are being reset; start the development panel again afterwards');
+  }
+  return { async release() { await fs.unlink(file).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e; }); } };
+}
+
+export interface ResetResult { removed: boolean; warning: string }
+/**
+ * Explicit, separately requested reset: removes only this home's `keys/dev` development identities, after taking the
+ * reset lock and proving no live wrapper uses the store and no signing operation holds an entry lock. Real signing,
+ * other `keys/` siblings and other homes' stores are untouched. Never uninstalls anything from a device.
+ */
+export async function resetDevelopmentIdentities(home: string): Promise<ResetResult> {
+  const namespace = developmentIdentityNamespace(home), root = developmentIdentityRoot(home), control = controlDir(home);
+  if (!await fs.lstat(namespace).catch(() => null)) return { removed: false, warning: IDENTITY_RESET_WARNING };
+  await plainDirectoryParents(root);
+  await fs.mkdir(control, { recursive: true, mode: 0o700 });
+  const lock = await takeExclusiveLock(path.join(control, 'reset.lock'), { describe: 'Development identity reset', waitMs: 0 });
+  try {
+    for (const name of await fs.readdir(control)) {
+      if (!name.endsWith('.lease')) continue;
+      const lease = await fs.readFile(path.join(control, name), 'utf8').then(text => JSON.parse(text) as { pid?: number }, () => null);
+      if (!lease?.pid || leaseAlive(lease.pid)) throw new Error(`A running development panel (process ${lease?.pid ?? 'unknown'}) uses the development identities; stop it before resetting them`);
+      await fs.unlink(path.join(control, name)).catch(() => {}); // lease of a process that is no longer running
+    }
+    const operations = await fs.readdir(path.join(root, 'entries', '.control')).catch(() => [] as string[]);
+    if (operations.length) throw new Error('A development signing operation is active or was interrupted; stop it before resetting identities');
+    const index = await fs.lstat(path.join(root, '.control', 'index.lock')).catch(() => null);
+    if (index) throw new Error('The development identity index is being updated; retry when it is idle');
+    // Delete the versioned store; the namespace keeps only the reset record and control folder.
+    await removePlainTree(root);
+    await fs.mkdir(root, { mode: 0o700 });
+    await fs.writeFile(path.join(root, 'store.json'), JSON.stringify({ purpose: DEV_IDENTITY_PURPOSE, version: DEV_IDENTITY_STORE_VERSION, reset: new Date().toISOString() }) + '\n', { mode: 0o600 });
+    return { removed: true, warning: IDENTITY_RESET_WARNING };
+  } finally { await lock.release(); }
+}
+/** Store contents are plain by construction; a link inside is refused rather than followed. */
+async function removePlainTree(dir: string): Promise<void> {
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) throw new Error('Development identity store contains a link; preserve it and check it');
+    if (entry.isDirectory()) await removePlainTree(file); else await fs.unlink(file);
+  }
+  await fs.rmdir(dir);
+}
+/** When this home's development identities were last reset, if ever. */
+export async function developmentIdentityResetTime(home: string): Promise<number | null> {
+  const marker = await fs.readFile(path.join(developmentIdentityRoot(home), 'store.json'), 'utf8').then(text => JSON.parse(text) as { reset?: string }, () => null);
+  return marker?.reset ? Date.parse(marker.reset) : null;
+}

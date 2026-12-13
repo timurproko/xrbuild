@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
-  developmentIdentityRoot, openDevelopmentStore, readDevelopmentIdentityIndex, withDevelopmentIdentityIndex, type DevelopmentIdentityIndex, type StoreOptions,
+  developmentIdentityResetTime, developmentIdentityRoot, openDevelopmentStore, readDevelopmentIdentityIndex, withDevelopmentIdentityIndex, type DevelopmentIdentityIndex, type StoreOptions,
 } from './dev-identity-store.ts';
 import { plainDirectoryParents, privateRestriction } from './private-storage.ts';
 
@@ -45,15 +45,15 @@ async function readChecked(file: string, limit: number): Promise<Buffer> {
 const absent = (e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; };
 
 /** Reads only the sandbox's own receipt: its isolation flag is the minimum provenance evidence. */
-async function admitSnapshot(root: string): Promise<Snapshot> {
+async function admitSnapshot(root: string): Promise<Snapshot & { created: number }> {
   await plainDirectoryParents(root);
   const receiptFile = path.join(root, 'snapshot.json');
   const stat = await fs.lstat(receiptFile).catch(absent);
   if (!stat || !stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw new IdentityProvenanceRefusal(`Development sandbox has no plain receipt; its identities cannot be admitted: ${root}`);
-  let receipt: { version?: unknown; signingFileIsolation?: unknown };
+  let receipt: { version?: unknown; signingFileIsolation?: unknown; created?: unknown };
   try { receipt = JSON.parse(await fs.readFile(receiptFile, 'utf8')); } catch { throw new IdentityProvenanceRefusal(`Development sandbox receipt is unreadable: ${root}`); }
   if (receipt.version !== 1) throw new IdentityProvenanceRefusal(`Development sandbox receipt has an unsupported version: ${root}`);
-  return { root, isolated: receipt.signingFileIsolation === 1 };
+  return { root, isolated: receipt.signingFileIsolation === 1, created: typeof receipt.created === 'string' ? Date.parse(receipt.created) : NaN };
 }
 
 /** Metadata-only enumeration of `workspace/config/plugins/<plugin>/signing/<package ID>/` inside the sandbox itself. */
@@ -118,6 +118,9 @@ export async function preserveLegacyDevIdentities(snapshotRoot: string, home: st
   const snapshot = await admitSnapshot(path.resolve(snapshotRoot));
   const found = await candidates(snapshot);
   if (!found.length) return { disposable: true, entries: [] };
+  // After an explicit reset, identities in sandboxes made before it were deliberately removed: never resurrect them.
+  const reset = await developmentIdentityResetTime(home);
+  if (reset !== null && !(snapshot.created >= reset)) return { disposable: true, entries: [] };
   if (!snapshot.isolated) throw new IdentityProvenanceRefusal('Security refusal: this development sandbox predates signing-file identity isolation and holds signing files whose development origin cannot be proven. They were not imported and were not deleted. To discard them, run the development wipe with --include-identity (apps signed with them must then be uninstalled from the headset).');
   const store = await openDevelopmentStore(home, options), root = store.root;
   if (root !== developmentIdentityRoot(home)) throw new Error('Unexpected development identity store');

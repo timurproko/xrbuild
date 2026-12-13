@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
-import { captureDevelopmentIdentityHome, containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnapshotPaths, DEV_IDENTITY_ENV, lockDevSnapshot, openDevelopmentStore, prepareDevSnapshot, probe, runProcess } from '@xr-build/control-panel/dev';
+import { acquireDevelopmentStoreUse, captureDevelopmentIdentityHome, containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnapshotPaths, DEV_IDENTITY_ENV, lockDevSnapshot, openDevelopmentStore, prepareDevSnapshot, probe, runProcess } from '@xr-build/control-panel/dev';
 import { failureReason, startPreparingPage } from './preparing.mjs';
 import { devWorkspaceSource } from './selection.mjs';
 
@@ -49,6 +49,9 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
     try {
       unlock = await lockDevSnapshot(root);
       store = await openDevelopmentStore(identityHome);
+      // The store stays in use for the wrapper's whole life, so an identity reset cannot remove a key it may sign with.
+      const use = await acquireDevelopmentStoreUse(identityHome), sandboxUnlock = unlock;
+      unlock = async () => { try { await use.release(); } finally { await sandboxUnlock(); } };
       snapshot = await prepareDevSnapshot(options);
       preparing.phase(3);
       const recent = [];

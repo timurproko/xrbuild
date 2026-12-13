@@ -15,6 +15,6 @@ export {
   type CleanupOutcome, type CleanupFacts, type CleanupCandidate, type CleanupResult, type CleanupRetryExecutor, type PendingRecord, type PendingCleanupSummary,
 } from './cleanup-pending.ts';
 export {
-  captureDevelopmentIdentityHome, developmentIdentityRoot, openDevelopmentStore, DEV_IDENTITY_ENV, issueDevelopmentIdentityStore,
+  captureDevelopmentIdentityHome, developmentIdentityRoot, acquireDevelopmentStoreUse, resetDevelopmentIdentities, IDENTITY_RESET_WARNING, openDevelopmentStore, DEV_IDENTITY_ENV, issueDevelopmentIdentityStore,
   type DevelopmentIdentityStoreRef,
 } from './dev-identity-store.ts';

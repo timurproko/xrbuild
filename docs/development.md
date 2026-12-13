@@ -302,12 +302,46 @@ XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuil
 ```
 
 `--refresh` deliberately replaces development settings with the source copy, preparing a fresh snapshot first.
-The previous snapshot is retained in a reported `<snapshot>.backup-*` sibling for recovery; backups
-are not deleted automatically. `--workspace=<snapshot-storage>` selects a different storage root for an
+The previous snapshot is retained in a reported `<snapshot>.backup-*` sibling for recovering settings; its
+development signing identities are preserved in the development identity store first, so a backup is never the
+only copy of a key. `--workspace=<snapshot-storage>` selects a different storage root for an
 independent preview; it is **not** a live workspace selector here. A root inside a Git checkout is
 accepted with a warning, since plugins like MANO will not run from it. Each root records its source and refuses
 reuse with another source. Preparation/running panels hold a sibling `.lock`; refresh refuses while in use.
 After a crash, inspect the PID recorded in that lock and remove it only once its panel is stopped.
+
+### Development identity store
+
+Development signing keys live in `<original XR Build home>/keys/dev/v1` (normally `~/.xrbuild/keys/dev/v1`; a
+configured `XRB_HOME` selects its own store). The launcher captures that home before it redirects HOME/XRB_HOME into
+the sandbox; `--workspace`, `--from` and `--source-user-root` never select it. Real signing stays in its real
+workspace (`config/plugins/platform-headset/signing/<package ID>`) and is never read, moved or copied; other `keys/`
+siblings are untouched. Before any secret write the store is checked: plain parents, current-user-only permissions,
+and, only when the home is inside a Git working tree, no tracked path below `keys/dev` plus an anchored rule in that
+repository's local `info/exclude` (never a tracked `.gitignore`, staging or commit). Snapshots, rebasing, runtime
+mirroring and delivery skip the whole `keys/dev` subtree, including hardlink and symlink aliases.
+
+The core issues the store to plugin services only in a development launch whose sandbox receipt binds it; an
+environment path alone grants nothing. Headset signing then uses one opaque entry per app (`entries/<ref>`), created
+only by an explicit Build; toolchain configuration and build output stay in the sandbox. If the store is unavailable,
+signing refuses instead of writing keys into the disposable sandbox. Refresh and recreation of the same sandbox
+lineage reuse its entries; a new sandbox uses the app's stable default.
+
+Before refresh retires a sandbox, its isolation-era development identities are copied once into the store through
+checked handles, read back and committed (identical copies are reused, different ones kept as separate entries; a
+partial pair is preserved but not activated). A sandbox that predates signing-file isolation and holds signing files
+is refused with a security error: their development origin cannot be proven, so they are neither imported nor
+deleted. The explicit identity reset removes only `keys/dev` after warning: *Development signing identity will be
+removed. Apps on a headset signed with it must be uninstalled before a new build with a new identity installs.* It
+refuses while a development panel or signing operation uses the store, and identities in sandboxes made before the
+reset are never brought back.
+
+Cleanup results are recorded in `<home>/.xrb/maintenance/cleanup-pending-v1.json`: every inspected candidate is
+removed, kept with a named reason or failed with a named error, and kept or failed items are retried. `pnpm
+cleanup:pending` lists them (`--json`, `--item=<id>`, `--retry`); unknown sizes print as unknown. A warning appears at
+1 GiB of actionable pending bytes or 24 hours, with required-current storage counted apart. After 3 attempts or 7 days
+an item gets fresh proof or one escalation naming a single next-action command; live, unique, KEEP or unmerged data is
+never deleted because of its age.
 
 On Windows, the launcher starts its serving child and every in-place replacement hidden without creating a new
 visible console. Output still goes to the originating terminal or redirected log. Preparation/native workers use the
@@ -325,7 +359,7 @@ workspace copying; first provisioning or an explicit source refresh is different
 
 Git metadata and build caches are excluded; CMake caches are not copied because they retain absolute source/output
 paths. Process locks and partial temporary/preparing/importing generations are omitted too; authored dependency
-lockfiles are retained. Private plugin signing directories (including control and temporary generations) receive metadata-only device/file-ID enumeration, never content reads/copies, so neutral hardlink aliases are refused before copying as well as symlink aliases and saved-JSON rebasing. Common keystore/secret filenames are also omitted in legacy or tool-created folders. Authored and installed dependency hardlinks, including pnpm's default links to an external content-addressed store, are materialized as independent copies when their file identity is not an indexed signing file. Signing identity checks apply first everywhere, including node_modules and prepared runtimes; those folders have no blanket exception. Snapshot preparation neither scans an external package store nor needs all of a non-signing file's external aliases. All snapshot audits and copies, including reuse, use one combined protected file-ID set from the source workspace, the runtime root and the existing snapshot, so an alias in one owner of another owner's identity is refused. Copies use checked open handles and recheck identity/link counts before and after reading. Snapshots made before this identity isolation must use explicit `--refresh` or a new `--workspace`: their independent copies have lost provenance and cannot be silently certified. Refresh keeps the previous snapshot and its keys as a backup; it does not copy old credentials into the new workspace. New dev snapshots create their own local identities on first Build and cannot update an app signed with another workspace's key. Reuse preserves existing dev-only keys; Refresh atomically retains the old snapshot as a backup without reading/copying those keys into the new workspace. Keep encrypted identity backups separately. The source's active leases are never removed or adopted by the snapshot. Internal package-manager links are materialized as independent files; escaping/cyclic links are refused.
+lockfiles are retained. Private plugin signing directories (including control and temporary generations) receive metadata-only device/file-ID enumeration, never content reads/copies, so neutral hardlink aliases are refused before copying as well as symlink aliases and saved-JSON rebasing. Common keystore/secret filenames are also omitted in legacy or tool-created folders. Authored and installed dependency hardlinks, including pnpm's default links to an external content-addressed store, are materialized as independent copies when their file identity is not an indexed signing file. Signing identity checks apply first everywhere, including node_modules and prepared runtimes; those folders have no blanket exception. Snapshot preparation neither scans an external package store nor needs all of a non-signing file's external aliases. All snapshot audits and copies, including reuse, use one combined protected file-ID set from the source workspace, the runtime root and the existing snapshot, so an alias in one owner of another owner's identity is refused. Copies use checked open handles and recheck identity/link counts before and after reading. Snapshots made before this identity isolation must use explicit `--refresh` or a new `--workspace`: their independent copies have lost provenance and cannot be silently certified. Development signing identities live outside every sandbox, in the **development identity store** described below; refresh never copies credentials into the new workspace. The source's active leases are never removed or adopted by the snapshot. Internal package-manager links are materialized as independent files; escaping/cyclic links are refused.
 Dangling links inside `node_modules` are reported and omitted without repairing the source; required missing
 packages still fail through their normal diagnostics. pnpm's absolute virtual-store metadata is rebased to the
 copy, and package-manager caches live under its isolated home, so later builds do not write through old store paths.
