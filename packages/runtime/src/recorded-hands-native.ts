@@ -45,7 +45,12 @@ export function createNativeHandsAdapter(lane: NativeHandsLane, ingress: HandFra
         const timer = setTimeout(finish, 5000); return () => clearTimeout(timer);
       })();
     } else {
+      const tentative = !source.active;
       clear(event.type === 'hands-cancelled'); awaiting = null;
+      // A mixed adoption can still be waiting for another kind's takeover. Native
+      // already owns this tentative kind, but RecordedHandSource has not reset yet.
+      // Its token-bound cleanup must cancel the prior live hold too, without click.
+      if (tentative) { ingress.reset(ingress.inputClock()); hooks.resetInteraction(); }
       if (event.type === 'hands-lost') lane.completeLost(event.token); // actual cleanup, no render tick
     }
   });

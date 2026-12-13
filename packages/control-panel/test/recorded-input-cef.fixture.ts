@@ -397,10 +397,15 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
   const previous = cleanup === 'takeover' ? undefined : f.state;
   type Outcome = { state?: RecordedInputState; error?: any };
   const observe = (work: Promise<RecordedInputState>): Promise<Outcome> => work.then(state => ({ state }), error => ({ error }));
-  let pending: Promise<Outcome> = Promise.resolve({});
+  let pending: Promise<Outcome>;
   if (cleanup === 'takeover') pending = observe(f.adopt());
-  else if (cleanup === 'blur') await f.host('focus-lost', '@fixture focus-lost');
-  else if (cleanup === 'end') f.advance(1000); // Out owns release; an early explicit end correctly refuses
+  else if (cleanup === 'blur') {
+    await f.host('focus-lost', '@fixture focus-lost');
+    pending = observe((async () => { await wait(() => !handSnapshot(f).active && ['failed','awaiting-live-resync','realtime'].includes(f.state.phase)); return f.state; })());
+  } else if (cleanup === 'end') {
+    f.advance(1000); // Out owns release; an early explicit end correctly refuses.
+    pending = observe((async () => { await wait(() => ['failed','awaiting-live-resync','realtime'].includes(f.state.phase)); return f.state; })());
+  }
   else pending = observe(f.control(cleanup, cleanup === 'seek' ? { positionMs: 200, firstOffsetMs: null, ...(mixed ? { firstInputOffsets: {} } : {}) }
     : cleanup === 'range' ? { positionMs: 200, firstOffsetMs: null, inMs: 100, outMs: 800, ...(mixed ? { firstInputOffsets: {} } : {}) } : {}));
   // Hand focus loss has no native blur plan/receipt: it terminates immediately through
@@ -464,7 +469,8 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
   f.advance(5001); const result = await pending;
   if (result.error) {
     assert.notEqual(receipt, 'on-time');
-    assert.match(result.error.code ?? result.error.message, /^(operation-retired|control-timeout|adopt-timeout|consumer-retired|cleanup-unverified|native-lane-lost)$/, 'only interruption or unverified cleanup may reject this valid named operation');
+    if (result.error.code === 'owner-retired') assert.equal(interleave, 'caller-abort', 'only the explicit caller-abort row may lose its owner-scoped state observer');
+    assert.match(result.error.code ?? result.error.message, /^(owner-retired|operation-retired|control-timeout|adopt-timeout|consumer-retired|cleanup-unverified|native-lane-lost)$/, 'only interruption or unverified cleanup may reject this valid named operation');
   }
   await wait(() => !handSnapshot(f, page).active && !handSnapshot(f, page).pointerDown && !handSnapshot(f, page).hands.length);
   assert.equal(handSnapshot(f).dom.includes('click'), false, 'cleanup cannot activate the old document pinch');
@@ -483,6 +489,9 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
   await f.command('hands-live', { handId: 3 }, page); await wait(() => handSnapshot(f, page).dom.includes('click'));
   assert.equal(handSnapshot(f, page).dom.filter((v: string) => v === 'click').length, 1);
   if (mixed) {
+    // Only VERIFIED mouse cleanup keeps the ordinary physical-neutral barrier.
+    // Unverified mouse/both rows deliberately have NO preliminary neutral up.
+    if (receipt === 'on-time' || mixed === 'hands') await f.host('live-up 10 10', '@fixture live up');
     const before = (handSnapshot(f, page).mouseDom ?? []).filter((e: any) => e.type === 'click' && e.trusted).length;
     await f.host('live-down 10 10', '@fixture live down delivered'); await f.host('live-up 10 10', '@fixture live up delivered');
     await wait(() => (handSnapshot(f, page).mouseDom ?? []).filter((e: any) => e.type === 'click' && e.trusted).length === before + 1);
