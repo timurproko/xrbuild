@@ -1,18 +1,18 @@
 # Recorded input foundation
 
-PR 179 delivers only the published foundation and common coordinator; no production replay target, Hands
-adapter or recorder scheduler/transport integration is included in that foundation PR. The Hands follow-up
-now registers the exact running standalone page after authenticated support acknowledgement; see
-[Hands replay](hands.md#current-processing-recorded-input). The recorder's backend scheduler now consumes the selected component's sole bounded reader and orders
-normalized hands/state records through this broker; the existing recorder strip now follows its acknowledged state without owning playback pacing. The permanent [revision-5 shared contract](recorded-input-contract.md)
-preserves C1–C9 and future-adapter H1–H5 for capture and managed-app consumers. Former Hands/transport task
-groups move to a new change/PR to be planned after PR 181 merges; no adapter work starts with this delivery.
+PR 179 supplied the published foundation/common coordinator; independently delivered adapters now bind
+standalone [Hands](hands.md#current-processing-recorded-input) and authorized managed apps. The recorder backend
+consumes the selected component's sole bounded reader and replays supported mouse and hands tracks together
+through one broker clock/credit and the existing transport. It resolves the unique running managed app or
+standalone Hands target, refusing ambiguity without a new chooser. The permanent
+[revision-6 shared contract](recorded-input-contract.md) preserves C1–C9 and H1–H5; keyboard/text remains deferred.
 
 `recordedInputV1` is the published normalized replay boundary, not a file reader or an OS macro API.
 The capture foundation owns the v3 file format, writer and **single bounded reader** (PR 181).
 That reader maps records/checkpoints into this boundary; playback must not read or reinterpret files itself.
 The existing `rawHandPublicationsV1` remains a read-only hand-specific publication capability.
-Contract revision 5 retains revision 4's capture amendments R1–R3 and adds negotiated per-kind managed sampling frontiers plus bounded fail-open live-input cleanup; capability version stays 1.
+Contract revision 6 retains prior capture amendments and fail-open cleanup, adding complete mixed-kind source
+frontiers and negotiated independent kind-result receipts; capability version stays 1.
 Max clip duration counts **active** capture time. Acknowledged target Pause freezes that clock and Resume rebases
 the backend monotonic remaining-time deadline; no separate wall-duration cap is added. Control/transport/CPU
 safety deadlines remain wall-time based; capture implements the Max clock, not the replay broker.
@@ -141,12 +141,15 @@ Transaction-route conflicts, unknown state and unbounded held/transaction histor
 
 ### Mixed source timing metadata
 
-With `inputFrontiers: 1`, sources can include complete `firstInputOffsets` on adoption/seek/range and
+Mixed targets require both `inputFrontiers: 1` and confirmed `kindResults: 1`. With negotiated frontiers, sources can include complete `firstInputOffsets` on adoption/seek/range and
 `nextInputOffsets` on ordinary sends. Keys are admitted kinds, values are next unconsumed offsets and empty/exhausted
 kinds are omitted. The map's minimum must equal the global first/next offset; only the consumed kind's successor
 may change. Wrong-kind, backward, out-of-range or inconsistent metadata refuses without fabricated consumption.
 Silent reconstruction retains the visible frontier map. Single-kind sources omitting these fields keep their
-existing derived frontier, and non-negotiating consumers keep their old request shape.
+existing derived frontier, and non-negotiating consumers keep their old request shape. Sampled hand time also
+clamps to the earliest due event of any admitted kind: missing mouse data cannot let hands run ahead. After another
+kind actually applies an event, the serialized consumer updates sampled-kind clock boundaries without feeding
+that event into the hand observation pipeline or granting independent credit.
 
 The sole reader's additive `frontiers()` returns an immutable timing-only snapshot for its current yielded record
 and other pending track heads, cleared at iterator end/return. Snapshot it before the next iterator step; it contains
@@ -192,7 +195,7 @@ failure fails the whole playback and promptly requests all-kind cleanup, never c
 Core-managed native runs connect actual CEF documents to the common broker/consumer through an ordered lane.
 The original authority/transport slices registered no production kinds. Subsequent mouse and hands slices now
 register the implemented native/runtime modes described below; keyboard/text remain deferred. Schemas or page
-support declarations alone never prove input fidelity. Revision 5 adds no alternate reader, track chooser,
+support declarations alone never prove input fidelity. Revision 6 adds no alternate reader, track chooser,
 consent gate, editable-field suppression or recorder UI. Standalone Hands retains its existing protocol/clock.
 
 Core creates one `ManagedRecordedInputAuthority` per managed run, supplying its opaque run epoch, owning native
@@ -300,11 +303,10 @@ state/gap records sends `stateRecords: 1`, native code forwards only that exact 
 target descriptor. The consumer then applies the broker's whitelist: source observations, boundary state and gap
 records, and cleanup `cancel`. Derived, replay and cleanup observations are refused.
 
-**Delivery boundary.** The recorder drawer still selects only standalone Hands targets (`server.mjs` is unchanged),
-so a managed app is not yet chosen from the drawer. That hookup and mixed-kind transport are later slices. The
-real-CEF fixture plays synthetic v3 clips through the selected sole reader, the existing backend scheduler, the real
-broker and the actual native mouse sink. It does this by presenting the managed target through the capability it gives
-the plugin (fixture injection, not product selection). The backend retries the broker's pre-application
+**Delivery boundary.** The existing recorder transport resolves the unique running authorized managed app or
+standalone Hands target from the core capability; multiple eligible targets refuse without a chooser. Real-CEF
+fixtures play synthetic v3 writer-created clips through that normal resolver, selected sole reader, existing backend,
+real broker and actual native mouse/Runtime hands sinks. No fixture target-kind remapping is required. The backend retries the broker's pre-application
 `source-unavailable` refusal while a target control owns the slot, for example while its Pause ACK is in flight. It
 retries within the same five-second deadline and never skips or duplicates a record.
 
@@ -328,8 +330,8 @@ convention; it is not a claim that the capture producer already writes it.
 
 **Refused before any gate.** Whole-clip preflight (the backend normalizes every admitted event before adoption)
 refuses `line`/`page` wheel units, nonzero wheel Z, a pointer other than `pointerId: 1`, a down/up whose `buttons`
-snapshot contradicts the transition, cleanup/derived/replay action origins, more than one admitted mouse track and
-a mix of supported kinds (no mixed transport yet). Disabled or unavailable support is a refusal, never an omitted track.
+snapshot contradicts the transition, cleanup/derived/replay action origins, more than one admitted mouse track, or
+a mixed target lacking negotiated frontiers/independent kind results. Disabled or unavailable support is a refusal, never an omitted track.
 
 **Reconstruction.** Hands keeps its one-second/2,000-observation warm-up. Mouse adoption and seek/range take the
 latest reader checkpoint **strictly before** the position (the immediately preceding double, because the reader's
@@ -416,11 +418,9 @@ reaches the guard, so its consume times out and the lease fails closed rather th
 
 **Admission.** An authorized running app with Hand selected and matching native/runtime support advertises
 `hands/provider-hands-v1/raw`, including stereo. Runtime policy must be `native`; missing compiled support cannot
-be supplied by a page declaration. Disabled/unavailable supported kinds refuse before gates/reset. The existing
-normalizer requires exactly one representable hands track for any hands-capable target, not merely a target labelled
-Hands. Unsupported tracks remain reported; a mix of supported mouse and hands still refuses before acquisition.
-The recorder drawer still selects standalone Hands targets only. Managed target selection and mixed transport are
-separate work, not new UI in this slice.
+be supplied by a page declaration. Disabled/unavailable supported kinds refuse before gates/reset. The normalizer requires exactly one representable hands track for any hands-capable target, not merely a target
+labelled Hands. Unsupported tracks remain reported. Compatible mixed targets admit mouse and hands together;
+mouse's existing mono/mapping restrictions still apply, so unavailable supported kinds refuse the whole set.
 
 **Processing and time.** `createNativeHandsAdapter` uses the Runtime's existing `RecordedHandSource` and
 `HandFrameIngress`, current profile/correction/geometry, gestures, scene mapping, interaction and optional mesh.
@@ -434,7 +434,8 @@ optional `nextInputOffsets` (kind to next unconsumed due offset). The broker car
 adopt, controls/reset and reconstruction completion. Managed sampling is monotonic, clamped to that frontier and
 Out, and frozen during Pause/warm-up. With no frontier, ordinary gap aging remains. Consume-0/sample-32/receive-16
 therefore samples no farther than 16 without weakening the shared source's event-frontier check. Older consumer
-shapes and standalone Hands scheduling remain unchanged; a future mixed successor needs a real kind frontier.
+shapes and standalone Hands scheduling remain unchanged. Mixed sources provide real per-kind frontiers rather
+than guessing them from a global successor.
 
 **Discontinuities.** Seek/range silently reconstruct `[max(0,P-1000),P)`, including before In when needed, with at
 most 2,000 observations/five wall seconds. This is the accepted causal approximation, not app-state rewind or
@@ -469,6 +470,38 @@ The same cleanup/interrupt/receipt table binds both kinds; hands rows keep the c
 explicit lane-loss interruption, include production-deadline absent receipts, and demonstrate fresh live return
 and ignored late replies. Shared volume/poke/modal and pinch/grab contact oracles also run through the actual
 managed Runtime. This is neither physical tracker acceptance nor certification of arbitrary app callbacks.
+
+## Managed mixed input
+
+A compatible v3 clip automatically admits both represented tracks under one lease, global ordering/credit and
+shared transport. Equal offsets retain recorded clip order. Registered policies own normalization, track limits
+and history: mouse uses its strict-before checkpoint plus required digital transitions; hands uses the accepted
+one-second causal prefix. The backend merges those history plans once, applies each track's own window/budget
+and reconstructs silently before the common Playing/paused preview acknowledgement.
+
+Play, Pause, Resume, seek, the existing In/Out range, Stop and Out act on the complete set. Pause cancels mouse
+buttons without click while freezing continuous hands; reset/Resume uses normal re-arm. Stop and verified file
+end cancel both kinds without stopping the app. Max duration remains the capture owner's active-time setting;
+playback only honors its finalized file frontier. No repeat mode, recording change or new UI is introduced.
+
+Independent native kind results are negotiated without extending initial bind: new runtimes request
+`kindResultProtocol: 1` through the old-compatible ready packet, and new hosts confirm separately before advertising
+`kindResults: 1`. Old runtimes still receive exactly the three-field bind; new runtimes send no kind-result packets
+to old hosts. Either older peer retains single-kind playback and cannot advertise mixed support accidentally.
+
+Each kind's original cleanup token/address/deadline ends independently through the sole terminal function,
+including an owned ending without an outstanding transaction. A failure promptly initiates the other owned kind's
+bounded cleanup, preserving any existing deadline. Shared playback fails rather than silently dropping a track;
+`kindResults`, `failedKinds` and the aggregate reason retain cleanup facts independently of replay-admission quarantine.
+Unverified ownership/muting ends fail-open, while verified kinds retain their ordinary live barriers. Late receipts
+cannot cancel fresh live input. A tentative hand gate waiting for mouse takeover also cancels the old live hold,
+even before the hand replay source becomes active. This does not promise rollback of unverified application state.
+
+Synthetic evidence includes 1,512 two-active-kind native model rows and 567 actual CEF ending/interruption/receipt/
+withheld-kind rows, plus production-five-second absent receipts and writer-to-CEF transport cases. Every row must
+start its named ending and assert its actual result. Live-return checks use genuine fresh synthetic native captures,
+not invented ACKs; cleanup failures are surfaced only after test processes/servers are disposed. No tracker or
+physical-device acceptance is claimed.
 
 ## Shared capture/playback reservation
 

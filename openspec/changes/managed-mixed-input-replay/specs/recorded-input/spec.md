@@ -16,7 +16,7 @@ An authorized managed app with Hand selected and matching native/runtime support
 - **THEN** support is absent or adoption refuses before gates change, without silently dropping an otherwise supported track
 
 #### Scenario: Mixed supported kinds remain deferred
-- **WHEN** a target peer lacks the negotiated frontier support needed for mixed supported-kind transport
+- **WHEN** a target peer lacks negotiated frontiers or independent per-kind cleanup receipts needed for mixed supported-kind transport
 - **THEN** preflight refuses mixed playback before changing ownership, while unsupported stored tracks remain honestly reported
 
 #### Scenario: Mixed supported kinds share transport
