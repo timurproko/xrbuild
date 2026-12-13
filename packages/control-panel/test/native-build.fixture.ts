@@ -9,10 +9,12 @@ import { runProcess, type JobContext } from '../src/jobs.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 
 test('real native compiler builds cached host and both origins against selected SDK/dependencies without product writes', { skip: process.platform !== 'win32', timeout: 240_000 }, async t => {
   const artifacts = path.resolve(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts')); await fs.mkdir(artifacts, { recursive: true });
-  const root = await fs.mkdtemp(path.join(artifacts, 'native-compiler-'));
+  // Cache/runtime paths are canonical; compare them to the same spelling with an 8.3 test root.
+  const root = await fs.realpath(await fs.mkdtemp(path.join(artifacts, 'native-compiler-')));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const core = path.join(root, 'core'), workspace = path.join(root, 'user');
   async function write(file: string, text: string) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, text); }
@@ -89,6 +91,9 @@ int main(int argc, char** argv) {
       const project = path.join(core, 'embedded/projects/core/options');
       await write(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Provider options', kind: 'app', entry: 'dist', inputs: ['product'] }));
       await write(path.join(project, 'dist/index.html'), '<html><head></head><body>fixture</body></html>');
+      // Both fixture inputs are available; normal Hand policy deliberately chooses neither
+      // automatically. Select this test's source explicitly without starting any provider.
+      await saveHandsState(core, workspace, { owner: 'bundled:product', id: 'product' }, (await readHandsState(core, workspace)).revision);
       const server = createServer({ repo: core, workspace, port: await freePort() });
       await server.panel.loadInitialServices();
       await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
@@ -100,6 +105,7 @@ int main(int argc, char** argv) {
           const saved = await evaluate(`(async () => {
             const route='/api/projects/bundled%3Aoptions/run-settings';
             const current=await fetch(route).then(r=>r.json());
+            if (!current.providerSchemas) throw Error(JSON.stringify(current));
             const schema=current.providerSchemas.find(s=>s.provider==='product');
             return fetch(route,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({revision:current.revision,overrides:{providerSettings:{product:{owner:schema.owner,schema:schema.schema,values:{gain:7}}}}})}).then(r=>r.json());
           })()`);
@@ -109,7 +115,7 @@ int main(int argc, char** argv) {
             return fetch(route+'/manifest',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({mtimeMs:current.manifestMtimeMs,revision:current.manifestRevision,manifest:{...current.manifest,name:'Saved provider options'}})}).then(r=>r.json());
           })()`);
           assert.equal(updated.manifest.plugins.product.gain, 7);
-          await navigate(server.url, `document.querySelector('.project-title-row h3')?.textContent === 'Saved provider options'`);
+          await navigate(server.url, `document.querySelector('.proj[data-id="bundled:options"] .name')?.textContent === 'Saved provider options'`);
           assert.equal(await evaluate(`!!document.querySelector('#settings') && !document.querySelector('#bundled-run-settings')`), true);
           const cache = await fetch(server.url+'api/projects/bundled%3Aoptions/cache').then(response=>response.json());
           assert.ok(Array.isArray(cache.candidates));
