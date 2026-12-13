@@ -386,21 +386,40 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
     await f.command('hands-live', { pinch: true, grab: true }); await wait(() => handSnapshot(f).hands[0]?.pinching);
   } else {
     await f.adopt(); await f.control('reconstructionComplete'); await f.send(handEvent(1), 0); await wait(() => handSnapshot(f).hands[0]?.id === 1 && !handSnapshot(f).hands[0]?.pinching);
-    await f.send(handEvent(2, 0, { pinch: true, grabbing: true }), 0); await wait(() => handSnapshot(f).pointerDown && handSnapshot(f).hands[0]?.grabbing);
+    await f.send(handEvent(2, 0, { pinch: true, grabbing: true }), cleanup === 'end' ? null : 0); await wait(() => handSnapshot(f).pointerDown && handSnapshot(f).hands[0]?.grabbing);
   }
   await f.command('hands-freeze', { value: true }); await f.command('hands-clear-events');
   await f.host('consumer-hold', '@fixture consumer-hold'); await f.host('guard-hold', '@fixture guard-hold');
-  let pending: Promise<unknown> = Promise.resolve();
-  if (cleanup === 'takeover') pending = f.adopt().catch(() => {});
+  const previous = cleanup === 'takeover' ? undefined : f.state;
+  type Outcome = { state?: RecordedInputState; error?: any };
+  const observe = (work: Promise<RecordedInputState>): Promise<Outcome> => work.then(state => ({ state }), error => ({ error }));
+  let pending: Promise<Outcome> = Promise.resolve({});
+  if (cleanup === 'takeover') pending = observe(f.adopt());
   else if (cleanup === 'blur') await f.host('focus-lost', '@fixture focus-lost');
   else if (cleanup === 'end') f.advance(1000); // Out owns release; an early explicit end correctly refuses
-  else pending = f.control(cleanup, cleanup === 'seek' || cleanup === 'range' ? { positionMs: 200 } : {}).catch(() => {});
+  else pending = observe(f.control(cleanup, cleanup === 'seek' ? { positionMs: 200, firstOffsetMs: null }
+    : cleanup === 'range' ? { positionMs: 200, firstOffsetMs: null, inMs: 100, outMs: 800 } : {}));
   // Hand focus loss has no native blur plan/receipt: it terminates immediately through
   // Lane::finish. Receipt timing still applies to any interrupted control/retirement cleanup.
   await wait(() => cleanup === 'blur' ? !handSnapshot(f).active : f.output().includes('@fixture consumer-held'));
+  if (cleanup === 'end') {
+    assert.equal(f.state.positionMs, 1000); assert.equal(f.state.phase, 'releasing', 'the real Out release starts before interruption');
+  }
   if (receipt === 'on-time') {
-    await f.host('guard-flush', '@fixture guard-flush'); await pending;
-    if (cleanup === 'pause') assert.equal(handSnapshot(f).pointerDown, true, 'verified Pause retains the frozen continuous hold');
+    await f.host('guard-flush', '@fixture guard-flush'); const result = await pending;
+    assert.equal(result.error, undefined, `the named ${cleanup} must apply, not pass through command rejection`);
+    if (cleanup === 'pause') {
+      assert.equal(result.state?.phase, 'paused');
+      assert.equal(handSnapshot(f).pointerDown, true, 'verified Pause retains the frozen continuous hold');
+    }
+    if (cleanup === 'seek' || cleanup === 'range') {
+      assert.equal(result.state?.phase, 'reconstructing'); assert.ok(result.state!.timelineEpoch > previous!.timelineEpoch);
+      assert.equal(result.state?.positionMs, 200); assert.equal(result.state?.consumedSequence, 0);
+      if (cleanup === 'range') { assert.equal(result.state?.inMs, 100); assert.equal(result.state?.outMs, 800); }
+      await wait(() => !handSnapshot(f).pointerDown && !handSnapshot(f).hands.length);
+    }
+    if (cleanup === 'takeover') assert.equal(result.state?.phase, 'reconstructing');
+    if (cleanup === 'release' || cleanup === 'end') await wait(() => f.state.phase === 'awaiting-live-resync');
   }
   let page = '/root';
   if (interleave.startsWith('live-')) await f.command('hands-live', { handId: 99, pinch: interleave === 'live-down', grab: interleave === 'live-down' });
@@ -420,13 +439,20 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
   await new Promise(resolve => setTimeout(resolve, deadline + 150));
   // Empty hand takeover has no native guard: the common broker's adoption watchdog owns
   // that timeout. Drive its injected wall clock, not a lane-loss shortcut in every row.
-  f.advance(5001); await pending;
+  f.advance(5001); const result = await pending;
+  if (result.error) {
+    assert.notEqual(receipt, 'on-time');
+    assert.match(result.error.code ?? result.error.message, /^(operation-retired|control-timeout|adopt-timeout|consumer-retired|cleanup-unverified|native-lane-lost)$/, 'only interruption or unverified cleanup may reject this valid named operation');
+  }
   await wait(() => !handSnapshot(f, page).active && !handSnapshot(f, page).pointerDown && !handSnapshot(f, page).hands.length);
   assert.equal(handSnapshot(f, page).dom.includes('click'), false, 'cleanup cannot activate the old pinch');
   await f.command('hands-freeze', { value: false }, page);
-  await f.command('hands-live', { handId: 3, pinch: true, grab: true }, page);
-  await wait(() => handSnapshot(f, page).hands[0]?.id === 3 && handSnapshot(f, page).hands[0]?.grabbing);
-  assert.equal(handSnapshot(f, page).pointerDown, false, 'live input returned, but an inherited pinch is not a new press');
+  // A replacement document has never adopted replay and retains ordinary cold-live behavior.
+  // Surviving runtimes must instead reject an initially held pinch as inherited activation.
+  const held = interleave !== 'navigation';
+  await f.command('hands-live', { handId: 3, pinch: held, grab: held }, page);
+  await wait(() => handSnapshot(f, page).hands[0]?.id === 3 && handSnapshot(f, page).hands[0]?.grabbing === held);
+  assert.equal(handSnapshot(f, page).pointerDown, false, 'live input returned without an inherited press');
   await f.command('hands-live', { handId: 3 }, page); await wait(() => !handSnapshot(f, page).hands[0]?.pinching);
   await f.command('hands-clear-events', {}, page);
   await f.command('hands-live', { handId: 3, pinch: true, grab: true }, page); await wait(() => handSnapshot(f, page).pointerDown);
@@ -666,6 +692,9 @@ test('real CEF hands writer round trip: current geometry once, paused seek has n
   assert.ok(Math.abs(handSnapshot(f).hands[0].tip[0] - (-.015 + .007)) < 1e-6, 'current geometry is applied once');
   assert.equal(handSnapshot(f).hands[0].grabbing, true);
   f.run.setPaused(true); await drive(f, async () => (await r.state()).paused, 'applied Pause');
+  const pausedTime = handSnapshot(f).inputTime; f.advance(60000);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(handSnapshot(f).inputTime, pausedTime); assert.equal(handSnapshot(f).pointerDown, true, 'minute-long Pause keeps its continuous hold');
   await f.command('hands-clear-events'); const preview = await r.command('seek', { positionMs: 48 });
   assert.equal(preview.positionMs, 48); assert.equal(preview.paused, true);
   await wait(() => handSnapshot(f).capture === null && handSnapshot(f).hands[0]?.pinching && handSnapshot(f).hands[0]?.grabbing);
@@ -673,7 +702,7 @@ test('real CEF hands writer round trip: current geometry once, paused seek has n
   await new Promise(resolve => setTimeout(resolve, 150)); assert.equal(handSnapshot(f).inputTime, frozen);
   assert.equal(handSnapshot(f).dom.includes('click'), false); assert.equal(handSnapshot(f).dom.includes('pointerdown'), false, 'hidden reconstruction cannot issue a press');
   assert.equal(handSnapshot(f).profile.x, 7);
-  const range = await r.command('range', { in: .048, out: .2 });
+  const { playback: range } = await r.command('range', { in: .048, out: .2 });
   assert.equal(range.positionMs, 48); assert.equal(range.inMs, 48); assert.equal(range.outMs, 200); assert.equal(range.paused, true);
   await wait(() => handSnapshot(f).capture === null && handSnapshot(f).hands[0]?.pinching && handSnapshot(f).hands[0]?.grabbing);
   assert.equal(handSnapshot(f).pointerDown, false); assert.equal(handSnapshot(f).dom.includes('pointerdown'), false, 'range history is silent too');
