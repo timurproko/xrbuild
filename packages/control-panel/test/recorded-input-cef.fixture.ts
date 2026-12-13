@@ -428,7 +428,17 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
   if (interleave === 'navigation') {
     page = '/replacement'; const replacement = new URL(f.url); replacement.pathname = page;
     await f.command('navigate', { url: replacement.href }, '/root', false);
-    await wait(() => !!handSnapshot(f, page)); await f.command('hands-freeze', { value: true }, page);
+    await wait(() => !!handSnapshot(f, page));
+    assert.equal(handSnapshot(f, page).active, false, 'a replacement Runtime never inherits the replay lease');
+    assert.ok(!handSnapshot(f, page).hands.some((h: any) => h.id === 1), 'the recorded hand does not transfer documents');
+    // Takeover may have published a genuine live pose before adoption. The ordinary channel
+    // can seed it into a new document; let its normal freshness/loss path run before freezing
+    // rendering, rather than mislabelling a new live hold as a transferred replay hold.
+    await wait(() => handSnapshot(f, page).connected);
+    if (cleanup === 'takeover' || interleave.startsWith('live-')) await wait(() => handSnapshot(f, page).received > 0);
+    await f.command('hands-draw', {}, page); // drain an arrived seed before observing its ordinary loss
+    await wait(() => !handSnapshot(f, page).hands.length && !handSnapshot(f, page).pointerDown);
+    await f.command('hands-freeze', { value: true }, page);
   }
   if (interleave === 'caller-abort') f.abortOwner();
   if (interleave === 'core-lane-loss') f.run.close();
@@ -445,6 +455,7 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
     assert.match(result.error.code ?? result.error.message, /^(operation-retired|control-timeout|adopt-timeout|consumer-retired|cleanup-unverified|native-lane-lost)$/, 'only interruption or unverified cleanup may reject this valid named operation');
   }
   await wait(() => !handSnapshot(f, page).active && !handSnapshot(f, page).pointerDown && !handSnapshot(f, page).hands.length);
+  assert.equal(handSnapshot(f).dom.includes('click'), false, 'cleanup cannot activate the old document pinch');
   assert.equal(handSnapshot(f, page).dom.includes('click'), false, 'cleanup cannot activate the old pinch');
   await f.command('hands-freeze', { value: false }, page);
   // A replacement document has never adopted replay and retains ordinary cold-live behavior.
