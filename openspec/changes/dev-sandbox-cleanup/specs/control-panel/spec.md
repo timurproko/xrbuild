@@ -90,6 +90,70 @@ The repository SHALL offer `pnpm panel:dev:clean` to list managed sandbox paths 
 - **WHEN** explicit cleanup cannot remove part of a group
 - **THEN** it reports exact failures, continues safe independent groups, exits nonzero and includes only actually removed file bytes in its explicitly labeled logical-space estimate
 
+### Requirement: Repository test and native-check scratch consumption
+
+Repository test and disposable native-check commands SHALL use workflow-provided DELIVERY_SCRATCH unless the caller explicitly selects test storage, otherwise one documented repository fallback. They SHALL allocate and clean only owned per-run children after success, failure and graceful cancellation, unless keeping output was explicitly requested. Workflow task allocation, markers, crash aging and finish cleanup SHALL remain workflow-owned.
+
+#### Scenario: Workflow supplies task scratch
+- **WHEN** a supported test or disposable native-check command starts with DELIVERY_SCRATCH set
+- **THEN** its test root and default out-of-tree native output use short owned run storage below that directory, without changing its workflow task marker or adding another task manager
+
+#### Scenario: No workflow scratch is supplied
+- **WHEN** neither an explicit test-storage parent nor DELIVERY_SCRATCH is set
+- **THEN** the runner uses the documented repository fallback, creates a per-run child and never invents a drive-root or home-top-level directory
+
+#### Scenario: Run exits normally or fails
+- **WHEN** its test/build child exits or graceful cancellation completes
+- **THEN** the runner stops and awaits all owned children before removing its own run directory, preserves the child result and reports cleanup failures truthfully
+
+#### Scenario: Output is kept for debugging
+- **WHEN** the person explicitly requests the unified keep-output switch
+- **THEN** fixture and runner cleanup retain the run output and print its location, while workflow-owned task retention remains governed by delivery
+
+#### Scenario: Wrapper is killed without teardown
+- **WHEN** a run cannot execute its final cleanup after a crash
+- **THEN** workflow-owned task recovery is delegated to delivery's ownership/age policy, and this repository adds no competing task/root sweeper
+
+#### Scenario: Durable runtime or caller folder exists
+- **WHEN** scratch is selected for validation
+- **THEN** production host/plugin build caches and published runtime locations remain unchanged, and the runner never recursively deletes the caller's storage parent
+
+### Requirement: Short real fixture path budget
+
+Scratch consumers SHALL validate canonical real-path budgets before legacy Windows tooling runs. Controlled fixture layouts and package-store paths SHALL keep their successful generated paths within the supported budget without relying on aliases or skipping existing boundary tests. Contributor and archived executable examples SHALL use managed commands instead of caller-invented scratch roots.
+
+#### Scenario: Workflow task prefix satisfies the measured contract
+- **WHEN** canonical DELIVERY_SCRATCH is at most 48 characters and the planned compact fixture layout is used
+- **THEN** the limiting measured-member-derived 196-character fixture tail plus the run suffix fits within 254 visible characters, and generated dependency/store paths are checked against the real legacy limit
+
+#### Scenario: Supplied root is too long or inaccessible
+- **WHEN** the canonical path exceeds the selected fixture's budget or is unsafe or unwritable
+- **THEN** the command refuses with actionable guidance rather than selecting another arbitrary location or using an alias to disguise length
+
+#### Scenario: Dependency paths grow
+- **WHEN** a pinned dependency or generated build path becomes longer than the tested budget
+- **THEN** focused path-budget checks and actual fixture enumeration report the offending path without weakening the test or moving output into product sources
+
+#### Scenario: Existing legacy examples are read
+- **WHEN** contributors follow the named archived replay, headset or run-parameter validation instructions
+- **THEN** commands use the managed test/native helper and contain no executable personal-path or ad-hoc drive-root scratch recommendation
+
+### Requirement: Explicit cleanup includes repository-owned scratch runs
+
+The development wipe command SHALL also list and remove eligible xrbuild-owned run children below the documented fallback and current workflow scratch, with the same containment, size accounting and lock refusal or skip rules. It SHALL preserve workflow task roots/markers, foreign or unknown ownership and unmarked historical scratch folders.
+
+#### Scenario: Idle owned test output remains
+- **WHEN** explicit cleanup finds an idle marked xrbuild run in an authorized scratch parent
+- **THEN** it lists its size and removes only that child, including kept debugging output when explicitly wiped
+
+#### Scenario: A scratch child is live or ownership is uncertain
+- **WHEN** a selected run remains live or its ownership/process evidence is uncertain
+- **THEN** default cleanup refuses before deletion or skip mode leaves the whole child with a named diagnostic
+
+#### Scenario: Historical unmanaged drive-root output exists
+- **WHEN** old drive-root or personal scratch lacks the new run ownership marker
+- **THEN** this command does not adopt or delete it; one-off recovery requires separate named-path authorization
+
 ### Requirement: Development cleanup containment and Windows paths
 
 Every cleanup deletion SHALL remain strictly below the verified managed root without traversing links or junctions. Escaping, uncertain or changed paths SHALL be refused. Cleanup SHALL support extended-length Windows paths without an unsafe recursive-shell fallback, use the same exclusive group lease as launch and refresh, and report failures rather than silently claiming removal.
