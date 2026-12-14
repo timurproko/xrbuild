@@ -9,7 +9,7 @@ Next and chevron Buttons and an optional progress meter inside the bar, with pre
 #### Scenario: An instruction with progress
 
 - **WHEN** an app shows a guide bar with a label, a text, a gesture icon and progress 0.5
-- **THEN** the bar shows the icon, the uppercase verb over the sentence and an accent capsule along half its lower edge, inside the bar
+- **THEN** the bar shows the icon, the uppercase verb over the sentence and an accent capsule centred under the content with equal margins, half filled, inside the bar
 
 #### Scenario: One sentence
 
@@ -19,7 +19,7 @@ Next and chevron Buttons and an optional progress meter inside the bar, with pre
 #### Scenario: Progress completes
 
 - **WHEN** the progress reaches 100%
-- **THEN** the fill flashes and settles brighter, a check replaces the gesture icon and the bar emits `complete` once
+- **THEN** the whole fill brightens gently without a glow, a check replaces the gesture icon and the bar emits `complete` once, playing no kit sound unless the app opts in
 
 #### Scenario: Next and detail
 
@@ -33,8 +33,13 @@ Next and chevron Buttons and an optional progress meter inside the bar, with pre
 
 #### Scenario: One glass language
 
-- **WHEN** a theme draws a Board and a guide bar
+- **WHEN** a theme draws a Board and a guide bar in its dark tone
 - **THEN** the bar's glass has the Board's material, transmission and roughness
+
+#### Scenario: Light frosted bar
+
+- **WHEN** a glass theme draws a guide bar in its default light tone over a dark scene
+- **THEN** the bar keeps the Board's frost with a pale tint and dark ink, reading as light frosted glass
 
 #### Scenario: Released once
 
@@ -103,3 +108,13 @@ a gesture. The kit SHALL ship no hand model and SHALL fall back to the line icon
 
 - **WHEN** the instruction changes to another gesture
 - **THEN** the hand crossfades to that gesture's clip
+
+#### Scenario: The user's own view
+
+- **WHEN** the hand plays with the default orientation
+- **THEN** it is turned half a turn about its vertical, as the user sees their own hand from behind
+
+#### Scenario: Smooth loop
+
+- **WHEN** the gesture loops
+- **THEN** the clip time changes continuously, easing to rest at every turn and clip end, with no pop

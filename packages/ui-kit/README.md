@@ -168,9 +168,16 @@ display draw it.
 `progress` (0..1) eases toward its value; `null` removes it. `progressStyle` chooses how it shows: `'edge'` (default) a
 3.6 mm accent capsule with round ends on a soft track along the bar's lower inside, centred with equal margins and
 clear of the buttons; `'ring'` a ring around the gesture icon, filling clockwise from the top; `'wash'` a translucent accent fill
-behind the text from the left. Every style has a lighter top on the fill and a soft glowing head while it advances. At
-100% the fill flashes toward white and settles a little brighter, a check replaces the gesture icon, the kit plays its
-`on` sound and the bar emits `complete` once (again only after the value drops and returns).
+behind the text from the left. The edge capsule sits 6.4 mm above the bar's lower edge, with the text block raised to
+balance it. The fill is a crisp accent capsule with a subtle top-to-bottom tonal gradient and a very faint highlight
+line along its top edge, eased as it grows; there is no glow, halo or flare. At 100% the whole fill brightens gently and
+settles a touch lighter, a check replaces the gesture icon and the bar emits `complete` once (again only after the value
+drops and returns). Completion is silent unless `completeSound: true`, so the app's own sound marks the moment.
+
+`tone` sets the glass in glass themes: `'light'` (default) is the Board's frosted glass with a pale tint and less
+transmission, so the bar reads as light frosted glass with dark ink, like a welcome card or a modal, whatever is behind
+it; `'dark'` is the clear glass that takes the background's colour, with light ink. Solid themes keep the Board's
+surface either way.
 
 The icon slot takes any Lucide icon or one of the kit's gesture icons, which are Lucide line icons: `Press` (pointer),
 `Wipe` (open hand), `Grab` (gripping hand), `Rotate` (3D rotation) and `Pinch` (two arrows closing), also by name in
@@ -183,9 +190,9 @@ import { GuideBar, Wipe } from '@app/runtime/ui/react';
 
 ### Gesture hand
 
-`GestureHand` is a small animated 3D hand that shows a gesture (`press`, `wipe`, `grab`, `rotate`, `pinch`) in a dark
-round lens: a see-through body with a bright accent Fresnel rim that fades toward the forearm, additive, with no lights
-or textures, so both eyes of a 3D display see a real hand with parallax for one draw call each. The hand model is the
+`GestureHand` is a small animated 3D hand that shows a gesture (`press`, `wipe`, `grab`, `rotate`, `pinch`) in a soft
+glass inset (`lens: 'inset'`, default: a faint well with a light lower rim; `'dark'` the earlier dark lens; `'none'`): a
+see-through body with an accent Fresnel rim that fades toward the forearm, with no lights or textures, so both eyes of a 3D display see a real hand with parallax for one draw call each. The hand model is the
 app's: a skinned glTF (meshopt welcome) with a clip per gesture in its `assets/` folder. The kit ships none.
 
 ```ts
@@ -199,9 +206,13 @@ A GuideBar with `gesture` shows the hand in its icon slot once the model has loa
 if loading fails (one warning, or an info line with `optional: true`), it shows `icon` or the gesture's line icon.
 Clips are found by name: `press` tries press, click, tap; `wipe` wipe, sweep, touch, slider; `grab` grab, fist;
 `rotate` rotate, turn, twist; `pinch` pinch (`GESTURE_CLIPS`, or the app's own names in `clips`). Press and grab
-repeat; the others play back and forth (`loops`); each end holds briefly. The hand is fitted to 80% of the lens in the
-gesture's middle pose, its wrist travels 30% of the authored distance and it is clipped to the lens. `views` turns the
-model per gesture. It animates once per frame, only while it shows, and holds a middle pose under reduced motion.
+repeat; the others play back and forth (`loops`). Every pass eases out of and into a short hold, and a repeating clip
+returns to its start in a quicker eased move, so the pose never pops at a turn or a clip end. The whole gesture (poses
+across the clip) is fitted to the lens, its wrist travels a quarter of the authored distance and follows smoothly, and
+it is clipped to the lens. `orientation: 'user'` (default) turns the model half a turn about its vertical, so it moves
+as the user sees their own hand from behind (fingers up, palm toward the scene); `'model'` keeps it as authored. `views`
+turns the model per gesture. On dark or clear glass the hand glows (additive); `setLightSurface(true)` (the GuideBar's
+light tone sets it) draws it as a tinted see-through body with a deeper silhouette, so it keeps its contrast. It animates once per frame, only while it shows, and holds a middle pose under reduced motion.
 `new GestureHand({ gesture, model, size })` works on its own too; `setGesture()` crossfades in 0.25 s.
 
 `GlassCard` is the matching block for an app's own content, drawn on the Board's own surface (the theme's `board`

@@ -298,3 +298,29 @@ event, a run update) found no selected project and drew an empty detail pane and
    lens. The fit and the damping centre come from each gesture's middle pose on the skinned vertices.
 4. **Cost.** GLTFLoader, the meshopt decoder and SkeletonUtils load on first use; each hand is a skeleton clone that
    shares the cached geometry; it updates once per frame and only while it shows.
+
+# 17. Guide bar meter centred (item 17)
+
+1. **Symmetric.** The edge capsule is centred in the bar: its half width is the room up to the controls (less a 2 mm gap),
+   or to the round ends without controls, so the margins under the content are equal on both sides.
+
+# 18. "Condensed" kit text in Ascendis captures (item 18)
+
+1. **Finding.** An app copy built from the template in `.artifacts/` draws Segoe UI at its normal width in a browser.
+   With a stereo host emulated (960 px eyes on a 16:9 panel) the frame packs each eye at half width, so every object
+   (card, pill buttons, bar, logo, text) is drawn at half width; stretched back, as the 3D display shows it, the text is
+   the regular face, identical to the mono render. The Ascendis captures are such raw side-by-side frames.
+2. **Decision.** No change to font loading: the kit already redraws text once the face arrives (#14). Judge type from
+   the stretched eye or the device, not the packed frame.
+
+# 19. Guide bar and gesture hand polish (item 19)
+
+1. **Light tone.** In glass themes the bar defaults to a pale frosted tint (`GUIDE_LIGHT_TONE`) with less transmission,
+   so it reads light over the dark intro as the welcome card does over the lab; ink, eyebrow, track and hand follow.
+   `tone: 'dark'` keeps the clear glass. Applied after each theme commit (`refreshTheme`), so theme switches keep it.
+2. **Meter.** No head or glow; a tonal gradient with a faint top highlight; a gentle whole-fill brightening at 100%;
+   raised to 6.4 mm from the lower edge with the text block lifted to balance. Text is a little smaller (8.8 / 5.4 mm).
+3. **Silence.** Completion plays no kit sound unless `completeSound`, so the app's reveal sound stands alone.
+4. **Hand.** Turned to the user's view by default (`orientation`), fitted over poses across the clip, eased loop passes
+   with zero speed at every turn and an eased return for repeating clips, a low-pass on the damped wrist, an inset glass
+   lens, and normal-blended tinted body on light glass (`setLightSurface`).

@@ -126,3 +126,11 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 18.1 Add `GestureHand`: lazy meshopt glTF loading from the app's URL, clip lookup per gesture, repeat or back-and-forth loops with holds, crossfades, a holographic lens-clipped material and a fit to the lens.
 - [x] 18.2 Show it in the GuideBar's icon slot for content with a `gesture`, with the line icon as the fallback, and give the UI Kit showcase gestures and an optional model in its assets/.
 - [x] 18.3 Document it and cover loops, loading, fit, crossfade and the fallback in tests with a primitive placeholder rig.
+
+## 19. Items 17 to 19: centred meter, the stereo text finding and guide bar polish
+
+- [x] 19.1 Centre the guide bar's edge meter with equal margins, clear of the buttons.
+- [x] 19.2 Show that the condensed text in Ascendis captures is side-by-side packing, with an app copy and stretched-eye screenshots.
+- [x] 19.3 Give the bar a light frosted tone in glass themes, smaller text, a raised meter, a refined fill without glow and a silent completion by default.
+- [x] 19.4 Turn the gesture hand to the user's view, fit it over the whole clip, smooth its loop and wrist, and restyle its lens as a glass inset.
+- [x] 19.5 Document it and cover the tone, silence, orientation, lens and continuous loop in tests.

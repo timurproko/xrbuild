@@ -53,12 +53,22 @@ export interface GuideBarOptions extends GuideContent, ThemeOptions {
   progressStyle?: GuideProgressStyle;
   /** the GestureHand model for `gesture` (default the kit's, setGestureHandModel) */
   handModel?: string | null;
+  /**
+   * The glass's tone in glass themes: 'light' (default) a light frosted tint with dark ink, like a welcome card or modal,
+   * whatever is behind the bar; 'dark' the clear glass that takes the background's colour, with light ink.
+   */
+  tone?: GuideBarTone;
+  /** play the kit's 'on' sound when progress reaches 100% (default false: the app's own sound marks the moment) */
+  completeSound?: boolean;
 }
+export type GuideBarTone = 'light' | 'dark';
+/** The light tone: a pale frosted tint, less transmission so it reads light over dark scenes, and dark ink on it. */
+export const GUIDE_LIGHT_TONE = Object.freeze({ tint: '#f1f4f8', transmission: 0.5, ink: '#18212d', muted: '#4e5868', eyebrowMix: 0.12 });
 
 /** Bar height: a slim pill, a sixth of its default width; the ends are fully round. */
 export const GUIDE_BAR_HEIGHT = 0.04;
 /** Type: a small, spaced, uppercase eyebrow in the accent over a clearly larger semibold line in the theme's ink. */
-export const GUIDE_TYPE = Object.freeze({ label: 0.0058, labelTracking: 0.16, labelWeight: 700, text: 0.0095, textWeight: 600 });
+export const GUIDE_TYPE = Object.freeze({ label: 0.0054, labelTracking: 0.16, labelWeight: 700, text: 0.0088, textWeight: 600 });
 
 const H = GUIDE_BAR_HEIGHT, R = H / 2, MIN_W = 0.24, MAX_W = 0.6;
 /** The glass slab's depth (the Board's 6 mm) and where text and the progress channel sit on its face. */
@@ -104,6 +114,15 @@ function mixSrgb(a: string, b: string, t: number): string {
 const kitAccent = (accent: string) => (accent.toLowerCase() === '#ffffff' ? COLORS.accent : accent);
 /** The eyebrow's colour: the accent lifted toward white, so small text keeps contrast on the tinted glass. */
 export const eyebrowInk = (accent: string) => mixSrgb(kitAccent(accent), '#ffffff', 0.35);
+/** On the light tone the eyebrow is the accent deepened a little toward the ink, so it holds contrast on pale glass. */
+const eyebrowInkLight = (accent: string) => mixSrgb(kitAccent(accent), GUIDE_LIGHT_TONE.ink, GUIDE_LIGHT_TONE.eyebrowMix);
+/** Tints a glass slab to the light tone (glass themes only: their panels transmit, so a pale tint needs less of it). */
+function toneGlass(mesh: THREE.Mesh, light: boolean): void {
+  const m = mesh.material as THREE.MeshPhysicalMaterial;
+  if (!light || !m?.isMeshPhysicalMaterial || m.transmission <= 0) return;
+  m.color.set(GUIDE_LIGHT_TONE.tint);
+  m.transmission = Math.min(m.transmission, GUIDE_LIGHT_TONE.transmission);
+}
 
 export class GuideBar extends Control {
   readonly width: number;
@@ -136,6 +155,9 @@ export class GuideBar extends Control {
   /** the animated hand for content with a `gesture`, made on first use */
   private hand: GestureHand | null = null;
   private readonly handModel?: string | null;
+  readonly tone: GuideBarTone;
+  /** whether reaching 100% plays the kit's 'on' sound (option `completeSound`, default false) */
+  readonly completeSound: boolean;
   private pulse = 0;
   private done = 0;
   private readonly detailSheet = new THREE.Group();
@@ -159,6 +181,8 @@ export class GuideBar extends Control {
     this.shownProgress = this.progress ?? 0;
     this.content = { label: options.label, text: options.text, icon: options.icon ?? null, detail: options.detail, gesture: options.gesture };
     this.handModel = options.handModel;
+    this.tone = options.tone ?? 'light';
+    this.completeSound = !!options.completeSound;
     const controls = (this.hasNext ? ROUND * NEXT_SCALE + GAP : 0) + (options.detail ? ROUND * CHEVRON_SCALE + GAP : 0);
     const w = this.width = options.width ?? THREE.MathUtils.clamp(textLeftInset(this.content) + textNeed(this.content) + controls + R * 0.9, MIN_W, MAX_W);
     this.pane = glassSlab(w, H, R, this.frost);
@@ -306,7 +330,7 @@ export class GuideBar extends Control {
       const before = this.shownProgress;
       this.shownProgress = approach(this.shownProgress, this.progress!, dt, 9);
       const complete = this.progress === 1 && this.shownProgress > 0.995;
-      if (complete && !this.completed) { this.completed = true; this.pulse = 1; play('on'); this.emit('complete', {}); }
+      if (complete && !this.completed) { this.completed = true; this.pulse = 1; if (this.completeSound) play('on'); this.emit('complete', {}); }
       if (!complete) this.completed = false;
       this.pulse = Math.max(0, this.pulse - dt * 2.2);
       this.done = approach(this.done, complete ? 1 : 0, dt, 10);
@@ -328,16 +352,26 @@ export class GuideBar extends Control {
     this.chevronButton.rotation.z = Math.PI * this.open;
   }
 
+  /** The light tone applies in glass themes (transmitting panels); solid themes keep the Board's own surface. */
+  private lightTone(): boolean {
+    const m = this.pane?.material as THREE.MeshPhysicalMaterial | undefined;
+    return this.tone === 'light' && this.theme.id === 'glass' && !!m?.isMeshPhysicalMaterial;
+  }
+
   protected refreshTheme(): void {
     // Text in the theme's ink; the eyebrow and the progress fill in its accent, the track in its muted colour.
     if (!this.meter) return;  // the base class themes before the bar is built
-    const accent = kitAccent(this.theme.colors.accent), ink = this.theme.typography.color;
-    this.verb.set(this.verb.value, eyebrowInk(accent));
+    const light = this.lightTone();
+    const accent = kitAccent(this.theme.colors.accent), ink = light ? GUIDE_LIGHT_TONE.ink : this.theme.typography.color;
+    toneGlass(this.pane, light);
+    if (this.detail) toneGlass(this.detail.pane, light);
+    this.verb.set(this.verb.value, light ? eyebrowInkLight(accent) : eyebrowInk(accent));
     this.sentence.set(this.sentence.value, ink);
     this.icon.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m?.color) m.color.set(ink); });
     this.check.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m?.color) m.color.set(accent); });
-    this.meter.setColors(accent, this.theme.colors.muted);
+    this.meter.setColors(accent, light ? GUIDE_LIGHT_TONE.muted : this.theme.colors.muted);
     this.hand?.setColor(accent);
+    this.hand?.setLightSurface(light);
     if (this.detail) this.detail.body.set(this.detail.body.value, ink);
     this.fade(0);
   }
@@ -353,6 +387,7 @@ export class GuideBar extends Control {
     if (c.gesture && model && !this.hand) {
       this.hand = new GestureHand({ gesture: c.gesture, model: this.handModel, size: H - 0.008, color: kitAccent(this.theme.colors.accent) });
       this.hand.position.copy(this.icon.position);
+      this.hand.setLightSurface(this.lightTone());
       this.sheet.add(this.hand);
     }
     if (this.hand) { this.hand.visible = !!c.gesture; if (c.gesture) this.hand.setGesture(c.gesture); }
@@ -366,7 +401,7 @@ export class GuideBar extends Control {
     this.textGroup.position.x = left;
     // Two levels optically centred on the bar; one line sits on the axis. With progress the block rises a little to
     // leave the channel room below.
-    const up = this.progress !== null && this.progressStyle === 'edge' ? 0.0018 : 0;
+    const up = this.progress !== null && this.progressStyle === 'edge' ? 0.0026 : 0;
     this.verb.position.set(0, 0.0058 + up, 0);
     this.sentence.position.set(0, (c.label ? -0.0028 : 0.0004) + up, 0);
     this.chevronButton.visible = !!c.detail;
@@ -378,7 +413,7 @@ export class GuideBar extends Control {
     const lines = wrapText(c.detail, w - 2 * DETAIL_PAD, DETAIL_SIZE, this.theme.typography.family);
     const h = Math.max(0.032, lines.length * DETAIL_SIZE * 1.4 + 2 * DETAIL_PAD);
     const pane = glassSlab(w, h, DETAIL_RADIUS, this.frost);
-    const body = new Label(lines.join('\n'), { size: DETAIL_SIZE, weight: 400, align: 'left', lineHeight: 1.4, color: this.theme.typography.color });
+    const body = new Label(lines.join('\n'), { size: DETAIL_SIZE, weight: 400, align: 'left', lineHeight: 1.4, color: this.lightTone() ? GUIDE_LIGHT_TONE.ink : this.theme.typography.color });
     body.position.set(-w / 2 + DETAIL_PAD, 0, FACE);
     const group = new THREE.Group(); group.position.y = H / 2 + DETAIL_GAP + h / 2;
     group.add(pane, body);
@@ -386,6 +421,7 @@ export class GuideBar extends Control {
     const visuals = new VisualResources();
     visuals.capture(group);
     if (this.theme !== defaultTheme) visuals.setTheme(this.theme);
+    toneGlass(pane, this.lightTone());
     this.detail = { text: c.detail, pane, body, visuals };
   }
 

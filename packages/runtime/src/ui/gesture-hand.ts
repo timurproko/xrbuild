@@ -1,7 +1,8 @@
 // GestureHand: a small animated 3D hand that shows a gesture (press, wipe, grab, rotate, pinch), for the GuideBar's
 // icon slot or anywhere an app explains an input. The look is holographic: a see-through body, a bright accent Fresnel
-// rim and a fade toward the forearm, in a dark round lens so it reads on light or dark glass. It is real geometry, so
-// both eyes of a 3D display see it with parallax.
+// rim and a fade toward the forearm, in a soft glass inset of its own (the bar's glass language: a faintly darker well
+// with a light lower edge). It is real geometry, so both eyes of a 3D display see it with parallax. By default it is
+// turned to the user's own view: their hand seen from behind, fingers up, palm toward the scene.
 //
 // The hand is the APP's asset: a skinned glTF with one named clip per gesture, in the app's assets/ folder
 //   setGestureHandModel(assetUrl('models/hand.glb'));
@@ -13,6 +14,10 @@ import * as THREE from 'three';
 export type GestureName = 'press' | 'wipe' | 'grab' | 'rotate' | 'pinch';
 export const GESTURE_NAMES: readonly GestureName[] = Object.freeze(['press', 'wipe', 'grab', 'rotate', 'pinch']);
 export type GestureLoop = 'repeat' | 'pingpong';
+/** 'user': as the user sees their own hand from behind (the model turned half a turn about its vertical); 'model': as authored. */
+export type GestureHandOrientation = 'user' | 'model';
+/** The hand's backdrop: 'inset' a soft glass well (default), 'dark' the dark lens of earlier versions, 'none'. */
+export type GestureHandLens = 'inset' | 'dark' | 'none';
 
 /** Clip names tried for each gesture, first match wins (case ignored); an app's own names go first via `clips`. */
 export const GESTURE_CLIPS: Readonly<Record<GestureName, readonly string[]>> = Object.freeze({
@@ -36,8 +41,10 @@ export interface GestureHandOptions {
   speed?: number;
   /** false holds a representative pose (default: true unless the system asks for reduced motion) */
   playing?: boolean;
-  /** draw the dark lens behind the hand (default true) */
-  lens?: boolean;
+  /** the backdrop behind the hand (default 'inset'); true is 'inset', false is 'none' */
+  lens?: GestureHandLens | boolean;
+  /** which way the hand faces (default 'user': the user's own hand seen from behind) */
+  orientation?: GestureHandOrientation;
   /** clip names per gesture, tried before GESTURE_CLIPS */
   clips?: Partial<Record<GestureName, string>>;
   /** loop mode per gesture (default GESTURE_LOOPS) */
@@ -91,15 +98,22 @@ export function disposeGestureHandModels(): void {
   cache.clear();
 }
 
-/** Seconds into a clip of `duration` at `elapsed`, with a short hold at each end so a gesture reads as one. */
+/** Eases 0..1 with zero speed and zero acceleration at both ends (smootherstep). */
+const ease = (u: number) => { const x = Math.min(1, Math.max(0, u)); return x * x * x * (x * (6 * x - 15) + 10); };
+/**
+ * Seconds into a clip of `duration` at `elapsed`. The pose never jumps: each pass eases out of and into a short hold, so
+ * the motion slows to rest at every turn. 'pingpong' plays forward and back; 'repeat' plays forward, then returns to the
+ * start in a quicker eased move (instead of snapping back), so a clip whose ends differ still loops without a pop.
+ */
 export function loopTime(elapsed: number, duration: number, mode: GestureLoop, hold = 0.35): number {
   if (duration <= 0) return 0;
-  if (mode === 'repeat') { const t = elapsed % (duration + hold); return Math.min(t, duration); }
-  const t = elapsed % (2 * (duration + hold));
+  const back = mode === 'repeat' ? Math.max(0.3, duration * 0.45) : duration;
+  const cycle = duration + back + 2 * hold;
+  const t = ((elapsed % cycle) + cycle) % cycle;
   if (t < hold) return 0;
-  if (t < hold + duration) return t - hold;
+  if (t < hold + duration) return duration * ease((t - hold) / duration);
   if (t < 2 * hold + duration) return duration;
-  return duration - (t - 2 * hold - duration);
+  return duration * (1 - ease((t - 2 * hold - duration) / back));
 }
 
 const vertex = /* glsl */ `
@@ -131,6 +145,7 @@ uniform vec3 uRim;
 uniform float uOpacity;
 uniform float uFade;
 uniform float uLens;
+uniform float uLight;
 varying vec3 vNormal;
 varying vec3 vView;
 varying float vAlong;
@@ -138,8 +153,15 @@ varying vec2 vLens;
 void main() {
   if (uLens > 0.0 && length(vLens) > uLens) discard;
   float f = pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), 2.6);
-  vec3 c = mix(uColor, uRim, smoothstep(0.55, 1.0, f)) * (0.12 + 1.6 * f);
   float fade = 1.0 - smoothstep(0.0, uFade, vAlong);
+  if (uLight > 0.5) {
+    // On light glass: a tinted, see-through body drawn over the glass (normal blending), its silhouette in the deeper
+    // accent, so the hand reads as a crisp coloured hologram instead of washing out to white.
+    vec3 c = mix(uColor * 1.05, uColor * 0.62, smoothstep(0.2, 1.0, f));
+    gl_FragColor = vec4(c, (0.34 + 0.6 * f) * fade * uOpacity);
+    return;
+  }
+  vec3 c = mix(uColor, uRim, smoothstep(0.55, 1.0, f)) * (0.12 + 1.6 * f);
   gl_FragColor = vec4(c * fade * uOpacity, 1.0);
 }`;
 
@@ -150,7 +172,7 @@ export function holographicMaterial(color: THREE.ColorRepresentation): THREE.Sha
     vertexShader: vertex, fragmentShader: fragment,
     uniforms: {
       uColor: { value: accent.clone() }, uRim: { value: accent.clone().lerp(new THREE.Color('#ffffff'), 0.55) },
-      uOpacity: { value: 1 }, uFade: { value: 1 }, uLens: { value: 0 },
+      uOpacity: { value: 1 }, uFade: { value: 1 }, uLens: { value: 0 }, uLight: { value: 0 },
       uWrist: { value: new THREE.Vector3() }, uForearm: { value: new THREE.Vector3(0, -1, 0) }, uWorldToLens: { value: new THREE.Matrix4() },
     },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -160,8 +182,12 @@ export function holographicMaterial(color: THREE.ColorRepresentation): THREE.Sha
 const stripUndefined = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const LENS_INK = '#0c1426';
+/** Wrist damping: the share of the authored wrist travel kept, and how quickly the damped wrist follows (1/s). */
+const WRIST_KEEP = 0.25, WRIST_FOLLOW = 9;
+/** Half a turn about the vertical: the authored hand faces the viewer palm first; the user sees theirs from behind. */
+const USER_VIEW = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
-interface Rigged { root: THREE.Object3D; mixer: THREE.AnimationMixer; clips: THREE.AnimationClip[]; meshes: THREE.SkinnedMesh[]; wrist: THREE.Bone | null; wristRest: THREE.Vector3 }
+interface Rigged { root: THREE.Object3D; mixer: THREE.AnimationMixer; clips: THREE.AnimationClip[]; meshes: THREE.SkinnedMesh[]; wrist: THREE.Bone | null; wristRest: THREE.Vector3; wristShown: THREE.Vector3 | null }
 
 export class GestureHand extends THREE.Group {
   /** true once the model has loaded and the hand shows; the bar keeps its icon until then */
@@ -175,6 +201,9 @@ export class GestureHand extends THREE.Group {
   private readonly lensGroup = new THREE.Group();
   private readonly lens: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial> | null = null;
   private readonly edge: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> | null = null;
+  private readonly lensStyle: GestureHandLens;
+  private readonly lensOpacity: number;
+  private readonly edgeOpacity: number;
   private readonly holder = new THREE.Group();
   private rig: Rigged | null = null;
   private current: { action: THREE.AnimationAction; clip: THREE.AnimationClip; started: number } | null = null;
@@ -192,10 +221,16 @@ export class GestureHand extends THREE.Group {
     this.size = options.size ?? 0.032;
     this.material = holographicMaterial(options.color ?? '#5b8cff');
     this.material.uniforms.uLens.value = this.size / 2;
-    if (options.lens !== false) {
+    this.lensStyle = options.lens === false ? 'none' : options.lens === true || options.lens === undefined ? 'inset' : options.lens;
+    const dark = this.lensStyle === 'dark';
+    this.lensOpacity = dark ? 0.9 : 0.07;
+    this.edgeOpacity = dark ? 0.55 : 0.5;
+    if (this.lensStyle !== 'none') {
       const r = this.size / 2;
-      this.lens = new THREE.Mesh(new THREE.CircleGeometry(r, 48), new THREE.MeshBasicMaterial({ color: LENS_INK, transparent: true, opacity: 0.9, depthWrite: false }));
-      this.edge = new THREE.Mesh(new THREE.RingGeometry(r - 0.0005, r, 64), new THREE.MeshBasicMaterial({ color: options.color ?? '#5b8cff', transparent: true, opacity: 0.55, depthWrite: false }));
+      // 'inset': a faint shade of the ink sunk into the glass, lit along its lower rim like a pressed well; 'dark': a lens.
+      this.lens = new THREE.Mesh(new THREE.CircleGeometry(r, 48), new THREE.MeshBasicMaterial({ color: dark ? LENS_INK : '#0a1220', transparent: true, opacity: this.lensOpacity, depthWrite: false }));
+      const edge = dark ? new THREE.RingGeometry(r - 0.0005, r, 64) : new THREE.RingGeometry(r - 0.0004, r, 64, 1, Math.PI * 1.08, Math.PI * 0.84);
+      this.edge = new THREE.Mesh(edge, new THREE.MeshBasicMaterial({ color: dark ? options.color ?? '#5b8cff' : '#ffffff', transparent: true, opacity: this.edgeOpacity, depthWrite: false }));
       this.edge.position.z = 0.0001;
       for (const mesh of [this.lens, this.edge]) { mesh.userData.keepLook = true; mesh.renderOrder = 2; this.lensGroup.add(mesh); }
     }
@@ -218,16 +253,26 @@ export class GestureHand extends THREE.Group {
   set opacity(value: number) {
     this.opacityValue = value;
     this.material.uniforms.uOpacity.value = value;
-    if (this.lens) this.lens.material.opacity = 0.9 * value;
-    if (this.edge) this.edge.material.opacity = 0.55 * value;
+    if (this.lens) this.lens.material.opacity = this.lensOpacity * value;
+    if (this.edge) this.edge.material.opacity = this.edgeOpacity * value;
   }
   get opacity() { return this.opacityValue; }
+
+  /**
+   * The surface the hand sits on: false (default) dark or clear glass, where it glows (additive); true light glass, where
+   * it is a tinted see-through body with a deeper silhouette, so it keeps its contrast. The inset well darkens a touch less.
+   */
+  setLightSurface(light: boolean): void {
+    this.material.uniforms.uLight.value = light ? 1 : 0;
+    const blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
+    if (this.material.blending !== blending) { this.material.blending = blending; this.material.needsUpdate = true; }
+  }
 
   setColor(color: THREE.ColorRepresentation): void {
     const accent = new THREE.Color(color);
     this.material.uniforms.uColor.value.copy(accent);
     this.material.uniforms.uRim.value.copy(accent).lerp(new THREE.Color('#ffffff'), 0.55);
-    this.edge?.material.color.copy(accent);
+    if (this.lensStyle === 'dark') this.edge?.material.color.copy(accent);
   }
 
   /** Advances the animation; call once per frame (not per eye). */
@@ -245,8 +290,15 @@ export class GestureHand extends THREE.Group {
       if (this.previous.fade <= 0) { this.previous.action.stop(); this.previous = null; }
     }
     this.rig.mixer.update(0);
-    // Keep the hand in its lens: the wrist travels 30% of the authored distance, the fingers keep their full motion.
-    if (this.rig.wrist) this.rig.wrist.position.lerpVectors(this.rig.wristRest, this.rig.wrist.position, 0.3);
+    // Keep the hand in its lens: the wrist travels a quarter of the authored distance and follows it smoothly (a low-pass,
+    // so a sharp turn in the clip never shows as a jump); the fingers keep their full motion.
+    const { wrist } = this.rig;
+    if (wrist) {
+      const target = new THREE.Vector3().lerpVectors(this.rig.wristRest, wrist.position, WRIST_KEEP);
+      if (!this.rig.wristShown || !playing) this.rig.wristShown = target.clone();
+      else this.rig.wristShown.lerp(target, 1 - Math.exp(-WRIST_FOLLOW * dt));
+      wrist.position.copy(this.rig.wristShown);
+    }
     this.updateMatrixWorld(true);
     this.material.uniforms.uWorldToLens.value.copy(this.lensGroup.matrixWorld).invert();
   }
@@ -279,28 +331,38 @@ export class GestureHand extends THREE.Group {
         this.material.uniforms.uFade.value = Math.max(1e-4, radius * 0.45);
       }
       this.holder.add(root);
-      this.rig = { root, mixer: new THREE.AnimationMixer(root), clips: model.animations, meshes, wrist, wristRest: wrist ? wrist.position.clone() : new THREE.Vector3() };
+      this.rig = { root, mixer: new THREE.AnimationMixer(root), clips: model.animations, meshes, wrist, wristRest: wrist ? wrist.position.clone() : new THREE.Vector3(), wristShown: null };
       this.start();
-      this.frame();
+      if (!this.current) this.frame();
       this.lensGroup.visible = true;
       this.ready = true;
     });
   }
 
-  /** Fits the hand to 80% of the lens and turns it to the gesture's view. */
-  private frame(): void {
+  /** Fits the whole gesture (every pose it passes through) to the lens (its widest poses just inside the rim) and turns it to its view and orientation. */
+  private frame(action?: THREE.AnimationAction, clip?: THREE.AnimationClip): void {
     if (!this.rig) return;
-    const { root } = this.rig;
+    const { root, wrist, wristRest, mixer } = this.rig;
     const view = this.options.views?.[this.gesture];
     root.rotation.set(...(view ?? [0, 0, 0]));
+    if ((this.options.orientation ?? 'user') === 'user') root.quaternion.premultiply(USER_VIEW);
     root.position.set(0, 0, 0); root.scale.setScalar(1);
-    root.updateMatrixWorld(true);
-    // Measured on the posed, skinned vertices in the holder's space (not the bind pose).
+    // Measured on the posed, skinned vertices in the holder's space (not the bind pose), over poses across the clip with
+    // the wrist damped as it is shown, so the hand stays centred in its lens through the whole motion.
     this.holder.updateMatrixWorld(true);
     const toHolder = this.holder.matrixWorld.clone().invert();
-    const box = new THREE.Box3().setFromObject(root, true).applyMatrix4(toHolder);
+    const box = new THREE.Box3();
+    const samples = action && clip ? [0, 0.17, 0.33, 0.5, 0.67, 0.83, 1] : [null];
+    for (const at of samples) {
+      if (at !== null && action && clip) {
+        action.time = clip.duration * at; mixer.update(0);
+        if (wrist) wrist.position.lerpVectors(wristRest, wrist.position, WRIST_KEEP);
+      }
+      root.updateMatrixWorld(true);
+      box.union(new THREE.Box3().setFromObject(root, true).applyMatrix4(toHolder));
+    }
     const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const scale = sphere.radius > 0 ? (this.size * 0.4) / sphere.radius : 1;
+    const scale = sphere.radius > 0 ? (this.size * 0.54) / sphere.radius : 1;
     root.scale.setScalar(scale);
     root.position.copy(sphere.center).multiplyScalar(-scale);
   }
@@ -326,7 +388,8 @@ export class GestureHand extends THREE.Group {
     action.setEffectiveWeight(1); action.time = clip.duration * 0.5;
     rig.mixer.update(0);
     if (rig.wrist) rig.wristRest.copy(rig.wrist.position);
-    this.frame();
+    this.frame(action, clip);
+    action.time = 0; rig.mixer.update(0);
     if (this.previous) { this.previous.action.setEffectiveWeight(1); action.setEffectiveWeight(0); }
   }
 

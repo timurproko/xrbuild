@@ -28,10 +28,18 @@ function placeholderRig(): Kit.GestureHandModel {
 const settle = async (hand: Kit.GestureHand) => { for (let i = 0; i < 100 && !hand.ready && !hand.failed; i++) await new Promise((r) => setTimeout(r, 5)); };
 const meshes = (root: THREE.Object3D) => { const out: THREE.Mesh[] = []; root.traverse((o) => { if ((o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh); }); return out; };
 
-test('loop time: seamless clips repeat, one-way clips play back and forth, with a hold at each end', () => {
-  assert.equal(Kit.loopTime(0.5, 1, 'repeat', 0.2), 0.5);
-  assert.equal(Kit.loopTime(1.1, 1, 'repeat', 0.2), 1, 'held at the end');
-  assert.ok(Math.abs(Kit.loopTime(1.3, 1, 'repeat', 0.2) - 0.1) < 1e-9, 'then again from the start');
+test('loop time: eased passes with a hold at each end, never a jump (repeat returns to the start in an eased move)', () => {
+  assert.equal(Kit.loopTime(0.1, 1, 'repeat', 0.2), 0, 'held at the start');
+  assert.ok(Math.abs(Kit.loopTime(0.7, 1, 'repeat', 0.2) - 0.5) < 1e-9, 'half way at the middle of the pass');
+  assert.equal(Kit.loopTime(1.3, 1, 'repeat', 0.2), 1, 'held at the end');
+  assert.ok(Kit.loopTime(1.6, 1, 'repeat', 0.2) < 1 && Kit.loopTime(1.6, 1, 'repeat', 0.2) > 0, 'then eases back, not a snap');
+  for (const mode of ['repeat', 'pingpong'] as const) {
+    let previous = Kit.loopTime(0, 1, mode, 0.2), worst = 0;
+    for (let t = 0.002; t < 8; t += 0.002) { const now = Kit.loopTime(t, 1, mode, 0.2); worst = Math.max(worst, Math.abs(now - previous)); previous = now; }
+    assert.ok(worst < 0.01, `${mode}: continuous (largest step ${worst.toFixed(4)} s of clip per 2 ms)`);
+  }
+  // Rest at every turn: the clip time barely moves just after a hold ends (zero speed there).
+  assert.ok(Kit.loopTime(0.21, 1, 'pingpong', 0.2) < 1e-4, 'eases out of the hold');
   assert.equal(Kit.loopTime(0.1, 1, 'pingpong', 0.2), 0, 'held at the start');
   assert.ok(Math.abs(Kit.loopTime(0.7, 1, 'pingpong', 0.2) - 0.5) < 1e-9);
   assert.ok(Math.abs(Kit.loopTime(1.9, 1, 'pingpong', 0.2) - 0.5) < 1e-9, 'and back');
@@ -99,11 +107,33 @@ test('without a model, or when it fails, the guide bar keeps its line icon; with
     assert.ok(hand.opacity > 0.5, 'the hand shows');
     assert.ok(Math.abs(hand.position.x - (bar as unknown as { icon: Kit.Icon }).icon.position.x) < 1e-9, 'in the icon slot');
     const root = (hand as unknown as { rig: { root: THREE.Object3D } }).rig.root;
-    assert.ok(Math.abs(root.rotation.y - 0.5) < 1e-9, 'the kit model\'s view for the gesture');
+    // The kit model's view for the gesture, turned to the user's own view (half a turn about the vertical) by default.
+    const expected = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.5, 0)));
+    assert.ok(root.quaternion.angleTo(expected) < 1e-6, 'the kit model\'s view for the gesture, seen as the user sees their hand');
     bar.setContent({ label: 'Press', text: 'Start', gesture: 'press' });
     for (let i = 0; i < 40; i++) bar.update(1 / 60);
     assert.equal(hand.gesture, 'press', 'a new instruction switches the gesture with the text');
     bar.dispose();
     assert.equal(hand.parent, null, 'disposed with the bar');
   } finally { console.warn = quiet; Kit.setGestureHandLoader(null); Kit.setGestureHandModel(null); }
+});
+
+test('orientation: the user\'s view by default, as authored on request; the lens is a soft inset unless asked otherwise', async () => {
+  Kit.setGestureHandLoader(async () => placeholderRig());
+  try {
+    const user = new Kit.GestureHand({ gesture: 'press', model: 'assets/models/hand.glb' });
+    const model = new Kit.GestureHand({ gesture: 'press', model: 'assets/models/hand.glb', orientation: 'model', lens: 'dark' });
+    await settle(user); await settle(model);
+    const rootOf = (h: Kit.GestureHand) => (h as unknown as { rig: { root: THREE.Object3D } }).rig.root;
+    assert.ok(Math.abs(rootOf(user).quaternion.angleTo(rootOf(model).quaternion) - Math.PI) < 1e-6, 'half a turn apart');
+    const lensOf = (h: Kit.GestureHand) => (h as unknown as { lens: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> }).lens.material;
+    assert.ok(lensOf(user).opacity < 0.2, 'the inset is a faint well, not a dark disc');
+    assert.ok(lensOf(model).opacity > 0.8, 'the dark lens stays available');
+    user.setLightSurface(true);
+    const material = (user as unknown as { material: THREE.ShaderMaterial }).material;
+    assert.equal(material.blending, THREE.NormalBlending, 'on light glass the hand is a tinted body, not an additive glow');
+    user.setLightSurface(false);
+    assert.equal(material.blending, THREE.AdditiveBlending);
+    user.dispose(); model.dispose();
+  } finally { Kit.setGestureHandLoader(null); }
 });

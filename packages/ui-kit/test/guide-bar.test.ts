@@ -171,7 +171,8 @@ test('guide bar: everything it builds, the hidden base labels included, is relea
 
 test('the card and the bar draw their surface as the theme draws the Board, in every theme', () => {
   for (const theme of ['default', 'accent', 'glass', 'hardware'] as const) {
-    const bar = new Kit.GuideBar({ text: 'Hello', detail: 'More', shown: true, theme });
+    const bar = new Kit.GuideBar({ text: 'Hello', detail: 'More', shown: true, theme, tone: 'dark' });
+    const light = new Kit.GuideBar({ text: 'Hello', shown: true, theme });
     const card = new Kit.GlassCard({ title: 'Title', text: 'Body', actions: ['Later', 'OK'], theme });
     const board = new Kit.Board({ width: 0.2, height: 0.1, theme });
     bar.toggle(); bar.update(1);
@@ -185,7 +186,19 @@ test('the card and the bar draw their surface as the theme draws the Board, in e
     const barMaterial = surface(bar);
     assert.equal(barMaterial.type, boardMaterial.type, `${theme}: the bar's glass is the Board's`);
     for (const key of ['transmission', 'roughness'] as const) assert.equal(barMaterial[key], boardMaterial[key], `${theme}: same ${key}`);
-    bar.dispose(); card.dispose(); board.dispose();
+    // The default light tone: in glass, the Board's frosted glass with a pale tint that reads light over any scene;
+    // solid themes keep the Board's own surface.
+    const lightMaterial = surface(light);
+    assert.equal(lightMaterial.roughness, boardMaterial.roughness, `${theme}: the light bar keeps the Board's frost`);
+    if (theme === 'glass') {
+      assert.ok(lightMaterial.transmission < boardMaterial.transmission, 'glass: less transmission, so the tint reads');
+      const hsl = { h: 0, s: 0, l: 0 }; lightMaterial.color.getHSL(hsl);
+      assert.ok(hsl.l > 0.85, 'glass: a pale tint');
+    } else {
+      assert.equal(lightMaterial.transmission, boardMaterial.transmission, `${theme}: same as the Board`);
+      assert.equal(lightMaterial.color.getHexString(), boardMaterial.color.getHexString(), `${theme}: same tint`);
+    }
+    bar.dispose(); light.dispose(); card.dispose(); board.dispose();
   }
 });
 
@@ -256,4 +269,16 @@ test('guide bar: disposing releases each progress resource exactly once, also af
   bar.dispose(); bar.dispose();
   for (const resource of owned) assert.equal(count.get(resource), 1, (resource as { type?: string }).type);
   assert.equal(count.get(first), 1);
+});
+
+test('completion is silent by default (the app\'s own sound marks it); completeSound opts in to the kit\'s click', () => {
+  const quiet = new Kit.GuideBar({ text: 'Clear', progress: 0.9, shown: true });
+  const loud = new Kit.GuideBar({ text: 'Clear', progress: 0.9, shown: true, completeSound: true });
+  assert.equal(quiet.completeSound, false); assert.equal(loud.completeSound, true);
+  let completed = 0;
+  quiet.on('complete', () => { completed++; });
+  quiet.setProgress(1);
+  for (let i = 0; i < 90; i++) quiet.update(1 / 30);
+  assert.equal(completed, 1, 'still completes once, silently');
+  quiet.dispose(); loud.dispose();
 });
