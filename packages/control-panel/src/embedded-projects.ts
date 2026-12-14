@@ -4,7 +4,9 @@ import path from 'node:path';
 import { containedPath } from './extension-catalog.ts';
 import { HttpError } from './http.ts';
 import { assertEditableProject, assertWritablePath } from './project-access.ts';
-import { defaultEntry, discoverAll, liveId, MANIFEST, UNSORTED, validateManifest, type Manifest, type Project } from './projects.ts';
+import { defaultEntry, discoverAll, isArchivedId, liveId, MANIFEST, sectionFolders, UNSORTED, validateManifest, type Manifest, type Project } from './projects.ts';
+import type { IdentityField } from './packagers.ts';
+import { privateSigningPath } from './private-signing-path.ts';
 import { PROJECT_FOLDER } from './workspace.ts';
 import { copyAppRuntime } from './app-runtime.ts';
 import { buildInventory } from './embedded-inputs.ts';
@@ -63,27 +65,97 @@ export function portableProjectManifest(source: Manifest, name: string): Manifes
 /** An explicit new live copy; never replaces a destination, even an empty directory. */
 export async function copyBundledProject(core: string, projects: string, p: Project, folder: string, name = p.manifest?.name ?? folder): Promise<string> {
   if (p.origin !== 'bundled' || !p.manifest) throw new HttpError(409, 'Only valid bundled projects can be copied');
-  if (p.workingRoot) assertEditableProject(core, projects, p);
+  checkCopyNames(folder, name);
+  if ((await discoverAll(projects)).some(project => liveId(project.id).toLowerCase() === folder)) throw new HttpError(409, 'That project folder name is already in use');
+  return copyProjectFolder(core, projects, p, folder, portableProjectManifest(p.manifest, name.trim()), UNSORTED);
+}
+
+function checkCopyNames(folder: unknown, name: unknown): asserts folder is string {
   if (typeof folder !== 'string' || !PROJECT_FOLDER.test(folder) || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(folder)) throw new HttpError(400, 'Choose a project folder using lowercase letters, digits and dashes');
   if (typeof name !== 'string' || !name.trim() || name.length > 200) throw new HttpError(400, 'A project name is required (at most 200 characters)');
-  const owner = p.workingRoot ?? await fs.realpath(path.join(core, 'embedded'));
-  const source = await containedPath(owner, path.relative(owner, p.dir).split(path.sep).join('/'));
-  const destination = path.join(projects, 'projects', UNSORTED, folder);
+}
+
+/** Package identity fields a platform's packager declares, or null when the manifest section is not a platform's. */
+export type IdentityFieldsOf = (platform: string) => readonly IdentityField[] | null;
+
+/**
+ * The duplicate's manifest: the source's settings under the new name, with every per-app identity made new.
+ * Package title follows the name, the ID is re-derived by the packager's title-to-ID rule or cleared (as are other
+ * fixed fields), and packaging history and the publication route are dropped.
+ */
+export function duplicateManifest(source: Manifest, name: string, fieldsOf: IdentityFieldsOf): Manifest {
+  const manifest = structuredClone(source);
+  manifest.name = name;
+  delete manifest.publication;
+  if (manifest.host?.recordHands) { delete manifest.host.recordHands; if (!Object.keys(manifest.host).length) delete manifest.host; }
+  for (const [platform, section] of Object.entries(manifest.plugins ?? {})) {
+    const fields = fieldsOf(platform);
+    if (!fields || !section || typeof section !== 'object') continue;
+    delete section.lastPackaged;
+    delete section.version;
+    if (fields.some(field => field.key === 'title')) section.title = name;
+    for (const field of fields) {
+      if (field.key !== 'id' && !field.fixed) continue;
+      if (field.deriveStyle) section[field.key] = derivedId(field, typeof section.title === 'string' && section.title.trim() ? section.title.trim() : name);
+      else delete section[field.key];
+    }
+  }
+  return manifest;
+}
+
+/** The packager's title-to-ID rule, as the panel applies it at build time. */
+function derivedId(field: IdentityField, title: string): string {
+  if (field.deriveStyle === 'filename') return `${field.prefix ?? ''}${title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/[. ]+$/g, '')}`;
+  const name = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'app';
+  return `${field.prefix ?? ''}${/^[a-z]/.test(name) ? name : `app_${name}`}`;
+}
+
+/**
+ * Duplicates a live workspace or embedded app as a new workspace project in the source's section (Unsorted for none),
+ * under its own folder and identity. The project appears only once complete; a failed copy removes what it reserved.
+ */
+export async function duplicateProject(core: string, projects: string, p: Project, folder: string, name: string, taken: string[], fieldsOf: IdentityFieldsOf): Promise<string> {
+  if (!p.manifest || isArchivedId(p.id)) throw new HttpError(409, 'Only live projects with a valid manifest can be duplicated');
+  checkCopyNames(folder, name);
+  if (p.origin !== 'bundled') assertEditableProject(core, projects, p);
+  if (taken.some(id => id.replace(/^(?:bundled|workspace):/, '').toLowerCase() === folder)) throw new HttpError(409, `a project named ${folder} already exists`);
+  const wanted = p.section ?? UNSORTED;
+  const section = (await sectionFolders(projects)).find(existing => existing.toLowerCase() === wanted.toLowerCase()) ?? wanted;
+  return copyProjectFolder(core, projects, p, folder, duplicateManifest(p.manifest, name.trim(), fieldsOf), section, true);
+}
+
+async function copyProjectFolder(core: string, projects: string, p: Project, folder: string, manifest: Manifest, section: string, removeOnFailure = false): Promise<string> {
+  if (p.workingRoot) assertEditableProject(core, projects, p);
+  const bundled = p.origin === 'bundled';
+  const owner = bundled ? p.workingRoot ?? await fs.realpath(path.join(core, 'embedded')) : await fs.realpath(projects);
+  const source = await containedPath(owner, path.relative(owner, await fs.realpath(p.dir)).split(path.sep).join('/'));
+  const destination = path.join(projects, 'projects', section, folder);
   assertWritablePath(core, projects, destination);
-  if ((await discoverAll(projects)).some(project => liveId(project.id).toLowerCase() === folder)) throw new HttpError(409, 'That project folder name is already in use');
-  const manifest = portableProjectManifest(p.manifest, name.trim());
   const errors = validateManifest(manifest, destination);
   if (errors.length) throw new HttpError(409, 'The portable project manifest is invalid', errors);
+  // Bundled sources keep Copy's unlinked-only rule. A workspace source is only read, so its hard-linked files (left by
+  // dedupe or checkout tools) copy as new files; symbolic links and junctions outside skipped folders still refuse.
+  const sourcePath = async (relative: string) => {
+    if (bundled) return projectPath(p, relative);
+    try { return await containedPath(p.dir, relative); }
+    catch { throw new HttpError(409, `Project source contains a linked or unsupported entry: ${relative}`); }
+  };
+  const sourceFile = async (relative: string) => {
+    const file = await sourcePath(relative);
+    if (!(await fs.lstat(file)).isFile()) throw new HttpError(409, `Project source entry is not a file: ${relative}`);
+    return file;
+  };
   const files: string[] = [];
   const scan = async (relative = '') => {
     for (const entry of await fs.readdir(path.join(source, relative), { withFileTypes: true })) {
       if (omitted(entry.name, !!manifest.scripts?.build) || [MANIFEST, 'xrb-project.json'].includes(entry.name.toLowerCase()) && !relative) continue;
       const next = relative ? `${relative}/${entry.name}` : entry.name;
+      if (privateSigningPath(next)) continue;
       if (p.manifest?.host?.recordHands && path.resolve(source, next) === path.resolve(source, p.manifest.host.recordHands)) continue;
-      const file = await projectPath(p, next), stat = await fs.lstat(file);
-      if (stat.isFile() && stat.nlink === 1) files.push(next);
+      const file = await sourcePath(next), stat = await fs.lstat(file);
+      if (stat.isFile() && (stat.nlink === 1 || !bundled)) files.push(next);
       else if (stat.isDirectory()) await scan(next);
-      else throw new HttpError(409, 'Bundled source contains a linked or unsupported entry');
+      else throw new HttpError(409, `${bundled ? 'Bundled source' : 'Project source'} contains a linked or unsupported entry`);
     }
   };
   await scan(); // Validate everything before reserving any destination.
@@ -118,22 +190,25 @@ export async function copyBundledProject(core: string, projects: string, p: Proj
   const packageFile = files.find(file => file.toLowerCase() === 'package.json');
   if (packageFile) {
     let declaration;
-    try { declaration = JSON.parse(await fs.readFile(await projectFile(p, packageFile), 'utf8')); }
+    try { declaration = JSON.parse(await fs.readFile(await sourceFile(packageFile), 'utf8')); }
     catch { throw new HttpError(409, 'Invalid project package declaration'); }
     if (!declaration || typeof declaration !== 'object' || Array.isArray(declaration)) throw new HttpError(409, 'Invalid project package declaration');
     declaration.name = folder;
-    delete declaration.publishConfig;
-    declaration.private = true;
-    await portableDependencies(declaration, './');
+    if (bundled) {
+      delete declaration.publishConfig;
+      declaration.private = true;
+      await portableDependencies(declaration, './');
+    }
     packageText = JSON.stringify(declaration, null, 2) + '\n';
   }
   assertWritablePath(core, projects, destination);
   await fs.mkdir(path.dirname(destination), { recursive: true });
   try { await fs.mkdir(destination); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, 'The destination already exists'); throw error; }
-  // On interruption leave the reserved, incomplete folder for inspection; never delete concurrent user data.
+  // Copy leaves an interrupted, reserved folder for inspection; Duplicate removes the folder it reserved, which has no manifest yet.
+  try {
   for (const relative of files) {
-    const from = await projectFile(p, relative), to = path.join(destination, relative);
+    const from = await sourceFile(relative), to = path.join(destination, relative);
     assertWritablePath(core, projects, to);
     await fs.mkdir(path.dirname(to), { recursive: true });
     if (relative === packageFile) await fs.writeFile(to, packageText!, { flag: 'wx' });
@@ -152,5 +227,9 @@ export async function copyBundledProject(core: string, projects: string, p: Proj
   }
   assertWritablePath(core, projects, path.join(destination, MANIFEST));
   await fs.writeFile(path.join(destination, MANIFEST), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
+  } catch (error) {
+    if (removeOnFailure) await fs.rm(destination, { recursive: true, force: true });
+    throw error;
+  }
   return folder;
 }

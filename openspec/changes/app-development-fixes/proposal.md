@@ -14,7 +14,7 @@ an internal endpoint that drops most settings and always lands in Unsorted.
 
 ### 1. Duplicate a project
 
-- The project row menu gains **Duplicate…**. It asks for the new project's name with the same field, hint,
+- The project row menu gains **Duplicate**. It asks for the new project's name with the same field, hint,
   validation and "already exists" feedback as **New project**, then selects the new project.
 - A new `POST /api/projects/<id>/duplicate` route copies a live workspace or embedded app into the selected
   project workspace, as a new project in the source's section (Unsorted when it has none), with its own folder.

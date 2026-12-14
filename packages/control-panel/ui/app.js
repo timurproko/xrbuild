@@ -400,6 +400,41 @@ async function loadWorkspace() {
   state.workspace = await api('GET', '/api/workspace');
 }
 
+/** The New project name rule: the folder is the lower-case name with dashes for spaces. */
+const projectFolderOf = (name) => name.toLowerCase().replace(/\s+/g, '-');
+const projectNameProblem = (error) => {
+  if (!(error instanceof ApiError) || error.status !== 409) throw error;
+  return /already exists/i.test(error.message) ? 'A project with this name already exists.' : error.message;
+};
+
+/** A copy of the app as a new workspace project in the same section, with its own name and package identity. */
+async function duplicateProject(id) {
+  const source = allProjects().find((x) => x.id === id);
+  if (!source?.manifest) return false;
+  let project = null;
+  const name = await ask({
+    title: 'Duplicate project',
+    message: `Create a copy of ${source.manifest.name} in the same section.`,
+    input: { label: 'Project name', hint: 'Letters, digits, spaces, and dashes.', value: `${source.manifest.name} copy` },
+    ok: 'Duplicate',
+    cancel: 'Cancel',
+    validate: async (value) => {
+      if (!value) return 'Enter a project name.';
+      try {
+        project = await api('POST', `${projectUrl(id)}/duplicate`, { folder: projectFolderOf(value), name: value });
+        return '';
+      } catch (error) {
+        return projectNameProblem(error);
+      }
+    },
+  });
+  if (!name || !project) return false;
+  state.selected = project.id;
+  localStorage.setItem('panel.selected', project.id);
+  await loadProjects();
+  return true;
+}
+
 /** A new app from the core's template, in the workspace's projects/unsorted/. */
 async function newProject() {
   let project = null;
@@ -412,11 +447,10 @@ async function newProject() {
     validate: async (value) => {
       if (!value) return 'Enter a project name.';
       try {
-        project = await api('POST', '/api/projects/new', { folder: value.toLowerCase().replace(/\s+/g, '-'), name: value });
+        project = await api('POST', '/api/projects/new', { folder: projectFolderOf(value), name: value });
         return '';
       } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 409) throw error;
-        return /already exists/i.test(error.message) ? 'A project with this name already exists.' : error.message;
+        return projectNameProblem(error);
       }
     },
   });
@@ -1001,6 +1035,7 @@ function openMenu(x, y, projectId) {
   menu.dataset.project = projectId;
   menu.querySelector('[data-act="rename"]').hidden = !p?.manifest;  // a broken manifest can only be deleted
   menu.querySelector('[data-act="favicon"]').hidden = !p?.manifest;
+  menu.querySelector('[data-act="duplicate"]').hidden = !p?.manifest || !!p.archived;
   menu.querySelector('[data-act="rebuild-app"]').hidden = p?.manifest?.kind !== 'app' || !p.manifest.scripts?.build;
   menu.querySelector('[data-act="migrate-runtime"]').hidden = !p?.manifest || !p.legacyRuntime || p.origin === 'bundled' || !!p.running;
   const deletion = menu.querySelector('[data-act="delete"]');
@@ -1144,6 +1179,7 @@ $('#ctx-menu').addEventListener('click', (e) => {
   if (act === 'favicon') return openFaviconSubmenu(e.target.closest('button'), id);
   closeMenu();
   if (act === 'rename') startRename(id);
+  if (act === 'duplicate') duplicateProject(id).catch(report);
   if (act === 'rebuild-app') rebuildApp(id).catch(report);
   if (act === 'migrate-runtime') migrateRuntime(id).catch(report);
   if (act === 'delete') deleteProject(id).catch(report);

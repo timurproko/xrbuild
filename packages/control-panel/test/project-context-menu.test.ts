@@ -16,7 +16,7 @@ test('shared project menu recomputes Delete visibility for embedded, ordinary, a
     { id: 'bundled:running', origin: 'bundled', archived: false, running: true },
     { id: 'modern', origin: 'workspace', archived: false, running: false },
   ].map(project => ({ ...project, legacyRuntime: project.id !== 'modern', manifest: { kind: 'app', scripts: { build: 'build' } } }));
-  const items = new Map(['rename', 'favicon', 'rebuild-app', 'migrate-runtime', 'delete', 'archive'].map(action => [action, { hidden: false, disabled: false, dataset: {} as Record<string, string>, textContent: '' }]));
+  const items = new Map(['rename', 'favicon', 'duplicate', 'rebuild-app', 'migrate-runtime', 'delete', 'archive'].map(action => [action, { hidden: false, disabled: false, dataset: {} as Record<string, string>, textContent: '' }]));
   const menu = {
     dataset: {} as Record<string, string>,
     querySelector(selector: string) {
@@ -45,6 +45,27 @@ test('shared project menu recomputes Delete visibility for embedded, ordinary, a
     assert.equal(archive.hidden, project.running, project.id);
     assert.equal(archive.textContent, project.archived ? 'Unarchive' : 'Archive', project.id);
     for (const action of ['rename', 'favicon', 'rebuild-app']) assert.equal(items.get(action)!.hidden, false, `${project.id}: ${action}`);
+    assert.equal(items.get('duplicate')!.hidden, project.archived, `${project.id}: duplicate`);
   }
   assert.equal(positioned, 10);
+  // A broken manifest can only be deleted: no Duplicate either.
+  projects.push({ id: 'broken', origin: 'workspace', archived: false, running: false, legacyRuntime: false, manifest: null as any });
+  runInNewContext('openMenu(80, 300, "broken")', context);
+  assert.equal(items.get('duplicate')!.hidden, true);
+});
+
+test('Duplicate is a row-menu entry labelled exactly Duplicate that posts the New project name rule to the duplicate route', () => {
+  const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
+  const entry = /<button[^>]*data-act="duplicate"[^>]*>([^<]*)<\/button>/.exec(html.slice(html.indexOf('id="ctx-menu"')));
+  assert.equal(entry?.[1], 'Duplicate');
+  const start = app.indexOf('async function duplicateProject('), body = app.slice(start, app.indexOf('\n}\n', start));
+  assert.match(body, /api\('POST', `\$\{projectUrl\(id\)\}\/duplicate`, \{ folder: projectFolderOf\(value\), name: value \}\)/);
+  assert.match(body, /return projectNameProblem\(error\)/);
+  assert.match(app, /if \(act === 'duplicate'\) duplicateProject\(id\)/);
+  const helpers = app.slice(app.indexOf('const projectFolderOf'), app.indexOf('/** A copy of the app'));
+  const context: Record<string, unknown> = { ApiError: class ApiError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } } };
+  runInNewContext(`${helpers}; this.projectFolderOf = projectFolderOf; this.projectNameProblem = projectNameProblem;`, context);
+  assert.equal((context.projectFolderOf as (v: string) => string)('My  New App'), 'my-new-app');
+  const ApiError = context.ApiError as new (status: number, message: string) => Error;
+  assert.equal((context.projectNameProblem as (e: Error) => string)(new ApiError(409, 'a project named x already exists')), 'A project with this name already exists.');
 });

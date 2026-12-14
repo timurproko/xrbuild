@@ -36,7 +36,9 @@ import {
   type Manifest,
   type Project,
   readProject,
+  liveId,
 } from './projects.ts';
+import { packagerFor } from './packagers.ts';
 import { Panel } from './panel.ts';
 import { configureOutputRetention, scheduleOutputRetention } from './cache-maintenance.ts';
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
@@ -46,7 +48,7 @@ import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-
 import { discoverProjectCatalog, resolvePluginCatalog } from './extension-catalog.ts';
 import { projectComponentGroups, projectComponentErrors } from './component-settings.ts';
 import { bundledBuildPlan, resolveProjectOutput, requireProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
-import { copyBundledProject, projectFile, projectPath } from './embedded-projects.ts';
+import { copyBundledProject, duplicateProject, projectFile, projectPath } from './embedded-projects.ts';
 import { projectIconSource } from './project-icons.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { projectRunSettingsFile, readProjectRunSettings, withRunSettings } from './project-run-settings.ts';
@@ -773,6 +775,19 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           if (p.workingRoot) p = await panel.prepareProject(p);
           return copyBundledProject(core, projects, p, body.folder, body.name);
         });
+        hub.send('projects-changed', {});
+        return sendJson(res, 201, await describeProject(projects, await findProject(copied), panel));
+      }
+      if (method === 'POST' && rest.length === 1 && rest[0] === 'duplicate') {
+        const body = await readJson<{ folder?: string; name?: string }>(req);
+        panel.assertProjectIdle(p);
+        const taken = (await discoverProjectCatalog(core, workspace, projects)).projects.map(record => liveId(record.project.id));
+        const fieldsOf = (platform: string) => packagerFor(panel.packagers, platform)?.packager.identityFields ?? null;
+        const copied = await withEmbeddedProjectLock(core, projects, p, async () => {
+          if (p.workingRoot) p = await panel.prepareProject(p);
+          return duplicateProject(core, projects, p, body.folder!, body.name ?? '', taken, fieldsOf);
+        });
+        log(`[projects] duplicated ${id} as ${copied}`);
         hub.send('projects-changed', {});
         return sendJson(res, 201, await describeProject(projects, await findProject(copied), panel));
       }
