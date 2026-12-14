@@ -54,8 +54,14 @@ test('sidebar combines origins and keeps saved empty sections available for rena
     await saved(1, 'tools');
     assert.deepEqual((await library()).layout.sections.map((s: any) => s.name), ['demos', 'tools', 'empty']);
     const edit = async (index: number, name: string, action: 'apply' | 'cancel' | 'Enter' | 'Escape') => {
-      await evaluate(`document.querySelector('.sec[data-sec="${index}"] .sec-head').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`);
+      const heading = `document.querySelector('.sec[data-sec="${index}"] .sec-head')`;
+      if (action === 'cancel') {
+        await evaluate(`${heading}.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}))`);
+        await until(`document.querySelector('[role="tooltip"]')?.textContent==='Double-click to rename'`);
+      }
+      await evaluate(`${heading}.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`);
       const input = `document.querySelector('#projects [data-name-input]')`;
+      assert.equal(await evaluate(`${heading}.matches('[data-tooltip],[aria-describedby]')`), false, 'editing dismisses the rename hint');
       await evaluate(`${input}.value='${name}'`);
       if (action === 'apply' || action === 'cancel') await evaluate(`document.querySelector('#projects [data-name-${action}]').click()`);
       else await evaluate(`${input}.dispatchEvent(new KeyboardEvent('keydown',{key:'${action}',bubbles:true}))`);

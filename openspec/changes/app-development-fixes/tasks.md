@@ -203,3 +203,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 ## 34. Item 33: compact project section headings
 
 - [x] 34.1 Restore the original heading style and spacing, fit the section rename field in place without changing preset rename, and re-pin the audited stylesheet.
+
+## 35. Item 34: card-width section rename
+
+- [x] 35.1 Align the section editor with the cards, match the name and action insets without shifting the text, hide the rename hint while editing and re-pin the audited stylesheet.

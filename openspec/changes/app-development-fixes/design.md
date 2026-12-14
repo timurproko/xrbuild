@@ -374,3 +374,8 @@ text anchor and a common row height so editing moves neither the label nor the c
 
 Keep the shared heading style and its natural line height. Size the shared editor only inside project section headings;
 its input takes the label's measured type and position. Preset rows keep their own dimensions.
+
+# 34. Card-width section rename
+
+Inset the label rather than the heading so the editor fills the card width. Use the same inset for the actions and
+let the editor align its text to the label. Remove the heading's tooltip until the list renders the label again.

@@ -891,6 +891,7 @@ function editName(container, value) {
   return new Promise((resolve) => {
     state.renaming = true;  // live updates must not re-render the list meanwhile
     const finish = (name) => { state.renaming = false; resolve(name || null); };
+    delete container.dataset.tooltip;  // renderProjects restores the hint with the label.
     const { input } = mountNameEditor(container, {
       value, label: 'Section name', reference: container.querySelector('.sec-name'), alignText: true, maxLength: 60,
       onCommit: finish, onCancel: () => finish(null),

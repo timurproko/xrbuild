@@ -168,6 +168,10 @@ name and let people rename headings in place with the same controls as preset na
 
 Restore the original section typography and spacing. Fit the rename field to the heading, not the heading to the preset field.
 
+### 34. Card-width section rename
+
+Align the rename field with the project cards, balance the space around the name and actions, and hide the rename hint while editing.
+
 ## Capabilities
 
 ### New Capabilities

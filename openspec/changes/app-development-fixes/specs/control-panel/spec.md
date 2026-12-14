@@ -304,6 +304,7 @@ Active SHALL show saved project sections in layout order, with a drop hint for a
 
 - **WHEN** a person renames a section
 - **THEN** the text stays at its original position, the check or Enter saves, and the cross or Escape cancels
+- **AND** the field aligns with both edges of the project cards, the name and actions have equal outer insets, and the rename hint stays hidden while editing
 
 ### Requirement: Live run controls never flick back
 
