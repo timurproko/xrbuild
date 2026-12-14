@@ -276,8 +276,9 @@ run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: 
   while its condition holds; a `live` switch shows the running app's reported value while it runs. A switch whose off
   position is itself a choice declares `offLabel`, its chip while off, and may declare `onLabel`, its chip while on when
   that differs from the field label. With both, `sides: 'on-left' | 'on-right'` draws the two labels beside the switch
-  (the design system's `switchWithSides`); Desktop and Browser's Camera switch shows 2D on the left and 3D on the right,
-  storing `flat` as before, and its chip reads 2D or 3D.
+  (the design system's `switchWithSides`). `inverted: true` makes a switch on while its value is false, so its label can
+  name what on means: Desktop and Browser's **Perspective camera** is on in 3D and off in 2D, storing `flat` as before,
+  and its chip reads 2D or 3D (`onLabel` / `offLabel` without `sides`).
   `emptyLabel` is still accepted from earlier declarations and ignored: an empty multi-select shows no chip.
 - Conditions (`visibleWhen`, `disabledWhen`, `forced`, `tooltipWhen`, option `availableWhen`, tab `visibleWhen`) are data only:
   `equals`, `includes`, `all`, `any`, `not` over declared parameters, core-registered facts and declared capabilities.

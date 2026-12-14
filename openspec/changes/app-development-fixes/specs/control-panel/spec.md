@@ -135,27 +135,31 @@ ready, and SHALL NOT show a separate Loading state or a partly loaded page in be
 - **WHEN** the user restarts the panel and the new page's data is still loading after the reload
 - **THEN** the same Restarting dialog stays up, no Loading card shows, and the dialog goes once the page is ready
 
-### Requirement: The Camera switch names its positions
+### Requirement: The Perspective camera switch says what on means
 
-The Desktop and Browser Run views SHALL label the orthographic/perspective switch Camera and show one fixed muted,
-lower-case label on its right naming the current position, 3d with the switch on and 2d off, through the design
-system's state switch. The stored value and the 2D/3D run chips SHALL stay unchanged.
+The Desktop and Browser Run views SHALL label the orthographic/perspective switch Perspective camera, as a standard switch
+with no position labels beside it: on runs the perspective (3D) camera and off the orthographic (2D) one. Its checked
+state SHALL match that meaning for assistive technology. The stored `flat` value and the 2D/3D run chips SHALL stay unchanged.
 
-#### Scenario: The label names the current state
+#### Scenario: On is perspective
 
-- **WHEN** the Run view shows the Camera switch with 3D chosen and the user turns it off
-- **THEN** the label on its right changes from 3d to 2d at once, without a reload, in the same muted style
+- **WHEN** the Run view shows Perspective camera for an app that runs in 3D
+- **THEN** the switch is on, with no label beside it, and looks like Fullscreen turned on
 
-#### Scenario: The state switch looks like every other switch
+#### Scenario: Off stores the flat run
 
-- **WHEN** the Camera switch shows 3D beside Fullscreen turned on
-- **THEN** both switches show the same accent track, thumb position and size, and the label is smaller,
-  regular-weight and muted text whose colour does not change with the state
+- **WHEN** the user turns Perspective camera off and reloads the panel
+- **THEN** the switch is still off, the project stores `flat` as true and its run chip reads 2D
 
-#### Scenario: Chips and stored values are unchanged
+### Requirement: The Jobs count matches the Logs dot
 
-- **WHEN** the user turns Camera to 3D
-- **THEN** the project stores the same `flat` value as before and its run chip reads 3D
+The status bar SHALL show the number of active jobs beside Jobs as a small accent-coloured number with no badge behind
+it, about the size of the red dot beside Logs and centred on the same line, so the two indicators match.
+
+#### Scenario: A running job and an unseen error
+
+- **WHEN** one job runs and an error waits unseen in Logs
+- **THEN** Jobs shows a small blue 1 and Logs a red dot of about the same size, both centred on their label's x-height
 
 ### Requirement: Apps choose their rendering in Settings
 

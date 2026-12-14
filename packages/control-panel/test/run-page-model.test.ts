@@ -67,7 +67,7 @@ test('Desktop Run fields: Display, Input, Fullscreen and 2D with their DOM names
     ['display', 'dropdowns', 'desktop:0', false, null, { name: 'display', attributes: {} }],
     ['inputs', 'dropdowns', ['mouse', 'keyboard'], false, null, { name: 'inputs', attributes: {} }],
     ['fullscreen', 'switches', true, false, 'Run borderless on the selected display.', { labelId: 'settings-run-fullscreen-label', id: 'act-fullscreen', attributes: {} }],
-    ['flat', 'switches', false, false, 'Use an Orthographic camera in 2D; Perspective in 3D.', { labelId: 'settings-run-flat-label', id: 'act-flat', attributes: {} }],
+    ['flat', 'switches', false, false, 'On: a Perspective camera (3D). Off: an Orthographic camera (2D).', { labelId: 'settings-run-flat-label', id: 'act-flat', attributes: {} }],
     ['dev', 'platform-row', true, false, 'Run from source with live reload instead of the last build.', { id: 'act-dev', attributes: {} }],
   ]);
   assert.deepEqual(shape(runFieldViews(v, { sources, dialog: true })).map(([id, , , , , dom]) => [id, dom]), [
@@ -106,7 +106,7 @@ test('Browser fields read monitors only and keep Desktop wording-free names', ()
   assert.deepEqual(runFieldViews(v, { sources }).map(f => [f.id, f.value, f.tooltip]), [
     ['display', 'desktop:1', null], ['inputs', ['mouse', 'keyboard'], null],
     ['fullscreen', false, 'Open the browser preview in fullscreen on the selected display.'],
-    ['flat', false, 'Use an Orthographic camera in the local preview; published WebXR stays Perspective.'], ['dev', false, 'Run from source with live reload instead of the last build.'],
+    ['flat', false, 'Off: an Orthographic camera in the local preview; published WebXR stays Perspective.'], ['dev', false, 'Run from source with live reload instead of the last build.'],
   ]);
 });
 

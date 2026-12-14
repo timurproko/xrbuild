@@ -52,7 +52,7 @@ export interface RunFieldDescriptor {
   /** The selected value's label when no offered option carries it (shown, never offered). */
   valueLabel?: string;
   /** A switch declaring side labels: where its on position sits, and both positions' labels. */
-  sides?: 'on-left' | 'on-right' | 'state' | 'state-reversed'; onLabel?: string; offLabel?: string;
+  sides?: 'on-left' | 'on-right'; onLabel?: string; offLabel?: string; inverted?: true;
 }
 export function runFields(declaration: Readonly<CheckedRunDeclarationV1>, context: {
   values: RunValues; facts?: Record<string, unknown>; sources?: Record<string, RunOptionSource>; live?: Record<string, unknown>; dialog?: boolean; factsPending?: boolean;

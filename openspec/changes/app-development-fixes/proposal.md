@@ -94,8 +94,8 @@ worked in the dev server could break in a package.
 - The shared design-system switch gains optional side labels (`switchWithSides`): the off position named on the left,
   the on position on the right, and a mirrored variant whose on position reads first.
   It is documented in DESIGN-SYSTEM.md and shown in the gallery's Components case.
-- Run switch declarations may declare `onLabel` and `sides`. Desktop and Browser label the switch **Camera** with 2D on
-  the left and 3D on the right; the stored `flat` value, its preference and the 2D/3D run chips are unchanged.
+- Run switch declarations may declare `onLabel`, `sides` and (item 24) `inverted`. Desktop and Browser label the switch
+  **Perspective camera**, a plain switch on in 3D; the stored `flat` value, its preference and the 2D/3D run chips are unchanged.
 
 ### 4. Mouse buttons are app input
 
@@ -156,7 +156,7 @@ worked in the dev server could break in a package.
 
 ### Modified Capabilities
 
-- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run; (12) Rebuild brings out-of-date workspace apps up to date.
+- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the camera switch Perspective camera; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run; (12) Rebuild brings out-of-date workspace apps up to date.
 - `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (8) keeps hands over the scene unless the app opts out; (9) re-applies them live; (15) serves and ships an app's `assets/` folder and resolves its URLs.
 - `ui-kit-themes`: (10) adds the guide bar, glass card and gesture icons; (16) animates gestures with the app's hand model; glass panes keep the background's colour.
 

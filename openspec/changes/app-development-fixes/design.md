@@ -340,6 +340,8 @@ event, a run update) found no selected project and drew an empty detail pane and
    (on look = 3D), the label reads `3d` / `2d`, and the stored `flat` value and the 2D / 3D chips do not change.
 3. **Side labels.** `switchWithSides` stays as a declared option (`on-left`, `on-right`) though no built-in uses it now.
 
+Superseded by item 24: the state label is withdrawn (section 24).
+
 # 21. The status bar's Rebuild clears live after a rebuild (item 21)
 
 Three causes kept Rebuild showing until a reload after `rebuild app-host` and `rebuild: <app>` ended:
@@ -379,3 +381,15 @@ Before: Restarting over the old page, the dialog closed, the page reloaded and s
 3. **Reloaded page.** `page-loading.js` takes the mark and shows the same Restarting dialog instead of the delayed
    Loading card; it drops the dialog when the page is ready by the same rule that hides Loading (content released,
    document loaded, images and fonts settled). A page without delayed loading shows at once; 20 s is the failsafe.
+
+# 24. Perspective camera and the Jobs count (item 24)
+
+1. **Perspective camera.** The Camera state label of item 20 is withdrawn with its component (`switchWithState`, its CSS
+   and `sides: 'state'` / `'state-reversed'`); nothing else used it. The `flat` switch is now `label: 'Perspective
+   camera'` with a new declaration flag `inverted: true`: the switch is checked while `flat` is false and an edit writes
+   the opposite of `checked`, so it is a standard, unmirrored switch whose checked state means perspective for assistive
+   technology. `onLabel: '2D'` / `offLabel: '3D'` stay, naming the stored value for the run chips only (no `sides`).
+2. **Jobs count.** `.xrb-console-count` drops the filled pill for a bare accent number at .625rem (a digit's ink about the
+   red dot's 7px), centred on the label's x-height like `.xrb-console-alert`.
+3. **Pins.** `design-system.js` and the setup bundle return to their earlier bytes; `design-system.css` is re-pinned for
+   the one count rule.

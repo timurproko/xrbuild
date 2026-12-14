@@ -293,11 +293,6 @@ input[type="checkbox"]:disabled { opacity: .5; }
    regular weight and muted, one fixed style whatever the state. The switch alone shows which side is chosen. */
 .xrb-switch.xrb-switch-sides { gap: 6px; }
 .xrb-switch-side { font-size: .72rem; font-weight: 400; line-height: 1; color: var(--muted); }
-/* State label (switchWithState): one label on the right naming the current position, lower case, in the side labels'
-   fixed muted style; only its text follows the switch. */
-.xrb-switch.xrb-switch-state { gap: 6px; }
-.xrb-switch-state-label { text-transform: lowercase; min-width: 1.4em; }
-.xrb-switch-state:has(input:checked) .xrb-switch-state-label > [data-state="off"], .xrb-switch-state:has(input:not(:checked)) .xrb-switch-state-label > [data-state="on"] { display: none; }
 /* A reversed switch is mirrored (its on position sits left) yet looks exactly like a standard one in every state: the
    thumb on the right shows the accent track, on the left the grey one, with the same sizes, hover and disabled fade. */
 .xrb-switch.xrb-switch-reversed input[type="checkbox"] { transform: scaleX(-1); }
@@ -886,7 +881,7 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-console-item[aria-pressed="true"] { background: var(--surface-2); color: var(--fg); }
 .xrb-console-item[aria-pressed="true"]:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--fg) 12%, var(--surface)); }
 /* Jobs: how many are queued or running. Logs: a red dot while an error arrived that the Logs tab has not shown yet. */
-.xrb-console-count { min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 99px; background: var(--accent); color: var(--surface); font-size: .66rem; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.xrb-console-count { color: var(--accent); font-size: .625rem; font-weight: 600; line-height: 1; align-self: center; position: relative; top: 1px; font-variant-numeric: tabular-nums; }
 .xrb-console-alert { width: 7px; height: 7px; border-radius: 50%; background: var(--err); align-self: center; position: relative; top: 1px; }
 .xrb-console-count[hidden], .xrb-console-alert[hidden] { display: none; }
 

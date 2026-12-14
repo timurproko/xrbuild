@@ -166,3 +166,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 24.3 Carry the Close button choice in the address a Desktop package with Embed off opens, and in its frozen configuration.
 - [x] 24.4 Save Close button off as an explicit false, so it overrides an app whose code turns the X on.
 - [x] 24.5 Make every reader that arrives while an old read finishes wait for the fresh Rebuild list.
+
+## 25. Item 24: Perspective camera and a Jobs count that matches the Logs dot
+
+- [x] 25.1 Show the Jobs count as a small accent number with no badge, sized and centred like the Logs dot.
+- [x] 25.2 Rename Camera to Perspective camera as a plain switch on in 3D, and withdraw the state label component.
+- [x] 25.3 Cover both with a browser test and re-pin the setup resources.

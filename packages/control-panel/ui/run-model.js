@@ -422,6 +422,7 @@ export function runFields(declaration, { values, facts = {}, sources = {}, live 
       disabled: !!reason, reason, forced: !!forced, refreshing: false,
     };
     if (p.control === 'switch' && p.sides) Object.assign(field, { sides: p.sides, onLabel: p.onLabel, offLabel: p.offLabel });
+    if (p.control === 'switch' && p.inverted) field.inverted = true;
     if (p.control === 'switch') field.value = forced ? forced.value : p.live && facts.running === true && typeof live[p.id] === 'boolean' ? live[p.id] : values[p.id] === true;
     else {
       const source = p.optionSource ? sources[p.optionSource] : null;

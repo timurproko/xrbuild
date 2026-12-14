@@ -122,7 +122,7 @@ test('Custom comparison follows each declaration and ignores development-only va
 // browserRunSwitches/runButtons/displayField/applySettingsView.
 import { displayOptions, runFields, runSnapshot, settingsTabSelection } from '../ui/run-model.js';
 const brief = (fields: any[]) => fields.map(f => [f.id, f.group, f.value, f.disabled, f.forced]);
-const DESKTOP_TIP = { idle: 'Use an Orthographic camera in 2D; Perspective in 3D.', ext: 'Start the display and managed camera in 2D.', extRunning: 'Switch the display and managed camera between 2D and 3D while the app runs.' };
+const DESKTOP_TIP = { idle: 'On: a Perspective camera (3D). Off: an Orthographic camera (2D).', ext: 'Start the display and managed camera in 2D.', extRunning: 'Switch the display and managed camera between 2D and 3D while the app runs.' };
 
 test('Desktop and Browser fields: dropdowns, then the switches line; Dev server on the Platform row of Run only', () => {
   for (const [d, kind] of [[desktop, 'desktop'], [browser, 'browser']] as const) {
@@ -135,7 +135,7 @@ test('Desktop and Browser fields: dropdowns, then the switches line; Dev server 
   }
   const tips = (d: any, facts: object, values: object) => runFields(d, { values: { ...runSnapshot(d, {}).values, ...values }, facts: { ...facts, devAvailable: true } }).filter(f => f.control === 'switch').map(f => f.tooltip);
   assert.deepEqual(tips(desktop, {}, {}), ['Run borderless on the selected display.', DESKTOP_TIP.idle, 'Run from source with live reload instead of the last build.']);
-  assert.deepEqual(tips(browser, {}, {}), ['Open the browser preview in fullscreen on the selected display.', 'Use an Orthographic camera in the local preview; published WebXR stays Perspective.', 'Run from source with live reload instead of the last build.']);
+  assert.deepEqual(tips(browser, {}, {}), ['Open the browser preview in fullscreen on the selected display.', 'Off: an Orthographic camera in the local preview; published WebXR stays Perspective.', 'Run from source with live reload instead of the last build.']);
 });
 
 test('a 3D display forces Fullscreen on and changes the 2D hint; a disabled display provider runs as the desktop', () => {

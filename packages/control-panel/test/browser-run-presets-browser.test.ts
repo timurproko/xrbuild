@@ -32,7 +32,7 @@ test('Run > Browser has its own Run presets, RUN first and chips of the values i
     const layout = () => evaluate(`(()=>{const line=document.querySelector('.runtime-settings .xrb-field-switches'),display=document.querySelector('#settings [name="display"]').closest('.dropdown').getBoundingClientRect();
       return {switches:[...(line?.querySelectorAll('[role="switch"]')??[])].map(s=>document.getElementById(s.getAttribute('aria-labelledby')).textContent),
         below:!!line&&line.getBoundingClientRect().top>=display.bottom, chips:[...document.querySelectorAll('.display-options label')].map(l=>l.textContent.trim())};})()`);
-    assert.deepEqual(await layout(), { switches: ['Fullscreen', 'Camera'], below: true, chips: ['Dev server'] }, 'Browser: switches under Display/Input, only Dev server on the Platform row');
+    assert.deepEqual(await layout(), { switches: ['Fullscreen', 'Perspective camera'], below: true, chips: ['Dev server'] }, 'Browser: switches under Display/Input, only Dev server on the Platform row');
     await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
     await until(`!!document.querySelector('.run-adjust-dialog [data-run-option="flat"]')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-adjust-grid .xrb-field-switches [role="switch"]')].map(s=>s.dataset.runOption)`), ['fullscreen', 'flat'], 'the Run dialog has the same switches');
@@ -64,7 +64,7 @@ test('Run > Browser has its own Run presets, RUN first and chips of the values i
     await until(`document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !!document.querySelector('.run-settings-group [name="runPreset"]')`);
     assert.deepEqual(await options(), ['Custom'], 'Desktop lists no Browser preset');
     // Desktop uses the same switches; a 3D display keeps Fullscreen forced on with its reason.
-    assert.deepEqual(await layout(), { switches: ['Fullscreen', 'Camera'], below: true, chips: ['Dev server'] }, 'Desktop: the same rule');
+    assert.deepEqual(await layout(), { switches: ['Fullscreen', 'Perspective camera'], below: true, chips: ['Dev server'] }, 'Desktop: the same rule');
     assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#settings-run-fullscreen-label').closest('.xrb-field-label, div').parentElement.querySelector('[role="switch"]');return {checked:s.checked,disabled:s.disabled,id:s.id,tip:s.closest('[data-tooltip]').dataset.tooltip};})()`),
       { checked: true, disabled: true, id: '', tip: '3D displays always run fullscreen.' }, 'the saved 3D display forces Fullscreen');
   });
