@@ -265,8 +265,8 @@ event, a run update) found no selected project and drew an empty detail pane and
 2. **Controls.** Next and the chevron are the kit's round Buttons (input, press feedback, theme), which also keeps the
    showcase's count of 20 controls. The base Control's hidden title and status are captured with the bar's visuals, so
    they are released exactly once.
-3. **Form.** The eyebrow is optional; without it the sentence sits on the axis. The width fits the first content (at
-   least 24 cm, at most 60 cm); a later, longer text is scaled to fit rather than reflowing the bar.
+3. **Form.** The eyebrow is optional; without it the sentence sits on the axis. The width grows with the content
+   (default minimum 24 cm, growth limit 60 cm); only text beyond the available width at the limit scales down.
 4. **Progress.** `guide-progress.ts` holds three meters with one contract: a soft muted track, an accent fill eased
    toward the value with a lighter top, a glowing head while it advances and a finish (a flash toward white that
    settles brighter, a check in the icon slot, the `on` sound, `complete` once). The edge capsule (3.6 mm, round ends,
@@ -327,7 +327,7 @@ event, a run update) found no selected project and drew an empty detail pane and
 
 ## Final guide layout and completion (supersedes earlier guide treatments)
 
-- Centre one stack (optional eyebrow, smaller instruction, optional capsule) between the icon and the first visible button. Centre the type horizontally and size the centred capsule to half the measured instruction width on content and font changes. Use the Board surface and GlassEdge, retaining frost and tone options. Compare stereo views against the welcome panel on bright and dark scenes.
+- Centre one stack (optional eyebrow, smaller instruction, optional capsule) on the full bar's axis. Reserve the larger end inset on both sides and grow the bar about its centre to maintain a 6 mm gap. Size the centred capsule to half the measured instruction width on content and font changes. Use the Board surface and GlassEdge, retaining frost and tone options. Compare stereo views against the welcome panel on bright and dark scenes.
 - Frame the upright hand as a close-up in a shallow glass well, clip at the rim for each eye, damp travel without overwriting the mixer's sampled pose and interpolate the framing across gesture changes. Check rendered poses as well as the loop clock, using synthetic rigs in tests and an external model for local previews only.
 - Keep the glass well in place as the hand becomes a rounded relief check. Generate its shape locally, using the hand shader and accent; preserve the line-to-line fallback.
 - Default the bar to a late overlay with an independent depth pass. Sample the finished eye including transparent objects for Board transmission, not a second opaque tint. `overlay: false` keeps normal depth and transmission.

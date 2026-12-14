@@ -140,7 +140,8 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 19.9 Keep the showcase at full through the hold and fade; check replay, the showcase build, module boundaries and dark and bright stereo views.
 - [x] 19.10 Crossfade the hand to a generated rounded check in its glass well with the same material; preserve line fallback and hold.
 - [x] 19.11 Draw the guide over scene depth by default with an opt-out, matching Board frost on each eye's finished scene; check stereo overlap and material parity.
-- [x] 19.12 Centre the type and a half-width capsule horizontally and vertically beside the hand.
+- [x] 19.12 Centre the type and a half-width capsule horizontally and vertically on the whole bar, widening both ends equally to clear the hand and buttons.
+- [x] 19.13 Preserve each eye's viewport and scissor through nested overlay captures; exercise two guides with an ArrayCamera on both a render target and the canvas.
 
 ## 20. Item 20: the Camera switch names its state on the right
 

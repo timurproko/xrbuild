@@ -130,7 +130,8 @@ test('the type and progress form one centred stack as the eyebrow, detail and me
     const centre = track.getCenter(new THREE.Vector3()).x;
     assert.ok(Math.abs(centre - new THREE.Box3().setFromObject(sentence).getCenter(new THREE.Vector3()).x) < 1e-6);
     const right = label ? bar.chevronButton.position.x - 0.011 : bar.width / 2;
-    assert.ok(Math.abs(centre - (-bar.width / 2 + 0.038 + right) / 2) < 1e-6, 'centred in the space beside the well');
+    assert.ok(Math.abs(centre - glassBox(bar).getCenter(new THREE.Vector3()).x) < 1e-6, 'centred on the whole pill');
+    if (label) assert.ok(Math.abs(new THREE.Box3().setFromObject(verb).getCenter(new THREE.Vector3()).x - centre) < 0.001);
     assert.ok(track.max.y + 0.003 < sentence.getWorldPosition(new THREE.Vector3()).y - Kit.GUIDE_TYPE.text / 2);
     assert.ok(track.max.x < right);
   }
@@ -141,6 +142,39 @@ test('the type and progress form one centred stack as the eyebrow, detail and me
   bar.setContent({ text: 'Start' }); bar.setProgress(null); frame(50);
   assert.ok(Math.abs(sentence.getWorldPosition(new THREE.Vector3()).y) < 0.001);
   bar.dispose();
+});
+
+test('a later long instruction widens both ends equally, keeping the well, controls and hit area attached', () => {
+  const text = 'Sweep '.repeat(24);
+  for (const progressStyle of Kit.GUIDE_PROGRESS_STYLES) {
+    const bar = new Kit.GuideBar({ text: 'Start', gesture: 'wipe', shown: true, progress: 0.5, theme: 'glass', progressStyle });
+    const { frame, click } = stage(bar);
+    const { sentence, textGroup, edge, icon, check, meter } = bar as unknown as {
+      sentence: Kit.Label; textGroup: THREE.Group; edge: Kit.GlassEdge; icon: Kit.Icon; check: Kit.Icon; meter: { root: THREE.Group };
+    };
+    const initial = glassBox(bar);
+    bar.setContent({ text, gesture: 'wipe' }); frame(50);
+    const grown = glassBox(bar), line = new THREE.Box3().setFromObject(sentence);
+    assert.ok(grown.max.x > initial.max.x && grown.min.x < initial.min.x);
+    assert.ok(Math.abs(grown.min.x + grown.max.x) < 1e-6 && Math.abs(line.min.x + line.max.x) < 1e-6);
+    assert.equal(textGroup.scale.x, 1, 'grow before scaling the type');
+    assert.ok(Math.abs(icon.position.x - grown.min.x - 0.022) < 1e-6);
+    assert.equal(icon.position.x, check.position.x);
+    const inkWidth = text.length * 10 / 64 * Kit.GUIDE_TYPE.text; // the test canvas measures 10 px per character
+    assert.ok(-inkWidth / 2 - (icon.position.x + 0.016) >= 0.006 - 1e-6, 'at least 6 mm clear of the well');
+    assert.ok(click(initial.max.x + 0.004, 0), 'the new end blocks input');
+    if (progressStyle === 'ring') assert.equal(meter.root.position.x, icon.position.x);
+    if (progressStyle === 'wash') assert.ok(new THREE.Box3().setFromObject(meter.root).min.x < initial.min.x);
+    bar.setTheme('default'); bar.setTheme('glass'); frame();
+    assert.equal(edge.material.uniforms.halfSize.value.x, bar.width / 2, 'rim follows the current width after a theme change');
+    bar.dispose();
+  }
+  const withButtons = new Kit.GuideBar({ text, detail: 'More', next: true, shown: true });
+  stage(withButtons).frame();
+  const line = new THREE.Box3().setFromObject((withButtons as unknown as { sentence: Kit.Label }).sentence);
+  assert.ok(Math.abs(line.min.x + line.max.x) < 1e-6);
+  assert.ok(line.max.x < withButtons.chevronButton.position.x - 0.011, 'the larger right reservation is mirrored on the left');
+  withButtons.dispose();
 });
 
 test('guide bar: the check settles before the default hold, exit and one callback, even on an early hide', () => {

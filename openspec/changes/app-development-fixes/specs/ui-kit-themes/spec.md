@@ -2,7 +2,7 @@
 
 ### Requirement: The UI Kit provides a guide bar for instructions
 
-The UI Kit SHALL provide a slim guide bar of the Board's frosted glass that apps dock at the bottom of their stage. It SHALL centre the instruction, optional uppercase eyebrow and optional edge meter as one column between the gesture and the kit's optional round Next and detail buttons. The bar and buttons SHALL accept hands and mouse.
+The UI Kit SHALL provide a slim guide bar of the Board's frosted glass that apps dock at the bottom of their stage. It SHALL centre the instruction, optional uppercase eyebrow and optional edge meter as one column on the full bar's midpoint, independent of the gesture and optional round Next and detail buttons. The bar and buttons SHALL accept hands and mouse.
 
 #### Scenario: An instruction with progress
 
@@ -13,7 +13,7 @@ The UI Kit SHALL provide a slim guide bar of the Board's frosted glass that apps
 #### Scenario: Changing the instruction
 
 - **WHEN** the icon, detail, label or meter changes or the kit font finishes loading
-- **THEN** the column fits the visible content and controls without overlapping them, and removing the meter centres the remaining type
+- **THEN** the bar grows symmetrically as needed to keep at least 6 mm between the centred column and the well or buttons, scaling the type only at the size limit; removing the meter vertically centres the remaining type
 
 #### Scenario: One sentence
 
@@ -44,6 +44,11 @@ The UI Kit SHALL provide a slim guide bar of the Board's frosted glass that apps
 
 - **WHEN** the glass theme draws the default light bar next to a welcome card in a dark or bright stereo scene
 - **THEN** both eyes see the same pale tint, transmission, blur and edge highlight without an extra opaque wash, and the instruction contrasts with the scene
+
+#### Scenario: Multiple guides share a stereo view
+
+- **WHEN** an ArrayCamera draws two guides with separate left and right eye viewports
+- **THEN** each guide captures only the active eye and restores the renderer's current viewport and scissor without changing the configured target or canvas bounds
 
 #### Scenario: An object crosses the instruction
 

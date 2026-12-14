@@ -6,6 +6,8 @@ export class GuideBackdrop {
   readonly size = new THREE.Vector2();
   readonly sample = { value: null as THREE.Texture | null };
   private readonly view = new THREE.Vector4();
+  private readonly targetView = new THREE.Vector4();
+  private canvasEye?: THREE.ArrayCamera;
   private readonly origin = new THREE.Vector2();
   private readonly camera = new THREE.Camera();
   private readonly scene = new THREE.Scene();
@@ -80,9 +82,31 @@ export class GuideBackdrop {
         renderer.render(this.measure, this.camera);
       }
     } finally {
-      renderer.autoClear = clear; renderer.xr.enabled = xr; renderer.info.autoReset = reset;
-      renderer.setRenderTarget(source, face, level);
-      renderer.state.viewport(this.view);
+      try {
+        if (source) {
+          // Rebinding restores the target's scissor and test, but ArrayCamera narrows only
+          // the active viewport. Rebind with that eye so Three and GL agree for later guides.
+          this.targetView.copy(source.viewport);
+          source.viewport.copy(this.view);
+          try { renderer.setRenderTarget(source, face, level); }
+          finally { source.viewport.copy(this.targetView); }
+        } else {
+          renderer.setRenderTarget(null, face, level);
+          if (!renderer.getCurrentViewport(this.targetView).equals(this.view)) {
+            // Canvas ArrayCamera: setViewport would overwrite the app's logical viewport.
+            // An empty eye pass sets just Three's current physical viewport, without clearing.
+            if (!this.canvasEye) {
+              const eye = new THREE.PerspectiveCamera();
+              eye.viewport = this.view;
+              this.canvasEye = new THREE.ArrayCamera([eye]);
+            }
+            this.decode.visible = false;
+            renderer.render(this.scene, this.canvasEye);
+          }
+        }
+      } finally {
+        renderer.autoClear = clear; renderer.xr.enabled = xr; renderer.info.autoReset = reset;
+      }
     }
   }
 

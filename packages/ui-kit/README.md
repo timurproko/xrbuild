@@ -140,7 +140,7 @@ Provider/prop updates retain the control, targets, held press/pinch/grab, curren
 | `Dial` | pinch at the knob and circle | `grab` `{ mode }`, `change` `{ value, source }`, `release` |
 | `Trackball` | reach into the sphere and move; mouse arcball | `grab` / `release` `{ mode: 'hand' }`, `rotate` `{ axis, total }` |
 | `Dialog` | frosted-glass sheet lifted toward the viewer (`lift`, default 7 cm) with a heading, text and a Close button; `open()` / `close()` | `open` / `close` `{ source }` |
-| `GuideBar` | the instruction bar: a pill of the Board's frosted glass, 4 cm tall and as wide as its first content needs (at least 24 cm), docked by the app at the bottom centre of its stage, lifted 2 cm; poke the kit's round Next (28 mm) or chevron (22 mm) button, or the bar itself to open the detail; optional eyebrow (`label`); `show()` / `hide()`, `setContent({ label, text, icon, detail })`, `setProgress(0..1 \| null)`, `toggle()`; `progressStyle` `'edge'` \| `'ring'` \| `'wash'`, `frost`, `completeHold` (seconds) | `next` `{ source }`, `change` `{ expanded, source }`, `open` / `close`, `complete` |
+| `GuideBar` | the instruction bar: a pill of the Board's frosted glass, 4 cm tall and wide enough for a centred instruction (default minimum 24 cm), docked by the app at the bottom centre of its stage, lifted 2 cm; poke the kit's round Next (28 mm) or chevron (22 mm) button, or the bar itself to open the detail; optional eyebrow (`label`); `show()` / `hide()`, `setContent({ label, text, icon, detail })`, `setProgress(0..1 \| null)`, `toggle()`; `progressStyle` `'edge'` \| `'ring'` \| `'wash'`, `frost`, `completeHold` (seconds) | `next` `{ source }`, `change` `{ expanded, source }`, `open` / `close`, `complete` |
 | `GlassCard` | a frosted content block (title, body wrapped to the card, up to three pill actions, the last one primary at the right); `setText(text)` | `action` `{ index, text, source }` |
 | `Label` | - | - |
 
@@ -155,18 +155,19 @@ programmatic `select(index)` remains idempotent, and each effective user change 
 ### Guide bar and glass card
 
 `GuideBar` is the one place an app tells the user what to do next: a slim pill of the same frosted, tinted glass as the
-Board and the Dialog (the theme's `board` role and frost, `frost.ts`), 4 cm tall and as wide as its first content needs,
-at least 24 cm. From left to right: a gesture icon in the theme's ink, an optional small tracked uppercase eyebrow
+Board and the Dialog (the theme's `board` role and frost, `frost.ts`), 4 cm tall with a default minimum width of 24 cm.
+From left to right: a gesture icon in the theme's ink, an optional small tracked uppercase eyebrow
 (`label`, in a contrasting shade of the accent) over the instruction line (`text`, semibold, about 1.6 times the eyebrow's size:
 `GUIDE_TYPE`), then the optional chevron (opens `detail` in a matching glass sheet above the bar, wrapped to its width)
 and the optional Next (`next: true`); both are the kit's round Buttons, with their press feedback. Without a `label` the
-sentence stands alone on the bar's axis: `{ text: 'Sweep your hand to clear the molecules' }`. A later, longer text is
-scaled to fit rather than running under the buttons. A new instruction crossfades; `show()` / `hide()` rise and fade the
-bar in and out (no scaling), and a hidden bar takes no input. Every part is a three.js object, so both eyes of a 3D
-display draw it.
+sentence stands alone on the bar's axis: `{ text: 'Sweep your hand to clear the molecules' }`. `width` is a minimum
+in metres. A longer instruction widens both ends equally to keep a 6 mm gap from the gesture and controls. The bar
+retains that width on shorter steps and scales the type only at the 60 cm growth limit. A new instruction crossfades;
+`show()` / `hide()` rise and fade the bar in and out (no scaling), and a hidden bar takes no input. Every part is a
+three.js object, so both eyes of a 3D display draw it.
 
 `progress` (0..1) eases toward its value; `null` removes it. The default `progressStyle: 'edge'` centres the type and
-3.6 mm capsule as one block between the gesture and the first button or end of the bar. The track is centred under
+3.6 mm capsule as one block at the midpoint of the **whole bar**, regardless of the gesture or buttons. The track is centred under
 the instruction at half its displayed width (at least 18 mm when space permits). The rounded accent fill has a subtle tonal finish and no glow. `'ring'` fills clockwise around
 the icon; `'wash'` fills from the left behind the text.
 

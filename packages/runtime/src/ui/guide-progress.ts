@@ -33,6 +33,8 @@ export interface Meter {
   readonly root: THREE.Group;
   /** every geometry, material and texture it made, for the bar to release once */
   readonly owned: Set<{ dispose(): void }>;
+  /** Ring and wash follow the ends when the bar widens. */
+  resize?(frame: MeterFrame): void;
   /** Only the edge style shares the instruction's changing bounds. */
   layoutColumn?(left: number, right: number, y: number): void;
   setColors(accent: THREE.ColorRepresentation, muted: THREE.ColorRepresentation): void;
@@ -125,6 +127,7 @@ function ringMeter(frame: MeterFrame): Meter {
   let built = -1;
   return {
     root, owned, setColors: p.setColors,
+    resize(next) { root.position.x = next.iconX; },
     update(state) {
       const v = THREE.MathUtils.clamp(state.value, 0, 1);
       if (Math.abs(v - built) > 0.002) {
@@ -141,13 +144,15 @@ function ringMeter(frame: MeterFrame): Meter {
 const WASH_INSET = 0.0022;
 function washMeter(frame: MeterFrame): Meter {
   const owned = new Set<{ dispose(): void }>(), p = parts(owned), root = new THREE.Group();
-  const h = frame.height - 2 * WASH_INSET, width = frame.width - 2 * WASH_INSET;
+  const h = frame.height - 2 * WASH_INSET;
+  let width = frame.width - 2 * WASH_INSET;
   root.position.set(0, 0, -0.0006);  // behind the text
   p.reshape(p.track, new THREE.BufferGeometry());
   p.reshape(p.fill, roundedRect(h, h, 16));
   root.add(p.fill);
   return {
     root, owned, setColors: p.setColors,
+    resize(next) { width = next.width - 2 * WASH_INSET; },
     update(state) {
       const w = Math.max(h, state.value * width);
       if (Math.abs(w - (p.fill.geometry.userData.width as number)) > 0.0002) p.reshape(p.fill, roundedRect(w, h, 16));
