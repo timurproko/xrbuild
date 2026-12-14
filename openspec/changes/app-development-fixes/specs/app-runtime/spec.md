@@ -81,6 +81,20 @@ unless the app opts into scene occlusion.
 - **WHEN** the app sets `handsOverScene: false`
 - **THEN** app geometry in front of a hand hides that part of it
 
+### Requirement: The scene mouse cursor draws last
+
+The runtime SHALL draw a visible scene mouse cursor after UI overlays and tracked hands in each eye, at the depth of the hovered surface.
+
+#### Scenario: A raised panel overlaps a hand
+
+- **WHEN** the mouse hovers a panel in front of the screen plane with a tracked hand crossing the pointer
+- **THEN** both eyes see the whole cursor over the hand and panel with its hotspot on the panel face
+
+#### Scenario: The pointer leaves the panel
+
+- **WHEN** the mouse moves off the panel into empty space without holding a target
+- **THEN** the cursor returns to the screen plane
+
 ### Requirement: Apps load their own files from assets/
 
 An app SHALL keep its models, textures, HDRIs, sounds and fonts in its root `assets/` folder and load them with

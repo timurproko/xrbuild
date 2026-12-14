@@ -154,6 +154,11 @@ Workspace apps currently keep running old runtime, UI Kit and component library 
 copies. With Dev server on, the panel will serve those dependencies from its own checkout and reload the app when
 an imported file changes. Turning Dev server off returns to the saved copies. No app edits or new setting are needed.
 
+### 30. The scene mouse cursor stays on top
+
+Draw every scene mouse style after UI and tracked hands in each eye. Use the hovered surface for stereo depth so
+raised panels do not appear in front of the pointer.
+
 ## Capabilities
 
 ### New Capabilities
@@ -161,7 +166,7 @@ an imported file changes. Turning Dev server off returns to the saved copies. No
 ### Modified Capabilities
 
 - `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the camera switch Perspective camera; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run; (12) Rebuild brings out-of-date workspace apps up to date; (29) workspace dev runs follow shared core sources without updating the copies.
-- `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (8) keeps hands over the scene unless the app opts out; (9) re-applies them live; (15) serves and ships an app's `assets/` folder and resolves its URLs.
+- `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (8) keeps hands over the scene unless the app opts out; (9) re-applies them live; (15) serves and ships an app's `assets/` folder and resolves its URLs; (30) draws the mouse cursor last.
 - `ui-kit-themes`: (10) adds the glass card; glass panes keep the background's colour and offer configurable frost.
 
 ## Impact

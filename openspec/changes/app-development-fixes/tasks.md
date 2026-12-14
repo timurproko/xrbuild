@@ -70,7 +70,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 10.1 Enable depth writes before the hands' depth clear so it works after any app material.
 - [x] 10.2 Add `handsOverScene` / `handsObject.overScene` for apps that want scene occlusion.
 - [x] 10.3 Document the layer and cover the masked-depth clear and the opt-out in tests.
-- [x] 10.4 Reserve the last drawing layer for tracked hands after UI and headset overlays, and verify ordering and fresh depth for both eyes.
+- [x] 10.4 Reserve the last finite drawing layer for tracked hands after UI and headset overlays, and verify ordering and fresh depth for both eyes.
 
 ## 11. Item 10: a standard content card in the UI Kit
 
@@ -180,3 +180,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 
 - [x] 30.1 Load the app's icons before the native host creates its window and register them on the window class, so the taskbar button never shows a blank placeholder.
 - [x] 30.2 Cover the launch arguments that carry the icon (own, generated default, built-in) with a logic test.
+
+## 31. Item 30: the scene mouse cursor stays on top
+
+- [ ] 31.1 Draw the cursor after UI and tracked hands in each eye, follow raised panel depth and cover order and depth with logic tests and a stereo screenshot.

@@ -237,7 +237,7 @@ event, a run update) found no selected project and drew an empty detail pane and
    the current target and scissor, so it is per eye in stereo and inside the Render passes' targets.
 3. **Opt-out.** `RuntimeOptions.handsOverScene: false` / `handsObject.overScene = false` hides the clear mesh, so hands
    depth-test against the scene. Not a panel setting: it is the app's design choice, not a viewer's display choice.
-4. **Overlay order.** Three sorts transparent groups before individual meshes. Reserve the final group for both the
+4. **Overlay order.** Three sorts transparent groups before individual meshes. Reserve the last finite group for both the
    skeleton and its nested skin, so UI overlays finish before the hand's own depth clear in each eye. When a headset
    draws a separate uncropped ray or controller pass, defer the hand until that pass finishes, retaining scene lighting.
 
@@ -354,3 +354,9 @@ Before: Restarting over the old page, the dialog closed, the page reloaded and s
 4. **Separate status from Rebuild.** Keep item 12's full reasons for explicit Rebuild. At status read time omit only
    differences covered by an active link for that project, not stale output, pending installs or other apps. Keep
    unfiltered reasons in the cache so stopping the run restores the normal answer without another scan.
+
+# 30. Mouse cursor above UI and hands
+
+Use a transparent group after the hands with depth testing and writes off in each eye. If a separate controller
+pass runs, defer the cursor too. Include visible panel faces in the cursor's surface picks without giving them input;
+keep the drag point during capture and the glass plane over empty space.
