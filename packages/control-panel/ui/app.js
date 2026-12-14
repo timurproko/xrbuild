@@ -888,18 +888,19 @@ function saveLayout(change, revealIndex, refusedTitle = 'Not saved') {
     renderProjects();
     return layout;
   };
-  show(false);
+  const optimistic = show(false);
   if (revealIndex !== undefined) revealSection(revealIndex);
   layoutSavesPending++;
   const run = layoutSaves.then(async () => {
-    try { await api('PUT', '/api/layout', queued ? show(true) : state.layout); }
+    // Replay the captured drop on the preceding reload, never submit whichever layout is on screen.
+    try { await api('PUT', '/api/layout', queued ? show(true) : optimistic); }
     catch (error) {
       if (!(error instanceof ApiError) || error.status !== 409) throw error;
       console.error(error);
       toast({ id: 'layout-refused', title: refusedTitle, message: error.message, tone: 'err', timeoutMs: 15000 });
     }
-    finally { layoutSavesPending--; await loadProjects(); }
-  });
+    finally { await loadProjects(); }
+  }).finally(() => { layoutSavesPending--; });
   layoutSaves = run.catch(() => {});
   return run;
 }
