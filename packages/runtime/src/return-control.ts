@@ -42,16 +42,25 @@ function roundedDisc(radius: number, depth: number, segments = 64): THREE.Buffer
   return geometry;
 }
 
-function material(color: THREE.ColorRepresentation, options: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.05, depthTest: false, depthWrite: false, fog: false, ...options });
+// Unlit, so the X reads the same in any app's scene (lit or not, light or dark background): a light cap on a dark rim.
+function material(color: THREE.ColorRepresentation, options: THREE.MeshBasicMaterialParameters = {}): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false, fog: false, ...options });
 }
 
-/** The SDK-owned launcher return control, attached to an app's existing scene and interaction runtime. */
+export interface ReturnControlOptions {
+  /** Instead of returning to the launcher: what pressing the X does (the optional close button closes the app). */
+  onActivate?: () => void;
+}
+
+/**
+ * The SDK-owned launcher return control, attached to an app's existing scene and interaction runtime. The same X serves
+ * as the optional close button (`onActivate`): top-right of the visible panel, in both eyes, for the mouse and hands.
+ */
 export class ReturnControl {
   private readonly root = new THREE.Group();
   private readonly close = new THREE.Group();
   private readonly cap: THREE.Mesh;
-  private readonly capMaterial: THREE.MeshStandardMaterial;
+  private readonly capMaterial: THREE.MeshBasicMaterial;
   private readonly poke: PokeTarget;
   private armed = false;
   private leaving = false;
@@ -62,18 +71,20 @@ export class ReturnControl {
 
   private readonly returnUrl: string;
   private readonly interaction: Interactor;
+  private readonly onActivate: (() => void) | null;
 
-  constructor(returnUrl: string, interaction: Interactor) {
-    this.returnUrl = returnUrl;
+  constructor(returnUrl: string | null, interaction: Interactor, options: ReturnControlOptions = {}) {
+    this.returnUrl = returnUrl ?? '';
     this.interaction = interaction;
+    this.onActivate = options.onActivate ?? null;
     this.root.matrixAutoUpdate = false;
-    const base = new THREE.Mesh(roundedDisc(CAP_RADIUS + 0.004, 0.004), material('#1b1f26'));
-    this.capMaterial = material('#d6dbe3', { roughness: 0.35 });
+    const base = new THREE.Mesh(roundedDisc(CAP_RADIUS + 0.004, 0.004), material('#1b1f26', { transparent: true, opacity: 0.55 }));
+    this.capMaterial = material('#e6eaf0');
     this.cap = new THREE.Mesh(roundedDisc(CAP_RADIUS, CAP_DEPTH), this.capMaterial);
     this.cap.position.z = REST;
     const markMaterial = new THREE.MeshBasicMaterial({ color: '#30363f', depthTest: false, depthWrite: false, fog: false });
     for (const angle of [Math.PI / 4, -Math.PI / 4]) {
-      const stroke = new THREE.Mesh(new THREE.BoxGeometry(0.0078, 0.001, 0.0004), markMaterial);
+      const stroke = new THREE.Mesh(new THREE.BoxGeometry(0.0084, 0.0013, 0.0004), markMaterial);
       stroke.position.z = CAP_DEPTH + 0.0005;
       stroke.rotation.z = angle;
       stroke.renderOrder = 1_000_001;
@@ -114,8 +125,9 @@ export class ReturnControl {
     const hoverTarget = Math.max(this.poke.state.proximity, this.poke.state.mouseOver || this.poke.state.rayOver ? 0.6 : 0);
     this.hover += (hoverTarget - this.hover) * (1 - Math.exp(-dt * 18));
     const pressed = this.poke.state.held;
-    this.capMaterial.color.set('#d6dbe3').lerp(new THREE.Color('#5b8cff'), pressed ? 0.55 : this.hover * 0.25);
-    this.capMaterial.emissive.set('#5b8cff').multiplyScalar(pressed ? 0.25 : this.hover * 0.08);
+    this.capMaterial.color.set('#e6eaf0').lerp(new THREE.Color('#5b8cff'), pressed ? 0.45 : this.hover * 0.2);
+    // As the reference station X: a little larger under the pointer or a finger (1.07), smaller while pressed (0.89).
+    this.close.scale.setScalar(pressed ? 0.89 : 1 + 0.07 * Math.min(1, this.hover / 0.6));
   }
 
   dispose(): void {
@@ -127,6 +139,9 @@ export class ReturnControl {
     if (this.leaving) return;
     this.leaving = true;
     playFeedback('off');
-    setTimeout(() => location.assign(appResumeUrl(this.returnUrl, this.projection)), coverForNavigation());
+    // The view fades to the cover first, so closing (or leaving) never shows a half-drawn frame.
+    const after = coverForNavigation();
+    if (this.onActivate) { const run = this.onActivate; setTimeout(run, after); return; }
+    if (this.returnUrl) setTimeout(() => location.assign(appResumeUrl(this.returnUrl, this.projection)), after);
   }
 }

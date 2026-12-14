@@ -16,7 +16,7 @@ import { frozenHostConfig } from './host-package-config.ts';
 import { publishedMeshAdmission } from './published-mesh-admission.ts';
 import { resolveTargetMachinePaths, recheckTargetMachinePaths, reportTargetMachinePaths } from './target-machine-paths.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
-import { renderingDocument } from '@app/runtime';
+import { renderingDocument, shellDocument } from '@app/runtime';
 import { controllerMappingDocument } from './controller-mapping-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, contentSize, copyContent, verifyContent, digest, plainPath, RUNTIME_MANIFEST } from './package-content.ts';
@@ -219,6 +219,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   if (options.handPolicy) document = handPolicyDocument(document, options.handPolicy, snapshot, true, true, options.headsetInputs);
   if (options.controllerMapping) document = controllerMappingDocument(document, options.controllerMapping);
   if (options.rendering) document = renderingDocument(document, options.rendering);
+  if (typeof options.closeButton === 'boolean') document = shellDocument(document, { closeButton: options.closeButton });
   await fs.writeFile(index, document);
   assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
   // Realistic controller models ship only in headset builds that draw them: the vendored files, licence, notice and manifest.
@@ -278,6 +279,6 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   const files = Object.freeze(inventory);
   return { stagedTree: Object.freeze({ root: folder, fingerprint: '', files }), app: path.join(folder, 'app'), runtimeDir: hosted ? path.join(folder, 'runtime') : '',
     ...(hosted ? { pluginDirs } : {}), plugins: [...options.plugins], selection: { input: options.selection.input, ...(options.selection.inputs ? { inputs: [...options.selection.inputs] } : {}), display: options.selection.display, platform: options.selection.platform },
-    handPolicy: options.handPolicy, handProfile: snapshot, ...(options.headsetInputs ? { headsetInputs: { ...options.headsetInputs } } : {}), ...(options.rendering ? { rendering: { ...options.rendering } } : {}), ...(options.controllerMapping ? { controllerMapping: structuredClone(options.controllerMapping) } : {}), projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig && frozenHostConfig(stagedConfig), ...(options.content === 'published' ? { content: 'published' as const } : { embed: options.embed !== false }), launchUrl: options.launchUrl,
+    handPolicy: options.handPolicy, handProfile: snapshot, ...(options.headsetInputs ? { headsetInputs: { ...options.headsetInputs } } : {}), ...(options.rendering ? { rendering: { ...options.rendering } } : {}), ...(typeof options.closeButton === 'boolean' ? { closeButton: options.closeButton } : {}), ...(options.controllerMapping ? { controllerMapping: structuredClone(options.controllerMapping) } : {}), projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig && frozenHostConfig(stagedConfig), ...(options.content === 'published' ? { content: 'published' as const } : { embed: options.embed !== false }), launchUrl: options.launchUrl,
     icon, iconColor: options.iconColor, out: options.out, workDir: options.workDir, log: options.log };
 }

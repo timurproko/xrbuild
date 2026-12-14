@@ -85,6 +85,22 @@ and hide or show its Rebuild label at once, without a page reload, from a freshl
 - **WHEN** Rebuild shows because an app is out of date and that app's Rebuild finishes
 - **THEN** the status bar hides Rebuild without a reload
 
+### Requirement: Apps can show a close X
+
+The panel SHALL offer Debug > Close button per app, off by default and saved with the app so its packages carry it. When
+on, the app SHALL show a close X in the top-right corner of its view, in both eyes and for the mouse and hands, only where
+it runs fullscreen in the native host; pressing it SHALL end the host process.
+
+#### Scenario: A station build closes for the agent to restart it
+
+- **WHEN** an app packaged with Close button on runs fullscreen and the user presses the X
+- **THEN** the view fades out and the host process exits, so the station agent can start it again
+
+#### Scenario: Not offered where closing cannot work
+
+- **WHEN** the app runs in a browser or in a windowed desktop run with Close button on
+- **THEN** no close X is shown
+
 ### Requirement: The Camera switch names its positions
 
 The Desktop and Browser Run views SHALL label the orthographic/perspective switch Camera and show one fixed muted,

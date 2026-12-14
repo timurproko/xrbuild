@@ -15,6 +15,7 @@ import { isAntialiasMode, isRenderScale, RENDER_SCALE, resolveRendering, type Re
 import { createEyePasses, needsPasses } from './render-passes.ts';
 import { watchAppRendering } from './app-rendering-client.ts';
 export { ANTIALIAS_LABELS, ANTIALIAS_MODES, RENDER_SCALE, isAntialiasMode, isRenderScale, renderingChoiceErrors, renderingDocument, renderingLaunchParameters, resolveRendering, type AntialiasMode, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
+export { CLOSE_BUTTON_PARAMETER, closeButtonAvailable, closeButtonLaunchParameters, closeButtonWanted, shellDocument, type ShellChoice } from './close-button.ts';
 import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
 export { mouseButtonsOf, type MouseButtonEvent, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
 import { installFramePause } from './frame-pause.ts';
@@ -44,7 +45,8 @@ import { createNativeMouseAdapter } from './recorded-mouse-native.ts';
 import { iconReady, iconRender, iconServing, serveIconCapture, type IconRequest } from './icon.ts';
 import { iconControls, IconStage, type IconFactory } from './icon-object.ts';
 import { appLaunchContextFromLocation, appResumeProjectionFromLocation, type CameraProjection, type LaunchLocationLike } from './launch-context.ts';
-import { loadReturnOverlay } from './return-overlay.ts';
+import { loadReturnOverlay, returnTargetFromLaunch } from './return-overlay.ts';
+import { closeButtonAvailable, closeButtonWanted } from './close-button.ts';
 import type { ReturnControl } from './return-control.ts';
 import { PointerEmulation, pointerProvenance } from './pointer.ts';
 import { type HandCapabilities, type PagePerformance, type PlatformInfo, type StatusMessage, type Vec3 } from './protocol.ts';
@@ -141,6 +143,12 @@ export interface RuntimeOptions {
   icon?: { autoReady?: boolean; readyMs?: number; create?: IconFactory };
   /** WebXR headset session (no host): session kind, Enter button, virtual panel size and placement */
   xr?: XrOptions;
+  /**
+   * Show a close X in the top-right corner that closes the app (a fullscreen desktop run or station build: the host
+   * process ends, so a station agent starts it again). Default off; the app's Debug > Close button and a built page's
+   * setting win. Not shown in a browser, which cannot close its own tab.
+   */
+  closeButton?: boolean;
 }
 
 /**
@@ -233,6 +241,8 @@ export class Runtime {
   private rendererTopic: RendererTopic | null = null;
   private lastFrameAt = 0;
   private returnControl: ReturnControl | null = null;
+  /** The optional close X (Debug > Close button, the app's setting or RuntimeOptions.closeButton). */
+  private closeControl: ReturnControl | null = null;
   private debugOverlay: DebugOverlay | null = null;
   private stopLiveDebugOverlay: (() => void) | null = null;
   private stopDebugShortcut: (() => void) | null = null;
@@ -498,6 +508,14 @@ export class Runtime {
       if (this.disposed) control?.dispose();
       else this.returnControl = control;
     });
+    // The optional close X takes the same corner unless a launcher return X is there; it shows only where closing works.
+    if (!this.icon && !returnTargetFromLaunch() && closeButtonWanted(options.closeButton) && closeButtonAvailable(this.host)) {
+      const host = this.host!;
+      void import('./return-control.ts').then(({ ReturnControl }) => {
+        const control = new ReturnControl(null, this.interaction, { onActivate: () => host.requestClose?.() });
+        if (this.disposed) control.dispose(); else this.closeControl = control;
+      }).catch(error => console.warn('[close] Close button unavailable', error));
+    }
   }
 
   private configureHandProfile(): void {
@@ -1000,6 +1018,7 @@ export class Runtime {
     // The panel frame follows the camera, so update it before using it for hands.
     this.view.panel.update(this.view.mapping, camera);
     this.returnControl?.attach(scene, this.view.panel, this.visibleDisplay(), isOrthographicCamera(camera) ? 'orthographic' : 'perspective');
+    this.closeControl?.attach(scene, this.view.panel, this.visibleDisplay(), isOrthographicCamera(camera) ? 'orthographic' : 'perspective');
     this.sceneHands = this.currentHands.map((h) => toSceneHand(h, this.view.panel));
     if (componentFrame) {
       this.view.syncHeadCamera(camera);
@@ -1026,6 +1045,7 @@ export class Runtime {
     // Models follow the grip and hide while a hand is tracked.
     this.controllerModelsObject?.update(xr ? this.xrControllerStates : [], this.view.panel.toWorld, this.currentHands.length > 0);
     this.returnControl?.update(now);
+    this.closeControl?.update(now);
     this.applyCursorStyle();  // follows mounting of cursorObject (idempotent)
     if (!this.mouseEnabled) this.cursorObject.visible = false;
     if (this.mouseEnabled && this.cursorObject.parent) {
@@ -1318,6 +1338,7 @@ export class Runtime {
     this.controllersObject.dispose();
     this.controllerModelsObject?.dispose();
     this.returnControl?.dispose();
+    this.closeControl?.dispose();
     this.stopLiveDebugOverlay?.(); this.stopLiveDebugOverlay = null;
     this.stopDebugShortcut?.(); this.stopDebugShortcut = null;
     this.debugOverlay?.dispose();

@@ -3535,7 +3535,7 @@ function renderDetail(force = false) {
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). DEBUG shows where
   // the selected platform declares the overlay (platform-declarations.js) and the Debug module is installed.
   const debugApplies = features.includes('debug');
-  const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}</div></div>` : '';
+  const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}${closeButtonField(m)}</div></div>` : '';
   // RUN leads every platform's settings (Desktop, Browser, Headset) and Headset Build, with that platform's own presets.
   const runField = m.kind === 'app' ? runSettingsField(sp) : '';
   // CURSOR follows RUN (Mouse is one of RUN's inputs); together they lead the card.
@@ -3943,6 +3943,11 @@ function renderDetailAfterPress(force) {
   document.addEventListener('pointerup', release, true); document.addEventListener('pointercancel', release, true);
 }
 
+/**
+ * Debug > Close button: the optional X in the app's top-right corner that closes it (a fullscreen desktop run or a station
+ * build ends its process, so the station agent starts it again). Off by default; saved with the app (its packages ship it).
+ */
+const closeButtonField = (m) => renderField('<span id="settings-close-button-label">Close button</span>', `<span class="settings-debug-switch" data-tooltip="An X in the top-right corner closes the app (fullscreen desktop runs and station builds)"><span class="xrb-switch"><input type="checkbox" role="switch" name="closeButton" id="settings-close-button" aria-labelledby="settings-close-button-label" data-no-tooltip ${m?.closeButton === true ? 'checked' : ''}></span></span>`, { tag: 'div' });
 async function saveSettings(p, form, changedName) {
   const get = (k) => String(form.get(k) ?? '').trim();
   const previousManifest = p.manifest;
@@ -3962,6 +3967,16 @@ async function saveSettings(p, form, changedName) {
       await loadProjects(); return;
     }
     m.handPreset = get('handPreset');
+  }
+  if (changedName === 'closeButton') {
+    // Debug > Close button: stored only when on (off is the default); a bundled app keeps it as a personal choice.
+    const on = form.get('closeButton') === 'on';
+    if (p.readOnly) {
+      const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
+      await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, closeButton: on } });
+      await loadProjects(); return;
+    }
+    if (on) m.closeButton = true; else delete m.closeButton;
   }
   if (changedName === 'controllerMapping') {
     // A Headset app's controller mapping schema; a bundled app keeps it as a personal choice. Locked while it runs.

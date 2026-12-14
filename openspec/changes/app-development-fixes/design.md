@@ -342,3 +342,23 @@ Three causes kept Rebuild showing until a reload after `rebuild app-host` and `r
    the list stale, and the next `GET /api/host` waits for a fresh one (as does the first read).
 2. **Page.** The Apps page re-read the host only after `host-rebuild` and `update`; it now does after a `web-build` too.
 3. **Status bar.** Its own re-read on job end used the same two kinds; `web-build` is added.
+
+# 22. Optional close X for apps (item 22)
+
+Reference (a station Unity app, read only): a top-right 88 px hit target (at 1080 p) with a white X, scale 1.07 on hover
+and 0.89 on press, no confirmation, the same for mouse and hands; pressing it waits 1.5 s and kills its own process so the
+station agent relaunches it.
+
+1. **Look and input.** The runtime's launcher return X already is that control in the kit's language: a bevelled round
+   cap in the top-right of the visible panel, drawn in the scene (both eyes), with poke, ray and mouse hover/press and
+   the dialog-close sound. `ReturnControl` takes `onActivate`, so the close X is the same control with another action.
+   Its 25 mm cap on a 336 mm panel is about 80 px at 1080 p, close to the reference.
+2. **Closing.** Press fades to the cover, then calls `host.requestClose()`: the native host's existing page-scoped close
+   (accepted only fullscreen) ends the host loop and the process exits, so a station agent starts it again. No
+   confirmation, as in the reference.
+3. **Where it shows.** Only where closing works: a fullscreen native host with `requestClose`. A browser cannot close its
+   own tab (decided: hidden there) and a windowed desktop run keeps its window's close button. A launcher destination
+   keeps its return X in that corner.
+4. **Settings.** Debug > Close button per app, off by default, saved as the manifest's `closeButton` (a bundled app: a
+   personal run-settings override). Runs pass `app-close-button=1|0`; packages stamp `__APP_SHELL__` into their page;
+   the app's `RuntimeOptions.closeButton` is the fallback. No native host change is needed.

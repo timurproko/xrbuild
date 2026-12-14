@@ -144,3 +144,8 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 
 - [x] 21.1 Mark the out-of-date app list stale when a rebuild, app rebuild or update ends and read it fresh on the next host status.
 - [x] 21.2 Re-read the host status on the page and in the status bar when an app rebuild ends, with a browser test.
+
+## 22. Item 22: an optional close X for apps
+
+- [x] 22.1 Add the close X to the runtime from the launcher return control, shown only in a fullscreen native host, closing through the host.
+- [x] 22.2 Add Debug > Close button per app, saved in the app, passed to runs and stamped into packages, with docs and tests.

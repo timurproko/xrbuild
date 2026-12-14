@@ -59,6 +59,8 @@ export interface Manifest extends ComponentMetadata {
   cursor?: string;
   /** The app's cursor size factor (Settings > Mouse > Scale), 1 to 5 in steps of 0.1; unset: 1 (one stored below 1, from before, reads as 1). */
   cursorScale?: number;
+  /** The optional close X in the app's top-right corner (fullscreen desktop runs and station builds); off when absent. */
+  closeButton?: boolean;
   /** The app's rendering quality (Settings > Rendering): anti-aliasing and render scale; unset fields: the runtime defaults. */
   rendering?: RenderingChoice;
   display?: string;
@@ -157,6 +159,7 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
   if (o.controllerActions !== undefined) for (const e of appActionsErrors(o.controllerActions)) err(e.path, `${e.path}: ${e.message}`);
   if (o.cursor !== undefined && !isCursorStyle(o.cursor)) err('cursor', `cursor must be one of ${CURSOR_STYLES.join(', ')}`);
   if (o.cursorScale !== undefined && !isStoredCursorScale(o.cursorScale)) err('cursorScale', `cursorScale must be a number from ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
+  if (o.closeButton !== undefined && typeof o.closeButton !== 'boolean') err('closeButton', 'closeButton must be true or false');
   for (const e of renderingChoiceErrors(o.rendering)) err(e.field, e.message);
   if (o.catalog !== undefined && typeof o.catalog !== 'boolean') err('catalog', 'catalog must be a boolean');
   if (o.description !== undefined && (typeof o.description !== 'string' || o.description.length > 160)) err('description', 'description must be text up to 160 characters');
