@@ -37,7 +37,7 @@ import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { copyMissingAppAssets } from './app-assets.ts';
-import { completeCoreCopiesInstall, coreCopiesOutOfDate, refreshCoreCopies } from './core-copies.ts';
+import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, refreshCoreCopies } from './core-copies.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
 import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
@@ -1698,26 +1698,37 @@ export class Panel {
    * A finished Rebuild, app Rebuild or Update marks the list stale (`stale`); the next status read then waits for a fresh
    * list, so the indicator clears as soon as the job ends instead of a minute later.
    */
-  private appStatus: { names: string[]; at: number; reading: Promise<void> | null; stale: boolean; fresh: boolean } = { names: [], at: 0, reading: null, stale: false, fresh: false };
+  private appStatus = {
+    apps: [] as { id: string; name: string; reasons: string[] }[],
+    at: 0, reading: null as Promise<void> | null, stale: false, fresh: false,
+  };
   private async appsNeedingRebuild(): Promise<string[]> {
     const status = this.appStatus;
+    // Filter the cached reasons only for display. Stop restores them immediately; explicit Rebuild still sees them all.
+    const names = () => status.apps.filter(app => {
+      const covered = this.runner.liveCoreFolders(app.id).map(copyDifference);
+      return app.reasons.some(reason => !covered.includes(reason));
+    }).map(app => app.name);
     // A read already under way began before the job ended: let it finish, then read again. Several callers can wait on it;
     // the first to wake starts the fresh read and the others then wait for that one, never answering with the old list.
     while (status.reading && status.stale) await status.reading.catch(() => {});
     // A fresh read under way (the first, or after a job) answers every caller that comes meanwhile, never the old list.
-    if (status.reading && status.fresh) { await status.reading; return status.names; }
+    if (status.reading && status.fresh) { await status.reading; return names(); }
     if (!status.reading && (status.stale || Date.now() - status.at > 60_000) && !this.jobs.active().length) {
       const wait = status.stale || status.at === 0;
       status.stale = false; status.fresh = wait;
       status.reading = (async () => {
-        const names: string[] = [];
-        for (const p of await this.workspaceApps()) if (p.manifest!.scripts?.build && (await this.appRebuildReasons(p).catch(() => [])).length) names.push(p.manifest!.name || p.id);
-        status.names = names;
+        const apps: typeof status.apps = [];
+        for (const p of await this.workspaceApps()) if (p.manifest!.scripts?.build) {
+          const reasons = await this.appRebuildReasons(p).catch(() => []);
+          if (reasons.length) apps.push({ id: p.id, name: p.manifest!.name || p.id, reasons });
+        }
+        status.apps = apps;
       })().catch(() => {}).finally(() => { status.at = Date.now(); status.reading = null; status.fresh = false; });
       // The first list and one marked stale by a finished job are awaited; a periodic re-read answers with the last list.
       if (wait) await status.reading;
     }
-    return status.names;
+    return names();
   }
 
   /**

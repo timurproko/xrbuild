@@ -13,6 +13,8 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { devCoreLinks } from './core-copies.ts';
 import { LineSplitter, stripAnsi } from './jobs.ts';
 import { dataDir } from './env.ts';
 import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
@@ -392,6 +394,7 @@ export class HostRunner extends EventEmitter {
   private previewStopping = false;
   private dev: ChildProcess | null = null;
   private runtimeMirror: RuntimeMirror | null = null;
+  private linkedFolders: string[] = [];
   private log: string[] = [];
   private s: RunState = { projectId: null, mode: null, flat: false, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'idle', pid: null, startedMs: null, channelUrl: null, devUrl: null, status: null, last: null, warning: null, foreign: [] };
 
@@ -454,13 +457,28 @@ export class HostRunner extends EventEmitter {
     this.emit('log', text);
   }
 
+  liveCoreFolders(projectId: string): readonly string[] {
+    return this.projectId === projectId && this.s.devUrl && this.dev?.exitCode === null ? this.linkedFolders : [];
+  }
+
   private async startDev(req: PreviewRequest): Promise<string> {
     if (!req.devScript) throw new Error('this project has no dev script');
     const port = await freePort();
     const devUrl = `http://127.0.0.1:${port}/`;
+    const env = devProcessEnvironment(req.devEnv, req.devEnvIsolated);
+    const core = !req.devEnvIsolated && req.devEnv?.XRB_CORE;
+    const links = core ? await devCoreLinks(core, req.projectDir, req.devScript) : [];
+    this.linkedFolders = links.map(link => link.folder);
+    if (links.length) {
+      env.XRB_DEV_LINKS = JSON.stringify(links);
+      env.XRB_DEV_CONFIG = fileURLToPath(new URL('./dev-core.vite.mjs', import.meta.url));
+      for (const link of links) this.addLog(`[panel] live core: using ${link.source} instead of ${link.folder}/ for this run`);
+    }
+    const config = links.length ? ' --config "%XRB_DEV_CONFIG%"' : '';
     this.addLog(`[panel] starting the dev server: corepack pnpm run ${req.devScript} on ${devUrl}`);
-    this.dev = spawn('cmd.exe', ['/d', '/s', '/c', `corepack pnpm run ${req.devScript} --host 127.0.0.1 --port ${port} --strictPort`], {
-      cwd: req.projectDir, env: devProcessEnvironment(req.devEnv, req.devEnvIsolated), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    // cmd /s removes the outer quotes. Preserve the inner quotes around the config path, including spaces.
+    this.dev = spawn('cmd.exe', ['/d', '/s', '/c', `"corepack pnpm run ${req.devScript} --host 127.0.0.1 --port ${port} --strictPort${config}"`], {
+      cwd: req.projectDir, env, windowsVerbatimArguments: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
     const devOut = new LineSplitter((l) => this.addLog(`[dev] ${l}`));
     this.dev.stdout!.setEncoding('utf8').on('data', (d: string) => devOut.push(d));

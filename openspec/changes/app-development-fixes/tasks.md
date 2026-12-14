@@ -171,10 +171,10 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 
 ## 29. Item 29: Dev server follows shared core sources without Rebuild
 
-- [ ] 29.1 Resolve declared runtime, UI Kit and component library imports to the panel checkout for workspace Vite dev runs, without changing app files or copies.
-- [ ] 29.2 Preserve the app configuration and shared dependencies, watch the linked sources per server and reload on edits in browser and native runs.
-- [ ] 29.3 Filter only live-linked copy differences from Rebuild status during the run, preserving explicit Rebuild and all other reasons.
-- [ ] 29.4 Document the one-time panel Restart and Dev server switch. Cover Windows paths, older copies, transitive imports, reload, independent runs, cleanup, status and off-mode isolation in scratch logic tests.
+- [x] 29.1 Resolve declared runtime, UI Kit and component library imports to the panel checkout for workspace Vite dev runs, without changing app files or copies.
+- [x] 29.2 Preserve the app configuration and shared dependencies, watch the linked sources per server and reload on edits in browser and native runs.
+- [x] 29.3 Filter only live-linked copy differences from Rebuild status during the run, preserving explicit Rebuild and all other reasons.
+- [x] 29.4 Document the one-time panel Restart and Dev server switch. Cover Windows paths, older copies, transitive imports, reload, independent runs, cleanup, status and off-mode isolation in scratch logic tests.
 
 ## 30. Item 28: a desktop window starts with its app icon
 

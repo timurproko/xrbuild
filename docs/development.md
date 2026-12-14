@@ -730,8 +730,16 @@ or content the core's git history held. A copy with the app's own changes is sti
 timestamped backup beside it (`runtime.backup-YYYYMMDD-HHMMSS/`, `libraries/<name>.backup-…/`, without its
 `node_modules`); the job log names the changed files and the backup. Copy back what you need, then delete the backup:
 installs, Copy, Duplicate, source exports and packages leave these folders out. There is no separate replace command.
-The new copy is written beside the old one and swapped in by rename, never through hard links. Dev runs use the copy as
-it is: Rebuild is the update.
+The new copy is written beside the old one and swapped in by rename, never through hard links.
+
+**Live workspace dependencies.** Restart the panel once after updating it, leave **Dev server** on and Run the app.
+In browser and native runs the panel starts the app's Vite with its existing config and links declared runtime, UI Kit
+and component library imports to this checkout. Saving an imported source file triggers a hot update or page reload.
+The run log names the copies bypassed, including older or edited versions. No copy or `.app-core-copies.json` is
+changed. While the server runs, those differences alone don't light up Rebuild; other apps, unfinished installs and
+stale output still count. Stop ends the link. Turn Dev server off to use the built app. Rebuild still updates the
+copies for non-dev runs, packages and publishing. Custom servers, compound scripts and scripts already passing their
+own `--config` keep their normal startup.
 
 Use the CMake bundled with VS Build Tools
 (`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`) if none is on PATH.

@@ -65,7 +65,7 @@ test('the apps step of Rebuild rebuilds every workspace app that needs it, skips
 test('Rebuild and Rebuild all run the apps step after the host steps and return it; the status bar shows apps that need it', () => {
   const panel = source('../src/panel.ts');
   assert.match(panel, /'rebuild all' : 'rebuild app-host', async ctx => \{[\s\S]*?const apps = await this\.rebuildStaleApps\(ctx\);[\s\S]*?return \{ \.\.\.await resolvedHostFreshness\(this\.repo, this\.workspace\), apps \};/);
-  assert.match(panel, /appsNeedRebuild: this\.appsNeedingRebuild\(\)/, 'GET host answers the apps that need Rebuild');
+  assert.match(panel, /appsNeedRebuild: await this\.appsNeedingRebuild\(\)/, 'GET host waits for the apps that need Rebuild');
   assert.ok(rebuildNeeded({ exists: true, appsNeedRebuild: ['Ascendis'] }));
   assert.equal(rebuildReason({ exists: true, appsNeedRebuild: ['Ascendis', 'Demo'] }), 'Apps out of date: Ascendis, Demo');
   assert.equal(rebuildNeeded({ exists: true, appsNeedRebuild: [] }), false);

@@ -52,34 +52,68 @@ export function portableLibraryDeclaration(pkg: Record<string, unknown>): Record
   return JSON.parse(JSON.stringify({ name, version, type, exports, private: true, dependencies, peerDependencies }));
 }
 
-/** The core copies an app declares, with what this core supplies for each. Unknown file: dependencies are the app's own. */
-export async function appCoreCopies(core: string, p: Project): Promise<CoreCopy[]> {
-  const pkg = JSON.parse(await fs.readFile(path.join(p.dir, 'package.json'), 'utf8').catch(() => '{}'));
+type CopySource = Pick<CoreCopy, 'name' | 'folder' | 'source'>;
+
+/** Resolve declarations without hashing the source trees on dev startup. Only Rebuild needs the file inventory. */
+async function copySources(core: string, dir: string, devScript?: string): Promise<CopySource[]> {
+  const pkg = JSON.parse(await fs.readFile(path.join(dir, 'package.json'), 'utf8').catch(() => '{}'));
+  if (devScript) {
+    const script = pkg?.scripts?.[devScript]?.trim();
+    // Don't pass Vite flags to custom servers, compound commands or scripts already selecting a config.
+    if (!/^vite(?:\s|$)/.test(script) || /[&|;]|\s(?:-c|--config)(?:[=\s]|$)/.test(script)) return [];
+  }
   const declared = new Map<string, string>();
   for (const group of DEPENDENCY_GROUPS) for (const [name, locator] of Object.entries(pkg?.[group] ?? {})) if (typeof locator === 'string') declared.set(name, locator);
-  const copies: CoreCopy[] = [];
-  if (declared.get('@app/runtime') === 'file:./runtime') {
-    const source = await containedPath(core, 'packages/runtime'), tree = await buildInventory(source, true, ['test']);
-    const expected = new Map<string, Buffer>();
-    for (const file of tree.files.filter(isRuntimeFile)) expected.set(file, appRuntimeBytes(file, await fs.readFile(await containedPath(source, file))));
-    copies.push({ name: '@app/runtime', folder: 'runtime', source: 'packages/runtime', history: ['packages/runtime', 'packages/sdk'], expected, includes: isRuntimeFile,
-      declaration: (json) => JSON.parse(appRuntimeBytes('package.json', Buffer.from(JSON.stringify(json))).toString('utf8')) });
-  }
-  const libraries = [...declared].filter(([name, locator]) => locator === `file:./${libraryFolder(name)}`);
-  if (libraries.length) {
-    const candidates = (await discoverAll(path.join(core, 'embedded'))).filter((candidate) => candidate.manifest?.componentLibrary);
-    for (const [name] of libraries) {
-      for (const candidate of candidates) {
-        const declaration = JSON.parse(await fs.readFile(path.join(candidate.dir, 'package.json'), 'utf8'));
-        if (declaration.name !== name) continue;
-        const tree = await buildInventory(candidate.dir, true), expected = new Map<string, Buffer>();
-        for (const file of tree.files.filter((file) => file.startsWith('src/'))) expected.set(file, await fs.readFile(await containedPath(candidate.dir, file)));
-        expected.set('package.json', Buffer.from(JSON.stringify(portableLibraryDeclaration(declaration), null, 2) + '\n'));
-        const source = path.relative(core, candidate.dir).split(path.sep).join('/');
-        copies.push({ name, folder: libraryFolder(name), source, history: [source, `packages/${path.basename(candidate.dir)}`], expected, declaration: portableLibraryDeclaration,
-          includes: (file) => file === 'package.json' || file.startsWith('src/') });
-        break;
+  const names = new Set<string>();
+  if (declared.get('@app/runtime') === 'file:./runtime') names.add('@app/runtime');
+  for (const [name, locator] of declared) if (name !== '@app/runtime' && locator === `file:./${libraryFolder(name)}`) names.add(name);
+  const sources: CopySource[] = [];
+  const candidates = [...names].some(name => name !== '@app/runtime')
+    ? (await discoverAll(path.join(core, 'embedded'))).filter(p => p.manifest?.componentLibrary) : [];
+  for (const name of names) {
+    if (name === '@app/runtime') {
+      sources.push({ name, folder: 'runtime', source: 'packages/runtime' });
+      continue;
+    }
+    for (const candidate of candidates) {
+      const declaration = JSON.parse(await fs.readFile(path.join(candidate.dir, 'package.json'), 'utf8'));
+      if (declaration.name !== name) continue;
+      sources.push({ name, folder: libraryFolder(name), source: path.relative(core, candidate.dir).split(path.sep).join('/') });
+      // A linked library may itself import another core package. Follow workspace edges once, respecting explicit app pins.
+      if (devScript) {
+        for (const group of DEPENDENCY_GROUPS) for (const [dep, ref] of Object.entries(declaration[group] ?? {})) {
+          if (!declared.has(dep) && typeof ref === 'string' && ref.startsWith('workspace:')) names.add(dep);
+        }
       }
+      break;
+    }
+  }
+  return sources;
+}
+
+export async function devCoreLinks(core: string, dir: string, script: string): Promise<CopySource[]> {
+  const links = await copySources(core, dir, script);
+  for (const link of links) link.source = await containedPath(core, link.source);
+  return links;
+}
+
+/** The core copies an app declares, with what this core supplies for each. Unknown file: dependencies are the app's own. */
+export async function appCoreCopies(core: string, p: Project): Promise<CoreCopy[]> {
+  const copies: CoreCopy[] = [];
+  for (const { name, folder, source } of await copySources(core, p.dir)) {
+    const root = await containedPath(core, source), expected = new Map<string, Buffer>();
+    if (folder === 'runtime') {
+      const tree = await buildInventory(root, true, ['test']);
+      for (const file of tree.files.filter(isRuntimeFile)) expected.set(file, appRuntimeBytes(file, await fs.readFile(await containedPath(root, file))));
+      copies.push({ name, folder, source, history: [source, 'packages/sdk'], expected, includes: isRuntimeFile,
+        declaration: (json) => JSON.parse(appRuntimeBytes('package.json', Buffer.from(JSON.stringify(json))).toString('utf8')) });
+    } else {
+      const tree = await buildInventory(root, true);
+      const declaration = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
+      for (const file of tree.files.filter((file) => file.startsWith('src/'))) expected.set(file, await fs.readFile(await containedPath(root, file)));
+      expected.set('package.json', Buffer.from(JSON.stringify(portableLibraryDeclaration(declaration), null, 2) + '\n'));
+      copies.push({ name, folder, source, history: [source, `packages/${path.basename(root)}`], expected, declaration: portableLibraryDeclaration,
+        includes: (file) => file === 'package.json' || file.startsWith('src/') });
     }
   }
   return copies;
@@ -238,6 +272,8 @@ export async function coreCopyStatus(core: string, p: Project, copies: CoreCopy[
   return out;
 }
 
+export const copyDifference = (folder: string) => `${folder}/ differs from this core`;
+
 /**
  * Why Rebuild would change an app's core copies, without classifying edits (no history walk): each present copy that
  * differs from what this core supplies, and an install left pending by an interrupted Rebuild. Empty when current.
@@ -249,7 +285,7 @@ export async function coreCopiesOutOfDate(core: string, p: Project): Promise<str
     if (!await fs.lstat(root).then((stat) => stat.isDirectory(), () => false)) continue;
     const { files, links } = await copyFiles(root);
     const current = !links.length && files.size === copy.expected.size && [...copy.expected].every(([file, bytes]) => files.get(file)?.equals(bytes));
-    if (!current) reasons.push(`${copy.folder}/ differs from this core`);
+    if (!current) reasons.push(copyDifference(copy.folder));
   }
   if ((await readRecord(p)).pendingInstall) reasons.push('an earlier install did not finish');
   return reasons;
