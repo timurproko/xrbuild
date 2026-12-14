@@ -130,3 +130,25 @@ event, a run update) found no selected project and drew an empty detail pane and
 2. **Mirrored look.** The reversed switch keeps `scaleX(-1)` and the stored value, and swaps its track colours so the
    thumb's side decides the look as on a standard switch: right is the accent track, left the grey one. Hover and the
    disabled fade are the standard rules. Camera on 3D therefore looks like Fullscreen on; on 2D like Fullscreen off.
+
+# 6. Per-app rendering quality
+
+## Decisions
+
+1. **One shared model.** `rendering-settings.ts` in the runtime (pure) defines the choices, validation, resolution,
+   launch parameters and the page stamp; the panel imports it, so both sides agree. `auto` and scale 1 are defaults and
+   are never stored.
+2. **Delivery to a run.** Launch parameters `app-aa` / `app-render-scale` (browser preview, native built and dev runs);
+   `__APP_RENDERING__` in packages, publications and the panel's built preview page. Priority: launch, page, the app's
+   `RuntimeOptions.rendering`. An explicit scale wins over the app's own `resolutionScale`; without one it still applies.
+3. **Applying it.** The renderer context's multisampling is fixed at creation, so `rendererOptions()` keeps it only for
+   `auto` (unchanged behaviour). Other modes draw each eye through an EffectComposer: RenderPass into a HalfFloat target
+   (`samples` 2/4/8 for MSAA, WebGL2), OutputPass (tone mapping, colour space), then FXAA or SMAA, into that eye's
+   viewport; render targets keep their own scissor, so the stereo scissor only bounds the final pass. Modules load lazily.
+4. **Apps' own post-processing** read `runtime.rendering` (`samples`, `filter`, `renderScale`) and pass
+   `rendering: { passes: false }`. Headset sessions are untouched (WebXR framebuffer).
+
+## Risks / Trade-offs
+
+- Offscreen passes cost a copy per eye and memory for two targets; `auto` stays the cheapest.
+- Workspace apps carry their own `runtime/` copy; until it is refreshed they ignore the settings (no error).

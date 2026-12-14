@@ -30,6 +30,11 @@ left one; apps had no way to react to the right or middle button.
 The side labels read as big and bold as the field title, and the mirrored Camera switch showed a grey track with its
 thumb on the right while Fullscreen, on, showed the accent track.
 
+### 6. Per-app rendering quality
+
+Every app rendered with one fixed quality: the browser's multisampling in a 2D view and none side by side, at one pixel
+per view pixel. Apps could not choose anti-aliasing or supersampling.
+
 ## What Changes
 
 ### 1. Duplicate a project
@@ -71,14 +76,21 @@ thumb on the right while Fullscreen, on, showed the accent track.
 - Side labels are small, regular-weight muted text in one fixed style; the switch alone shows the state.
 - A mirrored switch looks exactly like the standard one in every state: thumb right shows the accent track.
 
+### 6. Per-app rendering quality
+
+- Settings > Rendering (not for Headset apps): Anti-aliasing (Auto, Off, MSAA 2x/4x/8x, FXAA, SMAA) and Render scale
+  (50-200%), stored as `rendering` in `app.json` only when not the defaults.
+- Runs carry them as launch parameters; packages, publications and the built preview page stamp `__APP_RENDERING__`.
+- The runtime applies them per eye (multisampled target or filter pass, pixel ratio) and reports `runtime.rendering`.
+
 ## Capabilities
 
 ### New Capabilities
 
 ### Modified Capabilities
 
-- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions.
-- `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu.
+- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions; (6) adds per-app Rendering settings.
+- `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings.
 
 ## Impact
 

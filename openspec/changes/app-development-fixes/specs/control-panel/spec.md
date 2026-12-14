@@ -96,3 +96,19 @@ on its right, as fixed muted labels, through the design system's switch side lab
 
 - **WHEN** the user turns Camera to 3D
 - **THEN** the project stores the same `flat` value as before and its run chip reads 3D
+
+### Requirement: Apps choose their rendering in Settings
+
+The Settings card SHALL show a Rendering section for every non-headset app with Anti-aliasing and Render scale,
+store them in the app's manifest only when they differ from the defaults, and carry them to every run and package.
+
+#### Scenario: A choice reaches the next run
+
+- **GIVEN** the user chose FXAA and 150% for an app
+- **WHEN** the app runs in a browser or on the desktop, or is packaged
+- **THEN** the run or package uses FXAA at render scale 1.5
+
+#### Scenario: Defaults are not stored
+
+- **WHEN** the user sets Anti-aliasing back to Auto and Render scale to 100%
+- **THEN** the app's manifest keeps no rendering setting

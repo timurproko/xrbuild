@@ -38,3 +38,24 @@ name, including buttons pressed or released while another is held.
 - **GIVEN** the right button is held over an interaction target
 - **WHEN** the user presses and releases the left button
 - **THEN** the target is pressed and then released
+
+### Requirement: Apps render with their chosen quality
+
+The runtime SHALL apply an app's rendering settings (anti-aliasing and render scale) to browser, desktop and 3D display
+runs, to each eye, and report them through `runtime.rendering`. Unset settings SHALL keep the previous rendering.
+
+#### Scenario: MSAA is applied per eye
+
+- **GIVEN** an app whose Anti-aliasing is MSAA 4x
+- **WHEN** it runs side by side on a 3D display
+- **THEN** each eye is drawn through a four-sample render target into its own half of the canvas
+
+#### Scenario: An app without settings renders as before
+
+- **WHEN** an app with no rendering settings runs
+- **THEN** the renderer uses the browser's multisampling in 2D, none side by side, at render scale 1
+
+#### Scenario: Apps read the settings
+
+- **WHEN** an app reads `runtime.rendering`
+- **THEN** it gets the anti-aliasing mode, its samples and filter, and the render scale of this run

@@ -42,3 +42,11 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 
 - [x] 6.1 Restyle side labels as subordinate text and document it, with 3D and disabled gallery examples.
 - [x] 6.2 Keep the standard switch look in every state when mirrored, and pin both styles in tests.
+
+## 7. Item 6: apps choose their own rendering quality (anti-aliasing and render scale), applied per eye in every non-headset run
+
+- [x] 7.1 Add the shared rendering model (choices, validation, resolution, launch parameters, page stamp) to the runtime.
+- [x] 7.2 Apply the settings per eye (multisampled target, FXAA/SMAA pass, render scale) and report `runtime.rendering`.
+- [x] 7.3 Validate `rendering` in the manifest and show Settings > Rendering with design-system dropdowns.
+- [x] 7.4 Carry the choice to browser, native, dev and built runs and stamp packages, publications and the preview page.
+- [x] 7.5 Document the settings and cover the model, passes routing, panel and wiring in tests.
