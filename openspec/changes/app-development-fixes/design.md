@@ -362,3 +362,10 @@ Before: Restarting over the old page, the dialog closed, the page reloaded and s
 Use a transparent group after the hands with depth testing and writes off in each eye. If a separate controller
 pass runs, defer the cursor too. Include visible panel faces in the cursor's surface picks without giving them input;
 keep the drag point during capture and the glass plane over empty space.
+
+# 32. Project section headings
+
+Render every named section returned by the layout, which already distinguishes saved empty sections from orphan
+folders. Keep the existing section drop handler and show Unsorted only for unplaced apps. Scroll to the new or
+case-insensitively matching section without restoring archived apps. Use the preset name editor with the heading's
+text anchor and a common row height so editing moves neither the label nor the cards below it.

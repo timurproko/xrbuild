@@ -73,6 +73,23 @@ test('layout ignores orphan empty folders but keeps explicitly saved empty secti
   assert.deepEqual((await readLayout(ws, [])).sections, [{ name: 'intentional', items: [] }]);
 });
 
+test('a newly created empty section persists beside live apps and remains a destination for an archived app', async t => {
+  const { ws, project } = await workspace(t);
+  await project('core/live');
+  await project('apps/old');
+  await archiveProject(ws, (await discoverProjects(ws)).find(p => p.id === 'old')!);
+  const list = async () => readLayout(ws, await discoverProjects(ws));
+  const layout = await list();
+  assert.deepEqual(layout.sections, [{ name: 'core', items: ['live'] }]);
+  layout.sections.push({ name: 'apps', items: [] });
+  await applyLayout(ws, layout, await discoverProjects(ws));
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(ws, LAYOUT_FILE), 'utf8')).sections, layout.sections);
+  assert.deepEqual((await list()).sections, layout.sections);
+  assert.equal((await list()).archivedFrom?.old, 'apps');
+  await unarchiveProject(ws, (await discoverArchived(ws))[0]);
+  assert.deepEqual((await list()).sections[1], { name: 'apps', items: ['old'] });
+});
+
 test('moving the final project removes its source section but keeps a deliberately empty section', async t => {
   const { ws, project } = await workspace(t);
   await project('demos/a');

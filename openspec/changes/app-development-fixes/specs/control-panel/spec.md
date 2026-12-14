@@ -286,6 +286,25 @@ the cards and below the last item, identically in the Active and Archive tabs.
 - **WHEN** the user switches between Active and Archive
 - **THEN** the space above the first item, beside the cards and below the last card or New project is the same in both
 
+### Requirement: Named project sections remain usable when empty
+
+Active SHALL show saved project sections in layout order, with a drop hint for an empty section. New section SHALL reveal the new or matching section. Rename SHALL use the preset editor's text size and actions without shifting the heading or list.
+
+#### Scenario: An empty destination
+
+- **WHEN** a person creates a section and reloads before adding an app
+- **THEN** the heading and drop target appear both immediately and after reload, and dropping an app there saves its placement
+
+#### Scenario: Reusing a name
+
+- **WHEN** New section matches an existing name ignoring case, even if all its apps were archived
+- **THEN** Active reveals that section without duplication, an error dialog or unarchiving any app
+
+#### Scenario: Editing in place
+
+- **WHEN** a person renames a section
+- **THEN** the text stays at its original position, the check or Enter saves, and the cross or Escape cancels
+
 ### Requirement: Live run controls never flick back
 
 While an app runs, a change to a live control (Perspective camera, Render, Mouse, a UI Kit setting) SHALL show at once

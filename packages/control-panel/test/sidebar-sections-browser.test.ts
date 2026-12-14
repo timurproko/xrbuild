@@ -7,7 +7,7 @@ import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('sidebar combines origins, hides empty groups and retains section action indices', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('sidebar combines origins and keeps saved empty sections available for rename and drop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'sidebar-sections' });
   const core = path.join(workspace, 'core');
   const project = async (root: string, rel: string) => {
@@ -34,45 +34,71 @@ test('sidebar combines origins, hides empty groups and retains section action in
     await navigate(panel.url, `document.querySelectorAll('#projects .proj').length===5`);
     assert.deepEqual(await groups(), [
       { name: 'Demos', index: 0, items: ['bundled:sample', 'user'] },
+      { name: 'empty', index: 1, items: [] },
       { name: 'tools', index: 2, items: ['tool'] },
       { name: 'Unsorted', index: -1, items: ['bundled:test', 'loose'] },
     ]);
-    assert.equal(await evaluate(`document.querySelector('#projects').textContent.includes('Drag projects here.')`), false);
-    // Move across the hidden slot; the original indices must be retained for rename and drag too.
-    await evaluate(`document.querySelector('.sec[data-sec="2"] .sec-head').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));document.querySelector('#sec-menu [data-act="up"]').click()`);
-    await until(`document.querySelector('#projects .sec-name')?.textContent==='tools'`);
-    for (let i = 0; i < 100 && (await library()).layout.sections[0]?.name !== 'tools'; i++) await sleep(50);
-    assert.deepEqual((await library()).layout.sections.map((s: any) => s.name), ['tools', 'empty', 'demos'], await evaluate(`document.querySelector('#ask-details').textContent`));
-    await evaluate(`document.querySelector('.sec[data-sec="2"] .sec-head').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));const input=document.querySelector('.sec-input');input.value='samples';input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
-    await until(`document.querySelector('.sec[data-sec="2"] .sec-name')?.textContent==='samples'`);
-    for (let i = 0; i < 100 && (await library()).layout.sections[2]?.name !== 'samples'; i++) await sleep(50);
-    await evaluate(`const p=document.querySelector('.proj[data-id="loose"]'), target=document.querySelector('.sec[data-sec="2"]'), data=new DataTransfer();p.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:data}));target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}));p.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:data}))`);
-    await until(`document.querySelector('.sec[data-sec="2"] .proj[data-id="loose"]')!==null`);
-    for (let i = 0; i < 100 && !(await library()).layout.sections[2]?.items.includes('loose'); i++) await sleep(50);
-    assert.deepEqual((await library()).layout.sections[2].items, ['bundled:sample', 'user', 'loose']);
-    // The naming dialog stays usable, but completed empty sections do not become drop placeholders.
-    await evaluate(`document.querySelector('.sec-head').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));document.querySelector('#sec-menu [data-act="new"]').click()`);
-    await until(`document.querySelector('#ask').open`);
-    await evaluate(`document.querySelector('#ask-input').value='vacant';document.querySelector('#ask-ok').click()`);
-    await until(`!document.querySelector('#ask').open`);
-    for (let i = 0; i < 100 && !(await library()).layout.sections.some((s: any) => s.name === 'vacant'); i++) await sleep(50);
+    const menu = (index: number, action: string) => evaluate(`document.querySelector('.sec[data-sec="${index}"] .sec-head').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));document.querySelector('#sec-menu [data-act="${action}"]').click()`);
+    const create = async (name: string) => {
+      await menu(0, 'new');
+      await until(`document.querySelector('#ask').open`);
+      await evaluate(`document.querySelector('#ask-input').value='${name}';document.querySelector('#ask-ok').click()`);
+      await until(`!document.querySelector('#ask').open`);
+    };
+    const saved = async (index: number, name: string) => {
+      for (let i = 0; i < 100 && (await library()).layout.sections[index]?.name !== name; i++) await sleep(50);
+      assert.equal((await library()).layout.sections[index]?.name, name);
+    };
+    // Moving up crosses just one section, including when that section is empty.
+    await menu(2, 'up');
+    await saved(1, 'tools');
+    assert.deepEqual((await library()).layout.sections.map((s: any) => s.name), ['demos', 'tools', 'empty']);
+    const edit = async (index: number, name: string, action: 'apply' | 'cancel' | 'Enter' | 'Escape') => {
+      await evaluate(`document.querySelector('.sec[data-sec="${index}"] .sec-head').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`);
+      const input = `document.querySelector('#projects [data-name-input]')`;
+      await evaluate(`${input}.value='${name}'`);
+      if (action === 'apply' || action === 'cancel') await evaluate(`document.querySelector('#projects [data-name-${action}]').click()`);
+      else await evaluate(`${input}.dispatchEvent(new KeyboardEvent('keydown',{key:'${action}',bubbles:true}))`);
+      await until(`!${input}`);
+    };
+    for (const action of ['cancel', 'Escape'] as const) {
+      await edit(0, 'discard', action);
+      assert.equal((await groups())[0].name, 'demos');
+    }
+    await edit(0, 'samples', 'Enter');
+    await saved(0, 'samples');
+    await create('vacant');
+    await until(`document.querySelector('.sec[data-sec="3"] .empty-note')?.textContent==='Drag projects here.'`);
+    await saved(3, 'vacant');
     await navigate(panel.url, `document.querySelectorAll('#projects .proj').length===5`);
-    assert.deepEqual((await groups()).map((s: any) => s.name), ['tools', 'samples', 'Unsorted']);
+    assert.deepEqual((await groups()).map((s: any) => s.name), ['samples', 'tools', 'empty', 'vacant', 'Unsorted']);
+    const revision = (await library()).layout.revision;
+    await create('VaCaNt');
+    assert.equal(await evaluate('document.activeElement.dataset.sec'), '3');
+    assert.equal((await library()).layout.revision, revision);
+    await edit(3, 'destination', 'apply');
+    await saved(3, 'destination');
+    // Drop on the hint itself, then move the app back into a populated section.
+    for (const index of [3, 0]) {
+      await evaluate(`{const p=document.querySelector('.proj[data-id="loose"]'), target=document.querySelector('.sec[data-sec="${index}"] ${index ? '.empty-note' : '.sec-head'}'), data=new DataTransfer();p.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:data}));target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}));p.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:data}))}`);
+      await until(`document.querySelector('.sec[data-sec="${index}"] .proj[data-id="loose"]')!==null`);
+      for (let i = 0; i < 100 && !(await library()).layout.sections[index]?.items.includes('loose'); i++) await sleep(50);
+      assert.deepEqual((await library()).layout.sections[index].items, index ? ['loose'] : ['bundled:sample', 'user', 'loose']);
+    }
     assert.equal(await evaluate(`(async()=>{const r=await fetch('/api/projects/bundled%3Atest/archive',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});return r.status})()`), 200);
     await navigate(panel.url, `document.querySelectorAll('#projects .proj').length===4`);
-    assert.deepEqual((await groups()).map((s: any) => s.name), ['tools', 'samples'], 'no Unsorted heading when only named sections remain');
+    assert.deepEqual((await groups()).map((s: any) => s.name), ['samples', 'tools', 'empty'], 'no Unsorted heading when only named sections remain');
     for (const id of ['tool', 'bundled:sample', 'user', 'loose']) {
       assert.equal(await evaluate(`(async()=>{const r=await fetch('/api/projects/${encodeURIComponent(id)}/archive',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});return r.status})()`), 200);
     }
     await navigate(panel.url, `document.querySelector('[data-view="archive"] .xrb-tab-count')?.textContent==='5'`);
     await evaluate(`document.querySelector('[data-view="projects"]').click()`);
-    assert.deepEqual(await groups(), [], 'no empty headings when every project is archived');
+    assert.deepEqual(await groups(), [{ name: 'empty', index: 0, items: [] }], 'only the deliberately empty section remains');
     assert.equal(await evaluate(`!!document.querySelector('#new-project')`), true);
     assert.equal(await evaluate(`(async()=>{const r=await fetch('/api/projects/bundled%3Aarchive%2Ftest/unarchive',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});return r.status})()`), 200);
     await navigate(panel.url, `document.querySelectorAll('#projects .proj').length===1`);
-    assert.deepEqual((await groups()).map((s: any) => [s.name, s.items]), [['Unsorted', ['bundled:test']]]);
-    const saved = JSON.parse(await fs.readFile(path.join(workspace, 'xrb-panel.json'), 'utf8'));
-    assert.ok(saved.sections.some((s: any) => s.name === 'empty'), 'unrelated actions retain intentionally empty organization');
-    assert.ok(saved.sections.some((s: any) => s.name === 'vacant'));
+    assert.deepEqual((await groups()).map((s: any) => [s.name, s.items]), [['empty', []], ['Unsorted', ['bundled:test']]]);
+    const persisted = JSON.parse(await fs.readFile(path.join(workspace, 'xrb-panel.json'), 'utf8'));
+    assert.deepEqual(persisted.sections, [{ name: 'empty', items: [] }]);
   });
 });

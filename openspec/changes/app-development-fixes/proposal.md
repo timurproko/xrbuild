@@ -159,6 +159,11 @@ an imported file changes. Turning Dev server off returns to the saved copies. No
 Draw every scene mouse style after UI and tracked hands in each eye. Use the hovered surface for stereo depth so
 raised panels do not appear in front of the pointer.
 
+### 32. Visible, editable project sections
+
+Show new and previously saved empty sections as drop targets in Active. Reveal an existing section on a repeated
+name and let people rename headings in place with the same controls as preset names.
+
 ## Capabilities
 
 ### New Capabilities

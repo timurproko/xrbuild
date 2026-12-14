@@ -754,7 +754,7 @@ function renderProjects() {
     return;
   }
   let body;
-  if (emptyUserProjectWorkspace()) {
+  if (emptyUserProjectWorkspace() && !state.layout.sections.length) {
     body = '<div class="xrb-stack"><div class="empty-note">No project yet.</div><button type="button" class="xrb-add-action" id="empty-projects">+ New project</button></div>';
   } else if (searching) {
     // Every word must appear in the name or the id; live projects first, then archived ones.
@@ -778,10 +778,10 @@ function renderProjects() {
     }));
     const unsorted = editable.filter((p) => !placed.has(p.id));
     if (unsorted.length) secs.push({ name: 'Unsorted', index: -1, items: unsorted });
-    // Hide empty groups, but keep the original layout indices for every section action.
-    body = secs.filter((s) => s.items.length).map((s) => `<section class="sec" data-sec="${s.index}">
+    // The layout already excludes orphan folders. Saved empty sections are drop targets.
+    body = secs.map((s) => `<section class="sec" data-sec="${s.index}">
         <h2 class="sec-head" data-tooltip="Double-click to rename"><span class="sec-name" data-tooltip-anchor>${esc(s.name)}</span></h2>
-        <div class="sec-items">${s.items.map(item).join('')}</div>
+        <div class="sec-items">${s.items.length ? s.items.map(item).join('') : '<div class="empty-note">Drag projects here.</div>'}</div>
       </section>`).join('') +
       '<button type="button" class="xrb-add-action" id="new-project">+ New project</button>' +
       (state.unregistered.length ? `<h2>Without manifest</h2>` + state.unregistered.map((id) =>
@@ -863,10 +863,19 @@ function closeSearch() {
 
 // ---- sections: create, rename, delete, drag projects between them --------------------------
 
+function revealSection(index) {
+  const section = $(`#projects .sec[data-sec="${index}"]`);
+  if (!section) return;
+  section.tabIndex = -1;
+  section.focus({ preventScroll: true });
+  section.scrollIntoView({ block: 'nearest' });
+}
+
 /** Saves the layout (optimistically: the list shows it at once). */
-async function saveLayout(layout) {
+async function saveLayout(layout, revealIndex) {
   state.layout = layout;
   renderProjects();
+  if (revealIndex !== undefined) revealSection(revealIndex);
   try { await api('PUT', '/api/layout', layout); }
   finally { await loadProjects(); }
 }
@@ -880,26 +889,13 @@ const layoutId = (id) => id.replace(/^archive\//, '');
 function editName(container, value) {
   return new Promise((resolve) => {
     state.renaming = true;  // live updates must not re-render the list meanwhile
-    const input = document.createElement('input');
-    input.className = 'rename sec-input xrb-inline-edit';
-    input.value = value;
-    input.placeholder = 'Section name';
-    container.replaceChildren(input);
-    input.focus();
-    input.select();
-    let done = false;
-    const finish = (v) => {
-      if (done) return;
-      done = true;
-      state.renaming = false;
-      resolve(v);
-    };
-    input.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter') { e.preventDefault(); finish(input.value.trim() || null); }
-      if (e.key === 'Escape') { e.preventDefault(); finish(null); }
+    const finish = (name) => { state.renaming = false; resolve(name || null); };
+    const { input } = mountNameEditor(container, {
+      value, label: 'Section name', reference: container.querySelector('.sec-name'), alignText: true, maxLength: 60,
+      onCommit: finish, onCancel: () => finish(null),
     });
-    input.addEventListener('blur', () => finish(input.value.trim() || null));
+    input.placeholder = 'Section name';
+    input.style.fontWeight = 'inherit';
   });
 }
 
@@ -907,6 +903,7 @@ function wireSections(nav) {
   const taken = (name, except = -1) => state.layout.sections.some((s, i) => i !== except && s.name.toLowerCase() === name.toLowerCase());
 
   nav.querySelectorAll('.sec-head').forEach((h) => h.addEventListener('dblclick', action(async (e) => {
+    if (state.renaming) return;
     const index = Number(h.closest('.sec').dataset.sec);
     if (index < 0) {
       // Naming "Unsorted" turns it into a real section holding the projects it shows now.
@@ -928,6 +925,7 @@ function wireSections(nav) {
 
   // Right-click a section heading: move it up or down, or rename it. Unsorted stays last.
   nav.querySelectorAll('.sec-head').forEach((h) => h.addEventListener('contextmenu', (e) => {
+    if (state.renaming) return;
     const index = Number(h.closest('.sec').dataset.sec);
     e.preventDefault();
     closeMenu();
@@ -1145,14 +1143,11 @@ $('#sec-menu').addEventListener('click', action(async (e) => {
   if (act === 'new') {
     const name = (await ask({ title: 'New section', input: { label: 'Section name', value: '' }, ok: 'Create' }))?.toLowerCase();
     if (!name) return;
-    if (state.layout.sections.some((section) => section.name.toLowerCase() === name.toLowerCase())) {
-      await ask({ title: 'Section exists', message: `There is already a section named "${name}".`, cancel: null });
-      return;
-    }
+    const existing = state.layout.sections.findIndex((section) => section.name.toLowerCase() === name);
+    if (existing >= 0) return revealSection(existing);
     const l = cloneLayout();
     l.sections.push({ name, items: [] });
-    await saveLayout(l);
-    return;
+    return saveLayout(l, l.sections.length - 1);
   }
   if (act === 'rename') {
     $(`#projects .sec[data-sec="${index}"] .sec-head`)?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));

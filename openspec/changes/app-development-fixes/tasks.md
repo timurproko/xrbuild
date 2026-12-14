@@ -193,3 +193,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 32.2 Make Perspective camera, Render and cursor changes during a run reach that run only, never saved, and show the saved values again when it ends.
 - [x] 32.3 Show the newest live UI Kit edit (pending or accepted) over older pending ones (review 14).
 - [x] 32.4 Cover the start, temporary and stop cycle with runner, server and browser tests.
+
+## 33. Item 32: visible and editable project sections
+
+- [x] 33.1 Reveal new and existing sections, keep empty drop targets after reload and rename in place with the shared preset editor. Cover persistence and actions in tests and check alignment by screenshot.
