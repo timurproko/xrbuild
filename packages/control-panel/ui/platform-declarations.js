@@ -39,6 +39,11 @@ const INPUTS = Object.freeze({
   options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }, { value: 'hand', label: 'Hands', availableWhen: { equals: [{ fact: 'handsAvailable' }, true] } }],
   binding: { projection: 'inputs' }, record: { path: 'inputs' },
 });
+const PERSPECTIVE = Object.freeze({
+  id: 'flat', label: 'Perspective', inverted: true, onLabel: '2D', offLabel: '3D', control: 'switch', defaultSource: 'runDefaults', live: true,
+  tooltip: 'Camera projection is perspective when on and orthographic (flat) when off.',
+  binding: { preference: 'flat' }, record: { path: 'flat' },
+});
 const DEV = Object.freeze({ id: 'dev', label: 'Dev server', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Run from source with live reload instead of the last build.',
   // Shown where the app can run from source; while it runs, it shows how the run started.
   preset: false, summary: false, placement: 'platform-row', live: true, visibleWhen: { equals: [{ fact: 'devAvailable' }, true] }, disabledWhen: notWhile, binding: { preference: 'dev' } });
@@ -61,11 +66,8 @@ const DESKTOP_RUN = {
     { id: 'fullscreen', label: 'Fullscreen', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Run borderless on the selected display.',
       forced: { when: EXTERNAL, value: true, reason: '3D displays always run fullscreen.' },
       disabledWhen: notWhile, binding: { preference: 'fullscreen', manifestDefault: 'plugins.desktop.fullscreen' }, record: { path: 'fullscreen' } },
-    // While the app runs, 2D shows (and switches) the running view, once the run can switch it.
-    { id: 'flat', label: 'Perspective camera', inverted: true, onLabel: '2D', offLabel: '3D', control: 'switch', defaultSource: 'runDefaults', live: true, tooltip: 'On: a Perspective camera (3D). Off: an Orthographic camera (2D).',
-      tooltipWhen: [{ when: { all: [EXTERNAL, RUNNING] }, text: 'Switch the display and managed camera between 2D and 3D while the app runs.' }, { when: EXTERNAL, text: 'Start the display and managed camera in 2D.' }],
-      disabledWhen: [{ when: { any: [{ all: [RUNNING, { not: { equals: [{ fact: 'viewSwitchable' }, true] } }] }, { all: [{ not: RUNNING }, BUSY] }] }, reason: 'The view can change only while the app runs and can switch.' }],
-      binding: { preference: 'flat' }, record: { path: 'flat' } },
+    { ...PERSPECTIVE,
+      disabledWhen: [{ when: { any: [{ all: [RUNNING, { not: { equals: [{ fact: 'viewSwitchable' }, true] } }] }, { all: [{ not: RUNNING }, BUSY] }] }, reason: 'The view can change only while the app runs and can switch.' }] },
     DEV,
   ],
   tabs: TABS,
@@ -77,8 +79,8 @@ const BROWSER_RUN = {
     INPUTS,
     { id: 'fullscreen', label: 'Fullscreen', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Open the browser preview in fullscreen on the selected display.',
       disabledWhen: notWhile, binding: { preference: 'fullscreen', manifestDefault: 'plugins.desktop.fullscreen' }, record: { path: 'fullscreen' } },
-    { id: 'flat', label: 'Perspective camera', inverted: true, onLabel: '2D', offLabel: '3D', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Off: an Orthographic camera in the local preview; published WebXR stays Perspective.',
-      live: true, disabledWhen: [{ when: { all: [RUNNING, { not: { equals: [{ fact: 'runReady' }, true] } }] }, reason: 'The view can change only while the app runs.' }], binding: { preference: 'flat' }, record: { path: 'flat' } },
+    { ...PERSPECTIVE,
+      disabledWhen: [{ when: { all: [RUNNING, { not: { equals: [{ fact: 'runReady' }, true] } }] }, reason: 'The view can change only while the app runs.' }] },
     DEV,
   ],
   tabs: TABS,

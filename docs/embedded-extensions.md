@@ -110,9 +110,9 @@ own defaults, such as its `resolutionScale`, in place). They apply from the next
 native runs carry them as launch parameters (`app-aa`, `app-render-scale`), and packages, publications and the panel's
 built preview page carry them in the page (`__APP_RENDERING__`). A bundled app shows them locked; duplicate it to change
 them.
-While the app runs, Render, Cursor and the Perspective camera switch change that run only, like a play mode: the running
+While the app runs, Render, Cursor and the Perspective switch change that run only, like a play mode: the running
 app applies them live, nothing is saved, and the saved values show again when the run ends. A run always starts with the
-saved values; a 3D display that starts mono does not turn the Perspective camera off. Each such change names its run: one that arrives after
+saved values; a 3D display that starts mono does not turn Perspective off. Each such change names its run: one that arrives after
 the run ended is refused, never saved. A panel page reloaded during the run shows the run's choices. Workspace apps carry their own runtime copy (`runtime/`): an older copy ignores the settings until it is refreshed.
 Tab underlines snap to their selected position on section entry, hidden-list reveal and layout/font resizing; only
 actual visible selection changes animate, so returning to Apps does not slide the Develop/Build underline from the left.
@@ -281,8 +281,8 @@ run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: 
   position is itself a choice declares `offLabel`, its chip while off, and may declare `onLabel`, its chip while on when
   that differs from the field label. With both, `sides: 'on-left' | 'on-right'` draws the two labels beside the switch
   (the design system's `switchWithSides`). `inverted: true` makes a switch on while its value is false, so its label can
-  name what on means: Desktop and Browser's **Perspective camera** is on in 3D and off in 2D, storing `flat` as before,
-  and its chip reads 2D or 3D (`onLabel` / `offLabel` without `sides`).
+  name what on means: Desktop and Browser's **Perspective** switch is on in 3D and off in 2D, storing `flat` as before,
+  and its chip reads 2D or 3D (`onLabel` / `offLabel` without `sides`). Its tooltip explains both camera projections.
   `emptyLabel` is still accepted from earlier declarations and ignored: an empty multi-select shows no chip.
 - Conditions (`visibleWhen`, `disabledWhen`, `forced`, `tooltipWhen`, option `availableWhen`, tab `visibleWhen`) are data only:
   `equals`, `includes`, `all`, `any`, `not` over declared parameters, core-registered facts and declared capabilities.

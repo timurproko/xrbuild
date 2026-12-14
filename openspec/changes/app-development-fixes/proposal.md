@@ -178,13 +178,17 @@ A second drop made while the first was still being saved went back to its old se
 revision the first save had just replaced, so the server refused it. Save section changes one after another, show a
 refused move as a notice that says why, and refuse to move a folder that is an active delivery live folder.
 
+### 36. A shorter Perspective label
+
+Shorten item 24's switch label to **Perspective** and explain the two camera projections in its tooltip.
+
 ## Capabilities
 
 ### New Capabilities
 
 ### Modified Capabilities
 
-- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the camera switch Perspective camera; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run; (12) Rebuild brings out-of-date workspace apps up to date; (29) workspace dev runs follow shared core sources without updating the copies.
+- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3, 24, 36) names the camera switch Perspective and explains it on hover; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run; (12) Rebuild brings out-of-date workspace apps up to date; (29) workspace dev runs follow shared core sources without updating the copies.
 - `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (8) keeps hands over the scene unless the app opts out; (9) re-applies them live; (15) serves and ships an app's `assets/` folder and resolves its URLs; (30) draws the mouse cursor last.
 - `ui-kit-themes`: (10) adds the glass card; glass panes keep the background's colour and offer configurable frost.
 

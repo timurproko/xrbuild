@@ -213,3 +213,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 36.1 Save section changes one after another on the current layout revision, so a drop made during an earlier save is kept.
 - [x] 36.2 Show a refused move as a notice with its reason, refuse to move an active delivery live folder and name a folder held by another program.
 - [x] 36.3 Cover the refusals with a logic test and the two-drop persistence and the notice with a browser test.
+
+## 37. Item 36: a shorter Perspective label
+
+- [x] 37.1 Label the Run switch Perspective and explain both camera projections in its tooltip. Cover the label, tooltip and unchanged inverted switch in model and browser tests.

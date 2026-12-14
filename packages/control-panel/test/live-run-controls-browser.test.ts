@@ -65,7 +65,7 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
       await reloads();
       await sleep(900);
       const samples = await evaluate(`(cancelAnimationFrame(window.__sampling), window.__samples)`) as { flat: boolean; scale: string; aa: string }[];
-      assert.deepEqual(transitions(samples.map(s => s.flat)), [true, false], `Perspective camera goes off once and stays off (${JSON.stringify(transitions(samples.map(s => s.flat)))})`);
+      assert.deepEqual(transitions(samples.map(s => s.flat)), [true, false], `Perspective goes off once and stays off (${JSON.stringify(transitions(samples.map(s => s.flat)))})`);
       assert.deepEqual(transitions(samples.map(s => s.scale)), ['1', '1.5'], 'Render scale changes once');
       assert.deepEqual(transitions(samples.map(s => s.aa)), ['auto', 'fxaa'], 'Anti-aliasing changes once');
     } finally { clearInterval(ticker); }

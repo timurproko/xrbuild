@@ -184,7 +184,7 @@ test('2D/3D: a session makes the view switchable, and a switch goes to the host 
   await assert.rejects(runner.setView(false), /no app is running/);
 });
 
-test('item 31: a 3D display that starts mono never turns the run\'s Perspective camera off', async t => {
+test('item 31: a 3D display that starts mono never turns the run\'s Perspective switch off', async t => {
   const entry = await temporaryDirectory(t, { prefix: 'panel-entry' });
   await fs.writeFile(path.join(entry, 'index.html'), 'x');
   const status = (stereo: boolean) => JSON.stringify({ uptimeS: 1, session: true, stereo, pageFps: 60, frameMs: 16.6, latencyMs: null, eyeW: 1920, eyeH: 1080, pageAgeMs: 10, handsHz: 0, handState: 'off', hands: 0, clients: 1 });

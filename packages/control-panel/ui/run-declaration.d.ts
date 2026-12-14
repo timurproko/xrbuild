@@ -59,7 +59,7 @@ export interface RunSwitchParameterV1 extends RunParameterBaseV1 {
   onLabel?: string;
   /** Draw `offLabel` and `onLabel` beside the switch; `on-left` mirrors it so the on position sits on the left. */
   sides?: 'on-left' | 'on-right';
-  /** The switch is on while the value is false, so its label can name what on means (Perspective camera for `flat`). */
+  /** The switch is on while the value is false, so its label can name what on means (Perspective for `flat`). */
   inverted?: true;
   forced?: { when: RunConditionV1; value: boolean; reason: string };
 }

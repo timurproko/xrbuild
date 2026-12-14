@@ -41,17 +41,17 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   assert.match(read('../ui/design-system/components.html'), /id="example-switch-sides-reversed"/);
 });
 
-test('Desktop and Browser show Perspective camera as a plain switch, on in 3D, storing flat and chipping 2D or 3D as before', () => {
+test('Desktop and Browser show Perspective as a plain switch, on in 3D, storing flat and chipping 2D or 3D as before', () => {
   for (const platform of ['desktop', 'browser'] as const) {
     const declaration = BUILTIN_RUN_DECLARATIONS[platform];
     const flat = declaration.parameters.find((p: { id: string }) => p.id === 'flat');
     assert.deepEqual({ label: flat.label, inverted: flat.inverted, sides: flat.sides, onLabel: flat.onLabel, path: flat.record.path, preference: flat.binding.preference },
-      { label: 'Perspective camera', inverted: true, sides: undefined, onLabel: '2D', path: 'flat', preference: 'flat' }, platform);
+      { label: 'Perspective', inverted: true, sides: undefined, onLabel: '2D', path: 'flat', preference: 'flat' }, platform);
     const field = runFields(declaration, { values: { display: 'desktop:0', inputs: [], fullscreen: false, flat: true, dev: false } }).find(f => f.id === 'flat')!;
-    assert.deepEqual([field.label, field.inverted, field.sides, field.value], ['Perspective camera', true, undefined, true], platform);
+    assert.deepEqual([field.label, field.inverted, field.sides, field.value], ['Perspective', true, undefined, true], platform);
     for (const [flatValue, chip] of [[true, '2D'], [false, '3D']] as const) {
       const tags = runParameterTags(runChipObservations(declaration, { display: 'desktop:0', inputs: [], fullscreen: false, flat: flatValue, dev: false }));
-      assert.ok(tags.includes(chip) && !tags.includes('Perspective camera'), `${platform} ${flatValue}: ${tags}`);
+      assert.ok(tags.includes(chip) && !tags.includes('Perspective'), `${platform} ${flatValue}: ${tags}`);
     }
   }
   // onLabel / offLabel only name the stored value for chips (2D when flat). An inverted switch is checked while its value is off and writes the opposite of its checked state.
@@ -68,7 +68,7 @@ test('side labels are a switch option that needs both labels', () => {
   assert.equal(declare({ label: 'Camera', onLabel: '2D', sides: 'on-left' }).ok, false);
   assert.equal(declare({ label: 'Camera', onLabel: '2D', offLabel: '3D', sides: 'middle' }).ok, false);
   assert.equal(declare({ label: 'Camera' }).ok, true);
-  assert.equal(declare({ label: 'Perspective camera', inverted: true }).ok, true);
+  assert.equal(declare({ label: 'Perspective', inverted: true }).ok, true);
   assert.equal(declare({ label: 'Camera', onLabel: '2D', offLabel: '3D', sides: 'state-reversed' }).ok, false, 'no state label variant');
   assert.equal(declare({ label: 'Camera', inverted: false }).ok, false);
   assert.equal(validateRunDeclaration({ version: 1, platform: 'visor', presets: { kind: 'visor' },

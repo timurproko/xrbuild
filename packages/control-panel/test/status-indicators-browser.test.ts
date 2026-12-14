@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('item 24: the Jobs count is a small blue number matching the Logs dot, and Perspective camera is a plain switch on in 3D', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+test('item 24: the Jobs count is a small blue number matching the Logs dot, and Perspective is a plain switch on in 3D', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'status-marks' });
   const project = path.join(workspace, 'projects/Apps/viewer');
@@ -39,11 +39,15 @@ test('item 24: the Jobs count is a small blue number matching the Logs dot, and 
     assert.ok(Number(look.height) <= Number(look.dot) + 4, `the number is about the dot's size (${look.height} vs ${look.dot})`);
     assert.ok(Math.abs(Number(look.countMid)) <= 1.5 && Math.abs(Number(look.dotMid)) <= 1.5, `both sit on the middle of their label's x-height (${look.countMid}, ${look.dotMid})`);
 
-    // Perspective camera: no state label, on in 3D, and switching it off stores the flat (2D) run.
+    // Perspective: no state label, on in 3D, and switching it off stores the flat (2D) run.
     await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Viewer').click()`);
     await until(`!!document.querySelector('input[data-run-param="flat"]')`, 'the camera switch renders');
     const camera = `document.querySelector('input[data-run-param="flat"]')`;
-    assert.equal(await evaluate(`document.getElementById(${camera}.getAttribute('aria-labelledby')).textContent`), 'Perspective camera');
+    const label = `document.getElementById(${camera}.getAttribute('aria-labelledby'))`;
+    assert.equal(await evaluate(`${label}.textContent`), 'Perspective');
+    // Loading the selected project's settings can replace the label before the hover delay expires.
+    await until(`(${label}.dispatchEvent(new PointerEvent('pointerover', { pointerType: 'mouse', bubbles: true })),
+      document.querySelector('.xrb-tooltip')?.textContent === 'Camera projection is perspective when on and orthographic (flat) when off.')`, 'the label shows the projection tooltip');
     assert.equal(await evaluate(`!!document.querySelector('.xrb-switch-state, .xrb-switch-state-label, .xrb-switch-reversed [data-run-param="flat"]')`), false, 'no state label and no mirrored switch');
     assert.equal(await evaluate(`${camera}.checked`), true, 'on: the default 3D run is perspective');
     await evaluate(`${camera}.click()`);

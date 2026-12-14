@@ -1572,7 +1572,7 @@ const queuedRunButton = (job) => `<button id="act-run" class="action-button prim
 function startProjectRun(p) {
   const m = p.manifest;
   if (isPackagedHeadset(m)) throw new Error('Running on a headset is not supported yet. Build a package instead.');
-  // A switch's value, not its knob: an inverted switch (Perspective camera, on while the app is not flat) is on while its
+  // A switch's value, not its knob: an inverted switch (Perspective, on while the app is not flat) is on while its
   // value is off, so Run reads it inverted and starts with exactly the value the switch shows.
   const checked = (id, fallback) => { const box = $(`#${id}`); return box ? (box.hasAttribute('data-run-inverted') ? !box.checked : box.checked) : fallback; };
   const mode = p.canDev && checked('act-dev', !p.entryExists || devMode(p)) ? 'dev' : 'built';
@@ -3126,13 +3126,14 @@ const domAttributes = (dom) => Object.entries(dom.attributes).map(([name, value]
 function runSwitch(f) {
   const target = `${f.dom.id ? ` id="${esc(f.dom.id)}"` : ''}${domAttributes(f.dom)}${f.forced ? '' : ` data-run-param="${esc(f.id)}"`}`;
   const sides = f.sides ? ` aria-description="${esc(`${f.onLabel} when on, ${f.offLabel} when off`)}"` : '';
-  // An inverted switch is on while its value is off (Perspective camera: on unless the app runs flat), so its label names
+  // An inverted switch is on while its value is off (Perspective: on unless the app runs flat), so its label names
   // what on means and assistive technology reads that state.
   const on = f.inverted ? !f.value : !!f.value;
   const input = `<input type="checkbox" role="switch"${target}${f.inverted ? ' data-run-inverted' : ''} aria-labelledby="${esc(f.dom.labelId)}"${sides} data-no-tooltip ${on ? 'checked' : ''} ${f.disabled ? 'disabled' : ''}>`;
   // A switch declaring side labels names both positions beside it, from the design system's switch.
   const control = f.sides ? switchWithSides(input, { off: f.offLabel, on: f.onLabel, reversed: f.sides === 'on-left' }) : `<span class="xrb-switch">${input}</span>`;
-  return renderField(`<span id="${esc(f.dom.labelId)}">${esc(f.label)}</span>`, `<span class="settings-debug-switch run-option-switch"${f.tooltip ? ` data-tooltip="${esc(f.tooltip)}"` : ''}>${control}</span>`, { tag: 'div' });
+  const tip = f.tooltip ? ` data-tooltip="${esc(f.tooltip)}"` : '';
+  return renderField(`<span id="${esc(f.dom.labelId)}"${tip}>${esc(f.label)}</span>`, `<span class="settings-debug-switch run-option-switch"${tip}>${control}</span>`, { tag: 'div' });
 }
 /** A switch placed on the Platform row (Dev server): a compact pill beside the platform choice, never in the Run dialog. Its
  * class keeps the stylesheet the prerequisite installer pins by exact bytes (src/prerequisite-resources.ts). */

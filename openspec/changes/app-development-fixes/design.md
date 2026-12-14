@@ -390,3 +390,8 @@ instead of the generic failure dialog. The server refuses, before changing anyth
 `.delivery-live` marker names its folder and has not expired (also on archive and on a section rename), and reports a
 folder the operating system will not rename as in use by another program. A layout object saved while queued (section
 menu actions) keeps its content and takes the fresh revision; after a refused earlier save it would retry that change.
+
+# 36. Perspective label and tooltip
+
+Desktop and Browser share the Perspective label and projection hint, including on external displays and during a run.
+Use the panel's `data-tooltip` on the label and switch. Keep the platform locks, inverted `flat` binding and 2D/3D chips.

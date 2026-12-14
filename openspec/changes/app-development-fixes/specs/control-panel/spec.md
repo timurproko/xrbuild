@@ -140,20 +140,25 @@ ready, and SHALL NOT show a separate Loading state or a partly loaded page in be
 - **WHEN** the user restarts the panel and the new page's data is still loading after the reload
 - **THEN** the same Restarting dialog stays up, no Loading card shows, and the dialog goes once the page is ready
 
-### Requirement: The Perspective camera switch says what on means
+### Requirement: The Perspective switch says what on means
 
-The Desktop and Browser Run views SHALL label the orthographic/perspective switch Perspective camera, as a standard switch
-with no position labels beside it: on runs the perspective (3D) camera and off the orthographic (2D) one. Its checked
+The Desktop and Browser Run views SHALL label the camera switch Perspective and explain both projections in a tooltip.
+It SHALL have no position labels beside it: on runs the perspective (3D) camera and off the orthographic (2D) one. Its checked
 state SHALL match that meaning for assistive technology. The stored `flat` value and the 2D/3D run chips SHALL stay unchanged.
 
 #### Scenario: On is perspective
 
-- **WHEN** the Run view shows Perspective camera for an app that runs in 3D
+- **WHEN** the Run view shows Perspective for an app that runs in 3D
 - **THEN** the switch is on, with no label beside it, and looks like Fullscreen turned on
+
+#### Scenario: Camera projection help
+
+- **WHEN** the user hovers over the Perspective label or switch before or during a run, including on a 3D display
+- **THEN** the panel tooltip explains in one sentence that on uses perspective camera projection and off uses orthographic (flat) projection
 
 #### Scenario: Off stores the flat run
 
-- **WHEN** the user turns Perspective camera off and reloads the panel
+- **WHEN** the user turns Perspective off and reloads the panel
 - **THEN** the switch is still off, the project stores `flat` as true and its run chip reads 2D
 
 ### Requirement: The Jobs count matches the Logs dot
@@ -327,12 +332,12 @@ A project dropped into a section SHALL show there at once and be saved, includin
 
 ### Requirement: Live run controls never flick back
 
-While an app runs, a change to a live control (Perspective camera, Render, Mouse, a UI Kit setting) SHALL show at once
+While an app runs, a change to a live control (Perspective, Render, Mouse, a UI Kit setting) SHALL show at once
 and stay, through every redraw, until the running app reports it. Only a refusal SHALL put it back, once, with the error.
 
 #### Scenario: The view switch waits for the host without reverting
 
-- **WHEN** the user turns Perspective camera off during a run and the host reports the old view a few more times before switching
+- **WHEN** the user turns Perspective off during a run and the host reports the old view a few more times before switching
 - **THEN** the switch stays off in every frame, from the click until the host confirms
 
 #### Scenario: A refused change reverts once
@@ -362,23 +367,23 @@ built-in blue sphere), handed over at launch, so its taskbar button never shows 
 
 ### Requirement: Live run settings are temporary for the run
 
-A run SHALL start with the saved Perspective camera, Render and cursor values. A change to any of them while the app runs
+A run SHALL start with the saved Perspective, Render and cursor values. A change to any of them while the app runs
 SHALL reach that run only and SHALL NOT be saved; when the run ends the controls SHALL show the saved values again. A
 display's reported mono or stereo state SHALL NOT change the run's camera choice.
 
-#### Scenario: A 3D display that starts mono keeps Perspective camera on
+#### Scenario: A 3D display that starts mono keeps Perspective on
 
-- **WHEN** Perspective camera is on and the app starts on a 3D display that first reports mono
+- **WHEN** Perspective is on and the app starts on a 3D display that first reports mono
 - **THEN** the switch stays on and the run keeps the Perspective camera
 
 #### Scenario: Run starts with the switches as set
 
-- **WHEN** Perspective camera is on, the app uses a 3D display with the Desktop3D preset and Dev server, and the user presses Run
+- **WHEN** Perspective is on, the app uses a 3D display with the Desktop3D preset and Dev server, and the user presses Run
 - **THEN** the app starts with the Perspective camera, and both switches stay as set while it starts, runs and after Stop
 
 #### Scenario: A change during the run is gone when it ends
 
-- **WHEN** the user turns Perspective camera off and changes Render scale and Anti-aliasing while the app runs, then the run ends
+- **WHEN** the user turns Perspective off and changes Render scale and Anti-aliasing while the app runs, then the run ends
 - **THEN** the running app applied the changes, nothing was saved, and the controls show their pre-run values again
 
 #### Scenario: A change still on the way at Stop is never saved
