@@ -74,3 +74,19 @@ dialog's confirm button SHALL show progress.
 
 - **WHEN** the user confirms New project or Duplicate
 - **THEN** the confirm button shows a spinner and "Creating…" or "Duplicating…" until the server answers
+
+### Requirement: The Camera switch names its positions
+
+The Desktop and Browser Run views SHALL label the orthographic/perspective switch Camera and show 2D on its left and 3D
+on its right, emphasizing the active side, through the design system's switch side labels. The stored value and the
+2D/3D run chips SHALL stay unchanged.
+
+#### Scenario: The switch shows 2D and 3D beside it
+
+- **WHEN** the Run view shows the Camera switch with 2D chosen
+- **THEN** 2D on the left is emphasized and 3D on the right is muted
+
+#### Scenario: Chips and stored values are unchanged
+
+- **WHEN** the user turns Camera to 3D
+- **THEN** the project stores the same `flat` value as before and its run chip reads 3D

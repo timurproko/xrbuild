@@ -80,3 +80,21 @@ event, a run update) found no selected project and drew an empty detail pane and
 
 - Until the background reload finishes, the list order inside the section is the local append order; the reload then
   applies the saved layout.
+
+# 3. The 2D/3D switch says what it does
+
+## Decisions
+
+1. **Component level.** `switchWithSides(inputHtml, { off, on, reversed })` in `design-system.js` wraps a switch input
+   with `xrb-switch-side` labels (`aria-hidden`; the input carries an accessible description). CSS emphasizes the side
+   matching the input's state and mutes both when disabled. `reversed` mirrors the input with `scaleX(-1)` and puts the
+   on label first, so the thumb and the emphasized label always sit on the same side without inverting the value.
+2. **Declaration.** A switch may declare `onLabel` (its chip while on; else its label) and `sides` (`on-left` or
+   `on-right`, needing both labels). Desktop and Browser's `flat` switch becomes `label: 'Camera', onLabel: '2D',
+   offLabel: '3D', sides: 'on-left'`: checked still means 2D, preferences and records are unchanged, and chips still
+   read 2D or 3D. The Run fields and Run dialog share `runSwitch`, which uses the component when `sides` is declared.
+
+## Risks / Trade-offs
+
+- With 2D on the left, the switch is mirrored: checked (accent track) is 2D with the thumb on the left. The emphasized
+  label always matches the thumb.

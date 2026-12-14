@@ -22,3 +22,10 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 3.1 Render the created project from the create answer (list, section, selection, detail, run header) and reload in the background.
 - [x] 3.2 Show a spinner and progress label on the dialog button while New project or Duplicate runs.
 - [x] 3.3 Cover the immediate render, background reload and button progress in UI tests.
+
+## 4. Item 3: the Run view's 2D/3D switch is labelled Camera, with 2D and 3D shown on its two sides
+
+- [x] 4.1 Add side labels to the shared switch (`switchWithSides`, styles, mirrored variant) and document them with a gallery example.
+- [x] 4.2 Accept `onLabel` and `sides` on switch declarations and use `onLabel` for the on chip.
+- [x] 4.3 Declare Desktop and Browser's switch as Camera with 2D left and 3D right, and render declared sides with the component.
+- [x] 4.4 Cover the component, validation, declarations and chips in tests and update the developer docs.

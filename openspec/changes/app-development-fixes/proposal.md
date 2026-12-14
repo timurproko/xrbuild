@@ -16,6 +16,10 @@ After New project or Duplicate, the new project was selected while its detail pa
 the full project reload finished: the page selected an id it did not hold yet and waited for every project's
 description. The dialog gave no sign of progress while the server created the copy.
 
+### 3. The 2D/3D switch says what it does
+
+The Run view's switch labelled 2D, next to Fullscreen, did not say what it switches or what its off position means.
+
 ## What Changes
 
 ### 1. Duplicate a project
@@ -38,13 +42,21 @@ description. The dialog gave no sign of progress while the server created the co
 - The page adds the project the server's answer already describes to its list and section, selects it and draws the
   detail pane and run header at once; the full reload runs in the background.
 
+### 3. The 2D/3D switch says what it does
+
+- The shared design-system switch gains optional side labels (`switchWithSides`): the off position named on the left,
+  the on position on the right, the active side emphasized, and a mirrored variant whose on position reads first.
+  It is documented in DESIGN-SYSTEM.md and shown in the gallery's Components case.
+- Run switch declarations may declare `onLabel` and `sides`. Desktop and Browser label the switch **Camera** with 2D on
+  the left and 3D on the right; the stored `flat` value, its preference and the 2D/3D run chips are unchanged.
+
 ## Capabilities
 
 ### New Capabilities
 
 ### Modified Capabilities
 
-- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once.
+- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions.
 
 ## Impact
 

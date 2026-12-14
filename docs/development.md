@@ -86,8 +86,8 @@ Debug module being installed (a fact the declaration reads). Existing record-sha
 Export) receive model-projected values. The disabled-provider Fullscreen fact remains field-only, deliberately
 excluded from snapshots/chips/Custom. A missing provider's field keeps `(unavailable)` while its chip keeps the
 previously cached provider name or main's raw-ID fallback; disabled providers still count as fullscreen in chips.
-Chips name only what is selected: visible true switches emit their label and false ones their declared `offLabel`
-(2D reads 3D); hidden switches, an empty Input and Dev server never emit chips, and a provider's chip leaves out its
+Chips name only what is selected: visible true switches emit their `onLabel` (else their label) and false ones their
+declared `offLabel` (Camera reads 2D or 3D); hidden switches, an empty Input and Dev server never emit chips, and a provider's chip leaves out its
 default mode.
 No declaration means no unchecked preset list or application. The synthetic public packager in
 `test/fixtures/run-declaration-extension.ts` adds a switch and conditional dropdown without consumer edits;

@@ -421,6 +421,7 @@ export function runFields(declaration, { values, facts = {}, sources = {}, live 
       value: null, options: null, tooltip: forced ? forced.reason : firstHolding(p.tooltipWhen, context, 'text') ?? p.tooltip ?? null,
       disabled: !!reason, reason, forced: !!forced, refreshing: false,
     };
+    if (p.control === 'switch' && p.sides) Object.assign(field, { sides: p.sides, onLabel: p.onLabel, offLabel: p.offLabel });
     if (p.control === 'switch') field.value = forced ? forced.value : p.live && facts.running === true && typeof live[p.id] === 'boolean' ? live[p.id] : values[p.id] === true;
     else {
       const source = p.optionSource ? sources[p.optionSource] : null;
@@ -448,7 +449,7 @@ export function runChipObservations(declaration, values, { facts = {}, labels = 
   const context = { values, facts: valueFacts(declaration, values, facts), capabilities: declaration.capabilities };
   return declaration.parameters.filter(p => p.summary).map(p => {
     const visible = !p.visibleWhen || evaluateCondition(p.visibleWhen, context);
-    if (p.control === 'switch') return { control: 'switch', label: p.label, ...(p.offLabel !== undefined ? { offLabel: p.offLabel } : {}), value: values[p.id], visible };
+    if (p.control === 'switch') return { control: 'switch', label: p.onLabel ?? p.label, ...(p.offLabel !== undefined ? { offLabel: p.offLabel } : {}), value: values[p.id], visible };
     const optionLabels = Object.fromEntries((p.options ?? []).map(o => [o.value, o.label]));
     if (labels[p.id]) return { control: 'select', value: labels[p.id](values[p.id]), visible };
     return p.control === 'multi-select'
