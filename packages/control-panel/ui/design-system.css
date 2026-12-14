@@ -295,7 +295,12 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-switch-side { font-size: .72rem; font-weight: 400; line-height: 1; color: var(--muted); transition: color .12s; }
 .xrb-switch:has(input[type="checkbox"]:checked) > .xrb-switch-side[data-side="on"], .xrb-switch:has(input[type="checkbox"]:not(:checked)) > .xrb-switch-side[data-side="off"] { color: var(--fg); }
 .xrb-switch:has(input[type="checkbox"]:disabled) > .xrb-switch-side { color: var(--muted); }
+/* A reversed switch is mirrored (its on position sits left) yet looks exactly like a standard one in every state: the
+   thumb on the right shows the accent track, on the left the grey one, with the same sizes, hover and disabled fade. */
 .xrb-switch.xrb-switch-reversed input[type="checkbox"] { transform: scaleX(-1); }
+.xrb-switch.xrb-switch-reversed input[type="checkbox"]:not(:checked) { background: var(--accent); border-color: var(--accent); }
+.xrb-switch.xrb-switch-reversed input[type="checkbox"]:checked { background: var(--surface-2); border-color: var(--line); }
+.xrb-switch.xrb-switch-reversed:hover input[type="checkbox"]:not(:disabled), .xrb-switch.xrb-switch-reversed input[type="checkbox"]:hover:not(:disabled) { border-color: var(--field-hover-line); }
 .xrb-toggle-pill { min-height: 26px; margin: 0; padding: 0 10px 0 7px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); color: var(--fg); }
 .xrb-toggle-pill.xrb-toggle-pill-compact { gap: 6px; align-self: center; font-size: .74rem; font-weight: 600; color: var(--muted); }
 /* Inside a pill the box has no outline of its own, at rest or on hover: the pill outlines as a whole. Its darker fill

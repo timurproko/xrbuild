@@ -49,7 +49,9 @@ The shared module installs one per-document overlay-scrollbar controller. Page, 
   `off` on the left and `on` on the right. Side labels are subordinate to the field's title: smaller (.72rem), regular
   weight and muted; the active side only takes the ordinary text colour, never bold or bigger (both muted when
   disabled). `reversed` mirrors the control so the on position and its label sit on the left, for a pair whose on
-  value reads first (Camera: 2D | 3D, where 2D is on). The labels are `aria-hidden`; give the input an accessible
+  value reads first (Camera: 2D | 3D, where 2D is on). Mirroring never changes the look: a sided or reversed switch is the standard
+  switch in every state (same sizes, thumb, hover and disabled fade; thumb on the right shows the accent track, on the
+  left the grey one), so Camera on 3D matches Fullscreen on. The labels are `aria-hidden`; give the input an accessible
   description of both positions. Run switches use it through the declaration's `sides`. Gallery case: **Components**.
 - `xrb-switch` thumb: a usable switch always has a white thumb (`--switch-thumb`, with a soft shadow), off on its track and on its accent track, so it reads as clickable in either position. Only a disabled switch is greyed: muted thumb, faded control, muted label, default cursor.
 - Field labels align content at the top and field grids top-align each label/control group, so validation help never stretches title-to-control spacing or shifts the neighboring control. Checkbox grids use an 8px row gap and the shared stack gap between columns. Color groups have no leading divider.

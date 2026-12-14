@@ -26,6 +26,12 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   // The active side is emphasized and a reversed switch is mirrored, in the shared stylesheet.
   assert.match(css, /\.xrb-switch:has\(input\[type="checkbox"\]:checked\) > \.xrb-switch-side\[data-side="on"\], \.xrb-switch:has\(input\[type="checkbox"\]:not\(:checked\)\) > \.xrb-switch-side\[data-side="off"\] \{ color: var\(--fg\); \}/);
   assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\] \{ transform: scaleX\(-1\); \}/);
+  // Mirroring keeps the standard look: the thumb on the right shows the accent track, on the left the grey one.
+  assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\]:not\(:checked\) \{ background: var\(--accent\); border-color: var\(--accent\); \}/);
+  assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\]:checked \{ background: var\(--surface-2\); border-color: var\(--line\); \}/);
+  assert.match(css, /\.xrb-switch\.xrb-switch-reversed:hover input\[type="checkbox"\]:not\(:disabled\)/);
+  // The sided switch adds no track, thumb or size rules of its own beyond the mirror: sizes stay the standard switch's.
+  assert.doesNotMatch(css, /\.xrb-switch-sides[^{]*input[^{]*\{[^}]*(width|height|::before)/);
   // Side labels are subordinate to the field title: smaller, regular weight, muted; the active side only changes colour.
   assert.match(css, /\.xrb-switch-side \{ font-size: \.72rem; font-weight: 400; line-height: 1; color: var\(--muted\);/);
   assert.doesNotMatch(css, /\.xrb-switch-side[^{]*\{[^}]*font-weight: [5-9]00/);
