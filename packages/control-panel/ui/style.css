@@ -334,13 +334,12 @@ dialog.ask .log { max-height: 200px; }
 .sec + .sec { margin-top: 16px; }
 .sec-head { display: flex; align-items: center; gap: 6px; cursor: default; user-select: none; }
 .sec-head .sec-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Inset the label, not the editor. Its text follows the label and two 24px actions sit inside the opposite edge. */
-#projects .sec-head { --section-inset: 12px; padding-inline: 0; }
-#projects .sec-name { margin-inline: var(--section-inset); }
-#projects .sec-head .xrb-name-editor-actions { right: var(--section-inset); }
+/* Inset only the label. The shared editor aligns its text to it and keeps its own action spacing. */
+#projects .sec-head { padding-inline: 0; }
+#projects .sec-name { margin-inline: 12px; }
 /* Keep the heading's line box. Let the input's padding and border extend into the gaps without moving the cards. */
 #projects .sec-head .xrb-name-editor { height: 1lh; }
-#projects .sec-head input { height: auto; text-transform: inherit; padding-block: 4px; padding-right: calc(var(--section-inset) + 52px); }
+#projects .sec-head input { height: auto; text-transform: inherit; padding-block: 4px; }
 /* Leave room above the first or sticky heading so the scrollport doesn't clip the field. */
 #projects .nav-list:has(.sec-head input) { margin-top: -5px; padding-top: 5px; }
 .sec.drop-into { background: var(--accent-soft); }

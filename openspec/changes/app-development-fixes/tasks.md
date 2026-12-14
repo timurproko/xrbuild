@@ -217,3 +217,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 ## 37. Item 36: a shorter Perspective label
 
 - [x] 37.1 Label the Run switch Perspective and explain both camera projections in its tooltip. Cover the label, tooltip and unchanged inverted switch in model and browser tests.
+
+## 38. Item 37: shared inline rename controls
+
+- [x] 38.1 Use the preset editor's action sizing, gap and right inset for section rename without moving the label or cards, and re-pin the audited stylesheet.

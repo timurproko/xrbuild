@@ -130,10 +130,12 @@ import { digest, plainPath } from './package-content.ts';
 // their spacing. The only new marker (71 -> 72) is the existing .xrb-name-editor class. No visible text changed.
 // Re-pinned (app-development-fixes item 34): style.css aligns section rename with project cards. All 73 markers are
 // internal selectors or properties; the only addition is .xrb-name-editor-actions. No visible text changed.
+// Re-pinned (app-development-fixes item 37): style.css drops the section-specific .xrb-name-editor-actions override
+// (73 -> 72 markers). Only internal selectors, properties and animation names remain; no visible text changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['5625db6030073904bc5778cb991aea9c5059206a038b6da0341ced04625a7e29', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
   'design-system.css': ['bf9ede41309de8083132b7ff0d73d75d3967801381903049f330a83ea3c1921c', 1050, '09439bb5b282e7eb40637e9931265ab81ec489d02485f2d9ea4517c8c7bb15c4'],
-  'style.css': ['8f69c35bbd3e3a860bbedd0979dcc2afc66dc9249cded669d531955ece16378d', 73, '3beb377c1be6d125b72e22ae998bcf8713377f44d6782a34192ff07b30c1bcf9'],
+  'style.css': ['576ba5c1766ad4d082f3a5510fedddc0b1d1067cf75034c9aa686a737f6fcf57', 72, '2772412fa872e3021545ad9a325d6736d8e3159b99392ea867e175f2f18fc8d2'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

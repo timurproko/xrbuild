@@ -182,6 +182,10 @@ refused move as a notice that says why, and refuse to move a folder that is an a
 
 Shorten item 24's switch label to **Perspective** and explain the two camera projections in its tooltip.
 
+### 37. Shared inline rename controls
+
+Use the preset editor's check and cross spacing for section names too, keeping the section text and cards in place.
+
 ## Capabilities
 
 ### New Capabilities

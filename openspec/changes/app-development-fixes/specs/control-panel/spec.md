@@ -293,7 +293,7 @@ the cards and below the last item, identically in the Active and Archive tabs.
 
 ### Requirement: Named project sections remain usable when empty
 
-Active SHALL show saved project sections in layout order, with a drop hint for an empty section. New section SHALL reveal the new or matching section. Section headings SHALL retain the standard compact heading style and spacing. Rename SHALL use the preset editor's actions with the heading's own typography without shifting the heading or list.
+Active SHALL show saved project sections in layout order, with a drop hint for an empty section. New section SHALL reveal the new or matching section. Section headings SHALL retain the standard compact heading style and spacing. Sections and presets SHALL use the same inline rename component. Section rename SHALL keep the heading's typography without shifting the heading or list.
 
 #### Scenario: An empty destination
 
@@ -309,7 +309,8 @@ Active SHALL show saved project sections in layout order, with a drop hint for a
 
 - **WHEN** a person renames a section
 - **THEN** the text stays at its original position, the check or Enter saves, and the cross or Escape cancels
-- **AND** the field aligns with both edges of the project cards, the name and actions have equal outer insets, and the rename hint stays hidden while editing
+- **AND** the field aligns with both edges of the project cards and the rename hint stays hidden while editing
+- **AND** the action buttons and icons have the same sizes, gap and right inset as in preset rename
 
 ### Requirement: A project moved to a section stays there or says why not
 

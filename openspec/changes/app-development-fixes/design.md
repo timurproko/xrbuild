@@ -377,8 +377,8 @@ its input takes the label's measured type and position. Preset rows keep their o
 
 # 34. Card-width section rename
 
-Inset the label rather than the heading so the editor fills the card width. Use the same inset for the actions and
-let the editor align its text to the label. Remove the heading's tooltip until the list renders the label again.
+Inset the label rather than the heading so the editor fills the card width and aligns its text to the label.
+Remove the heading's tooltip until the list renders the label again.
 
 # 35. Section moves that stay
 
@@ -396,3 +396,8 @@ menu actions) keeps its content and takes the fresh revision; after a refused ea
 
 Desktop and Browser share the Perspective label and projection hint, including on external displays and during a run.
 Use the panel's `data-tooltip` on the label and switch. Keep the platform locks, inverted `flat` binding and 2D/3D chips.
+
+# 37. Shared inline rename controls
+
+Both hosts use `mountNameEditor`. Leave the buttons, icons, gap and right inset to its shared styles instead of
+mirroring the section label inset from item 34. Only the heading's text anchor, typography and vertical fit are local.
