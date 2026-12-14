@@ -12,7 +12,8 @@
 import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
 import { resolveRendering, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
-import { createEyePasses } from './render-passes.ts';
+import { createEyePasses, needsPasses } from './render-passes.ts';
+import { watchAppRendering } from './app-rendering-client.ts';
 export { ANTIALIAS_LABELS, ANTIALIAS_MODES, RENDER_SCALE, isAntialiasMode, isRenderScale, renderingChoiceErrors, renderingDocument, renderingLaunchParameters, resolveRendering, type AntialiasMode, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
 import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
 export { mouseButtonsOf, type MouseButtonEvent, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
@@ -83,6 +84,7 @@ export { iconRender, iconReady, iconServing, serveIconCapture, type IconRequest,
 export { fitIcon, iconControls, IconStage, loadAppIcon, updateIcon, type IconFactory } from './icon-object.ts';
 export { connectComponentSettings } from './component-settings-client.ts';
 export { appCursorEndpoint, watchAppCursor, type AppCursorChoice } from './app-cursor-client.ts';
+export { appRenderingEndpoint, watchAppRendering, type AppRenderingChoice } from './app-rendering-client.ts';
 export { componentSceneProps, type ComponentChoice, type ComponentColor, type ComponentParameter, type ComponentWhen, type ComponentLibrary, type ComponentConsumer, type ComponentMetadata, type ComponentValues } from './component-settings.ts';
 export { appLaunchContext, appLaunchContextFromLocation, appLaunchUrl, appResumeProjectionFromLocation, appResumeUrl, type AppLaunchContext, type CameraProjection, type LaunchLocationLike } from './launch-context.ts';
 export { loadReturnOverlay, returnTargetFromLaunch } from './return-overlay.ts';
@@ -232,9 +234,15 @@ export class Runtime {
   /**
    * The app's rendering settings for this run (Settings > Rendering): anti-aliasing, the samples and filter it means,
    * and the render scale. Apps with their own post-processing follow these (create their targets with `samples`,
-   * apply `filter`) and pass `rendering: { passes: false }`.
+   * apply `filter`) and pass `rendering: { passes: false }`. A run from the panel follows Render changes live: listen
+   * with `onRenderingChange`.
    */
-  readonly rendering: RenderingSettings;
+  get rendering(): RenderingSettings { return this._rendering; }
+  private _rendering: RenderingSettings;
+  private readonly renderingListeners = new Set<(settings: RenderingSettings) => void>();
+  private drawPasses = false;
+  private passesGeneration = 0;
+  private stopLiveRendering: (() => void) | null = null;
   private readonly mouseButtonListeners = new Set<MouseButtonListener>();
   private readonly mouseButtons = new MouseButtonTracker();
   private lastMouseRay: THREE.Ray | null = null;
@@ -402,13 +410,14 @@ export class Runtime {
     // The app's Rendering settings: an explicit render scale wins over the app's own resolutionScale option.
     const rendering = pageRendering(options.rendering), launchScale = launch.get('app-render-scale');
     const explicitScale = launchScale !== null || (globalThis as { __APP_RENDERING__?: { renderScale?: unknown } }).__APP_RENDERING__?.renderScale !== undefined || options.rendering?.renderScale !== undefined;
-    this.rendering = Object.freeze({ ...rendering, renderScale: explicitScale ? rendering.renderScale : options.resolutionScale ?? rendering.renderScale });
-    this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: this.rendering.renderScale });
-    if (options.rendering?.passes !== false && !this.icon) {
-      createEyePasses(renderer, this.rendering).then((passes) => {
-        if (this.disposed) passes?.dispose(); else this.view.passes = passes;
-      }, (error) => console.warn('Anti-aliasing passes unavailable; drawing directly.', error));
-    }
+    this._rendering = Object.freeze({ ...rendering, renderScale: explicitScale ? rendering.renderScale : options.resolutionScale ?? rendering.renderScale });
+    this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: this._rendering.renderScale });
+    this.drawPasses = options.rendering?.passes !== false && !this.icon;
+    this.rebuildPasses();
+    // A run from the panel follows the app's Render settings while it runs; a package keeps the ones it started with.
+    if (!this.icon) this.stopLiveRendering = watchAppRendering({ href: typeof location === 'undefined' ? '' : location.href,
+      initial: { antialias: this._rendering.antialias, renderScale: this._rendering.renderScale },
+      apply: (choice) => { if (!this.disposed) this.setRendering(choice); } });
     if (this.channel && host) {
       const size = new THREE.Vector2();
       const topic = new RendererTopic(this.channel, {
@@ -1057,6 +1066,39 @@ export class Runtime {
     }));
   }
 
+  /**
+   * Changes the anti-aliasing and render scale while the app runs (the panel's Render settings during a run): the
+   * canvas is resized at the new scale and each eye's passes are rebuilt. The renderer's own multisampling is fixed when
+   * its context is created, so Auto chosen during a run on a context made without it multisamples each eye (4x) instead.
+   */
+  setRendering(choice: RenderingChoice): void {
+    const resolved = resolveRendering(choice, this._rendering);
+    const builtIn = this.renderer.getContextAttributes?.()?.antialias ?? false;
+    const next: RenderingSettings = Object.freeze(resolved.antialias === 'auto' && !this._stereo && !builtIn ? { ...resolved, samples: 4 } : resolved);
+    const previous = this._rendering;
+    if (next.antialias === previous.antialias && next.samples === previous.samples && next.filter === previous.filter && next.renderScale === previous.renderScale) return;
+    this._rendering = next;
+    if (next.renderScale !== this.view.resolutionScale) { this.view.resolutionScale = next.renderScale; this.view.applyCanvasSize(); }
+    if (next.samples !== previous.samples || next.filter !== previous.filter) this.rebuildPasses();
+    for (const listener of this.renderingListeners) listener(next);
+  }
+
+  /** Calls `listener` with the new settings whenever they change during the run; returns the unsubscribe function. */
+  onRenderingChange(listener: (settings: RenderingSettings) => void): () => void {
+    this.renderingListeners.add(listener);
+    return () => { this.renderingListeners.delete(listener); };
+  }
+
+  /** Replaces each eye's passes for the current settings; a slower earlier build never wins over a later one. */
+  private rebuildPasses(): void {
+    const generation = ++this.passesGeneration;
+    if (!this.drawPasses || !needsPasses(this._rendering)) { this.view.passes?.dispose(); this.view.passes = null; return; }
+    createEyePasses(this.renderer, this._rendering).then((passes) => {
+      if (this.disposed || generation !== this.passesGeneration) { passes?.dispose(); return; }
+      this.view.passes?.dispose(); this.view.passes = passes;
+    }, (error) => console.warn('Anti-aliasing passes unavailable; drawing directly.', error));
+  }
+
   /** The page's current performance, as reported to the host. */
   performance(): PagePerformance {
     const eye = this.view.viewSize();
@@ -1256,6 +1298,7 @@ export class Runtime {
     this.restoreContextMenu();
     this.componentPointer.clear();
     this.stopLiveCursor?.(); this.stopLiveCursor = null;
+    this.stopLiveRendering?.(); this.stopLiveRendering = null; this.renderingListeners.clear();
     this.restoreCursor();
     this.disposeShell();
     disposeObject(this.cursorObject);

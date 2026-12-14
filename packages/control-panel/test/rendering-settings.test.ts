@@ -30,8 +30,8 @@ test('Settings > Render offers exactly the runtime\'s choices with the design-sy
   assert.match(app, /if \(m\?\.kind !== 'app' \|\| isHeadset\(m\)\) return '';/);
   assert.match(app, /const locked = !!p\.readOnly/);
   // Saved only when different from the defaults, so an untouched app keeps no rendering field.
-  assert.match(app, /antialias && antialias !== 'auto' \? \{ antialias \}/);
-  assert.match(app, /m\.rendering = Object\.keys\(rendering\)\.length \? rendering : undefined;/);
+  assert.match(app, /antialias !== 'auto' \? \{ antialias \}/);
+  assert.match(app, /rendering: Object\.keys\(rendering\)\.length \? rendering : undefined/);
 });
 
 test('every run and package carries the app\'s rendering choice', () => {

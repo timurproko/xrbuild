@@ -690,6 +690,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('cache-control', 'no-store');
       return sendJson(res, 200, cursor);
     }
+    // The Render settings a running app reads live, behind the same run scope as its cursor.
+    if (is('GET', 'app-rendering')) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App rendering scope is not active');
+      const rendering = panel.appRendering(await findProject(url.searchParams.get('project')!));
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App rendering scope is not active');
+      res.setHeader('cache-control', 'no-store');
+      return sendJson(res, 200, rendering);
+    }
     if (is('GET', 'projects')) {
       const catalog = await discoverProjectCatalog(core, workspace, projects);
       const liveProjects = catalog.projects.map(record => record.project).filter(p => !isArchivedId(p.id));
@@ -810,6 +818,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (method === 'PUT' && rest.length === 1 && rest[0] === 'app-cursor') {
         if (!p.readOnly) assertWritablePath(core, projectWritableRoot(projects, p), path.join(p.dir, projectManifest(p)));
         const saved = await panel.saveAppCursor(p, await readJson<{ cursor?: unknown; cursorScale?: unknown }>(req));
+        return sendJson(res, 200, saved);
+      }
+      // The app's Render settings: saved, and also while the app runs, which reads them live.
+      if (method === 'PUT' && rest.length === 1 && rest[0] === 'app-rendering') {
+        if (!p.readOnly) assertWritablePath(core, projectWritableRoot(projects, p), path.join(p.dir, projectManifest(p)));
+        const saved = await panel.saveAppRendering(p, await readJson<{ antialias?: unknown; renderScale?: unknown }>(req));
         return sendJson(res, 200, saved);
       }
       let writable = projectWritableRoot(projects, p);
@@ -938,7 +952,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   server = http.createServer((req, res) => {
     const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? 'GET') && !/^\/api\/(?:restart|quit)\/?(?:\?|$)/.test(req.url ?? '');
     if (mutation) activeMutations++;
-    const localRead = /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/(?:component-settings|app-cursor)(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
+    const localRead = /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/(?:component-settings|app-cursor|app-rendering)(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
       || /^\/preview\//.test(req.url ?? '');
     const previewProjectionRead = /^\/api\/preview\/(?:projection|hands)(?:\?|$)/.test(req.url ?? '');
     let loopbackOrigin = '';

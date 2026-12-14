@@ -1434,7 +1434,7 @@ async function applyRuntimeSettings(p, values) {
 }
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
 // The app's cursor (Cursor, Dot, Scale) is saved, and the running app reads it live, so it stays editable too.
-const LIVE_SETTINGS = /^(?:componentSettings\.|cursor$|cursorDot$|cursorScale$)/;
+const LIVE_SETTINGS = /^(?:componentSettings\.|cursor$|cursorDot$|cursorScale$|rendering\.antialias$|rendering\.renderScale$)/;
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
  * value field is locked must not open: its choice would save without a value), and unlocks exactly what it locked
@@ -3304,7 +3304,7 @@ const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 /**
  * The RENDERING section: the app's anti-aliasing and render scale, for its browser, desktop and 3D display runs and
  * packages (a headset draws through WebXR, so headset apps have none). Unset means Auto and 100%, the runtime defaults;
- * a bundled app shows its values locked (duplicate it to change them). Saved for the next run.
+ * a bundled app shows its values locked (duplicate it to change them). Saved at once and applied live to a running app.
  */
 function renderingSettingsField(p, { divider = false } = {}) {
   const m = p.manifest;
@@ -4005,11 +4005,18 @@ async function saveSettings(p, form, changedName) {
     await loadProjects(); return;
   }
   if (changedName === 'rendering.antialias' || changedName === 'rendering.renderScale') {
-    // The app's Rendering: stored only when it differs from the runtime default (Auto, 100%), applied from the next run.
+    // The app's Render settings: stored only when they differ from the runtime default (Auto, 100%). Like the cursor they
+    // stay live during a run: saved at once, and the running app applies them within a second (watch fps in the header).
     if (p.readOnly) { renderDetail(true); return; }
-    const antialias = get('rendering.antialias'), scale = Number(get('rendering.renderScale'));
-    const rendering = { ...(antialias && antialias !== 'auto' ? { antialias } : {}), ...(Number.isFinite(scale) && scale !== 1 ? { renderScale: scale } : {}) };
-    m.rendering = Object.keys(rendering).length ? rendering : undefined;
+    const antialias = get('rendering.antialias') || 'auto', parsed = Number(get('rendering.renderScale')), renderScale = Number.isFinite(parsed) ? parsed : 1;
+    const rendering = { ...(antialias !== 'auto' ? { antialias } : {}), ...(renderScale !== 1 ? { renderScale } : {}) };
+    for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, rendering: Object.keys(rendering).length ? rendering : undefined };
+    p.manifest = { ...p.manifest, rendering: Object.keys(rendering).length ? rendering : undefined };
+    state.dirty = false;
+    renderDetailAfterPress(true);
+    await settingsWriter.entry(p.id)?.running;
+    await api('PUT', `${projectUrl(p.id)}/app-rendering`, { antialias, renderScale });
+    await loadProjects(); return;
   }
   if (changedName?.startsWith('componentSettings.')) {
     const group = p.componentGroups?.find(group => Object.keys(group.parameters).some(name => changedName === `componentSettings.${group.id}.${name}`));

@@ -33,6 +33,12 @@ app that never chose keeps rendering exactly as before.
   three.js's post-processing (render, tone mapping and output colour space, then the filter), loaded only then.
 - **Render scale** (`renderScale`, 0.5 to 2 in steps of 0.25): pixels drawn per view pixel of each eye. Above 1
   supersamples; below 1 saves GPU. When set it wins over the app's own `resolutionScale` option.
+- **Live changes:** a run started from the panel follows Render changes made while it runs (it reads
+  `/api/app-rendering` in its launch scope about once a second): the canvas is resized at the new scale and each eye's
+  passes are rebuilt, so the header's fps shows the cost at once. `runtime.setRendering(choice)` does the same from app
+  code and `runtime.onRenderingChange(listener)` reports each change. The browser's own multisampling is fixed when the
+  WebGL context is created, so Auto chosen during a run whose context has none multisamples each eye 4x until the next run.
+  Packages keep the settings they were built with.
 
 The settings arrive as launch parameters from a panel run (`app-aa`, `app-render-scale`) or in a built page
 (`__APP_RENDERING__`, stamped by packages and publications); `RuntimeOptions.rendering` gives an app's own defaults,

@@ -2,7 +2,7 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { CURSOR_SCALE, isCursorScale, isCursorStyle, renderingLaunchParameters, resolveCursorStyle } from '@app/runtime';
+import { CURSOR_SCALE, isAntialiasMode, isCursorScale, isCursorStyle, isRenderScale, renderingLaunchParameters, resolveCursorStyle, resolveRendering } from '@app/runtime';
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
@@ -2618,6 +2618,47 @@ ${target.identity.slug}`;
       }
       this.hub.send('projects-changed', { projectId: p.id });
       return { cursor, cursorScale };
+    } finally { this.settingsWrites.delete(p.id); }
+  }
+
+  /** The Render settings a running app reads live (GET /api/app-rendering): what is saved for the app now. */
+  appRendering(p: Project): { antialias: string; renderScale: number } {
+    const { antialias, renderScale } = resolveRendering(p.manifest?.rendering);
+    return { antialias, renderScale };
+  }
+
+  /**
+   * Saves an app's Render settings, also while that app runs: the run reads them live, like the cursor. Only
+   * `rendering` changes, stored only where it differs from Auto and 100%. Bundled apps keep theirs locked.
+   */
+  async saveAppRendering(p: Project, body: { antialias?: unknown; renderScale?: unknown }): Promise<{ antialias: string; renderScale: number }> {
+    if (!isAntialiasMode(body.antialias)) throw new HttpError(400, 'antialias must be one of the anti-aliasing modes');
+    if (!isRenderScale(body.renderScale)) throw new HttpError(400, 'renderScale must be 0.5 to 2 in steps of 0.25');
+    if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
+    if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its rendering');
+    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
+    const job = this.jobs.active().find(j => j.projectId === p.id);
+    if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
+    if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
+    const antialias = body.antialias, renderScale = body.renderScale;
+    this.settingsWrites.add(p.id);
+    try {
+      const write = async () => {
+        const fresh = await readProject(p.dir, p.id, p.section);
+        if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
+        const rendering = { ...(antialias !== 'auto' ? { antialias } : {}), ...(renderScale !== 1 ? { renderScale } : {}) };
+        const manifest: Manifest = { ...fresh.manifest };
+        if (Object.keys(rendering).length) manifest.rendering = rendering; else delete manifest.rendering;
+        const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
+          if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
+          throw e;
+        });
+        if (r.errors.length) throw new HttpError(400, 'invalid settings', r.errors);
+      };
+      if (this.runner.projectId === p.id) await write();
+      else await withEmbeddedProjectLock(this.repo, this.projects, p, write);
+      this.hub.send('projects-changed', { projectId: p.id });
+      return { antialias, renderScale };
     } finally { this.settingsWrites.delete(p.id); }
   }
 
