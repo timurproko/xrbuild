@@ -70,3 +70,10 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 10.1 Enable depth writes before the hands' depth clear so it works after any app material.
 - [x] 10.2 Add `handsOverScene` / `handsObject.overScene` for apps that want scene occlusion.
 - [x] 10.3 Document the layer and cover the masked-depth clear and the opt-out in tests.
+
+## 11. Item 10: a standard instruction bar, content card and gesture icons in the UI Kit
+
+- [x] 11.1 Add `GuideBar` with icon slot, tracked verb and sentence, detail sheet, Next, progress fill and animations.
+- [x] 11.2 Add `GlassCard`, the gesture icons and Label tracking/uppercase; export them with React wrappers.
+- [x] 11.3 Keep the Board and Dialog glass's background colour under their tint.
+- [x] 11.4 Show both in the UI Kit showcase (with and without progress), document them and cover them in tests.

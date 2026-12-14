@@ -50,6 +50,11 @@ because WebGL skips a depth clear while depth writes are masked off and three.js
 The Render settings were locked during a run and applied from the next one, so their cost could not be watched in the
 header's fps while the app ran.
 
+### 10. A standard instruction bar and content card
+
+Apps built their own bottom instruction cue (text, a glowing hand icon, a loose progress line), each in its own style,
+and the kit's glass panes desaturated the colour behind them, so an app overrode the Board material to keep its tint.
+
 ## What Changes
 
 ### 1. Duplicate a project
@@ -114,6 +119,13 @@ header's fps while the app ran.
 - The Render tab (renamed from Rendering) stays editable during a run; each change is saved at once and the running app
   reads it from `/api/app-rendering` within about a second, re-applying render scale and each eye's passes.
 
+### 10. A standard instruction bar and content card
+
+- The UI Kit adds `GuideBar` (a frosted pill with a gesture icon, a tracked verb over the sentence, an optional detail
+  sheet, Next button and integrated progress fill), `GlassCard` (title, wrapped body, actions) and gesture icons
+  (Press, Wipe, Grab, Rotate, Pinch), with React wrappers and the UI Kit showcase. Labels gain tracking and uppercase.
+- The Board and Dialog glass keep the background's colour under their tint (no rim desaturation).
+
 ## Capabilities
 
 ### New Capabilities
@@ -122,6 +134,7 @@ header's fps while the app ran.
 
 - `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run.
 - `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (8) keeps hands over the scene unless the app opts out; (9) re-applies them live.
+- `ui-kit-themes`: (10) adds the guide bar, glass card and gesture icons; glass panes keep the background's colour.
 
 ## Impact
 

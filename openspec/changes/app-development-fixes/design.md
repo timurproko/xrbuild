@@ -189,3 +189,18 @@ event, a run update) found no selected project and drew an empty detail pane and
    the current target and scissor, so it is per eye in stereo and inside the Render passes' targets.
 3. **Opt-out.** `RuntimeOptions.handsOverScene: false` / `handsObject.overScene = false` hides the clear mesh, so hands
    depth-test against the scene. Not a panel setting: it is the app's design choice, not a viewer's display choice.
+
+# 10. Guide bar, glass card and glass colour
+
+1. **Bar.** 72 mm tall so a 50 mm round button sits inside with 11 mm of glass; fully round ends; lifted 3 cm. The icon is
+   centred in the left end; the text block starts one bar height in. Verb 6.6 mm, 700, tracked 0.14 em, uppercase, in
+   the accent; sentence 11.2 mm, 400, in the text colour. Icons are flat line art in Lucide's box and stroke, no glow.
+2. **Progress** is a 2.8 mm channel just inside the lower edge between the round ends, its fill eased from the left; it
+   is part of the bar, not a separate line.
+3. **Themes.** Panes use the Dialog's roles, so Classic and Glass are frosted glass and Accent and Hardware their own
+   panel finish, like the Dialog. The detail sheet is rebuilt with its own resources only when its text changes.
+4. **Glass colour.** The Board and Dialog rim no longer desaturates the transmitted light (saturation 1), so the authored
+   tint and the background's colours show through; blur is unchanged.
+5. **Review 4 of item 7.** With a record, only the record decides whether a copy is unedited; history matching compares
+   whole versions of each folder, path by path, and counts deleted files as edits. A pending install is stored in the
+   record until Rebuild's install succeeds, so an interrupted install is repeated unfrozen.
