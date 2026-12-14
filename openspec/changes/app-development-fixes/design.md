@@ -1,0 +1,54 @@
+## Context
+
+One section per fix item, numbered as in the proposal. Later items append their own Context, Decisions and Risks.
+
+# 1. Duplicate a project
+
+Projects live in `projects/<section>/<folder>/` of the selected project workspace; folder names are unique across
+sections and double as the project id and `package.json` name. Embedded apps live under `embedded/projects/` (or
+their user-owned working copy) and appear in the same sections, merged case-insensitively. `copyBundledProject`
+already copies an embedded app safely (contained paths, no links, exclusive writes, portable `@app/runtime` and
+workspace libraries), but keeps only an allowlist of manifest fields and always writes to Unsorted.
+
+## Goals / Non-Goals
+
+**Goals:** one Duplicate action for workspace and embedded apps; a full copy of sources and settings; per-app
+identities that cannot collide; no build output, caches or secrets in the copy; the same refusal rules as other
+project mutations.
+
+**Non-Goals:** duplicating archived or broken projects; copying per-user run settings, packages, releases or
+publications; changing the existing `/copy` route's behaviour.
+
+## Decisions
+
+1. **Route.** `POST /api/projects/<id>/duplicate` with `{ folder, name }`, answering 201 with the new project's
+   description. The UI derives `folder` from the name exactly like New project (lower case, spaces to dashes).
+   Errors: 400 for an invalid folder or name, 409 for a taken folder (message contains "already exists"), an
+   archived/broken source, or a busy source.
+2. **Busy rule.** `panel.assertProjectIdle(source)` (running, active job for the project, update job, launch or
+   settings preparation), like Copy and other project writes. The destination is new, so no other run conflicts.
+3. **Destination.** `projects/<section>/<folder>/` of the selected project workspace, where `<section>` is the
+   source's section folder name, or `unsorted` for none. Every write passes `assertWritablePath(core, projects, …)`;
+   a workspace source must pass `assertEditableProject`, an embedded working copy is validated the way Copy does.
+   Files are written into a hidden staging folder beside the destination and renamed into place, so a failure never
+   leaves a half project in the list; an existing destination is never replaced.
+4. **What is copied.** A shared walker reuses Copy's contained, link-free traversal and exclusion list (`node_modules`,
+   `dist` when the app has a build script, `build`, `builds`, `coverage`, `.cache`, `.vite`, `.git`, `.xrb`,
+   `.artifacts`, logs, recordings, lock files, `.env*`, key/certificate/keystore files) plus `privateSigningPath`
+   matches and the manifest's recorded-hands file. Embedded sources keep Copy's portable dependency rewriting.
+5. **Identity.** The whole manifest is kept (workspace sources) or the full manifest minus machine-local fields
+   (embedded), then: `name` = the new display name; for every `plugins.<platform>` section that has package identity
+   fields, `title` = the new name, `lastPackaged` removed, `version` reset to the packager's starting version, and
+   `id` re-derived with the packager's title-to-ID rule or removed when the packager declares none (the form then
+   asks for it); `publication` removed (its route is unique per app); `package.json` `name` = the folder. Unknown
+   per-app identities therefore never survive silently. The manifest is validated before anything is written.
+6. **UI.** `Duplicate…` sits after Rename in the row menu, hidden for archived projects and broken manifests. It uses
+   `ask()` with title "Duplicate project", the New project field and hint, a prefilled `<name> copy`, and maps 409
+   "already exists" to "A project with this name already exists." On success it selects the new project.
+
+## Risks / Trade-offs
+
+- A packager without a title-to-ID rule leaves the ID empty: the copy cannot be packaged until the user sets one.
+  That is deliberate; keeping the old ID would silently collide.
+- Embedded apps with private plugin settings: those settings are kept in the manifest as they are for a Copy's
+  source; only identity fields change.

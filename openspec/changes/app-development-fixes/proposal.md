@@ -1,0 +1,40 @@
+## Why
+
+This change collects the control panel fixes found while developing a new app on top of an existing one. Each fix
+is one numbered item below and one task group in `tasks.md`; later fixes are appended as new items to this change.
+
+### 1. Duplicate a project
+
+Starting a new app from an existing one today means copying its folder by hand and then hunting down every field
+that must differ per app: the manifest name, the package name, the station package ID, the publication route.
+A missed one makes two apps collide when packaged or published. Embedded (bundled) apps can only be copied through
+an internal endpoint that drops most settings and always lands in Unsorted.
+
+## What Changes
+
+### 1. Duplicate a project
+
+- The project row menu gains **Duplicate…**. It asks for the new project's name with the same field, hint,
+  validation and "already exists" feedback as **New project**, then selects the new project.
+- A new `POST /api/projects/<id>/duplicate` route copies a live workspace or embedded app into the selected
+  project workspace, as a new project in the source's section (Unsorted when it has none), with its own folder.
+- The copy keeps the app's sources and settings but gets its own identity: manifest name, `package.json` name,
+  the platform package title and ID (re-derived where the packager declares a title-to-ID rule, otherwise cleared
+  for the user to fill in), and no packaging history or publication route.
+- Build output, dependency folders, caches, logs, recordings, environment files and signing identities are not
+  copied.
+- Duplication is refused while the source app is running, has an active job or an update runs, and follows the
+  existing writable-path and editable-project checks. Archived and broken projects are not offered.
+
+## Capabilities
+
+### New Capabilities
+
+### Modified Capabilities
+
+- `control-panel`: (1) adds duplicating a project from the project row menu.
+
+## Impact
+
+- Item 1: `packages/control-panel/src/` (new duplicate module, server route), `packages/control-panel/ui/` (menu entry and
+  dialog), control-panel tests. No manifest schema, plugin API or packager contract change.
