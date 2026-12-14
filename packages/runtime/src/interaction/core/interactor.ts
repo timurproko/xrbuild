@@ -496,8 +496,12 @@ export class Interactor {
     // Targets are pressed and released by the primary button only; the right and middle buttons are app input of their
     // own (Runtime.onMouseButton) and never take or release a target. Hand-derived pointers always press as primary.
     const primary = (e: PointerEvent) => !!pointerProvenance(e) || (e.button ?? 0) === 0;
+    // Whether the real mouse's primary button is down: browsers send a press or release of one button while another is
+    // held as a pointermove (a chord), so moves change it too. Hand-derived pointers press through pointerdown only.
+    let primaryHeld = false;
     const down = (e: PointerEvent) => {
       if (!accept(e)) return;
+      if (primary(e) && !pointerProvenance(e)) primaryHeld = true;
       const r = ray(e), captured = interact && primary(e) && this.pointerDown(r);
       if (captured) { heldByHand = !!pointerProvenance(e); canvas.setPointerCapture(e.pointerId); }
       observe?.('pointerdown', r, e, captured);
@@ -508,8 +512,17 @@ export class Interactor {
       // Hand-only component observation must not enable Mouse targets, cursor or capture.
       if (!interact) { observe?.('pointermove', r, e, false); return; }
       this.pointerMove(r);
-      // The primary button released while another stays held arrives as a move (a chord): release the target then.
-      if (e.button === 0 && !((e.buttons ?? 0) & 1) && this.captures.has(MOUSE_ID) && !heldByHand) this.pointerUp();
+      // The primary button pressed or released while another stays held arrives as a move (a chord): press or release then.
+      if (e.button === 0 && !pointerProvenance(e)) {
+        const held = ((e.buttons ?? 0) & 1) !== 0;
+        if (held && !primaryHeld) {
+          primaryHeld = true;
+          if (!this.captures.has(MOUSE_ID) && this.pointerDown(r)) { heldByHand = false; canvas.setPointerCapture(e.pointerId); }
+        } else if (!held && primaryHeld) {
+          primaryHeld = false;
+          if (this.captures.has(MOUSE_ID) && !heldByHand) this.pointerUp();
+        }
+      }
       const m = this.ray(MOUSE_ID, 'mouse');
       if (!this.captures.has(MOUSE_ID)) {
         const hit = this.pick(m.ray!);
@@ -523,6 +536,7 @@ export class Interactor {
     const up = (e: PointerEvent) => {
       if (!accept(e)) return;
       const captured = interact && this.captures.has(MOUSE_ID);
+      if (!pointerProvenance(e) && !((e.buttons ?? 0) & 1)) primaryHeld = false;
       if (interact && primary(e)) this.pointerUp();
       observe?.('pointerup', ray(e), e, captured);
     };
@@ -530,6 +544,7 @@ export class Interactor {
       if (!accept(e)) return;
       const captured = interact && this.captures.has(MOUSE_ID);
       const owned = !captured || heldByHand === !!pointerProvenance(e);
+      if (!pointerProvenance(e)) primaryHeld = false;
       if (interact && owned) this.pointerCancel();
       if (owned) observe?.('pointercancel', ray(e), e, captured);
     };

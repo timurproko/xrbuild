@@ -208,6 +208,7 @@ export class Runtime {
   private unbindMouse: (() => void) | null = null;
   private readonly mouseButtonListeners = new Set<MouseButtonListener>();
   private readonly mouseButtons = new MouseButtonTracker();
+  private lastMouseRay: THREE.Ray | null = null;
   private readonly restoreContextMenu: () => void;
   private resumeCover: HTMLElement | null;
   private disposed = false;
@@ -838,6 +839,11 @@ export class Runtime {
   /** Mouse buttons held now, by name. */
   get mouseButtonsHeld(): MouseButtonName[] { return this.mouseButtons.held; }
 
+  /** A real mouse's pointer event while Mouse input is on: not a hand-derived pointer, touch or pen. */
+  private realMouse(event: PointerEvent): boolean {
+    return this.mouseEnabled && !pointerProvenance(event) && (!event.pointerType || event.pointerType === 'mouse');
+  }
+
   private mouseButtonChanges(buttons: number, ray: THREE.Ray, event: PointerEvent, rect: DOMRect): void {
     const changes = this.mouseButtons.update(buttons);
     if (!changes.length) return;
@@ -877,12 +883,24 @@ export class Runtime {
       observe: (type, ray, event, blocked) => {
         const rect = this.renderer.domElement.getBoundingClientRect();
         this.componentPointer.dispatch(type, ray, event, blocked, rect);
-        if (this.mouseEnabled && !pointerProvenance(event) && type !== 'click' && type !== 'pointerleave') this.mouseButtonChanges(type === 'pointercancel' ? 0 : event.buttons, ray, event, rect);
+        if (type !== 'click' && type !== 'pointerleave' && this.realMouse(event)) { this.lastMouseRay = ray; this.mouseButtonChanges(type === 'pointercancel' ? 0 : event.buttons, ray, event, rect); }
       },
     });
+    // A button released (or the pointer cancelled) off the canvas never reaches it: hear that on the document while an
+    // app button is held, so onMouseButton reports the release and mouseButtonsHeld never stays stuck.
+    const canvas = this.renderer.domElement, doc = canvas.ownerDocument as EventTarget | null | undefined;
+    const outside = (event: Event) => {
+      const e = event as PointerEvent, target = e.target as Node | null;
+      if (!this.mouseButtons.held.length || !this.realMouse(e) || target === canvas || (target && canvas.contains?.(target))) return;
+      this.mouseButtonChanges(e.type === 'pointercancel' ? 0 : e.buttons ?? 0, this.lastMouseRay ?? new THREE.Ray(), e, canvas.getBoundingClientRect());
+    };
+    doc?.addEventListener?.('pointerup', outside, true);
+    doc?.addEventListener?.('pointercancel', outside, true);
     const release = () => {
       if (this.unbindMouse !== release) return;
       unbind();
+      doc?.removeEventListener?.('pointerup', outside, true);
+      doc?.removeEventListener?.('pointercancel', outside, true);
       this.mouseButtons.update(0);
       this.unbindMouse = null;
       this.nativeRecordedInput?.refreshSupport(); // the replay surface is gone: refuse rather than deliver nowhere

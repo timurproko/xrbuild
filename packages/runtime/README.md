@@ -40,8 +40,10 @@ const off = app.runtime.onMouseButton(({ type, button, buttons, u, v, ray }) => 
 `u`, `v` are the canvas position (0..1 from the top left) and `ray` the world pick ray the targets use; `event` is the
 pointer event. Buttons are read from each event's `buttons` mask, so a second button pressed or released while
 another is held (a chord, which browsers send as a pointer move) is reported too. `runtime.mouseButtonsHeld` gives the
-buttons held now. Events need Mouse input enabled for the app and the mouse bound (`createApp` binds it); hand-derived
-pointers and disabled Mouse input report none. Recorded mouse replay delivers its buttons through the same events.
+buttons held now. A button released off the app surface is still reported (the runtime listens on the document while
+a button is held), so no button stays stuck. A left press that arrives as a chord (another button held) presses UI
+targets like a plain left press. Events need Mouse input enabled for the app and the mouse bound (`createApp` binds
+it); only a real mouse reports buttons: hand-derived pointers, touch and pen keep their interaction route but report none. Recorded mouse replay delivers its buttons through the same events.
 
 ## Controllers in a headset session
 

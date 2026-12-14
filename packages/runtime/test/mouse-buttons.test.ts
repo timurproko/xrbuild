@@ -110,3 +110,76 @@ test('apps hear each mouse button by name through runtime.onMouseButton, and the
     if (original.height === undefined) delete g.innerHeight; else g.innerHeight = original.height;
   }
 });
+
+test('a left press arriving as a chord move presses and releases interaction targets (right held first)', () => {
+  const ix = new Interactor(), target = ix.add(new VolumeTarget(new THREE.Object3D(), { radius: .5 })), events: string[] = [];
+  target.on(e => events.push(`${e.type}${e.reason ? ':' + e.reason : ''}`));
+  const c = canvas();
+  ix.bindMouse(c as unknown as HTMLElement, () => new THREE.Ray(new THREE.Vector3(0, 0, 5), new THREE.Vector3(0, 0, -1)));
+  c.fire('pointerdown', { button: 2, buttons: 2 });
+  c.fire('pointermove', { button: 0, buttons: 3 });
+  assert.ok(events.some(e => e.startsWith('start')), `chorded left press takes the target: ${events}`);
+  c.fire('pointermove', { button: 0, buttons: 2 });
+  assert.ok(events.includes('end:release'), `chorded left release ends it: ${events}`);
+  c.fire('pointerup', { button: 2, buttons: 0 });
+  assert.equal(events.filter(e => e.startsWith('start')).length, 1);
+});
+
+function appFixture() {
+  const g = globalThis as typeof globalThis & Record<string, unknown>;
+  const original = { width: g.innerWidth, height: g.innerHeight };
+  Object.assign(g, { innerWidth: 100, innerHeight: 100 });
+  const listeners = new Map<string, ((event: any) => void)[]>(), doc = new EventTarget();
+  const element = {
+    style: {}, ownerDocument: doc,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+    addEventListener(type: string, fn: (e: any) => void) { listeners.set(type, [...listeners.get(type) ?? [], fn]); },
+    removeEventListener(type: string, fn: (e: any) => void) { listeners.set(type, (listeners.get(type) ?? []).filter(f => f !== fn)); },
+    setPointerCapture() {},
+    fire(type: string, init: Record<string, unknown>) { for (const fn of listeners.get(type) ?? []) fn({ type, pointerId: 1, pointerType: 'mouse', clientX: 50, clientY: 50, ...init }); },
+  };
+  const renderer = {
+    domElement: element, xr: { isPresenting: false, enabled: false, getSession: () => null },
+    setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer;
+  const app = createApp(renderer, { runtime: { pointer: false }, autoStart: false });
+  app.runtime.render(app.scene, app.camera);
+  const heard: string[] = [];
+  app.runtime.onMouseButton(e => heard.push(`${e.type}:${e.button}`));
+  return { element, doc, app, heard, dispose() {
+    app.dispose();
+    if (original.width === undefined) delete g.innerWidth; else g.innerWidth = original.width;
+    if (original.height === undefined) delete g.innerHeight; else g.innerHeight = original.height;
+  } };
+}
+const outsideEvent = (type: string, init: Record<string, unknown>) => Object.assign(new Event(type), { pointerId: 1, pointerType: 'mouse', clientX: 150, clientY: 50, ...init });
+
+test('a right button released off the canvas is still reported, so no button stays held', () => {
+  const f = appFixture();
+  try {
+    f.element.fire('pointerdown', { button: 2, buttons: 2 });
+    f.element.fire('pointerleave', { button: -1, buttons: 2 });
+    assert.deepEqual(f.app.runtime.mouseButtonsHeld, ['right']);
+    f.doc.dispatchEvent(outsideEvent('pointerup', { button: 2, buttons: 0 }));
+    assert.deepEqual(f.app.runtime.mouseButtonsHeld, []);
+    assert.deepEqual(f.heard, ['down:right', 'up:right']);
+    // A cancel off the canvas releases everything held too; with nothing held the document is ignored.
+    f.element.fire('pointerdown', { button: 1, buttons: 4 });
+    f.doc.dispatchEvent(outsideEvent('pointercancel', { button: -1, buttons: 4 }));
+    f.doc.dispatchEvent(outsideEvent('pointerup', { button: 1, buttons: 0 }));
+    assert.deepEqual(f.heard, ['down:right', 'up:right', 'down:middle', 'up:middle']);
+  } finally { f.dispose(); }
+});
+
+test('touch and pen pointers report no mouse buttons', () => {
+  const f = appFixture();
+  try {
+    for (const pointerType of ['touch', 'pen']) {
+      f.element.fire('pointerdown', { pointerType, button: 0, buttons: 1 });
+      f.element.fire('pointerup', { pointerType, button: 0, buttons: 0 });
+    }
+    assert.deepEqual(f.heard, []);
+    f.element.fire('pointerdown', { button: 0, buttons: 1 }); f.element.fire('pointerup', { button: 0, buttons: 0 });
+    assert.deepEqual(f.heard, ['down:left', 'up:left']);
+  } finally { f.dispose(); }
+});
