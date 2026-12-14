@@ -54,7 +54,8 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(style, /\.project-hero-top \{/, 'the app icon and name live in the header, not a title row in the card');
   assert.match(design, /\.xrb-tabs\.xrb-tabs-compact/);
   assert.match(app, /setAppRunOption\(edit\.preference\.name, p, edit\.preference\.value\)/);
-  assert.match(app, /setAppRunOption\('flat', p, !preference\.value\)/);
+  // Item 31: a live view switch that fails is temporary like any run-time change, so it never saves the camera choice.
+  assert.doesNotMatch(app, /setAppRunOption\('flat', p, !preference\.value\)/);
   assert.doesNotMatch(app, /removeItem\(legacyRunOptionKey\('flat'/);
   assert.match(app, /displayOptions \? `<div class="settings-tools"><span class="display-options">\$\{displayOptions\}/);
   assert.match(app, /const manifestButton = `[\s\S]*id="project-tools"[\s\S]*aria-label="Project tools"[\s\S]*iconSvg\('more-vertical'\)/);
