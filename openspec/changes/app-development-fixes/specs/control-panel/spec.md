@@ -101,6 +101,16 @@ it runs fullscreen in the native host; pressing it SHALL end the host process.
 - **WHEN** the app runs in a browser or in a windowed desktop run with Close button on
 - **THEN** no close X is shown
 
+### Requirement: Restart is one continuous transition
+
+A panel Restart SHALL keep its Restarting dialog visible from the moment it starts until the reloaded page is fully
+ready, and SHALL NOT show a separate Loading state or a partly loaded page in between.
+
+#### Scenario: Restarting gives way to the ready page
+
+- **WHEN** the user restarts the panel and the new page's data is still loading after the reload
+- **THEN** the same Restarting dialog stays up, no Loading card shows, and the dialog goes once the page is ready
+
 ### Requirement: The Camera switch names its positions
 
 The Desktop and Browser Run views SHALL label the orthographic/perspective switch Camera and show one fixed muted,

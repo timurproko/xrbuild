@@ -149,3 +149,8 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 
 - [x] 22.1 Add the close X to the runtime from the launcher return control, shown only in a fullscreen native host, closing through the host.
 - [x] 22.2 Add Debug > Close button per app, saved in the app, passed to runs and stamped into packages, with docs and tests.
+
+## 23. Item 23: Restart is one continuous transition
+
+- [x] 23.1 Keep Restarting up through the reload and hand it to the reloaded page until that page is ready, with no Loading in between.
+- [x] 23.2 Cover the handoff with a browser test.

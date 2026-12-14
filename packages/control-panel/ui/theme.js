@@ -5,6 +5,21 @@
     if (event.target instanceof HTMLLinkElement && event.target.hasAttribute('data-xrb-fonts')) event.target.media = 'all';
   }, true);
   const root = document.documentElement, key = 'panel.theme';
+  // A Restart that reloads this page hands its Restarting dialog over (page-loading.js): until the page shows that dialog,
+  // nothing else of it is painted, so the old page's dialog gives way straight to the same dialog and then the ready page.
+  try {
+    const at = Number(sessionStorage.getItem('panel.restartHandoff'));
+    if (at > 0 && Date.now() - at < 120000) {
+      root.dataset.restartHandoff = '';
+      const style = document.createElement('style');
+      style.textContent = 'html[data-restart-handoff] body > :not(dialog[data-xrb-restart-handoff]) { visibility: hidden !important; }';
+      (document.head ?? root).append(style);
+      const release = () => { delete root.dataset.restartHandoff; style.remove(); };
+      // A page without delayed loading never takes the handoff: show it as soon as it is parsed; never hide longer than 20 s.
+      document.addEventListener('DOMContentLoaded', () => { if (!document.querySelector('[data-page-content]')) release(); }, { once: true });
+      setTimeout(release, 20000);
+    }
+  } catch {}
   const normalize = value => ['light', 'dark'].includes(value) ? value : 'system';
   const apply = value => {
     const theme = normalize(value);

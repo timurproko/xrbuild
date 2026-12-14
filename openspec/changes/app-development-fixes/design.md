@@ -362,3 +362,14 @@ station agent relaunches it.
 4. **Settings.** Debug > Close button per app, off by default, saved as the manifest's `closeButton` (a bundled app: a
    personal run-settings override). Runs pass `app-close-button=1|0`; packages stamp `__APP_SHELL__` into their page;
    the app's `RuntimeOptions.closeButton` is the fallback. No native host change is needed.
+
+# 23. Restart is one continuous transition (item 23)
+
+Before: Restarting over the old page, the dialog closed, the page reloaded and showed a second Loading state.
+1. **Old page.** Once the fresh panel answers, the page is fetched from it once (warm), the dialog stays open, a
+   session mark (`panel.restartHandoff`, used once, valid two minutes) is set and the document is replaced.
+2. **Before first paint.** `theme.js` (synchronous in every page head) sees the mark and hides everything of the page
+   but the handoff dialog, so nothing half-loaded is painted (and the browser keeps the old frame until there is content).
+3. **Reloaded page.** `page-loading.js` takes the mark and shows the same Restarting dialog instead of the delayed
+   Loading card; it drops the dialog when the page is ready by the same rule that hides Loading (content released,
+   document loaded, images and fonts settled). A page without delayed loading shows at once; 20 s is the failsafe.
