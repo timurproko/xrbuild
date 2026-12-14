@@ -77,3 +77,10 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 11.2 Add `GlassCard`, the gesture icons and Label tracking/uppercase; export them with React wrappers.
 - [x] 11.3 Keep the Board and Dialog glass's background colour under their tint.
 - [x] 11.4 Show both in the UI Kit showcase (with and without progress), document them and cover them in tests.
+
+## 12. Item 11: Rebuild always brings the latest core into the app
+
+- [x] 12.1 Refresh every differing core copy on Rebuild; move an edited copy to a timestamped backup and log files and backup.
+- [x] 12.2 Remove Replace with core runtime from the row menu, the client and the server route.
+- [x] 12.3 Leave backups out of installs, Copy, Duplicate, embedded inputs and packages.
+- [x] 12.4 Update docs and OpenSpec, and cover backup, log, exclusions and the menu in tests.

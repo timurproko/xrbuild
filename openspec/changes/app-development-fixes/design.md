@@ -161,9 +161,11 @@ event, a run update) found no selected project and drew an empty detail pane and
 2. **Unedited or edited.** A copy equal to what this core writes is current. Otherwise it is unedited when it matches the
    hashes in `.app-core-copies.json` (written by the last refresh), or when every file is content the core's git history
    held there (blob ids, CRLF-normalised; `package.json` compared as rewritten). Anything else, or a link, is an edit.
-3. **Refresh.** Edits refuse the whole Rebuild before any write (409, files named) unless Replace with core runtime.
+3. **Refresh.** Every copy that differs is refreshed (item 11 removed the refusal and Replace with core runtime).
    Each copy is written as new files in a sibling folder and swapped in by rename, so nothing is written through a hard
-   link; the old folder is removed. The record is replaced the same way. Changed dependency declarations unfreeze the
+   link; the old folder is removed, or, for an edited copy, kept as `<copy>.backup-YYYYMMDD-HHMMSS` (a `-2`… suffix when
+   taken; its `node_modules` removed) and named in the log with the edited files. Installs (package-graph walk), Copy,
+   Duplicate, embedded inputs and source payloads skip `*.backup-<stamp>` folders (`core-copy-backup.ts`). The record is replaced the same way. Changed dependency declarations unfreeze the
    lockfile for that install. Rebuild already reinstalls and clears the dev server's dependency cache.
 4. **Scope.** Workspace apps only; bundled apps follow the core live. Dev runs do not refresh: Rebuild is the action.
 

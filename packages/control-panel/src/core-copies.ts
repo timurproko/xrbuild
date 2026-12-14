@@ -1,12 +1,13 @@
 // Core-provided copies in a workspace app (core-copies): the runtime (`runtime/`, `"@app/runtime": "file:./runtime"`)
 // and the component libraries Copy and Duplicate vendor (`libraries/<name>`, `file:./libraries/<name>`). Rebuild
-// refreshes a stale copy from this core; a copy with the app's own edits is never overwritten unless the person asks.
+// brings every copy that differs to this core's version; a copy with the app's own edits is first moved to a backup.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { appRuntimeBytes, isRuntimeFile } from './app-runtime.ts';
+import { backupStamp } from './core-copy-backup.ts';
 import { buildInventory } from './embedded-inputs.ts';
 import { containedPath } from './extension-catalog.ts';
 import { assertWritablePath } from './project-access.ts';
@@ -235,20 +236,25 @@ export async function coreCopyStatus(core: string, p: Project, copies: CoreCopy[
 
 const dependencyGroups = (bytes: Buffer | undefined) => { const json = bytes && parse(bytes) as Record<string, unknown> | undefined; return JSON.stringify(sorted(DEPENDENCY_GROUPS.map((group) => json?.[group] ?? null))); };
 
-export interface RefreshResult { refreshed: string[]; dependenciesChanged: boolean }
-/**
- * Refreshes stale (and, with `replace`, edited) copies from this core. Each copy is written as new files in a fresh
- * folder beside it and swapped in by renaming, so nothing is written through a hard link into the old copy or into
- * node_modules. Edited copies refuse the whole refresh before any write unless `replace` is set.
- */
-export async function refreshCoreCopies(core: string, owner: string, p: Project, log: (line: string) => void, { replace = false } = {}): Promise<RefreshResult> {
-  const copies = await appCoreCopies(core, p), status = await coreCopyStatus(core, p, copies);
-  const edited = status.filter((item) => item.state === 'edited');
-  if (edited.length && !replace) {
-    const detail = edited.map((item) => `${item.copy.folder}/ (${item.edited.slice(0, 5).join(', ')}${item.edited.length > 5 ? `, and ${item.edited.length - 5} more` : ''})`).join('; ');
-    throw Object.assign(new Error(`This app's copy of the core ${edited.map((item) => item.copy.folder).join(' and ')} has changes of its own: ${detail}. Rebuild left it as it is. To discard those changes and use this core's version, choose Replace with core runtime in the app's menu.`), { status: 409, code: 'core-copy-edited' });
+export interface RefreshResult { refreshed: string[]; dependenciesChanged: boolean; backups: string[] }
+const listed = (files: string[]) => `${files.slice(0, 8).join(', ')}${files.length > 8 ? `, and ${files.length - 8} more` : ''}`;
+/** A free backup folder beside `root`: `<root>.backup-YYYYMMDD-HHMMSS`, with `-2`, `-3`… when that name is taken. */
+async function backupFolder(root: string): Promise<string> {
+  const base = `${root}.backup-${backupStamp()}`;
+  for (let n = 1; ; n++) {
+    const candidate = n === 1 ? base : `${base}-${n}`;
+    if (!await fs.lstat(candidate).then(() => true, () => false)) return candidate;
   }
-  const record = await readRecord(p), refreshed: string[] = [];
+}
+/**
+ * Brings every copy that differs from this core to this core's version (Rebuild always does). Each copy is written as
+ * new files in a fresh folder beside it and swapped in by renaming, so nothing is written through a hard link into the
+ * old copy or into node_modules. A copy holding the app's own edits is not discarded: the old folder is kept as a
+ * timestamped backup beside it (core-copy-backup.ts), and the log names the edited files and the backup.
+ */
+export async function refreshCoreCopies(core: string, owner: string, p: Project, log: (line: string) => void): Promise<RefreshResult> {
+  const copies = await appCoreCopies(core, p), status = await coreCopyStatus(core, p, copies);
+  const record = await readRecord(p), refreshed: string[] = [], backups: string[] = [];
   // An earlier refresh whose install did not finish: install again, unfrozen if that one needed it.
   let dependenciesChanged = record.pendingInstall?.unfrozen ?? false;
   if (record.pendingInstall) log('An earlier Rebuild refreshed the core copies but its install did not finish; installing again.');
@@ -257,8 +263,10 @@ export async function refreshCoreCopies(core: string, owner: string, p: Project,
     if (item.state === 'current') { log(`${copy.folder}/ is current with this core.`); record.copies[copy.folder] = { source: copy.source, files: Object.fromEntries([...copy.expected].map(([file, bytes]) => [file, sha256(bytes)])) }; continue; }
     if (item.state === 'missing') { log(`${copy.folder}/ is missing; Rebuild does not create it (declared as ${copy.name}).`); continue; }
     const root = path.join(p.dir, ...copy.folder.split('/')), stamp = randomUUID().slice(0, 8);
-    const fresh = `${root}.refresh-${stamp}`, old = `${root}.old-${stamp}`;
+    const edited = item.state === 'edited';
+    const fresh = `${root}.refresh-${stamp}`, old = edited ? await backupFolder(root) : `${root}.old-${stamp}`;
     assertWritablePath(core, owner, root); assertWritablePath(core, owner, fresh); assertWritablePath(core, owner, old);
+    if (edited) log(`${copy.folder}/ has changes of its own (${listed(item.edited)}); replacing it with this core's version and keeping the old copy as ${path.relative(p.dir, old).split(path.sep).join('/')}/.`);
     const before = await copyFiles(root);
     dependenciesChanged ||= dependencyGroups(before.files.get('package.json')) !== dependencyGroups(copy.expected.get('package.json'));
     await fs.mkdir(fresh);
@@ -276,15 +284,18 @@ export async function refreshCoreCopies(core: string, owner: string, p: Project,
       throw code === 'EPERM' || code === 'EBUSY' || code === 'EACCES'
         ? Object.assign(new Error(`${copy.folder}/ is in use (${code}); stop the app and close programs using its files, then Rebuild again.`), { status: 409 }) : error;
     }
-    await fs.rm(old, { recursive: true, force: true });
+    // The backup keeps the app's files; its installed dependencies are generated and left out.
+    if (edited) { await fs.rm(path.join(old, 'node_modules'), { recursive: true, force: true }); backups.push(path.relative(p.dir, old).split(path.sep).join('/')); }
+    else await fs.rm(old, { recursive: true, force: true });
     const added = [...copy.expected.keys()].filter((file) => !before.files.has(file)).length;
     const removed = [...before.files.keys()].filter((file) => !copy.expected.has(file)).length;
     const changed = [...copy.expected].filter(([file, bytes]) => before.files.has(file) && !before.files.get(file)!.equals(bytes)).length;
-    log(`Refreshed ${copy.folder}/ from this core's ${copy.source} (${item.state === 'edited' ? 'replacing the app\'s changes to ' + item.edited.length + ' files, ' : ''}${changed} changed, ${added} added, ${removed} removed).`);
+    log(`Refreshed ${copy.folder}/ from this core's ${copy.source} (${changed} changed, ${added} added, ${removed} removed).`);
+    if (edited) log(`Backup of ${copy.folder}/ with the app's own changes: ${backups.at(-1)}/ (Rebuild, Duplicate and packages leave it out; copy back what you need, then delete it).`);
     record.copies[copy.folder] = { source: copy.source, files: Object.fromEntries([...copy.expected].map(([file, bytes]) => [file, sha256(bytes)])) };
     refreshed.push(copy.folder);
   }
   if (refreshed.length || record.pendingInstall) record.pendingInstall = { unfrozen: dependenciesChanged };
   if (status.length) await writeRecord(core, owner, p, record);
-  return { refreshed, dependenciesChanged };
+  return { refreshed, dependenciesChanged, backups };
 }

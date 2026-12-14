@@ -10,6 +10,7 @@ import { privateSigningPath } from './private-signing-path.ts';
 import { PROJECT_FOLDER } from './workspace.ts';
 import { copyAppRuntime } from './app-runtime.ts';
 import { buildInventory } from './embedded-inputs.ts';
+import { isCoreCopyBackup } from './core-copy-backup.ts';
 
 /** Project-owned asset/directory, including its complete parent chain. */
 export async function projectPath(p: Project, relative: string): Promise<string> {
@@ -51,7 +52,7 @@ export async function packagedProjectEntry(p: Project): Promise<string> {
 const OMIT = new Set(['.git', '.gitmodules', '.xrb', '.xrbuild', '.artifacts', '.cache', '.vite', '.vscode', '.idea', 'node_modules', 'build', 'builds', 'coverage', 'config', 'recordings', 'logs', 'third_party', '.npmrc', '.pnpmfile.cjs', 'pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'jsconfig.json', 'xrb-panel.json', 'xrb-plugins.json', 'xrb-app.json']);
 const omitted = (name: string, hasBuild: boolean) => {
   const lower = name.toLowerCase();
-  return OMIT.has(lower) || lower === 'dist' && hasBuild || lower.startsWith('.env') || /\.(?:pem|key|pfx|p12|jks|keystore|log|zip)$/i.test(name);
+  return OMIT.has(lower) || isCoreCopyBackup(name) || lower === 'dist' && hasBuild || lower.startsWith('.env') || /\.(?:pem|key|pfx|p12|jks|keystore|log|zip)$/i.test(name);
 };
 
 /** Deliberately allowlist portable fields: future/unknown identity or machine fields must not leak into a new app. */
@@ -141,13 +142,13 @@ export async function duplicateProject(core: string, projects: string, p: Projec
 const GENERATED_ANYWHERE = new Set(['node_modules', '.git', '.cache', '.vite', '.xrb', '.artifacts']);
 const GENERATED_AT_ROOT = new Set(['build', 'builds', 'coverage', 'recordings', 'logs', '.xrbuild']);
 
-/** What Duplicate skips: dependencies, caches, logs, env and key files, and a build-backed app's declared output. */
+/** What Duplicate skips: dependencies, caches, logs, env and key files, core-copy backups, and a build-backed app's declared output. */
 export function duplicateSkip(manifest: Manifest): (relative: string, name: string) => boolean {
   const built = !!manifest.scripts?.build;
   const output = built ? path.posix.normalize((manifest.entry ?? defaultEntry(manifest.kind)).replaceAll('\\', '/')).replace(/\/+$/, '').toLowerCase() : null;
   return (relative, name) => {
     const lower = name.toLowerCase(), next = (relative ? `${relative}/${name}` : name).toLowerCase();
-    return GENERATED_ANYWHERE.has(lower) || !relative && (GENERATED_AT_ROOT.has(lower) || built && lower === 'dist')
+    return GENERATED_ANYWHERE.has(lower) || isCoreCopyBackup(name) || !relative && (GENERATED_AT_ROOT.has(lower) || built && lower === 'dist')
       || lower.startsWith('.env') || /\.(?:log|pem|key|pfx|p12)$/i.test(name)
       || !!output && output !== '.' && next === output;
   };

@@ -115,8 +115,9 @@ store them in the app's manifest only when they differ from the defaults, and ca
 
 ### Requirement: Rebuild refreshes a workspace app's core copies
 
-Rebuild of a workspace app SHALL first refresh its unedited copies of the core runtime and component libraries from
-this core, log what changed and then build, and SHALL refuse, before any write, a copy that holds the app's own changes.
+Rebuild of a workspace app SHALL first bring every copy of the core runtime and component libraries that differs from
+this core to this core's version, log what changed and then build. A copy holding the app's own changes SHALL be moved
+to a timestamped backup beside it first, and the log SHALL name the changed files and the backup.
 
 #### Scenario: A stale copy is refreshed
 
@@ -124,13 +125,23 @@ this core, log what changed and then build, and SHALL refuse, before any write, 
 - **WHEN** the user chooses Rebuild
 - **THEN** `runtime/` matches this core's runtime, the job log says what changed, and the app is built with it
 
-#### Scenario: An edited copy is kept until the user replaces it
+#### Scenario: An edited copy is backed up and replaced
 
 - **GIVEN** a workspace app whose `runtime/` holds a change of its own
 - **WHEN** the user chooses Rebuild
-- **THEN** Rebuild fails naming the changed files and offers Replace with core runtime, and nothing is written
-- **WHEN** the user then chooses Replace with core runtime
-- **THEN** the copy is replaced with this core's runtime and the app is rebuilt
+- **THEN** the old copy is moved to `runtime.backup-YYYYMMDD-HHMMSS/`, `runtime/` matches this core's runtime, the job
+  log names the changed files and the backup, and the app is rebuilt
+
+#### Scenario: The row menu has no separate replace command
+
+- **WHEN** the user opens a workspace app's row menu
+- **THEN** it offers Rebuild and no Replace with core runtime entry
+
+#### Scenario: Backups stay out of builds and copies
+
+- **GIVEN** a workspace app holding a `runtime.backup-YYYYMMDD-HHMMSS/` folder
+- **WHEN** the user installs, duplicates or packages the app
+- **THEN** the backup folder is not installed, copied or packaged
 
 ### Requirement: Render settings apply live during a run
 

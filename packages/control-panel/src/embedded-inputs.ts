@@ -11,9 +11,10 @@ import type { JobContext } from './jobs.ts';
 import { readOwnedLock, takeOwnedLock } from './owned-lock.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assertAppRuntime, copyAppRuntime, RUNTIME_PACKAGE } from './app-runtime.ts';
+import { isCoreCopyBackup } from './core-copy-backup.ts';
 
 const OMIT = new Set(['.app-runtime', '.git', '.gitmodules', '.xrbuild', '.artifacts', '.xrb', 'node_modules', 'dist', 'build', 'builds', 'coverage', '.cache', '.vite', 'recordings', 'logs', 'third_party']);
-const omit = (name: string) => OMIT.has(name.toLowerCase()) || /^\.xrb-manifest-.*\.tmp$/i.test(name) || /^\.env(?:\.|$)/i.test(name) || /\.(?:pem|key|pfx|p12|jks|keystore|log)$/i.test(name);
+const omit = (name: string) => OMIT.has(name.toLowerCase()) || isCoreCopyBackup(name) || /^\.xrb-manifest-.*\.tmp$/i.test(name) || /^\.env(?:\.|$)/i.test(name) || /\.(?:pem|key|pfx|p12|jks|keystore|log)$/i.test(name);
 export const inputHash = (value: string) => createHash('sha256').update(value).digest('hex');
 export const scriptName = (value: unknown): value is string => typeof value === 'string' && /^\w[\w:.-]*$/.test(value);
 export function outputDirectory(entry: unknown): asserts entry is string {

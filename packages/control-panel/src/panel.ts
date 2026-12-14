@@ -37,6 +37,7 @@ import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { completeCoreCopiesInstall, refreshCoreCopies } from './core-copies.ts';
+import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
 import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
@@ -237,7 +238,7 @@ async function packageGraphFiles(root: string): Promise<string[]> {
   const files: string[] = [];
   const walk = async (dir: string, rel = ''): Promise<void> => {
     for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; })) {
-      if (PACKAGE_GRAPH_IGNORED.has(entry.name) || entry.isSymbolicLink()) continue;
+      if (PACKAGE_GRAPH_IGNORED.has(entry.name) || isCoreCopyBackup(entry.name) || entry.isSymbolicLink()) continue;
       const next = path.join(rel, entry.name);
       if (entry.isDirectory()) await walk(path.join(dir, entry.name), next);
       else if (entry.name === 'package.json' || (!rel && entry.name === 'pnpm-workspace.yaml')) files.push(next);
@@ -1600,7 +1601,7 @@ export class Panel {
     });
   }
 
-  rebuildApp(p: Project, { replace = false } = {}): Job {
+  rebuildApp(p: Project): Job {
     if (p.origin === 'bundled') {
       const m = this.manifestOf(p);
       if (!m.scripts?.build) throw new HttpError(409, `${p.id} has no build script`);
@@ -1617,7 +1618,7 @@ export class Panel {
     if (m.kind !== 'app') throw new HttpError(409, `${p.id} is not an app`);
     if (!m.scripts?.build) throw new HttpError(409, `${p.id} has no build script`);
     return this.startJob('web-build', p.id, `rebuild: ${m.name}`, async (ctx) => {
-      const copies = await this.refreshAppCoreCopies(p, ctx, replace);
+      const copies = await this.refreshAppCoreCopies(p, ctx);
       await this.rebuildBrowserOutput(p, m, ctx, copies.dependenciesChanged);
       // Only now is the install after a refresh done; an interrupted one is repeated (unfrozen if needed) next time.
       if (!p.workingRoot && p.origin !== 'bundled') await completeCoreCopiesInstall(this.repo, this.writableRoot(p), p);
@@ -1625,21 +1626,15 @@ export class Panel {
   }
 
   /**
-   * A workspace app's copies of the core runtime and component libraries (core-copies.ts): Rebuild refreshes a stale
-   * copy from this core and refuses one with the app's own changes, unless `replace` (Replace with core runtime).
+   * A workspace app's copies of the core runtime and component libraries (core-copies.ts): Rebuild brings every copy
+   * that differs to this core's version; a copy with the app's own changes is kept as a timestamped backup beside it.
    */
-  private async refreshAppCoreCopies(p: Project, ctx: JobContext, replace: boolean) {
-    if (p.workingRoot || p.origin === 'bundled') return { refreshed: [], dependenciesChanged: false };
+  private async refreshAppCoreCopies(p: Project, ctx: JobContext) {
+    if (p.workingRoot || p.origin === 'bundled') return { refreshed: [], dependenciesChanged: false, backups: [] };
     assertEditableProject(this.repo, this.projects, p);
-    const result = await refreshCoreCopies(this.repo, this.writableRoot(p), p, (line) => ctx.line(line), { replace });
+    const result = await refreshCoreCopies(this.repo, this.writableRoot(p), p, (line) => ctx.line(line));
     if (result.dependenciesChanged) ctx.line('The refreshed copies declare different dependencies; the package lock is updated by this install.');
     return result;
-  }
-
-  /** Replace with core runtime: discards the app's changes to its core copies, then rebuilds (workspace apps only). */
-  replaceCoreCopies(p: Project): Job {
-    if (p.origin === 'bundled' || p.workingRoot) throw new HttpError(409, 'Only workspace apps carry their own copy of the core runtime');
-    return this.rebuildApp(p, { replace: true });
   }
 
   /**
@@ -3183,9 +3178,6 @@ ${target.identity.slug}`;
         return true;
       case 'rebuild-app':
         sendJson(res, 202, jobSummary(this.rebuildApp(p)));
-        return true;
-      case 'replace-core-copies':
-        sendJson(res, 202, jobSummary(this.replaceCoreCopies(p)));
         return true;
       case 'export-source':
         sendJson(res, 202, jobSummary(await this.sourceExport(p, await readJson(req))));

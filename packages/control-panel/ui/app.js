@@ -1063,8 +1063,6 @@ function openMenu(x, y, projectId) {
   menu.querySelector('[data-act="favicon"]').hidden = !p?.manifest;
   menu.querySelector('[data-act="duplicate"]').hidden = !p?.manifest || !!p.archived;
   menu.querySelector('[data-act="rebuild-app"]').hidden = p?.manifest?.kind !== 'app' || !p.manifest.scripts?.build;
-  // A workspace app's own copy of the core runtime (and libraries): Rebuild refreshes it unless it holds changes of its own.
-  menu.querySelector('[data-act="replace-core-copies"]').hidden = p?.manifest?.kind !== 'app' || !p.manifest.scripts?.build || p.origin === 'bundled' || !!p.archived || !!p.running;
   menu.querySelector('[data-act="migrate-runtime"]').hidden = !p?.manifest || !p.legacyRuntime || p.origin === 'bundled' || !!p.running;
   const deletion = menu.querySelector('[data-act="delete"]');
   deletion.hidden = p?.origin === 'bundled' || !!p?.running;
@@ -1209,7 +1207,6 @@ $('#ctx-menu').addEventListener('click', (e) => {
   if (act === 'rename') startRename(id);
   if (act === 'duplicate') duplicateProject(id).catch(report);
   if (act === 'rebuild-app') rebuildApp(id).catch(report);
-  if (act === 'replace-core-copies') replaceCoreCopies(id).catch(report);
   if (act === 'migrate-runtime') migrateRuntime(id).catch(report);
   if (act === 'delete') deleteProject(id).catch(report);
   if (act === 'archive') archiveProject(id).catch(report);
@@ -1227,16 +1224,6 @@ async function rebuildApp(id) {
   state.jobs.set(job.id, { ...job, lines: state.jobs.get(job.id)?.lines ?? [] });
   renderJobsSoon();
   // Rebuild is background work; leave its output collapsed unless the user explicitly opens the job.
-}
-
-/** Replace with core runtime: discards the app's own changes to its runtime/ (and library) copies, then rebuilds. */
-async function replaceCoreCopies(id) {
-  const p = allProjects().find((x) => x.id === id);
-  if (!(await ask({ title: 'Replace with core runtime', danger: true, ok: 'Replace and rebuild', focus: 'cancel',
-    message: `${p?.manifest?.name ?? id} gets this core's runtime/ and component library copies. Changes made inside those folders are discarded; the app's own source is untouched. Then the app is rebuilt.` }))) return;
-  const job = await api('POST', `${projectUrl(id)}/replace-core-copies`);
-  state.jobs.set(job.id, { ...job, lines: state.jobs.get(job.id)?.lines ?? [] });
-  renderJobsSoon();
 }
 
 /**

@@ -16,7 +16,7 @@ test('shared project menu recomputes Delete visibility for embedded, ordinary, a
     { id: 'bundled:running', origin: 'bundled', archived: false, running: true },
     { id: 'modern', origin: 'workspace', archived: false, running: false },
   ].map(project => ({ ...project, legacyRuntime: project.id !== 'modern', manifest: { kind: 'app', scripts: { build: 'build' } } }));
-  const items = new Map(['rename', 'favicon', 'duplicate', 'rebuild-app', 'replace-core-copies', 'migrate-runtime', 'delete', 'archive'].map(action => [action, { hidden: false, disabled: false, dataset: {} as Record<string, string>, textContent: '' }]));
+  const items = new Map(['rename', 'favicon', 'duplicate', 'rebuild-app', 'migrate-runtime', 'delete', 'archive'].map(action => [action, { hidden: false, disabled: false, dataset: {} as Record<string, string>, textContent: '' }]));
   const menu = {
     dataset: {} as Record<string, string>,
     querySelector(selector: string) {
@@ -46,7 +46,6 @@ test('shared project menu recomputes Delete visibility for embedded, ordinary, a
     assert.equal(archive.textContent, project.archived ? 'Unarchive' : 'Archive', project.id);
     for (const action of ['rename', 'favicon', 'rebuild-app']) assert.equal(items.get(action)!.hidden, false, `${project.id}: ${action}`);
     assert.equal(items.get('duplicate')!.hidden, project.archived, `${project.id}: duplicate`);
-    assert.equal(items.get('replace-core-copies')!.hidden, project.origin === 'bundled' || project.archived || project.running, `${project.id}: replace-core-copies`);
   }
   assert.equal(positioned, 10);
   // A broken manifest can only be deleted: no Duplicate either.

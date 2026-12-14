@@ -709,12 +709,15 @@ file and remove their staging file. The copy stays equal to the core runtime, so
 packaging and custom projects' own `runtime/` copies are never mirrored.
 
 Workspace apps' core copies: an app made by Copy or Duplicate carries its own `runtime/` (`"@app/runtime":
-"file:./runtime"`) and `libraries/<name>/` copies of the component libraries it uses. **Rebuild** first refreshes each
-unedited copy from this core (the job log lists changed, added and removed files), records the written file hashes in
-the app's `.app-core-copies.json`, then installs and builds. A copy is unedited when it matches that record or content
-the core's git history held. A copy with the app's own changes stops Rebuild before any write and names the files;
-**Replace with core runtime** in the app's row menu discards them and rebuilds. The new copy is written beside the old
-one and swapped in by rename, never through hard links. Dev runs use the copy as it is: Rebuild is the update.
+"file:./runtime"`) and `libraries/<name>/` copies of the component libraries it uses. **Rebuild** always brings
+every copy that differs to this core's version (the job log lists changed, added and removed files), records the written
+file hashes in the app's `.app-core-copies.json`, then installs and builds. A copy is unedited when it matches that record
+or content the core's git history held. A copy with the app's own changes is still replaced, but first moved to a
+timestamped backup beside it (`runtime.backup-YYYYMMDD-HHMMSS/`, `libraries/<name>.backup-…/`, without its
+`node_modules`); the job log names the changed files and the backup. Copy back what you need, then delete the backup:
+installs, Copy, Duplicate, source exports and packages leave these folders out. There is no separate replace command.
+The new copy is written beside the old one and swapped in by rename, never through hard links. Dev runs use the copy as
+it is: Rebuild is the update.
 
 Use the CMake bundled with VS Build Tools
 (`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`) if none is on PATH.

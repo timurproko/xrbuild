@@ -109,6 +109,12 @@ and the kit's glass panes desaturated the colour behind them, so an app overrode
   what changed, records what it wrote in `.app-core-copies.json`, then installs and builds.
 - A copy with the app's own changes is refused, naming the files; the row menu's Replace with core runtime discards them.
 
+### 11. Rebuild always brings the latest core into the app
+
+- The row menu's Replace with core runtime is removed. Rebuild refreshes every copy that differs from the core.
+- A copy with the app's own edits is still replaced, after the old folder is moved to `<copy>.backup-YYYYMMDD-HHMMSS`
+  beside it; the Rebuild log names the edited files and the backup. Builds, installs, Duplicate and packages skip it.
+
 ### 8. Hands stay over the scene
 
 - The hands' depth clear enables depth writes first, so hands are drawn over the scene in every eye and pass.
