@@ -49,7 +49,7 @@ export function appAssets(options = {}) {
   const folder = options.folder ?? APP_ASSETS_FOLDER;
   let dir = '', base = '/', logger = console;
   return {
-    name: 'xrb-app-assets',
+    name: 'app-assets',
     configResolved(config) {
       dir = path.resolve(config.root, folder);
       base = config.base && config.base !== './' && config.base !== '' ? config.base : '/';
