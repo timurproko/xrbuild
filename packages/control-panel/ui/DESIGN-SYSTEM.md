@@ -53,6 +53,12 @@ The shared module installs one per-document overlay-scrollbar controller. Page, 
   switch in every state (same sizes, thumb, hover and disabled fade; thumb on the right shows the accent track, on the
   left the grey one), so Camera on 3D matches Fullscreen on. The labels are `aria-hidden`; give the input an accessible
   description of both positions. Run switches use it through the declaration's `sides`. Gallery case: **Components**.
+- `xrb-switch` state label: `switchWithState(inputHtml, { off, on, reversed })` puts one label on the right of the
+  switch that names the current position (`on` text when checked, `off` text when not) and changes live as it is
+  toggled, by CSS alone. It has the side labels' fixed style (.72rem, regular, muted, no colour change with state) and
+  is lower case. `reversed` mirrors the control as for side labels. The Camera switch uses it: `3d` with the switch on,
+  `2d` off (declaration `sides: 'state-reversed'`; the stored value stays `flat`, and chips still read 2D / 3D). The
+  label is `aria-hidden`; describe both positions on the input. Gallery case: **Components** (Camera, 3d and 2d).
 - `xrb-switch` thumb: a usable switch always has a white thumb (`--switch-thumb`, with a soft shadow), off on its track and on its accent track, so it reads as clickable in either position. Only a disabled switch is greyed: muted thumb, faded control, muted label, default cursor.
 - Field labels align content at the top and field grids top-align each label/control group, so validation help never stretches title-to-control spacing or shifts the neighboring control. Checkbox grids use an 8px row gap and the shared stack gap between columns. Color groups have no leading divider.
 - Layout: spacing tokens (`--xrb-space-field`, `--xrb-space-stack`, `--xrb-space-section`) feed `xrb-stack`, `xrb-control-group`, `xrb-button-row`, `xrb-field-grid`, `xrb-toggle-grid`, `xrb-sidebar-content`, and `xrb-sidebar-section`; products should not add margins between component children.

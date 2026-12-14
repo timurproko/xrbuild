@@ -77,20 +77,20 @@ dialog's confirm button SHALL show progress.
 
 ### Requirement: The Camera switch names its positions
 
-The Desktop and Browser Run views SHALL label the orthographic/perspective switch Camera and show 2D on its left and 3D
-on its right, as fixed muted labels, through the design system's switch side labels. The stored value and the
-2D/3D run chips SHALL stay unchanged.
+The Desktop and Browser Run views SHALL label the orthographic/perspective switch Camera and show one fixed muted,
+lower-case label on its right naming the current position, 3d with the switch on and 2d off, through the design
+system's state switch. The stored value and the 2D/3D run chips SHALL stay unchanged.
 
-#### Scenario: The switch shows 2D and 3D beside it
+#### Scenario: The label names the current state
 
-- **WHEN** the Run view shows the Camera switch with 2D chosen
-- **THEN** 2D shows on the left and 3D on the right in the same muted style, and the switch shows the choice
+- **WHEN** the Run view shows the Camera switch with 3D chosen and the user turns it off
+- **THEN** the label on its right changes from 3d to 2d at once, without a reload, in the same muted style
 
-#### Scenario: The sided switch looks like every other switch
+#### Scenario: The state switch looks like every other switch
 
 - **WHEN** the Camera switch shows 3D beside Fullscreen turned on
-- **THEN** both switches show the same accent track, thumb position and size, and the 2D and 3D labels are smaller,
-  regular-weight and muted text that does not change with the state
+- **THEN** both switches show the same accent track, thumb position and size, and the label is smaller,
+  regular-weight and muted text whose colour does not change with the state
 
 #### Scenario: Chips and stored values are unchanged
 

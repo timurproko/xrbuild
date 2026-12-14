@@ -32,7 +32,7 @@ import { activityText, displayJobLines, failureSummary, progressText, queuedJobT
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {busyAfter,switchWithSides,refreshDropdown,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {busyAfter,switchWithSides,switchWithState,refreshDropdown,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion, versionFieldProblem} from './package-version.js';
 import { publicationResultHtml, publisherAccessExplains, publisherAccessHtml } from './publisher-account.js';
@@ -2999,8 +2999,11 @@ function runSwitch(f) {
   const target = `${f.dom.id ? ` id="${esc(f.dom.id)}"` : ''}${domAttributes(f.dom)}${f.forced ? '' : ` data-run-param="${esc(f.id)}"`}`;
   const sides = f.sides ? ` aria-description="${esc(`${f.onLabel} when on, ${f.offLabel} when off`)}"` : '';
   const input = `<input type="checkbox" role="switch"${target} aria-labelledby="${esc(f.dom.labelId)}"${sides} data-no-tooltip ${f.value ? 'checked' : ''} ${f.disabled ? 'disabled' : ''}>`;
-  // A switch declaring side labels names both positions beside it (Camera: 2D | 3D), from the design system's switch.
-  const control = f.sides ? switchWithSides(input, { off: f.offLabel, on: f.onLabel, reversed: f.sides === 'on-left' }) : `<span class="xrb-switch">${input}</span>`;
+  // A switch declaring side labels names both positions beside it; a state label names the current one on its right
+  // (Camera: 3d / 2d), from the design system's switch.
+  const state = f.sides === 'state' || f.sides === 'state-reversed';
+  const control = state ? switchWithState(input, { off: f.offLabel, on: f.onLabel, reversed: f.sides === 'state-reversed' })
+    : f.sides ? switchWithSides(input, { off: f.offLabel, on: f.onLabel, reversed: f.sides === 'on-left' }) : `<span class="xrb-switch">${input}</span>`;
   return renderField(`<span id="${esc(f.dom.labelId)}">${esc(f.label)}</span>`, `<span class="settings-debug-switch run-option-switch"${f.tooltip ? ` data-tooltip="${esc(f.tooltip)}"` : ''}>${control}</span>`, { tag: 'div' });
 }
 /** A switch placed on the Platform row (Dev server): a compact pill beside the platform choice, never in the Run dialog. Its

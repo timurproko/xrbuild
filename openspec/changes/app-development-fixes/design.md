@@ -324,3 +324,12 @@ event, a run update) found no selected project and drew an empty detail pane and
 4. **Hand.** Turned to the user's view by default (`orientation`), fitted over poses across the clip, eased loop passes
    with zero speed at every turn and an eased return for repeating clips, a low-pass on the damped wrist, an inset glass
    lens, and normal-blended tinted body on light glass (`setLightSurface`).
+
+# 20. Camera switch with one state label (item 20)
+
+1. **Component.** `switchWithState(input, { off, on, reversed })` puts one label right of the switch naming the current
+   position; both texts are in the markup and CSS (`:has(input:checked)`) hides the other, so it follows a toggle live
+   with no script and no re-render. Lower case by `text-transform`; the side labels' fixed muted style, no state colour.
+2. **Camera.** `sides: 'state-reversed'` with the existing `onLabel: '2D'`, `offLabel: '3D'`: the switch stays mirrored
+   (on look = 3D), the label reads `3d` / `2d`, and the stored `flat` value and the 2D / 3D chips do not change.
+3. **Side labels.** `switchWithSides` stays as a declared option (`on-left`, `on-right`) though no built-in uses it now.

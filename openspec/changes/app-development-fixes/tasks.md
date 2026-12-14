@@ -134,3 +134,8 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 19.3 Give the bar a light frosted tone in glass themes, smaller text, a raised meter, a refined fill without glow and a silent completion by default.
 - [x] 19.4 Turn the gesture hand to the user's view, fit it over the whole clip, smooth its loop and wrist, and restyle its lens as a glass inset.
 - [x] 19.5 Document it and cover the tone, silence, orientation, lens and continuous loop in tests.
+
+## 20. Item 20: the Camera switch names its state on the right
+
+- [x] 20.1 Add a design-system switch with one live state label on its right and use it for Camera (3d on, 2d off).
+- [x] 20.2 Document it in DESIGN-SYSTEM.md and the gallery and cover the component, the declaration and Camera in tests.

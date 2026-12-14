@@ -206,7 +206,7 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
     if (p.emptyLabel !== undefined && (p.control !== 'multi-select' || !label(p.emptyLabel))) fail(`${at} emptyLabel is only a multi-select's label`);
     if (p.offLabel !== undefined && (p.control !== 'switch' || !label(p.offLabel))) fail(`${at} offLabel is only a switch's label`);
     if (p.onLabel !== undefined && (p.control !== 'switch' || !label(p.onLabel))) fail(`${at} onLabel is only a switch's label`);
-    if (p.sides !== undefined && (p.control !== 'switch' || !['on-left', 'on-right'].includes(p.sides) || p.onLabel === undefined || p.offLabel === undefined)) fail(`${at} sides needs a switch with onLabel and offLabel, and is on-left or on-right`);
+    if (p.sides !== undefined && (p.control !== 'switch' || !['on-left', 'on-right', 'state', 'state-reversed'].includes(p.sides) || p.onLabel === undefined || p.offLabel === undefined)) fail(`${at} sides needs a switch with onLabel and offLabel, and is on-left, on-right, state or state-reversed`);
     if (p.tooltip !== undefined && !text(p.tooltip)) fail(`${at} tooltip must be printable text`);
     if (p.tooltipWhen !== undefined) {
       if (!Array.isArray(p.tooltipWhen) || p.tooltipWhen.length > 8) fail(`${at} tooltipWhen must list at most 8 rules`);

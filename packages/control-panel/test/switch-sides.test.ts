@@ -41,21 +41,44 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   assert.match(read('../ui/design-system/components.html'), /id="example-switch-sides-reversed"/);
 });
 
-test('Desktop and Browser show the 2D/3D switch as Camera with 2D on the left, storing flat and chipping 2D or 3D as before', () => {
+test('Desktop and Browser show Camera with one state label on the right (3d on, 2d off), storing flat and chipping 2D or 3D as before', () => {
   for (const platform of ['desktop', 'browser'] as const) {
     const declaration = BUILTIN_RUN_DECLARATIONS[platform];
     const flat = declaration.parameters.find((p: { id: string }) => p.id === 'flat');
     assert.deepEqual({ label: flat.label, onLabel: flat.onLabel, offLabel: flat.offLabel, sides: flat.sides, path: flat.record.path, preference: flat.binding.preference },
-      { label: 'Camera', onLabel: '2D', offLabel: '3D', sides: 'on-left', path: 'flat', preference: 'flat' }, platform);
+      { label: 'Camera', onLabel: '2D', offLabel: '3D', sides: 'state-reversed', path: 'flat', preference: 'flat' }, platform);
     const field = runFields(declaration, { values: { display: 'desktop:0', inputs: [], fullscreen: false, flat: true, dev: false } }).find(f => f.id === 'flat')!;
-    assert.deepEqual([field.label, field.sides, field.onLabel, field.offLabel, field.value], ['Camera', 'on-left', '2D', '3D', true], platform);
+    assert.deepEqual([field.label, field.sides, field.onLabel, field.offLabel, field.value], ['Camera', 'state-reversed', '2D', '3D', true], platform);
     for (const [flatValue, chip] of [[true, '2D'], [false, '3D']] as const) {
       const tags = runParameterTags(runChipObservations(declaration, { display: 'desktop:0', inputs: [], fullscreen: false, flat: flatValue, dev: false }));
       assert.ok(tags.includes(chip) && !tags.includes('Camera'), `${platform} ${flatValue}: ${tags}`);
     }
   }
   // The Run switch renderer uses the design-system component for a declared pair.
+  assert.match(app, /state \? switchWithState\(input, \{ off: f\.offLabel, on: f\.onLabel, reversed: f\.sides === 'state-reversed' \}\)/);
   assert.match(app, /f\.sides \? switchWithSides\(input, \{ off: f\.offLabel, on: f\.onLabel, reversed: f\.sides === 'on-left' \}\)/);
+});
+
+function switchWithState(input: string, options: { off?: string; on?: string; reversed?: boolean }): string {
+  const line = system.split(/\r?\n/).find(text => text.startsWith('export function switchWithState('))!;
+  const context: Record<string, unknown> = {};
+  runInNewContext(`${line.replace(/^export /, '')}; this.fn = switchWithState;`, context);
+  return (context.fn as (input: string, options: object) => string)(input, options);
+}
+
+test('the state switch names the current position in one label on its right, swapped live by CSS, lower case and fixed in style', () => {
+  assert.equal(switchWithState('<input>', { off: '3D', on: '2D', reversed: true }),
+    '<span class="xrb-switch xrb-switch-state xrb-switch-reversed"><input><span class="xrb-switch-side xrb-switch-state-label" aria-hidden="true"><span data-state="on">2D</span><span data-state="off">3D</span></span></span>');
+  assert.match(switchWithState('<input>', { off: '<b>', on: 'x' }), /&lt;b&gt;/);
+  // Only the text follows the state: the checked switch hides the off text, the unchecked one the on text.
+  assert.match(css, /\.xrb-switch-state:has\(input:checked\) \.xrb-switch-state-label > \[data-state="off"\], \.xrb-switch-state:has\(input:not\(:checked\)\) \.xrb-switch-state-label > \[data-state="on"\] \{ display: none; \}/);
+  assert.match(css, /\.xrb-switch-state-label \{ text-transform: lowercase;/);
+  assert.doesNotMatch(css, /\.xrb-switch-state-label[^{]*\{[^}]*color/, 'no colour of its own: the side labels\' muted style');
+  assert.match(read('../ui/DESIGN-SYSTEM.md'), /switchWithState\(inputHtml, \{ off, on, reversed \}\)/);
+  assert.match(read('../ui/design-system/components.html'), /id="example-switch-state-3d"/);
+  const declare = (sides: string) => validateRunDeclaration({ version: 1, platform: 'visor', presets: { kind: 'visor' },
+    parameters: [{ id: 'flat', control: 'switch', default: false, label: 'Camera', onLabel: '2D', offLabel: '3D', sides }], tabs: [] }).ok;
+  assert.equal(declare('state'), true); assert.equal(declare('state-reversed'), true);
 });
 
 test('side labels are a switch option that needs both labels', () => {
