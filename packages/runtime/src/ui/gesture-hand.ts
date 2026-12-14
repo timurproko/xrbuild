@@ -264,7 +264,7 @@ export class GestureHand extends THREE.Group {
     this.edgeOpacity = dark ? 0.55 : 0.5;
     if (this.lensStyle !== 'none') {
       const r = this.size / 2;
-      // A film of frost with a lit lower rim separates the blue relief from a dark transmitted scene.
+      // Tint the glass already behind the hand, with only a faint catchlight on the lower lip.
       this.lens = new THREE.Mesh(new THREE.CircleGeometry(r, 64), new THREE.MeshBasicMaterial({ color: dark ? LENS_INK : COLORS.well, transparent: true, opacity: this.lensOpacity, depthWrite: false }));
       if (!dark) {
         // Feather the circular lip in screen pixels so the same well stays smooth in both eyes.
@@ -303,8 +303,9 @@ export class GestureHand extends THREE.Group {
     this.opacityValue = value;
     this.material.uniforms.uOpacity.value = value * (1 - this.completion);
     if (this.check) this.check.material.uniforms.uOpacity.value = value * this.completion;
-    if (this.lens) this.lens.material.opacity = (this.lensStyle === 'inset' && this.material.uniforms.uLight.value ? 0.5 : this.lensOpacity) * value;
-    if (this.edge) this.edge.material.opacity = this.edgeOpacity * value;
+    const insetOnGlass = this.lensStyle === 'inset' && this.material.uniforms.uLight.value;
+    if (this.lens) this.lens.material.opacity = (insetOnGlass ? 0.18 : this.lensOpacity) * value;
+    if (this.edge) this.edge.material.opacity = (insetOnGlass ? 0.14 : this.edgeOpacity) * value;
   }
   get opacity() { return this.opacityValue; }
 
@@ -325,14 +326,10 @@ export class GestureHand extends THREE.Group {
 
   /**
    * The surface the hand sits on: false (default) dark or clear glass, where it glows (additive); true light glass, where
-   * it is a tinted body with a deeper silhouette, against the inset's light film of frost.
+   * it is a tinted body against a slightly deeper, translucent inset.
    */
   setLightSurface(light: boolean): void {
     this.material.uniforms.uLight.value = light ? 1 : 0;
-    if (this.lensStyle === 'inset' && this.lens && this.edge) {
-      this.lens.material.color.set(light ? COLORS.text : COLORS.well);
-      this.edge.visible = !light; // on light glass the inset itself carries the bright lip
-    }
     this.opacity = this.opacityValue;
     const blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
     if (this.material.blending !== blending) {
