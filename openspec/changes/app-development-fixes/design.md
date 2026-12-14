@@ -283,3 +283,18 @@ event, a run update) found no selected project and drew an empty detail pane and
 3. **Older apps.** Their configs are theirs, so the panel does not rewrite them; after the build it copies what is
    missing and logs a line asking for the plugin. `public/` keeps Vite's behaviour.
 4. **Not covered.** Apps that live outside this repository adopt `appAssets()` in their own Vite config.
+
+# 16. Gesture hand
+
+1. **The model is the app's.** The repository is public and no hand model with a licence for it exists, so the kit
+   ships none: an app sets `setGestureHandModel(url, { clips, loops, views })`, and tests use a primitive rig made in
+   the test. Without a model, or on a failed load, the line icon stays.
+2. **Look.** One `ShaderMaterial` per hand with three's skinning chunks: Fresnel rim mixed toward a light accent,
+   additive, two-sided, no depth writes; the forearm fade runs along the wrist-to-forearm axis in bind space, so any rig
+   fades without a gradient texture. Fragments outside the lens radius are discarded. A dark lens keeps it readable on
+   light glass.
+3. **Motion.** Clip time is driven by hand (`loopTime`: repeat or back and forth, a short hold at each end) so the
+   crossfade and the holds are exact; the wrist is damped toward its middle-pose position, keeping the hand in the
+   lens. The fit and the damping centre come from each gesture's middle pose on the skinned vertices.
+4. **Cost.** GLTFLoader, the meshopt decoder and SkeletonUtils load on first use; each hand is a skeleton clone that
+   shares the cached geometry; it updates once per frame and only while it shows.

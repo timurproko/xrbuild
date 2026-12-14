@@ -138,7 +138,7 @@ export function Board(props: BoardProps) { return <Adapter {...props} create={()
 export type GuideBarProps = ComponentProps<Kit.GuideBar> & Kit.GuideBarOptions & { shown?: boolean };
 export function GuideBar(props: GuideBarProps) {
   return <Adapter {...props} create={() => new Kit.GuideBar({ ...props, shown: false })} apply={object => {
-    object.setContent({ label: props.label, text: props.text, icon: props.icon, detail: props.detail });
+    object.setContent({ label: props.label, text: props.text, icon: props.icon, detail: props.detail, gesture: props.gesture });
     object.setProgress(props.progress ?? null);
     if (props.shown ?? true) object.show(); else object.hide();
   }} />;

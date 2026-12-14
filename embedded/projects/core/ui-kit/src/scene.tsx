@@ -13,10 +13,10 @@ import { uiKitTheme } from './theme.ts';
  * Press has a detail the chevron opens. Docked at the bottom centre, floating in front of the board.
  */
 const GUIDE_STEPS = [
-  { label: 'Press', text: 'Start the lesson', icon: Press, detail: 'Press the round button with a fingertip, or click it with the mouse. The chevron opens a short detail like this one.' },
-  { label: 'Clear', text: 'Wipe the molecules away', icon: Wipe, progress: true },
-  { label: 'Rotate', text: 'Turn the molecule to see its linker', icon: Rotate },
-  { label: 'Pinch', text: 'Pick up the drug and place it', icon: Pinch },
+  { label: 'Press', text: 'Start the lesson', icon: Press, gesture: 'press', detail: 'Press the round button with a fingertip, or click it with the mouse. The chevron opens a short detail like this one.' },
+  { label: 'Clear', text: 'Wipe the molecules away', icon: Wipe, gesture: 'wipe', progress: true },
+  { label: 'Rotate', text: 'Turn the molecule to see its linker', icon: Rotate, gesture: 'rotate' },
+  { label: 'Pinch', text: 'Pick up the drug and place it', icon: Pinch, gesture: 'pinch' },
 ] as const;
 const GUIDE_AT: [number, number, number] = [0, -0.0665, 0.002];
 
@@ -132,7 +132,7 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
       onClick={() => { setGuide(guide === null ? 0 : null); setProgress(0); }} />
     <Button ref={remember('cardButton')} title="Glass card" shape="pill" text="Show" titleOffset={MIDDLE_TITLE} position={[0.105, 0.018, 0]} enabled={enabled}
       onClick={() => setCardOpen(true)} />
-    <GuideBar label={step.label} text={step.text} icon={step.icon} detail={'detail' in step ? step.detail : undefined} next
+    <GuideBar label={step.label} text={step.text} icon={step.icon} gesture={step.gesture} detail={'detail' in step ? step.detail : undefined} next
       progress={guide !== null && 'progress' in step ? Math.min(1, progress) : null} shown={guide !== null} position={GUIDE_AT}
       onNext={() => { setGuide(((guide ?? 0) + 1) % GUIDE_STEPS.length); setProgress(0); }} />
     <GlassCard title="Glass card" text="A block for an app's own content on the Board's surface: a bold title, a body that wraps to the card, and the kit's buttons along its bottom."

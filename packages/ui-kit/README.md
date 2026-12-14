@@ -181,6 +181,29 @@ import { GuideBar, Wipe } from '@app/runtime/ui/react';
 <GuideBar label="Clear" text="Wipe the molecules away" icon={Wipe} progress={cleared} next onNext={advance} position={[0, -0.12, 0.04]} />
 ```
 
+### Gesture hand
+
+`GestureHand` is a small animated 3D hand that shows a gesture (`press`, `wipe`, `grab`, `rotate`, `pinch`) in a dark
+round lens: a see-through body with a bright accent Fresnel rim that fades toward the forearm, additive, with no lights
+or textures, so both eyes of a 3D display see a real hand with parallax for one draw call each. The hand model is the
+app's: a skinned glTF (meshopt welcome) with a clip per gesture in its `assets/` folder. The kit ships none.
+
+```ts
+import { assetUrl } from '@app/runtime';
+import { setGestureHandModel } from '@app/runtime/ui';
+setGestureHandModel(assetUrl('models/hand.glb'), { views: { wipe: [0, 0.7, 0] } });
+// then: <GuideBar label="Clear" text="Wipe the molecules away" gesture="wipe" ... />
+```
+
+A GuideBar with `gesture` shows the hand in its icon slot once the model has loaded; until then, without a model, or
+if loading fails (one warning, or an info line with `optional: true`), it shows `icon` or the gesture's line icon.
+Clips are found by name: `press` tries press, click, tap; `wipe` wipe, sweep, touch, slider; `grab` grab, fist;
+`rotate` rotate, turn, twist; `pinch` pinch (`GESTURE_CLIPS`, or the app's own names in `clips`). Press and grab
+repeat; the others play back and forth (`loops`); each end holds briefly. The hand is fitted to 80% of the lens in the
+gesture's middle pose, its wrist travels 30% of the authored distance and it is clipped to the lens. `views` turns the
+model per gesture. It animates once per frame, only while it shows, and holds a middle pose under reduced motion.
+`new GestureHand({ gesture, model, size })` works on its own too; `setGesture()` crossfades in 0.25 s.
+
 `GlassCard` is the matching block for an app's own content, drawn on the Board's own surface (the theme's `board`
 role, the Board's radius and depth) with the kit's type: a bold title, a regular body with a 1.42 leading and up to
 three of the kit's pill buttons along its bottom. `new GlassCard({ title, text, actions: ['Back', 'Continue'] })` grows

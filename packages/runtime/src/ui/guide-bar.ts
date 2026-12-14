@@ -15,6 +15,8 @@ import { Icon } from './icon.ts';
 import { onKitFontChange } from './kit-font.ts';
 import { Label } from './label.ts';
 import { createMeter, type GuideProgressStyle, type Meter } from './guide-progress.ts';
+import { GestureHand, gestureHandModel, type GestureName } from './gesture-hand.ts';
+import { GESTURE_ICONS } from './gesture-icons.ts';
 import { VisualResources } from './resources.ts';
 import { play } from './sound.ts';
 import { COLORS, approach, material, roundedBox } from './theme.ts';
@@ -29,6 +31,9 @@ export interface GuideContent {
   icon?: IconNode | null;
   /** a short text the chevron opens above the bar ('\n' starts a new line; long lines wrap); omit for no chevron */
   detail?: string;
+  /** an animated 3D hand showing this gesture in the icon slot, once the app's model has loaded (gesture-hand.ts);
+   * until then, or without a model, `icon` (default the gesture's line icon) shows */
+  gesture?: GestureName;
 }
 
 export interface GuideBarOptions extends GuideContent, ThemeOptions {
@@ -46,6 +51,8 @@ export interface GuideBarOptions extends GuideContent, ThemeOptions {
   frost?: Frost;
   /** how progress shows: 'edge' (default) a capsule along the lower inside, 'ring' around the icon, 'wash' a fill behind the text */
   progressStyle?: GuideProgressStyle;
+  /** the GestureHand model for `gesture` (default the kit's, setGestureHandModel) */
+  handModel?: string | null;
 }
 
 /** Bar height: a slim pill, a sixth of its default width; the ends are fully round. */
@@ -126,6 +133,9 @@ export class GuideBar extends Control {
   /** the check that replaces the gesture icon once progress reaches 100% */
   private readonly check: Icon;
   private completed = false;
+  /** the animated hand for content with a `gesture`, made on first use */
+  private hand: GestureHand | null = null;
+  private readonly handModel?: string | null;
   private pulse = 0;
   private done = 0;
   private readonly detailSheet = new THREE.Group();
@@ -147,7 +157,8 @@ export class GuideBar extends Control {
     this.frost = options.frost;
     this.progress = options.progress === undefined || options.progress === null ? null : THREE.MathUtils.clamp(options.progress, 0, 1);
     this.shownProgress = this.progress ?? 0;
-    this.content = { label: options.label, text: options.text, icon: options.icon ?? null, detail: options.detail };
+    this.content = { label: options.label, text: options.text, icon: options.icon ?? null, detail: options.detail, gesture: options.gesture };
+    this.handModel = options.handModel;
     const controls = (this.hasNext ? ROUND * NEXT_SCALE + GAP : 0) + (options.detail ? ROUND * CHEVRON_SCALE + GAP : 0);
     const w = this.width = options.width ?? THREE.MathUtils.clamp(textLeftInset(this.content) + textNeed(this.content) + controls + R * 0.9, MIN_W, MAX_W);
     this.pane = glassSlab(w, H, R, this.frost);
@@ -211,6 +222,7 @@ export class GuideBar extends Control {
     this.offFont();
     for (const off of this.offButtons) off();
     this.disposeDetail();
+    this.hand?.dispose(); this.hand = null;
     for (const resource of this.meter.owned) resource.dispose();
     this.meter.owned.clear();
     super.dispose();
@@ -245,8 +257,8 @@ export class GuideBar extends Control {
    * detail closes when the instruction changes. `progress` is kept; set it with setProgress.
    */
   setContent(content: GuideContent): void {
-    const next = { label: content.label, text: content.text, icon: content.icon ?? null, detail: content.detail };
-    const same = (a: GuideContent) => a.label === next.label && a.text === next.text && a.icon === next.icon && a.detail === next.detail;
+    const next = { label: content.label, text: content.text, icon: content.icon ?? null, detail: content.detail, gesture: content.gesture };
+    const same = (a: GuideContent) => a.label === next.label && a.text === next.text && a.icon === next.icon && a.detail === next.detail && a.gesture === next.gesture;
     if (same(this.current)) return;
     if (!this.isShown || this.shown < 0.02) { this.content = next; this.pending = null; this.layout(); return; }
     this.pending = next;
@@ -300,9 +312,12 @@ export class GuideBar extends Control {
       this.done = approach(this.done, complete ? 1 : 0, dt, 10);
       const moving = Math.min(1, Math.abs(this.shownProgress - before) / Math.max(dt, 1e-3) * 2.5);
       this.meter.update({ value: this.shownProgress, moving, pulse: this.pulse, done: this.done, opacity: s * dim });
-      checkShown = this.icon.visible ? this.done : 0;
+      checkShown = this.icon.visible || this.hand?.visible ? this.done : 0;
     } else { this.done = 0; this.pulse = 0; this.completed = false; }
-    setIconOpacity(this.icon, t * s * dim * (1 - checkShown));
+    // The hand replaces the line icon once its model has loaded; it animates only while the bar shows.
+    const handShown = !!this.hand?.visible && this.hand.ready;
+    if (this.hand) { this.hand.opacity = handShown ? t * s * dim * (1 - checkShown) : 0; if (handShown && s > 0.02) this.hand.update(dt); }
+    setIconOpacity(this.icon, t * s * dim * (1 - checkShown) * (handShown ? 0 : 1));
     this.check.visible = checkShown > 0.02;
     setIconOpacity(this.check, s * dim * checkShown);
     // Detail: rises out of the bar.
@@ -322,15 +337,25 @@ export class GuideBar extends Control {
     this.icon.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m?.color) m.color.set(ink); });
     this.check.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m?.color) m.color.set(accent); });
     this.meter.setColors(accent, this.theme.colors.muted);
+    this.hand?.setColor(accent);
     if (this.detail) this.detail.body.set(this.detail.body.value, ink);
     this.fade(0);
   }
 
   /** Places the text, icon, chevron and detail for the current content. */
   private layout(): void {
-    const c = this.content, w = this.width, hasIcon = !!c.icon?.length;
+    const c = this.content, w = this.width;
+    const icon = c.icon?.length ? c.icon : c.gesture ? GESTURE_ICONS[c.gesture] : null, hasIcon = !!icon;
     this.icon.visible = hasIcon;
-    if (hasIcon) this.icon.set(c.icon!);
+    if (icon) this.icon.set(icon);
+    // A gesture: the animated hand in the icon slot (the line icon shows until its model has loaded, or without one).
+    const model = this.handModel === undefined ? gestureHandModel() : this.handModel;
+    if (c.gesture && model && !this.hand) {
+      this.hand = new GestureHand({ gesture: c.gesture, model: this.handModel, size: H - 0.008, color: kitAccent(this.theme.colors.accent) });
+      this.hand.position.copy(this.icon.position);
+      this.sheet.add(this.hand);
+    }
+    if (this.hand) { this.hand.visible = !!c.gesture; if (c.gesture) this.hand.setGesture(c.gesture); }
     const left = -w / 2 + textLeftInset(c);
     this.verb.visible = !!c.label;
     this.verb.set(c.label ?? '');
@@ -381,7 +406,7 @@ export class GuideBar extends Control {
 }
 
 /** The text block's left edge from the bar's left end: after the icon, or the round end alone. */
-const textLeftInset = (c: GuideContent) => (c.icon?.length ? H : R);
+const textLeftInset = (c: GuideContent) => (c.icon?.length || c.gesture ? H : R);
 /** The room the content's text needs, metres. */
 function textNeed(c: GuideContent): number {
   const family = defaultTheme.typography.family;

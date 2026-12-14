@@ -120,3 +120,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 17.1 Add `assetUrl()` to the runtime and `appAssets()` (`@app/runtime/vite`) serving `assets/` in dev and shipping it as `dist/assets/`.
 - [x] 17.2 Build the template and the UI Kit showcase with `appAssets()`; the panel ships `assets/` for older Vite configs; packages accept the usual audio types and name an unsupported file.
 - [x] 17.3 Document the convention and cover the URL, the plugin, the dev server, the panel copy and Duplicate in tests.
+
+## 18. Item 16: an animated gesture hand from the app's model
+
+- [x] 18.1 Add `GestureHand`: lazy meshopt glTF loading from the app's URL, clip lookup per gesture, repeat or back-and-forth loops with holds, crossfades, a holographic lens-clipped material and a fit to the lens.
+- [x] 18.2 Show it in the GuideBar's icon slot for content with a `gesture`, with the line icon as the fallback, and give the UI Kit showcase gestures and an optional model in its assets/.
+- [x] 18.3 Document it and cover loops, loading, fit, crossfade and the fallback in tests with a primitive placeholder rig.

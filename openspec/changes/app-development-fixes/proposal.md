@@ -147,6 +147,8 @@ worked in the dev server could break in a package.
   form) and a designed progress meter with a finish state; `progressStyle` offers edge, ring and wash.
 - Apps keep their files in a root `assets/` folder: `appAssets()` serves and ships it, `assetUrl()` resolves it the same
   in dev, build and packages, and the panel ships it for older Vite configs.
+- `GestureHand` animates press, wipe, grab, rotate and pinch with the app's own skinned hand model in a holographic
+  lens; the GuideBar shows it for content with a `gesture` and keeps the line icon without a model.
 
 ## Capabilities
 
@@ -156,7 +158,7 @@ worked in the dev server could break in a package.
 
 - `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run; (12) Rebuild brings out-of-date workspace apps up to date.
 - `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (8) keeps hands over the scene unless the app opts out; (9) re-applies them live; (15) serves and ships an app's `assets/` folder and resolves its URLs.
-- `ui-kit-themes`: (10) adds the guide bar, glass card and gesture icons; glass panes keep the background's colour.
+- `ui-kit-themes`: (10) adds the guide bar, glass card and gesture icons; (16) animates gestures with the app's hand model; glass panes keep the background's colour.
 
 ## Impact
 

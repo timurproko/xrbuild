@@ -82,3 +82,24 @@ default, without the app overriding materials.
 
 - **WHEN** an app creates a GlassCard with `frost: 'strong'`, or calls `setDefaultFrost('light')` before building its UI
 - **THEN** that card, or every panel without its own choice, uses that frost, and keeps it through theme changes
+
+### Requirement: The UI Kit animates gestures with the app's hand model
+
+The UI Kit SHALL provide a gesture hand that plays an app-supplied skinned hand model's clip for press, wipe, grab,
+rotate or pinch in a holographic look inside a lens, and the guide bar SHALL show it in its icon slot for content with
+a gesture. The kit SHALL ship no hand model and SHALL fall back to the line icon without one.
+
+#### Scenario: The app supplies a model
+
+- **WHEN** an app sets a hand model and shows a guide bar with the gesture wipe
+- **THEN** once the model has loaded the bar's icon slot shows the hand playing its wipe clip, clipped to the lens
+
+#### Scenario: No model
+
+- **WHEN** no model is set, or it fails to load
+- **THEN** the bar shows the gesture's line icon
+
+#### Scenario: A new gesture
+
+- **WHEN** the instruction changes to another gesture
+- **THEN** the hand crossfades to that gesture's clip
