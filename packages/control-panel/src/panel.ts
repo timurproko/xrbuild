@@ -36,6 +36,7 @@ import { pluginDiscoverySnapshot, type DiscoverySnapshot } from './plugin-discov
 import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
+import { refreshCoreCopies } from './core-copies.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
 import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
@@ -1506,11 +1507,11 @@ export class Panel {
   }
 
   /** `refresh` (Rebuild): install even when no package.json changed, so replaced local file: dependencies are copied again. */
-  private async executeBrowserBuild(p: Project, m: Manifest, ctx: JobContext, refresh = false): Promise<void> {
+  private async executeBrowserBuild(p: Project, m: Manifest, ctx: JobContext, refresh = false, unfrozen = false): Promise<void> {
     const script = m.scripts?.build;
     if (!script) throw new Error(`${p.id} has no build script`);
     if (p.workingRoot) await prepareEmbeddedDependencies(this.repo, this.projects, p, ctx);
-    else await this.ensureInstalled(ctx, refresh);
+    else await this.ensureInstalled(ctx, refresh, unfrozen);
     // Corepack ships with Node and provides the workspace's pinned pnpm version without requiring
     // a global pnpm command. It runs through cmd.exe; script names are plain names (manifest rules).
     if (p.workingRoot) await runEmbeddedProjectScript(this.repo, this.projects, p, ctx, script);
@@ -1532,12 +1533,12 @@ export class Panel {
     if (!current || current.manifestMtimeMs !== p.manifestMtimeMs || JSON.stringify(current.manifest) !== JSON.stringify(p.manifest)) throw new HttpError(409, 'Project settings changed before Build');
   }
 
-  private async rebuildBrowserOutput(p: Project, m: Manifest, ctx: JobContext): Promise<void> {
+  private async rebuildBrowserOutput(p: Project, m: Manifest, ctx: JobContext, unfrozen = false): Promise<void> {
     await this.checkEffectiveManifest(p);
     const before = p.workingRoot ? await effectiveInputFingerprint(this.repo, p) : null;
     if (p.workingRoot) await markEffectiveBuildFailed(this.repo, this.workspace, p);
     await this.clearDevDependencyCache(p, ctx);
-    await this.executeBrowserBuild(p, m, ctx, true);
+    await this.executeBrowserBuild(p, m, ctx, true, unfrozen);
     if (before && before !== await effectiveInputFingerprint(this.repo, p)) throw new HttpError(409, 'Project source changed during Build; try again');
     const currentMtimeMs = (await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs;
     if (currentMtimeMs !== p.manifestMtimeMs) throw new Error('Project settings changed during Build. Review them and try again.');
@@ -1599,7 +1600,7 @@ export class Panel {
     });
   }
 
-  rebuildApp(p: Project): Job {
+  rebuildApp(p: Project, { replace = false } = {}): Job {
     if (p.origin === 'bundled') {
       const m = this.manifestOf(p);
       if (!m.scripts?.build) throw new HttpError(409, `${p.id} has no build script`);
@@ -1615,7 +1616,28 @@ export class Panel {
     const m = this.editableManifest(p);
     if (m.kind !== 'app') throw new HttpError(409, `${p.id} is not an app`);
     if (!m.scripts?.build) throw new HttpError(409, `${p.id} has no build script`);
-    return this.startJob('web-build', p.id, `rebuild: ${m.name}`, async (ctx) => this.rebuildBrowserOutput(p, m, ctx));
+    return this.startJob('web-build', p.id, `rebuild: ${m.name}`, async (ctx) => {
+      const copies = await this.refreshAppCoreCopies(p, ctx, replace);
+      await this.rebuildBrowserOutput(p, m, ctx, copies.dependenciesChanged);
+    });
+  }
+
+  /**
+   * A workspace app's copies of the core runtime and component libraries (core-copies.ts): Rebuild refreshes a stale
+   * copy from this core and refuses one with the app's own changes, unless `replace` (Replace with core runtime).
+   */
+  private async refreshAppCoreCopies(p: Project, ctx: JobContext, replace: boolean) {
+    if (p.workingRoot || p.origin === 'bundled') return { refreshed: [], dependenciesChanged: false };
+    assertEditableProject(this.repo, this.projects, p);
+    const result = await refreshCoreCopies(this.repo, this.writableRoot(p), p, (line) => ctx.line(line), { replace });
+    if (result.dependenciesChanged) ctx.line('The refreshed copies declare different dependencies; the package lock is updated by this install.');
+    return result;
+  }
+
+  /** Replace with core runtime: discards the app's changes to its core copies, then rebuilds (workspace apps only). */
+  replaceCoreCopies(p: Project): Job {
+    if (p.origin === 'bundled' || p.workingRoot) throw new HttpError(409, 'Only workspace apps carry their own copy of the core runtime');
+    return this.rebuildApp(p, { replace: true });
   }
 
   /**
@@ -1636,19 +1658,20 @@ export class Panel {
    * Installs the package root when its package graph changed. `refresh` installs anyway: pnpm then copies local
    * file: dependencies again, whose replaced or added files the package.json fingerprint cannot see.
    */
-  private async ensurePackageRoot(root: string, ctx: Pick<JobContext, 'run' | 'line'>, refresh = false): Promise<void> {
+  private async ensurePackageRoot(root: string, ctx: Pick<JobContext, 'run' | 'line'>, refresh = false, unfrozen = false): Promise<void> {
     if (!refresh && await packageGraphReady(root)) return;
     if (!await fs.access(path.join(root, 'package.json')).then(() => true, () => false)) return;
     const hasLock = await fs.access(path.join(root, 'pnpm-lock.yaml')).then(() => true, () => false);
-    const lockMode = this.bootstrapPackageLock ? '--no-frozen-lockfile' : '--frozen-lockfile';
+    // A refreshed core copy that declares different dependencies needs its lock entries updated.
+    const lockMode = this.bootstrapPackageLock || unfrozen ? '--no-frozen-lockfile' : '--frozen-lockfile';
     ctx.line(`${this.bootstrapPackageLock && !hasLock ? 'initializing package lock and installing packages' : 'installing packages'} (corepack pnpm install in ${root})`);
     await ctx.run('cmd.exe', ['/d', '/s', '/c', `corepack pnpm install ${lockMode}`], { cwd: root });
     await writePackageGraphStamp(root);
   }
 
   /** Installs the project repository with its pinned pnpm version when it has never been installed. */
-  async ensureInstalled(ctx: Pick<JobContext, 'run' | 'line'>, refresh = false): Promise<void> {
-    await this.ensurePackageRoot(this.projects, ctx, refresh);
+  async ensureInstalled(ctx: Pick<JobContext, 'run' | 'line'>, refresh = false, unfrozen = false): Promise<void> {
+    await this.ensurePackageRoot(this.projects, ctx, refresh, unfrozen);
   }
 
   /** Sets up a managed workspace tool without accepting a command from tool metadata. */
@@ -3117,6 +3140,9 @@ ${target.identity.slug}`;
         return true;
       case 'rebuild-app':
         sendJson(res, 202, jobSummary(this.rebuildApp(p)));
+        return true;
+      case 'replace-core-copies':
+        sendJson(res, 202, jobSummary(this.replaceCoreCopies(p)));
         return true;
       case 'export-source':
         sendJson(res, 202, jobSummary(await this.sourceExport(p, await readJson(req))));
