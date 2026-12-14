@@ -11,6 +11,9 @@
 // runtime.setAnimationLoop, which works in all three).
 import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
+import { resolveRendering, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
+import { createEyePasses } from './render-passes.ts';
+export { ANTIALIAS_LABELS, ANTIALIAS_MODES, RENDER_SCALE, isAntialiasMode, isRenderScale, renderingChoiceErrors, renderingDocument, renderingLaunchParameters, resolveRendering, type AntialiasMode, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
 import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
 export { mouseButtonsOf, type MouseButtonEvent, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
 import { installFramePause } from './frame-pause.ts';
@@ -97,8 +100,13 @@ export { ControllerActions, MOVE_PANEL_SPEED, STEP_REPEAT, THUMBSTICK, type Cont
 export interface RuntimeOptions {
   /** how panel metres map into the scene; default: panel in front of your camera */
   mapping?: PanelMapping;
-  /** per-eye render resolution multiplier (1 = panel pixels) */
+  /** per-eye render resolution multiplier (1 = panel pixels); the app's Rendering > Render scale wins when set */
   resolutionScale?: number;
+  /**
+   * The app's own rendering defaults; the app's Rendering settings (launch parameters or a built page's stamp) win.
+   * `passes: false`: the app draws its own post-processing, so the runtime only reports the settings (`runtime.rendering`).
+   */
+  rendering?: RenderingChoice & { passes?: boolean };
   /** turn hands into pointer events on the canvas (pinch = click/drag); default true */
   pointer?: boolean;
   /** Enable mouse interaction and the managed app's round cursor; default true, subject to launch input selection. */
@@ -127,10 +135,25 @@ export interface RuntimeOptions {
   xr?: XrOptions;
 }
 
-/** Recommended WebGLRenderer options: no MSAA in side-by-side mode (the biggest GPU cost on a 3D display). */
-export function rendererOptions(): THREE.WebGLRendererParameters {
+/**
+ * The app's rendering settings for this page: a panel run's launch parameters (`app-aa`, `app-render-scale`), else
+ * what a built page carries (`__APP_RENDERING__`), else `fallback` (the app's own RuntimeOptions.rendering).
+ */
+export function pageRendering(fallback?: RenderingChoice): RenderingSettings {
+  const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
+  const page = (globalThis as { __APP_RENDERING__?: Partial<RenderingChoice> }).__APP_RENDERING__;
+  return resolveRendering({ antialias: launch.get('app-aa'), renderScale: launch.get('app-render-scale') ?? undefined }, page, fallback);
+}
+
+/**
+ * Recommended WebGLRenderer options. The app's Anti-aliasing: `auto` uses the browser's multisampling in a 2D view and
+ * none side by side (the biggest GPU cost on a 3D display); every other choice turns it off, because the runtime then
+ * multisamples or filters each eye itself.
+ */
+export function rendererOptions(rendering?: RenderingChoice): THREE.WebGLRendererParameters {
   const host = getHostInfo();
-  return { antialias: !host?.stereo, powerPreference: 'high-performance' };
+  const { antialias } = pageRendering(rendering);
+  return { antialias: antialias === 'auto' ? !host?.stereo : false, powerPreference: 'high-performance' };
 }
 
 /** The page's view: 3D (two eyes side by side, woven by the display) or 2D (one view, a plain picture). */
@@ -206,6 +229,12 @@ export class Runtime {
   private stopLiveDebugOverlay: (() => void) | null = null;
   private stopDebugShortcut: (() => void) | null = null;
   private unbindMouse: (() => void) | null = null;
+  /**
+   * The app's rendering settings for this run (Settings > Rendering): anti-aliasing, the samples and filter it means,
+   * and the render scale. Apps with their own post-processing follow these (create their targets with `samples`,
+   * apply `filter`) and pass `rendering: { passes: false }`.
+   */
+  readonly rendering: RenderingSettings;
   private readonly mouseButtonListeners = new Set<MouseButtonListener>();
   private readonly mouseButtons = new MouseButtonTracker();
   private lastMouseRay: THREE.Ray | null = null;
@@ -370,7 +399,16 @@ export class Runtime {
       if (this.deliveryMs.length > 60) this.deliveryMs.shift();
     });
     const eye = this.host?.eye ?? { width: innerWidth, height: innerHeight };
-    this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: options.resolutionScale });
+    // The app's Rendering settings: an explicit render scale wins over the app's own resolutionScale option.
+    const rendering = pageRendering(options.rendering), launchScale = launch.get('app-render-scale');
+    const explicitScale = launchScale !== null || (globalThis as { __APP_RENDERING__?: { renderScale?: unknown } }).__APP_RENDERING__?.renderScale !== undefined || options.rendering?.renderScale !== undefined;
+    this.rendering = Object.freeze({ ...rendering, renderScale: explicitScale ? rendering.renderScale : options.resolutionScale ?? rendering.renderScale });
+    this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: this.rendering.renderScale });
+    if (options.rendering?.passes !== false && !this.icon) {
+      createEyePasses(renderer, this.rendering).then((passes) => {
+        if (this.disposed) passes?.dispose(); else this.view.passes = passes;
+      }, (error) => console.warn('Anti-aliasing passes unavailable; drawing directly.', error));
+    }
     if (this.channel && host) {
       const size = new THREE.Vector2();
       const topic = new RendererTopic(this.channel, {
@@ -1213,6 +1251,7 @@ export class Runtime {
     this.xrHandRayStates = []; this.handRays.reset();
     this.interaction.update([], this.metre);
     this.unbindMouse?.();
+    this.view.passes?.dispose(); this.view.passes = null;
     this.mouseButtonListeners.clear();
     this.restoreContextMenu();
     this.componentPointer.clear();

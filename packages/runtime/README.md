@@ -20,6 +20,35 @@ A headset build declares what its immersive session takes as input in the page (
 
 For an offline source distribution, copy this complete directory into the app as `runtime/` and declare `"@app/runtime": "file:./runtime"`. Install dependencies and run the app's ordinary Vite dev/build scripts. No imports leave this package. The panel supplies the same package in its managed dependency snapshot.
 
+## Rendering
+
+Each app chooses its own rendering quality in the panel (Settings > Rendering, stored as `rendering` in `app.json`); the
+runtime applies it to browser, desktop and 3D display runs, to each eye separately. Unset fields keep the defaults, so an
+app that never chose keeps rendering exactly as before.
+
+- **Anti-aliasing** (`antialias`): `auto` (default: the browser's multisampling in a 2D view, none side by side),
+  `off`, `msaa-2` / `msaa-4` / `msaa-8` (each eye drawn into a WebGL2 multisampled render target; the GPU's
+  `MAX_SAMPLES` caps the count), `fxaa` or `smaa` (post-processing filters, cheaper and a little softer). For every
+  choice but `auto`, `rendererOptions()` turns the browser's multisampling off and the runtime draws each eye through
+  three.js's post-processing (render, tone mapping and output colour space, then the filter), loaded only then.
+- **Render scale** (`renderScale`, 0.5 to 2 in steps of 0.25): pixels drawn per view pixel of each eye. Above 1
+  supersamples; below 1 saves GPU. When set it wins over the app's own `resolutionScale` option.
+
+The settings arrive as launch parameters from a panel run (`app-aa`, `app-render-scale`) or in a built page
+(`__APP_RENDERING__`, stamped by packages and publications); `RuntimeOptions.rendering` gives an app's own defaults,
+which those win over. `runtime.rendering` reports what the run uses, read-only:
+
+```ts
+const { antialias, samples, filter, renderScale } = app.runtime.rendering;
+// An app with its own post-processing: multisample its targets with `samples`, apply `filter` itself, and opt out of
+// the runtime's passes with createApp(renderer, { runtime: { rendering: { passes: false } } }).
+```
+
+Create the renderer with `new THREE.WebGLRenderer(rendererOptions())` (`mountApp` does) so `auto` and `off` take effect.
+Three.js transmission and the app's own render targets do not inherit the choice: give them `samples` yourself. A
+headset session draws through WebXR and its own framebuffer, so Rendering does not apply there. A workspace app's
+`runtime/` copy must include this runtime version for the settings to apply.
+
 ## Mouse buttons
 
 Mouse input is the same in every run: a plain browser, the desktop window and a 3D display. The runtime keeps the

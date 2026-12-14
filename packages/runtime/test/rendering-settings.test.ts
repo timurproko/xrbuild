@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as THREE from 'three';
+import { createApp, rendererOptions, renderingChoiceErrors, renderingDocument, renderingLaunchParameters, resolveRendering } from '../src/index.ts';
+import { needsPasses } from '../src/render-passes.ts';
+import { StereoRenderer } from '../src/stereo.ts';
+
+test('rendering settings resolve each field from the first valid source, defaulting to the long-standing behaviour', () => {
+  assert.deepEqual(resolveRendering(), { antialias: 'auto', samples: 0, filter: 'none', renderScale: 1 });
+  assert.deepEqual(resolveRendering({ antialias: 'msaa-8', renderScale: '1.5' }), { antialias: 'msaa-8', samples: 8, filter: 'none', renderScale: 1.5 });
+  assert.deepEqual(resolveRendering({ antialias: 'bogus', renderScale: 3 }, { antialias: 'smaa', renderScale: 0.75 }), { antialias: 'smaa', samples: 0, filter: 'smaa', renderScale: 0.75 });
+  assert.equal(resolveRendering({ antialias: 'fxaa' }).filter, 'fxaa');
+  assert.equal(needsPasses(resolveRendering({ antialias: 'auto' })), false);
+  assert.equal(needsPasses(resolveRendering({ antialias: 'off' })), false);
+  assert.equal(needsPasses(resolveRendering({ antialias: 'msaa-2' })), true);
+  assert.equal(needsPasses(resolveRendering({ antialias: 'fxaa' })), true);
+});
+
+test('a stored rendering choice is validated, carried as launch parameters and stamped into built pages', () => {
+  assert.deepEqual(renderingChoiceErrors(undefined), []);
+  assert.deepEqual(renderingChoiceErrors({ antialias: 'msaa-4', renderScale: 1.25 }), []);
+  assert.deepEqual(renderingChoiceErrors({ antialias: 'msaa-16', renderScale: 1.1, extra: 1 }).map((e) => e.field), ['rendering.extra', 'rendering.antialias', 'rendering.renderScale']);
+  assert.deepEqual(renderingChoiceErrors([]).map((e) => e.field), ['rendering']);
+  assert.deepEqual(renderingLaunchParameters(undefined), []);
+  assert.deepEqual(renderingLaunchParameters({ antialias: 'fxaa', renderScale: 2 }), [['app-aa', 'fxaa'], ['app-render-scale', '2']]);
+  const page = renderingDocument('<html><head><title>x</title></head></html>', { antialias: 'smaa', renderScale: 1.5 });
+  assert.match(page, /<head><!--app-rendering--><script>globalThis.__APP_RENDERING__=\{"antialias":"smaa","renderScale":1.5\};<\/script><!--\/app-rendering--><title>/);
+  assert.equal(renderingDocument(page, { antialias: 'off' }).match(/app-rendering-->/g)?.length, 2, 'a restamp replaces the block');
+  assert.equal(renderingDocument(page, undefined), '<html><head><title>x</title></head></html>', 'no choice: no block');
+});
+
+test('the renderer asks for the browser multisampling only for auto in a 2D view', () => {
+  const g = globalThis as typeof globalThis & Record<string, unknown>;
+  try {
+    assert.equal(rendererOptions().antialias, true);
+    assert.equal(rendererOptions({ antialias: 'msaa-4' }).antialias, false);
+    g.__APP_RENDERING__ = { antialias: 'off' };
+    assert.equal(rendererOptions({ antialias: 'auto' }).antialias, false, 'the page stamp wins over the app default');
+  } finally { delete g.__APP_RENDERING__; }
+});
+
+test('each eye is drawn through the anti-aliasing passes when present, into its own viewport', () => {
+  const calls: string[] = [];
+  const renderer = {
+    setPixelRatio() {}, setSize() {}, setScissorTest(on: boolean) { calls.push(`scissor:${on}`); },
+    setViewport(x: number) { calls.push(`viewport:${x}`); }, setScissor() {}, render() { calls.push('direct'); },
+  } as unknown as THREE.WebGLRenderer;
+  const view = new StereoRenderer(renderer, { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 1600, pixelsH: 900 }, true, { width: 800, height: 450 });
+  view.passes = { render: (_scene, _camera, w, h) => calls.push(`passes:${w}x${h}`), dispose() {} };
+  view.render(new THREE.Scene(), new THREE.PerspectiveCamera(), { left: [-0.03, 0, 0.6], right: [0.03, 0, 0.6] });
+  assert.deepEqual(calls.filter((c) => c.startsWith('passes') || c === 'direct' || c.startsWith('viewport')), ['viewport:0', 'passes:800x450', 'viewport:800', 'passes:800x450', 'viewport:0']);
+});
+
+test('the runtime reports the run settings and applies the render scale; an explicit scale wins over resolutionScale', () => {
+  const g = globalThis as typeof globalThis & Record<string, unknown>;
+  const original = { width: g.innerWidth, height: g.innerHeight };
+  Object.assign(g, { innerWidth: 800, innerHeight: 450 });
+  const ratios: number[] = [];
+  const renderer = () => ({
+    domElement: { style: {}, addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 450 }), setPointerCapture() {} },
+    xr: { isPresenting: false, enabled: false, getSession: () => null },
+    setPixelRatio(r: number) { ratios.push(r); }, getPixelRatio: () => ratios.at(-1) ?? 1, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer);
+  try {
+    const app = createApp(renderer(), { runtime: { pointer: false, rendering: { antialias: 'fxaa', renderScale: 1.5, passes: false } }, autoStart: false });
+    assert.deepEqual({ ...app.runtime.rendering }, { antialias: 'fxaa', samples: 0, filter: 'fxaa', renderScale: 1.5 });
+    assert.equal(ratios.at(-1), 1.5);
+    assert.throws(() => { (app.runtime.rendering as { renderScale: number }).renderScale = 2; }, 'the settings are read-only');
+    app.dispose();
+    const legacy = createApp(renderer(), { runtime: { pointer: false, resolutionScale: 0.8 }, autoStart: false });
+    assert.equal(legacy.runtime.rendering.renderScale, 0.8, 'an app\'s own resolutionScale still applies when no Rendering scale is set');
+    legacy.dispose();
+    g.__APP_RENDERING__ = { renderScale: 2 };
+    const stamped = createApp(renderer(), { runtime: { pointer: false, resolutionScale: 0.8 }, autoStart: false });
+    assert.equal(stamped.runtime.rendering.renderScale, 2);
+    stamped.dispose();
+  } finally {
+    delete g.__APP_RENDERING__;
+    if (original.width === undefined) delete g.innerWidth; else g.innerWidth = original.width;
+    if (original.height === undefined) delete g.innerHeight; else g.innerHeight = original.height;
+  }
+});
