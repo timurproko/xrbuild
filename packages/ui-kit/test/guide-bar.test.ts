@@ -1,0 +1,162 @@
+import './dom-shim.ts';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { Interactor } from '@xr-build/sdk';
+import * as Kit from '../src/index.ts';
+import { setMuted } from '../src/sound.ts';
+
+setMuted(true);
+const DOWN = new THREE.Vector3(0, 0, -1);
+const rayAt = (x: number, y: number) => new THREE.Ray(new THREE.Vector3(x, y, 1), DOWN);
+
+function stage<T extends Kit.Control>(control: T) {
+  let clock = 0;
+  const ix = new Interactor({ now: () => clock }), scene = new THREE.Scene();
+  scene.add(control); scene.updateMatrixWorld(true);
+  control.attach(ix);
+  const frame = (n = 1) => { for (let i = 0; i < n; i++) { clock += 1000 / 60; ix.update([], 1); control.update(1 / 60); scene.updateMatrixWorld(true); } };
+  const click = (x: number, y: number) => { const hit = ix.pointerDown(rayAt(x, y)); ix.pointerUp(); return hit; };
+  return { ix, frame, click };
+}
+const events = (c: Kit.Control, types: string[]) => {
+  const out: { type: string; detail: Record<string, unknown> }[] = [];
+  for (const t of types) c.on(t, (detail) => out.push({ type: t, detail }));
+  return out;
+};
+const meshes = (root: THREE.Object3D) => { const out: THREE.Mesh[] = []; root.traverse((o) => { if ((o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh); }); return out;};
+const transmissive = (root: THREE.Object3D) => meshes(root).filter((m) => (m.material as THREE.MeshPhysicalMaterial).transmission === 1);
+
+test('guide bar: a frosted pill with icon, tracked verb over a sentence, a 50 mm Next button; Next and the chevron answer the mouse', () => {
+  const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe the molecules away', icon: Kit.Wipe, detail: 'Sweep a flat hand across the bench.', next: true, shown: true });
+  const { frame, click } = stage(bar);
+  const got = events(bar, ['next', 'change']);
+  frame(30);
+  assert.equal(Kit.GUIDE_BAR_HEIGHT, 0.072);
+  const box = new THREE.Box3().setFromObject(transmissive(bar)[0]);
+  assert.ok(Math.abs(box.max.y - box.min.y - Kit.GUIDE_BAR_HEIGHT) < 0.002 && Math.abs(box.max.x - box.min.x - 0.44) < 0.002, 'one 44 x 7.2 cm glass pill');
+  // Type hierarchy: small tracked capitals over a larger, regular sentence.
+  assert.ok(Kit.GUIDE_TYPE.text / Kit.GUIDE_TYPE.label > 1.5 && Kit.GUIDE_TYPE.labelWeight > Kit.GUIDE_TYPE.textWeight && Kit.GUIDE_TYPE.labelTracking > 0);
+  // Board-legal targets: the round buttons are the kit's 50 mm buttons.
+  for (const button of [bar.nextButton, bar.chevronButton]) {
+    const size = new THREE.Box3().setFromObject(button).getSize(new THREE.Vector3());
+    assert.ok(size.x >= 0.049, `a ${size.x} m wide target`);
+  }
+  const next = bar.nextButton.getWorldPosition(new THREE.Vector3()), chevron = bar.chevronButton.getWorldPosition(new THREE.Vector3());
+  assert.ok(next.x > chevron.x, 'Next is the rightmost');
+  assert.ok(click(next.x, next.y), 'the mouse reaches Next');
+  assert.equal(got.filter((e) => e.type === 'next').length, 1);
+  assert.ok(click(chevron.x, chevron.y));
+  assert.equal(bar.expanded, true, 'the chevron opens the detail');
+  frame(40);
+  const detail = (bar as unknown as { detailSheet: THREE.Group }).detailSheet;
+  assert.equal(detail.visible, true);
+  assert.ok(new THREE.Box3().setFromObject(detail).min.y > Kit.GUIDE_BAR_HEIGHT / 2 - 0.001, 'the detail opens above the bar');
+  // A press on the bar's glass itself also toggles the detail (a large target for a hand).
+  assert.ok(click(-0.05, 0));
+  assert.equal(bar.expanded, false);
+  bar.dispose();
+});
+
+test('guide bar: slides in and out, takes no input while hidden, crossfades a new instruction', () => {
+  const bar = new Kit.GuideBar({ label: 'Press', text: 'Start', icon: Kit.Press, next: true });
+  const { frame, click } = stage(bar);
+  assert.equal(bar.visible, false, 'starts hidden unless `shown`');
+  bar.show(); frame(40);
+  const sheet = (bar as unknown as { sheet: THREE.Group }).sheet;
+  assert.ok(Math.abs(sheet.position.y) < 1e-3 && sheet.position.z > 0.02, 'settled at its lift');
+  bar.setContent({ label: 'Grab', text: 'Turn the molecule', icon: Kit.Rotate });
+  assert.equal(bar.current.text, 'Turn the molecule');
+  frame(2);
+  const sentence = (bar as unknown as { sentence: Kit.Label }).sentence;
+  assert.equal(sentence.value, 'Start', 'the old text first fades out');
+  frame(30);
+  assert.equal(sentence.value, 'Turn the molecule', 'then the new one is in');
+  bar.hide();
+  const next = bar.nextButton.getWorldPosition(new THREE.Vector3());
+  assert.equal(click(next.x, next.y), false, 'no input once hiding');
+  frame(60);
+  assert.equal(bar.visible, false);
+  bar.dispose();
+});
+
+test('guide bar: the progress fills along the lower edge inside the bar, eased, and hides without a value', () => {
+  const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe the molecules away', icon: Kit.Wipe, progress: 0, shown: true });
+  const { frame } = stage(bar);
+  frame(10);
+  const fill = (bar as unknown as { fill: { root: THREE.Group; bar: THREE.Mesh } }).fill;
+  assert.equal(fill.root.visible, true);
+  const glassBox = new THREE.Box3().setFromObject(transmissive(bar)[0]);
+  bar.setProgress(0.5); frame(60);
+  const filled = new THREE.Box3().setFromObject(fill.bar);
+  assert.ok(filled.min.y > glassBox.min.y && filled.max.y < glassBox.min.y + 0.012, 'inside the bar, along its lower edge');
+  const half = filled.max.x - filled.min.x;
+  bar.setProgress(1); frame(60);
+  const full = new THREE.Box3().setFromObject(fill.bar);
+  assert.ok(full.max.x - full.min.x > half * 1.8, 'grows from the left');
+  assert.ok(full.max.x < glassBox.max.x && full.min.x > glassBox.min.x, 'within the bar');
+  bar.setProgress(null); frame();
+  assert.equal(fill.root.visible, false);
+  bar.dispose();
+});
+
+test('guide bar and card draw their panes as the theme draws the Dialog (frosted in Classic and Glass)', () => {
+  for (const theme of ['default', 'accent', 'glass', 'hardware'] as const) {
+    const bar = new Kit.GuideBar({ text: 'Hello', detail: 'More', shown: true, theme });
+    const card = new Kit.GlassCard({ title: 'Title', text: 'Body', actions: ['Later', 'OK'], theme });
+    bar.toggle(); bar.update(1);
+    assert.equal(bar.themeId, theme); assert.equal(card.themeId, theme);
+    // The Dialog's pane role: frosted glass in Classic and Glass, each theme's own panel finish in Accent and Hardware.
+    const frosted = theme === 'default' || theme === 'glass';
+    assert.equal(transmissive(bar).length >= 2, frosted, `${theme}: the bar and its detail`);
+    assert.equal(transmissive(card).length >= 1, frosted, `${theme}: the card`);
+    bar.dispose(); card.dispose();
+  }
+});
+
+test('the icon slot is flat line art: no glow, normal blending, the theme ink', () => {
+  const bar = new Kit.GuideBar({ label: 'Pinch', text: 'Pick up the linker', icon: Kit.Pinch, shown: true, theme: 'glass' });
+  bar.update(1);
+  const icon = (bar as unknown as { icon: Kit.Icon }).icon;
+  for (const mesh of meshes(icon)) {
+    const m = mesh.material as THREE.MeshBasicMaterial;
+    assert.ok(m instanceof THREE.MeshBasicMaterial, 'unlit');
+    assert.equal(m.blending, THREE.NormalBlending, 'no additive glow');
+  }
+  bar.dispose();
+});
+
+test('gesture icons: Lucide-style strokes in the 24-unit box, drawn by the kit Icon', () => {
+  assert.deepEqual(Object.keys(Kit.GESTURE_ICONS), ['press', 'wipe', 'grab', 'rotate', 'pinch']);
+  for (const [name, node] of Object.entries(Kit.GESTURE_ICONS)) {
+    assert.ok(node.length >= 2, name);
+    for (const [tag, attrs] of node) {
+      assert.ok(['path', 'circle', 'rect'].includes(tag), `${name}: ${tag}`);
+      for (const value of Object.values(attrs)) for (const n of String(value).match(/-?\d+(\.\d+)?/g) ?? []) assert.ok(Math.abs(Number(n)) <= 24, `${name}: ${n} inside the box`);
+    }
+    const icon = new Kit.Icon(node); icon.dispose();
+  }
+});
+
+test('glass card: title, wrapped body and right-aligned actions; an action emits its index and text', () => {
+  const short = new Kit.GlassCard({ title: 'Benefits', text: 'One line.' });
+  const card = new Kit.GlassCard({ title: 'Benefits', text: 'Flexible dosing. '.repeat(12), actions: ['Back', 'Continue'] });
+  assert.ok(card.height > short.height, 'the card grows with its text');
+  const { click } = stage(card);
+  const got = events(card, ['action']);
+  const primary = card.actions[1].getWorldPosition(new THREE.Vector3()), secondary = card.actions[0].getWorldPosition(new THREE.Vector3());
+  assert.ok(primary.x > secondary.x, 'the primary action is at the right');
+  assert.ok(click(primary.x, primary.y));
+  assert.deepEqual(got.map((e) => [e.detail.index, e.detail.text]), [[1, 'Continue']]);
+  assert.ok(click(-card.width / 2 + 0.03, card.height / 2 - 0.02), 'its glass takes the mouse');
+  assert.equal(got.length, 1, 'but only actions act');
+  short.dispose(); card.dispose();
+});
+
+test('label tracking spaces letters and uppercase draws capitals, keeping the given text', () => {
+  const plain = new Kit.Label('clear', { size: 0.01 }), tracked = new Kit.Label('clear', { size: 0.01, tracking: 0.14, uppercase: true });
+  const width = (l: Kit.Label) => new THREE.Box3().setFromObject(l).getSize(new THREE.Vector3()).x;
+  assert.ok(width(tracked) > width(plain));
+  assert.equal(tracked.value, 'clear');
+  plain.dispose(); tracked.dispose();
+});

@@ -41,7 +41,7 @@ export function Controls() {
 }
 ```
 
-The optional entry exports Board, Button, Switch, Segmented, Slider, Dial, Trackball, Dialog, Label, Icon and GlassEdge. Existing control options become props; Switch uses `initialOn`, Segmented uses `initialIndex`, Label uses `text`, and Trackball requires `radius`. Construction options (including initial slider value) remain stable for a mounted instance: use a React key to deliberately construct a replacement. Theme selection is mutable and never requires a key. Transforms, visibility, enabled state, callbacks, text/icon content, Trackball `axis` and Dialog `open` update in place. `ref` exposes the existing object; `configure` is a construction-only callback. `compact` hides a control's title/status. `titleOffset` (metres below the centre; imperatively `setTitleOffset`) moves the title and status so controls of different sizes in a row share one title line. Dialog `interactive={false}` draws a visual-only sheet with no blocker/Close registrations; `closeButtonVisible={false}` hides and disables Close.
+The optional entry exports Board, Button, Switch, Segmented, Slider, Dial, Trackball, Dialog, Label, Icon, GlassEdge, GuideBar and GlassCard (and the gesture icons). Existing control options become props; Switch uses `initialOn`, Segmented uses `initialIndex`, Label uses `text`, and Trackball requires `radius`. Construction options (including initial slider value) remain stable for a mounted instance: use a React key to deliberately construct a replacement. Theme selection is mutable and never requires a key. Transforms, visibility, enabled state, callbacks, text/icon content, Trackball `axis`, Dialog `open` and GuideBar `label`/`text`/`icon`/`detail`/`progress`/`shown` update in place. `ref` exposes the existing object; `configure` is a construction-only callback. `compact` hides a control's title/status. `titleOffset` (metres below the centre; imperatively `setTitleOffset`) moves the title and status so controls of different sizes in a row share one title line. Dialog `interactive={false}` draws a visual-only sheet with no blocker/Close registrations; `closeButtonVisible={false}` hides and disables Close.
 
 Adapters attach existing SDK targets, never duplicate their mesh events. They update once per SDK frame with delta capped at 0.1 seconds, including stereo; Dialog alone updates its internal Close button. Callback changes retain object identity/capture. Unmount removes subscriptions/capture and disposes construction-owned geometry, materials and textures, not consumer-added children or the SDK renderer. Theme visuals remain separate from input behavior; no settings registry or persistence is included.
 
@@ -133,6 +133,8 @@ Provider/prop updates retain the control, targets, held press/pinch/grab, curren
 | `Dial` | pinch at the knob and circle | `grab` `{ mode }`, `change` `{ value, source }`, `release` |
 | `Trackball` | reach into the sphere and move; mouse arcball | `grab` / `release` `{ mode: 'hand' }`, `rotate` `{ axis, total }` |
 | `Dialog` | frosted-glass sheet lifted toward the viewer (`lift`, default 7 cm) with a heading, text and a Close button; `open()` / `close()` | `open` / `close` `{ source }` |
+| `GuideBar` | the instruction bar: a frosted pill (72 mm tall, 44 cm wide by default) docked by the app at the bottom centre of its stage, lifted 3 cm; poke the 50 mm Next or chevron button, or the bar itself to open the detail; `show()` / `hide()`, `setContent({ label, text, icon, detail })`, `setProgress(0..1 \| null)`, `toggle()` | `next` `{ source }`, `change` `{ expanded, source }`, `open` / `close` |
+| `GlassCard` | a frosted content block (title, body wrapped to the card, up to three pill actions, the last one primary at the right); `setText(text)` | `action` `{ index, text, source }` |
 | `Label` | - | - |
 
 `new Segmented('', ['Full', 'X', 'Y', 'Z'], 0, { latchSelected: false })` gives the showcase momentary caps:
@@ -142,6 +144,30 @@ Selecting the same axis again keeps that axis; only Full restores full rotation.
 Separately, `new Segmented('', ['Full', 'X', 'Y', 'Z'], 0, { reselectIndex: 0 })` opts into user re-selection:
 activating the selected X/Y/Z goes back to Full. Full/Full is a no-op. Default controls retain radio behavior;
 programmatic `select(index)` remains idempotent, and each effective user change emits once with its hand/mouse source.
+
+### Guide bar and glass card
+
+`GuideBar` is the one place an app tells the user what to do next. From left to right: a gesture icon centred in the
+bar's round end, a small tracked uppercase verb (`label`, the theme accent) over the instruction sentence (`text`,
+regular weight, about 1.7 times the verb's size: `GUIDE_TYPE`), then the optional chevron (opens `detail` in a glass
+sheet above the bar, wrapped to its width) and the optional round Next button (`next: true`). `progress` (0..1) fills a
+thin channel just inside the bar's lower edge from the left, eased; `null` removes it. A new instruction crossfades
+(out a few millimetres up, in from below); `show()` / `hide()` slide the bar up into place and back out, and a hidden
+bar takes no input. The pane uses the Dialog's `dialogPane` and `dialogFilm` roles, so the Classic and Glass themes
+draw true frosted glass that keeps the background's colours, and Accent and Hardware their own panel finish. Every
+part is a three.js object, so both eyes of a 3D display draw it.
+
+The icon slot takes any Lucide icon or one of the kit's gesture icons, flat line art in Lucide's stroke style (no glow):
+`Press`, `Wipe` (sweep), `Grab`, `Rotate` and `Pinch`, also by name in `GESTURE_ICONS`.
+
+```tsx
+import { GuideBar, Wipe } from '@app/runtime/ui/react';
+<GuideBar label="Clear" text="Wipe the molecules away" icon={Wipe} progress={cleared} next onNext={advance} position={[0, -0.12, 0.04]} />
+```
+
+`GlassCard` is the matching block for an app's own content: `new GlassCard({ title, text, actions: ['Back', 'Continue'] })`
+grows to its text unless given a `height`. Its glass takes input, so nothing behind it reacts through it. Labels take
+`tracking` (extra letter space in ems) and `uppercase` for the same small-caps style elsewhere.
 
 `robotHead(size)` builds the Trackball's robot model alone, facing +Z, without interaction or sound (e.g. for an app's 3D icon).
 

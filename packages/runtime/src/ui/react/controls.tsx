@@ -30,8 +30,10 @@ export interface ComponentProps<T> extends Kit.ThemeOptions {
   onRotate?: Handler;
   onOpen?: Handler;
   onClose?: Handler;
+  onNext?: Handler;
+  onAction?: Handler;
 }
-const events = ['click', 'release', 'change', 'grab', 'rotate', 'open', 'close'] as const;
+const events = ['click', 'release', 'change', 'grab', 'rotate', 'open', 'close', 'next', 'action'] as const;
 const eventProp = (name: typeof events[number]) => `on${name[0].toUpperCase()}${name.slice(1)}` as keyof ComponentProps<Owned>;
 
 /** Adapter ownership is independent of default mesh construction and of the SDK input state machine. */
@@ -125,3 +127,22 @@ export function GlassEdge(props: GlassEdgeProps) { return <Adapter {...props} cr
 export type BoardOptions = Kit.BoardOptions;
 export type BoardProps = ComponentProps<Kit.Board> & BoardOptions;
 export function Board(props: BoardProps) { return <Adapter {...props} create={() => new Kit.Board(props)} />; }
+
+/**
+ * The instruction bar. `label`, `text`, `icon` and `detail` change with a crossfade; `progress` eases; `shown` slides it
+ * in and out (default true). `next` (the Next button) is fixed at construction: give a key to change it.
+ */
+export type GuideBarProps = ComponentProps<Kit.GuideBar> & Kit.GuideBarOptions & { shown?: boolean };
+export function GuideBar(props: GuideBarProps) {
+  return <Adapter {...props} create={() => new Kit.GuideBar({ ...props, shown: false })} apply={object => {
+    object.setContent({ label: props.label, text: props.text, icon: props.icon, detail: props.detail });
+    object.setProgress(props.progress ?? null);
+    if (props.shown ?? true) object.show(); else object.hide();
+  }} />;
+}
+
+/** A frosted content block: title, wrapped body and action buttons (onAction gets { index, text }). Fixed at construction but its text. */
+export type GlassCardProps = ComponentProps<Kit.GlassCard> & Kit.GlassCardOptions;
+export function GlassCard(props: GlassCardProps) {
+  return <Adapter {...props} create={() => new Kit.GlassCard(props)} apply={object => object.setText(props.text)} />;
+}

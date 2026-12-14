@@ -14,6 +14,10 @@ export interface LabelOptions extends ThemeOptions {
   tone?: 'onCap' | 'muted';
   weight?: number;
   align?: 'left' | 'center' | 'right';
+  /** extra space between letters, in ems (0.12 for small uppercase labels); default 0 */
+  tracking?: number;
+  /** draw the text in capitals (the given text is kept as is) */
+  uppercase?: boolean;
 }
 
 const FONT_PX = 64;  // canvas pixels per font size (about 2x the panel's pixel density)
@@ -23,6 +27,8 @@ export class Label extends THREE.Object3D {
   private readonly texture = new THREE.CanvasTexture(this.canvas);
   private readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly o: Required<Omit<LabelOptions, 'theme' | 'tone'>>;
+  /** the text as given (before `uppercase`) */
+  get value(): string { return this.text; }
   private theme = defaultTheme;
   get themeId(): string { return this.theme.id; }
   private text = '';
@@ -34,7 +40,7 @@ export class Label extends THREE.Object3D {
   constructor(text: string, options: LabelOptions = {}) {
     super();
     this.options = options;
-    this.o = { size: 0.011, weight: 600, align: 'center', ...options, color: options.color ?? (options.tone === 'onCap' ? onCapColor(defaultTheme) : options.tone === 'muted' ? COLORS.muted : COLORS.text) };
+    this.o = { size: 0.011, weight: 600, align: 'center', tracking: 0, uppercase: false, ...options, color: options.color ?? (options.tone === 'onCap' ? onCapColor(defaultTheme) : options.tone === 'muted' ? COLORS.muted : COLORS.text) };
     this.color = this.o.color;
     this.explicitColor = options.color;
     this.texture.colorSpace = THREE.SRGBColorSpace;
@@ -70,9 +76,11 @@ export class Label extends THREE.Object3D {
     const ctx = this.canvas.getContext('2d')!;
     const font = `${this.o.weight} ${FONT_PX}px ${this.theme.typography.family}`;
     ctx.font = font;
-    const lines = text.split('\n');
-    const lineH = FONT_PX * 1.3;
-    const width = Math.max(1, ...lines.map((l) => ctx.measureText(l).width)) + 8;
+    const lines = (this.o.uppercase ? text.toUpperCase() : text).split('\n');
+    const lineH = FONT_PX * 1.3, track = this.o.tracking * FONT_PX;
+    // Tracked text is set letter by letter (canvas letterSpacing is not available everywhere).
+    const measure = (line: string) => track ? [...line].reduce((sum, ch) => sum + ctx.measureText(ch).width, 0) + track * Math.max(0, [...line].length - 1) : ctx.measureText(line).width;
+    const width = Math.max(1, ...lines.map(measure)) + 8;
     this.canvas.width = Math.ceil(width);
     this.canvas.height = Math.ceil(lineH * lines.length);
     ctx.font = font;  // resizing the canvas resets the context
@@ -80,7 +88,13 @@ export class Label extends THREE.Object3D {
     ctx.textBaseline = 'middle';
     ctx.textAlign = this.o.align;
     const x = this.o.align === 'left' ? 4 : this.o.align === 'right' ? this.canvas.width - 4 : this.canvas.width / 2;
-    lines.forEach((l, i) => ctx.fillText(l, x, lineH * (i + 0.5)));
+    lines.forEach((l, i) => {
+      const y = lineH * (i + 0.5);
+      if (!track) { ctx.fillText(l, x, y); return; }
+      ctx.textAlign = 'left';
+      let at = this.o.align === 'left' ? x : this.o.align === 'right' ? x - measure(l) : x - measure(l) / 2;
+      for (const ch of l) { ctx.fillText(ch, at, y); at += ctx.measureText(ch).width + track; }
+    });
     this.texture.dispose();  // new size: let three.js reallocate
     this.texture.needsUpdate = true;
     const m = this.o.size / FONT_PX;  // metres per canvas pixel

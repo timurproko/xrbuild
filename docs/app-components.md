@@ -37,7 +37,7 @@ Full exported scenes include their authored lights/background. When composing se
 
 ## UI Kit ownership and input
 
-`@app/runtime/ui` still exports imperative classes without React. `@app/runtime/ui/react` exports Board, Button, Switch, Segmented, Slider, Dial, Trackball, Dialog, Label, Icon and GlassEdge. See the [UI Kit props/refs guide](../packages/ui-kit/README.md#react-components-optional).
+`@app/runtime/ui` still exports imperative classes without React. `@app/runtime/ui/react` exports Board, Button, Switch, Segmented, Slider, Dial, Trackball, Dialog, Label, Icon, GlassEdge, GuideBar and GlassCard, plus the gesture icons (Press, Wipe, Grab, Rotate, Pinch). See the [UI Kit props/refs guide](../packages/ui-kit/README.md#react-components-optional).
 
 Adapters reuse the existing control state machines. The SDK remains the only target arbiter, mouse binder, hand pipeline, camera/resize owner and final renderer. Controls update once per SDK frame, not per eye; Dialog owns its Close button. Callback changes do not cancel capture. Unmount removes subscriptions and cancels held targets before disposing owned resources; borrowed maps/children and the SDK renderer survive. No compatibility mouse echo is registered as another component click.
 

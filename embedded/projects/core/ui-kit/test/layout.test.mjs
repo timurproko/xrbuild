@@ -13,7 +13,7 @@ const all=state=>{const controls=[];state.app.scene.updateMatrixWorld(true);stat
 
 test('public entry exports scene and controls without running the showcase',async()=>{
  const state=await componentApp(root,{entry:'index.ts'});assert.equal(typeof state.exports.UiKitScene,'function');
- for(const name of ['Board','Button','Slider','Switch','Segmented','Dial','Trackball','Dialog','Label','Icon','GlassEdge'])assert.equal(typeof state.exports[name],'function',name);
+ for(const name of ['Board','Button','Slider','Switch','Segmented','Dial','Trackball','Dialog','Label','Icon','GlassEdge','GuideBar','GlassCard'])assert.equal(typeof state.exports[name],'function',name);
  assert.equal(state.exports.uiKitTheme.defaultTheme,'accent');assert.equal(typeof state.exports.UiKitThemeProvider,'function');
  assert.equal(state.app,undefined);assert.equal(state.pending.size,0);assert.deepEqual(state.calls,[]);
 });
@@ -30,7 +30,7 @@ for(const theme of ['default','accent','glass','hardware'])test(`${theme} compon
  const {UiKitScene}=await state.importEntry();state.handle.update(React.createElement(UiKitScene,{theme}));await new Promise(r=>setTimeout(r,35));
  const controls=all(state),find=title=>controls.find(c=>c.title.text===title);
  assert.ok(controls.every(c=>c.themeId===theme));
- assert.equal(controls.length,12); // eleven top-level controls plus Dialog's owned Close
+ assert.equal(controls.length,20); // eleven top-level controls plus Dialog's owned Close; the guide bar and card buttons, the bar (Next, chevron) and the card (two actions)
  for(const [name,position]of [['Button (pill)',[-0.215,0.125,0]],['Dialog',[-0.075,0.125,0]],['Switch',[0.075,0.125,0]],['Interactable',[0.215,0.125,0]],['Stepped slider',[-0.19,-0.105,0]],['Slider',[0.19,-0.105,0]],['Trackball',[0,0.018,0.02]],['Segmented',[0,-0.105,0]],['Button (round)',[-0.215,0.018,0]],['Dial',[0.215,0.018,0]]])assert.deepEqual(find(name).getWorldPosition(state.app.camera.position.clone()).toArray(),position,name);
  const mode=controls.find(c=>Array.isArray(c.options));assert.equal(mode.latchSelected,false);assert.equal(mode.title.visible,true,'the axis switcher has its own title');assert.equal(mode.status.visible,true);
  mode.select(2,'hand');assert.equal(find('Trackball').axis,'y');mode.select(2,'hand');assert.equal(find('Trackball').axis,'y');mode.select(0,'mouse');assert.equal(find('Trackball').axis,'free');
