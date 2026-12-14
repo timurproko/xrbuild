@@ -14,6 +14,10 @@ const COLORS = {
   text: '#f4f7fb', muted: '#d3d9e2', done: '#5bd18b', onCap: '#ffffff', selected: '#ffffff',
 } as const;
 
+/** Panel glass tints (neutral unless the app authors a colour) and how much of the background's colour survives: all. */
+export const PANEL_TINT = Object.freeze({ board: '#8d939d', pane: '#b9bec7' });
+export const PANEL_SATURATION = 1;
+
 /** How much each glass part lifts what shows through it: raised glass is a little lighter than the space behind. */
 const LIFT: Partial<Record<VisualRole, number>> = {
   buttonPill: 0.07, buttonRound: 0.07, segmentWell: 0, switchTrack: 0.02, sliderTrack: 0, dialKnob: 0.07,
@@ -101,11 +105,13 @@ function material(role: VisualRole, authored: THREE.Material): THREE.Material {
   }
   if (shadows.has(role)) { authored.transparent = true; authored.depthWrite = false; return softShadow(authored, 0.28); }
   if (role === 'board' || role === 'dialogPane') {
-    // Frosted, refracting glass: the scene behind shows through, blurred and slightly brightened.
-    authored.color.set(role === 'board' ? '#8d939d' : '#b9bec7');
+    // Frosted, refracting glass: the scene behind shows through, blurred and slightly brightened, in its own colours:
+    // panels blur but never desaturate, so a tint (an authored Board colour, kept over this neutral default) tints
+    // the background's hues instead of greying them. Shared by the Board, the Dialog, the GuideBar and the GlassCard.
+    authored.color.set(role === 'board' ? PANEL_TINT.board : PANEL_TINT.pane);
     authored.transmission = 1; authored.thickness = 0.002; authored.ior = 1.2; authored.roughness = 0.75; authored.metalness = 0;
     authored.clearcoat = 0; authored.specularIntensity = 0.2;
-    return rim(authored, { strength: 1.4, power: 4, lift: 0.015, saturation: 0.3 });
+    return rim(authored, { strength: 1.4, power: 4, lift: 0.015, saturation: PANEL_SATURATION });
   }
   // Tabs: the tray is one raised glass bar; a key has no body of its own, only a soft highlight when selected or hovered.
   if (role === 'segmentCap') { authored.transparent = true; authored.depthWrite = false; authored.transmission = 0; return highlight(authored, 0.26); }

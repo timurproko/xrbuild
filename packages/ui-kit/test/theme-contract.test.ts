@@ -144,3 +144,23 @@ test('Accent builds around any accent colour, one cached definition per colour',
   assert.deepEqual(targets(button), before);
   button.dispose();
 });
+
+test('glass panels blur the background but keep its colour, tinted by an authored Board colour', () => {
+  const fragment = (material: THREE.Material) => {
+    const shader = { uniforms: {}, fragmentShader: '#include <common>\n#include <color_fragment>\n#include <opaque_fragment>' } as never as THREE.WebGLProgramParametersWithUniforms;
+    material.onBeforeCompile.call(material, shader, null as never);
+    return shader.fragmentShader;
+  };
+  const board = new Kit.Board({ width: 0.3, height: 0.2, color: '#3a7bd5', theme: 'glass' });
+  const mesh = board.children.find((child) => (child as THREE.Mesh).isMesh) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
+  assert.equal(mesh.material.transmission, 1, 'frosted: the background shows through, blurred');
+  assert.equal(mesh.material.color.getHexString(), '3a7bd5', 'the authored tint');
+  // The rim's colour mix keeps all of the background's colour (1.0), where it used to keep 30 % (grey glass).
+  assert.match(fragment(mesh.material), /outgoingLight, 1\.0000 \* rimLevel\)/);
+  const dialog = new Kit.Dialog({ title: 'Glass', text: 'hi', theme: 'glass' });
+  const panes: THREE.MeshPhysicalMaterial[] = [];
+  dialog.traverse((o) => { const m = (o as THREE.Mesh).material; if (m instanceof THREE.MeshPhysicalMaterial && m.transmission === 1 && m.roughness === 0.75) panes.push(m); });
+  assert.ok(panes.length);
+  for (const pane of panes) assert.match(fragment(pane), /outgoingLight, 1\.0000 \* rimLevel\)/);
+  board.dispose(); dialog.dispose();
+});
