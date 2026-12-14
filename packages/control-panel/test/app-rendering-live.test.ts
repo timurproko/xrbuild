@@ -7,11 +7,10 @@ import { watchAppRendering } from '@app/runtime';
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 
 // A running app reads its Render settings live from GET /api/app-rendering, in the same run scope as its cursor.
-test('live Render settings: run-scoped, saved during the run, and the running app gets each change', async t => {
+test('live Render settings: run-scoped, temporary during the run, and the running app gets each change', async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel as any;
-  let active = true;
-  t.mock.getter(panel.runner, 'busy', () => active);
-  t.mock.getter(panel.runner, 'projectId', () => 'launcher');
+  const idle = panel.runner.state();
+  panel.runner.s = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() };
   panel.previewProjection = null; panel.nativeHandPolicy = 'off'; panel.liveHands = { envelope: { runId: 'native-run' }, close() {} };
   try {
     const native = '/api/app-rendering?project=launcher&run=native-run';
@@ -28,12 +27,12 @@ test('live Render settings: run-scoped, saved during the run, and the running ap
       const until = async (check: () => boolean) => { for (let i = 0; i < 60 && !check(); i++) await new Promise(r => setTimeout(r, 50)); };
       await new Promise(r => setTimeout(r, 150));
       assert.deepEqual(seen, [], 'what the run started with is not applied again');
-      assert.equal((await f.request('PUT', '/api/projects/launcher/app-rendering', { antialias: 'fxaa', renderScale: 1.5 })).status, 200, 'saved during the run');
+      assert.equal((await f.request('PUT', '/api/projects/launcher/app-rendering', { antialias: 'fxaa', renderScale: 1.5 })).status, 200, 'applied during the run');
       await until(() => seen.length > 0);
       assert.deepEqual(seen.at(-1), { antialias: 'fxaa', renderScale: 1.5 }, 'the running app gets the change');
-      assert.deepEqual((await f.get('launcher')).manifest.rendering, { antialias: 'fxaa', renderScale: 1.5 }, 'and it is saved per app');
+      assert.equal((await f.get('launcher')).manifest.rendering, undefined, 'item 31: temporary, nothing is saved while the app runs');
       assert.equal((await f.request('PUT', '/api/projects/launcher/app-rendering', { antialias: 'auto', renderScale: 1 })).status, 200);
-      assert.equal((await f.get('launcher')).manifest.rendering, undefined, 'the defaults are not stored');
+      assert.equal((await f.get('launcher')).manifest.rendering, undefined, 'still nothing saved');
       await until(() => (seen.at(-1) as any)?.antialias === 'auto');
       assert.deepEqual(seen.at(-1), { antialias: 'auto', renderScale: 1 }, 'reset returns to the app\'s own settings');
       assert.equal((await f.request('PUT', '/api/projects/launcher/app-rendering', { antialias: 'ssaa', renderScale: 1 })).status, 400);
@@ -55,7 +54,7 @@ test('live Render settings: run-scoped, saved during the run, and the running ap
       await until(() => own.length > 1);
       assert.deepEqual(own.at(-1), { antialias: 'auto', renderScale: 0.75 });
     } finally { stopOwn!(); }
-  } finally { panel.liveHands = null; panel.nativeHandPolicy = null; active = false; }
+  } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
   assert.equal((await f.request('GET', '/api/app-rendering?project=launcher&run=native-run')).status, 404, 'the run is over');
 });
 

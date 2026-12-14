@@ -186,3 +186,10 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 ## 31. Item 30: the scene mouse cursor stays on top
 
 - [x] 31.1 Draw the cursor after UI and tracked hands in each eye, follow raised panel depth and cover order and depth with logic tests and a stereo screenshot.
+
+## 32. Item 31: live run settings are temporary for the run
+
+- [x] 32.1 Keep the run's Perspective camera value when a session display reports its mono or stereo state.
+- [x] 32.2 Make Perspective camera, Render and cursor changes during a run reach that run only, never saved, and show the saved values again when it ends.
+- [x] 32.3 Show the newest live UI Kit edit (pending or accepted) over older pending ones (review 14).
+- [x] 32.4 Cover the start, temporary and stop cycle with runner, server and browser tests.

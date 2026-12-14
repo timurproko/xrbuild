@@ -1445,8 +1445,35 @@ async function applyRuntimeSettings(p, values) {
     toast({ id: `runtime-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true);
   }
 }
+/**
+ * A Render or cursor change while the app runs: temporary, like every live setting. It shows at once, reaches that run
+ * only (the server keeps it for the run and saves nothing) and is gone when the run ends. A refusal puts back the value
+ * from before it, once, with the reason, unless a newer change of the same kind was sent since.
+ */
+const runOverrideSeq = new Map();
+async function applyRunOverride(p, kind, value, url) {
+  const startedMs = state.run.startedMs, key = `${p.id}|${kind}`, seq = (runOverrideSeq.get(key) ?? 0) + 1;
+  runOverrideSeq.set(key, seq);
+  const previous = runOverrides(p)?.[kind];
+  const show = (next) => {
+    if (state.run?.startedMs !== startedMs) return;
+    const held = state.runtime?.[p.id]?.startedMs === startedMs ? state.runtime[p.id].values : {};
+    const values = { ...held };
+    if (next === undefined) delete values[kind]; else values[kind] = next;
+    state.runtime = { ...state.runtime, [p.id]: { startedMs, values } };
+  };
+  show(value);
+  state.dirty = false;
+  renderDetailAfterPress(true);
+  try { await api('PUT', url, value); }
+  catch (error) {
+    if (runOverrideSeq.get(key) !== seq) return;
+    show(previous);
+    toast({ id: `runtime-${kind}-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true);
+  }
+}
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
-// The app's cursor (Cursor, Dot, Scale) is saved, and the running app reads it live, so it stays editable too.
+// The app's cursor (Cursor, Dot, Scale) and Render settings stay editable too: during a run they change that run only.
 const LIVE_SETTINGS = /^(?:componentSettings\.|cursor$|cursorDot$|cursorScale$|rendering\.antialias$|rendering\.renderScale$)/;
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
@@ -3079,7 +3106,6 @@ function followRunningView(p, preference, input) {
   api('POST', '/api/run/view', { flat: preference.value }).catch((error) => {
     pendingRunValues.delete('flat');
     input.checked = input.hasAttribute('data-run-inverted') ? !!preference.value : !preference.value;
-    setAppRunOption('flat', p, !preference.value);
     renderDetail();
     report(error);
   });
@@ -3096,7 +3122,9 @@ async function editRunParameter(project, input, { dialog = false, after = () => 
   if (!edit) return;
   const effects = runEditEffects(edit, { dialog, liveChannel: runLiveChannel(p) });
   if (effects.kind === 'preference') {
-    setAppRunOption(edit.preference.name, p, edit.preference.value);
+    // A change while the app runs is temporary: it reaches that run only and is never saved, so the switch shows its
+    // pre-run value again when the run ends. Idle, it is the app's saved Run choice.
+    if (!effects.live) setAppRunOption(edit.preference.name, p, edit.preference.value);
     // A value the running host will report back is held first, so this very render already shows it.
     if (effects.live && edit.preference.name === 'flat' && !isHeadset(p.manifest)) holdRunValue('flat', !!edit.preference.value);
     if (effects.render) renderDetail(true);
@@ -3313,7 +3341,9 @@ function settingsManifestFor(m, choice) {
 }
 /** The MOUSE section; shown only where the platform's Run declaration shows the `mouse` feature (renderDetail). */
 function cursorSettingsField(p) {
-  const m = p.manifest;
+  // While the app runs, its temporary cursor shows; the saved one is back when the run ends.
+  const live = runOverrides(p)?.cursor;
+  const m = live ? { ...p.manifest, cursor: live.cursor, cursorScale: live.cursorScale } : p.manifest;
   if (m?.kind !== 'app') return '';
   if (!cursorChoices) void loadCursorChoices();
   const styles = (cursorChoices?.styles ?? []).filter((style) => style.value !== 'ring-dot');
@@ -3343,10 +3373,12 @@ const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 /**
  * The RENDERING section: the app's anti-aliasing and render scale, for its browser, desktop and 3D display runs and
  * packages (a headset draws through WebXR, so headset apps have none). Unset means Auto and 100%, the runtime defaults;
- * a bundled app shows its values locked (duplicate it to change them). Saved at once and applied live to a running app.
+ * a bundled app shows its values locked (duplicate it to change them). Saved at once; while the app runs, temporary for that run.
  */
 function renderingSettingsField(p, { divider = false } = {}) {
-  const m = p.manifest;
+  // While the app runs, its temporary Render settings show; the saved ones are back when the run ends.
+  const live = runOverrides(p)?.rendering;
+  const m = live ? { ...p.manifest, rendering: live } : p.manifest;
   if (m?.kind !== 'app' || isHeadset(m)) return '';
   const locked = !!p.readOnly, title = locked ? 'Duplicate this app to change its rendering' : undefined;
   const antialias = ANTIALIAS_CHOICES.some(([value]) => value === m.rendering?.antialias) ? m.rendering.antialias : 'auto';
@@ -4049,6 +4081,7 @@ async function saveSettings(p, form, changedName) {
     const typed = Number.parseFloat(get('cursorScale'));
     const scale = Number.isFinite(typed) ? Number((Math.round(Math.min(range.max, Math.max(range.min, typed)) / range.step) * range.step).toFixed(1)) : p.manifest?.cursorScale;
     const choice = { cursor, ...(typeof scale === 'number' ? { cursorScale: scale } : {}) };
+    if (projectRunning(p)) { await applyRunOverride(p, 'cursor', choice, `${projectUrl(p.id)}/app-cursor`); return; }
     // Show the choice at once, as every setting does; the saved project refreshes it after the write.
     for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, ...choice };
     p.manifest = { ...p.manifest, ...choice };
@@ -4061,9 +4094,11 @@ async function saveSettings(p, form, changedName) {
   }
   if (changedName === 'rendering.antialias' || changedName === 'rendering.renderScale') {
     // The app's Render settings: stored only when they differ from the runtime default (Auto, 100%). Like the cursor they
-    // stay live during a run: saved at once, and the running app applies them within a second (watch fps in the header).
+    // stay editable during a run, temporarily: the running app applies them within a second (watch fps in the header)
+    // and the saved values are back when it ends.
     if (p.readOnly) { renderDetail(true); return; }
     const antialias = get('rendering.antialias') || 'auto', parsed = Number(get('rendering.renderScale')), renderScale = Number.isFinite(parsed) ? parsed : 1;
+    if (projectRunning(p)) { await applyRunOverride(p, 'rendering', { antialias, renderScale }, `${projectUrl(p.id)}/app-rendering`); return; }
     const rendering = { ...(antialias !== 'auto' ? { antialias } : {}), ...(renderScale !== 1 ? { renderScale } : {}) };
     for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, rendering: Object.keys(rendering).length ? rendering : undefined };
     p.manifest = { ...p.manifest, rendering: Object.keys(rendering).length ? rendering : undefined };

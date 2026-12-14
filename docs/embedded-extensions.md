@@ -109,7 +109,10 @@ differ from Auto and 100%, so an untouched app keeps none and runs as before (al
 own defaults, such as its `resolutionScale`, in place). They apply from the next run: browser and
 native runs carry them as launch parameters (`app-aa`, `app-render-scale`), and packages, publications and the panel's
 built preview page carry them in the page (`__APP_RENDERING__`). A bundled app shows them locked; duplicate it to change
-them. Workspace apps carry their own runtime copy (`runtime/`): an older copy ignores the settings until it is refreshed.
+them.
+While the app runs, Render, Cursor and the Perspective camera switch change that run only, like a play mode: the running
+app applies them live, nothing is saved, and the saved values show again when the run ends. A run always starts with the
+saved values; a 3D display that starts mono does not turn the Perspective camera off. Workspace apps carry their own runtime copy (`runtime/`): an older copy ignores the settings until it is refreshed.
 Tab underlines snap to their selected position on section entry, hidden-list reveal and layout/font resizing; only
 actual visible selection changes animate, so returning to Apps does not slide the Develop/Build underline from the left.
 

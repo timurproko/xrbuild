@@ -825,13 +825,13 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         writeManifestRevision = embeddedManifestRevision(p);
       }
       if (p.origin !== 'bundled' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) assertEditableProject(core, projects, p);
-      // The app's cursor style and scale: saved, and also while the app runs, which reads them live.
+      // The app's cursor style and scale: saved when idle; while the app runs, temporary for that run (read live).
       if (method === 'PUT' && rest.length === 1 && rest[0] === 'app-cursor') {
         if (!p.readOnly) assertWritablePath(core, projectWritableRoot(projects, p), path.join(p.dir, projectManifest(p)));
         const saved = await panel.saveAppCursor(p, await readJson<{ cursor?: unknown; cursorScale?: unknown }>(req));
         return sendJson(res, 200, saved);
       }
-      // The app's Render settings: saved, and also while the app runs, which reads them live.
+      // The app's Render settings: saved when idle; while the app runs, temporary for that run (read live).
       if (method === 'PUT' && rest.length === 1 && rest[0] === 'app-rendering') {
         if (!p.readOnly) assertWritablePath(core, projectWritableRoot(projects, p), path.join(p.dir, projectManifest(p)));
         const saved = await panel.saveAppRendering(p, await readJson<{ antialias?: unknown; renderScale?: unknown }>(req));

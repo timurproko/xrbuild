@@ -81,3 +81,24 @@ test('every outstanding edit of a field stays until it settles, in send order', 
   edits.refuse(a);
   assert.deepEqual(edits.settings(), { kit: { material: 'Plain' } }, 'nothing pending: the last accepted value');
 });
+
+test('review 14: the newest edit shows once accepted, even while an older one is still pending', () => {
+  const edits = new LiveComponentEdits();
+  const shown: unknown[] = [];
+  const glass = edits.begin({ kit: { material: 'Glass' } });
+  const hardware = edits.begin({ kit: { material: 'Hardware' } }); shown.push(edits.settings());
+  edits.accept(hardware, { kit: { material: 'Hardware' } }); shown.push(edits.settings());
+  edits.refuse(glass); shown.push(edits.settings());
+  assert.deepEqual(shown, [{ kit: { material: 'Hardware' } }, { kit: { material: 'Hardware' } }, { kit: { material: 'Hardware' } }], 'never Glass after Hardware was chosen');
+});
+
+test('both answer orders for Glass then Hardware show Hardware throughout', () => {
+  for (const order of [['hardware', 'glass'], ['glass', 'hardware']] as const) {
+    const edits = new LiveComponentEdits();
+    const tickets = { glass: edits.begin({ kit: { material: 'Glass' } }), hardware: edits.begin({ kit: { material: 'Hardware' } }) };
+    for (const name of order) {
+      edits.accept(tickets[name], { kit: { material: name === 'glass' ? 'Glass' : 'Hardware' } });
+      assert.deepEqual(edits.settings(), { kit: { material: 'Hardware' } }, `${order.join(' then ')}: after ${name}`);
+    }
+  }
+});

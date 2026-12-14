@@ -321,6 +321,27 @@ built-in blue sphere), handed over at launch, so its taskbar button never shows 
 - **WHEN** a desktop app starts from the panel or from its package
 - **THEN** its taskbar button shows the app's icon from the moment the window appears, before the page loads
 
+### Requirement: Live run settings are temporary for the run
+
+A run SHALL start with the saved Perspective camera, Render and cursor values. A change to any of them while the app runs
+SHALL reach that run only and SHALL NOT be saved; when the run ends the controls SHALL show the saved values again. A
+display's reported mono or stereo state SHALL NOT change the run's camera choice.
+
+#### Scenario: A 3D display that starts mono keeps Perspective camera on
+
+- **WHEN** Perspective camera is on and the app starts on a 3D display that first reports mono
+- **THEN** the switch stays on and the run keeps the Perspective camera
+
+#### Scenario: A change during the run is gone when it ends
+
+- **WHEN** the user turns Perspective camera off and changes Render scale and Anti-aliasing while the app runs, then the run ends
+- **THEN** the running app applied the changes, nothing was saved, and the controls show their pre-run values again
+
+#### Scenario: Live edits show the newest request
+
+- **WHEN** the user picks Glass then Hardware for a live UI Kit setting and the run accepts Hardware while Glass is still pending
+- **THEN** the setting shows Hardware and stays on it when Glass is answered
+
 ## MODIFIED Requirements
 
 ### Requirement: An open page shows that its panel stopped

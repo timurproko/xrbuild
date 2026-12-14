@@ -1,11 +1,10 @@
 // Live UI Kit (component library) settings of a running app, edited from Settings while it runs. Each edit is shown at
-// once and sent to the run. Requests can overlap and finish in any order, so every field keeps all its outstanding
-// edits, ordered by when they were sent. A field shows its newest outstanding edit, else the value the run last
-// accepted:
-// - an answer records what the run now holds; fields with an edit still on the way keep showing the newest one;
-// - a refusal drops only its own edits, so a field falls back to its newest edit still on the way (an older one), else
-//   to the value the run last accepted. It never shows the value from before the edits while one is still in flight,
-//   and a refused older edit never erases a newer accepted one.
+// once and sent to the run. Requests can overlap and finish in any order, so every field keeps its edits that were not
+// refused, oldest first, each pending or accepted. A field shows its NEWEST such edit (pending or accepted), else the
+// value the run last reported:
+// - an older request never masks a newer one, whichever is answered first;
+// - a refusal drops only its own edits, so a field falls back to its newest remaining edit (pending or accepted), else
+//   to what the run last reported. It never shows the value from before the edits while one is still in flight.
 
 /** One field: a component library and one of its settings. */
 const fieldKey = (group, name) => JSON.stringify([group, name]);
@@ -33,14 +32,14 @@ export class LiveComponentEdits {
   constructor(accepted = {}) {
     this.accepted = fieldsOf(accepted);
     this.seq = 0;
-    /** field -> its outstanding edits [{ seq, value }], oldest first */
-    this.outstanding = new Map();
+    /** field -> its edits not refused [{ seq, value, accepted }], oldest first */
+    this.edits = new Map();
   }
 
-  /** The settings to show now: per field, its newest outstanding edit, else the last accepted value. */
+  /** The settings to show now: per field, its newest edit not refused, else what the run last reported. */
   settings() {
     const shown = new Map(this.accepted);
-    for (const [key, edits] of this.outstanding) shown.set(key, edits[edits.length - 1].value);
+    for (const [key, edits] of this.edits) shown.set(key, edits[edits.length - 1].value);
     return settingsOf(shown);
   }
 
@@ -53,9 +52,9 @@ export class LiveComponentEdits {
     for (const [key, value] of fieldsOf(next)) {
       if (shown.get(key) === value) continue;
       own.push(key);
-      const edits = this.outstanding.get(key) ?? [];
-      edits.push({ seq, value });
-      this.outstanding.set(key, edits);
+      const edits = this.edits.get(key) ?? [];
+      edits.push({ seq, value, accepted: false });
+      this.edits.set(key, edits);
     }
     return { seq, own, send: next };
   }
@@ -63,16 +62,20 @@ export class LiveComponentEdits {
   /** The run answered `ticket`'s request with what it now holds. */
   accept(ticket, held) {
     this.accepted = fieldsOf(held);
-    this.#settle(ticket);
+    for (const key of ticket.own) {
+      const edits = this.edits.get(key);
+      const at = edits?.findIndex(edit => edit.seq === ticket.seq) ?? -1;
+      if (at < 0) continue;
+      // Edits older than an accepted one can no longer show: a refusal of a newer one falls back to this one.
+      this.edits.set(key, edits.slice(at).map((edit, i) => i === 0 ? { ...edit, accepted: true } : edit));
+    }
   }
 
-  /** The run refused `ticket`'s request: only its own edits go; each field falls back to what remains. */
-  refuse(ticket) { this.#settle(ticket); }
-
-  #settle(ticket) {
+  /** The run refused `ticket`'s request: only its own edits go; each field falls back to its newest remaining edit. */
+  refuse(ticket) {
     for (const key of ticket.own) {
-      const edits = (this.outstanding.get(key) ?? []).filter(edit => edit.seq !== ticket.seq);
-      if (edits.length) this.outstanding.set(key, edits); else this.outstanding.delete(key);
+      const edits = (this.edits.get(key) ?? []).filter(edit => edit.seq !== ticket.seq);
+      if (edits.length) this.edits.set(key, edits); else this.edits.delete(key);
     }
   }
 }

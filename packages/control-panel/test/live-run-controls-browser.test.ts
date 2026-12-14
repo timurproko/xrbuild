@@ -14,7 +14,7 @@ const SAMPLER = `window.__samples = []; (function tick() {
   window.__sampling = requestAnimationFrame(tick); })();`;
 const transitions = (values: unknown[]) => values.filter((v, i) => i === 0 || v !== values[i - 1]);
 
-test('item 27: live run controls change at once and never flick back while the running app confirms', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+test('items 27 and 31: live run controls change at once, never flick back, and are temporary for the run', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'live-controls' });
   const project = path.join(workspace, 'projects/Apps/viewer');
@@ -68,5 +68,16 @@ test('item 27: live run controls change at once and never flick back while the r
       assert.deepEqual(transitions(samples.map(s => s.scale)), ['1', '1.5'], 'Render scale changes once');
       assert.deepEqual(transitions(samples.map(s => s.aa)), ['auto', 'fxaa'], 'Anti-aliasing changes once');
     } finally { clearInterval(ticker); }
+    // Item 31: what changed during the run was temporary. The run ends: every control is back at its pre-run value, and
+    // nothing was saved (a reload shows the same, and the app's settings file is untouched).
+    const idle = { ...run, phase: 'idle', projectId: null, startedMs: null, channelUrl: null };
+    (server.panel.runner as any).s = idle; server.hub.send('run', idle);
+    const preRun = `(() => { const flat = document.querySelector('input[data-run-param="flat"]'), scale = document.querySelector('[name="rendering.renderScale"]'), aa = document.querySelector('[name="rendering.antialias"]');
+      return !!flat && flat.checked === true && scale?.value === '1' && aa?.value === 'auto'; })()`;
+    await until(preRun, 'the controls return to their pre-run values when the run ends');
+    await navigate(server.url, `!!document.querySelector('nav .proj')`);
+    await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Viewer').click()`);
+    await until(preRun, 'nothing from the run was saved');
+    assert.equal(JSON.parse(await fs.readFile(path.join(project, 'app.json'), 'utf8')).rendering, undefined, 'the Render settings were not saved');
   });
 });

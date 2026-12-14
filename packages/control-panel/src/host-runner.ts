@@ -675,10 +675,10 @@ export class HostRunner extends EventEmitter {
     else if (m.kind === 'status') {
       this.s = { ...this.s, status: m.status };
       this.emit('status', m.status);
-      // With a session the host owns the view: the panel shows what it reports (a page may switch too).
+      // A session makes the view switchable. The run's 2D / Perspective camera value stays what the run started with or
+      // was switched to: the display's own stereo state (a 3D display may start mono) never changes that choice.
       const switchable = m.status.session === true;
-      const flat = switchable ? m.status.stereo !== true : this.s.flat;
-      if (switchable !== this.s.switchable || flat !== this.s.flat) this.set({ switchable, flat });
+      if (switchable !== this.s.switchable) this.set({ switchable });
     } else this.addLog(m.text);
   }
 

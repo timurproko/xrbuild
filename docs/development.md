@@ -803,3 +803,5 @@ app keeps its logs and browser cache in `%LOCALAPPDATA%\<app exe name>`.
   display with a switchable session it also keeps the session and toggles physical mono/stereo over `kSetView`,
   confirmed with `kView`. `--camera-projection=orthographic` selects the initial camera and `--view=2d` starts a
   switchable display session in 2D.
+  The panel's switch keeps the run's chosen camera: the session's reported mono/stereo state never changes it, and a
+  change during the run is temporary (not saved).
