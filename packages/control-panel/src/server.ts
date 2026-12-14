@@ -848,14 +848,18 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // While the app runs, live-capable settings change only that run (never saved); idle edits save through the manifest.
       if (rest[0] === 'runtime-settings' && rest.length === 1 && (method === 'GET' || method === 'PUT')) {
         if (method === 'PUT') {
+          // A temporary change for the run named by `run` (its start time): library settings, Render or cursor. Never saved.
           const body = await readJson<Record<string, unknown>>(req);
-          if (Object.keys(body).some(kind => kind !== 'componentSettings')) throw new HttpError(400, 'Only library settings change at runtime');
-          const values = body.componentSettings;
-          if (!values || typeof values !== 'object' || Array.isArray(values)) throw new HttpError(400, 'componentSettings missing');
+          if (Object.keys(body).some(kind => !['run', 'componentSettings', 'rendering', 'cursor'].includes(kind))) throw new HttpError(400, 'Only library, Render and cursor settings change at runtime');
           if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
-          const errors = await projectComponentErrors(core, workspace, projects, { ...p.manifest, componentSettings: values as Manifest['componentSettings'] }, p.manifest);
-          if (errors.length) return sendJson(res, 400, { error: 'invalid component settings', fields: errors });
-          panel.setRuntimeSettings(p.id, { componentSettings: values as Record<string, Record<string, string>> });
+          const values = body.componentSettings;
+          if (values !== undefined) {
+            if (!values || typeof values !== 'object' || Array.isArray(values)) throw new HttpError(400, 'componentSettings must be an object');
+            const errors = await projectComponentErrors(core, workspace, projects, { ...p.manifest, componentSettings: values as Manifest['componentSettings'] }, p.manifest);
+            if (errors.length) return sendJson(res, 400, { error: 'invalid component settings', fields: errors });
+          }
+          if (values === undefined && body.rendering === undefined && body.cursor === undefined) throw new HttpError(400, 'No setting to change');
+          await panel.setRunSettings(p, body.run, body);
         }
         return sendJson(res, 200, panel.runtimeSettings(p.id) ?? {});
       }

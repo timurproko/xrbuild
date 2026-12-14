@@ -356,6 +356,16 @@ display's reported mono or stereo state SHALL NOT change the run's camera choice
 - **WHEN** the user turns Perspective camera off and changes Render scale and Anti-aliasing while the app runs, then the run ends
 - **THEN** the running app applied the changes, nothing was saved, and the controls show their pre-run values again
 
+#### Scenario: A change still on the way at Stop is never saved
+
+- **WHEN** the user picks FXAA during a run and the run ends before that change reaches the panel
+- **THEN** the change is refused for the ended run and the app's saved settings are unchanged
+
+#### Scenario: A reload during the run keeps the run's choices
+
+- **WHEN** the user picks FXAA during a run, reloads the panel and then changes Render scale
+- **THEN** the controls show FXAA after the reload and the run keeps FXAA with the new scale
+
 #### Scenario: Live edits show the newest request
 
 - **WHEN** the user picks Glass then Hardware for a live UI Kit setting and the run accepts Hardware while Glass is still pending

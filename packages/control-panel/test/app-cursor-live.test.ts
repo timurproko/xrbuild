@@ -38,12 +38,12 @@ test('the live cursor route: run-scoped, readable from built (app.local) and dev
       const until = async (check: () => boolean) => { for (let i = 0; i < 60 && !check(); i++) await new Promise(r => setTimeout(r, 50)); };
       await until(() => seen.length > 0);
       assert.deepEqual(seen.at(-1), { cursor: 'auto', cursorScale: 1 });
-      assert.equal((await f.request('PUT', '/api/projects/launcher/app-cursor', { cursor: 'arrow', cursorScale: 3 })).status, 200, 'applied during the run');
+      assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, cursor: { cursor: 'arrow', cursorScale: 3 } })).status, 200, 'applied during the run');
       await until(() => (seen.at(-1) as any)?.cursor === 'arrow');
       assert.deepEqual(seen.at(-1), { cursor: 'arrow', cursorScale: 3 }, 'the running app gets the change');
       assert.equal((await f.get('launcher')).manifest.cursorScale, undefined, 'and nothing is saved');
-      assert.equal((await f.request('PUT', '/api/projects/launcher/app-cursor', { cursor: 'laser' })).status, 400);
-      assert.equal((await f.request('PUT', '/api/projects/launcher/app-cursor', { cursor: 'ring', cursorScale: 9 })).status, 400);
+      assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, cursor: { cursor: 'laser' } })).status, 400);
+      assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, cursor: { cursor: 'ring', cursorScale: 9 } })).status, 400);
     } finally { stop(); }
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
   assert.equal((await f.request('GET', '/api/app-cursor?project=launcher&run=native-run')).status, 404, 'the run is over');

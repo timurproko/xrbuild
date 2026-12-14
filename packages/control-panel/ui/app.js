@@ -652,6 +652,7 @@ async function loadRun() {
   // Opened on an app that is already drawing: its rates are settled, show them at once.
   state.statsSince = r.state.status?.pageFps > 0 ? performance.now() - STATS_SETTLE_MS : null;
   renderRun();
+  void hydrateRunOverrides();
 }
 
 // ---- projects list ------------------------------------------------------------------------
@@ -1430,7 +1431,7 @@ async function applyRuntimeSettings(p, values) {
   const ticket = edits.begin(values.componentSettings);
   show();
   try {
-    const result = await api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { componentSettings: ticket.send });
+    const result = await api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { run: startedMs, componentSettings: ticket.send });
     edits.accept(ticket, result?.componentSettings ?? {});
     show();
   } catch (error) {
@@ -1440,13 +1441,20 @@ async function applyRuntimeSettings(p, values) {
     toast({ id: `runtime-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true);
   }
 }
+/** What a running app uses for a kind of live setting before any temporary change: the saved values. */
+function savedRunValues(p, kind) {
+  const m = p.manifest ?? {};
+  if (kind === 'rendering') return { antialias: m.rendering?.antialias ?? 'auto', renderScale: m.rendering?.renderScale ?? 1 };
+  return { ...(m.cursor !== undefined ? { cursor: m.cursor } : {}), ...(typeof m.cursorScale === 'number' ? { cursorScale: m.cursorScale } : {}) };
+}
 /**
- * A Render or cursor change while the app runs: temporary, like every live setting. It shows at once, reaches that run
- * only (the server keeps it for the run and saves nothing) and is gone when the run ends. A refusal puts back the value
- * from before it, once, with the reason, unless a newer change of the same kind was sent since.
+ * A Render or cursor change while the app runs: temporary, like every live setting. It shows at once and goes to that
+ * run only, named by its start time, so the server applies it to that run and never saves it (an edit still on the way
+ * at Stop is refused, not saved). Only the changed field is sent and merged over what the run uses. A refusal puts back
+ * the value from before it, once, with the reason, unless a newer change of the same kind was sent since.
  */
 const runOverrideSeq = new Map();
-async function applyRunOverride(p, kind, value, url) {
+async function applyRunOverride(p, kind, changed) {
   const startedMs = state.run.startedMs, key = `${p.id}|${kind}`, seq = (runOverrideSeq.get(key) ?? 0) + 1;
   runOverrideSeq.set(key, seq);
   const previous = runOverrides(p)?.[kind];
@@ -1457,15 +1465,37 @@ async function applyRunOverride(p, kind, value, url) {
     if (next === undefined) delete values[kind]; else values[kind] = next;
     state.runtime = { ...state.runtime, [p.id]: { startedMs, values } };
   };
-  show(value);
+  show({ ...(previous ?? savedRunValues(p, kind)), ...changed });
   state.dirty = false;
   renderDetailAfterPress(true);
-  try { await api('PUT', url, value); }
-  catch (error) {
+  try {
+    const result = await api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { run: startedMs, [kind]: changed });
+    if (runOverrideSeq.get(key) === seq && result?.[kind]) show(result[kind]);
+  } catch (error) {
     if (runOverrideSeq.get(key) !== seq) return;
     show(previous);
     toast({ id: `runtime-${kind}-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true);
   }
+}
+/**
+ * After a reload, or on opening a running app, the page learns that run's temporary choices from the server, so the
+ * controls show what the run uses and a later edit merges over them instead of undoing them.
+ */
+const hydratingRuns = new Set();
+async function hydrateRunOverrides() {
+  const run = state.run, projectId = run?.projectId, startedMs = run?.startedMs;
+  if (!projectId || run.phase === 'idle' || startedMs == null) return;
+  const key = `${projectId}|${startedMs}`;
+  if (state.runtime?.[projectId]?.startedMs === startedMs || hydratingRuns.has(key)) return;
+  hydratingRuns.add(key);
+  try {
+    const values = await api('GET', `/api/projects/${encodeURIComponent(projectId)}/runtime-settings`);
+    if (state.run?.startedMs !== startedMs || state.run?.projectId !== projectId) return;
+    // An edit made here meanwhile is newer than what the server reported: it stays on top.
+    const local = state.runtime?.[projectId]?.startedMs === startedMs ? state.runtime[projectId].values : {};
+    state.runtime = { ...state.runtime, [projectId]: { startedMs, values: { ...(values ?? {}), ...local } } };
+    if (selected()?.id === projectId) renderDetail();
+  } catch { hydratingRuns.delete(key); }
 }
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
 // The app's cursor (Cursor, Dot, Scale) and Render settings stay editable too: during a run they change that run only.
@@ -4076,7 +4106,8 @@ async function saveSettings(p, form, changedName) {
     const typed = Number.parseFloat(get('cursorScale'));
     const scale = Number.isFinite(typed) ? Number((Math.round(Math.min(range.max, Math.max(range.min, typed)) / range.step) * range.step).toFixed(1)) : p.manifest?.cursorScale;
     const choice = { cursor, ...(typeof scale === 'number' ? { cursorScale: scale } : {}) };
-    if (projectRunning(p)) { await applyRunOverride(p, 'cursor', choice, `${projectUrl(p.id)}/app-cursor`); return; }
+    // During a run only the changed field goes to that run (temporary), so it never undoes another live choice.
+    if (projectRunning(p)) { await applyRunOverride(p, 'cursor', changedName === 'cursorScale' ? { cursorScale: scale } : { cursor }); return; }
     // Show the choice at once, as every setting does; the saved project refreshes it after the write.
     for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, ...choice };
     p.manifest = { ...p.manifest, ...choice };
@@ -4093,7 +4124,8 @@ async function saveSettings(p, form, changedName) {
     // and the saved values are back when it ends.
     if (p.readOnly) { renderDetail(true); return; }
     const antialias = get('rendering.antialias') || 'auto', parsed = Number(get('rendering.renderScale')), renderScale = Number.isFinite(parsed) ? parsed : 1;
-    if (projectRunning(p)) { await applyRunOverride(p, 'rendering', { antialias, renderScale }, `${projectUrl(p.id)}/app-rendering`); return; }
+    // During a run only the changed field goes to that run (temporary), so it never undoes another live choice.
+    if (projectRunning(p)) { await applyRunOverride(p, 'rendering', changedName === 'rendering.antialias' ? { antialias } : { renderScale }); return; }
     const rendering = { ...(antialias !== 'auto' ? { antialias } : {}), ...(renderScale !== 1 ? { renderScale } : {}) };
     for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, rendering: Object.keys(rendering).length ? rendering : undefined };
     p.manifest = { ...p.manifest, rendering: Object.keys(rendering).length ? rendering : undefined };
@@ -5765,6 +5797,7 @@ function connect() {
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
     settleRunValues(r);
+    void hydrateRunOverrides();
     if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (platformFlow.pinned()) void releaseRunSurfacePins().catch(report); }
     renderRun();
     renderDetail(toggled);

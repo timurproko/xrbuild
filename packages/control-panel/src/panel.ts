@@ -2688,20 +2688,14 @@ ${target.identity.slug}`;
   }
 
   /**
-   * Saves an app's cursor style and scale. While that app runs the choice is temporary instead: the run reads it live
-   * and nothing is saved, so the saved choice is back when the run ends. Only these two fields change. A bundled app
-   * keeps them with its personal run settings, any other app in its manifest.
+   * Saves an app's cursor style and scale: a save, whenever it arrives. A change while the app runs is temporary and goes
+   * through `setRunSettings` instead, so it never lands here. Only these two fields change. A bundled app keeps them
+   * with its personal run settings, any other app in its manifest.
    */
   async saveAppCursor(p: Project, body: { cursor?: unknown; cursorScale?: unknown }): Promise<AppCursor> {
     if (!isCursorStyle(body.cursor)) throw new HttpError(400, 'cursor must be one of the cursor styles');
     if (body.cursorScale !== undefined && !isCursorScale(body.cursorScale)) throw new HttpError(400, `cursorScale must be ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
     if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
-    // While this app runs the choice is temporary, like every live setting: that run reads it, nothing is saved.
-    if (this.runningProject(p.id)) {
-      const choice: AppCursor = { cursor: body.cursor, ...(body.cursorScale !== undefined ? { cursorScale: body.cursorScale as number } : {}) };
-      this.setRuntimeSettings(p.id, { cursor: choice });
-      return choice;
-    }
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
     const job = this.jobs.active().find(j => j.projectId === p.id);
     if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
@@ -2749,21 +2743,15 @@ ${target.identity.slug}`;
   }
 
   /**
-   * Saves an app's Render settings. While that app runs the choice is temporary instead, like the cursor: the run reads
-   * it live and nothing is saved. Only `rendering` changes, stored only where it differs from Auto and 100%. Bundled apps
-   * keep theirs locked.
+   * Saves an app's Render settings: a save, whenever it arrives. A change while the app runs is temporary and goes
+   * through `setRunSettings` instead. Only `rendering` changes, stored only where it differs from Auto and 100%. Bundled
+   * apps keep theirs locked.
    */
   async saveAppRendering(p: Project, body: { antialias?: unknown; renderScale?: unknown }): Promise<{ antialias: string; renderScale: number }> {
     if (!isAntialiasMode(body.antialias)) throw new HttpError(400, 'antialias must be one of the anti-aliasing modes');
     if (!isRenderScale(body.renderScale)) throw new HttpError(400, 'renderScale must be 0.5 to 2 in steps of 0.25');
     if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
     if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its rendering');
-    // While this app runs the choice is temporary, like every live setting: that run reads it, nothing is saved.
-    if (this.runningProject(p.id)) {
-      const rendering = { antialias: body.antialias, renderScale: body.renderScale };
-      this.setRuntimeSettings(p.id, { rendering });
-      return rendering;
-    }
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
     const job = this.jobs.active().find(j => j.projectId === p.id);
     if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
@@ -2860,10 +2848,39 @@ ${target.identity.slug}`;
     if (!held || !this.runner.busy || run.projectId !== held.projectId || run.startedMs !== held.startedMs) { this.runtime = null; return null; }
     return held.projectId === projectId ? held.values : null;
   }
-  /** This app's run is live, so a live-capable setting changes only that run. */
-  private runningProject(projectId: string): boolean {
-    const run = this.runner.state();
-    return this.runner.busy && run.projectId === projectId && run.startedMs !== null;
+  /**
+   * A temporary change for one run (PUT runtime-settings): `run` names the run it was made in (its start time). It
+   * applies to that run only and is never saved; once that run has ended, or another has started, it is refused, so an
+   * edit still on the way at Stop never becomes permanent. Each kind takes only its changed fields, merged over what the
+   * run already uses (its earlier temporary choice, else the saved one), so one field never undoes another.
+   */
+  async setRunSettings(p: Project, run: unknown, body: { componentSettings?: unknown; rendering?: unknown; cursor?: unknown }): Promise<RuntimeSettings> {
+    const state = this.runner.state();
+    if (!this.runner.busy || state.projectId !== p.id || state.startedMs === null || run !== state.startedMs)
+      throw new HttpError(409, 'That run has ended; the change was not applied');
+    const current = this.runtimeSettings(p.id) ?? {}, next: RuntimeSettings = {};
+    if (body.rendering !== undefined) {
+      const r = body.rendering as { antialias?: unknown; renderScale?: unknown } | null;
+      if (!r || typeof r !== 'object' || Array.isArray(r)) throw new HttpError(400, 'rendering must be an object');
+      if (r.antialias !== undefined && !isAntialiasMode(r.antialias)) throw new HttpError(400, 'antialias must be one of the anti-aliasing modes');
+      if (r.renderScale !== undefined && !isRenderScale(r.renderScale)) throw new HttpError(400, 'renderScale must be 0.5 to 2 in steps of 0.25');
+      const saved = p.manifest?.rendering as { antialias?: unknown; renderScale?: unknown } | undefined;
+      const base = current.rendering ?? { antialias: isAntialiasMode(saved?.antialias) ? saved.antialias : 'auto', renderScale: isRenderScale(saved?.renderScale) ? saved.renderScale : 1 };
+      next.rendering = { ...base, ...(r.antialias !== undefined ? { antialias: r.antialias as string } : {}), ...(r.renderScale !== undefined ? { renderScale: r.renderScale as number } : {}) };
+    }
+    if (body.cursor !== undefined) {
+      const c = body.cursor as { cursor?: unknown; cursorScale?: unknown } | null;
+      if (!c || typeof c !== 'object' || Array.isArray(c)) throw new HttpError(400, 'cursor must be an object');
+      if (c.cursor !== undefined && !isCursorStyle(c.cursor)) throw new HttpError(400, 'cursor must be one of the cursor styles');
+      if (c.cursorScale !== undefined && !isCursorScale(c.cursorScale)) throw new HttpError(400, `cursorScale must be ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
+      const base = current.cursor ?? await this.appCursorOf(p);
+      next.cursor = { ...base, ...(c.cursor !== undefined ? { cursor: c.cursor as string } : {}), ...(c.cursorScale !== undefined ? { cursorScale: c.cursorScale as number } : {}) };
+    }
+    if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];
+    // The run may have ended while the saved values were read.
+    const after = this.runner.state();
+    if (!this.runner.busy || after.projectId !== p.id || after.startedMs !== run) throw new HttpError(409, 'That run has ended; the change was not applied');
+    return this.setRuntimeSettings(p.id, next);
   }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings {
     const run = this.runner.state();
