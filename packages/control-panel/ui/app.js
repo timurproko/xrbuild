@@ -1413,11 +1413,17 @@ const runOverrides = (p) => {
 };
 /** Applies one kind of live-capable setting to the running app only; nothing is saved. */
 async function applyRuntimeSettings(p, values) {
-  const startedMs = state.run.startedMs;
+  const startedMs = state.run.startedMs, previous = state.runtime?.[p.id];
+  // Shown at once: a render before the app answers (a status or run event) keeps the new value, never the old one.
+  state.runtime = { ...state.runtime, [p.id]: { startedMs, values: { ...(runOverrides(p) ?? {}), ...values } } };
   try {
     const result = await api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, values);
     state.runtime = { ...state.runtime, [p.id]: { startedMs, values: result } };
-  } catch (error) { toast({ id: `runtime-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true); }
+  } catch (error) {
+    // Refused: back to what the run had, once, with the reason.
+    state.runtime = { ...state.runtime, [p.id]: previous };
+    toast({ id: `runtime-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true);
+  }
 }
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
 // The app's cursor (Cursor, Dot, Scale) is saved, and the running app reads it live, so it stays editable too.
@@ -2989,7 +2995,26 @@ function projectRunView(p, m = p?.manifest) {
   return runView(registry, { manifest: m, preferences: runPreferences(p, probe.entry.declaration), runDefaults: p.runDefaults ?? null, facts });
 }
 /** Launch backend: what the running app reports, by the parameter that shows it (its view, and how it was started). */
-const runningValues = () => ({ flat: !!state.run?.flat, dev: state.run?.mode === 'dev' });
+const runningValues = () => ({ flat: pendingRunValue('flat') ?? !!state.run?.flat, dev: state.run?.mode === 'dev' });
+/**
+ * A live run value the user just chose, shown until the running app reports it (or refuses it, or a few seconds pass):
+ * renders in between, from a status or run event that still carries the old value, never flick the control back.
+ */
+const PENDING_RUN_MS = 5000;
+const pendingRunValues = new Map();
+function pendingRunValue(name) {
+  const held = pendingRunValues.get(name);
+  if (!held) return undefined;
+  if (held.startedMs !== state.run?.startedMs || held.projectId !== state.run?.projectId || Date.now() - held.at > PENDING_RUN_MS) { pendingRunValues.delete(name); return undefined; }
+  return held.value;
+}
+function holdRunValue(name, value) {
+  pendingRunValues.set(name, { value, at: Date.now(), startedMs: state.run?.startedMs, projectId: state.run?.projectId });
+  // Past the hold, the control shows what the app reports, once.
+  setTimeout(() => { if (pendingRunValues.get(name)?.value === value && pendingRunValue(name) === undefined) renderDetail(); }, PENDING_RUN_MS + 50);
+}
+/** The run reported its values: a held one it now matches is settled. */
+function settleRunValues(run) { if (pendingRunValues.get('flat')?.value === !!run?.flat) pendingRunValues.delete('flat'); }
 const runDropdown = (f) => field(esc(f.label), f.dom.name, f.value, { options: f.options.map((option) => option.value),
   optionLabels: { ...Object.fromEntries(f.options.map((option) => [option.value, option.label])), ...(f.valueLabel !== undefined ? { [f.value]: f.valueLabel } : {}) }, raw: true, multiple: f.control === 'multi-select',
   disabled: f.disabled, title: f.tooltip ?? undefined, busyLabel: f.refreshing ? 'Refreshing' : null, inputAttributes: `data-run-param="${esc(f.id)}"` });
@@ -3030,10 +3055,12 @@ const runLiveChannel = (p) => isHeadset(p.manifest) || projectRunning(p);
 function followRunningView(p, preference, input) {
   if (preference.name !== 'flat') return;
   if (isHeadset(p.manifest)) { signalPreviewProjection(p, preference.value); return; }
-  // The state event re-renders the switch once the host confirms; a refused switch puts it back now.
+  // Held (editRunParameter) until the host reports it; a refused switch is put back once, with the error.
   api('POST', '/api/run/view', { flat: preference.value }).catch((error) => {
+    pendingRunValues.delete('flat');
     input.checked = input.hasAttribute('data-run-inverted') ? !!preference.value : !preference.value;
     setAppRunOption('flat', p, !preference.value);
+    renderDetail();
     report(error);
   });
 }
@@ -3050,6 +3077,8 @@ async function editRunParameter(project, input, { dialog = false, after = () => 
   const effects = runEditEffects(edit, { dialog, liveChannel: runLiveChannel(p) });
   if (effects.kind === 'preference') {
     setAppRunOption(edit.preference.name, p, edit.preference.value);
+    // A value the running host will report back is held first, so this very render already shows it.
+    if (effects.live && edit.preference.name === 'flat' && !isHeadset(p.manifest)) holdRunValue('flat', !!edit.preference.value);
     if (effects.render) renderDetail(true);
     if (effects.live) followRunningView(p, edit.preference, input);
     after();
@@ -5685,6 +5714,7 @@ function connect() {
     // Starting or stopping changes which settings are editable and drops a stopped run's temporary values.
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
+    settleRunValues(r);
     if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (platformFlow.pinned()) void releaseRunSurfacePins().catch(report); }
     renderRun();
     renderDetail(toggled);

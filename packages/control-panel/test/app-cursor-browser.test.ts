@@ -51,7 +51,7 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     };
 
     await open('launcher');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#component-settings .component-settings-group h2')].map(h => h.textContent)`), ['Run', 'Mouse', 'Hands', 'UI Kit'], 'MOUSE follows RUN');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#component-settings .component-settings-group h2')].map(h => h.textContent)`), ['Run', 'Mouse', 'Hands', 'Render', 'UI Kit'], 'MOUSE follows RUN (Render, item 6, sits before UI Kit)');
     const choices = await evaluate(`(() => { const d = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown'); return { options: d.dataset.options.split('|'), disabled: d.dataset.disabled ?? '', labels: JSON.parse(d.dataset.labels) }; })()`) as any;
     assert.deepEqual(choices.options, ['auto', 'system', 'ring', 'arrow'], 'Auto, System, one Ring entry and Arrow; no Ring with dot');
     assert.equal(choices.disabled, '', 'no option is disabled');

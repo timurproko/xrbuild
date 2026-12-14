@@ -187,3 +187,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 ## 27. Item 26: one gap around the project list
 
 - [x] 27.1 Give the project sidebar one gap, the card's inline inset, from the tab line to the first item, at both sides and below the last item, in Active and Archive (checked by screenshot; visual, so no test).
+
+## 28. Item 27: live run controls never flick back
+
+- [x] 28.1 Hold the Perspective camera value from the click (before its render) until the run reports it, a refusal or five seconds.
+- [x] 28.2 Show a live UI Kit setting at once during a run and revert it once only if the app refuses it.
+- [x] 28.3 Cover the switch, Render scale and Anti-aliasing with a browser test that samples every frame.

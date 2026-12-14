@@ -260,6 +260,21 @@ the cards and below the last item, identically in the Active and Archive tabs.
 - **WHEN** the user switches between Active and Archive
 - **THEN** the space above the first item, beside the cards and below the last card or New project is the same in both
 
+### Requirement: Live run controls never flick back
+
+While an app runs, a change to a live control (Perspective camera, Render, Mouse, a UI Kit setting) SHALL show at once
+and stay, through every redraw, until the running app reports it. Only a refusal SHALL put it back, once, with the error.
+
+#### Scenario: The view switch waits for the host without reverting
+
+- **WHEN** the user turns Perspective camera off during a run and the host reports the old view a few more times before switching
+- **THEN** the switch stays off in every frame, from the click until the host confirms
+
+#### Scenario: A refused change reverts once
+
+- **WHEN** the running host refuses the change
+- **THEN** the control goes back to the run's value once and an error explains why
+
 ## MODIFIED Requirements
 
 ### Requirement: An open page shows that its panel stopped
