@@ -30,7 +30,8 @@ async function until(evaluate: (expression: string) => Promise<any>, expression:
 const frameReady=`!document.querySelector('[data-page-pending]')&&(document.body?.dataset.case==='main' ? document.querySelector('#design-main')?.dataset.fixtureReady==='true' : document.querySelector('#preview')?.contentDocument?.documentElement?.dataset.fixtureReady==='true')`;
 // Read-only shell requests: navigation discovery, the running app, the status bar's Restart/Rebuild/Update polling and
 // the console's jobs, run log, activity history and live events.
-const SHELL_READS=['GET /api/navigation','GET /api/update/available','GET /api/run/state','GET /api/panel','GET /api/host','GET /api/jobs','GET /api/run','GET /api/activity','GET /api/events'];
+// The shell's own reads, never a case's: /api/preparing is the status bar's session check when a slow read or stream drop needs it.
+const SHELL_READS=['GET /api/preparing','GET /api/navigation','GET /api/update/available','GET /api/run/state','GET /api/panel','GET /api/host','GET /api/jobs','GET /api/run','GET /api/activity','GET /api/events'];
 const palette=`(()=>{const s=getComputedStyle(document.documentElement);return Object.fromEntries(['--bg','--surface','--surface-2','--fg','--muted','--line','--accent','--test','--ok','--warn','--rebuild','--err','--scrim','--on-accent','--log-bg','--xrb-glyph-filter','--xrb-glyph-detail-filter','--c-blue','color-scheme'].map(key=>[key,s.getPropertyValue(key).trim()]));})()`;
 
 test('core Theme overrides System immediately, persists across routes and frames without workspace/runtime writes', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{

@@ -271,7 +271,11 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     } finally { checking = false; }
   };
   // The page's live stream drops as soon as the server goes: check then (at most every two seconds) as well as on polls.
-  const onLost = () => { const now = Date.now(); if (now - lostChecked < 2000) return; lostChecked = now; void checkLost(); };
+  // A page that is leaving (a reload or a navigation) drops its own stream: that is not the panel going away.
+  let leaving = false;
+  doc.defaultView?.addEventListener('pagehide', () => { leaving = true; });
+  doc.defaultView?.addEventListener('pageshow', () => { leaving = false; });
+  const onLost = () => { if (leaving) return; const now = Date.now(); if (now - lostChecked < 2000) return; lostChecked = now; void checkLost(); };
   const watchStream = event => event.detail?.addEventListener?.('error', onLost);
   doc.addEventListener('xrb-events', watchStream);
   const refresh = async () => {
