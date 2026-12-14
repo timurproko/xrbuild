@@ -398,3 +398,21 @@ Before: Restarting over the old page, the dialog closed, the page reloaded and s
    red dot's 7px), centred on the label's x-height like `.xrb-console-alert`.
 3. **Pins.** `design-system.js` and the setup bundle return to their earlier bytes; `design-system.css` is re-pinned for
    the one count rule.
+
+# 29. Dev server follows shared core sources (item 29)
+
+1. **Read through, not write through.** In the common browser and native dev launch path, supply a panel-owned Vite
+   config that loads the app's original config with its own Vite and adds a serve-only resolver. Keep the project's
+   script, plugins, settings and working directory. Do not edit the project or install links. A file mirror could
+   overwrite local edits and change what a later package ships. Leave the existing embedded runtime mirror in place.
+2. **Resolve the app's dependencies.** Reuse item 7's package and locator rules, including dependencies of declared
+   component libraries. Map public runtime entries (including UI Kit), library entries and imports via their copy
+   paths to the same source modules. Use the panel checkout, not paths from the copy record. Keep unrelated packages
+   and non-Vite scripts on their existing path. Log which copies are bypassed, even when older or locally edited.
+3. **Reload per server.** Preserve the app's shared React and three.js instances. Exclude linked packages from Vite's
+   dependency prebundling so edits reach its module graph. Normalize Windows paths, limit additional file access to
+   the selected source trees and watch imported files, not the checkout. Use Vite hot updates or a full reload when
+   no module accepts the edit. The link and watches end with that dev server, independently of other runs.
+4. **Separate status from Rebuild.** Keep item 12's full reasons for explicit Rebuild. At status read time omit only
+   differences covered by an active link for that project, not stale output, pending installs or other apps. Keep
+   unfiltered reasons in the cache so stopping the run restores the normal answer without another scan.

@@ -217,7 +217,8 @@ to a timestamped backup beside it first, and the log SHALL name the changed file
 After its host steps, the status bar's Rebuild and Rebuild all SHALL run each workspace app's own Rebuild when its
 core copies differ from this core, an install after a refresh is unfinished, or its browser output has no matching
 build. Current apps SHALL be skipped with a log line, one app's failure SHALL NOT stop the others, and the job SHALL
-end with a summary naming failed apps. The Rebuild indicator SHALL show when apps need it.
+end with a summary naming failed apps. The Rebuild indicator SHALL show when apps need it, except for copy differences
+covered by an active dev link.
 
 #### Scenario: Out-of-date apps are rebuilt and current ones skipped
 
@@ -238,6 +239,31 @@ end with a summary naming failed apps. The Rebuild indicator SHALL show when app
 - **GIVEN** host and components that are current and a workspace app whose build output is out of date
 - **WHEN** the status bar reads the panel's status
 - **THEN** Rebuild shows as needed with the reason naming that app
+
+### Requirement: Workspace dev runs follow shared core sources
+
+With Dev server enabled, a panel-launched workspace Vite app SHALL use the panel checkout's sources for its declared
+core runtime, UI Kit and component library copies and reload on changes to imported sources without Rebuild. The link
+SHALL be scoped to that server and SHALL NOT modify the app's copies, configuration or core-copy record.
+
+#### Scenario: An older copy and a transitive import
+
+- **GIVEN** a workspace app with an older runtime and a component library that imports the UI Kit
+- **WHEN** a browser or native dev run starts and the developer then saves an imported library or UI Kit source file
+- **THEN** the app starts on current core sources and receives the edit by hot update or full reload without Rebuild
+- **AND** the run log identifies the linked copies and the older files on disk stay intact
+
+#### Scenario: Status follows the active link
+
+- **WHEN** the panel reads status during a linked run
+- **THEN** only differences in copies covered by that run are omitted from its Rebuild indication
+- **AND** unfinished installs, stale output and other apps' reasons remain visible
+
+#### Scenario: Stop and use the saved copy
+
+- **WHEN** a linked server stops
+- **THEN** its watches end and its copy differences count again without interrupting other servers
+- **AND** runs with Dev server off, packages and publications still use the ordinary copy and Rebuild workflow
 
 ### Requirement: Render settings apply live during a run
 

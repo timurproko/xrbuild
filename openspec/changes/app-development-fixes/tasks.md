@@ -193,3 +193,10 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 28.1 Hold the Perspective camera value from the click (before its render) until the run reports it, a refusal or five seconds.
 - [x] 28.2 Show a live UI Kit setting at once during a run and revert it once only if the app refuses it.
 - [x] 28.3 Cover the switch, Render scale and Anti-aliasing with a browser test that samples every frame.
+
+## 29. Item 29: Dev server follows shared core sources without Rebuild
+
+- [ ] 29.1 Resolve declared runtime, UI Kit and component library imports to the panel checkout for workspace Vite dev runs, without changing app files or copies.
+- [ ] 29.2 Preserve the app configuration and shared dependencies, watch the linked sources per server and reload on edits in browser and native runs.
+- [ ] 29.3 Filter only live-linked copy differences from Rebuild status during the run, preserving explicit Rebuild and all other reasons.
+- [ ] 29.4 Document the one-time panel Restart and Dev server switch. Cover Windows paths, older copies, transitive imports, reload, independent runs, cleanup, status and off-mode isolation in scratch logic tests.
