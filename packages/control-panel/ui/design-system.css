@@ -290,11 +290,9 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-switch input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 .xrb-switch input[type="checkbox"]:disabled::before { background: var(--switch-thumb); box-shadow: none; }
 /* Side labels (switchWithSides): each position named beside the control, subordinate to the field's title: smaller,
-   regular weight and muted. The active side only takes the ordinary text colour; it never grows or turns bold. */
+   regular weight and muted, one fixed style whatever the state. The switch alone shows which side is chosen. */
 .xrb-switch.xrb-switch-sides { gap: 6px; }
-.xrb-switch-side { font-size: .72rem; font-weight: 400; line-height: 1; color: var(--muted); transition: color .12s; }
-.xrb-switch:has(input[type="checkbox"]:checked) > .xrb-switch-side[data-side="on"], .xrb-switch:has(input[type="checkbox"]:not(:checked)) > .xrb-switch-side[data-side="off"] { color: var(--fg); }
-.xrb-switch:has(input[type="checkbox"]:disabled) > .xrb-switch-side { color: var(--muted); }
+.xrb-switch-side { font-size: .72rem; font-weight: 400; line-height: 1; color: var(--muted); }
 /* A reversed switch is mirrored (its on position sits left) yet looks exactly like a standard one in every state: the
    thumb on the right shows the accent track, on the left the grey one, with the same sizes, hover and disabled fade. */
 .xrb-switch.xrb-switch-reversed input[type="checkbox"] { transform: scaleX(-1); }

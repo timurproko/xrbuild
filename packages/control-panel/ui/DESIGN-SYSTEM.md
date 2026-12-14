@@ -47,8 +47,8 @@ The shared module installs one per-document overlay-scrollbar controller. Page, 
 - Shared controls: buttons, fields, checkboxes, `xrb-switch`, `xrb-toggle-pill`, `xrb-segmented`, `xrb-filter-chip`, `xrb-swatch`, `xrb-tool-button`, `xrb-range`, dialogs and dialog headers/actions, the borderless `xrb-progress-dialog`, the styleable dropdown/listbox component, shared checkbox/checkmark geometry (including multi-select menus), automatically enhanced `xrb-number-control` steppers, `xrb-icon-button` actions, shared SVG icons, and portal tooltips.
 - `xrb-switch` side labels: `switchWithSides(inputHtml, { off, on, reversed })` names both positions beside the switch,
   `off` on the left and `on` on the right. Side labels are subordinate to the field's title: smaller (.72rem), regular
-  weight and muted; the active side only takes the ordinary text colour, never bold or bigger (both muted when
-  disabled). `reversed` mirrors the control so the on position and its label sit on the left, for a pair whose on
+  weight and muted, in one fixed style: they never change with the switch state (on, off or disabled); the switch
+  alone carries the state. `reversed` mirrors the control so the on position and its label sit on the left, for a pair whose on
   value reads first (Camera: 2D | 3D, where 2D is on). Mirroring never changes the look: a sided or reversed switch is the standard
   switch in every state (same sizes, thumb, hover and disabled fade; thumb on the right shows the accent track, on the
   left the grey one), so Camera on 3D matches Fullscreen on. The labels are `aria-hidden`; give the input an accessible

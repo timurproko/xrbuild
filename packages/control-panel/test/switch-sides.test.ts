@@ -23,8 +23,9 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   assert.equal(switchWithSides('<input>', { off: '3D', on: '2D', reversed: true }),
     '<span class="xrb-switch xrb-switch-sides xrb-switch-reversed"><span class="xrb-switch-side" data-side="on" aria-hidden="true">2D</span><input><span class="xrb-switch-side" data-side="off" aria-hidden="true">3D</span></span>');
   assert.match(switchWithSides('<input>', { off: '<b>', on: 'x' }), /&lt;b&gt;/);
-  // The active side is emphasized and a reversed switch is mirrored, in the shared stylesheet.
-  assert.match(css, /\.xrb-switch:has\(input\[type="checkbox"\]:checked\) > \.xrb-switch-side\[data-side="on"\], \.xrb-switch:has\(input\[type="checkbox"\]:not\(:checked\)\) > \.xrb-switch-side\[data-side="off"\] \{ color: var\(--fg\); \}/);
+  // Side labels keep one fixed muted style: no rule styles them by the switch state; a reversed switch is mirrored.
+  assert.doesNotMatch(css, /[^\n]*:(checked|disabled)[^{\n]*\.xrb-switch-side/);
+  assert.equal(css.match(/\.xrb-switch-side[\s{,\[]/g)?.length, 1, 'one side-label rule');
   assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\] \{ transform: scaleX\(-1\); \}/);
   // Mirroring keeps the standard look: the thumb on the right shows the accent track, on the left the grey one.
   assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\]:not\(:checked\) \{ background: var\(--accent\); border-color: var\(--accent\); \}/);
@@ -36,7 +37,7 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   assert.match(css, /\.xrb-switch-side \{ font-size: \.72rem; font-weight: 400; line-height: 1; color: var\(--muted\);/);
   assert.doesNotMatch(css, /\.xrb-switch-side[^{]*\{[^}]*font-weight: [5-9]00/);
   assert.match(read('../ui/DESIGN-SYSTEM.md'), /switchWithSides\(inputHtml, \{ off, on, reversed \}\)/);
-  assert.match(read('../ui/DESIGN-SYSTEM.md'), /regular\s+weight and muted/);
+  assert.match(read('../ui/DESIGN-SYSTEM.md'), /regular\s+weight and muted, in one fixed style/);
   assert.match(read('../ui/design-system/components.html'), /id="example-switch-sides-reversed"/);
 });
 
