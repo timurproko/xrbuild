@@ -194,6 +194,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 32.3 Show the newest live UI Kit edit (pending or accepted) over older pending ones (review 14).
 - [x] 32.4 Cover the start, temporary and stop cycle with runner, server and browser tests.
 - [x] 32.5 Send each run-time change with its run and only its changed field; refuse it once that run ended and show a reloaded page the run's choices (review 15).
+- [x] 32.6 Start a run with the Perspective camera switch's value, read inverted, so Perspective on never starts the app flat; cover the 3D display, Desktop3D and Dev server flow in a browser test.
 
 ## 33. Item 32: visible and editable project sections
 

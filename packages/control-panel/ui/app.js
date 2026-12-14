@@ -1543,7 +1543,9 @@ const queuedRunButton = (job) => `<button id="act-run" class="action-button prim
 function startProjectRun(p) {
   const m = p.manifest;
   if (isPackagedHeadset(m)) throw new Error('Running on a headset is not supported yet. Build a package instead.');
-  const checked = (id, fallback) => { const box = $(`#${id}`); return box ? box.checked : fallback; };
+  // A switch's value, not its knob: an inverted switch (Perspective camera, on while the app is not flat) is on while its
+  // value is off, so Run reads it inverted and starts with exactly the value the switch shows.
+  const checked = (id, fallback) => { const box = $(`#${id}`); return box ? (box.hasAttribute('data-run-inverted') ? !box.checked : box.checked) : fallback; };
   const mode = p.canDev && checked('act-dev', !p.entryExists || devMode(p)) ? 'dev' : 'built';
   const flat = checked('act-flat', flatMode(p));
   if (isHeadset(m)) {

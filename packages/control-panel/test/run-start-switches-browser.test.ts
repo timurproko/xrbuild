@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createServer } from '../src/server.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+
+// Every frame from before Run to after Stop, what the Run card's two switches show.
+const SAMPLER = `window.__samples = []; (function tick() {
+  const perspective = document.querySelector('#act-flat');
+  const fullscreen = [...document.querySelectorAll('input[role=switch]')].find(i => /Fullscreen/.test(document.getElementById(i.getAttribute('aria-labelledby'))?.textContent ?? ''));
+  window.__samples.push({ perspective: perspective ? perspective.checked : null, fullscreen: fullscreen ? fullscreen.checked : null });
+  window.__sampling = requestAnimationFrame(tick); })();`;
+const transitions = (values: unknown[]) => values.filter((v, i) => i === 0 || v !== values[i - 1]);
+
+test('Run on a 3D display with the Desktop3D preset and Dev server starts with the switches the person set and never changes them', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'run-start-switches' });
+  const project = path.join(workspace, 'projects/Apps/ascendis');
+  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  // The person's setup: Desktop, a 3D display (SR Display), saved Fullscreen off (the display forces it on), Dev server.
+  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Ascendis', kind: 'app', entry: 'dist', scripts: { build: 'build', dev: 'dev' }, display: 'stereo-panel', inputs: ['mouse', 'keyboard'], fullscreen: false }));
+  await fs.writeFile(path.join(project, 'package.json'), JSON.stringify({ name: 'ascendis', private: true, scripts: { build: 'vite build', dev: 'vite' } }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Ascendis</title>');
+  // Their Desktop3D Run preset, with the same values.
+  await fs.mkdir(path.join(workspace, 'config/run'), { recursive: true });
+  await fs.writeFile(path.join(workspace, 'config/run/presets.json'), JSON.stringify({ version: 1, presets: [{ id: 'r-5c08ecbc-24a2-4230-90f4-a91907715103', name: 'Desktop3D', display: 'stereo-panel', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: true, flat: false }] }));
+  const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
+  const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
+  const server = createServer({ repo, workspace, port });
+  onTeardown(t, () => server.close());
+  const panel = server.panel as any, runner = panel.runner;
+  panel.packagers = { found: [], problems: [] };
+  panel.publishers = { found: [], problems: [] };
+  panel.preparationNeeded = async () => false;
+  // The 3D display's plugin counts as built, as on the person's machine.
+  panel.missingPlugins = async () => [];
+  // The native launch is the one stand-in: it records what the panel asked the host for, then runs like a host does.
+  const starts: { flat: boolean; mode: string; hostArgs: string[] }[] = [];
+  runner.start = async (req: any) => {
+    starts.push({ flat: req.flat, mode: req.mode, hostArgs: req.hostArgs ?? [] });
+    runner.set({ projectId: req.projectId, projectName: req.projectName, mode: req.mode, flat: !!req.flat, phase: 'starting', startedMs: Date.now(), switchable: false, switchView: !!req.switchView });
+    setTimeout(() => runner.set({ phase: 'running', switchable: true }), 600);
+  };
+  runner.stop = async () => { runner.set({ phase: 'idle', projectId: null, startedMs: null }); };
+  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
+    await navigate(server.url, `!!document.querySelector('nav .proj')`);
+    await evaluate(`[...document.querySelectorAll('nav .proj')].find(b => b.textContent.trim().startsWith('Ascendis')).click()`);
+    await until(`!!document.querySelector('#act-flat') && !!document.querySelector('#act-dev')`, 'the Run card renders');
+    await evaluate(`(() => { const dev = document.querySelector('#act-dev'); if (!dev.checked) dev.click(); })()`);
+    // Choose the Desktop3D preset, as the person had it.
+    const presetButton = `document.querySelector('[name="runPreset"]').closest('.dropdown').querySelector('.dropdown-btn')`;
+    await until(`${presetButton}.textContent.trim() === 'Custom'`, 'the preset shows Custom before one is chosen: ' + JSON.stringify(await evaluate(`[...document.querySelectorAll('[name="runPreset"]')].map(i => [i.value, i.closest('.dropdown')?.querySelector('.dropdown-btn')?.textContent.trim(), i.closest('[data-run-locked], .is-disabled') ? 'locked' : ''])`)));
+    await evaluate(`${presetButton}.click()`);
+    await until(`[...document.querySelectorAll('[role="option"]')].some(e => e.offsetParent && e.textContent.trim() === 'Desktop3D')`, 'the preset list offers Desktop3D: ' + JSON.stringify(await evaluate(`[...document.querySelectorAll('[role="option"]')].map(e => e.textContent.trim())`)));
+    await evaluate(`[...document.querySelectorAll('[role="option"]')].find(e => e.offsetParent && e.textContent.trim() === 'Desktop3D').click()`);
+    await until(`${presetButton}.textContent.trim() === 'Desktop3D' && document.querySelector('#act-dev').checked`, 'Desktop3D and Dev server are chosen');
+    await sleep(300);
+    await evaluate(SAMPLER);
+    await evaluate(`[...document.querySelectorAll('header button')].find(b => b.getAttribute('aria-label') === 'Start' && b.offsetParent).click()`);
+    await until(`!!document.querySelector('[data-run-locked]')`, 'the page shows the app starting');
+    for (let i = 0; i < 40 && runner.state().phase !== 'running'; i++) await sleep(50);
+    await sleep(600);
+    await until(`document.querySelector('header .xrb-run-button')?.getAttribute('aria-label') === 'Stop'`, 'the header offers Stop: ' + JSON.stringify({ starts, state: runner.state() }) + await evaluate(`[...document.querySelectorAll('dialog[open], .xrb-toast')].map(d => d.textContent.replace(/\\s+/g, ' ').slice(0, 200)).join(' || ')`) + await evaluate(`document.querySelector('header .xrb-run-button')?.outerHTML.slice(0, 160)`));
+    await evaluate(`document.querySelector('header .xrb-run-button').click()`);
+    await until(`!document.querySelector('[data-run-locked]')`, 'the page shows the app stopped');
+    await sleep(400);
+    const samples = await evaluate(`(cancelAnimationFrame(window.__sampling), window.__samples)`) as { perspective: boolean; fullscreen: boolean }[];
+    assert.equal(starts.length, 1, 'Run started the app once');
+    assert.equal(starts[0].mode, 'dev', 'the run uses the Dev server');
+    assert.equal(starts[0].flat, false, 'Perspective camera on starts the app with a Perspective camera, not flat');
+    assert.ok(starts[0].hostArgs.includes('--camera-projection=perspective') && !starts[0].hostArgs.includes('--view=2d'), `the host starts in 3D (${starts[0].hostArgs.filter(a => /projection|view=/.test(a)).join(' ')})`);
+    assert.deepEqual(transitions(samples.map(s => s.perspective)), [true], 'Perspective camera stays on before, while starting, while running and after Stop');
+    assert.deepEqual(transitions(samples.map(s => s.fullscreen)), [true], 'Fullscreen (forced by the 3D display) stays on throughout');
+  });
+});

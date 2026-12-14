@@ -351,6 +351,11 @@ display's reported mono or stereo state SHALL NOT change the run's camera choice
 - **WHEN** Perspective camera is on and the app starts on a 3D display that first reports mono
 - **THEN** the switch stays on and the run keeps the Perspective camera
 
+#### Scenario: Run starts with the switches as set
+
+- **WHEN** Perspective camera is on, the app uses a 3D display with the Desktop3D preset and Dev server, and the user presses Run
+- **THEN** the app starts with the Perspective camera, and both switches stay as set while it starts, runs and after Stop
+
 #### Scenario: A change during the run is gone when it ends
 
 - **WHEN** the user turns Perspective camera off and changes Render scale and Anti-aliasing while the app runs, then the run ends
