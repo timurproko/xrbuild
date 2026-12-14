@@ -47,10 +47,13 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
   const [enabled, setEnabled] = useState(true);
   const [guide, setGuide] = useState<number | null>(null), [cardOpen, setCardOpen] = useState(false), [progress, setProgress] = useState(0);
   const step = guide === null ? GUIDE_STEPS[0] : GUIDE_STEPS[guide];
-  // The Clear step's progress runs from empty to full in four seconds, then again.
+  // The Clear step's progress runs from empty to full in four seconds, then again. It accumulates every frame in a ref;
+  // React state follows only in steps of 1%, so small per-frame increments are never lost.
+  const progressRef = useRef(0);
   useFrame(({ deltaSeconds }) => {
     if (guide === null || !('progress' in step)) return;
-    const next = (progress + Math.min(0.1, deltaSeconds) / 4) % 1.05;
+    const next = (progressRef.current + Math.min(0.1, deltaSeconds) / 4) % 1.05;
+    progressRef.current = next;
     if (Math.abs(next - progress) >= 0.01 || next < progress) setProgress(next);
   });
   const remember = (name: string) => (control: Control | null) => {

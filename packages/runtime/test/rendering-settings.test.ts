@@ -16,6 +16,9 @@ test('rendering settings resolve each field from the first valid source, default
   assert.equal(needsPasses(resolveRendering({ antialias: 'off' })), false);
   assert.equal(needsPasses(resolveRendering({ antialias: 'msaa-2' })), true);
   assert.equal(needsPasses(resolveRendering({ antialias: 'fxaa' })), true);
+  // A context made with the browser's multisampling cannot drop it: Off then needs an unsampled target; Auto does not.
+  assert.equal(needsPasses(resolveRendering({ antialias: 'off' }), true), true);
+  assert.equal(needsPasses(resolveRendering({ antialias: 'auto' }), true), false);
 });
 
 test('a stored rendering choice is validated, carried as launch parameters and stamped into built pages', () => {
@@ -93,4 +96,33 @@ test('disposing an eye\'s passes releases every pass it made, the output pass in
   passes.dispose();
   assert.ok(disposed.includes('output'), 'the output pass');
   assert.ok(disposed.includes('shader'), 'the FXAA pass (and the composer\'s copy pass)');
+});
+
+test('Off chosen live on a context made with the browser\'s multisampling draws each eye through an unsampled target', async () => {
+  const g = globalThis as typeof globalThis & Record<string, unknown>;
+  const original = { width: g.innerWidth, height: g.innerHeight };
+  Object.assign(g, { innerWidth: 800, innerHeight: 450 });
+  const renderer = {
+    domElement: { style: {}, addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 450 }), setPointerCapture() {} },
+    xr: { isPresenting: false, enabled: false, getSession: () => null }, getContextAttributes: () => ({ antialias: true }),
+    setPixelRatio() {}, getPixelRatio: () => 1, getSize: (v: { set(x: number, y: number): unknown }) => v.set(800, 450),
+    setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer;
+  const app = createApp(renderer, { runtime: { pointer: false }, autoStart: false });
+  try {
+    const runtime = app.runtime as unknown as { view: { passes: unknown }; setRendering(choice: object): void; rendering: { antialias: string } };
+    assert.equal(runtime.rendering.antialias, 'auto');
+    assert.equal(runtime.view.passes, null, 'Auto uses the context\'s own multisampling');
+    runtime.setRendering({ antialias: 'off' });
+    for (let i = 0; i < 50 && !runtime.view.passes; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(runtime.rendering.antialias, 'off');
+    assert.ok(runtime.view.passes, 'the scene no longer draws into the multisampled default framebuffer');
+    runtime.setRendering({ antialias: 'auto' });
+    assert.equal(runtime.view.passes, null, 'back to Auto: drawn directly again');
+    assert.equal(needsPasses(resolveRendering({ antialias: 'off' }), false), false, 'a context without multisampling needs nothing for Off');
+  } finally {
+    app.dispose();
+    if (original.width === undefined) delete g.innerWidth; else g.innerWidth = original.width;
+    if (original.height === undefined) delete g.innerHeight; else g.innerHeight = original.height;
+  }
 });

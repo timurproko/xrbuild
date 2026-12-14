@@ -13,16 +13,21 @@ export function appRenderingEndpoint(href: string): URL | null {
   return endpoint;
 }
 
-function validChoice(value: unknown): value is AppRenderingChoice {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
-    && isAntialiasMode((value as AppRenderingChoice).antialias) && isRenderScale((value as AppRenderingChoice).renderScale);
+/** The panel's answer: only the fields saved for the app; an absent field is unset (the app's own default applies). */
+function validChoice(value: unknown): value is Partial<AppRenderingChoice> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { antialias, renderScale } = value as Record<string, unknown>;
+  return (antialias === undefined || isAntialiasMode(antialias)) && (renderScale === undefined || isRenderScale(renderScale));
 }
 
 /**
  * Serial bounded polling, as for the cursor: each Render change the panel saves for this app reaches `apply` within about
- * a second. The first answer is applied only when it differs from `initial`. Stops on 404 or when the returned function runs.
+ * a second. A field the panel has not saved resolves to `defaults` (the app's own settings), so an untouched app keeps
+ * them, and resetting a choice returns to them. An answer is applied only when it differs from the settings in use
+ * (`initial` at first). Stops on 404 or when the returned function runs.
  */
-export function watchAppRendering(options: { href: string; initial: AppRenderingChoice; apply(choice: AppRenderingChoice): void; fetch?: typeof fetch; intervalMs?: number }): (() => void) | null {
+export function watchAppRendering(options: { href: string; initial: AppRenderingChoice; defaults?: AppRenderingChoice; apply(choice: AppRenderingChoice): void; fetch?: typeof fetch; intervalMs?: number }): (() => void) | null {
+  const defaults = options.defaults ?? options.initial;
   const endpoint = appRenderingEndpoint(options.href), request = options.fetch ?? globalThis.fetch;
   if (!endpoint || typeof request !== 'function') return null;
   let stopped = false, last = `${options.initial.antialias}|${options.initial.renderScale}`;
@@ -38,10 +43,11 @@ export function watchAppRendering(options: { href: string; initial: AppRendering
       if (stopped || text.length > 1024) return;
       const value: unknown = JSON.parse(text);
       if (!validChoice(value)) return;
-      const key = `${value.antialias}|${value.renderScale}`;
+      const choice = { antialias: value.antialias ?? defaults.antialias, renderScale: value.renderScale ?? defaults.renderScale };
+      const key = `${choice.antialias}|${choice.renderScale}`;
       if (key === last) return;
       last = key;
-      options.apply({ antialias: value.antialias, renderScale: value.renderScale });
+      options.apply(choice);
     } catch { /* keep the current settings while the panel is unavailable */ }
     finally { clearTimeout(timeout); controller = undefined; }
   };

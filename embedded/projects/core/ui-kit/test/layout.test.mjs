@@ -55,3 +55,11 @@ test('reveal: controls start outside the view and settle in their places; a hidd
  const stepper=find('Stepper');assert.equal(stepper.status.text,'Pose');assert.equal(stepper.children.filter(o=>o.constructor.name==='Label'&&o!==stepper.title&&o!==stepper.status).length,0,'no step names drawn');
  }finally{await state.dispose();}
 });
+
+test('the Clear step progress accumulates every frame, so 60 fps increments below 1% still advance it',async()=>{
+  const source=await fs.readFile(path.join(root,'src','scene.tsx'),'utf8');
+  assert.match(source,/const next = \(progressRef\.current \+ Math\.min\(0\.1, deltaSeconds\) \/ 4\) % 1\.05;\r?\n\s*progressRef\.current = next;/);
+  // The formula itself: 240 frames at 60 fps reach full progress (four seconds).
+  let value=0;for(let i=0;i<240;i++)value=(value+Math.min(0.1,1/60)/4)%1.05;
+  assert.ok(value>0.99,String(value));
+});

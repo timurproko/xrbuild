@@ -84,3 +84,6 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 12.2 Remove Replace with core runtime from the row menu, the client and the server route.
 - [x] 12.3 Leave backups out of installs, Copy, Duplicate, embedded inputs and packages.
 - [x] 12.4 Update docs and OpenSpec, and cover backup, log, exclusions and the menu in tests.
+- [x] 12.5 Read first-format core-copy records and persist the pending install before swapping any copy (review 5).
+- [x] 12.6 Live Off on a multisampled context draws through an unsampled target; unset live fields keep app defaults.
+- [x] 12.7 Release GuideBar fill resources exactly once and advance the showcase's Clear progress at 60 fps.

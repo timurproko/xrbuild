@@ -2618,10 +2618,13 @@ ${target.identity.slug}`;
     } finally { this.settingsWrites.delete(p.id); }
   }
 
-  /** The Render settings a running app reads live (GET /api/app-rendering): what is saved for the app now. */
-  appRendering(p: Project): { antialias: string; renderScale: number } {
-    const { antialias, renderScale } = resolveRendering(p.manifest?.rendering);
-    return { antialias, renderScale };
+  /**
+   * The Render settings a running app reads live (GET /api/app-rendering): only what is saved for the app now. An unset
+   * field stays absent, so the app's own defaults apply to it instead of Auto and 100%.
+   */
+  appRendering(p: Project): { antialias?: string; renderScale?: number } {
+    const saved = p.manifest?.rendering as { antialias?: unknown; renderScale?: unknown } | undefined;
+    return { ...(isAntialiasMode(saved?.antialias) ? { antialias: saved.antialias } : {}), ...(isRenderScale(saved?.renderScale) ? { renderScale: saved.renderScale } : {}) };
   }
 
   /**

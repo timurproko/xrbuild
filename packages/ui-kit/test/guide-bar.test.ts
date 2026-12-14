@@ -160,3 +160,21 @@ test('label tracking spaces letters and uppercase draws capitals, keeping the gi
   assert.equal(tracked.value, 'clear');
   plain.dispose(); tracked.dispose();
 });
+
+test('guide bar: disposing releases each fill resource exactly once, also after the fill grew, and a second dispose does nothing', () => {
+  const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe the molecules away', progress: 0, shown: true });
+  const { frame } = stage(bar);
+  const fill = (bar as unknown as { fill: { track: THREE.Mesh<THREE.BufferGeometry, THREE.Material>; bar: THREE.Mesh<THREE.BufferGeometry, THREE.Material> } }).fill;
+  const count = new Map<object, number>();
+  const watch = (resource: THREE.BufferGeometry | THREE.Material) => resource.addEventListener('dispose', () => count.set(resource, (count.get(resource) ?? 0) + 1));
+  const first = fill.bar.geometry;
+  for (const resource of [fill.track.geometry, fill.track.material, first, fill.bar.material]) watch(resource);
+  bar.setProgress(0.6); frame(60);
+  const grown = fill.bar.geometry;
+  assert.notEqual(grown, first, 'the fill was rebuilt wider');
+  assert.equal(count.get(first), 1, 'the replaced fill geometry is released once');
+  watch(grown);
+  bar.dispose(); bar.dispose();
+  for (const resource of [fill.track.geometry, fill.track.material, grown, fill.bar.material]) assert.equal(count.get(resource), 1, resource.type);
+  assert.equal(count.get(first), 1);
+});

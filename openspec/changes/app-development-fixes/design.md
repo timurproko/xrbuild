@@ -171,16 +171,22 @@ event, a run update) found no selected project and drew an empty detail pane and
 
 ## Risks / Trade-offs (7)
 
-- Without git history (an installed core), an older copy with no record counts as edited and needs Replace once.
+- Without git history (an installed core), an older copy with no record counts as edited and is backed up once.
+- A record in the first format (`{ "runtime": { source, files } }`) is read as the record; the next refresh rewrites it.
+- `pendingInstall` is written before the first copy is swapped and the record after each swap, so a failure partway
+  (a copy in use) still installs, unfrozen if needed, on the next Rebuild.
 
 # 9. Live Render settings
 
 1. **Channel.** As for the cursor: the run polls `GET /api/app-rendering` in its launch scope (preview token or native run
    id, 404 once the run ends); `PUT /projects/<id>/app-rendering` saves `rendering` during the run (bundled apps refused).
+   The GET answers only saved fields; the run resolves an absent one to the app's own defaults (its `rendering` option,
+   then `resolutionScale`), so an untouched app is never changed and a reset returns to those defaults.
 2. **Applying.** `runtime.setRendering()` sets the view's pixel ratio and resizes the canvas, and rebuilds each eye's
    passes when samples or filter change; a generation counter discards a slower earlier build. Listeners are told.
 3. **Context multisampling** cannot change after creation: Auto chosen live on a context without it uses 4x passes
-   until the next run (reported as `samples: 4`). No renderer or context is recreated.
+   until the next run (reported as `samples: 4`); Off chosen live on a context with it draws each eye through an
+   unsampled target (RenderPass + OutputPass), so Off really has no anti-aliasing. No renderer or context is recreated.
 
 # 8. Hands stay over the scene
 

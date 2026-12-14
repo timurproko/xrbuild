@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { appCoreCopies, completeCoreCopiesInstall, CORE_COPIES_RECORD, coreCopyStatus, refreshCoreCopies } from '../src/core-copies.ts';
 import { appRuntimeBytes, isRuntimeFile } from '../src/app-runtime.ts';
@@ -221,5 +221,54 @@ test('an install interrupted after a refresh is repeated, unfrozen when it was, 
     await completeCoreCopiesInstall(core, f.root, f.p);
     assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).pendingInstall, undefined);
     assert.deepEqual(await refreshCoreCopies(core, f.root, f.p, () => {}), { refreshed: [], dependenciesChanged: false, backups: [] });
+  } finally { await f.dispose(); }
+});
+
+test('a record in the first format ({ runtime: { source, files } }) still decides: an edit is backed up, never lost', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    await refreshCoreCopies(core, f.root, f.p, () => {});
+    const file = path.join(f.dir, CORE_COPIES_RECORD), { copies } = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify({ runtime: copies.runtime }));
+    // A deliberate rollback to an older core's runtime: content the core's history held, but not what was recorded.
+    await olderRuntime(f.dir);
+    const [status] = await coreCopyStatus(core, f.p, f.copies);
+    assert.equal(status.state, 'edited');
+    const result = await refreshCoreCopies(core, f.root, f.p, () => {});
+    assert.equal(result.backups.length, 1);
+    assert.ok(await fs.access(path.join(f.dir, result.backups[0], 'src', 'index.ts')).then(() => true, () => false), 'the rolled-back copy is kept');
+    assert.ok(JSON.parse(await fs.readFile(file, 'utf8')).copies.runtime, 'rewritten in the current format');
+  } finally { await f.dispose(); }
+});
+
+test('a refresh that fails on a later copy keeps the pending, unfrozen install for the next Rebuild', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime', '@app/ui-components': 'file:./libraries/app-ui-components' });
+  const { createHash } = await import('node:crypto');
+  const file = path.join(f.dir, CORE_COPIES_RECORD);
+  try {
+    await refreshCoreCopies(core, f.root, f.p, () => {});
+    await completeCoreCopiesInstall(core, f.root, f.p);
+    // Both copies become unedited older versions (recorded), the runtime one with other dependencies.
+    const record = JSON.parse(await fs.readFile(file, 'utf8'));
+    const runtimePackage = path.join(f.dir, 'runtime', 'package.json'), libraryIndex = path.join(f.dir, 'libraries', 'app-ui-components', 'src', 'index.ts');
+    const pkg = JSON.parse(await fs.readFile(runtimePackage, 'utf8'));
+    await fs.writeFile(runtimePackage, JSON.stringify({ ...pkg, dependencies: { ...pkg.dependencies, 'left-pad': '1.0.0' } }, null, 2));
+    await fs.appendFile(libraryIndex, '\n// older\n');
+    record.copies.runtime.files['package.json'] = createHash('sha256').update(await fs.readFile(runtimePackage)).digest('hex');
+    record.copies['libraries/app-ui-components'].files['src/index.ts'] = createHash('sha256').update(await fs.readFile(libraryIndex)).digest('hex');
+    await fs.writeFile(file, JSON.stringify(record));
+    assert.deepEqual((await coreCopyStatus(core, f.p, f.copies)).map((item) => item.state), ['stale', 'stale']);
+    // The library copy is in use: its swap fails after the runtime copy was published.
+    const rename = fs.rename;
+    const failing = mock.method(fs, 'rename', async (from: string, to: string) => {
+      if (path.basename(String(from)) === 'app-ui-components') throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return rename(from, to);
+    });
+    try { await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /in use \(EBUSY\)/); }
+    finally { failing.mock.restore(); }
+    assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).pendingInstall, { unfrozen: true }, 'the install is pending, unfrozen');
+    const retry = await refreshCoreCopies(core, f.root, f.p, () => {});
+    assert.deepEqual(retry.refreshed, ['libraries/app-ui-components']);
+    assert.equal(retry.dependenciesChanged, true, 'the runtime\'s dependency change still unfreezes the install');
   } finally { await f.dispose(); }
 });

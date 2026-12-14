@@ -37,8 +37,10 @@ app that never chose keeps rendering exactly as before.
   `/api/app-rendering` in its launch scope about once a second): the canvas is resized at the new scale and each eye's
   passes are rebuilt, so the header's fps shows the cost at once. `runtime.setRendering(choice)` does the same from app
   code and `runtime.onRenderingChange(listener)` reports each change. The browser's own multisampling is fixed when the
-  WebGL context is created, so Auto chosen during a run whose context has none multisamples each eye 4x until the next run.
-  Packages keep the settings they were built with.
+  WebGL context is created, so Auto chosen during a run whose context has none multisamples each eye 4x until the next run,
+  and Off chosen during a run whose context has it draws each eye through an unsampled target. A setting left unset in
+  the panel keeps the app's own default (its `rendering` option, then `resolutionScale`). Packages keep the settings they
+  were built with.
 
 The settings arrive as launch parameters from a panel run (`app-aa`, `app-render-scale`) or in a built page
 (`__APP_RENDERING__`, stamped by packages and publications); `RuntimeOptions.rendering` gives an app's own defaults,

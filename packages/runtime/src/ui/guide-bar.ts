@@ -83,6 +83,7 @@ export class GuideBar extends Control {
   private readonly verb: Label;
   private readonly sentence: Label;
   private readonly textGroup = new THREE.Group();
+  private released = false;
   private readonly fill: { root: THREE.Group; track: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; bar: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; width: number };
   private readonly detailSheet = new THREE.Group();
   /** the detail's pane, edge and text, rebuilt (with their own resources) when the detail text changes */
@@ -159,9 +160,11 @@ export class GuideBar extends Control {
   /** The content on show (or about to show, while the bar is changing text). */
   get current(): GuideContent { return this.pending ?? this.content; }
 
+  /** Releases everything once; a second call does nothing. The fill's geometry and materials belong to the visuals. */
   override dispose(): void {
-    for (const off of this.offButtons) off();
-    for (const mesh of [this.fill.track, this.fill.bar]) { mesh.geometry.dispose(); mesh.material.dispose(); }
+    if (this.released) return;
+    this.released = true;
+    for (const off of this.offButtons.splice(0)) off();
     this.detail?.resources.dispose(); this.detail = null;
     super.dispose();
     this.nextButton.dispose(); this.chevronButton.dispose();
@@ -240,8 +243,10 @@ export class GuideBar extends Control {
       const fillW = this.shownProgress * this.fill.width, builtW = Math.max(FILL_H, fillW);
       this.fill.bar.visible = fillW > 0.0005;
       if (Math.abs(builtW - this.fillBuiltW) > 0.0003) {
-        this.fill.bar.geometry.dispose();
-        this.fill.bar.geometry = roundedBox(builtW, FILL_H, 0.0004, FILL_H / 2, 0.0001);
+        // The bar's visuals own the fill (captured at construction): the old geometry is handed back there.
+        const next = roundedBox(builtW, FILL_H, 0.0004, FILL_H / 2, 0.0001);
+        this.visuals.replace(this.fill.bar.geometry, next);
+        this.fill.bar.geometry = next;
         this.fillBuiltW = builtW;
       }
       this.fill.bar.position.x = -this.fill.width / 2 + this.fillBuiltW / 2;

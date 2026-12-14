@@ -11,7 +11,7 @@
 // runtime.setAnimationLoop, which works in all three).
 import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
-import { resolveRendering, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
+import { isAntialiasMode, isRenderScale, RENDER_SCALE, resolveRendering, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
 import { createEyePasses, needsPasses } from './render-passes.ts';
 import { watchAppRendering } from './app-rendering-client.ts';
 export { ANTIALIAS_LABELS, ANTIALIAS_MODES, RENDER_SCALE, isAntialiasMode, isRenderScale, renderingChoiceErrors, renderingDocument, renderingLaunchParameters, resolveRendering, type AntialiasMode, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
@@ -423,6 +423,9 @@ export class Runtime {
     // A run from the panel follows the app's Render settings while it runs; a package keeps the ones it started with.
     if (!this.icon) this.stopLiveRendering = watchAppRendering({ href: typeof location === 'undefined' ? '' : location.href,
       initial: { antialias: this._rendering.antialias, renderScale: this._rendering.renderScale },
+      // The app's own settings, for fields the panel leaves unset: its rendering option, then its resolutionScale.
+      defaults: { antialias: isAntialiasMode(options.rendering?.antialias) ? options.rendering!.antialias! : 'auto',
+        renderScale: isRenderScale(options.rendering?.renderScale) ? options.rendering!.renderScale! : options.resolutionScale ?? RENDER_SCALE.default },
       apply: (choice) => { if (!this.disposed) this.setRendering(choice); } });
     if (this.channel && host) {
       const size = new THREE.Vector2();
@@ -1075,7 +1078,8 @@ export class Runtime {
   /**
    * Changes the anti-aliasing and render scale while the app runs (the panel's Render settings during a run): the
    * canvas is resized at the new scale and each eye's passes are rebuilt. The renderer's own multisampling is fixed when
-   * its context is created, so Auto chosen during a run on a context made without it multisamples each eye (4x) instead.
+   * its context is created, so Auto chosen during a run on a context made without it multisamples each eye (4x) instead,
+   * and Off chosen on a context made with it draws each eye through an unsampled target (render-passes.ts).
    */
   setRendering(choice: RenderingChoice): void {
     const resolved = resolveRendering(choice, this._rendering);
@@ -1085,7 +1089,7 @@ export class Runtime {
     if (next.antialias === previous.antialias && next.samples === previous.samples && next.filter === previous.filter && next.renderScale === previous.renderScale) return;
     this._rendering = next;
     if (next.renderScale !== this.view.resolutionScale) { this.view.resolutionScale = next.renderScale; this.view.applyCanvasSize(); }
-    if (next.samples !== previous.samples || next.filter !== previous.filter) this.rebuildPasses();
+    if (next.antialias !== previous.antialias || next.samples !== previous.samples || next.filter !== previous.filter) this.rebuildPasses();
     for (const listener of this.renderingListeners) listener(next);
   }
 
@@ -1098,8 +1102,9 @@ export class Runtime {
   /** Replaces each eye's passes for the current settings; a slower earlier build never wins over a later one. */
   private rebuildPasses(): void {
     const generation = ++this.passesGeneration;
-    if (!this.drawPasses || !needsPasses(this._rendering)) { this.view.passes?.dispose(); this.view.passes = null; return; }
-    createEyePasses(this.renderer, this._rendering).then((passes) => {
+    const contextMultisamples = this.renderer.getContextAttributes?.()?.antialias ?? false;
+    if (!this.drawPasses || !needsPasses(this._rendering, contextMultisamples)) { this.view.passes?.dispose(); this.view.passes = null; return; }
+    createEyePasses(this.renderer, this._rendering, contextMultisamples).then((passes) => {
       if (this.disposed || generation !== this.passesGeneration) { passes?.dispose(); return; }
       this.view.passes?.dispose(); this.view.passes = passes;
     }, (error) => console.warn('Anti-aliasing passes unavailable; drawing directly.', error));

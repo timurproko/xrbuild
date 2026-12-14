@@ -10,15 +10,20 @@ export interface EyePasses {
   dispose(): void;
 }
 
-/** Whether a run's settings need the runtime's own passes (anything but auto, off and the browser's multisampling). */
-export const needsPasses = (settings: RenderingSettings): boolean => settings.samples > 0 || settings.filter !== 'none';
+/**
+ * Whether a run's settings need the runtime's own passes (anything but auto, off and the browser's multisampling).
+ * `contextMultisamples`: the WebGL context was created with the browser's multisampling (Auto in a 2D view), which
+ * cannot be turned off once made; Off then draws each eye through an unsampled target, so it really has no anti-aliasing.
+ */
+export const needsPasses = (settings: RenderingSettings, contextMultisamples = false): boolean =>
+  settings.samples > 0 || settings.filter !== 'none' || contextMultisamples && settings.antialias === 'off';
 
 /**
  * Builds the passes for `settings`, or null when none are needed. Resolves after three.js's post-processing modules
  * load; until then the runtime draws the scene directly.
  */
-export async function createEyePasses(renderer: THREE.WebGLRenderer, settings: RenderingSettings): Promise<EyePasses | null> {
-  if (!needsPasses(settings)) return null;
+export async function createEyePasses(renderer: THREE.WebGLRenderer, settings: RenderingSettings, contextMultisamples = false): Promise<EyePasses | null> {
+  if (!needsPasses(settings, contextMultisamples)) return null;
   const [{ EffectComposer }, { RenderPass }, { OutputPass }, { ShaderPass }, { FXAAShader }, { SMAAPass }] = await Promise.all([
     import('three/examples/jsm/postprocessing/EffectComposer.js'),
     import('three/examples/jsm/postprocessing/RenderPass.js'),

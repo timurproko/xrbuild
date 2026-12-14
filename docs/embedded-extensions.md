@@ -105,7 +105,8 @@ Settings sidebar subtitles are lowercase **settings** (All) and **core** (Apps).
 Rendering is a per-app setting too: the Settings card shows a **Render** section for every app that is not a
 Headset app (a headset draws through WebXR). **Anti-aliasing** (Auto, Off, MSAA 2x/4x/8x, FXAA, SMAA) and **Render scale**
 (50% to 200% in steps of 25%) are saved as `rendering: { antialias, renderScale }` in the app's `app.json`, only when they
-differ from Auto and 100%, so an untouched app keeps none and runs as before. They apply from the next run: browser and
+differ from Auto and 100%, so an untouched app keeps none and runs as before (also live: an unset field leaves the app's
+own defaults, such as its `resolutionScale`, in place). They apply from the next run: browser and
 native runs carry them as launch parameters (`app-aa`, `app-render-scale`), and packages, publications and the panel's
 built preview page carry them in the page (`__APP_RENDERING__`). A bundled app shows them locked; duplicate it to change
 them. Workspace apps carry their own runtime copy (`runtime/`): an older copy ignores the settings until it is refreshed.

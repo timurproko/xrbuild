@@ -190,7 +190,11 @@ export interface CopyStatus {
 interface CoreCopiesRecord { copies: Record<string, { source: string; files: Record<string, string> }>; pendingInstall?: { unfrozen: boolean } }
 async function readRecord(p: Project): Promise<CoreCopiesRecord> {
   const json = parse(await fs.readFile(path.join(p.dir, CORE_COPIES_RECORD)).catch(() => Buffer.from(''))) as Partial<CoreCopiesRecord> | undefined;
-  const copies = json && typeof json === 'object' && json.copies && typeof json.copies === 'object' && !Array.isArray(json.copies) ? json.copies : {};
+  const entry = (value: unknown): value is CoreCopiesRecord['copies'][string] => !!value && typeof value === 'object'
+    && typeof (value as { source?: unknown }).source === 'string' && !!(value as { files?: unknown }).files && typeof (value as { files?: unknown }).files === 'object';
+  const copies = json && typeof json === 'object' && json.copies && typeof json.copies === 'object' && !Array.isArray(json.copies) ? json.copies
+    // The first record format kept each copy at the top level (`{ "runtime": { source, files } }`): still the app's record.
+    : json && typeof json === 'object' && !Array.isArray(json) ? Object.fromEntries(Object.entries(json as Record<string, unknown>).filter(([, value]) => entry(value))) as CoreCopiesRecord['copies'] : {};
   return { copies, ...(json?.pendingInstall && typeof json.pendingInstall === 'object' ? { pendingInstall: { unfrozen: json.pendingInstall.unfrozen === true } } : {}) };
 }
 async function writeRecord(core: string, owner: string, p: Project, record: CoreCopiesRecord): Promise<void> {
@@ -258,6 +262,17 @@ export async function refreshCoreCopies(core: string, owner: string, p: Project,
   // An earlier refresh whose install did not finish: install again, unfrozen if that one needed it.
   let dependenciesChanged = record.pendingInstall?.unfrozen ?? false;
   if (record.pendingInstall) log('An earlier Rebuild refreshed the core copies but its install did not finish; installing again.');
+  // Before any copy changes, the record says an install is pending (unfrozen if any copy's dependencies change), so a
+  // failure partway (a copy in use) still installs, unfrozen, on the next Rebuild even if the copies are current by then.
+  const changing = status.filter((item) => item.state === 'stale' || item.state === 'edited');
+  if (changing.length) {
+    for (const item of changing) {
+      const before = await fs.readFile(path.join(p.dir, ...item.copy.folder.split('/'), 'package.json')).catch(() => undefined);
+      dependenciesChanged ||= dependencyGroups(before) !== dependencyGroups(item.copy.expected.get('package.json'));
+    }
+    record.pendingInstall = { unfrozen: dependenciesChanged || record.pendingInstall?.unfrozen === true };
+    await writeRecord(core, owner, p, record);
+  }
   for (const item of status) {
     const { copy } = item;
     if (item.state === 'current') { log(`${copy.folder}/ is current with this core.`); record.copies[copy.folder] = { source: copy.source, files: Object.fromEntries([...copy.expected].map(([file, bytes]) => [file, sha256(bytes)])) }; continue; }
@@ -268,7 +283,6 @@ export async function refreshCoreCopies(core: string, owner: string, p: Project,
     assertWritablePath(core, owner, root); assertWritablePath(core, owner, fresh); assertWritablePath(core, owner, old);
     if (edited) log(`${copy.folder}/ has changes of its own (${listed(item.edited)}); replacing it with this core's version and keeping the old copy as ${path.relative(p.dir, old).split(path.sep).join('/')}/.`);
     const before = await copyFiles(root);
-    dependenciesChanged ||= dependencyGroups(before.files.get('package.json')) !== dependencyGroups(copy.expected.get('package.json'));
     await fs.mkdir(fresh);
     try {
       for (const [file, bytes] of copy.expected) {
@@ -294,6 +308,8 @@ export async function refreshCoreCopies(core: string, owner: string, p: Project,
     if (edited) log(`Backup of ${copy.folder}/ with the app's own changes: ${backups.at(-1)}/ (Rebuild, Duplicate and packages leave it out; copy back what you need, then delete it).`);
     record.copies[copy.folder] = { source: copy.source, files: Object.fromEntries([...copy.expected].map(([file, bytes]) => [file, sha256(bytes)])) };
     refreshed.push(copy.folder);
+    // Each published copy is recorded at once, so a later failure leaves an accurate record (and the pending install).
+    await writeRecord(core, owner, p, record);
   }
   if (refreshed.length || record.pendingInstall) record.pendingInstall = { unfrozen: dependenciesChanged };
   if (status.length) await writeRecord(core, owner, p, record);
