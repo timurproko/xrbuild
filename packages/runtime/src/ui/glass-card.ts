@@ -12,7 +12,7 @@ import { Label } from './label.ts';
 import { onKitFontChange } from './kit-font.ts';
 import { withFrost, type Frost } from './frost.ts';
 import { material, roundedBox } from './theme.ts';
-import { defaultTheme, setVisualComposition, styleMesh, type ThemeOptions } from './visual-theme.ts';
+import { defaultTheme, replaceStyledGeometry, setVisualComposition, styleMesh, type ThemeOptions } from './visual-theme.ts';
 
 export interface GlassCardOptions extends ThemeOptions {
   title: string;
@@ -34,8 +34,11 @@ const PAD = 0.024, RADIUS = 0.014, DEPTH = 0.006, TITLE_GAP = 0.01, ACTIONS_H = 
 
 export class GlassCard extends Control {
   readonly width: number;
-  readonly height: number;
+  /** the card's height: the given `height`, or as tall as its content (it grows when the body wraps to more lines) */
+  height: number;
   readonly actions: Button[];
+  private readonly minHeight: number;
+  private readonly pane: THREE.Mesh;
   private readonly heading: Label;
   private readonly body: Label;
   private readonly blocker: PokeTarget;
@@ -48,28 +51,23 @@ export class GlassCard extends Control {
     this.title.visible = this.status.visible = false;  // the card shows its own heading
     const w = this.width = options.width ?? 0.3;
     const labels = (options.actions ?? []).slice(0, 3);
-    const lines = wrapText(options.text, w - 2 * PAD, CARD_TYPE.body, defaultTheme.typography.family, CARD_TYPE.bodyWeight);
-    const bodyH = lines.length * CARD_TYPE.body * CARD_TYPE.lineHeight;
-    const contentH = PAD + CARD_TYPE.title * 1.3 + TITLE_GAP + bodyH + (labels.length ? ACTIONS_GAP + ACTIONS_H : 0) + PAD;
-    const h = this.height = Math.max(options.height ?? 0, contentH);
+    this.minHeight = options.height ?? 0;
+    const lines = this.wrap(options.text, defaultTheme.typography.family);
+    const h = this.height = this.heightFor(lines.length, labels.length);
     // The Board's surface, built as Board builds it, so every theme draws the card exactly as it draws a Board.
-    const pane = styleMesh(new THREE.Mesh(roundedBox(w, h, DEPTH, RADIUS), withFrost(material('#1c222b', { roughness: 0.72, metalness: 0.03 }), options.frost)), 'board', { shape: 'box', args: [w, h, DEPTH, RADIUS] });
-    const face = DEPTH + 0.0015, left = -w / 2 + PAD, top = h / 2 - PAD;
-    // Left-aligned text block: the heading's line, then the body's, from the top padding.
+    this.pane = styleMesh(new THREE.Mesh(roundedBox(w, h, DEPTH, RADIUS), withFrost(material('#1c222b', { roughness: 0.72, metalness: 0.03 }), options.frost)), 'board', { shape: 'box', args: [w, h, DEPTH, RADIUS] });
     this.heading = new Label(options.title, { size: CARD_TYPE.title, weight: CARD_TYPE.titleWeight, align: 'left' });
-    this.heading.position.set(left, top - CARD_TYPE.title * 1.3 / 2, face);
     this.body = new Label(lines.join('\n'), { size: CARD_TYPE.body, weight: CARD_TYPE.bodyWeight, align: 'left', lineHeight: CARD_TYPE.lineHeight });
-    this.body.position.set(left, top - CARD_TYPE.title * 1.3 - TITLE_GAP - bodyH / 2, face);
-    // Actions: pill buttons right-aligned along the bottom, the primary (last) at the right edge.
-    this.actions = labels.map((text, i) => {
+    this.actions = labels.map((text) => {
       const button = new Button({ title: '', shape: 'pill', text });
       button.title.visible = button.status.visible = false;
       setVisualComposition(button, { transparent: true });
-      button.position.set(w / 2 - PAD - ACTION_W / 2 - (labels.length - 1 - i) * (ACTION_W + ACTION_SPACE), -h / 2 + PAD + ACTIONS_H / 2, DEPTH);
       return button;
     });
-    this.add(pane, this.heading, this.body, ...this.actions);
-    this.blocker = this.target(new PokeTarget(this, { inside: (x, y) => Math.abs(x) < w / 2 && Math.abs(y) < h / 2, top: DEPTH, travel: 0.004 }));
+    this.place(lines.length);
+    this.add(this.pane, this.heading, this.body, ...this.actions);
+    // The card's whole surface takes input (it reads the current height, so a card that grew still blocks).
+    this.blocker = this.target(new PokeTarget(this, { inside: (x, y) => Math.abs(x) < w / 2 && Math.abs(y) < this.height / 2, top: DEPTH, travel: 0.004 }));
     this.blocker.tuning = { pokeMargin: 0 };
     this.offActions = this.actions.map((button, index) => button.subscribe('click', (e) => this.emit('action', { index, text: labels[index], source: e.source })));
     this.visuals.capture(this);
@@ -79,8 +77,38 @@ export class GlassCard extends Control {
     if (options.theme) this.setTheme(options.theme);
   }
 
-  /** Replaces the body text (wrapped to the card; the card keeps its size). */
-  setText(text: string): void { this.text = text; this.body.set(wrapText(text, this.width - 2 * PAD, CARD_TYPE.body, this.theme.typography.family, CARD_TYPE.bodyWeight).join('\n')); }
+  /**
+   * Replaces the body text, wrapped to the card. A card without a fixed `height` grows or shrinks to the new number of
+   * lines (also when the kit's face arrives and the text wraps differently): the pane, the text and the actions move.
+   */
+  setText(text: string): void {
+    this.text = text;
+    const lines = this.wrap(text, this.theme.typography.family);
+    this.body.set(lines.join('\n'));
+    const h = this.heightFor(lines.length, this.actions.length);
+    if (Math.abs(h - this.height) > 1e-6) {
+      this.height = h;
+      replaceStyledGeometry(this.pane, { shape: 'box', args: [this.width, h, DEPTH, RADIUS] }, this.theme);
+    }
+    this.place(lines.length);
+  }
+
+  private wrap(text: string, family: string): string[] { return wrapText(text, this.width - 2 * PAD, CARD_TYPE.body, family, CARD_TYPE.bodyWeight); }
+
+  private heightFor(lines: number, actions: number): number {
+    const content = PAD + CARD_TYPE.title * 1.3 + TITLE_GAP + lines * CARD_TYPE.body * CARD_TYPE.lineHeight + (actions ? ACTIONS_GAP + ACTIONS_H : 0) + PAD;
+    return Math.max(this.minHeight, content);
+  }
+
+  /** Left-aligned text block from the top padding (the heading's line, then the body's); actions right-aligned along the bottom, the primary (last) at the right edge. */
+  private place(lines: number): void {
+    const w = this.width, h = this.height, face = DEPTH + 0.0015, left = -w / 2 + PAD, top = h / 2 - PAD;
+    const bodyH = lines * CARD_TYPE.body * CARD_TYPE.lineHeight;
+    this.heading.position.set(left, top - CARD_TYPE.title * 1.3 / 2, face);
+    this.body.position.set(left, top - CARD_TYPE.title * 1.3 - TITLE_GAP - bodyH / 2, face);
+    const n = this.actions.length;
+    this.actions.forEach((button, i) => button.position.set(w / 2 - PAD - ACTION_W / 2 - (n - 1 - i) * (ACTION_W + ACTION_SPACE), -h / 2 + PAD + ACTIONS_H / 2, DEPTH));
+  }
 
   override dispose(): void { this.offFont(); for (const off of this.offActions) off(); super.dispose(); for (const button of this.actions) button.dispose(); }
 

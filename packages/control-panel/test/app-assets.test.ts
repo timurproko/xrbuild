@@ -28,7 +28,7 @@ test('Duplicate keeps assets/, the build step ships it and the template and the 
   const skip = duplicateSkip({ kind: 'app', scripts: { build: 'build' } } as never);
   assert.equal(skip('', 'assets'), false); assert.equal(skip('assets', 'models'), false); assert.equal(skip('assets/models', 'hand.glb'), false);
   const panel = readFileSync(new URL('../src/panel.ts', import.meta.url), 'utf8');
-  assert.match(panel, /await this\.shipAppAssets\(p, m, ctx\);\n\s*if \(await this\.finalizeBrowserOutput/);
+  assert.match(panel, /await this\.shipAppAssets\(p, m, ctx\);\r?\n\s*if \(await this\.finalizeBrowserOutput/);
   for (const config of ['../../../templates/app/vite.config.js', '../../../embedded/projects/core/ui-kit/vite.config.js']) {
     const text = readFileSync(new URL(config, import.meta.url), 'utf8');
     assert.match(text, /import \{ appAssets \} from '@app\/runtime\/vite';/, config);
