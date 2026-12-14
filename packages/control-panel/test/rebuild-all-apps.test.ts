@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Panel } from '../src/panel.ts';
@@ -25,7 +25,7 @@ async function app(workspace: string, id: string, name: string, build: string | 
 const writes = (text: string) => `import fs from 'node:fs'; fs.mkdirSync('dist', { recursive: true }); fs.writeFileSync('dist/index.html', '<html><head></head><body>${text}</body></html>');`;
 
 test('the apps step of Rebuild rebuilds every workspace app that needs it, skips current ones and keeps going past a failure', { timeout: 240000 }, async t => {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(process.env.DELIVERY_SCRATCH ?? os.tmpdir(), 'rebuild-all-apps-')));
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'rebuild-all-apps' }));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(core, { recursive: true });

@@ -6,10 +6,10 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { duplicateManifest } from '../src/embedded-projects.ts';
 import type { Manifest } from '../src/projects.ts';
-import os from 'node:os';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(process.env.DELIVERY_SCRATCH ?? os.tmpdir(), 'project-duplicate-')));
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'project-duplicate' }));
   const core = path.join(root, 'core'), workspace = path.join(root, 'integration'), projects = path.join(root, 'editable');
   for (const dir of [core, workspace, projects]) await fs.mkdir(dir);
   const write = async (base: string, relative: string, data: unknown) => {

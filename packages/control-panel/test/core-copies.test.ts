@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import path from 'node:path';
 import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,7 @@ async function olderRuntime(dir: string): Promise<void> {
 }
 
 async function app(dependencies: Record<string, string>) {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(process.env.DELIVERY_SCRATCH ?? os.tmpdir(), 'core-copies-')));
+  const root = await fs.realpath(await temporaryDirectory(undefined, { prefix: 'core-copies' }));
   const dir = path.join(root, 'projects', 'core', 'demo');
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: 'demo', dependencies }, null, 2));
