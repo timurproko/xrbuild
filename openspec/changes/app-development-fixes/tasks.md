@@ -183,4 +183,4 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 
 ## 31. Item 30: the scene mouse cursor stays on top
 
-- [ ] 31.1 Draw the cursor after UI and tracked hands in each eye, follow raised panel depth and cover order and depth with logic tests and a stereo screenshot.
+- [x] 31.1 Draw the cursor after UI and tracked hands in each eye, follow raised panel depth and cover order and depth with logic tests and a stereo screenshot.

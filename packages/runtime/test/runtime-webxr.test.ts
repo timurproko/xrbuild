@@ -529,6 +529,35 @@ test('a headset draws tracked hands only after the separate controller overlay',
   await s.runtime.exitXR();
 });
 
+test('a visible mouse cursor waits for the controller pass even with scene-occluded hands', async () => {
+  const s = await controllerSession({ cursor: 'arrow' });
+  const { cursorObject: cursor, handsObject: hands } = s.runtime;
+  s.scene.add(cursor, hands);
+  s.runtime.interaction.pointerMove(new THREE.Ray(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)));
+  s.controller().aim(0);
+  s.hand(-0.1, 0, 0.02).set(false);
+  for (const overScene of [true, false]) {
+    hands.overScene = overScene;
+    const passes: string[] = [];
+    s.renderer.render = scene => {
+      if (scene === s.scene) {
+        assert.equal(cursor.visible, false);
+        assert.equal(hands.visible, !overScene);
+        passes.push('app');
+      } else if (scene.children.includes(s.runtime.controllersObject)) passes.push('controller');
+      else {
+        assert.equal(scene.children.includes(hands), overScene);
+        assert.ok(scene.children.includes(cursor) && cursor.visible);
+        passes.push('cursor');
+      }
+    };
+    s.frame();
+    assert.deepEqual(passes, ['app', 'controller', 'cursor']);
+    assert.ok(cursor.visible && cursor.parent === s.scene);
+  }
+  await s.runtime.exitXR();
+});
+
 test('a headset page asks for hand tracking from its declared inputs, and leaves it out when hands are turned off', async t => {
   t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
   for (const [policy, declared, features, inputs] of [

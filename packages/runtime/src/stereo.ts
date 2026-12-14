@@ -110,6 +110,12 @@ export function panelCropPlanes(panel: PanelFrame, display: DisplayInfo): THREE.
   ].map((plane) => plane.applyMatrix4(panel.toWorld));
 }
 
+/** Clear only the current eye/target. WebGL masks even clears after a depthWrite: false draw. */
+export function clearOverlayDepth(renderer: THREE.WebGLRenderer): void {
+  renderer.state.buffers.depth.setMask(true);
+  renderer.clearDepth();
+}
+
 export interface EyePair {
   left: Vec3;
   right: Vec3;

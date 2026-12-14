@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { HAND_APPEARANCE_DEFAULTS, type HandAppearance } from './hand-profile.ts';
 import type { Hand } from './hands.ts';
-import type { PanelFrame } from './stereo.ts';
+import { clearOverlayDepth, type PanelFrame } from './stereo.ts';
 import { HANDS_RENDER_ORDER, HandMeshVisual } from './hand-mesh-visual.ts';
 import type { MeshDrawSurface } from './hand-mesh-protocol.ts';
 
@@ -63,17 +63,8 @@ export function skeletonRoughness(shininess: number): [number, number] {
   return [1 - s * 5 / 9, 1 - s];
 }
 
-export { HANDS_RENDER_ORDER };
+export { HANDS_RENDER_ORDER, clearOverlayDepth as clearDepthForHands };
 
-/**
- * Draws nothing; clears the depth buffer as the hands' pass begins, so app geometry never cuts a hand. WebGL skips a depth
- * clear while depth writes are masked off, and three.js's clearDepth() leaves the mask as the previous material set it: an
- * app's last transparent object with depthWrite false would make the clear a no-op. So writes are enabled first.
- */
-export function clearDepthForHands(renderer: THREE.WebGLRenderer): void {
-  renderer.state.buffers.depth.setMask(true);
-  renderer.clearDepth();
-}
 function handsDepthClear(): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
@@ -82,7 +73,7 @@ function handsDepthClear(): THREE.Mesh {
   mesh.frustumCulled = false;
   mesh.renderOrder = HANDS_RENDER_ORDER;
   mesh.raycast = () => {};
-  mesh.onBeforeRender = (renderer) => clearDepthForHands(renderer);
+  mesh.onBeforeRender = clearOverlayDepth;
   return mesh;
 }
 
