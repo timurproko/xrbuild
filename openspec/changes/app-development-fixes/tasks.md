@@ -168,6 +168,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 28.1 Hold the Perspective camera value from the click (before its render) until the run reports it, a refusal or five seconds.
 - [x] 28.2 Show a live UI Kit setting at once during a run and revert it once only if the app refuses it.
 - [x] 28.3 Cover the switch, Render scale and Anti-aliasing with a browser test that samples every frame.
+- [x] 28.4 Settle overlapping live UI Kit edits per field: an answer keeps newer pending edits, a refusal reverts only its own untouched fields to the last accepted value (review 12).
 
 ## 29. Item 29: Dev server follows shared core sources without Rebuild
 

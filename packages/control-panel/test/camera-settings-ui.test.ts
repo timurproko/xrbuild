@@ -76,7 +76,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /name="display"[\s\S]*closest\('\.dropdown'\)[\s\S]*contextmenu/);
   assert.match(app, /dataset\.act !== 'refresh-displays'[\s\S]*await loadMonitors\(\);[\s\S]*refreshedDesktopDisplay\(p\.manifest, state\.monitors\)[\s\S]*editRunParameter\(p, \{ type: 'hidden', name: menu\.dataset\.field, value: fallback/);
   assert.match(app, /viewSwitchable: started && !!run\.channelUrl && \(!run\.switchView \|\| !!run\.switchable\)/);
-  assert.match(declarations, /Use an Orthographic camera in 2D; Perspective in 3D/);
+  assert.match(declarations, /On: a Perspective camera \(3D\)\. Off: an Orthographic camera \(2D\)\./);
   assert.match(app, /previewPath[\s\S]*app-preview-projection/);
   assert.match(panel, /const projection = flat \? 'orthographic' : 'perspective'[\s\S]*url\.searchParams\.set\('app-camera', projection\)[\s\S]*url\.searchParams\.set\('app-preview-route', route\)/);
   assert.match(app, /signalPreviewProjection\(p, preference\.value\)/);

@@ -14,6 +14,7 @@ import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
+import { LiveComponentEdits } from './live-component-edits.js';
 import { controllerMappingsChanged, controllerSettingsHtml, loadControllerMappings, mountControllerSettings, onControllerMappingsLoaded, setControllerMappingUsage } from './controller-mapping.js';
 import { mountNameEditor } from './name-editor.js';
 import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithStatus} from './job-log.js';
@@ -1411,17 +1412,36 @@ const runOverrides = (p) => {
   const held = state.runtime?.[p.id];
   return projectRunning(p) && held && held.startedMs === state.run?.startedMs ? held.values : null;
 };
+/** Live UI Kit edits of each project's current run, so overlapping requests settle per field (see live-component-edits.js). */
+const liveEdits = new Map();
+function liveEditsOf(p) {
+  const startedMs = state.run.startedMs;
+  let held = liveEdits.get(p.id);
+  if (!held || held.startedMs !== startedMs) {
+    held = { startedMs, edits: new LiveComponentEdits(runOverrides(p)?.componentSettings ?? {}) };
+    liveEdits.set(p.id, held);
+  }
+  return held.edits;
+}
 /** Applies one kind of live-capable setting to the running app only; nothing is saved. */
 async function applyRuntimeSettings(p, values) {
-  const startedMs = state.run.startedMs, previous = state.runtime?.[p.id];
+  const startedMs = state.run.startedMs, edits = liveEditsOf(p);
+  const show = () => {
+    if (state.run?.startedMs !== startedMs) return;
+    const held = state.runtime?.[p.id]?.startedMs === startedMs ? state.runtime[p.id].values : {};
+    state.runtime = { ...state.runtime, [p.id]: { startedMs, values: { ...held, componentSettings: edits.settings() } } };
+  };
   // Shown at once: a render before the app answers (a status or run event) keeps the new value, never the old one.
-  state.runtime = { ...state.runtime, [p.id]: { startedMs, values: { ...(runOverrides(p) ?? {}), ...values } } };
+  const ticket = edits.begin(values.componentSettings);
+  show();
   try {
-    const result = await api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, values);
-    state.runtime = { ...state.runtime, [p.id]: { startedMs, values: result } };
+    const result = await api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { componentSettings: ticket.send });
+    edits.accept(ticket, result?.componentSettings ?? {});
+    show();
   } catch (error) {
-    // Refused: back to what the run had, once, with the reason.
-    state.runtime = { ...state.runtime, [p.id]: previous };
+    // Refused: only this edit's own fields go back, and only those no newer edit has changed since, once, with the reason.
+    edits.refuse(ticket);
+    show();
     toast({ id: `runtime-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true);
   }
 }

@@ -301,6 +301,11 @@ and stay, through every redraw, until the running app reports it. Only a refusal
 - **WHEN** the running host refuses the change
 - **THEN** the control goes back to the run's value once and an error explains why
 
+#### Scenario: A refused older edit never erases a newer one
+
+- **WHEN** the user picks Glass then Hardware for one live UI Kit setting, the run accepts Hardware and refuses Glass
+- **THEN** the setting shows Hardware, what the app keeps; a refusal puts back only its own setting, and only when no newer edit of it was sent
+
 ### Requirement: A desktop window starts with its app icon
 
 The native host SHALL create a desktop app's window with the app's icon (its own, the generated default, or the host's
