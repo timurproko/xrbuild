@@ -158,3 +158,11 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 
 - [x] 23.1 Keep Restarting up through the reload and hand it to the reloaded page until that page is ready, with no Loading in between.
 - [x] 23.2 Cover the handoff with a browser test.
+
+## 24. Review 9: package identities, the close X in online packages and a stale Rebuild read
+
+- [x] 24.1 Reserve the package ID a build would derive from an app's title, not only stored IDs, when a duplicate derives its own.
+- [x] 24.2 Clear a duplicate's retained ID for an unselected platform with no packager or history, keeping that section's other settings.
+- [x] 24.3 Carry the Close button choice in the address a Desktop package with Embed off opens, and in its frozen configuration.
+- [x] 24.4 Save Close button off as an explicit false, so it overrides an app whose code turns the X on.
+- [x] 24.5 Make every reader that arrives while an old read finishes wait for the fresh Rebuild list.

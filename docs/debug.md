@@ -128,7 +128,9 @@ page displays readable labels such as **Ctrl+D**, while storing canonical key co
 
 **Debug > Close button** (per app, off by default) shows an X in the app's top-right corner that closes the app: in a
 fullscreen desktop run or a station build the host process ends, so a station agent starts it again. The choice is saved
-in the app's project file (`closeButton`), so its packages ship with it; a bundled app keeps it as a personal choice. A
+in the app's project file (`closeButton`, true or false once switched, so off also overrides an app whose code turns it
+on), and its packages ship with it: an embedded package in its page, a package that opens the published app in the address
+it opens. A bundled app keeps it as a personal choice. A
 browser run and a windowed desktop run do not show it (see the SDK README, Close button).
 
 ## Packages

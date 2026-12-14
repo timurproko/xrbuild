@@ -20,11 +20,20 @@ test("an app's close button is an optional true or false, kept per app and as a 
   assert.equal('closeButton' in withRunSettings(project, { revision: 'r', defaults: values, overrides: {}, values } as any).manifest!, false, 'unset stays unset');
 });
 
+test('Close button turned off overrides an app whose own code turns it on: an explicit false reaches the run', async () => {
+  const { closeButtonLaunchParameters, closeButtonWanted } = await import('@app/runtime');
+  const launch = closeButtonLaunchParameters(false);
+  assert.deepEqual(launch, [['app-close-button', '0']]);
+  assert.equal(closeButtonWanted(true, `https://app.local/index.html?${launch[0][0]}=${launch[0][1]}`, undefined), false);
+  assert.deepEqual(closeButtonLaunchParameters(undefined), [], 'never switched: the app decides');
+});
+
 test('the Debug section offers Close button, and runs and packages carry the choice to the runtime', () => {
   const ui = read('../ui/app.js'), panel = read('../src/panel.ts'), runner = read('../src/host-runner.ts'), staging = read('../src/package-staging.ts');
   assert.match(ui, /<h2>Debug<\/h2>[^\n]*\$\{closeButtonField\(m\)\}/, 'in the Debug section');
   assert.match(ui, /name="closeButton" id="settings-close-button"[^`]*\$\{m\?\.closeButton === true \? 'checked' : ''\}/, 'off unless saved on');
-  assert.match(ui, /if \(on\) m\.closeButton = true; else delete m\.closeButton;/, 'stored only when on');
+  assert.match(ui, /m\.closeButton = on;/, 'switching it off saves an explicit false, never just removing the choice');
+  assert.doesNotMatch(ui, /delete m\.closeButton/);
   assert.match(panel, /closeButtonLaunchParameters\(m\.closeButton\)/, 'a built desktop run passes app-close-button');
   assert.match(runner, /closeButtonLaunchParameters\(req\.closeButton\)/, 'a dev desktop run passes app-close-button');
   assert.match(staging, /shellDocument\(document, \{ closeButton: options\.closeButton \}\)/, 'a package stamps it into its page');

@@ -187,3 +187,28 @@ test('review: authored config, third-party and archive files are kept; a build-b
   assert.equal((await f.request('POST', '/api/projects/plain/duplicate', { folder: 'plain-copy', name: 'Plain copy' })).status, 201);
   assert.ok(await exists(path.join(f.projects, 'projects', 'unsorted', 'plain-copy', 'web-output', 'index.html')));
 });
+
+test('review 9: an ID a build derives from the title, with none stored, is reserved like a stored one', async (t) => {
+  const f = await fixture(t), source = path.join(f.projects, 'projects', 'unsorted', '123');
+  const fields = [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'id', label: 'ID', kind: 'text', required: true, fixed: true, deriveStyle: 'package', prefix: 'com.example.' }];
+  (f.panel as unknown as { packagers: unknown }).packagers = { found: [{ packager: { name: 'station', identityFields: fields, validate: () => [], build: async () => { throw new Error('not built in tests'); } } }], problems: [] };
+  // No stored ID: the source's build would use com.example.app_123.
+  await f.write(source, 'app.json', { name: '123', kind: 'app', entry: 'www', platform: 'station', plugins: { station: { title: '123' } } });
+  await f.write(source, 'www/index.html', '<p>123</p>');
+  const response = await f.request('POST', '/api/projects/123/duplicate', { folder: 'app-123', name: 'App 123' });
+  assert.equal(response.status, 201, JSON.stringify(response.json));
+  const manifest = await json(path.join(f.projects, 'projects', 'unsorted', 'app-123', 'app.json'));
+  assert.deepEqual(manifest.plugins.station, { title: 'App 123', id: 'com.example.app_123_2' });
+});
+
+test('review 9: an unselected platform with no packager here and no history still loses its retained ID; other settings stay', async (t) => {
+  const f = await fixture(t), source = path.join(f.projects, 'projects', 'unsorted', 'source');
+  await f.write(source, 'app.json', { name: 'Source', kind: 'app', entry: 'www', platform: 'desktop',
+    plugins: { station: { title: 'Source', id: 'com.example.source', version: '0.1.0', channel: 'beta' }, tool: { level: 2 } } });
+  await f.write(source, 'www/index.html', '<p>source</p>');
+  const response = await f.request('POST', '/api/projects/source/duplicate', { folder: 'copy', name: 'Copy' });
+  assert.equal(response.status, 201, JSON.stringify(response.json));
+  const manifest = await json(path.join(f.projects, 'projects', 'unsorted', 'copy', 'app.json'));
+  assert.deepEqual(manifest.plugins.station, { title: 'Copy', channel: 'beta' });
+  assert.deepEqual(manifest.plugins.tool, { level: 2 }, 'a section without an identity is left as it was');
+});

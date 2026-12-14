@@ -3969,14 +3969,15 @@ async function saveSettings(p, form, changedName) {
     m.handPreset = get('handPreset');
   }
   if (changedName === 'closeButton') {
-    // Debug > Close button: stored only when on (off is the default); a bundled app keeps it as a personal choice.
+    // Debug > Close button: unset until first switched; then true or an explicit false, so turning it off also overrides an
+    // app whose own code defaults it on. A bundled app keeps it as a personal choice.
     const on = form.get('closeButton') === 'on';
     if (p.readOnly) {
       const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
       await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, closeButton: on } });
       await loadProjects(); return;
     }
-    if (on) m.closeButton = true; else delete m.closeButton;
+    m.closeButton = on;
   }
   if (changedName === 'controllerMapping') {
     // A Headset app's controller mapping schema; a bundled app keeps it as a personal choice. Locked while it runs.

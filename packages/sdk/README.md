@@ -278,8 +278,9 @@ Pressing it fades the view to the cover, then asks the host to close: the host p
 starts the app again. It is off by default and turns on in three ways, the first that is set winning:
 
 1. the app's **Debug > Close button** switch in the panel, passed to a run as `app-close-button=1|0`;
-2. the same setting saved in the app (`"closeButton": true` in its project file), which a package stamps into its page
-   (`__APP_SHELL__`), so a station build ships with the X on;
+2. the same setting saved in the app (`"closeButton": true` or `false` in its project file), which a package stamps into
+   its page (`__APP_SHELL__`), or, when the package opens the published app (Embed off), adds to that address as
+   `app-close-button`, so a station build ships with the X on;
 3. the app's own `runtime: { closeButton: true }`.
 
 It shows only where closing works: a fullscreen app in the native host (a desktop run or a station build). A browser page

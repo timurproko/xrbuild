@@ -195,7 +195,7 @@ function publicationTargetOf(m: Manifest): boolean {
  * defaults. For a published-only packager (Headset) the obsolete stored Embed choice is not part of it: an old
  * `plugins.<platform>.embed` stays in storage until the next explicit save, but never reaches the target.
  */
-function packageIdentityOf(m: Manifest, platform: string, fields: readonly IdentityField[], publishedOnlyPackager = false): Record<string, string> {
+export function packageIdentityOf(m: Manifest, platform: string, fields: readonly IdentityField[], publishedOnlyPackager = false): Record<string, string> {
   const identity = Object.fromEntries(Object.entries(m.plugins?.[platform] ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !(publishedOnlyPackager && entry[0] === 'embed')));
   if (fields.some((field) => field.key === 'title') && !identity.title) identity.title = m.name;
   if (fields.some((field) => field.key === 'version') && !identity.version) identity.version = '0.1.0';
@@ -1701,10 +1701,11 @@ export class Panel {
   private appStatus: { names: string[]; at: number; reading: Promise<void> | null; stale: boolean; fresh: boolean } = { names: [], at: 0, reading: null, stale: false, fresh: false };
   private async appsNeedingRebuild(): Promise<string[]> {
     const status = this.appStatus;
-    // A read already under way began before the job ended: let it finish, then read again.
-    if (status.reading && status.stale) await status.reading.catch(() => {});
+    // A read already under way began before the job ended: let it finish, then read again. Several callers can wait on it;
+    // the first to wake starts the fresh read and the others then wait for that one, never answering with the old list.
+    while (status.reading && status.stale) await status.reading.catch(() => {});
     // A fresh read under way (the first, or after a job) answers every caller that comes meanwhile, never the old list.
-    else if (status.reading && status.fresh) { await status.reading; return status.names; }
+    if (status.reading && status.fresh) { await status.reading; return status.names; }
     if (!status.reading && (status.stale || Date.now() - status.at > 60_000) && !this.jobs.active().length) {
       const wait = status.stale || status.at === 0;
       status.stale = false; status.fresh = wait;

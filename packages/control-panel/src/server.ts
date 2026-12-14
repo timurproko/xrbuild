@@ -39,7 +39,7 @@ import {
   liveId,
 } from './projects.ts';
 import { packagerFor } from './packagers.ts';
-import { Panel } from './panel.ts';
+import { Panel, packageIdentityOf } from './panel.ts';
 import { configureOutputRetention, scheduleOutputRetention } from './cache-maintenance.ts';
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { refreshManifest } from './embedded-source-refresh.ts';
@@ -794,9 +794,20 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const catalog = (await discoverProjectCatalog(core, workspace, projects)).projects.map(record => record.project);
         const taken = catalog.map(project => liveId(project.id));
         const fieldsOf = (platform: string) => packagerFor(panel.packagers, platform)?.packager.identityFields ?? null;
-        // Package IDs of every app, archived ones included, so a re-derived ID never reuses another app's identity.
-        const takenIds = (platform: string) => new Set(catalog.map(project => project.manifest?.plugins?.[platform]?.id)
-          .filter((value): value is string => typeof value === 'string').map(value => value.toLowerCase()));
+        // Package IDs of every app, archived ones included, so a re-derived ID never reuses another app's identity: the stored
+        // ID and the one a build would use, which a packager derives from the title when none is stored (or always, if it
+        // follows the title).
+        const takenIds = (platform: string) => {
+          const fields = fieldsOf(platform), ids = new Set<string>();
+          for (const { manifest } of catalog) {
+            if (!manifest) continue;
+            const stored = manifest.plugins?.[platform]?.id;
+            if (typeof stored === 'string') ids.add(stored.toLowerCase());
+            const effective = fields ? packageIdentityOf(manifest, platform, fields).id : undefined;
+            if (typeof effective === 'string') ids.add(effective.toLowerCase());
+          }
+          return ids;
+        };
         const copied = await withEmbeddedProjectLock(core, projects, p, async () => {
           if (p.workingRoot) p = await panel.prepareProject(p);
           return duplicateProject(core, projects, p, body.folder!, body.name ?? '', taken, fieldsOf, takenIds);

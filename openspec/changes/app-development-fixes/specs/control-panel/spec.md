@@ -43,6 +43,18 @@ the source runs or has an active job.
 - **WHEN** the app is duplicated
 - **THEN** the copy's ID gets a numeric suffix, and without packager metadata the copied ID is cleared
 
+#### Scenario: An ID a build would derive is reserved too
+
+- **GIVEN** another app stores no package ID, so its build derives one from its title
+- **WHEN** an app is duplicated under a name that derives the same ID
+- **THEN** the copy's ID gets a numeric suffix
+
+#### Scenario: A retained identity of an unselected platform is cleared
+
+- **GIVEN** the source keeps an ID for a platform it does not select, with no packager installed and no packaging history
+- **WHEN** it is duplicated
+- **THEN** the copy's ID for that platform is cleared and the section's other settings are kept
+
 #### Scenario: A taken name is refused
 
 - **WHEN** the entered name maps to a folder that another project already uses
@@ -100,6 +112,18 @@ it runs fullscreen in the native host; pressing it SHALL end the host process.
 
 - **WHEN** the app runs in a browser or in a windowed desktop run with Close button on
 - **THEN** no close X is shown
+
+#### Scenario: Turning it off overrides the app's own default
+
+- **GIVEN** the app's code turns the close X on
+- **WHEN** the user switches Close button on and then off and runs the app fullscreen
+- **THEN** no close X is shown
+
+#### Scenario: A package that opens the published app carries the choice
+
+- **GIVEN** a fullscreen Desktop package with Embed off, built after Close button changed since the last publication
+- **WHEN** the package opens the published app
+- **THEN** the close X follows the package's choice, carried in the address it opens
 
 ### Requirement: Restart is one continuous transition
 

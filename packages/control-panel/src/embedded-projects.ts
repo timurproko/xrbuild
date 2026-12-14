@@ -86,7 +86,7 @@ export type TakenIdsOf = (platform: string) => ReadonlySet<string>;
 /**
  * The duplicate's manifest: the source's settings under the new name, with every per-app identity made new.
  * A platform identity section is the selected platform's, any section a packager declares fields for, or one with
- * packaging history. Its title follows the name, packaging history goes, and its ID is re-derived by the packager's
+ * packaging history, or any section holding an ID. Its title follows the name, packaging history goes, and its ID is re-derived by the packager's
  * title-to-ID rule (made unique against `takenIds`) or cleared, as are other fixed fields. Without packager metadata the
  * ID is cleared, never kept. The publication route and the recorded-hands file are dropped.
  */
@@ -98,7 +98,9 @@ export function duplicateManifest(source: Manifest, name: string, fieldsOf: Iden
   for (const [platform, section] of Object.entries(manifest.plugins ?? {})) {
     if (!section || typeof section !== 'object') continue;
     const fields = fieldsOf(platform);
-    if (!fields && platform !== manifest.platform && !('lastPackaged' in section)) continue;
+    // A section without packager metadata is still an identity when it holds an ID: a platform not installed here now
+    // can be later, and must not then give two apps one package identity. Its other settings stay.
+    if (!fields && platform !== manifest.platform && !('lastPackaged' in section) && !('id' in section)) continue;
     delete section.lastPackaged;
     delete section.version;
     if (fields ? fields.some(field => field.key === 'title') : 'title' in section) section.title = name;
