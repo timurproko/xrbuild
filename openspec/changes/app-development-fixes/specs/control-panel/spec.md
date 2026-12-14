@@ -31,6 +31,18 @@ the source runs or has an active job.
 - **WHEN** it is duplicated
 - **THEN** none of them exist in the copy
 
+#### Scenario: Authored files are kept and declared build output is not
+
+- **GIVEN** a build-backed app with authored `config/`, `third_party/` and archive files and a generated entry folder
+- **WHEN** it is duplicated
+- **THEN** the authored files are copied and the declared entry folder is not
+
+#### Scenario: A package ID another app uses gets a suffix
+
+- **GIVEN** the ID derived from the new name is already used by another app for that platform
+- **WHEN** the app is duplicated
+- **THEN** the copy's ID gets a numeric suffix, and without packager metadata the copied ID is cleared
+
 #### Scenario: A taken name is refused
 
 - **WHEN** the entered name maps to a folder that another project already uses

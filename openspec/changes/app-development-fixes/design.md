@@ -32,18 +32,22 @@ publications; changing the existing `/copy` route's behaviour.
    a workspace source must pass `assertEditableProject`, an embedded working copy is validated the way Copy does.
    The destination folder is reserved exclusively (an existing one is never replaced) and the manifest is written
    last, so the project appears only when complete; a failed duplicate removes the folder it reserved.
-4. **What is copied.** A shared walker reuses Copy's contained, link-free traversal and exclusion list (`node_modules`,
-   `dist` when the app has a build script, `build`, `builds`, `coverage`, `.cache`, `.vite`, `.git`, `.xrb`,
-   `.artifacts`, logs, recordings, lock files, `.env*`, key/certificate/keystore files) plus `privateSigningPath`
-   matches and the manifest's recorded-hands file. Skipped folders are never entered, at any depth, so package-manager
-   junctions inside them do not matter; any other symbolic link or junction refuses the duplicate. Hard-linked files
-   of a workspace source (left by dedupe or checkout tools) are read and written as new files. Embedded sources keep
-   Copy's portable dependency rewriting and unlinked-only rule; a workspace source keeps its `package.json` dependencies.
-5. **Identity.** The whole manifest is kept for both origins, then: `name` = the new display name; for every `plugins.<platform>` section that has package identity
-   fields, `title` = the new name, `lastPackaged` removed, `version` reset to the packager's starting version, and
-   `id` re-derived with the packager's title-to-ID rule or removed when the packager declares none (the form then
-   asks for it); `publication` and the recorded-hands file removed (the route is unique per app); `package.json` `name` = the folder. Unknown
-   per-app identities therefore never survive silently. The manifest is validated before anything is written.
+4. **What is copied.** Every authored file, using the contained, link-free traversal. Duplicate has its own skip
+   rule, leaving Copy's broader portability policy unchanged: dependency and cache folders at any depth
+   (`node_modules`, `.git`, `.cache`, `.vite`, `.xrb`, `.artifacts`), generated folders at the app root (`build`,
+   `builds`, `coverage`, `recordings`, `logs`, and `dist` for build-backed apps), the declared output folder (`entry`) of
+   an app with a build script, `.env*`, `*.log` and key/certificate files, `privateSigningPath` matches and the
+   recorded-hands file. Authored `config/`, `third_party/`, archives and lock files are kept; an app without a build
+   script keeps its entry content. Skipped folders are never entered, so package-manager junctions inside them do not
+   matter; any other symbolic link or junction refuses the duplicate. Hard-linked files of a workspace source are read
+   and written as new files. Embedded sources keep Copy's portable dependency rewriting and unlinked-only rule.
+5. **Identity.** The whole manifest is kept, then: `name` = the new display name; `publication` and the
+   recorded-hands file are removed. A platform identity section is the selected platform's, any section whose packager
+   declares identity fields, or one with packaging history. In it `lastPackaged` and `version` are removed, `title`
+   becomes the new name, and `id` and other fixed fields are re-derived with the packager's title-to-ID rule or removed
+   when there is none. Without packager metadata (packager not loaded) the ID is removed, never kept. A re-derived ID
+   that any app (archived included) already uses for that platform gets a numeric suffix (`_2`, `-2` for file-name IDs).
+   `package.json` `name` = the folder. The manifest is validated before anything is written.
 6. **UI.** `Duplicate` (exactly that label) sits after Rename in the row menu, hidden for archived projects and broken manifests. It uses
    `ask()` with title "Duplicate project", the New project field and hint, a prefilled `<name> copy`, and maps 409
    "already exists" to "A project with this name already exists." On success it selects the new project.

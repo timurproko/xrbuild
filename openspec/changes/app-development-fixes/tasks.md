@@ -9,6 +9,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 1.3 Reserve `projects/<section>/<folder>/`, write the manifest last and remove the reserved folder on failure, never replacing an existing destination.
 - [x] 1.4 Add `POST /api/projects/<id>/duplicate` with the idle, writable-path and editable-project checks and its 400/409 answers.
 - [x] 1.5 Cover workspace and embedded sources, sections, exclusions, identities, name conflicts and busy refusals in server tests.
+- [x] 1.6 Keep authored files with a Duplicate-only skip rule, drop a build-backed app's declared output, reset identity without packager metadata and make re-derived IDs unique.
 
 ## 2. Duplicate: the project row menu offers Duplicate with the New project name dialog
 

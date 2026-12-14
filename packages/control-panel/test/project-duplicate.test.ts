@@ -137,3 +137,53 @@ test('the duplicate manifest derives or clears per-app package identities', () =
   assert.equal(copy.name, 'New App 2');
   assert.equal(source.plugins!.station.id, 'old-id');
 });
+
+test('review: without packager metadata the selected platform identity is still reset, never kept', async (t) => {
+  const f = await fixture(t), source = path.join(f.projects, 'projects', 'unsorted', 'source');
+  await f.write(source, 'app.json', { name: 'Source', kind: 'app', entry: 'www', platform: 'station',
+    plugins: { station: { title: 'Source', id: 'com.example.source', version: '2.0.0', lastPackaged: '1.9.0', channel: 'beta' }, tool: { level: 2 } } });
+  await f.write(source, 'www/index.html', '<p>source</p>');
+  const response = await f.request('POST', '/api/projects/source/duplicate', { folder: 'copy', name: 'Copy' });
+  assert.equal(response.status, 201, JSON.stringify(response.json));
+  const manifest = await json(path.join(f.projects, 'projects', 'unsorted', 'copy', 'app.json'));
+  assert.deepEqual(manifest.plugins.station, { title: 'Copy', channel: 'beta' });
+  assert.deepEqual(manifest.plugins.tool, { level: 2 });
+});
+
+test('review: a re-derived package ID that another app already uses is made unique', async (t) => {
+  const f = await fixture(t), source = path.join(f.projects, 'projects', 'unsorted', '123');
+  const fields = [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'id', label: 'ID', kind: 'text', required: true, fixed: true, deriveStyle: 'package', prefix: 'com.example.' }];
+  (f.panel as unknown as { packagers: unknown }).packagers = { found: [{ packager: { name: 'station', identityFields: fields, validate: () => [], build: async () => { throw new Error('not built in tests'); } } }], problems: [] };
+  await f.write(source, 'app.json', { name: '123', kind: 'app', entry: 'www', platform: 'station', plugins: { station: { title: '123', id: 'com.example.app_123' } } });
+  await f.write(source, 'www/index.html', '<p>123</p>');
+  const response = await f.request('POST', '/api/projects/123/duplicate', { folder: 'app-123', name: 'App 123' });
+  assert.equal(response.status, 201, JSON.stringify(response.json));
+  const manifest = await json(path.join(f.projects, 'projects', 'unsorted', 'app-123', 'app.json'));
+  assert.deepEqual(manifest.plugins.station, { title: 'App 123', id: 'com.example.app_123_2' });
+});
+
+test('review: authored config, third-party and archive files are kept; a build-backed app drops its declared output only', async (t) => {
+  const f = await fixture(t), source = path.join(f.projects, 'projects', 'unsorted', 'built');
+  await f.write(source, 'app.json', { name: 'Built', kind: 'app', entry: 'web-output', scripts: { build: 'build' } });
+  await f.write(source, 'package.json', { name: 'built', private: true });
+  await f.write(source, 'src/main.js', "import settings from '../config/settings.json';");
+  await f.write(source, 'config/settings.json', '{}');
+  await f.write(source, 'third_party/lib/index.js', 'export {};');
+  await f.write(source, 'public/assets.zip', 'zip');
+  await f.write(source, 'src/build/helpers.js', 'export {};');
+  await f.write(source, 'pnpm-lock.yaml', 'lockfileVersion: 9');
+  await f.write(source, 'web-output/index.html', '<p>generated</p>');
+  await f.write(source, 'config/plugins/station/signing/key.json', '{}');
+  const response = await f.request('POST', '/api/projects/built/duplicate', { folder: 'built-copy', name: 'Built copy' });
+  assert.equal(response.status, 201, JSON.stringify(response.json));
+  const copy = path.join(f.projects, 'projects', 'unsorted', 'built-copy');
+  for (const kept of ['config/settings.json', 'third_party/lib/index.js', 'public/assets.zip', 'src/build/helpers.js', 'pnpm-lock.yaml']) assert.ok(await exists(path.join(copy, kept)), kept);
+  for (const left of ['web-output', 'config/plugins/station/signing']) assert.equal(await exists(path.join(copy, left)), false, left);
+
+  // An app without a build script serves its entry as authored content: it is kept.
+  const plain = path.join(f.projects, 'projects', 'unsorted', 'plain');
+  await f.write(plain, 'app.json', { name: 'Plain', kind: 'app', entry: 'web-output' });
+  await f.write(plain, 'web-output/index.html', '<p>authored</p>');
+  assert.equal((await f.request('POST', '/api/projects/plain/duplicate', { folder: 'plain-copy', name: 'Plain copy' })).status, 201);
+  assert.ok(await exists(path.join(f.projects, 'projects', 'unsorted', 'plain-copy', 'web-output', 'index.html')));
+});

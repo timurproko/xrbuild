@@ -67,7 +67,8 @@ export async function copyBundledProject(core: string, projects: string, p: Proj
   if (p.origin !== 'bundled' || !p.manifest) throw new HttpError(409, 'Only valid bundled projects can be copied');
   checkCopyNames(folder, name);
   if ((await discoverAll(projects)).some(project => liveId(project.id).toLowerCase() === folder)) throw new HttpError(409, 'That project folder name is already in use');
-  return copyProjectFolder(core, projects, p, folder, portableProjectManifest(p.manifest, name.trim()), UNSORTED);
+  const manifest = portableProjectManifest(p.manifest, name.trim());
+  return copyProjectFolder(core, projects, p, folder, manifest, UNSORTED, (_relative, entry) => omitted(entry, !!manifest.scripts?.build));
 }
 
 function checkCopyNames(folder: unknown, name: unknown): asserts folder is string {
@@ -78,26 +79,37 @@ function checkCopyNames(folder: unknown, name: unknown): asserts folder is strin
 /** Package identity fields a platform's packager declares, or null when the manifest section is not a platform's. */
 export type IdentityFieldsOf = (platform: string) => readonly IdentityField[] | null;
 
+/** Package IDs already used by other apps for a platform, compared in lower case. */
+export type TakenIdsOf = (platform: string) => ReadonlySet<string>;
+
 /**
  * The duplicate's manifest: the source's settings under the new name, with every per-app identity made new.
- * Package title follows the name, the ID is re-derived by the packager's title-to-ID rule or cleared (as are other
- * fixed fields), and packaging history and the publication route are dropped.
+ * A platform identity section is the selected platform's, any section a packager declares fields for, or one with
+ * packaging history. Its title follows the name, packaging history goes, and its ID is re-derived by the packager's
+ * title-to-ID rule (made unique against `takenIds`) or cleared, as are other fixed fields. Without packager metadata the
+ * ID is cleared, never kept. The publication route and the recorded-hands file are dropped.
  */
-export function duplicateManifest(source: Manifest, name: string, fieldsOf: IdentityFieldsOf): Manifest {
+export function duplicateManifest(source: Manifest, name: string, fieldsOf: IdentityFieldsOf, takenIds: TakenIdsOf = () => new Set()): Manifest {
   const manifest = structuredClone(source);
   manifest.name = name;
   delete manifest.publication;
   if (manifest.host?.recordHands) { delete manifest.host.recordHands; if (!Object.keys(manifest.host).length) delete manifest.host; }
   for (const [platform, section] of Object.entries(manifest.plugins ?? {})) {
+    if (!section || typeof section !== 'object') continue;
     const fields = fieldsOf(platform);
-    if (!fields || !section || typeof section !== 'object') continue;
+    if (!fields && platform !== manifest.platform && !('lastPackaged' in section)) continue;
     delete section.lastPackaged;
     delete section.version;
-    if (fields.some(field => field.key === 'title')) section.title = name;
+    if (fields ? fields.some(field => field.key === 'title') : 'title' in section) section.title = name;
+    if (!fields) { delete section.id; continue; }
     for (const field of fields) {
       if (field.key !== 'id' && !field.fixed) continue;
-      if (field.deriveStyle) section[field.key] = derivedId(field, typeof section.title === 'string' && section.title.trim() ? section.title.trim() : name);
-      else delete section[field.key];
+      if (!field.deriveStyle) { delete section[field.key]; continue; }
+      const base = derivedId(field, typeof section.title === 'string' && section.title.trim() ? section.title.trim() : name);
+      const taken = takenIds(platform);
+      let id = base;
+      for (let n = 2; taken.has(id.toLowerCase()); n++) id = `${base}${field.deriveStyle === 'filename' ? '-' : '_'}${n}`;
+      section[field.key] = id;
     }
   }
   return manifest;
@@ -114,17 +126,34 @@ function derivedId(field: IdentityField, title: string): string {
  * Duplicates a live workspace or embedded app as a new workspace project in the source's section (Unsorted for none),
  * under its own folder and identity. The project appears only once complete; a failed copy removes what it reserved.
  */
-export async function duplicateProject(core: string, projects: string, p: Project, folder: string, name: string, taken: string[], fieldsOf: IdentityFieldsOf): Promise<string> {
+export async function duplicateProject(core: string, projects: string, p: Project, folder: string, name: string, taken: string[], fieldsOf: IdentityFieldsOf, takenIds?: TakenIdsOf): Promise<string> {
   if (!p.manifest || isArchivedId(p.id)) throw new HttpError(409, 'Only live projects with a valid manifest can be duplicated');
   checkCopyNames(folder, name);
   if (p.origin !== 'bundled') assertEditableProject(core, projects, p);
   if (taken.some(id => id.replace(/^(?:bundled|workspace):/, '').toLowerCase() === folder)) throw new HttpError(409, `a project named ${folder} already exists`);
   const wanted = p.section ?? UNSORTED;
   const section = (await sectionFolders(projects)).find(existing => existing.toLowerCase() === wanted.toLowerCase()) ?? wanted;
-  return copyProjectFolder(core, projects, p, folder, duplicateManifest(p.manifest, name.trim(), fieldsOf), section, true);
+  const manifest = duplicateManifest(p.manifest, name.trim(), fieldsOf, takenIds);
+  return copyProjectFolder(core, projects, p, folder, manifest, section, duplicateSkip(p.manifest), true);
 }
 
-async function copyProjectFolder(core: string, projects: string, p: Project, folder: string, manifest: Manifest, section: string, removeOnFailure = false): Promise<string> {
+// Duplicate keeps every authored file and leaves out only generated or private state (Copy's portable policy is broader).
+const GENERATED_ANYWHERE = new Set(['node_modules', '.git', '.cache', '.vite', '.xrb', '.artifacts']);
+const GENERATED_AT_ROOT = new Set(['build', 'builds', 'coverage', 'recordings', 'logs', '.xrbuild']);
+
+/** What Duplicate skips: dependencies, caches, logs, env and key files, and a build-backed app's declared output. */
+export function duplicateSkip(manifest: Manifest): (relative: string, name: string) => boolean {
+  const built = !!manifest.scripts?.build;
+  const output = built ? path.posix.normalize((manifest.entry ?? defaultEntry(manifest.kind)).replaceAll('\\', '/')).replace(/\/+$/, '').toLowerCase() : null;
+  return (relative, name) => {
+    const lower = name.toLowerCase(), next = (relative ? `${relative}/${name}` : name).toLowerCase();
+    return GENERATED_ANYWHERE.has(lower) || !relative && (GENERATED_AT_ROOT.has(lower) || built && lower === 'dist')
+      || lower.startsWith('.env') || /\.(?:log|pem|key|pfx|p12)$/i.test(name)
+      || !!output && output !== '.' && next === output;
+  };
+}
+
+async function copyProjectFolder(core: string, projects: string, p: Project, folder: string, manifest: Manifest, section: string, skip: (relative: string, name: string) => boolean, removeOnFailure = false): Promise<string> {
   if (p.workingRoot) assertEditableProject(core, projects, p);
   const bundled = p.origin === 'bundled';
   const owner = bundled ? p.workingRoot ?? await fs.realpath(path.join(core, 'embedded')) : await fs.realpath(projects);
@@ -148,7 +177,7 @@ async function copyProjectFolder(core: string, projects: string, p: Project, fol
   const files: string[] = [];
   const scan = async (relative = '') => {
     for (const entry of await fs.readdir(path.join(source, relative), { withFileTypes: true })) {
-      if (omitted(entry.name, !!manifest.scripts?.build) || [MANIFEST, 'xrb-project.json'].includes(entry.name.toLowerCase()) && !relative) continue;
+      if (skip(relative, entry.name) || [MANIFEST, 'xrb-project.json'].includes(entry.name.toLowerCase()) && !relative) continue;
       const next = relative ? `${relative}/${entry.name}` : entry.name;
       if (privateSigningPath(next)) continue;
       if (p.manifest?.host?.recordHands && path.resolve(source, next) === path.resolve(source, p.manifest.host.recordHands)) continue;

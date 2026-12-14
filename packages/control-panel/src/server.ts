@@ -781,11 +781,15 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (method === 'POST' && rest.length === 1 && rest[0] === 'duplicate') {
         const body = await readJson<{ folder?: string; name?: string }>(req);
         panel.assertProjectIdle(p);
-        const taken = (await discoverProjectCatalog(core, workspace, projects)).projects.map(record => liveId(record.project.id));
+        const catalog = (await discoverProjectCatalog(core, workspace, projects)).projects.map(record => record.project);
+        const taken = catalog.map(project => liveId(project.id));
         const fieldsOf = (platform: string) => packagerFor(panel.packagers, platform)?.packager.identityFields ?? null;
+        // Package IDs of every app, archived ones included, so a re-derived ID never reuses another app's identity.
+        const takenIds = (platform: string) => new Set(catalog.map(project => project.manifest?.plugins?.[platform]?.id)
+          .filter((value): value is string => typeof value === 'string').map(value => value.toLowerCase()));
         const copied = await withEmbeddedProjectLock(core, projects, p, async () => {
           if (p.workingRoot) p = await panel.prepareProject(p);
-          return duplicateProject(core, projects, p, body.folder!, body.name ?? '', taken, fieldsOf);
+          return duplicateProject(core, projects, p, body.folder!, body.name ?? '', taken, fieldsOf, takenIds);
         });
         log(`[projects] duplicated ${id} as ${copied}`);
         hub.send('projects-changed', {});
