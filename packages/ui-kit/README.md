@@ -166,8 +166,8 @@ bar in and out (no scaling), and a hidden bar takes no input. Every part is a th
 display draw it.
 
 `progress` (0..1) eases toward its value; `null` removes it. `progressStyle` chooses how it shows: `'edge'` (default) a
-3.6 mm accent capsule with round ends on a soft track along the bar's lower inside, from the text's left edge to the
-buttons; `'ring'` a ring around the gesture icon, filling clockwise from the top; `'wash'` a translucent accent fill
+3.6 mm accent capsule with round ends on a soft track along the bar's lower inside, centred with equal margins and
+clear of the buttons; `'ring'` a ring around the gesture icon, filling clockwise from the top; `'wash'` a translucent accent fill
 behind the text from the left. Every style has a lighter top on the fill and a soft glowing head while it advances. At
 100% the fill flashes toward white and settles a little brighter, a check replaces the gesture icon, the kit plays its
 `on` sound and the bar emits `complete` once (again only after the value drops and returns).

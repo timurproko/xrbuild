@@ -2,7 +2,7 @@
 // fill eased toward the value with a lighter top (a glass highlight), a soft bright head that glows while the fill
 // advances, and a finish: at 100% the fill flashes toward white and settles a little brighter. All are flat meshes on
 // the bar's face, so both eyes of a 3D display draw them.
-//   edge: a 3.6 mm capsule along the lower inside of the bar, from the text's left edge to the controls (default);
+//   edge: a 3.6 mm capsule along the lower inside of the bar, centred with equal margins, clear of the controls (default);
 //   ring: a ring around the gesture icon, filling clockwise from the top;
 //   wash: the bar's inside fills from the left with a translucent accent behind the text.
 import * as THREE from 'three';
@@ -99,11 +99,14 @@ function parts(owned: Set<{ dispose(): void }>) {
   };
 }
 
-const EDGE_H = 0.0036, EDGE_BOTTOM = 0.0044;
+const EDGE_H = 0.0036, EDGE_BOTTOM = 0.0044, EDGE_GAP = 0.002;
 function edgeMeter(frame: MeterFrame): Meter {
   const owned = new Set<{ dispose(): void }>(), p = parts(owned), root = new THREE.Group();
-  const width = Math.max(0.02, frame.controlsLeft - frame.textLeft);
-  root.position.set(frame.textLeft + width / 2, -frame.height / 2 + EDGE_BOTTOM + EDGE_H / 2, 0);
+  // Centred in the bar with equal margins: as wide as the room up to the controls allows on both sides (the round ends
+  // without controls), so it sits under the content as one symmetric line.
+  const half = Math.max(0.01, Math.min(frame.controlsLeft - EDGE_GAP, frame.width / 2 - frame.height / 2));
+  const width = 2 * half;
+  root.position.set(0, -frame.height / 2 + EDGE_BOTTOM + EDGE_H / 2, 0);
   p.reshape(p.track, roundedRect(width, EDGE_H));
   p.reshape(p.fill, roundedRect(EDGE_H, EDGE_H));
   p.head.scale.setScalar(EDGE_H * 3.2);

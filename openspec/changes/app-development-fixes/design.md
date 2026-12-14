@@ -270,7 +270,7 @@ event, a run update) found no selected project and drew an empty detail pane and
 4. **Progress.** `guide-progress.ts` holds three meters with one contract: a soft muted track, an accent fill eased
    toward the value with a lighter top, a glowing head while it advances and a finish (a flash toward white that
    settles brighter, a check in the icon slot, the `on` sound, `complete` once). The edge capsule (3.6 mm, round ends,
-   between the text's left edge and the buttons) is the default: it reads at a glance and keeps the icon and text
+   centred in the bar with equal margins, clear of the buttons) is the default: it reads at a glance and keeps the icon and text
    untouched. The ring suits short bars; the wash competes with the text, so it stays an option.
 
 # 15. App assets

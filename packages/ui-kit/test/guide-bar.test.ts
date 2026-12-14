@@ -87,7 +87,7 @@ test('guide bar: slides in and out, takes no input while hidden, crossfades a ne
 });
 
 test('guide bar: the progress fills along the lower edge inside the bar, eased, and hides without a value', () => {
-  const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe the molecules away', icon: Kit.Wipe, progress: 0, shown: true });
+  const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe the molecules away', icon: Kit.Wipe, detail: 'More', next: true, progress: 0, shown: true });
   const { frame } = stage(bar);
   frame(10);
   const meter = (bar as unknown as { meter: { root: THREE.Group } }).meter, fill = meter.root.children[1] as THREE.Mesh;
@@ -98,6 +98,9 @@ test('guide bar: the progress fills along the lower edge inside the bar, eased, 
   const filled = new THREE.Box3().setFromObject(fill);
   assert.ok(filled.min.y > glass.min.y && filled.max.y < glass.min.y + 0.012, 'inside the bar, along its lower edge');
   assert.ok(filled.max.y - filled.min.y >= 0.0035, 'a clearly visible capsule, not a hairline');
+  const track = new THREE.Box3().setFromObject(meter.root.children[0]), mid = (glass.min.x + glass.max.x) / 2;
+  assert.ok(Math.abs((track.min.x + track.max.x) / 2 - mid) < 1e-6, 'the track is centred in the bar: equal margins');
+  assert.ok(track.max.x < bar.chevronButton.getWorldPosition(new THREE.Vector3()).x, 'clear of the buttons');
   const ink = (fill.material as THREE.MeshBasicMaterial).color;
   assert.ok(ink.b > ink.r && ink.b > 0.5, 'filled in the accent');
   const half = filled.max.x - filled.min.x;
