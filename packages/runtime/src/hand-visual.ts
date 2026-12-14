@@ -65,7 +65,15 @@ export function skeletonRoughness(shininess: number): [number, number] {
 
 export { HANDS_RENDER_ORDER };
 
-/** Draws nothing; clears the depth buffer as the hands' pass begins. */
+/**
+ * Draws nothing; clears the depth buffer as the hands' pass begins, so app geometry never cuts a hand. WebGL skips a depth
+ * clear while depth writes are masked off, and three.js's clearDepth() leaves the mask as the previous material set it: an
+ * app's last transparent object with depthWrite false would make the clear a no-op. So writes are enabled first.
+ */
+export function clearDepthForHands(renderer: THREE.WebGLRenderer): void {
+  renderer.state.buffers.depth.setMask(true);
+  renderer.clearDepth();
+}
 function handsDepthClear(): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
@@ -74,7 +82,7 @@ function handsDepthClear(): THREE.Mesh {
   mesh.frustumCulled = false;
   mesh.renderOrder = HANDS_RENDER_ORDER;
   mesh.raycast = () => {};
-  mesh.onBeforeRender = (renderer) => renderer.clearDepth();
+  mesh.onBeforeRender = (renderer) => clearDepthForHands(renderer);
   return mesh;
 }
 
@@ -92,6 +100,13 @@ export class HandVisual extends THREE.Group {
   private showBones = true;
   private showIndicator = true;
   private meshVisual: HandMeshVisual | null = null;
+  private readonly depthClear = handsDepthClear();
+  /**
+   * true (default): hands are drawn over the scene, never cut by app geometry. false: the scene's depth occludes them
+   * (a hand behind a table is hidden by it). The hand's own parts keep their order either way.
+   */
+  get overScene(): boolean { return this.depthClear.visible; }
+  set overScene(value: boolean) { this.depthClear.visible = value; }
   /** View-only display switches (a viewer's Display menu); the saved appearance still decides joints/bones/indicator. */
   private displaySkeleton = true;
   private displayMesh = true;
@@ -144,7 +159,7 @@ export class HandVisual extends THREE.Group {
       this.pinchSpheres.push(p);
     }
     // The depth clear is last among the children; its render order, not its place, makes it run first.
-    this.add(this.joints, this.bones, ...this.pinchSpheres, handsDepthClear());
+    this.add(this.joints, this.bones, ...this.pinchSpheres, this.depthClear);
   }
 
   /** Drawing only: never changes input, gestures, panel mapping or interaction radii. */

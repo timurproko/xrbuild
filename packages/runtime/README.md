@@ -55,6 +55,16 @@ Three.js transmission and the app's own render targets do not inherit the choice
 headset session draws through WebXR and its own framebuffer, so Rendering does not apply there. A workspace app's
 `runtime/` copy must include this runtime version for the settings to apply.
 
+## Hands over the scene
+
+Tracked hands are the top layer of every frame: their parts draw after the scene (highest render order, transparent
+pass) behind a depth clear, so app geometry, UI and effects never cut a finger, while the hand mesh still hides its own
+far side. This holds in each stereo eye and with the Render settings' passes. The clear turns depth writes on first:
+WebGL skips a depth clear while they are masked off, which an app's last transparent object (`depthWrite: false`) leaves.
+
+An app that wants the scene to occlude its hands (a hand reaching behind an object is hidden by it) passes
+`handsOverScene: false` to the runtime, or sets `runtime.handsObject.overScene = false` at any time.
+
 ## Mouse buttons
 
 Mouse input is the same in every run: a plain browser, the desktop window and a 3D display. The runtime keeps the

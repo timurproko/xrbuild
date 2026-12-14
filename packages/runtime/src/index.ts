@@ -109,6 +109,11 @@ export interface RuntimeOptions {
    * `passes: false`: the app draws its own post-processing, so the runtime only reports the settings (`runtime.rendering`).
    */
   rendering?: RenderingChoice & { passes?: boolean };
+  /**
+   * `handsOverScene: false` lets the scene's depth occlude the hands (a hand reaching behind an object is hidden by it).
+   * Default true: hands are drawn over everything, so fingers are never cut by app geometry. Also `handsObject.overScene`.
+   */
+  handsOverScene?: boolean;
   /** turn hands into pointer events on the canvas (pinch = click/drag); default true */
   pointer?: boolean;
   /** Enable mouse interaction and the managed app's round cursor; default true, subject to launch input selection. */
@@ -413,6 +418,7 @@ export class Runtime {
     this._rendering = Object.freeze({ ...rendering, renderScale: explicitScale ? rendering.renderScale : options.resolutionScale ?? rendering.renderScale });
     this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: this._rendering.renderScale });
     this.drawPasses = options.rendering?.passes !== false && !this.icon;
+    this.handsObject.overScene = options.handsOverScene !== false;
     this.rebuildPasses();
     // A run from the panel follows the app's Render settings while it runs; a package keeps the ones it started with.
     if (!this.icon) this.stopLiveRendering = watchAppRendering({ href: typeof location === 'undefined' ? '' : location.href,
