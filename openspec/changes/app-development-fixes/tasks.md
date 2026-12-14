@@ -64,3 +64,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 9.2 Keep the Render dropdowns editable during a run and save each change at once.
 - [x] 9.3 Re-apply render scale and rebuild each eye's passes live in the runtime; expose `setRendering`/`onRenderingChange`.
 - [x] 9.4 Rename the Rendering tab to Render; document live changes and cover route, watcher and wiring in tests.
+
+## 10. Item 8: hands are drawn over the scene in every eye and pass
+
+- [x] 10.1 Enable depth writes before the hands' depth clear so it works after any app material.
+- [x] 10.2 Add `handsOverScene` / `handsObject.overScene` for apps that want scene occlusion.
+- [x] 10.3 Document the layer and cover the masked-depth clear and the opt-out in tests.

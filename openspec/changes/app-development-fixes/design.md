@@ -179,3 +179,13 @@ event, a run update) found no selected project and drew an empty detail pane and
    passes when samples or filter change; a generation counter discards a slower earlier build. Listeners are told.
 3. **Context multisampling** cannot change after creation: Auto chosen live on a context without it uses 4x passes
    until the next run (reported as `samples: 4`). No renderer or context is recreated.
+
+# 8. Hands stay over the scene
+
+1. **Cause.** The hands' pass begins with a depth clear (an empty mesh at `HANDS_RENDER_ORDER` calling `clearDepth()`).
+   `gl.clear(DEPTH_BUFFER_BIT)` honours the depth write mask, and three.js leaves it as the previous material set it, so
+   after an app's transparent `depthWrite: false` object the clear did nothing and the scene depth clipped the fingers.
+2. **Fix.** `clearDepthForHands()` calls `state.buffers.depth.setMask(true)` before `clearDepth()`. The clear binds to
+   the current target and scissor, so it is per eye in stereo and inside the Render passes' targets.
+3. **Opt-out.** `RuntimeOptions.handsOverScene: false` / `handsObject.overScene = false` hides the clear mesh, so hands
+   depth-test against the scene. Not a panel setting: it is the app's design choice, not a viewer's display choice.

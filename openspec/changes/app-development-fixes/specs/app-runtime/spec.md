@@ -59,3 +59,19 @@ runs, to each eye, and report them through `runtime.rendering`. Unset settings S
 
 - **WHEN** an app reads `runtime.rendering`
 - **THEN** it gets the anti-aliasing mode, its samples and filter, and the render scale of this run
+
+### Requirement: Hands are drawn over the scene
+
+The runtime SHALL draw tracked hands over the app's scene in every eye and render pass, so no app geometry cuts them,
+unless the app opts into scene occlusion.
+
+#### Scenario: A transparent app object drawn last
+
+- **GIVEN** an app whose last drawn object is transparent with depth writes off
+- **WHEN** a hand moves behind app geometry
+- **THEN** the whole hand is drawn over that geometry
+
+#### Scenario: The app opts into occlusion
+
+- **WHEN** the app sets `handsOverScene: false`
+- **THEN** app geometry in front of a hand hides that part of it

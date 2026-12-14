@@ -40,6 +40,11 @@ per view pixel. Apps could not choose anti-aliasing or supersampling.
 A workspace app carries its own copy of the core runtime (`runtime/`) and of the component libraries it uses
 (`libraries/<name>/`). Rebuild compiled that copy as it was, so runtime fixes never reached apps made by Copy or Duplicate.
 
+### 8. Hands stay over the scene
+
+Fingers were cut by app geometry: the hands' depth clear did nothing after an app object drawn with `depthWrite: false`,
+because WebGL skips a depth clear while depth writes are masked off and three.js does not unmask them.
+
 ### 9. Live Render settings
 
 The Render settings were locked during a run and applied from the next one, so their cost could not be watched in the
@@ -99,6 +104,11 @@ header's fps while the app ran.
   what changed, records what it wrote in `.app-core-copies.json`, then installs and builds.
 - A copy with the app's own changes is refused, naming the files; the row menu's Replace with core runtime discards them.
 
+### 8. Hands stay over the scene
+
+- The hands' depth clear enables depth writes first, so hands are drawn over the scene in every eye and pass.
+- Apps may opt into scene occlusion with `handsOverScene: false` or `handsObject.overScene = false`.
+
 ### 9. Live Render settings
 
 - The Render tab (renamed from Rendering) stays editable during a run; each change is saved at once and the running app
@@ -111,7 +121,7 @@ header's fps while the app ran.
 ### Modified Capabilities
 
 - `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run.
-- `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (9) re-applies them live.
+- `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (8) keeps hands over the scene unless the app opts out; (9) re-applies them live.
 
 ## Impact
 
