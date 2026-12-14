@@ -208,6 +208,8 @@ export function renderField(labelHtml,controlHtml,{hint='',error='',tag='label'}
 }
 /** Progress sits after a dialog's title in brackets as the current step of the total, (2/5), as builds and Preparing workspace show it;
  * never an elapsed time or a percentage, and nothing when the total is unknown. */
+/** A switch with its two positions named on its sides: `off` on the left and `on` on the right, the active side emphasized. `reversed` mirrors the control so the on position and its label sit on the left (e.g. 2D | 3D where 2D is on). */
+export function switchWithSides(inputHtml,{off='',on='',reversed=false}={}){const text=value=>String(value).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);const side=(which,label)=>label?`<span class="xrb-switch-side" data-side="${which}" aria-hidden="true">${text(label)}</span>`:'';const[left,right]=reversed?[side('on',on),side('off',off)]:[side('off',off),side('on',on)];return`<span class="xrb-switch xrb-switch-sides${reversed?' xrb-switch-reversed':''}">${left}${inputHtml}${right}</span>`;}
 export function progressLabel(progress){const at=progress?.at,total=progress?.total;return Number.isInteger(at)&&Number.isInteger(total)&&total>0&&at>=1&&at<=total?`(${at}/${total})`:'';}
 /** The latest `Step X of Y: name` line a job logged (core counts declared install steps that way), or null. */
 export function stepProgress(lines=[]){for(let i=lines.length-1;i>=0;i--){const match=/^Step (\d+) of (\d+): ([a-z][a-z0-9-]*)$/.exec(String(lines[i]));if(match)return{at:Number(match[1]),total:Number(match[2]),step:match[3]};}return null;}

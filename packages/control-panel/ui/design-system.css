@@ -289,6 +289,12 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-switch:has(input[type="checkbox"]:disabled) { color: var(--muted); cursor: default; }
 .xrb-switch input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 .xrb-switch input[type="checkbox"]:disabled::before { background: var(--switch-thumb); box-shadow: none; }
+/* Side labels (switchWithSides): each position named beside the control; the active side reads in the foreground. */
+.xrb-switch.xrb-switch-sides { gap: 8px; }
+.xrb-switch-side { font-size: .75rem; font-weight: 600; color: var(--muted); transition: color .12s; }
+.xrb-switch:has(input[type="checkbox"]:checked) > .xrb-switch-side[data-side="on"], .xrb-switch:has(input[type="checkbox"]:not(:checked)) > .xrb-switch-side[data-side="off"] { color: var(--fg); }
+.xrb-switch:has(input[type="checkbox"]:disabled) > .xrb-switch-side { color: var(--muted); }
+.xrb-switch.xrb-switch-reversed input[type="checkbox"] { transform: scaleX(-1); }
 .xrb-toggle-pill { min-height: 26px; margin: 0; padding: 0 10px 0 7px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); color: var(--fg); }
 .xrb-toggle-pill.xrb-toggle-pill-compact { gap: 6px; align-self: center; font-size: .74rem; font-weight: 600; color: var(--muted); }
 /* Inside a pill the box has no outline of its own, at rest or on hover: the pill outlines as a whole. Its darker fill
