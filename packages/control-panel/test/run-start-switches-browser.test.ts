@@ -16,8 +16,10 @@ const SAMPLER = `window.__samples = []; (function tick() {
 const transitions = (values: unknown[]) => values.filter((v, i) => i === 0 || v !== values[i - 1]);
 
 test('Run on a 3D display with the Desktop3D preset and Dev server starts with the switches the person set and never changes them', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
-  const repo = path.resolve(import.meta.dirname, '../../..');
-  const workspace = await temporaryDirectory(t, { prefix: 'run-start-switches' });
+  // A fixture core with an inert host executable: the run never needs a native build, here or in CI.
+  const root = await temporaryDirectory(t, { prefix: 'run-start-switches' }), repo = path.join(root, 'core'), workspace = path.join(root, 'user');
+  await fs.mkdir(path.join(repo, 'native/host/build/Release'), { recursive: true });
+  await fs.writeFile(path.join(repo, 'native/host/build/Release/app-host.exe'), 'inert host; start intercepted');
   const project = path.join(workspace, 'projects/Apps/ascendis');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   // The person's setup: Desktop, a 3D display (SR Display), saved Fullscreen off (the display forces it on), Dev server.
