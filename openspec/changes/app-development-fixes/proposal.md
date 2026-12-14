@@ -62,6 +62,11 @@ header's fps while the app ran.
 Apps built their own bottom instruction cue (text, a glowing hand icon, a loose progress line), each in its own style,
 and the kit's glass panes desaturated the colour behind them, so an app overrode the Board material to keep its tint.
 
+### 15. App assets
+
+Apps kept models and textures in `public/` or beside their sources, each loading them its own way, and a URL that
+worked in the dev server could break in a package.
+
 ## What Changes
 
 ### 1. Duplicate a project
@@ -140,6 +145,8 @@ and the kit's glass panes desaturated the colour behind them, so an app overrode
 - The Board and Dialog glass keep the background's colour under their tint (no rim desaturation).
 - The guide bar is drawn on the Board's frosted glass with the kit's round Buttons, an optional eyebrow (one-sentence
   form) and a designed progress meter with a finish state; `progressStyle` offers edge, ring and wash.
+- Apps keep their files in a root `assets/` folder: `appAssets()` serves and ships it, `assetUrl()` resolves it the same
+  in dev, build and packages, and the panel ships it for older Vite configs.
 
 ## Capabilities
 
@@ -148,7 +155,7 @@ and the kit's glass panes desaturated the colour behind them, so an app overrode
 ### Modified Capabilities
 
 - `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run; (12) Rebuild brings out-of-date workspace apps up to date.
-- `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (8) keeps hands over the scene unless the app opts out; (9) re-applies them live.
+- `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (8) keeps hands over the scene unless the app opts out; (9) re-applies them live; (15) serves and ships an app's `assets/` folder and resolves its URLs.
 - `ui-kit-themes`: (10) adds the guide bar, glass card and gesture icons; glass panes keep the background's colour.
 
 ## Impact

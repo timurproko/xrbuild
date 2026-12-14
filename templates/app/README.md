@@ -5,6 +5,7 @@ Run `pnpm install`, then `pnpm dev` or `pnpm build`. The local `runtime/` depend
 - `src/main.tsx` starts the SDK-hosted React tree and owns pagehide/HMR cleanup.
 - `src/index.ts` exports `AppScene` and its props without running the app.
 - `src/scene.tsx` contains the reusable text/ring scene; its optional `title` prop is local to each instance.
+- `assets/` holds the app's models, textures, HDRIs, sounds and fonts; load them with `assetUrl('models/x.glb')` from `@app/runtime` (served in dev, shipped as `dist/assets/` by `appAssets()` in `vite.config.js`).
 - `src/icon.js` remains the standalone 3D icon export, emitted as `dist/icon.js`. Keep the font notice and icon-theme assets.
 
 To reuse this app in another component app, add a Vite source alias to its public entry (an example absolute path belongs only in the consumer's local configuration):

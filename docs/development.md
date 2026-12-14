@@ -211,6 +211,13 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   invokes the stable checkout's `start-repo.vbs`. Install Start-menu shortcuts from a stable checkout, not a
   disposable task worktree; use the task worktree's repository launcher directly for task-specific development.
 
+## App assets
+
+Apps keep models, textures, HDRIs, sounds and fonts in their root `assets/` folder and load them with
+`assetUrl(path)` from `@app/runtime`. `appAssets()` (`packages/runtime/src/vite/app-assets.mjs`, exported as
+`@app/runtime/vite`) serves the folder in the dev server and emits it as `dist/assets/`; the panel's build step copies
+what an older Vite config left out (`packages/control-panel/src/app-assets.ts`). See the runtime README's App assets.
+
 ## Build and run (Windows, VS 2022 Build Tools)
 
 ```

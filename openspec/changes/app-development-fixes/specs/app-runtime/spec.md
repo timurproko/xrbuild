@@ -75,3 +75,24 @@ unless the app opts into scene occlusion.
 
 - **WHEN** the app sets `handsOverScene: false`
 - **THEN** app geometry in front of a hand hides that part of it
+
+### Requirement: Apps load their own files from assets/
+
+An app SHALL keep its models, textures, HDRIs, sounds and fonts in its root `assets/` folder and load them with
+`assetUrl(path)`, which resolves the same relative URL in the dev server, the browser build and the desktop and headset
+packages. The runtime's Vite plugin serves the folder in development and ships it in the build.
+
+#### Scenario: A model in dev and in a package
+
+- **WHEN** an app loads `assetUrl('models/robot.glb')` from its dev server and later from its built package
+- **THEN** both load `assets/models/robot.glb` next to the page
+
+#### Scenario: An older Vite config
+
+- **WHEN** an app without `appAssets()` in its Vite config is built in the panel
+- **THEN** the panel copies the missing `assets/` files into the build and logs a line asking for the plugin
+
+#### Scenario: Outside the folder
+
+- **WHEN** an app asks for `assetUrl('../secret.txt')` or the dev server is asked for a path outside `assets/`
+- **THEN** the call is refused and the server does not answer it from the folder

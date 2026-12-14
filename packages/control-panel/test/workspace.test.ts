@@ -79,7 +79,7 @@ test('New project retains the canonical template after embedded starter retireme
   await createProject(REPO, ws, 'test', 'Test', 'combined');
   const [project] = await discoverProjects(ws);
   assert.equal(project.id, 'test'); assert.equal(project.manifest!.name, 'Test');
-  for (const relative of ['src/main.tsx', 'src/index.ts', 'src/scene.tsx', 'src/icon.js', 'src/icon-theme.js', 'public/font-LICENSE.txt']) {
+  for (const relative of ['src/main.tsx', 'src/index.ts', 'src/scene.tsx', 'src/icon.js', 'src/icon-theme.js', 'public/font-LICENSE.txt', 'assets/README.md']) {
     const expected = (await fs.readFile(path.join(REPO, 'templates/app', relative), 'utf8')).replaceAll('__NAME__', 'Test').replaceAll('\r\n', '\n');
     const actual = (await fs.readFile(path.join(project.dir, relative), 'utf8')).replaceAll('\r\n', '\n');
     assert.equal(actual, expected, relative);

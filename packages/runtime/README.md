@@ -57,6 +57,20 @@ Three.js transmission and the app's own render targets do not inherit the choice
 headset session draws through WebXR and its own framebuffer, so Rendering does not apply there. A workspace app's
 `runtime/` copy must include this runtime version for the settings to apply.
 
+## App assets
+
+An app keeps its own files (models, textures, HDRIs, sounds, fonts) in its root `assets/` folder, in any subfolders.
+`appAssets()` from `@app/runtime/vite` (in the template's and the UI Kit showcase's `vite.config.js`) serves the folder
+in the dev server and ships it as `dist/assets/` beside the hashed chunks; `assetUrl('models/robot.glb')` from
+`@app/runtime` gives the URL against the page, so the same call works in the dev server, the browser build, app-host
+and the desktop and headset packages. Markdown notes and hidden files stay out of the build; `..` is refused. A file
+whose path matches a generated chunk stops the build.
+
+An app whose Vite config predates `appAssets()` still ships the folder: after its build the panel copies each missing
+file into `dist/assets/` and logs a line asking for the plugin, which the dev server needs. Files in `public/` keep
+working as before (Vite copies them to the build's root); move models and textures to `assets/`. Duplicate and Copy
+keep the folder. Packages accept the usual model, image, HDR, audio, video and font types and name any other file.
+
 ## Hands over the scene
 
 Tracked hands are the top layer of every frame: their parts draw after the scene (highest render order, transparent

@@ -23,6 +23,7 @@ import { relayPreviewNotice } from './preview-notice.ts';
 import { FrameTopic } from './debug-frame.ts';
 import { AppDebug } from './debug.ts';
 export { AppDebug, type AppDebugDeclaration } from './debug.ts';
+export { assetUrl, APP_ASSETS_FOLDER } from './assets.ts';
 import { RendererTopic } from './debug-renderer.ts';
 import { DebugOverlay, type DebugOverlayConfig } from './debug-overlay.ts';
 import { watchLiveOverlay, liveOverlayPresets } from './debug-overlay-live.ts';

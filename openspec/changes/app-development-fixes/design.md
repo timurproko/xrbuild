@@ -272,3 +272,14 @@ event, a run update) found no selected project and drew an empty detail pane and
    settles brighter, a check in the icon slot, the `on` sound, `complete` once). The edge capsule (3.6 mm, round ends,
    between the text's left edge and the buttons) is the default: it reads at a glance and keeps the icon and text
    untouched. The ring suits short bars; the wash competes with the text, so it stays an option.
+
+# 15. App assets
+
+1. **One URL.** `assetUrl('models/x.glb')` is `assets/models/x.glb` against the page. The dev server serves the app at
+   its root and the build is served from its `dist/`, so one relative URL holds in dev, app-host and packages.
+2. **Vite.** `appAssets()` adds dev middleware ahead of Vite's own (so the SPA fallback never answers a model) and emits
+   each file in `generateBundle` as `assets/<path>`, beside the hashed chunks; a clash stops the build. Notes (`.md`)
+   and hidden files stay out, so a package never fails on them. It is plain `.mjs` because Vite loads configs in Node.
+3. **Older apps.** Their configs are theirs, so the panel does not rewrite them; after the build it copies what is
+   missing and logs a line asking for the plugin. `public/` keeps Vite's behaviour.
+4. **Not covered.** Apps that live outside this repository adopt `appAssets()` in their own Vite config.

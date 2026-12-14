@@ -36,6 +36,7 @@ import { pluginDiscoverySnapshot, type DiscoverySnapshot } from './plugin-discov
 import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
+import { copyMissingAppAssets } from './app-assets.ts';
 import { completeCoreCopiesInstall, coreCopiesOutOfDate, refreshCoreCopies } from './core-copies.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
@@ -1507,6 +1508,14 @@ export class Panel {
     }))).changed;
   }
 
+  /** The app's assets/ folder ships in its build: copies what a Vite config without `appAssets()` left out (app-assets.ts). */
+  private async shipAppAssets(p: Project, m: Manifest, ctx: JobContext): Promise<void> {
+    if (p.workingRoot) return;  // core projects build with appAssets()
+    const output = this.entryOf(p, m);
+    const copied = await copyMissingAppAssets(p.dir, output, (file) => assertWritablePath(this.repo, this.writableRoot(p), file));
+    if (copied.length) ctx.line(`Copied ${copied.length} file${copied.length === 1 ? '' : 's'} from assets/ into the build. Add appAssets() from '@app/runtime/vite' to vite.config.js so the dev server serves them too.`);
+  }
+
   /** `refresh` (Rebuild): install even when no package.json changed, so replaced local file: dependencies are copied again. */
   private async executeBrowserBuild(p: Project, m: Manifest, ctx: JobContext, refresh = false, unfrozen = false): Promise<void> {
     const script = m.scripts?.build;
@@ -1517,6 +1526,7 @@ export class Panel {
     // a global pnpm command. It runs through cmd.exe; script names are plain names (manifest rules).
     if (p.workingRoot) await runEmbeddedProjectScript(this.repo, this.projects, p, ctx, script);
     else await ctx.run('cmd.exe', ['/d', '/s', '/c', `corepack pnpm run ${script}`], { cwd: p.dir, env: { ...process.env, ...this.appEnv() } });
+    await this.shipAppAssets(p, m, ctx);
     if (await this.finalizeBrowserOutput(p, m)) ctx.line('Applied the project icon as the browser favicon.');
   }
 

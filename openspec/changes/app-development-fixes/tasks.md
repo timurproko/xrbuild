@@ -114,3 +114,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 16.2 Give progress a designed meter (edge capsule by default, ring and wash styles) with a sheen, a glowing head and a finish state that shows a check and emits `complete`.
 - [x] 16.3 Let the bar own and release its hidden base labels exactly once, and document the redrawn bar in the UI Kit README.
 - [x] 16.4 Cover the glass parity, kit Buttons, one-sentence form, finish, styles and lifetime in tests.
+
+## 17. Item 15: an app assets/ folder
+
+- [x] 17.1 Add `assetUrl()` to the runtime and `appAssets()` (`@app/runtime/vite`) serving `assets/` in dev and shipping it as `dist/assets/`.
+- [x] 17.2 Build the template and the UI Kit showcase with `appAssets()`; the panel ships `assets/` for older Vite configs; packages accept the usual audio types and name an unsupported file.
+- [x] 17.3 Document the convention and cover the URL, the plugin, the dev server, the panel copy and Duplicate in tests.
