@@ -304,6 +304,7 @@ export class Runtime {
   /** realistic controller models; only in a headset build that asks for them (`controllerModels: 'realistic'`) */
   readonly controllerModelsObject: ControllerModels | null;
   private readonly controllerOverlay = new THREE.Scene();
+  private readonly xrHandOverlay = new THREE.Scene();
   private readonly handIngress: HandFrameIngress;
   /**
    * What the headset session takes as input: WebXR hands (asked for as the optional `hand-tracking` feature) and
@@ -1211,25 +1212,57 @@ export class Runtime {
       scene.background = null;
       this.renderer.setClearAlpha(0);
     }
-    const previousClipping = this.renderer.clippingPlanes;
-    this.renderer.clippingPlanes = panelCropPlanes(panel, this.display);
+    const previousClipping = this.renderer.clippingPlanes, autoClear = this.renderer.autoClear;
+    const crop = panelCropPlanes(panel, this.display);
+    const rays = this.controllersObject.visible && this.controllersObject.showing && this.controllersObject.parent === this.controllerOverlay;
+    const controllers = rays || this.controllerModelsObject?.showing;
+    const hands = this.handsObject;
+    // Group order handles all in-scene overlays. XR alone can draw another scene afterwards.
+    const deferHands = controllers && hands.overScene && hands.visible && hands.parent !== null;
     try {
+      this.renderer.clippingPlanes = crop;
+      if (deferHands) hands.visible = false;
       this.rendererTopic?.beforePass();
       this.renderer.render(scene, this.xrCamera);
       this.rendererTopic?.pass();
+      if (controllers) {
+        this.renderer.autoClear = false;
+        this.renderer.clippingPlanes = previousClipping;
+        this.renderer.render(this.controllerOverlay, this.xrCamera);
+        if (deferHands) {
+          hands.visible = true;
+          this.renderer.clippingPlanes = crop;
+          this.drawXrHands(scene);
+        }
+      }
     } finally {
+      if (deferHands) hands.visible = true;
+      this.renderer.autoClear = autoClear;
       this.renderer.clippingPlanes = previousClipping;
+      if (passthrough) {
+        scene.background = background;
+        this.renderer.setClearAlpha(clearAlpha);
+      }
     }
-    // Controller rays and models: a second pass over the same depth, uncropped.
-    const rays = this.controllersObject.visible && this.controllersObject.showing && this.controllersObject.parent === this.controllerOverlay;
-    if (rays || this.controllerModelsObject?.showing) {
-      const autoClear = this.renderer.autoClear;
-      this.renderer.autoClear = false;
-      try { this.renderer.render(this.controllerOverlay, this.xrCamera); } finally { this.renderer.autoClear = autoClear; }
-    }
-    if (passthrough) {
-      scene.background = background;
-      this.renderer.setClearAlpha(clearAlpha);
+  }
+
+  /** Reuse the app's lighting and world matrices without reparenting tracked hands or lights. */
+  private drawXrHands(scene: THREE.Scene): void {
+    const layer = this.xrHandOverlay;
+    layer.matrixWorldAutoUpdate = false;
+    layer.fog = scene.fog;
+    layer.environment = scene.environment;
+    layer.environmentIntensity = scene.environmentIntensity;
+    layer.environmentRotation.copy(scene.environmentRotation);
+    try {
+      scene.traverseVisible(object => {
+        if (object === this.handsObject || (object as THREE.Light).isLight) layer.children.push(object);
+      });
+      // A detached hand or one under a hidden ancestor must stay hidden.
+      if (layer.children.includes(this.handsObject)) this.renderer.render(layer, this.xrCamera);
+    } finally {
+      layer.children.length = 0;
+      layer.environment = layer.fog = null;
     }
   }
 

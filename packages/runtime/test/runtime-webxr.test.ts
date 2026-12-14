@@ -291,7 +291,7 @@ async function controllerSession(options: ConstructorParameters<typeof Runtime>[
     return { source, set, moveTo, aim };
   };
   const remove = (source: object) => { session.inputSources.splice(session.inputSources.indexOf(source), 1); };
-  return { runtime, renderer, session, frame, place, controller, hand, remove, poses };
+  return { runtime, renderer, scene, session, frame, place, controller, hand, remove, poses };
 }
 
 test('a controller ray clicks a Button with source controller', async () => {
@@ -502,6 +502,30 @@ test('each tracked controller shows a ray in an uncropped second pass, gone with
   s.remove(c.source);
   s.frame();
   assert.equal(s.runtime.controllersObject.children.length, 0);
+  await s.runtime.exitXR();
+});
+
+test('a headset draws tracked hands only after the separate controller overlay', async () => {
+  const s = await controllerSession();
+  const hands = s.runtime.handsObject, light = new THREE.DirectionalLight();
+  s.scene.add(hands, light);
+  s.controller().aim(0);
+  s.hand(-0.1, 0, 0.02).set(false);
+  const passes: string[] = [];
+  s.renderer.render = scene => {
+    if (scene === s.scene) {
+      assert.equal(hands.visible, false, 'no early hand to capture in a glass guide');
+      passes.push('app');
+    } else if (scene.children.includes(s.runtime.controllersObject)) passes.push('controller');
+    else {
+      assert.ok(scene.children.includes(hands) && hands.visible);
+      assert.ok(scene.children.includes(light));
+      passes.push('hands');
+    }
+  };
+  s.frame();
+  assert.deepEqual(passes, ['app', 'controller', 'hands']);
+  assert.ok(hands.visible && hands.parent === s.scene && light.parent === s.scene);
   await s.runtime.exitXR();
 });
 

@@ -130,7 +130,13 @@ export class HandVisual extends THREE.Group {
   }
   updateMeshes(surfaces: MeshDrawSurface[], panel: PanelFrame): void {
     if (!this.meshVisual && !surfaces.length) return;
-    if (!this.meshVisual) { this.meshVisual = new HandMeshVisual(); this.meshVisual.visible = this.displayMesh; this.meshVisual.setViewStyle(this.meshStyle()); this.add(this.meshVisual); }
+    if (!this.meshVisual) {
+      this.meshVisual = new HandMeshVisual();
+      this.meshVisual.renderOrder = this.renderOrder; // A nested Group starts its own sort key.
+      this.meshVisual.visible = this.displayMesh;
+      this.meshVisual.setViewStyle(this.meshStyle());
+      this.add(this.meshVisual);
+    }
     this.meshVisual.update(surfaces, panel, this.style);
     // The mesh shows itself when it has surfaces; a viewer's Display choice still hides it.
     if (!this.displayMesh) this.meshVisual.visible = false;
@@ -140,6 +146,9 @@ export class HandVisual extends THREE.Group {
   constructor(style: Partial<HandVisualStyle> = {}) {
     super();
     this.name = 'app-hands';
+    // Three sorts transparent draws by group first, then mesh. Reserve the last finite group
+    // above all UI overlays; the existing mesh orders put the depth clear before every part.
+    this.renderOrder = Number.MAX_VALUE;
     this.style = { ...DEFAULT_HAND_STYLE, ...style };
     this.baseStyle = { ...this.style, jointColor: new THREE.Color(this.style.jointColor), boneColor: new THREE.Color(this.style.boneColor) };
     const mat = (color: THREE.ColorRepresentation, roughness: number) =>

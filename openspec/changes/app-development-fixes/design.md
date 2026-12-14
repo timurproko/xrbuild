@@ -238,6 +238,9 @@ event, a run update) found no selected project and drew an empty detail pane and
    the current target and scissor, so it is per eye in stereo and inside the Render passes' targets.
 3. **Opt-out.** `RuntimeOptions.handsOverScene: false` / `handsObject.overScene = false` hides the clear mesh, so hands
    depth-test against the scene. Not a panel setting: it is the app's design choice, not a viewer's display choice.
+4. **Overlay order.** Three sorts transparent groups before individual meshes. Reserve the final group for both the
+   skeleton and its nested skin, so UI overlays finish before the hand's own depth clear in each eye. When a headset
+   draws a separate uncropped ray or controller pass, defer the hand until that pass finishes, retaining scene lighting.
 
 # 10. Guide bar, glass card and glass colour
 

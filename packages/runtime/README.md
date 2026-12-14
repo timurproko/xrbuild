@@ -73,9 +73,10 @@ keep the folder. Packages accept the usual model, image, HDR, audio, video and f
 
 ## Hands over the scene
 
-Tracked hands are the top layer of every frame: their parts draw after the scene (highest render order, transparent
-pass) behind a depth clear, so app geometry, UI and effects never cut a finger, while the hand mesh still hides its own
-far side. This holds in each stereo eye and with the Render settings' passes. The clear turns depth writes on first:
+Tracked hands draw last in each eye, after scene geometry, glass guides and other UI overlays. The hand group and
+its nested skin share the final transparent layer. In a headset with a separate controller or ray pass, the hands
+wait until that pass finishes too. A fresh depth buffer keeps panels from cutting a finger while the hand mesh
+still hides its own far side, including with the Render settings' passes. The clear turns depth writes on first:
 WebGL skips a depth clear while they are masked off, which an app's last transparent object (`depthWrite: false`) leaves.
 
 An app that wants the scene to occlude its hands (a hand reaching behind an object is hidden by it) passes

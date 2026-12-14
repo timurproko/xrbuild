@@ -70,6 +70,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 10.1 Enable depth writes before the hands' depth clear so it works after any app material.
 - [x] 10.2 Add `handsOverScene` / `handsObject.overScene` for apps that want scene occlusion.
 - [x] 10.3 Document the layer and cover the masked-depth clear and the opt-out in tests.
+- [x] 10.4 Reserve the last drawing layer for tracked hands after UI and headset overlays, and verify ordering and fresh depth for both eyes.
 
 ## 11. Item 10: a standard instruction bar, content card and gesture icons in the UI Kit
 
