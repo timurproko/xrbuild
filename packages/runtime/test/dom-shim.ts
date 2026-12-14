@@ -25,6 +25,9 @@ class FakeContext2d {
   strokeRect() {}
   moveTo() {}
   lineTo() {}
+  clip() {}
+  fillRect() {}
+  createLinearGradient() { return { addColorStop() {} }; }
 }
 
 class FakeCanvas {

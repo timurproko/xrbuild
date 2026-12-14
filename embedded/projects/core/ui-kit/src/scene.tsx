@@ -18,7 +18,7 @@ const GUIDE_STEPS = [
   { label: 'Rotate', text: 'Turn the molecule to see its linker', icon: Rotate },
   { label: 'Pinch', text: 'Pick up the drug and place it', icon: Pinch },
 ] as const;
-const GUIDE_AT: [number, number, number] = [0, -0.124, 0.04];
+const GUIDE_AT: [number, number, number] = [0, -0.0665, 0.002];
 
 /** The middle row (round button, trackball, dial) shares one title line under its centres. */
 const MIDDLE_TITLE = 0.05;
@@ -135,7 +135,7 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
     <GuideBar label={step.label} text={step.text} icon={step.icon} detail={'detail' in step ? step.detail : undefined} next
       progress={guide !== null && 'progress' in step ? Math.min(1, progress) : null} shown={guide !== null} position={GUIDE_AT}
       onNext={() => { setGuide(((guide ?? 0) + 1) % GUIDE_STEPS.length); setProgress(0); }} />
-    <GlassCard title="Glass card" text="A frosted block for an app's own content: a title, a body that wraps to the card, and actions along its bottom. The scene shows through, blurred, in its own colours."
+    <GlassCard title="Glass card" text="A block for an app's own content on the Board's surface: a bold title, a body that wraps to the card, and the kit's buttons along its bottom."
       actions={['Close', 'Got it']} position={[0, 0.01, 0.08]} visible={cardOpen} interactive={cardOpen} onAction={() => setCardOpen(false)} />
   </>;
 }

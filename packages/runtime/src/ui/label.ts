@@ -18,6 +18,8 @@ export interface LabelOptions extends ThemeOptions {
   tracking?: number;
   /** draw the text in capitals (the given text is kept as is) */
   uppercase?: boolean;
+  /** distance between lines, in ems (default 1.3) */
+  lineHeight?: number;
 }
 
 const FONT_PX = 64;  // canvas pixels per font size (about 2x the panel's pixel density)
@@ -40,7 +42,7 @@ export class Label extends THREE.Object3D {
   constructor(text: string, options: LabelOptions = {}) {
     super();
     this.options = options;
-    this.o = { size: 0.011, weight: 600, align: 'center', tracking: 0, uppercase: false, ...options, color: options.color ?? (options.tone === 'onCap' ? onCapColor(defaultTheme) : options.tone === 'muted' ? COLORS.muted : COLORS.text) };
+    this.o = { size: 0.011, weight: 600, align: 'center', tracking: 0, uppercase: false, lineHeight: 1.3, ...options, color: options.color ?? (options.tone === 'onCap' ? onCapColor(defaultTheme) : options.tone === 'muted' ? COLORS.muted : COLORS.text) };
     this.color = this.o.color;
     this.explicitColor = options.color;
     this.texture.colorSpace = THREE.SRGBColorSpace;
@@ -77,7 +79,7 @@ export class Label extends THREE.Object3D {
     const font = `${this.o.weight} ${FONT_PX}px ${this.theme.typography.family}`;
     ctx.font = font;
     const lines = (this.o.uppercase ? text.toUpperCase() : text).split('\n');
-    const lineH = FONT_PX * 1.3, track = this.o.tracking * FONT_PX;
+    const lineH = FONT_PX * this.o.lineHeight, track = this.o.tracking * FONT_PX;
     // Tracked text is set letter by letter (canvas letterSpacing is not available everywhere).
     const measure = (line: string) => track ? [...line].reduce((sum, ch) => sum + ctx.measureText(ch).width, 0) + track * Math.max(0, [...line].length - 1) : ctx.measureText(line).width;
     const width = Math.max(1, ...lines.map(measure)) + 8;
