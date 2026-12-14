@@ -36,6 +36,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 5.2 Press and release interaction targets with the primary button only, including chorded releases.
 - [x] 5.3 Report named button presses and releases through `runtime.onMouseButton`, chords included, and export the types.
 - [x] 5.4 Document mouse buttons in the runtime README and cover them in runtime tests.
+- [x] 5.5 Press targets on a chorded left press, report buttons released off the canvas, and report a real mouse only.
 
 ## 6. Item 5: switch side labels are smaller, regular-weight and muted text that never changes with the switch state
 

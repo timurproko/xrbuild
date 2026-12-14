@@ -16,8 +16,25 @@ name, including buttons pressed or released while another is held.
 - **WHEN** the user presses the right or middle button over an interaction target
 - **THEN** the target is neither pressed nor released
 
+#### Scenario: A button released off the app is reported
+
+- **GIVEN** the user pressed the right button over the app
+- **WHEN** the user releases it outside the app surface
+- **THEN** listeners hear a right `up` and no button stays held
+
+#### Scenario: Only a real mouse reports buttons
+
+- **WHEN** a touch or pen pointer presses and releases over the app
+- **THEN** no mouse button events are reported
+
 #### Scenario: Chorded buttons are reported
 
 - **GIVEN** the left button is held
 - **WHEN** the user presses and releases the right button
 - **THEN** listeners hear right `down` and `up` with left still listed as held
+
+#### Scenario: A chorded left press presses UI
+
+- **GIVEN** the right button is held over an interaction target
+- **WHEN** the user presses and releases the left button
+- **THEN** the target is pressed and then released

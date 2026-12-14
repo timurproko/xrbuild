@@ -111,6 +111,10 @@ event, a run update) found no selected project and drew an empty detail pane and
 3. **App API.** `MouseButtonTracker` diffs each pointer event's `buttons` mask, so chorded presses (sent as moves) are
    reported. `Runtime.onMouseButton` emits `{ type, button, buttons, u, v, ray, event }` for real-mouse events that
    Mouse input accepts; cancel releases everything held. `mouseButtonsOf` and the event types are exported.
+4. **Review fixes.** The interactor tracks the real mouse's primary button in moves too, so a chorded left press takes
+   a target and a chorded release ends it; hand-derived pointers still press through pointerdown only. While an app
+   button is held, the runtime hears `pointerup`/`pointercancel` on the document (capture phase), so a release off the
+   canvas is reported. Touch and pen pointers keep their interaction route but report no mouse buttons.
 
 ## Risks / Trade-offs
 
