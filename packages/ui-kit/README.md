@@ -173,6 +173,12 @@ three of the kit's pill buttons along its bottom. `new GlassCard({ title, text, 
 to its text unless given a `height`. Its surface takes input, so nothing behind it reacts through it. Labels take
 `tracking` (extra letter space in ems), `uppercase` and `lineHeight` (in ems) for the same styles elsewhere.
 
+Text always uses the theme's family (Segoe UI by default). A canvas draws with the face the page has loaded at that
+moment, and Chromium, so also the desktop host, loads a Windows system font only when something first uses it. So the
+first draw could fall back to another face, often a narrow one, and keep it. The kit therefore asks the page for its
+family at the weights it uses (an invisible element). Once the real face arrives, it draws every live Label again and
+wraps GlassCard and GuideBar text again (`kit-font.ts`).
+
 `robotHead(size)` builds the Trackball's robot model alone, facing +Z, without interaction or sound (e.g. for an app's 3D icon).
 
 `control.setEnabled(false)` greys it out (colours toward a grey, nothing turns see-through), drops any press or grab in progress (the core releases its

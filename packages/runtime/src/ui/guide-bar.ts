@@ -10,6 +10,7 @@ import { PokeTarget, type Interactor } from '../index.ts';
 import { Control, sourceOf, type InputSource } from './control.ts';
 import { Icon } from './icon.ts';
 import { Label } from './label.ts';
+import { onKitFontChange } from './kit-font.ts';
 import { play } from './sound.ts';
 import { COLORS, approach } from './theme.ts';
 import { resolveUiKitTheme, type ThemeOptions, type UiKitThemeSelection } from './visual-theme.ts';
@@ -51,8 +52,8 @@ export const GUIDE_COLORS = Object.freeze({ glassTop: '#ffffff', glassMid: '#e2e
 const H = GUIDE_BAR_HEIGHT, R = H / 2;
 /** The Next button: a flat accent disc in the bar's right end, concentric with it. */
 const NEXT_R = 0.0145, CHEVRON_HIT = 0.014, ICON = 0.017, GAP = 0.009;
-/** The progress channel: 2.6 mm tall, along the lower inside of the bar, under the text. */
-const FILL_H = 0.0026, FILL_BOTTOM = 0.0048;
+/** The progress channel: 3 mm tall, along the lower inside of the bar, under the text; its track clearly visible. */
+const FILL_H = 0.003, FILL_BOTTOM = 0.0046, TRACK_OPACITY = 0.24;
 const DETAIL_SIZE = 0.0082, DETAIL_GAP = 0.006, DETAIL_PAD = 0.014, DETAIL_RADIUS = 0.014;
 /** Canvas pixels per metre for the glass textures; the shadow's margin around the pane. */
 const PX_PER_M = 4800, SHADOW_M = 0.012;
@@ -166,6 +167,7 @@ export class GuideBar extends Control {
   private readonly sentence: Label;
   private readonly textGroup = new THREE.Group();
   private released = false;
+  private readonly offFont: () => void;
   private readonly fill: { root: THREE.Group; track: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; bar: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; width: number };
   private readonly detailSheet = new THREE.Group();
   /** the detail's pane and text, rebuilt when the detail text changes */
@@ -214,7 +216,7 @@ export class GuideBar extends Control {
     // Progress: a rounded channel along the lower inside, from the text's left edge to the right controls.
     const fillLeft = -w / 2 + (this.content.icon?.length ? H : R), fillRight = this.chevronButton.position.x - 0.012;
     const fillW = Math.max(0.02, fillRight - fillLeft), flat = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
-    const track = new THREE.Mesh(roundedRect(fillW, FILL_H), flat('#141a26', 0.12));
+    const track = new THREE.Mesh(roundedRect(fillW, FILL_H), flat('#2a3a5c', TRACK_OPACITY));
     const bar = new THREE.Mesh(roundedRect(FILL_H, FILL_H), flat(this.accent, 1));
     bar.position.z = 0.0001;
     track.userData.keepLook = bar.userData.keepLook = true;
@@ -234,6 +236,8 @@ export class GuideBar extends Control {
     this.chevronTarget = this.target(new PokeTarget(this.chevronButton, { inside: (x, y) => Math.hypot(x, y) < CHEVRON_HIT, top: 0.003, travel: 0.003 }));
     this.listen(this.chevronTarget, (e) => { if (e.type === 'start') this.toggle(sourceOf(e.source)); });
     this.layout();
+    // The detail's lines were measured with the face the page had then; wrap them again once the real face arrives.
+    this.offFont = onKitFontChange(() => { if (this.detail) { this.disposeDetail(); this.layout(); } });
     this.isShown = !!options.shown;
     this.shown = this.isShown ? 1 : 0;
     this.visible = this.isShown;
@@ -248,6 +252,7 @@ export class GuideBar extends Control {
   override dispose(): void {
     if (this.released) return;
     this.released = true;
+    this.offFont();
     this.disposeDetail();
     disposePane(this.pane);
     for (const mesh of [this.disc, this.fill.track, this.fill.bar] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[]) {
@@ -339,7 +344,7 @@ export class GuideBar extends Control {
         this.fill.bar.geometry = roundedRect(target, FILL_H);
       }
       this.fill.bar.position.x = -this.fill.width / 2 + (this.fill.bar.geometry.userData.width as number) / 2;
-      this.fill.track.material.opacity = 0.12 * s; this.fill.bar.material.opacity = s * dim;
+      this.fill.track.material.opacity = TRACK_OPACITY * s; this.fill.bar.material.opacity = s * dim;
     }
     // Detail: rises out of the bar.
     this.open = approach(this.open, this.expanded && this.isShown ? 1 : 0, dt, 14);

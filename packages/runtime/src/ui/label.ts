@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { COLORS } from './theme.ts';
 import { VisualResources } from './resources.ts';
+import { useKitFont, watchKitText } from './kit-font.ts';
 import { defaultTheme, onCapColor, registerVisualStyle, resolveUiKitTheme, setVisualComposition, styleMesh, type ThemeOptions, type UiKitThemeSelection } from './visual-theme.ts';
 
 export interface LabelOptions extends ThemeOptions {
@@ -37,6 +38,7 @@ export class Label extends THREE.Object3D {
   private color: string;
   private explicitColor?: string;
   private readonly resources = new VisualResources();
+  private readonly unwatch: () => void;
 
   private readonly options: LabelOptions;
   constructor(text: string, options: LabelOptions = {}) {
@@ -57,6 +59,8 @@ export class Label extends THREE.Object3D {
     }, discard() {} }) });
     this.mesh.raycast = () => {};  // text never takes the mouse from the control under it
     this.add(this.mesh);
+    // Drawn again once the font's real face has loaded (kit-font.ts): a first draw may use a fallback face.
+    this.unwatch = watchKitText(this);
     this.set(text);
     this.resources.capture(this);
     if (options.theme) this.setTheme(options.theme);
@@ -64,7 +68,10 @@ export class Label extends THREE.Object3D {
 
   setTheme(theme: UiKitThemeSelection): void { if (resolveUiKitTheme(theme) !== this.theme) this.resources.setTheme(theme); }
 
-  dispose(): void { this.resources.dispose(); this.removeFromParent(); }
+  dispose(): void { this.unwatch(); this.resources.dispose(); this.removeFromParent(); }
+
+  /** Draws the text again with the same content (its font's face arrived). */
+  redrawText(): void { this.draw(this.text, this.color, true); }
 
   set(text: string, color?: string): void {
     if (color !== undefined) this.explicitColor = color;
@@ -77,6 +84,7 @@ export class Label extends THREE.Object3D {
     this.color = color;
     const ctx = this.canvas.getContext('2d')!;
     const font = `${this.o.weight} ${FONT_PX}px ${this.theme.typography.family}`;
+    useKitFont(this.theme.typography.family);
     ctx.font = font;
     const lines = (this.o.uppercase ? text.toUpperCase() : text).split('\n');
     const lineH = FONT_PX * this.o.lineHeight, track = this.o.tracking * FONT_PX;

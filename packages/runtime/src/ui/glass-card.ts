@@ -9,6 +9,7 @@ import { Button } from './button.ts';
 import { Control } from './control.ts';
 import { wrapText } from './guide-bar.ts';
 import { Label } from './label.ts';
+import { onKitFontChange } from './kit-font.ts';
 import { material, roundedBox } from './theme.ts';
 import { defaultTheme, setVisualComposition, styleMesh, type ThemeOptions } from './visual-theme.ts';
 
@@ -36,6 +37,8 @@ export class GlassCard extends Control {
   private readonly body: Label;
   private readonly blocker: PokeTarget;
   private readonly offActions: (() => void)[];
+  private text: string;
+  private readonly offFont: () => void;
 
   constructor(options: GlassCardOptions) {
     super(options.title, 0);
@@ -67,13 +70,16 @@ export class GlassCard extends Control {
     this.blocker.tuning = { pokeMargin: 0 };
     this.offActions = this.actions.map((button, index) => button.subscribe('click', (e) => this.emit('action', { index, text: labels[index], source: e.source })));
     this.visuals.capture(this);
+    this.text = options.text;
+    // Lines were measured with the face the page had then; once the real face arrives they are wrapped again.
+    this.offFont = onKitFontChange(() => this.setText(this.text));
     if (options.theme) this.setTheme(options.theme);
   }
 
   /** Replaces the body text (wrapped to the card; the card keeps its size). */
-  setText(text: string): void { this.body.set(wrapText(text, this.width - 2 * PAD, CARD_TYPE.body, this.theme.typography.family, CARD_TYPE.bodyWeight).join('\n')); }
+  setText(text: string): void { this.text = text; this.body.set(wrapText(text, this.width - 2 * PAD, CARD_TYPE.body, this.theme.typography.family, CARD_TYPE.bodyWeight).join('\n')); }
 
-  override dispose(): void { for (const off of this.offActions) off(); super.dispose(); for (const button of this.actions) button.dispose(); }
+  override dispose(): void { this.offFont(); for (const off of this.offActions) off(); super.dispose(); for (const button of this.actions) button.dispose(); }
 
   attach(object: THREE.Object3D): this;
   attach(interactor: Interactor): this;

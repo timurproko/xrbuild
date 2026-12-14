@@ -176,6 +176,18 @@ event, a run update) found no selected project and drew an empty detail pane and
 - `pendingInstall` is written before the first copy is swapped and the record after each swap, so a failure partway
   (a copy in use) still installs, unfrozen if needed, on the next Rebuild.
 
+# 10b. Kit text in the kit font
+
+1. **Cause.** Labels draw their canvas text once. A canvas uses the face the page has loaded at that moment, and
+   Chromium (also the CEF desktop host) loads Windows system fonts such as Segoe UI on demand. An app that draws kit
+   text before any page text used the family can get a fallback face for good. The showcase's page text loads the
+   family first, so it never showed the problem. The device itself was not observed: a second host cannot run beside
+   the person's.
+2. **Fix** (`kit-font.ts`). The first text in a family adds an invisible element using it at 400, 600 and 700. A probe
+   is measured at intervals up to 5 s, at `document.fonts.ready` and on `loadingdone`. When the measurement changes,
+   every live Label is redrawn (held weakly) and listeners wrap again (GlassCard body, GuideBar detail).
+3. **Progress.** The channel is 3 mm with a 24% blue-grey track, so an empty or partial channel reads on the light pill.
+
 # 12. Rebuild brings out-of-date apps up to date
 
 1. **Which apps.** Live workspace apps with a valid manifest and a build script; bundled apps and embedded working

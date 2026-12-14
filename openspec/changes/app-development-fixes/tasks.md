@@ -95,3 +95,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 13.1 After the host steps, run each out-of-date workspace app's Rebuild, skip current ones and summarise failures.
 - [x] 13.2 Report apps that need Rebuild from the host status, show them in the status bar's indicator and dialog.
 - [x] 13.3 Update docs and OpenSpec, and cover the apps step, the indicator and the dialog in tests.
+
+## 14. Kit text always in the kit font, and a visible guide bar progress channel
+
+- [x] 14.1 Ask the page for the theme's family and redraw labels, and wrap card and bar text again, once its face arrives.
+- [x] 14.2 Strengthen the guide bar's progress track and channel so they read on the light pill.
+- [x] 14.3 Document it and cover the redraw in tests.
