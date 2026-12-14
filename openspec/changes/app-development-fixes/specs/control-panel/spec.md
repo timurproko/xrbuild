@@ -306,6 +306,25 @@ Active SHALL show saved project sections in layout order, with a drop hint for a
 - **THEN** the text stays at its original position, the check or Enter saves, and the cross or Escape cancels
 - **AND** the field aligns with both edges of the project cards, the name and actions have equal outer insets, and the rename hint stays hidden while editing
 
+### Requirement: A project moved to a section stays there or says why not
+
+A project dropped into a section SHALL show there at once and be saved, including when an earlier section change is still being saved. A move the panel cannot make SHALL return the project to its section with a visible notice naming the reason. A project whose folder is an active delivery live folder SHALL keep its folder: moving, archiving it or renaming its section is refused.
+
+#### Scenario: Two drops in a row
+
+- **WHEN** a person drops one app into a section and a second one before the first save has finished
+- **THEN** both apps stay in that section, their folders are moved and the placement survives a reload
+
+#### Scenario: A live delivery folder
+
+- **WHEN** a person drops an app whose folder holds an unexpired `.delivery-live` marker naming that folder into another section
+- **THEN** the folder is not moved, the app returns to its section and a Not moved notice says it is a live delivery folder and until when
+
+#### Scenario: A folder in use
+
+- **WHEN** the operating system refuses to rename the app's folder because another program holds it open
+- **THEN** the app returns to its section and the notice says another program is using the folder
+
 ### Requirement: Live run controls never flick back
 
 While an app runs, a change to a live control (Perspective camera, Render, Mouse, a UI Kit setting) SHALL show at once

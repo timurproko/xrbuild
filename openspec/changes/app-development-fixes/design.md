@@ -379,3 +379,14 @@ its input takes the label's measured type and position. Preset rows keep their o
 
 Inset the label rather than the heading so the editor fills the card width. Use the same inset for the actions and
 let the editor align its text to the label. Remove the heading's tooltip until the list renders the label again.
+
+# 35. Section moves that stay
+
+A layout save carries the revision of the saved layout and the server refuses a stale one. The page kept the old
+revision until the reload after a save finished, so a second drop inside that window was refused (409) and the reload
+put the card back. The page now queues layout saves: a queued change shows at once and is applied again to the
+reloaded layout, by section name, when its turn comes. A 409 becomes a notice (Not moved, with the server's reason)
+instead of the generic failure dialog. The server refuses, before changing anything, to move a project whose
+`.delivery-live` marker names its folder and has not expired (also on archive and on a section rename), and reports a
+folder the operating system will not rename as in use by another program. A layout object saved while queued (section
+menu actions) keeps its content and takes the fresh revision; after a refused earlier save it would retry that change.

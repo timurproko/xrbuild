@@ -207,3 +207,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 ## 35. Item 34: card-width section rename
 
 - [x] 35.1 Align the section editor with the cards, match the name and action insets without shifting the text, hide the rename hint while editing and re-pin the audited stylesheet.
+
+## 36. Item 35: a project dropped into a section stays there
+
+- [x] 36.1 Save section changes one after another on the current layout revision, so a drop made during an earlier save is kept.
+- [x] 36.2 Show a refused move as a notice with its reason, refuse to move an active delivery live folder and name a folder held by another program.
+- [x] 36.3 Cover the refusals with a logic test and the two-drop persistence and the notice with a browser test.

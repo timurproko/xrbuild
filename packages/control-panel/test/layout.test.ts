@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { applyLayout, archiveProject, LAYOUT_FILE, readLayout, removeEmptyProjectSection, unarchiveProject, validateLayout } from '../src/layout.ts';
-import { discoverArchived, discoverProjects } from '../src/projects.ts';
+import { discoverArchived, discoverProjects, MoveRefused } from '../src/projects.ts';
 
 test('layout rules: named, unique sections that can be folders; a project in at most one', () => {
   assert.equal(validateLayout({ sections: [] }), null);
@@ -196,4 +196,30 @@ test('archive is flat and unarchive returns a project to its section', async t =
   await unarchiveProject(ws, archived);
   assert.equal((await discoverProjects(ws)).find((p) => p.id === 'a')?.section, 'Demos');
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(ws, LAYOUT_FILE), 'utf8')).archivedFrom, {});
+});
+
+test('a live delivery folder keeps its path: a move, a section rename and archiving are refused with the reason', async t => {
+  const { ws, project } = await workspace(t);
+  await project('core/held');
+  await project('core/free');
+  const held = path.join(ws, 'projects/core/held'), marker = path.join(held, '.delivery-live');
+  const live = (folder: string, expiresAt: number) => fs.writeFile(marker, JSON.stringify({ version: 1, folder, expiresAt: new Date(expiresAt).toISOString() }));
+  await live(held, Date.now() + 3600000);
+  const move = async () => applyLayout(ws, { ...await readLayout(ws, await discoverProjects(ws)), sections: [{ name: 'core', items: [] }, { name: 'apps', items: ['free', 'held'] }] }, await discoverProjects(ws));
+  await assert.rejects(move, (error: Error) => error instanceof MoveRefused && /held cannot be moved: its folder is a live delivery folder until .+ Turn live delivery off/.test(error.message));
+  const folders = async () => (await discoverProjects(ws)).map(p => `${p.section}/${p.id}`).sort();
+  assert.deepEqual(await folders(), ['core/free', 'core/held'], 'refused before anything moved');
+  await assert.rejects(async () => applyLayout(ws, { ...await readLayout(ws, await discoverProjects(ws)), sections: [{ name: 'base', from: 'core', items: ['free', 'held'] }] }, await discoverProjects(ws)), MoveRefused);
+  await assert.rejects(async () => archiveProject(ws, (await discoverProjects(ws)).find(p => p.id === 'held')!), MoveRefused);
+  assert.deepEqual(await folders(), ['core/free', 'core/held']);
+  // Reordering inside its section moves no folder.
+  await applyLayout(ws, { ...await readLayout(ws, await discoverProjects(ws)), sections: [{ name: 'core', items: ['held', 'free'] }] }, await discoverProjects(ws));
+  assert.deepEqual((await readLayout(ws, await discoverProjects(ws))).sections, [{ name: 'core', items: ['held', 'free'] }]);
+  // An expired marker, or one that names another folder, holds nothing.
+  await live(held, Date.now() - 1000);
+  await move();
+  assert.deepEqual(await folders(), ['apps/free', 'apps/held']);
+  await fs.writeFile(path.join(ws, 'projects/apps/held/.delivery-live'), JSON.stringify({ version: 1, folder: held, expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+  await applyLayout(ws, { ...await readLayout(ws, await discoverProjects(ws)), sections: [{ name: 'core', items: ['held'] }, { name: 'apps', items: ['free'] }] }, await discoverProjects(ws));
+  assert.deepEqual(await folders(), ['apps/free', 'core/held']);
 });

@@ -872,13 +872,36 @@ function revealSection(index) {
   section.scrollIntoView({ block: 'nearest' });
 }
 
-/** Saves the layout (optimistically: the list shows it at once). */
-async function saveLayout(layout, revealIndex) {
-  state.layout = layout;
-  renderProjects();
+/**
+ * Saves the layout (optimistically: the list shows it at once). `change` is the new layout, or a function that makes
+ * it from a copy of the current one. Saves run one at a time: a change made while an earlier one is still being saved
+ * and reloaded shows at once and is saved after it, on the layout the server then holds. Sent early it carried the
+ * earlier revision, so the server refused it and the project went back. A refusal (409) says why in a notice and the
+ * list shows what the server kept.
+ */
+let layoutSaves = Promise.resolve(), layoutSavesPending = 0;
+function saveLayout(change, revealIndex, refusedTitle = 'Not saved') {
+  const queued = layoutSavesPending > 0;
+  const show = (fresh) => {
+    const layout = typeof change === 'function' ? change(cloneLayout()) : fresh ? { ...change, revision: state.layout.revision } : change;
+    state.layout = layout;
+    renderProjects();
+    return layout;
+  };
+  show(false);
   if (revealIndex !== undefined) revealSection(revealIndex);
-  try { await api('PUT', '/api/layout', layout); }
-  finally { await loadProjects(); }
+  layoutSavesPending++;
+  const run = layoutSaves.then(async () => {
+    try { await api('PUT', '/api/layout', queued ? show(true) : state.layout); }
+    catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 409) throw error;
+      console.error(error);
+      toast({ id: 'layout-refused', title: refusedTitle, message: error.message, tone: 'err', timeoutMs: 15000 });
+    }
+    finally { layoutSavesPending--; await loadProjects(); }
+  });
+  layoutSaves = run.catch(() => {});
+  return run;
 }
 
 const cloneLayout = () => ({ revision: state.layout.revision, sections: state.layout.sections.map((s) => ({ name: s.name, items: [...s.items] })), colors: { ...(state.layout.colors ?? {}) }, platformOrder: [...(state.layout.platformOrder ?? [])], platformOrders: structuredClone(state.layout.platformOrders ?? {}), ...(state.layout.platformSlots ? { platformSlots: [...state.layout.platformSlots] } : {}) });
@@ -981,18 +1004,23 @@ function wireSections(nav) {
       clearMarks();
       if (!t || !id) return;
       const index = Number(t.sec.dataset.sec);
-      const l = cloneLayout();
-      for (const s of l.sections) s.items = s.items.filter((x) => x !== id);
-      if (index >= 0) {
-        const items = l.sections[index].items;
-        let at = items.length;
-        if (t.over) {
-          const i = items.indexOf(t.over.dataset.id);
-          if (i >= 0) at = t.after ? i + 1 : i;
-        }
-        items.splice(at, 0, id);
-      }  // dropped on Unsorted: in no section
-      await saveLayout(l);
+      // By name: the section's position can change while an earlier move is saved (an emptied section goes away).
+      const into = index >= 0 ? state.layout.sections[index]?.name.toLowerCase() : null, beside = t.over?.dataset.id, after = t.after;
+      await saveLayout((l) => {
+        const section = into === null ? null : l.sections.find((s) => s.name.toLowerCase() === into);
+        if (into !== null && !section) return l;
+        for (const s of l.sections) s.items = s.items.filter((x) => x !== id);
+        if (section) {
+          const items = section.items;
+          let at = items.length;
+          if (beside) {
+            const i = items.indexOf(beside);
+            if (i >= 0) at = after ? i + 1 : i;
+          }
+          items.splice(at, 0, id);
+        }  // dropped on Unsorted: in no section
+        return l;
+      }, undefined, 'Not moved');
     }));
   });
 }

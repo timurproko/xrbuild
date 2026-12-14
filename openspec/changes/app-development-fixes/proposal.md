@@ -172,6 +172,12 @@ Restore the original section typography and spacing. Fit the rename field to the
 
 Align the rename field with the project cards, balance the space around the name and actions, and hide the rename hint while editing.
 
+### 35. A project dropped into a section stays there
+
+A second drop made while the first was still being saved went back to its old section: it was sent with the layout
+revision the first save had just replaced, so the server refused it. Save section changes one after another, show a
+refused move as a notice that says why, and refuse to move a folder that is an active delivery live folder.
+
 ## Capabilities
 
 ### New Capabilities
