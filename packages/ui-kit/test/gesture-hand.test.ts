@@ -86,6 +86,9 @@ test('without a model, or when it fails, the guide bar keeps its line icon; with
     const icon = (plain as unknown as { icon: Kit.Icon }).icon;
     assert.equal(icon.visible, true, 'the gesture\'s line icon');
     assert.equal((plain as unknown as { hand: unknown }).hand, null, 'no hand without a model');
+    plain.setProgress(1); plain.update(1);
+    assert.equal((plain as unknown as { check: Kit.Icon }).check.visible, true, 'line gesture becomes a line check');
+    assert.equal(plain.getObjectByName('GestureCheck'), undefined);
     plain.dispose();
 
     Kit.setGestureHandLoader(async () => { throw new Error('404'); });
@@ -118,6 +121,41 @@ test('without a model, or when it fails, the guide bar keeps its line icon; with
     bar.dispose();
     assert.equal(hand.parent, null, 'disposed with the bar');
   } finally { console.warn = quiet; Kit.setGestureHandLoader(null); Kit.setGestureHandModel(null); }
+});
+
+test('the model becomes a centred relief check without fading or moving its well', async () => {
+  Kit.setGestureHandLoader(async () => placeholderRig());
+  const bar = new Kit.GuideBar({ text: 'Wipe', gesture: 'wipe', handModel: 'rig', theme: 'glass', shown: true, progress: 0.99 });
+  try {
+    const { hand, check: line } = bar as unknown as { hand: Kit.GestureHand; check: Kit.Icon };
+    await settle(hand); bar.update(0.5);
+    const well = meshes(hand).find(m => m.geometry instanceof THREE.CircleGeometry)!;
+    const opacity = (well.material as THREE.Material).opacity;
+    const skin = meshes(hand).find(m => (m as THREE.SkinnedMesh).isSkinnedMesh)!.material as THREE.ShaderMaterial;
+    bar.setProgress(1); bar.hide(); bar.update(0.1);
+    const check = hand.getObjectByName('GestureCheck') as THREE.Mesh<THREE.ExtrudeGeometry, THREE.ShaderMaterial>;
+    assert.ok(check.visible && !line.visible);
+    assert.equal(check.parent, well.parent);
+    assert.equal(check.position.x, well.position.x); assert.equal(check.position.y, well.position.y);
+    assert.ok(check.geometry instanceof THREE.ExtrudeGeometry);
+    const size = new THREE.Box3().setFromObject(check).getSize(new THREE.Vector3());
+    assert.ok(size.x > hand.size * 0.5 && size.x < hand.size * 0.8 && size.z > 0.001);
+    assert.equal(check.material.fragmentShader, skin.fragmentShader);
+    for (const key of ['uColor', 'uRim', 'uLight']) assert.equal(check.material.uniforms[key], skin.uniforms[key]);
+    assert.equal(check.material.blending, skin.blending);
+    assert.equal(check.material.uniforms.uOpacity.value, 0.5); assert.equal(skin.uniforms.uOpacity.value, 0.5);
+    assert.equal((well.material as THREE.Material).opacity, opacity);
+    bar.update(0.1); bar.update(1.19);
+    assert.ok(bar.isShown && check.visible && !line.visible);
+    assert.equal(check.rotation.y, 0); assert.equal(check.material.uniforms.uOpacity.value, 1);
+    assert.equal(skin.uniforms.uOpacity.value, 0); assert.equal((well.material as THREE.Material).opacity, opacity);
+    bar.update(0.02); assert.equal(bar.isShown, false);
+    bar.update(0.05); assert.ok(check.material.uniforms.uOpacity.value < 1);
+    bar.setProgress(null); bar.show(); bar.update(0.5); assert.equal(check.visible, false);
+    let released = 0;
+    check.geometry.addEventListener('dispose', () => released++); check.material.addEventListener('dispose', () => released++);
+    bar.dispose(); bar.dispose(); assert.equal(released, 2);
+  } finally { bar.dispose(); Kit.setGestureHandLoader(null); }
 });
 
 test('the actual skinned pose stays continuous through holds, turns, clip boundaries and a new view', async () => {

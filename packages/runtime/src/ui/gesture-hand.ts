@@ -10,6 +10,7 @@
 // takes a skeleton clone, one draw call per eye, no lights and no textures.
 import * as THREE from 'three';
 import { COLORS } from './theme.ts';
+import { gestureCheck } from './gesture-check.ts';
 
 export type GestureName = 'press' | 'wipe' | 'grab' | 'rotate' | 'pinch';
 export const GESTURE_NAMES: readonly GestureName[] = Object.freeze(['press', 'wipe', 'grab', 'rotate', 'pinch']);
@@ -220,6 +221,8 @@ export class GestureHand extends THREE.Group {
   private readonly options: GestureHandOptions;
   private readonly material: THREE.ShaderMaterial;
   private readonly lensGroup = new THREE.Group();
+  private check?: ReturnType<typeof gestureCheck>;
+  private completion = 0;
   private readonly lens: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial> | null = null;
   private readonly edge: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> | null = null;
   private readonly lensStyle: GestureHandLens;
@@ -261,8 +264,20 @@ export class GestureHand extends THREE.Group {
     this.edgeOpacity = dark ? 0.55 : 0.5;
     if (this.lensStyle !== 'none') {
       const r = this.size / 2;
-      // 'inset': a faint shade of the ink sunk into the glass, lit along its lower rim like a pressed well; 'dark': a lens.
-      this.lens = new THREE.Mesh(new THREE.CircleGeometry(r, 48), new THREE.MeshBasicMaterial({ color: dark ? LENS_INK : COLORS.well, transparent: true, opacity: this.lensOpacity, depthWrite: false }));
+      // A film of frost with a lit lower rim separates the blue relief from a dark transmitted scene.
+      this.lens = new THREE.Mesh(new THREE.CircleGeometry(r, 64), new THREE.MeshBasicMaterial({ color: dark ? LENS_INK : COLORS.well, transparent: true, opacity: this.lensOpacity, depthWrite: false }));
+      if (!dark) {
+        // Feather the circular lip in screen pixels so the same well stays smooth in both eyes.
+        this.lens.material.onBeforeCompile = shader => {
+          shader.vertexShader = '#define USE_UV\n' + shader.vertexShader;
+          shader.fragmentShader = '#define USE_UV\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
+            vec2 p = vUv * 2.0 - 1.0;
+            float r = length(p), aa = max(fwidth(r), 1e-5);
+            float lip = 1.0 - smoothstep(0.0, aa, abs(1.0 - aa - r));
+            diffuseColor.a *= (1.0 - smoothstep(1.0 - aa, 1.0, r)) * (0.78 - p.y * 0.17 + lip * 0.65);
+            #include <opaque_fragment>`);
+        };
+      }
       const edge = dark ? new THREE.RingGeometry(r - 0.0005, r, 64) : new THREE.RingGeometry(r - 0.0004, r, 64, 1, Math.PI * 1.08, Math.PI * 0.84);
       this.edge = new THREE.Mesh(edge, new THREE.MeshBasicMaterial({ color: dark ? options.color ?? COLORS.accent : COLORS.text, transparent: true, opacity: this.edgeOpacity, depthWrite: false }));
       this.edge.position.z = 0.0001;
@@ -286,23 +301,49 @@ export class GestureHand extends THREE.Group {
   /** The hand and lens opacity (the bar's fade). */
   set opacity(value: number) {
     this.opacityValue = value;
-    this.material.uniforms.uOpacity.value = value;
-    if (this.lens) this.lens.material.opacity = this.lensOpacity * value;
+    this.material.uniforms.uOpacity.value = value * (1 - this.completion);
+    if (this.check) this.check.material.uniforms.uOpacity.value = value * this.completion;
+    if (this.lens) this.lens.material.opacity = (this.lensStyle === 'inset' && this.material.uniforms.uLight.value ? 0.5 : this.lensOpacity) * value;
     if (this.edge) this.edge.material.opacity = this.edgeOpacity * value;
   }
   get opacity() { return this.opacityValue; }
 
+  /** Crossfade only the contents of the well; the glass and rim stay at the sheet's opacity. */
+  setCompletion(value: number): void {
+    value = THREE.MathUtils.clamp(value, 0, 1);
+    if (value === this.completion) return;
+    this.completion = value;
+    if (!this.check) {
+      this.check = gestureCheck(this.size, this.material);
+      this.lensGroup.add(this.check);
+    }
+    this.holder.visible = value < 1;
+    this.check.visible = value > 0;
+    this.check.rotation.y = reducedMotion() ? 0 : (value - 1) * 0.32;
+    this.opacity = this.opacityValue;
+  }
+
   /**
    * The surface the hand sits on: false (default) dark or clear glass, where it glows (additive); true light glass, where
-   * it is a tinted see-through body with a deeper silhouette, so it keeps its contrast. The inset well darkens a touch less.
+   * it is a tinted body with a deeper silhouette, against the inset's light film of frost.
    */
   setLightSurface(light: boolean): void {
     this.material.uniforms.uLight.value = light ? 1 : 0;
+    if (this.lensStyle === 'inset' && this.lens && this.edge) {
+      this.lens.material.color.set(light ? COLORS.text : COLORS.well);
+      this.edge.visible = !light; // on light glass the inset itself carries the bright lip
+    }
+    this.opacity = this.opacityValue;
     const blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
     if (this.material.blending !== blending) {
       this.material.blending = blending;
       this.material.side = light ? THREE.FrontSide : THREE.DoubleSide;
       this.material.needsUpdate = true;
+      if (this.check) {
+        this.check.material.blending = blending;
+        this.check.material.side = this.material.side;
+        this.check.material.needsUpdate = true;
+      }
     }
   }
 
@@ -488,7 +529,7 @@ export class GestureHand extends THREE.Group {
     this.rig?.mixer.stopAllAction();
     if (this.rig) this.rig.mixer.uncacheRoot(this.rig.mixer.getRoot());
     this.material.dispose();
-    for (const mesh of [this.lens, this.edge]) { mesh?.geometry.dispose(); mesh?.material.dispose(); }
+    for (const mesh of [this.lens, this.edge, this.check]) { mesh?.geometry.dispose(); mesh?.material.dispose(); }
     this.removeFromParent();
   }
 }

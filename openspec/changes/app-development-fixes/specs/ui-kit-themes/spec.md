@@ -7,7 +7,7 @@ The UI Kit SHALL provide a slim guide bar of the Board's frosted glass that apps
 #### Scenario: An instruction with progress
 
 - **WHEN** an app shows a guide bar with a label, a text, a gesture icon and progress 0.5
-- **THEN** the small tracked accent eyebrow sits over the larger instruction in the kit font and the rounded track spans the text column, with balanced outer padding and clear space below the sentence
+- **THEN** the small tracked accent eyebrow sits over the larger instruction in the kit font and the rounded track is centred under the centred instruction at about half its width, with balanced outer padding and clear space below the sentence
 - **AND** the subtly shaded accent fill eases from the left to half the track without a glowing tip
 
 #### Scenario: Changing the instruction
@@ -43,7 +43,12 @@ The UI Kit SHALL provide a slim guide bar of the Board's frosted glass that apps
 #### Scenario: Light frosted bar
 
 - **WHEN** the glass theme draws the default light bar next to a welcome card in a dark or bright stereo scene
-- **THEN** both eyes see the same family of pale tint, soft blur, rounded corners and thin edge highlight, with legible dark ink on the bar
+- **THEN** both eyes see the same pale tint, transmission, blur and edge highlight without an extra opaque wash, and the instruction contrasts with the scene
+
+#### Scenario: An object crosses the instruction
+
+- **WHEN** scene geometry, including transparent objects, passes closer to either eye than the guide bar
+- **THEN** the default overlay draws the bar last over the blurred scene without depth cuts, while `overlay: false` retains normal scene occlusion
 
 #### Scenario: Released once
 
@@ -130,6 +135,11 @@ rotate or pinch. The guide bar SHALL show the gesture as a close-up filling a sh
 ### Requirement: Guide completion stays visible before dismissal
 
 At full progress a shown guide bar SHALL finish its transition to a check, hold the fully visible check for `completeHold` seconds (default 1.2), then start an eased exit and notify `complete` / `onComplete` once. The hold SHALL belong to the component, not an app timer.
+
+#### Scenario: The gesture becomes a check
+
+- **WHEN** a model gesture reaches full progress
+- **THEN** a generated rounded 3D check with the hand's colour and rim shading replaces it at the centre of the same stationary glass well; a line gesture instead becomes a matching line check
 
 #### Scenario: An app hides on completion
 

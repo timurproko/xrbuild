@@ -100,7 +100,7 @@ test('guide bar: the progress fills within the instruction column, eased, and hi
   assert.ok(filled.max.y - filled.min.y >= 0.0035, 'a clearly visible capsule, not a hairline');
   const track = new THREE.Box3().setFromObject(meter.root.children[0]);
   const { textGroup, icon } = bar as unknown as { textGroup: THREE.Group; icon: Kit.Icon };
-  assert.ok(Math.abs(track.min.x - textGroup.position.x) < 1e-6, 'track and instruction start together');
+  assert.ok(Math.abs(track.getCenter(new THREE.Vector3()).x - textGroup.position.x) < 1e-6, 'track and instruction share a centre');
   assert.ok(track.min.x > icon.position.x + 0.016, 'the entire hand slot stays clear');
   assert.ok(Math.abs(filled.min.x - track.min.x) < 1e-6);
   assert.ok(Math.abs(filled.max.x - (track.min.x + track.max.x) / 2) < 0.0003);
@@ -127,10 +127,17 @@ test('the type and progress form one centred stack as the eyebrow, detail and me
     const top = label ? verb.getWorldPosition(new THREE.Vector3()).y + Kit.GUIDE_TYPE.label * 0.375
       : sentence.getWorldPosition(new THREE.Vector3()).y + Kit.GUIDE_TYPE.text / 2;
     assert.ok(Math.abs(top + track.min.y) < 0.002, 'top and bottom margins match within the optical correction');
-    assert.ok(Math.abs(track.min.x - sentence.getWorldPosition(new THREE.Vector3()).x) < 1e-6);
+    const centre = track.getCenter(new THREE.Vector3()).x;
+    assert.ok(Math.abs(centre - new THREE.Box3().setFromObject(sentence).getCenter(new THREE.Vector3()).x) < 1e-6);
+    const right = label ? bar.chevronButton.position.x - 0.011 : bar.width / 2;
+    assert.ok(Math.abs(centre - (-bar.width / 2 + 0.038 + right) / 2) < 1e-6, 'centred in the space beside the well');
     assert.ok(track.max.y + 0.003 < sentence.getWorldPosition(new THREE.Vector3()).y - Kit.GUIDE_TYPE.text / 2);
-    assert.ok(label ? track.max.x < bar.chevronButton.position.x - 0.011 : track.max.x > bar.chevronButton.position.x - 0.001);
+    assert.ok(track.max.x < right);
   }
+  bar.setContent({ text: 'A longer instruction for measuring the capsule', gesture: 'wipe' }); frame(50);
+  const width = (object: THREE.Object3D) => new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3()).x;
+  const ratio = width(meter.root.children[0]) / width(sentence);
+  assert.ok(ratio > 0.4 && ratio < 0.55, `short track (${ratio})`);
   bar.setContent({ text: 'Start' }); bar.setProgress(null); frame(50);
   assert.ok(Math.abs(sentence.getWorldPosition(new THREE.Vector3()).y) < 0.001);
   bar.dispose();
@@ -226,8 +233,8 @@ test('guide bar: everything it builds, the hidden base labels included, is relea
 
 test('the card and the bar draw their surface as the theme draws the Board, in every theme', () => {
   for (const theme of ['default', 'accent', 'glass', 'hardware'] as const) {
-    const bar = new Kit.GuideBar({ text: 'Hello', detail: 'More', shown: true, theme, tone: 'dark' });
-    const light = new Kit.GuideBar({ text: 'Hello', shown: true, theme });
+    const bar = new Kit.GuideBar({ text: 'Hello', detail: 'More', shown: true, theme, tone: 'dark', overlay: false });
+    const light = new Kit.GuideBar({ text: 'Hello', shown: true, theme, overlay: false });
     const card = new Kit.GlassCard({ title: 'Title', text: 'Body', actions: ['Later', 'OK'], theme });
     const board = new Kit.Board({ width: 0.2, height: 0.1, theme });
     bar.toggle(); bar.update(1);
@@ -258,6 +265,71 @@ test('the card and the bar draw their surface as the theme draws the Board, in e
     }
     bar.dispose(); light.dispose(); card.dispose(); board.dispose();
   }
+});
+
+test('the overlay keeps Board transmission in the last pass, including nested controls and new detail', () => {
+  const bar = new Kit.GuideBar({ text: 'Hello', shown: true, theme: 'glass', next: true, frost: 'strong' });
+  const board = new Kit.Board({ width: 0.24, height: 0.04, color: '#e4f5ff', theme: 'glass', frost: 'strong' });
+  const reference = meshes(board)[0].material as THREE.MeshPhysicalMaterial;
+  const pane = glassOf(bar), material = pane.material as THREE.MeshPhysicalMaterial;
+  bar.setContent({ text: 'Hello', detail: 'More' }); bar.update(1); bar.toggle(); bar.update(1);
+  for (const mesh of meshes(pane.parent!)) {
+    assert.ok((mesh.material as THREE.Material).transparent, 'no early opaque draws');
+    assert.ok(!((mesh.material as THREE.MeshPhysicalMaterial).transmission > 0), 'no early transmission draws');
+    let group = mesh.parent;
+    while (group && !(group as THREE.Group).isGroup) group = group.parent;
+    assert.ok(group && group.renderOrder > 1_000_000, 'after the scene');
+    if (mesh !== pane) assert.ok(mesh.renderOrder > pane.renderOrder, 'pane captures and clears first');
+  }
+  assert.equal(material.color.getHex(), reference.color.getHex());
+  assert.equal(material.roughness, reference.roughness);
+  const shader = { ...THREE.ShaderLib.physical, uniforms: THREE.UniformsUtils.clone(THREE.ShaderLib.physical.uniforms) };
+  material.onBeforeCompile(shader as never, {} as THREE.WebGLRenderer);
+  assert.equal(shader.uniforms.transmission.value, reference.transmission);
+  assert.equal(shader.uniforms.thickness.value, reference.thickness);
+  assert.match(shader.fragmentShader, /USE_TRANSMISSION/);
+  assert.match(shader.vertexShader, /#define USE_TRANSMISSION/);
+  bar.setTheme('default'); bar.update(1);
+  const calls: string[] = [];
+  const renderer = { state: { buffers: { depth: { setMask: (v: boolean) => calls.push(`mask ${v}`) } } }, clearDepth: () => calls.push('clear') };
+  pane.onBeforeRender(renderer as never, new THREE.Scene(), new THREE.Camera(), pane.geometry, material, new THREE.Group());
+  assert.deepEqual(calls, ['mask true', 'clear'], 'solid overlay also clears depth but needs no colour capture');
+  bar.setTheme('glass'); bar.update(1);
+  assert.equal(material.transmission, 0, 'late pass restored after retheming');
+  bar.dispose(); board.dispose();
+});
+
+test('overlay capture uses one viewport at a time, restores renderer state and releases its target', () => {
+  const bar = new Kit.GuideBar({ text: 'Start', shown: true, theme: 'glass' });
+  const pane = glassOf(bar), camera = new THREE.Camera();
+  let eye = 0, target: THREE.WebGLRenderTarget | null = null, releases = 0, readings = 0;
+  const copies: number[][] = [];
+  const renderer = {
+    autoClear: true, xr: { enabled: true }, info: { autoReset: true }, outputColorSpace: THREE.SRGBColorSpace,
+    getRenderTarget: () => target, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
+    setRenderTarget: (next: THREE.WebGLRenderTarget | null) => { target = next; }, getContext: () => ({}),
+    getCurrentViewport: (v: THREE.Vector4) => v.set(eye * 960, 0, 960, 1080),
+    copyFramebufferToTexture(texture: THREE.Texture, origin: THREE.Vector2) {
+      copies.push([origin.x, origin.y, texture.image.width, texture.image.height]);
+      if (!eye) texture.addEventListener('dispose', () => releases++);
+    },
+    state: { viewport() {}, buffers: { depth: { setMask() {} } } }, clearDepth() {},
+    render() {
+      assert.equal(renderer.autoClear, false); assert.equal(renderer.xr.enabled, false);
+      assert.ok(target);
+      if (target.width === 1) readings++;
+      else assert.ok(target.texture.generateMipmaps);
+      if (!eye) target.addEventListener('dispose', () => releases++);
+    },
+  };
+  const draw = () => pane.onBeforeRender(renderer as never, new THREE.Scene(), camera, pane.geometry, pane.material as THREE.Material, new THREE.Group());
+  draw(); eye = 1; draw();
+  assert.equal(readings, 1, 'both eyes use one ink colour decision');
+  assert.deepEqual(copies, [[0, 0, 960, 1080], [960, 0, 960, 1080]]);
+  renderer.render = () => { throw new Error('interrupted draw'); };
+  assert.throws(draw, /interrupted draw/);
+  assert.equal(target, null); assert.ok(renderer.autoClear && renderer.xr.enabled && renderer.info.autoReset);
+  bar.dispose(); bar.dispose(); assert.equal(releases, 3);
 });
 
 test('the icon slot is flat line art: no glow, normal blending, the theme ink', () => {

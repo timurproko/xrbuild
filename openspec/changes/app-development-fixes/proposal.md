@@ -148,6 +148,7 @@ worked in the dev server could break in a package.
 - Apps keep their files in a root `assets/` folder: `appAssets()` serves and ships it, `assetUrl()` resolves it the same
   in dev, build and packages, and the panel ships it for older Vite configs.
 - `GestureHand` animates press, wipe, grab, rotate and pinch with the app's own skinned hand model. The bar shows it upright in a shallow glass well and keeps the line icon without a model.
+- Keep the guide above scene content by default with the Board's visible frost, and turn the model hand into a small 3D check in the same glass well. Keep scene depth optional and line gestures model-free.
 - Centre the instruction and meter as one column. At full progress the bar crossfades to a check, holds it for `completeHold` seconds (default 1.2), then starts its eased exit and notifies the app once. Completion stays silent by default.
 
 ## Capabilities

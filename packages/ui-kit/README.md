@@ -166,21 +166,25 @@ bar in and out (no scaling), and a hidden bar takes no input. Every part is a th
 display draw it.
 
 `progress` (0..1) eases toward its value; `null` removes it. The default `progressStyle: 'edge'` centres the type and
-3.6 mm capsule as one block. The track starts with the text and ends at the inner padding or before the first button,
-clear of the gesture. The rounded accent fill has a subtle tonal finish and no glow. `'ring'` fills clockwise around
+3.6 mm capsule as one block between the gesture and the first button or end of the bar. The track is centred under
+the instruction at half its displayed width (at least 18 mm when space permits). The rounded accent fill has a subtle tonal finish and no glow. `'ring'` fills clockwise around
 the icon; `'wash'` fills from the left behind the text.
 
 **Completion now dismisses the bar.** Once the fill reaches 100%, the hand or line icon crossfades to a check in
-200 ms. The check then stays fully visible for `completeHold` seconds (construction option, default `1.2`; `0` skips
+200 ms. A model hand becomes a rounded 3D check in the same glass well, with the same accent and rim shading.
+The kit generates the check without any asset. A line gesture becomes a line check. The check then stays fully
+visible for `completeHold` seconds (construction option, default `1.2`; `0` skips
 only the hold). The bar starts its eased exit and emits `complete` / `onComplete` once, **after** the hold. A `hide()`
 or `shown={false}` request at full progress stops input immediately but waits for that feedback. Keep the bar mounted
 and updating at full progress through the fade; don't unmount it or clear progress at 100%. A drop or `null` before
 completion cancels the pending event. Reset progress before calling `show()` or reusing the React bar; repeated full
 values cannot reopen it. Completion is silent unless `completeSound: true`. Apps can play their own sound at 100%.
 
-In Glass, `tone: 'light'` (default) uses the welcome panel's pale tint, Board transmission and frost, and a GlassEdge.
-The surface lifts only shadows behind the dark ink. `'dark'` keeps the clear glass with light ink. Solid themes keep
-the Board's surface either way.
+`overlay: true` (default) draws the guide above scene objects. In Glass it captures the finished view for each eye,
+including transparent objects, so the Board frost blurs them rather than letting them cut through the instruction.
+Use `overlay: false` (React: `overlay={false}`) at construction for normal scene depth and transmission instead.
+`tone: 'light'` (default) uses the welcome panel's pale tint and GlassEdge. The overlay uses light ink over dark
+scenes rather than whitening the glass. `'dark'` keeps clear glass and light ink. Solid themes keep the Board's surface.
 
 The icon slot takes any Lucide icon or one of the kit's gesture icons, which are Lucide line icons: `Press` (pointer),
 `Wipe` (open hand), `Grab` (gripping hand), `Rotate` (3D rotation) and `Pinch` (two arrows closing), also by name in

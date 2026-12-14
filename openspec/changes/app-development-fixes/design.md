@@ -327,8 +327,10 @@ event, a run update) found no selected project and drew an empty detail pane and
 
 ## Final guide layout and completion (supersedes earlier guide treatments)
 
-- Centre one stack (optional eyebrow, smaller instruction, optional capsule) between the icon and the first visible button. Recompute the track bounds on content and font changes, not from half the bar width. Use the Board surface and GlassEdge, retaining frost and tone options. Compare stereo views against the welcome panel on bright and dark scenes.
+- Centre one stack (optional eyebrow, smaller instruction, optional capsule) between the icon and the first visible button. Centre the type horizontally and size the centred capsule to half the measured instruction width on content and font changes. Use the Board surface and GlassEdge, retaining frost and tone options. Compare stereo views against the welcome panel on bright and dark scenes.
 - Frame the upright hand as a close-up in a shallow glass well, clip at the rim for each eye, damp travel without overwriting the mixer's sampled pose and interpolate the framing across gesture changes. Check rendered poses as well as the loop clock, using synthetic rigs in tests and an external model for local previews only.
+- Keep the glass well in place as the hand becomes a rounded relief check. Generate its shape locally, using the hand shader and accent; preserve the line-to-line fallback.
+- Default the bar to a late overlay with an independent depth pass. Sample the finished eye including transparent objects for Board transmission, not a second opaque tint. `overlay: false` keeps normal depth and transmission.
 - Drive completion from frame time: settle the fill, crossfade to a matching check, then count `completeHold` (1.2 seconds by default) at full opacity. Defer a requested hide while immediately releasing input. Latch dismissal before notifying the app so reentrant hides and repeated full progress cannot replay it. Reset on a drop or clear; no timers survive disposal. Apps must keep the bar mounted through exit. Clamp showcase progress instead of wrapping at 1.05.
 
 # 20. Camera switch with one state label (item 20)
