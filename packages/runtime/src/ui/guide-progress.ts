@@ -1,8 +1,8 @@
 // The GuideBar's progress meters. Three styles share one contract: a soft track in the theme's muted colour and a crisp
-// accent capsule eased toward the value, shaded by a subtle top-to-bottom tonal gradient with a very faint highlight line
-// along its top edge. No glow, halo or flare: at 100% the whole fill brightens gently and settles a touch lighter. All are
+// accent capsule eased toward the value, shaded by a subtle top-to-bottom tonal gradient.
+// No glow, halo or flare: at 100% the whole fill brightens gently and settles a touch lighter. All are
 // flat meshes on the bar's face, so both eyes of a 3D display draw them.
-//   edge: a 3.6 mm capsule along the lower inside of the bar, centred with equal margins, clear of the controls (default);
+//   edge: a rounded capsule aligned to the instruction column (default);
 //   ring: a ring around the gesture icon, filling clockwise from the top;
 //   wash: the bar's inside fills from the left with a translucent accent behind the text.
 import * as THREE from 'three';
@@ -14,8 +14,6 @@ export const GUIDE_PROGRESS_STYLES: readonly GuideProgressStyle[] = Object.freez
 export interface MeterFrame {
   /** the bar's width and height */
   width: number; height: number;
-  /** the text's left edge and the controls' left edge (the edge style runs between them) */
-  textLeft: number; controlsLeft: number;
   /** the gesture icon's centre (the ring style's centre) */
   iconX: number;
 }
@@ -23,8 +21,6 @@ export interface MeterFrame {
 export interface MeterState {
   /** the shown value 0..1 (already eased) */
   value: number;
-  /** 0..1: how fast it is advancing (kept for callers; the fill no longer lights a head) */
-  moving: number;
   /** 0..1: the finish, decaying after 100% is reached (a gentle brightening of the whole fill) */
   pulse: number;
   /** 0..1: settled at 100% */
@@ -37,6 +33,8 @@ export interface Meter {
   readonly root: THREE.Group;
   /** every geometry, material and texture it made, for the bar to release once */
   readonly owned: Set<{ dispose(): void }>;
+  /** Only the edge style shares the instruction's changing bounds. */
+  layoutColumn?(left: number, right: number, y: number): void;
   setColors(accent: THREE.ColorRepresentation, muted: THREE.ColorRepresentation): void;
   update(state: MeterState): void;
 }
@@ -61,12 +59,12 @@ const canvasTexture = (w: number, h: number, paint: (x: CanvasRenderingContext2D
 };
 /**
  * The fill's tone, multiplied by the accent: a subtle gradient from the accent itself at the top to a slightly deeper
- * shade below, with a very faint lighter line along the top edge (the light catching the capsule's rim).
+ * shade below.
  */
 const sheen = () => canvasTexture(4, 64, (x) => {
   const g = x.createLinearGradient?.(0, 0, 0, 64);
   if (!g) return;
-  g.addColorStop(0, '#ffffff'); g.addColorStop(0.08, '#ffffff'); g.addColorStop(0.12, '#f3f3f3'); g.addColorStop(1, '#cfcfcf');
+  g.addColorStop(0, 'white'); g.addColorStop(1, 'rgb(88% 88% 88%)');
   x.fillStyle = g; x.fillRect(0, 0, 4, 64);
 });
 
@@ -78,13 +76,13 @@ function parts(owned: Set<{ dispose(): void }>) {
   const fill = new THREE.Mesh(own(new THREE.BufferGeometry()), flat(1, own(sheen())));
   fill.position.z = 0.0001;
   for (const mesh of [track, fill]) mesh.userData.keepLook = true;
-  const accent = new THREE.Color(), muted = new THREE.Color(), white = new THREE.Color('#ffffff');
+  const accent = new THREE.Color(), muted = new THREE.Color(), white = new THREE.Color();
   return {
     track, fill, own,
     setColors(a: THREE.ColorRepresentation, m: THREE.ColorRepresentation) { accent.set(a); muted.set(m); track.material.color.copy(muted); },
     /** Colours and opacities for this frame: at the finish the whole fill brightens gently, then settles a touch lighter. */
     paint(state: MeterState, trackOpacity = 0.35) {
-      fill.material.color.copy(accent).lerp(white, 0.2 * state.pulse + 0.1 * state.done);
+      fill.material.color.copy(accent).lerp(white, 0.1 * state.pulse + 0.04 * state.done);
       fill.material.opacity = state.opacity;
       track.material.opacity = trackOpacity * state.opacity * (1 - 0.4 * state.done);
     },
@@ -93,26 +91,27 @@ function parts(owned: Set<{ dispose(): void }>) {
   };
 }
 
-/** The edge capsule: 3.6 mm, its bottom 6.4 mm above the bar's lower edge (balanced with the text block above it). */
-const EDGE_H = 0.0036, EDGE_BOTTOM = 0.0064, EDGE_GAP = 0.002;
-function edgeMeter(frame: MeterFrame): Meter {
+export const EDGE_H = 0.0036;
+function edgeMeter(): Meter {
   const owned = new Set<{ dispose(): void }>(), p = parts(owned), root = new THREE.Group();
-  // Centred in the bar with equal margins: as wide as the room up to the controls allows on both sides (the round ends
-  // without controls), so it sits under the content as one symmetric line.
-  const half = Math.max(0.01, Math.min(frame.controlsLeft - EDGE_GAP, frame.width / 2 - frame.height / 2));
-  const width = 2 * half;
-  root.position.set(0, -frame.height / 2 + EDGE_BOTTOM + EDGE_H / 2, 0);
-  p.reshape(p.track, roundedRect(width, EDGE_H));
+  let width = 0;
   p.reshape(p.fill, roundedRect(EDGE_H, EDGE_H));
   root.add(p.track, p.fill);
   return {
     root, owned, setColors: p.setColors,
+    layoutColumn(left, right, y) {
+      root.position.x = (left + right) / 2;
+      root.position.y = y;
+      const next = Math.max(EDGE_H, right - left);
+      if (width !== next) p.reshape(p.track, roundedRect(next, EDGE_H));
+      width = next;
+    },
     update(state) {
       const w = Math.max(EDGE_H, state.value * width);
       if (Math.abs(w - (p.fill.geometry.userData.width as number)) > 0.0002) p.reshape(p.fill, roundedRect(w, EDGE_H));
       p.fill.visible = state.value > 0.003;
       p.fill.position.x = -width / 2 + (p.fill.geometry.userData.width as number) / 2;
-      p.paint(state);
+      p.paint(state, 0.26);
     },
   };
 }
@@ -162,5 +161,5 @@ function washMeter(frame: MeterFrame): Meter {
 }
 
 export function createMeter(style: GuideProgressStyle, frame: MeterFrame): Meter {
-  return style === 'ring' ? ringMeter(frame) : style === 'wash' ? washMeter(frame) : edgeMeter(frame);
+  return style === 'ring' ? ringMeter(frame) : style === 'wash' ? washMeter(frame) : edgeMeter();
 }

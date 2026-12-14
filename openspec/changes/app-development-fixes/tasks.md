@@ -134,6 +134,10 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 19.3 Give the bar a light frosted tone in glass themes, smaller text, a raised meter, a refined fill without glow and a silent completion by default.
 - [x] 19.4 Turn the gesture hand to the user's view, fit it over the whole clip, smooth its loop and wrist, and restyle its lens as a glass inset.
 - [x] 19.5 Document it and cover the tone, silence, orientation, lens and continuous loop in tests.
+- [x] 19.6 Match the welcome Board and centre smaller type and a rounded meter in one column, with layout tests and matched stereo comparisons.
+- [x] 19.7 Present an upright hand in a shallow glass well with a line fallback and check skinned pose continuity at turns and gesture changes.
+- [x] 19.8 Hold a fully visible check before exit and notification; document both APIs and test early hides, reset, replay and disposal.
+- [x] 19.9 Keep the showcase at full through the hold and fade; check replay, the showcase build, module boundaries and dark and bright stereo views.
 
 ## 20. Item 20: the Camera switch names its state on the right
 

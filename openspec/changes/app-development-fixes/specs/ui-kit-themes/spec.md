@@ -2,24 +2,28 @@
 
 ### Requirement: The UI Kit provides a guide bar for instructions
 
-The UI Kit SHALL provide a slim guide bar of the Board's frosted glass that apps dock at the bottom of their stage: a
-gesture icon, an optional small uppercase eyebrow over a larger instruction line, an optional detail, the kit's round
-Next and chevron Buttons and an optional progress meter inside the bar, with pressable targets for hands and the mouse.
+The UI Kit SHALL provide a slim guide bar of the Board's frosted glass that apps dock at the bottom of their stage. It SHALL centre the instruction, optional uppercase eyebrow and optional edge meter as one column between the gesture and the kit's optional round Next and detail buttons. The bar and buttons SHALL accept hands and mouse.
 
 #### Scenario: An instruction with progress
 
 - **WHEN** an app shows a guide bar with a label, a text, a gesture icon and progress 0.5
-- **THEN** the bar shows the icon, the uppercase verb over the sentence and an accent capsule centred under the content with equal margins, half filled, inside the bar
+- **THEN** the small tracked accent eyebrow sits over the larger instruction in the kit font and the rounded track spans the text column, with balanced outer padding and clear space below the sentence
+- **AND** the subtly shaded accent fill eases from the left to half the track without a glowing tip
+
+#### Scenario: Changing the instruction
+
+- **WHEN** the icon, detail, label or meter changes or the kit font finishes loading
+- **THEN** the column fits the visible content and controls without overlapping them, and removing the meter centres the remaining type
 
 #### Scenario: One sentence
 
-- **WHEN** an app shows a guide bar with a text and no label
+- **WHEN** an app shows a guide bar with text and no label or meter
 - **THEN** the sentence stands alone on the bar's axis and the bar is wide enough for it
 
 #### Scenario: Progress completes
 
 - **WHEN** the progress reaches 100%
-- **THEN** the whole fill brightens gently without a glow, a check replaces the gesture icon and the bar emits `complete` once, playing no kit sound unless the app opts in
+- **THEN** the whole fill brightens gently without a glow, a matching kit check replaces the gesture by crossfade without moving the text and the bar emits `complete` once after the hold, playing no kit sound unless the app opts in
 
 #### Scenario: Next and detail
 
@@ -29,7 +33,7 @@ Next and chevron Buttons and an optional progress meter inside the bar, with pre
 #### Scenario: A hidden bar
 
 - **WHEN** the app hides the bar
-- **THEN** it fades out and takes no input
+- **THEN** it takes no further input and fades out, respecting any active completion hold
 
 #### Scenario: One glass language
 
@@ -38,8 +42,8 @@ Next and chevron Buttons and an optional progress meter inside the bar, with pre
 
 #### Scenario: Light frosted bar
 
-- **WHEN** a glass theme draws a guide bar in its default light tone over a dark scene
-- **THEN** the bar keeps the Board's frost with a pale tint and dark ink, reading as light frosted glass
+- **WHEN** the glass theme draws the default light bar next to a welcome card in a dark or bright stereo scene
+- **THEN** both eyes see the same family of pale tint, soft blur, rounded corners and thin edge highlight, with legible dark ink on the bar
 
 #### Scenario: Released once
 
@@ -91,30 +95,63 @@ default, without the app overriding materials.
 ### Requirement: The UI Kit animates gestures with the app's hand model
 
 The UI Kit SHALL provide a gesture hand that plays an app-supplied skinned hand model's clip for press, wipe, grab,
-rotate or pinch in a holographic look inside a lens, and the guide bar SHALL show it in its icon slot for content with
-a gesture. The kit SHALL ship no hand model and SHALL fall back to the line icon without one.
+rotate or pinch. The guide bar SHALL show the gesture as a close-up filling a shallow glass well without a dark disc or glow. The kit SHALL ship no hand model and SHALL fall back to the line icon without one.
 
 #### Scenario: The app supplies a model
 
 - **WHEN** an app sets a hand model and shows a guide bar with the gesture wipe
-- **THEN** once the model has loaded the bar's icon slot shows the hand playing its wipe clip, clipped to the lens
+- **THEN** once the model has loaded the bar's icon slot shows the hand playing its wipe clip, contained within the slot and distinct from the glass
 
 #### Scenario: No model
 
-- **WHEN** no model is set, or it fails to load
-- **THEN** the bar shows the gesture's line icon
+- **WHEN** no model is set, it is loading or it fails to load
+- **THEN** the bar shows the supplied icon or gesture's line icon at the same optical centre with the kit's stroke weight
 
 #### Scenario: A new gesture
 
 - **WHEN** the instruction changes to another gesture
-- **THEN** the hand crossfades to that gesture's clip
+- **THEN** the hand crossfades to that gesture's clip without a jump in pose, scale or position
 
 #### Scenario: The user's own view
 
 - **WHEN** the hand plays with the default orientation
-- **THEN** it is turned half a turn about its vertical, as the user sees their own hand from behind
+- **THEN** the user sees the back of their own upright hand, fingers up in the open pose and palm toward the scene, unless the app requests another view
 
 #### Scenario: Smooth loop
 
 - **WHEN** the gesture loops
-- **THEN** the clip time changes continuously, easing to rest at every turn and clip end, with no pop
+- **THEN** the visible pose changes continuously, easing to rest at every turn and clip end, with damped wrist travel and no snap
+
+#### Scenario: Reduced motion
+
+- **WHEN** reduced motion is requested without a playback override
+- **THEN** the hand holds a representative pose without losing the completion cue
+
+### Requirement: Guide completion stays visible before dismissal
+
+At full progress a shown guide bar SHALL finish its transition to a check, hold the fully visible check for `completeHold` seconds (default 1.2), then start an eased exit and notify `complete` / `onComplete` once. The hold SHALL belong to the component, not an app timer.
+
+#### Scenario: An app hides on completion
+
+- **WHEN** the visible bar reaches full progress and the app hides it from `onComplete`
+- **THEN** the check crossfades in over 150–300 ms, stays fully visible for 1.2 seconds, then the bar fades out over 150–300 ms with no duplicate exit or callback
+
+#### Scenario: Early hide and custom duration
+
+- **WHEN** a bar with `completeHold` set to 1.5 is told to hide as it reaches 100% and remains mounted at full progress
+- **THEN** it stops accepting input immediately but neither the exit nor the completion notification cuts short the transition or the subsequent 1.5 seconds of visible check
+
+#### Scenario: Repeated updates and reuse
+
+- **WHEN** the app continues to supply full progress and shown state across renders after completion
+- **THEN** the bar stays dismissed without repeating the event until progress drops or clears and a new completion is possible
+
+#### Scenario: Interrupted completion
+
+- **WHEN** progress drops below full, clears, or the bar is disposed before the hold ends
+- **THEN** the interrupted completion leaves no delayed callback or automatic exit that could dismiss a later instruction
+
+#### Scenario: Showcase completion
+
+- **WHEN** the progress example reaches full progress in the UI Kit showcase
+- **THEN** it holds the value through the check and exit instead of wrapping to zero, and the user can start it again

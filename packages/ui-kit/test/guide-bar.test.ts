@@ -86,7 +86,7 @@ test('guide bar: slides in and out, takes no input while hidden, crossfades a ne
   bar.dispose();
 });
 
-test('guide bar: the progress fills along the lower edge inside the bar, eased, and hides without a value', () => {
+test('guide bar: the progress fills within the instruction column, eased, and hides without a value', () => {
   const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe the molecules away', icon: Kit.Wipe, detail: 'More', next: true, progress: 0, shown: true });
   const { frame } = stage(bar);
   frame(10);
@@ -96,10 +96,14 @@ test('guide bar: the progress fills along the lower edge inside the bar, eased, 
   const glass = glassBox(bar);
   bar.setProgress(0.5); frame(60);
   const filled = new THREE.Box3().setFromObject(fill);
-  assert.ok(filled.min.y > glass.min.y && filled.max.y < glass.min.y + 0.012, 'inside the bar, along its lower edge');
+  assert.ok(filled.min.y > glass.min.y + 0.006 && filled.max.y < 0, 'breathing room below the meter');
   assert.ok(filled.max.y - filled.min.y >= 0.0035, 'a clearly visible capsule, not a hairline');
-  const track = new THREE.Box3().setFromObject(meter.root.children[0]), mid = (glass.min.x + glass.max.x) / 2;
-  assert.ok(Math.abs((track.min.x + track.max.x) / 2 - mid) < 1e-6, 'the track is centred in the bar: equal margins');
+  const track = new THREE.Box3().setFromObject(meter.root.children[0]);
+  const { textGroup, icon } = bar as unknown as { textGroup: THREE.Group; icon: Kit.Icon };
+  assert.ok(Math.abs(track.min.x - textGroup.position.x) < 1e-6, 'track and instruction start together');
+  assert.ok(track.min.x > icon.position.x + 0.016, 'the entire hand slot stays clear');
+  assert.ok(Math.abs(filled.min.x - track.min.x) < 1e-6);
+  assert.ok(Math.abs(filled.max.x - (track.min.x + track.max.x) / 2) < 0.0003);
   assert.ok(track.max.x < bar.chevronButton.getWorldPosition(new THREE.Vector3()).x, 'clear of the buttons');
   const ink = (fill.material as THREE.MeshBasicMaterial).color;
   assert.ok(ink.b > ink.r && ink.b > 0.5, 'filled in the accent');
@@ -113,20 +117,71 @@ test('guide bar: the progress fills along the lower edge inside the bar, eased, 
   bar.dispose();
 });
 
-test('guide bar: at 100% the fill flashes, a check takes the icon\'s place and complete is emitted once', () => {
-  const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe the molecules away', icon: Kit.Wipe, progress: 0.2, shown: true });
+test('the type and progress form one centred stack as the eyebrow, detail and meter change', () => {
+  const bar = new Kit.GuideBar({ text: 'Start', gesture: 'press', progress: 0.4, shown: true });
   const { frame } = stage(bar);
+  const { meter, verb, sentence } = bar as unknown as { meter: { root: THREE.Group }; verb: Kit.Label; sentence: Kit.Label };
+  for (const label of [undefined, 'Press']) {
+    bar.setContent({ text: 'Start', gesture: 'press', label, detail: label && 'More' }); frame(50);
+    const track = new THREE.Box3().setFromObject(meter.root.children[0]);
+    const top = label ? verb.getWorldPosition(new THREE.Vector3()).y + Kit.GUIDE_TYPE.label * 0.375
+      : sentence.getWorldPosition(new THREE.Vector3()).y + Kit.GUIDE_TYPE.text / 2;
+    assert.ok(Math.abs(top + track.min.y) < 0.002, 'top and bottom margins match within the optical correction');
+    assert.ok(Math.abs(track.min.x - sentence.getWorldPosition(new THREE.Vector3()).x) < 1e-6);
+    assert.ok(track.max.y + 0.003 < sentence.getWorldPosition(new THREE.Vector3()).y - Kit.GUIDE_TYPE.text / 2);
+    assert.ok(label ? track.max.x < bar.chevronButton.position.x - 0.011 : track.max.x > bar.chevronButton.position.x - 0.001);
+  }
+  bar.setContent({ text: 'Start' }); bar.setProgress(null); frame(50);
+  assert.ok(Math.abs(sentence.getWorldPosition(new THREE.Vector3()).y) < 0.001);
+  bar.dispose();
+});
+
+test('guide bar: the check settles before the default hold, exit and one callback, even on an early hide', () => {
+  const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe the molecules away', icon: Kit.Wipe, progress: 0.2, shown: true });
+  const { frame, click } = stage(bar);
   const got = events(bar, ['complete']);
   frame(10);
   const check = (bar as unknown as { check: Kit.Icon }).check;
   assert.equal(check.visible, false);
-  bar.setProgress(1); frame(90);
-  assert.equal(got.length, 1, 'complete once');
-  assert.equal(check.visible, true, 'the check shows');
-  frame(30); assert.equal(got.length, 1, 'not again while it stays at 100%');
-  bar.setProgress(0.4); frame(30); bar.setProgress(1); frame(90);
+  bar.on('complete', () => bar.hide());
+  const closes = events(bar, ['close']);
+  assert.equal(bar.completeHold, 1.2);
+  bar.setProgress(1); bar.hide();
+  assert.equal(click(0, 0), false, 'early hide drops input before the visual exit');
+  const opacity = () => (meshes(check)[0].material as THREE.Material).opacity;
+  frame(28);
+  assert.ok(check.visible && opacity() > 0 && opacity() < 1, 'crossfade first');
+  frame(12); assert.ok(opacity() > 0.999);
+  frame(66); assert.equal(got.length, 0, 'no complete during the settled hold');
+  assert.equal(closes.length, 0); assert.ok(opacity() > 0.999);
+  frame(6); assert.equal(got.length, 1); assert.equal(closes.length, 1, 'reentrant hide is harmless');
+  frame(5); assert.ok(opacity() > 0 && opacity() < 1, 'check fades with the bar');
+  for (let i = 0; i < 40; i++) { bar.setProgress(1); bar.show(); frame(); }
+  assert.equal(bar.visible, false); assert.equal(got.length, 1, 'a repeated shown prop cannot restart the bar');
+  bar.setProgress(0.4); bar.show(); frame(30); bar.setProgress(1); frame(120);
   assert.equal(got.length, 2, 'again after dropping and returning');
   bar.dispose();
+});
+
+test('a configured hold begins after the fade, even without an icon, and interrupted completions are cancelled', () => {
+  for (const hold of [0, 1.5]) {
+    const bar = new Kit.GuideBar({ text: 'Read', progress: 1, shown: true, completeHold: hold });
+    const { frame } = stage(bar), got = events(bar, ['complete']);
+    const check = (bar as unknown as { check: Kit.Icon }).check;
+    frame(8); assert.equal(check.visible, true); assert.equal(got.length, 0);
+    frame(3 + 60 * hold); assert.equal(got.length, 0);
+    frame(3); assert.equal(got.length, 1);
+    bar.dispose();
+  }
+  const interrupted = new Kit.GuideBar({ text: 'Read', shown: true, progress: 1 });
+  const got = events(interrupted, ['complete']);
+  for (const value of [null, 0.5]) {
+    interrupted.setProgress(1); interrupted.update(0.2); interrupted.update(0.6);
+    interrupted.setProgress(value); interrupted.update(2);
+    assert.equal(interrupted.isShown, true); assert.equal(got.length, 0);
+  }
+  interrupted.setProgress(1); interrupted.update(0.2); interrupted.dispose(); interrupted.update(2);
+  assert.equal(got.length, 0);
 });
 
 test('guide bar: the ring and wash progress styles fill too', () => {
@@ -191,7 +246,10 @@ test('the card and the bar draw their surface as the theme draws the Board, in e
     const lightMaterial = surface(light);
     assert.equal(lightMaterial.roughness, boardMaterial.roughness, `${theme}: the light bar keeps the Board's frost`);
     if (theme === 'glass') {
-      assert.ok(lightMaterial.transmission < boardMaterial.transmission, 'glass: less transmission, so the tint reads');
+      assert.equal(lightMaterial.transmission, boardMaterial.transmission, 'the light tint does not block the transmitted scene');
+      assert.equal(lightMaterial.opacity, boardMaterial.opacity);
+      assert.equal(lightMaterial.ior, boardMaterial.ior);
+      assert.equal((light as unknown as { edge: Kit.GlassEdge }).edge.visible, true);
       const hsl = { h: 0, s: 0, l: 0 }; lightMaterial.color.getHSL(hsl);
       assert.ok(hsl.l > 0.85, 'glass: a pale tint');
     } else {

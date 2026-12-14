@@ -140,7 +140,7 @@ Provider/prop updates retain the control, targets, held press/pinch/grab, curren
 | `Dial` | pinch at the knob and circle | `grab` `{ mode }`, `change` `{ value, source }`, `release` |
 | `Trackball` | reach into the sphere and move; mouse arcball | `grab` / `release` `{ mode: 'hand' }`, `rotate` `{ axis, total }` |
 | `Dialog` | frosted-glass sheet lifted toward the viewer (`lift`, default 7 cm) with a heading, text and a Close button; `open()` / `close()` | `open` / `close` `{ source }` |
-| `GuideBar` | the instruction bar: a pill of the Board's frosted glass, 4 cm tall and as wide as its first content needs (at least 24 cm), docked by the app at the bottom centre of its stage, lifted 2 cm; poke the kit's round Next (28 mm) or chevron (22 mm) button, or the bar itself to open the detail; optional eyebrow (`label`); `show()` / `hide()`, `setContent({ label, text, icon, detail })`, `setProgress(0..1 \| null)`, `toggle()`; `progressStyle` `'edge'` \| `'ring'` \| `'wash'`, `frost` | `next` `{ source }`, `change` `{ expanded, source }`, `open` / `close`, `complete` |
+| `GuideBar` | the instruction bar: a pill of the Board's frosted glass, 4 cm tall and as wide as its first content needs (at least 24 cm), docked by the app at the bottom centre of its stage, lifted 2 cm; poke the kit's round Next (28 mm) or chevron (22 mm) button, or the bar itself to open the detail; optional eyebrow (`label`); `show()` / `hide()`, `setContent({ label, text, icon, detail })`, `setProgress(0..1 \| null)`, `toggle()`; `progressStyle` `'edge'` \| `'ring'` \| `'wash'`, `frost`, `completeHold` (seconds) | `next` `{ source }`, `change` `{ expanded, source }`, `open` / `close`, `complete` |
 | `GlassCard` | a frosted content block (title, body wrapped to the card, up to three pill actions, the last one primary at the right); `setText(text)` | `action` `{ index, text, source }` |
 | `Label` | - | - |
 
@@ -157,7 +157,7 @@ programmatic `select(index)` remains idempotent, and each effective user change 
 `GuideBar` is the one place an app tells the user what to do next: a slim pill of the same frosted, tinted glass as the
 Board and the Dialog (the theme's `board` role and frost, `frost.ts`), 4 cm tall and as wide as its first content needs,
 at least 24 cm. From left to right: a gesture icon in the theme's ink, an optional small tracked uppercase eyebrow
-(`label`, in a light tint of the accent) over the instruction line (`text`, semibold, about 1.6 times the eyebrow's size:
+(`label`, in a contrasting shade of the accent) over the instruction line (`text`, semibold, about 1.6 times the eyebrow's size:
 `GUIDE_TYPE`), then the optional chevron (opens `detail` in a matching glass sheet above the bar, wrapped to its width)
 and the optional Next (`next: true`); both are the kit's round Buttons, with their press feedback. Without a `label` the
 sentence stands alone on the bar's axis: `{ text: 'Sweep your hand to clear the molecules' }`. A later, longer text is
@@ -165,19 +165,22 @@ scaled to fit rather than running under the buttons. A new instruction crossfade
 bar in and out (no scaling), and a hidden bar takes no input. Every part is a three.js object, so both eyes of a 3D
 display draw it.
 
-`progress` (0..1) eases toward its value; `null` removes it. `progressStyle` chooses how it shows: `'edge'` (default) a
-3.6 mm accent capsule with round ends on a soft track along the bar's lower inside, centred with equal margins and
-clear of the buttons; `'ring'` a ring around the gesture icon, filling clockwise from the top; `'wash'` a translucent accent fill
-behind the text from the left. The edge capsule sits 6.4 mm above the bar's lower edge, with the text block raised to
-balance it. The fill is a crisp accent capsule with a subtle top-to-bottom tonal gradient and a very faint highlight
-line along its top edge, eased as it grows; there is no glow, halo or flare. At 100% the whole fill brightens gently and
-settles a touch lighter, a check replaces the gesture icon and the bar emits `complete` once (again only after the value
-drops and returns). Completion is silent unless `completeSound: true`, so the app's own sound marks the moment.
+`progress` (0..1) eases toward its value; `null` removes it. The default `progressStyle: 'edge'` centres the type and
+3.6 mm capsule as one block. The track starts with the text and ends at the inner padding or before the first button,
+clear of the gesture. The rounded accent fill has a subtle tonal finish and no glow. `'ring'` fills clockwise around
+the icon; `'wash'` fills from the left behind the text.
 
-`tone` sets the glass in glass themes: `'light'` (default) is the Board's frosted glass with a pale tint and less
-transmission, so the bar reads as light frosted glass with dark ink, like a welcome card or a modal, whatever is behind
-it; `'dark'` is the clear glass that takes the background's colour, with light ink. Solid themes keep the Board's
-surface either way.
+**Completion now dismisses the bar.** Once the fill reaches 100%, the hand or line icon crossfades to a check in
+200 ms. The check then stays fully visible for `completeHold` seconds (construction option, default `1.2`; `0` skips
+only the hold). The bar starts its eased exit and emits `complete` / `onComplete` once, **after** the hold. A `hide()`
+or `shown={false}` request at full progress stops input immediately but waits for that feedback. Keep the bar mounted
+and updating at full progress through the fade; don't unmount it or clear progress at 100%. A drop or `null` before
+completion cancels the pending event. Reset progress before calling `show()` or reusing the React bar; repeated full
+values cannot reopen it. Completion is silent unless `completeSound: true`. Apps can play their own sound at 100%.
+
+In Glass, `tone: 'light'` (default) uses the welcome panel's pale tint, Board transmission and frost, and a GlassEdge.
+The surface lifts only shadows behind the dark ink. `'dark'` keeps the clear glass with light ink. Solid themes keep
+the Board's surface either way.
 
 The icon slot takes any Lucide icon or one of the kit's gesture icons, which are Lucide line icons: `Press` (pointer),
 `Wipe` (open hand), `Grab` (gripping hand), `Rotate` (3D rotation) and `Pinch` (two arrows closing), also by name in
@@ -185,7 +188,8 @@ The icon slot takes any Lucide icon or one of the kit's gesture icons, which are
 
 ```tsx
 import { GuideBar, Wipe } from '@app/runtime/ui/react';
-<GuideBar label="Clear" text="Wipe the molecules away" icon={Wipe} progress={cleared} next onNext={advance} position={[0, -0.12, 0.04]} />
+<GuideBar label="Clear" text="Wipe the molecules away" icon={Wipe} gesture="wipe" progress={cleared}
+  completeHold={1.2} onComplete={advance} position={[0, -0.12, 0.04]} />
 ```
 
 ### Gesture hand
@@ -207,12 +211,12 @@ if loading fails (one warning, or an info line with `optional: true`), it shows 
 Clips are found by name: `press` tries press, click, tap; `wipe` wipe, sweep, touch, slider; `grab` grab, fist;
 `rotate` rotate, turn, twist; `pinch` pinch (`GESTURE_CLIPS`, or the app's own names in `clips`). Press and grab
 repeat; the others play back and forth (`loops`). Every pass eases out of and into a short hold, and a repeating clip
-returns to its start in a quicker eased move, so the pose never pops at a turn or a clip end. The whole gesture (poses
-across the clip) is fitted to the lens, its wrist travels a quarter of the authored distance and follows smoothly, and
-it is clipped to the lens. `orientation: 'user'` (default) turns the model half a turn about its vertical, so it moves
-as the user sees their own hand from behind (fingers up, palm toward the scene); `'model'` keeps it as authored. `views`
-turns the model per gesture. On dark or clear glass the hand glows (additive); `setLightSurface(true)` (the GuideBar's
-light tone sets it) draws it as a tinted see-through body with a deeper silhouette, so it keeps its contrast. It animates once per frame, only while it shows, and holds a middle pose under reduced motion.
+returns to its start in a quicker eased move. The kit frames the wrist and finger chains rather than the whole forearm.
+It damps wrist travel while preserving finger motion, with a circular crop projected separately for each eye.
+`orientation: 'user'` (default) shows the back of the hand with the knuckles upright; `'model'` keeps the authored
+orientation. Explicit `views` override automatic upright alignment. A missing clip also falls back to the line icon.
+On the bar's light glass the hand has a shaded accent silhouette with normal blending (`setLightSurface(true)`).
+It animates once per frame, only while it shows, and holds a middle pose under reduced motion.
 `new GestureHand({ gesture, model, size })` works on its own too; `setGesture()` crossfades in 0.25 s.
 
 `GlassCard` is the matching block for an app's own content, drawn on the Board's own surface (the theme's `board`

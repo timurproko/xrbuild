@@ -1,7 +1,6 @@
 // GestureHand: a small animated 3D hand that shows a gesture (press, wipe, grab, rotate, pinch), for the GuideBar's
-// icon slot or anywhere an app explains an input. The look is holographic: a see-through body, a bright accent Fresnel
-// rim and a fade toward the forearm, in a soft glass inset of its own (the bar's glass language: a faintly darker well
-// with a light lower edge). It is real geometry, so both eyes of a 3D display see it with parallax. By default it is
+// icon slot or anywhere an app explains an input. A close-up in a shallow glass well, with real parallax in both
+// eyes of a 3D display. By default it is
 // turned to the user's own view: their hand seen from behind, fingers up, palm toward the scene.
 //
 // The hand is the APP's asset: a skinned glTF with one named clip per gesture, in the app's assets/ folder
@@ -10,6 +9,7 @@
 // icon. Loading is lazy (GLTFLoader and the meshopt decoder are imported on first use) and cached per URL; each hand
 // takes a skeleton clone, one draw call per eye, no lights and no textures.
 import * as THREE from 'three';
+import { COLORS } from './theme.ts';
 
 export type GestureName = 'press' | 'wipe' | 'grab' | 'rotate' | 'pinch';
 export const GESTURE_NAMES: readonly GestureName[] = Object.freeze(['press', 'wipe', 'grab', 'rotate', 'pinch']);
@@ -137,7 +137,10 @@ void main() {
   vNormal = normalize(transformedNormal);
   vView = -mvPosition.xyz;
   vAlong = dot(position - uWrist, uForearm);
-  vLens = (uWorldToLens * modelMatrix * vec4(transformed, 1.0)).xy;
+  // Intersect this eye's view ray with the glass. A local XY cut lets the wrist spill over the rim at oblique angles.
+  vec3 p = (uWorldToLens * modelMatrix * vec4(transformed, 1.0)).xyz;
+  vec3 eye = (uWorldToLens * vec4(cameraPosition, 1.0)).xyz;
+  vLens = p.xy + (p.xy - eye.xy) * p.z / max(eye.z - p.z, 1e-5);
 }`;
 const fragment = /* glsl */ `
 uniform vec3 uColor;
@@ -151,18 +154,21 @@ varying vec3 vView;
 varying float vAlong;
 varying vec2 vLens;
 void main() {
-  if (uLens > 0.0 && length(vLens) > uLens) discard;
+  float edge = length(vLens);
+  float mask = 1.0 - smoothstep(uLens - max(fwidth(edge), 1e-6), uLens, edge);
+  if (uLens > 0.0 && edge > uLens) discard;
   float f = pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), 2.6);
-  float fade = 1.0 - smoothstep(0.0, uFade, vAlong);
+  float fade = (1.0 - smoothstep(0.0, uFade, vAlong)) * (uLens > 0.0 ? mask : 1.0);
   if (uLight > 0.5) {
-    // On light glass: a tinted, see-through body drawn over the glass (normal blending), its silhouette in the deeper
-    // accent, so the hand reads as a crisp coloured hologram instead of washing out to white.
-    vec3 c = mix(uColor * 1.05, uColor * 0.62, smoothstep(0.2, 1.0, f));
-    gl_FragColor = vec4(c, (0.34 + 0.6 * f) * fade * uOpacity);
-    return;
+    // Broad, directional modelling keeps individual fingers legible even at icon size.
+    float light = clamp(dot(normalize(vNormal), normalize(vec3(-0.45, 0.7, 0.6))), 0.0, 1.0);
+    vec3 c = uColor * mix(0.30, 0.88, light) * (1.0 - 0.34 * f);
+    gl_FragColor = vec4(c, 0.94 * fade * uOpacity);
+    #include <colorspace_fragment>
+  } else {
+    vec3 c = mix(uColor, uRim, smoothstep(0.55, 1.0, f)) * (0.12 + 1.6 * f);
+    gl_FragColor = vec4(c * fade * uOpacity, 1.0);
   }
-  vec3 c = mix(uColor, uRim, smoothstep(0.55, 1.0, f)) * (0.12 + 1.6 * f);
-  gl_FragColor = vec4(c * fade * uOpacity, 1.0);
 }`;
 
 /** The holographic hand material: additive, two-sided, no depth writes; one per hand. */
@@ -182,12 +188,27 @@ export function holographicMaterial(color: THREE.ColorRepresentation): THREE.Sha
 const stripUndefined = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const LENS_INK = '#0c1426';
-/** Wrist damping: the share of the authored wrist travel kept, and how quickly the damped wrist follows (1/s). */
-const WRIST_KEEP = 0.25, WRIST_FOLLOW = 9;
+/** Keep a suggestion of wrist travel without shrinking the fingers to fit the arm's entire swing. */
+const WRIST_KEEP = 0.25, WRIST_FOLLOW = 12;
 /** Half a turn about the vertical: the authored hand faces the viewer palm first; the user sees theirs from behind. */
 const USER_VIEW = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
-interface Rigged { root: THREE.Object3D; mixer: THREE.AnimationMixer; clips: THREE.AnimationClip[]; meshes: THREE.SkinnedMesh[]; wrist: THREE.Bone | null; wristRest: THREE.Vector3; wristShown: THREE.Vector3 | null }
+interface Rigged {
+  root: THREE.Group; mixer: THREE.AnimationMixer; clips: THREE.AnimationClip[];
+  wrist: THREE.Bone | null; fingers: THREE.Bone[];
+}
+
+/** Bone pose in the model's space. Never write damped values to an animation track: the mixer skips
+ * unchanged samples, so feeding them back into the next frame causes a jump when a hold ends. */
+function relativePose(bone: THREE.Object3D, root: THREE.Object3D, matrix: THREE.Matrix4): THREE.Matrix4 {
+  matrix.identity();
+  for (let b: THREE.Object3D | null = bone; b && b !== root; b = b.parent) {
+    b.updateMatrix(); matrix.premultiply(b.matrix);
+  }
+  return matrix;
+}
+const fingerChains = (bone: THREE.Bone) => bone.children.filter((child): child is THREE.Bone =>
+  !!(child as THREE.Bone).isBone && child.children.some(next => (next as THREE.Bone).isBone));
 
 export class GestureHand extends THREE.Group {
   /** true once the model has loaded and the hand shows; the bar keeps its icon until then */
@@ -209,6 +230,19 @@ export class GestureHand extends THREE.Group {
   private current: { action: THREE.AnimationAction; clip: THREE.AnimationClip; started: number } | null = null;
   private previous: { action: THREE.AnimationAction; clip: THREE.AnimationClip; started: number; fade: number } | null = null;
   private elapsed = 0;
+  private readonly rest = new THREE.Vector3();
+  private readonly restRotation = new THREE.Quaternion();
+  private readonly view = new THREE.Quaternion();
+  private readonly anchor = new THREE.Vector3();
+  private readonly travel = new THREE.Vector3();
+  private readonly wristRotation = new THREE.Quaternion();
+  private readonly pose = new THREE.Matrix4();
+  private readonly point = new THREE.Vector3();
+  private readonly turn = new THREE.Quaternion();
+  private readonly correction = new THREE.Quaternion();
+  private readonly boneScale = new THREE.Vector3();
+  private readonly from = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() };
+  private fit = 1;
   private opacityValue = 1;
   private disposed = false;
 
@@ -219,22 +253,22 @@ export class GestureHand extends THREE.Group {
     this.options = options.model === undefined ? { ...defaultRig, ...stripUndefined(options), gesture: options.gesture } : options;
     this.gesture = options.gesture;
     this.size = options.size ?? 0.032;
-    this.material = holographicMaterial(options.color ?? '#5b8cff');
+    this.material = holographicMaterial(options.color ?? COLORS.accent);
     this.material.uniforms.uLens.value = this.size / 2;
     this.lensStyle = options.lens === false ? 'none' : options.lens === true || options.lens === undefined ? 'inset' : options.lens;
     const dark = this.lensStyle === 'dark';
-    this.lensOpacity = dark ? 0.9 : 0.07;
+    this.lensOpacity = dark ? 0.9 : 0.055;
     this.edgeOpacity = dark ? 0.55 : 0.5;
     if (this.lensStyle !== 'none') {
       const r = this.size / 2;
       // 'inset': a faint shade of the ink sunk into the glass, lit along its lower rim like a pressed well; 'dark': a lens.
-      this.lens = new THREE.Mesh(new THREE.CircleGeometry(r, 48), new THREE.MeshBasicMaterial({ color: dark ? LENS_INK : '#0a1220', transparent: true, opacity: this.lensOpacity, depthWrite: false }));
+      this.lens = new THREE.Mesh(new THREE.CircleGeometry(r, 48), new THREE.MeshBasicMaterial({ color: dark ? LENS_INK : COLORS.well, transparent: true, opacity: this.lensOpacity, depthWrite: false }));
       const edge = dark ? new THREE.RingGeometry(r - 0.0005, r, 64) : new THREE.RingGeometry(r - 0.0004, r, 64, 1, Math.PI * 1.08, Math.PI * 0.84);
-      this.edge = new THREE.Mesh(edge, new THREE.MeshBasicMaterial({ color: dark ? options.color ?? '#5b8cff' : '#ffffff', transparent: true, opacity: this.edgeOpacity, depthWrite: false }));
+      this.edge = new THREE.Mesh(edge, new THREE.MeshBasicMaterial({ color: dark ? options.color ?? COLORS.accent : COLORS.text, transparent: true, opacity: this.edgeOpacity, depthWrite: false }));
       this.edge.position.z = 0.0001;
       for (const mesh of [this.lens, this.edge]) { mesh.userData.keepLook = true; mesh.renderOrder = 2; this.lensGroup.add(mesh); }
     }
-    this.holder.position.z = 0.003;  // just in front of the lens: reads as depth in stereo
+    this.holder.position.z = 0.002;  // a shallow relief, clear of the pane in both eyes
     this.add(this.lensGroup, this.holder);
     this.lensGroup.visible = false;
     const url = options.model === undefined ? defaultModel : options.model;
@@ -265,7 +299,11 @@ export class GestureHand extends THREE.Group {
   setLightSurface(light: boolean): void {
     this.material.uniforms.uLight.value = light ? 1 : 0;
     const blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
-    if (this.material.blending !== blending) { this.material.blending = blending; this.material.needsUpdate = true; }
+    if (this.material.blending !== blending) {
+      this.material.blending = blending;
+      this.material.side = light ? THREE.FrontSide : THREE.DoubleSide;
+      this.material.needsUpdate = true;
+    }
   }
 
   setColor(color: THREE.ColorRepresentation): void {
@@ -285,20 +323,14 @@ export class GestureHand extends THREE.Group {
     this.current.action.time = timeOf(this.current, this.gesture);
     if (this.previous) {
       this.previous.fade = Math.max(0, this.previous.fade - dt / 0.25);
-      this.previous.action.setEffectiveWeight(this.previous.fade);
-      this.current.action.setEffectiveWeight(1 - this.previous.fade);
+      const weight = ease(this.previous.fade);
+      this.previous.action.setEffectiveWeight(weight);
+      this.current.action.setEffectiveWeight(1 - weight);
       if (this.previous.fade <= 0) { this.previous.action.stop(); this.previous = null; }
     }
     this.rig.mixer.update(0);
-    // Keep the hand in its lens: the wrist travels a quarter of the authored distance and follows it smoothly (a low-pass,
-    // so a sharp turn in the clip never shows as a jump); the fingers keep their full motion.
-    const { wrist } = this.rig;
-    if (wrist) {
-      const target = new THREE.Vector3().lerpVectors(this.rig.wristRest, wrist.position, WRIST_KEEP);
-      if (!this.rig.wristShown || !playing) this.rig.wristShown = target.clone();
-      else this.rig.wristShown.lerp(target, 1 - Math.exp(-WRIST_FOLLOW * dt));
-      wrist.position.copy(this.rig.wristShown);
-    }
+    this.place(playing ? 1 - Math.exp(-WRIST_FOLLOW * dt) : 1);
+    this.updateWorldMatrix(true, false);
     this.updateMatrixWorld(true);
     this.material.uniforms.uWorldToLens.value.copy(this.lensGroup.matrixWorld).invert();
   }
@@ -306,7 +338,10 @@ export class GestureHand extends THREE.Group {
   private build(model: GestureHandModel): void {
     void import('three/examples/jsm/utils/SkeletonUtils.js').then(({ clone }) => {
       if (this.disposed) return;
-      const root = clone(model.scene);
+      // Frame the clone from outside, even when the clip animates its own scene root.
+      const root = new THREE.Group();
+      const modelRoot = clone(model.scene);
+      root.add(modelRoot);
       const meshes: THREE.SkinnedMesh[] = [];
       root.traverse((o) => {
         const mesh = o as THREE.SkinnedMesh;
@@ -318,53 +353,98 @@ export class GestureHand extends THREE.Group {
         if (mesh.isSkinnedMesh) meshes.push(mesh);
       });
       const skinned = meshes[0];
-      const wrist = skinned?.skeleton.bones.find((b) => !(b.parent as THREE.Bone | null)?.isBone) ?? null;
+      // Some rigs start at the elbow. Frame the junction of the finger chains, not the first bone.
+      const bones = skinned?.skeleton.bones ?? [];
+      const palm = bones.find(b => fingerChains(b).length >= 4);
+      const wrist = palm ?? bones.find(b => !(b.parent as THREE.Bone | null)?.isBone) ?? null;
       // The fade runs from the wrist toward the forearm, in the mesh's bind space (fixed to the mesh as it moves).
       if (skinned) {
         skinned.geometry.computeBoundingSphere();
         const center = skinned.geometry.boundingSphere!.center, radius = skinned.geometry.boundingSphere!.radius;
         const bind = wrist ? new THREE.Vector3().setFromMatrixPosition(skinned.skeleton.boneInverses[skinned.skeleton.bones.indexOf(wrist)].clone().invert()).applyMatrix4(skinned.bindMatrixInverse) : center.clone();
         const forearm = bind.clone().sub(center);
+        if (palm && bones.includes(palm.parent as THREE.Bone)) {
+          forearm.setFromMatrixPosition(skinned.skeleton.boneInverses[bones.indexOf(palm.parent as THREE.Bone)].clone().invert())
+            .applyMatrix4(skinned.bindMatrixInverse).sub(bind);
+        }
         if (forearm.lengthSq() < 1e-12) forearm.set(0, -1, 0);
         this.material.uniforms.uWrist.value.copy(bind);
         this.material.uniforms.uForearm.value.copy(forearm.normalize());
         this.material.uniforms.uFade.value = Math.max(1e-4, radius * 0.45);
       }
       this.holder.add(root);
-      this.rig = { root, mixer: new THREE.AnimationMixer(root), clips: model.animations, meshes, wrist, wristRest: wrist ? wrist.position.clone() : new THREE.Vector3(), wristShown: null };
+      this.rig = { root, mixer: new THREE.AnimationMixer(modelRoot), clips: model.animations, wrist, fingers: palm ? fingerChains(palm) : [] };
       this.start();
-      if (!this.current) this.frame();
-      this.lensGroup.visible = true;
-      this.ready = true;
     });
   }
 
-  /** Fits the whole gesture (every pose it passes through) to the lens (its widest poses just inside the rim) and turns it to its view and orientation. */
-  private frame(action?: THREE.AnimationAction, clip?: THREE.AnimationClip): void {
-    if (!this.rig) return;
-    const { root, wrist, wristRest, mixer } = this.rig;
+  /** Fit once at the middle pose. Finger-chain lengths do not shrink when the hand closes. */
+  private frame(): void {
+    const { root, wrist, fingers } = this.rig!;
     const view = this.options.views?.[this.gesture];
-    root.rotation.set(...(view ?? [0, 0, 0]));
-    if ((this.options.orientation ?? 'user') === 'user') root.quaternion.premultiply(USER_VIEW);
-    root.position.set(0, 0, 0); root.scale.setScalar(1);
-    // Measured on the posed, skinned vertices in the holder's space (not the bind pose), over poses across the clip with
-    // the wrist damped as it is shown, so the hand stays centred in its lens through the whole motion.
-    this.holder.updateMatrixWorld(true);
-    const toHolder = this.holder.matrixWorld.clone().invert();
-    const box = new THREE.Box3();
-    const samples = action && clip ? [0, 0.17, 0.33, 0.5, 0.67, 0.83, 1] : [null];
-    for (const at of samples) {
-      if (at !== null && action && clip) {
-        action.time = clip.duration * at; mixer.update(0);
-        if (wrist) wrist.position.lerpVectors(wristRest, wrist.position, WRIST_KEEP);
+    this.view.setFromEuler(new THREE.Euler(...(view ?? [0, 0, 0])));
+    const user = this.options.orientation !== 'model';
+    if (user) this.view.premultiply(USER_VIEW);
+    if (wrist) relativePose(wrist, root, this.pose).decompose(this.rest, this.restRotation, this.point);
+    this.travel.setScalar(0); this.wristRotation.copy(this.restRotation);
+    if (fingers.length) {
+      const up = new THREE.Vector3();
+      let reach = 0;
+      for (const finger of fingers) {
+        const last = this.rest.clone();
+        let length = 0;
+        for (let joint: THREE.Object3D | undefined = finger; joint; joint = joint.children.find(b => (b as THREE.Bone).isBone)) {
+          this.point.setFromMatrixPosition(relativePose(joint, root, this.pose));
+          length += last.distanceTo(this.point);
+          last.copy(this.point);
+          if (joint === finger) up.add(this.point).sub(this.rest);
+        }
+        reach = Math.max(reach, length);
       }
-      root.updateMatrixWorld(true);
-      box.union(new THREE.Box3().setFromObject(root, true).applyMatrix4(toHolder));
+      if (user && !view && up.lengthSq() > 0) {
+        up.normalize().applyQuaternion(this.view);
+        this.view.premultiply(this.turn.setFromUnitVectors(up, new THREE.Vector3(0, 1, 0)));
+      }
+      this.fit = this.size * 0.73 / Math.max(reach, 1e-6);
+      this.anchor.set(0, -this.size * 0.32, 0);
+    } else {
+      // Minimal or unrecognised skeleton: fit the posed geometry instead of guessing its anatomy.
+      root.position.setScalar(0); root.scale.setScalar(1); root.quaternion.copy(this.view);
+      this.holder.updateWorldMatrix(true, false);
+      this.holder.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root, true).applyMatrix4(this.pose.copy(this.holder.matrixWorld).invert());
+      const sphere = box.getBoundingSphere(new THREE.Sphere());
+      this.fit = sphere.radius > 0 ? this.size * 0.5 / sphere.radius : 1;
+      this.anchor.copy(this.rest).applyQuaternion(this.view).sub(sphere.center).multiplyScalar(this.fit);
     }
-    const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const scale = sphere.radius > 0 ? (this.size * 0.54) / sphere.radius : 1;
-    root.scale.setScalar(scale);
-    root.position.copy(sphere.center).multiplyScalar(-scale);
+    this.place(1);
+  }
+
+  /** Compensate for wrist motion on the wrapper, preserving the mixer's full finger articulation. */
+  private place(follow: number): void {
+    const { root, wrist, fingers } = this.rig!;
+    root.scale.setScalar(this.fit);
+    root.quaternion.copy(this.view);
+    root.position.copy(this.anchor);
+    if (wrist) {
+      relativePose(wrist, root, this.pose).decompose(this.point, this.turn, this.boneScale);
+      this.travel.lerp(this.point.sub(this.rest).multiplyScalar(WRIST_KEEP), follow);
+      this.point.setFromMatrixPosition(this.pose);
+      if (fingers.length && this.gesture === 'wipe' && this.options.orientation !== 'model') {
+        this.wristRotation.slerp(this.turn, follow);
+        // Keep the open hand facing out during a sweep, without suppressing a deliberate rotate gesture.
+        this.correction.copy(this.restRotation).slerp(this.wristRotation, 0.3).multiply(this.turn.invert());
+        root.quaternion.multiply(this.correction);
+      }
+      root.position.copy(this.travel).applyQuaternion(this.view).multiplyScalar(this.fit)
+        .clampLength(0, this.size * 0.13).add(this.anchor).sub(this.point.applyQuaternion(root.quaternion).multiplyScalar(this.fit));
+    }
+    if (this.previous) {
+      const weight = ease(this.previous.fade);
+      root.position.lerp(this.from.position, weight);
+      root.scale.lerp(this.from.scale, weight);
+      root.quaternion.slerp(this.from.quaternion, weight);
+    }
   }
 
   private clipFor(gesture: GestureName): THREE.AnimationClip | null {
@@ -378,26 +458,35 @@ export class GestureHand extends THREE.Group {
     const rig = this.rig!;
     const clip = this.clipFor(this.gesture);
     if (this.current && this.current.clip === clip) return;
-    if (this.current) { this.previous?.action.stop(); this.previous = { ...this.current, fade: 1 }; }
-    if (!clip) { this.current = null; return; }
+    if (this.current) {
+      this.from.position.copy(rig.root.position);
+      this.from.quaternion.copy(rig.root.quaternion);
+      this.from.scale.copy(rig.root.scale);
+      this.previous?.action.stop(); this.previous = { ...this.current, fade: 1 };
+    }
+    this.ready = !!clip;
+    this.lensGroup.visible = rig.root.visible = this.ready;
+    if (!clip) { this.current = null; this.previous?.action.stop(); this.previous = null; return; }
     const action = rig.mixer.clipAction(clip);
-    action.reset(); action.paused = true; action.play();
+    action.reset().setLoop(THREE.LoopOnce, 1);
+    action.clampWhenFinished = true; action.paused = true; action.play();
     this.current = { action, clip, started: this.elapsed };
     // The gesture's middle pose sets the wrist's rest (the damping centre) and the fit, so each gesture sits in the lens.
     this.previous?.action.setEffectiveWeight(0);
     action.setEffectiveWeight(1); action.time = clip.duration * 0.5;
     rig.mixer.update(0);
-    if (rig.wrist) rig.wristRest.copy(rig.wrist.position);
-    this.frame(action, clip);
-    action.time = 0; rig.mixer.update(0);
+    this.frame();
     if (this.previous) { this.previous.action.setEffectiveWeight(1); action.setEffectiveWeight(0); }
+    action.time = (this.options.playing ?? !reducedMotion()) ? 0 : clip.duration * 0.5;
+    rig.mixer.update(0);
+    this.place(1);
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.rig?.mixer.stopAllAction();
-    if (this.rig) this.rig.mixer.uncacheRoot(this.rig.root);
+    if (this.rig) this.rig.mixer.uncacheRoot(this.rig.mixer.getRoot());
     this.material.dispose();
     for (const mesh of [this.lens, this.edge]) { mesh?.geometry.dispose(); mesh?.material.dispose(); }
     this.removeFromParent();

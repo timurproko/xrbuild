@@ -47,14 +47,19 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
   const [enabled, setEnabled] = useState(true);
   const [guide, setGuide] = useState<number | null>(null), [cardOpen, setCardOpen] = useState(false), [progress, setProgress] = useState(0);
   const step = guide === null ? GUIDE_STEPS[0] : GUIDE_STEPS[guide];
-  // The Clear step's progress runs from empty to full in four seconds, then again. It accumulates every frame in a ref;
-  // React state follows only in steps of 1%, so small per-frame increments are never lost.
+  // Keep the completed instruction mounted through its check and exit. Only a new step resets the meter.
+  const [finished, setFinished] = useState(false);
+  const showing = guide !== null && !finished;
   const progressRef = useRef(0);
+  function selectGuide(index: number | null) {
+    progressRef.current = 0;
+    setProgress(0); setFinished(false); setGuide(index);
+  }
   useFrame(({ deltaSeconds }) => {
-    if (guide === null || !('progress' in step)) return;
-    const next = (progressRef.current + Math.min(0.1, deltaSeconds) / 4) % 1.05;
+    if (!showing || !('progress' in step) || progressRef.current === 1) return;
+    const next = Math.min(1, progressRef.current + Math.min(0.1, deltaSeconds) / 4);
     progressRef.current = next;
-    if (Math.abs(next - progress) >= 0.01 || next < progress) setProgress(next);
+    if (next === 1 || next - progress >= 0.01) setProgress(next);
   });
   const remember = (name: string) => (control: Control | null) => {
     if (control) controls.current.set(name, control); else controls.current.delete(name);
@@ -128,13 +133,13 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
       onClick={event => dialog.current?.open(event.source as 'hand' | 'mouse')} />
     <Dialog ref={dialog} title="Dialog Title" text={'A sheet 7 cm in front of the board.\nThe board shows through, blurred.'} />
     {/* The guide bar and the glass card: shown from the two buttons between the middle row's controls. */}
-    <Button ref={remember('guideButton')} title="Guide bar" shape="pill" text={guide === null ? 'Show' : 'Hide'} titleOffset={MIDDLE_TITLE} position={[-0.105, 0.018, 0]} enabled={enabled}
-      onClick={() => { setGuide(guide === null ? 0 : null); setProgress(0); }} />
+    <Button ref={remember('guideButton')} title="Guide bar" shape="pill" text={showing ? 'Hide' : 'Show'} titleOffset={MIDDLE_TITLE} position={[-0.105, 0.018, 0]} enabled={enabled}
+      onClick={() => selectGuide(showing ? null : 0)} />
     <Button ref={remember('cardButton')} title="Glass card" shape="pill" text="Show" titleOffset={MIDDLE_TITLE} position={[0.105, 0.018, 0]} enabled={enabled}
       onClick={() => setCardOpen(true)} />
     <GuideBar label={step.label} text={step.text} icon={step.icon} gesture={step.gesture} detail={'detail' in step ? step.detail : undefined} next
-      progress={guide !== null && 'progress' in step ? Math.min(1, progress) : null} shown={guide !== null} position={GUIDE_AT}
-      onNext={() => { setGuide(((guide ?? 0) + 1) % GUIDE_STEPS.length); setProgress(0); }} />
+      progress={'progress' in step ? progress : null} shown={showing} position={GUIDE_AT}
+      onComplete={() => setFinished(true)} onNext={() => selectGuide(((guide ?? 0) + 1) % GUIDE_STEPS.length)} />
     <GlassCard title="Glass card" text="A block for an app's own content on the Board's surface: a bold title, a body that wraps to the card, and the kit's buttons along its bottom."
       actions={['Close', 'Got it']} position={[0, 0.01, 0.08]} visible={cardOpen} interactive={cardOpen} onAction={() => setCardOpen(false)} />
   </>;

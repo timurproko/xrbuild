@@ -56,10 +56,23 @@ test('reveal: controls start outside the view and settle in their places; a hidd
  }finally{await state.dispose();}
 });
 
-test('the Clear step progress accumulates every frame, so 60 fps increments below 1% still advance it',async()=>{
-  const source=await fs.readFile(path.join(root,'src','scene.tsx'),'utf8');
-  assert.match(source,/const next = \(progressRef\.current \+ Math\.min\(0\.1, deltaSeconds\) \/ 4\) % 1\.05;\r?\n\s*progressRef\.current = next;/);
-  // The formula itself: 240 frames at 60 fps reach full progress (four seconds).
-  let value=0;for(let i=0;i<240;i++)value=(value+Math.min(0.1,1/60)/4)%1.05;
-  assert.ok(value>0.99,String(value));
+test('Clear accumulates at 60 fps, holds its check through exit and starts cleanly on replay',async()=>{
+  const state=await componentApp(root);
+  try {
+    const controls=all(state), toggle=controls.find(c=>c.title.text==='Guide bar'), bar=controls.find(c=>c.nextButton);
+    let t=1000;
+    const settle=()=>new Promise(r=>setTimeout(r,35));
+    const frames=async n=>{for(let i=0;i<n;i++)state.tick(t+=1000/60);await settle();};
+    async function clear(){
+      toggle.emit('click',{source:'mouse'});await settle();
+      bar.emit('next',{source:'mouse'});await settle();
+      assert.equal(bar.progressValue,0);await frames(120);
+      assert.ok(Math.abs(bar.progressValue-0.5)<0.03,'sub-percent increments accumulate');
+    }
+    state.tick(t);await clear();await frames(123);
+    assert.equal(bar.progressValue,1);await frames(60);
+    assert.equal(bar.progressValue,1);assert.equal(bar.isShown,true);
+    await frames(90);assert.equal(bar.visible,false);assert.equal(bar.progressValue,1);
+    await clear();assert.equal(bar.isShown,true);
+  } finally {await state.dispose();}
 });

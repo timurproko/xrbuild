@@ -32,7 +32,7 @@ export interface ComponentProps<T> extends Kit.ThemeOptions {
   onClose?: Handler;
   onNext?: Handler;
   onAction?: Handler;
-  /** GuideBar: progress reached 100% */
+  /** GuideBar: the full check has been held and the bar is easing out. */
   onComplete?: Handler;
 }
 const events = ['click', 'release', 'change', 'grab', 'rotate', 'open', 'close', 'next', 'action', 'complete'] as const;
@@ -132,8 +132,8 @@ export function Board(props: BoardProps) { return <Adapter {...props} create={()
 
 /**
  * The instruction bar. `label`, `text`, `icon` and `detail` change with a crossfade; `progress` eases; `shown` slides it
- * in and out (default true); `onComplete` fires when progress reaches 100%. `next`, `progressStyle` and `frost` are fixed at
- * construction: give a key to change them.
+ * in and out (default true). At 100% the check holds for `completeHold` seconds (default 1.2) before the automatic exit
+ * and `onComplete`. Reset progress before replay. `completeHold`, `next`, `progressStyle` and `frost` are fixed at construction.
  */
 export type GuideBarProps = ComponentProps<Kit.GuideBar> & Kit.GuideBarOptions & { shown?: boolean };
 export function GuideBar(props: GuideBarProps) {

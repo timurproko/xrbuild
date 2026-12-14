@@ -1,7 +1,7 @@
 // GuideBar: the instruction bar docked at the bottom centre of an app's stage. A slim pill of the kit's one glass, the
 // Board's own surface (frosted, blurred and tinted in Glass, the slate panel in Classic), holding a gesture icon, the
 // instruction line with an optional small spaced uppercase eyebrow above it ("CLEAR" / "Wipe the molecules away", or the
-// sentence alone), an optional progress channel along its lower edge, an optional chevron that opens a short detail
+// sentence alone), an optional progress channel beneath the text, an optional chevron that opens a short detail
 // sheet above it and an optional Next button. Next and the chevron are the kit's round Buttons (press depth, feedback,
 // hands and mouse); the bar itself takes input so nothing behind it reacts, and a press on it opens the detail. Every
 // part is a three.js object, so both eyes of a 3D display draw it.
@@ -11,15 +11,17 @@ import { PokeTarget, type Interactor } from '../index.ts';
 import { Button } from './button.ts';
 import { Control, sourceOf, type InputSource } from './control.ts';
 import { withFrost, type Frost } from './frost.ts';
+import { GlassEdge } from './glass-edge.ts';
 import { Icon } from './icon.ts';
 import { onKitFontChange } from './kit-font.ts';
 import { Label } from './label.ts';
-import { createMeter, type GuideProgressStyle, type Meter } from './guide-progress.ts';
+import { createMeter, EDGE_H, type GuideProgressStyle, type Meter } from './guide-progress.ts';
 import { GestureHand, gestureHandModel, type GestureName } from './gesture-hand.ts';
 import { GESTURE_ICONS } from './gesture-icons.ts';
 import { VisualResources } from './resources.ts';
 import { play } from './sound.ts';
-import { COLORS, approach, material, roundedBox } from './theme.ts';
+import { COLORS, ROUND_ICON_SIZE, approach, material, roundedBox } from './theme.ts';
+import { shadowPlate } from './theme-shaders.ts';
 import { defaultTheme, setVisualComposition, styleMesh, type ThemeOptions, type UiKitThemeSelection } from './visual-theme.ts';
 
 export interface GuideContent {
@@ -49,7 +51,7 @@ export interface GuideBarOptions extends GuideContent, ThemeOptions {
   shown?: boolean;
   /** the glass's frost in glass themes (frost.ts); default the kit's */
   frost?: Frost;
-  /** how progress shows: 'edge' (default) a capsule along the lower inside, 'ring' around the icon, 'wash' a fill behind the text */
+  /** how progress shows: 'edge' (default) a capsule under the instruction, 'ring' around the icon, 'wash' a fill behind the text */
   progressStyle?: GuideProgressStyle;
   /** the GestureHand model for `gesture` (default the kit's, setGestureHandModel) */
   handModel?: string | null;
@@ -60,21 +62,24 @@ export interface GuideBarOptions extends GuideContent, ThemeOptions {
   tone?: GuideBarTone;
   /** play the kit's 'on' sound when progress reaches 100% (default false: the app's own sound marks the moment) */
   completeSound?: boolean;
+  /** Seconds to show the settled check before automatic exit and `complete` (default 1.2; zero skips the hold). */
+  completeHold?: number;
 }
 export type GuideBarTone = 'light' | 'dark';
-/** The light tone: a pale frosted tint, less transmission so it reads light over dark scenes, and dark ink on it. */
-export const GUIDE_LIGHT_TONE = Object.freeze({ tint: '#f1f4f8', transmission: 0.5, ink: '#18212d', muted: '#4e5868', eyebrowMix: 0.12 });
+/** Welcome glass: a pale tint with enough diffuse light for dark ink even over an unlit scene. */
+export const GUIDE_LIGHT_TONE = Object.freeze({ tint: '#e4f5ff', lift: 0.38, ink: '#18212d', muted: '#4e5868', eyebrowMix: 0.48 });
 
 /** Bar height: a slim pill, a sixth of its default width; the ends are fully round. */
 export const GUIDE_BAR_HEIGHT = 0.04;
 /** Type: a small, spaced, uppercase eyebrow in the accent over a clearly larger semibold line in the theme's ink. */
-export const GUIDE_TYPE = Object.freeze({ label: 0.0054, labelTracking: 0.16, labelWeight: 700, text: 0.0088, textWeight: 600 });
+export const GUIDE_TYPE = Object.freeze({ label: 0.0052, labelTracking: 0.14, labelWeight: 600, text: 0.0083, textWeight: 600 });
 
 const H = GUIDE_BAR_HEIGHT, R = H / 2, MIN_W = 0.24, MAX_W = 0.6;
 /** The glass slab's depth (the Board's 6 mm) and where text and the progress channel sit on its face. */
 const DEPTH = 0.006, FACE = DEPTH + 0.0015;
+const CHECK_FADE = 0.2, METER_GAP = 0.004, LABEL_GAP = 0.002;
 /** Next: the kit's round Button at 56% (28 mm), concentric with the bar's right end; the chevron at 44% (22 mm). */
-const NEXT_SCALE = 0.56, CHEVRON_SCALE = 0.44, ROUND = 0.05, ICON = 0.017, GAP = 0.006;
+const NEXT_SCALE = 0.56, CHEVRON_SCALE = 0.44, ROUND = 0.05, GAP = 0.006;
 const DETAIL_SIZE = 0.0082, DETAIL_GAP = 0.006, DETAIL_PAD = 0.014, DETAIL_RADIUS = 0.014;
 
 /** Breaks `text` into lines no wider than `width` metres at `size` (font size in metres); '\n' always breaks. */
@@ -116,12 +121,27 @@ const kitAccent = (accent: string) => (accent.toLowerCase() === '#ffffff' ? COLO
 export const eyebrowInk = (accent: string) => mixSrgb(kitAccent(accent), '#ffffff', 0.35);
 /** On the light tone the eyebrow is the accent deepened a little toward the ink, so it holds contrast on pale glass. */
 const eyebrowInkLight = (accent: string) => mixSrgb(kitAccent(accent), GUIDE_LIGHT_TONE.ink, GUIDE_LIGHT_TONE.eyebrowMix);
-/** Tints a glass slab to the light tone (glass themes only: their panels transmit, so a pale tint needs less of it). */
+/** Keep the Board's transmission, blur and edge; lift the ink's backdrop without blocking the scene. */
 function toneGlass(mesh: THREE.Mesh, light: boolean): void {
   const m = mesh.material as THREE.MeshPhysicalMaterial;
   if (!light || !m?.isMeshPhysicalMaterial || m.transmission <= 0) return;
   m.color.set(GUIDE_LIGHT_TONE.tint);
-  m.transmission = Math.min(m.transmission, GUIDE_LIGHT_TONE.transmission);
+  // A soft key from the edge's upper left in shadow only. Leave bright transmitted colour alone.
+  const key = m.customProgramCacheKey();
+  if (key.endsWith(':guide-light')) return;
+  const board = m.onBeforeCompile;
+  m.customProgramCacheKey = () => `${key}:guide-light`;
+  m.onBeforeCompile = function (shader, renderer) {
+    board.call(this, shader, renderer);
+    shader.vertexShader = 'varying float guideKey;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      guideKey = 1.0 + 0.27 * clamp(35.0 * position.y - 3.0 * position.x, -1.0, 1.0);`);
+    shader.fragmentShader = 'varying float guideKey;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float ambient = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+      outgoingLight += diffuseColor.rgb * ${GUIDE_LIGHT_TONE.lift} * guideKey * (1.0 - smoothstep(0.0, 0.75, ambient));
+      #include <opaque_fragment>`);
+  };
+  m.needsUpdate = true;
 }
 
 export class GuideBar extends Control {
@@ -138,6 +158,8 @@ export class GuideBar extends Control {
   private readonly frost?: Frost;
   private readonly sheet = new THREE.Group();
   private readonly pane: THREE.Mesh;
+  private readonly edge: GlassEdge;
+  private readonly shadow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly icon: Icon;
   private readonly verb: Label;
   private readonly sentence: Label;
@@ -148,16 +170,19 @@ export class GuideBar extends Control {
   /** the progress meter (guide-progress.ts) and the room the text has up to the controls */
   private readonly meter: Meter;
   readonly progressStyle: GuideProgressStyle;
-  private readonly textRight: number;
   /** the check that replaces the gesture icon once progress reaches 100% */
   private readonly check: Icon;
   private completed = false;
+  private hideRequested = false;
+  private checkTime = 0;
+  private modelOpacity = 0;
   /** the animated hand for content with a `gesture`, made on first use */
   private hand: GestureHand | null = null;
   private readonly handModel?: string | null;
   readonly tone: GuideBarTone;
   /** whether reaching 100% plays the kit's 'on' sound (option `completeSound`, default false) */
   readonly completeSound: boolean;
+  readonly completeHold: number;
   private pulse = 0;
   private done = 0;
   private readonly detailSheet = new THREE.Group();
@@ -183,12 +208,24 @@ export class GuideBar extends Control {
     this.handModel = options.handModel;
     this.tone = options.tone ?? 'light';
     this.completeSound = !!options.completeSound;
+    this.completeHold = Number.isFinite(options.completeHold) ? Math.max(0, options.completeHold!) : 1.2;
     const controls = (this.hasNext ? ROUND * NEXT_SCALE + GAP : 0) + (options.detail ? ROUND * CHEVRON_SCALE + GAP : 0);
-    const w = this.width = options.width ?? THREE.MathUtils.clamp(textLeftInset(this.content) + textNeed(this.content) + controls + R * 0.9, MIN_W, MAX_W);
+    const w = this.width = options.width ?? THREE.MathUtils.clamp(textLeftInset(this.content, this.progress) + textNeed(this.content) + controls + R * 0.9, MIN_W, MAX_W);
     this.pane = glassSlab(w, H, R, this.frost);
-    // Left: the gesture icon, centred in the bar's round end.
-    this.icon = new Icon(this.content.icon ?? [], { size: ICON, stroke: 1.75 });
-    this.icon.position.set(-w / 2 + R * 1.05, 0, FACE);
+    this.edge = new GlassEdge({ width: w, height: H, radius: R });
+    this.edge.position.z = DEPTH + 0.0005;
+    // The kit's contact shadow, with vertex alpha so the sheet's fade also fades its shadow.
+    const plate = shadowPlate(w, H, R, 0.008, -0.0005, -0.0015);
+    const alpha = plate.getAttribute('glow');
+    const colors = new THREE.Float32BufferAttribute(new Float32Array(alpha.count * 4).fill(1), 4);
+    for (let i = 0; i < alpha.count; i++) colors.setW(i, alpha.getX(i));
+    plate.setAttribute('color', colors);
+    this.shadow = new THREE.Mesh(plate, new THREE.MeshBasicMaterial({ color: COLORS.well, vertexColors: true, transparent: true, depthWrite: false }));
+    this.sheet.add(this.shadow, this.edge);
+    // Tint a white stroke once, rather than multiplying the theme's button ink by the bar's ink.
+    const iconStyle = { size: ROUND_ICON_SIZE, color: 'white' };
+    this.icon = new Icon(this.content.icon ?? [], iconStyle);
+    this.icon.position.set(-w / 2 + 0.022, 0, FACE);
     this.verb = new Label(this.content.label ?? '', { size: GUIDE_TYPE.label, weight: GUIDE_TYPE.labelWeight, tracking: GUIDE_TYPE.labelTracking, uppercase: true, align: 'left', color: eyebrowInk(COLORS.accent) });
     this.sentence = new Label(this.content.text, { size: GUIDE_TYPE.text, weight: GUIDE_TYPE.textWeight, align: 'left' });
     this.textGroup.add(this.verb, this.sentence);
@@ -201,9 +238,7 @@ export class GuideBar extends Control {
     const nextX = w / 2 - R;
     this.nextButton.position.set(nextX, 0, DEPTH);
     this.chevronButton.position.set(this.hasNext ? nextX - (ROUND * NEXT_SCALE + ROUND * CHEVRON_SCALE) / 2 - GAP : nextX, 0, DEPTH);
-    // The text runs up to the controls (or the bar's right end); the check takes the icon's place at 100%.
-    this.textRight = this.hasNext || options.detail ? this.chevronButton.position.x - ROUND * CHEVRON_SCALE / 2 - GAP : w / 2 - R;
-    this.check = new Icon(Check, { size: ICON, stroke: 2.25 });
+    this.check = new Icon(Check, iconStyle);
     this.check.position.copy(this.icon.position);
     this.check.visible = false;
     this.sheet.add(this.pane, this.icon, this.check, this.textGroup, this.chevronButton, this.nextButton, this.detailSheet);
@@ -222,7 +257,7 @@ export class GuideBar extends Control {
     this.visuals.capture(this);
     // Progress (guide-progress.ts): added after the capture, because the meter reshapes its own geometry and releases it.
     this.progressStyle = options.progressStyle ?? 'edge';
-    this.meter = createMeter(this.progressStyle, { width: w, height: H, textLeft: -w / 2 + textLeftInset(this.content), controlsLeft: this.textRight, iconX: this.icon.position.x });
+    this.meter = createMeter(this.progressStyle, { width: w, height: H, iconX: this.icon.position.x });
     this.meter.root.position.z += FACE;
     this.sheet.add(this.meter.root);
     this.layout();
@@ -267,14 +302,30 @@ export class GuideBar extends Control {
   setEnabled(v: boolean): void { super.setEnabled(v); this.syncTargets(); }
 
   override setTheme(selection: UiKitThemeSelection): void {
-    super.setTheme(selection);
     this.detail?.visuals.setTheme(selection);
+    super.setTheme(selection);  // refresh the tone after both pane materials have been replaced
   }
 
   /** Slides the bar up into place. */
-  show(): void { if (this.isShown) return; this.isShown = true; this.visible = true; this.syncTargets(); this.emit('open', {}); }
-  /** Slides it out; it stops taking input at once. */
-  hide(): void { if (!this.isShown) return; this.isShown = false; this.expanded = false; this.syncTargets(); this.emit('close', {}); }
+  show(): void {
+    if (this.isShown || this.completed || this.released) return;
+    this.isShown = true; this.visible = true; this.syncTargets(); this.emit('open', {});
+  }
+  /** Stop taking input immediately, but never cut short an in-flight completion. */
+  hide(): void {
+    if (!this.isShown || this.hideRequested) return;
+    this.expanded = false;
+    if (this.progress === 1 && !this.completed) {
+      this.hideRequested = true;
+      this.syncTargets();
+    } else this.exit();
+  }
+
+  private exit(): void {
+    this.hideRequested = this.isShown = this.expanded = false;
+    this.syncTargets();
+    this.emit('close', {});
+  }
 
   /**
    * New instruction: the current text fades out and the new one fades in (an unchanged content does nothing). The
@@ -293,6 +344,10 @@ export class GuideBar extends Control {
   setProgress(value: number | null): void {
     const had = this.progress !== null;
     this.progress = value === null ? null : THREE.MathUtils.clamp(value, 0, 1);
+    if (this.progress !== 1) {
+      this.completed = false; this.checkTime = 0;
+      if (this.hideRequested) this.exit();
+    }
     if (had !== (this.progress !== null)) this.layout();
   }
   get progressValue(): number | null { return this.progress; }
@@ -306,50 +361,61 @@ export class GuideBar extends Control {
   }
 
   update(dt: number): void {
+    if (this.released) return;
     // Enter and exit: a short rise and fade (about 250 ms); no scaling.
     this.shown = approach(this.shown, this.isShown ? 1 : 0, dt, 14);
     if (!this.isShown && this.shown < 0.02) this.visible = false;
     const s = this.shown, dim = this.enabled ? 1 : 0.45;
     this.sheet.position.set(0, -(1 - s) * 0.012, this.lift);
     setVisualComposition(this.pane, { opacity: s, transparent: s < 0.999 });
-    // Text change: out (fade and a few millimetres up), swap, in (from a few millimetres below).
+    this.edge.opacity = s;
+    this.shadow.material.opacity = 0.24 * s;
+    // Fade the old text out before replacing it in the same column.
     if (this.pending) {
       this.textShown = approach(this.textShown, 0, dt, 20);
       if (this.textShown < 0.03) { this.content = this.pending; this.pending = null; this.layout(); this.textShown = 0; }
     } else this.textShown = approach(this.textShown, 1, dt, 16);
     const t = this.textShown;
-    this.textGroup.position.y = (this.pending ? 1 - t : t - 1) * 0.003;
     for (const label of [this.verb, this.sentence]) label.opacity = t * s * dim;
     for (const button of [this.nextButton, this.chevronButton]) { if (s < 0.999) setVisualComposition(button, { opacity: s, transparent: true }); button.update(dt); }
-    // Progress, eased toward its value; the meter shows only while there is one. At 100% the fill flashes, the check
-    // takes the gesture icon's place and 'complete' is emitted once (again after the value drops and returns).
+    // Count only time spent with a settled fill and visible sheet. The check stays up during the exit.
     const known = this.progress !== null;
     this.meter.root.visible = known && s > 0.02;
-    let checkShown = 0;
     if (known) {
-      const before = this.shownProgress;
-      this.shownProgress = approach(this.shownProgress, this.progress!, dt, 9);
-      const complete = this.progress === 1 && this.shownProgress > 0.995;
-      if (complete && !this.completed) { this.completed = true; this.pulse = 1; if (this.completeSound) play('on'); this.emit('complete', {}); }
-      if (!complete) this.completed = false;
-      this.pulse = Math.max(0, this.pulse - dt * 2.2);
-      this.done = approach(this.done, complete ? 1 : 0, dt, 10);
-      const moving = Math.min(1, Math.abs(this.shownProgress - before) / Math.max(dt, 1e-3) * 2.5);
-      this.meter.update({ value: this.shownProgress, moving, pulse: this.pulse, done: this.done, opacity: s * dim });
-      checkShown = this.icon.visible || this.hand?.visible ? this.done : 0;
-    } else { this.done = 0; this.pulse = 0; this.completed = false; }
+      this.shownProgress = approach(this.shownProgress, this.progress!, dt, 12);
+      if (this.progress === 1 && this.shownProgress >= 0.995 && this.isShown && s >= 0.99) {
+        this.shownProgress = 1;
+        if (this.checkTime === 0 && dt > 0) { this.pulse = 1; if (this.completeSound) play('on'); }
+        // Always render the settled check before counting the dwell, even after a slow frame.
+        this.checkTime = this.checkTime < CHECK_FADE ? Math.min(CHECK_FADE, this.checkTime + dt) : this.checkTime + dt;
+        this.done = THREE.MathUtils.smoothstep(this.checkTime, 0, CHECK_FADE);
+      } else if (!this.completed) this.done = approach(this.done, 0, dt);
+      this.pulse = Math.max(0, this.pulse - dt * 3);
+      this.meter.update({ value: this.shownProgress, pulse: this.pulse, done: this.done, opacity: s * dim });
+    } else { this.done = 0; this.pulse = 0; this.shownProgress = 0; }
     // The hand replaces the line icon once its model has loaded; it animates only while the bar shows.
     const handShown = !!this.hand?.visible && this.hand.ready;
-    if (this.hand) { this.hand.opacity = handShown ? t * s * dim * (1 - checkShown) : 0; if (handShown && s > 0.02) this.hand.update(dt); }
-    setIconOpacity(this.icon, t * s * dim * (1 - checkShown) * (handShown ? 0 : 1));
-    this.check.visible = checkShown > 0.02;
-    setIconOpacity(this.check, s * dim * checkShown);
+    this.modelOpacity = handShown ? Math.min(1, this.modelOpacity + dt / CHECK_FADE) : 0;
+    const blend = THREE.MathUtils.smoothstep(this.modelOpacity, 0, 1);
+    const gestureOpacity = t * s * dim * (1 - this.done);
+    if (this.hand) {
+      this.hand.opacity = gestureOpacity * blend;
+      if (handShown && s > 0.02) this.hand.update(dt);
+    }
+    setIconOpacity(this.icon, gestureOpacity * (1 - blend));
+    this.check.visible = this.done > 0.001;
+    setIconOpacity(this.check, s * dim * this.done);
     // Detail: rises out of the bar.
     this.open = approach(this.open, this.expanded && this.isShown ? 1 : 0, dt, 14);
     this.detailSheet.visible = this.open > 0.02;
     this.detailSheet.position.y = -(1 - this.open) * 0.006;
     if (this.detail) { setVisualComposition(this.detail.pane, { opacity: this.open * s, transparent: this.open * s < 0.999 }); this.detail.body.opacity = this.open * s; }
     this.chevronButton.rotation.z = Math.PI * this.open;
+    if (!this.completed && this.checkTime >= CHECK_FADE + this.completeHold) {
+      this.completed = true;
+      this.exit();
+      this.emit('complete', {});
+    }
   }
 
   /** The light tone applies in glass themes (transmitting panels); solid themes keep the Board's own surface. */
@@ -365,10 +431,11 @@ export class GuideBar extends Control {
     const accent = kitAccent(this.theme.colors.accent), ink = light ? GUIDE_LIGHT_TONE.ink : this.theme.typography.color;
     toneGlass(this.pane, light);
     if (this.detail) toneGlass(this.detail.pane, light);
+    this.edge.visible = this.shadow.visible = this.theme.id === 'glass';
     this.verb.set(this.verb.value, light ? eyebrowInkLight(accent) : eyebrowInk(accent));
     this.sentence.set(this.sentence.value, ink);
     this.icon.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m?.color) m.color.set(ink); });
-    this.check.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m?.color) m.color.set(accent); });
+    this.check.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m?.color) m.color.set(light ? eyebrowInkLight(accent) : accent); });
     this.meter.setColors(accent, light ? GUIDE_LIGHT_TONE.muted : this.theme.colors.muted);
     this.hand?.setColor(accent);
     this.hand?.setLightSurface(light);
@@ -385,25 +452,34 @@ export class GuideBar extends Control {
     // A gesture: the animated hand in the icon slot (the line icon shows until its model has loaded, or without one).
     const model = this.handModel === undefined ? gestureHandModel() : this.handModel;
     if (c.gesture && model && !this.hand) {
-      this.hand = new GestureHand({ gesture: c.gesture, model: this.handModel, size: H - 0.008, color: kitAccent(this.theme.colors.accent) });
+      this.hand = new GestureHand({ gesture: c.gesture, model: this.handModel, size: H - 0.008, lens: 'inset', color: kitAccent(this.theme.colors.accent) });
       this.hand.position.copy(this.icon.position);
       this.hand.setLightSurface(this.lightTone());
       this.sheet.add(this.hand);
     }
     if (this.hand) { this.hand.visible = !!c.gesture; if (c.gesture) this.hand.setGesture(c.gesture); }
-    const left = -w / 2 + textLeftInset(c);
+    const left = -w / 2 + textLeftInset(c, this.progress);
+    const right = c.detail ? this.chevronButton.position.x - ROUND * CHEVRON_SCALE / 2 - GAP
+      : this.hasNext ? this.nextButton.position.x - ROUND * NEXT_SCALE / 2 - GAP : w / 2 - R;
     this.verb.visible = !!c.label;
     this.verb.set(c.label ?? '');
     this.sentence.set(c.text);
     // Text longer than the room the bar has is scaled to fit, never clipped or run under the buttons.
-    const room = this.textRight - left, need = textNeed(c);
-    this.textGroup.scale.setScalar(need > room ? room / need : 1);
+    const room = Math.max(0, right - left), need = textNeed(c);
+    const scale = need > room ? room / need : 1;
+    this.textGroup.scale.setScalar(scale);
     this.textGroup.position.x = left;
-    // Two levels optically centred on the bar; one line sits on the axis. With progress the block rises a little to
-    // leave the channel room below.
-    const up = this.progress !== null && this.progressStyle === 'edge' ? 0.0026 : 0;
-    this.verb.position.set(0, 0.0058 + up, 0);
-    this.sentence.position.set(0, (c.label ? -0.0028 : 0.0004) + up, 0);
+    // Centre the stack by visible ink (caps are about three quarters of an em), not canvas line boxes.
+    const line = GUIDE_TYPE.text, caps = GUIDE_TYPE.label * 0.75;
+    const above = c.label ? caps + LABEL_GAP : 0;
+    const below = this.progress !== null && this.meter.layoutColumn ? METER_GAP + EDGE_H : 0;
+    const height = (above + line) * scale + below;
+    // The ink's optical centre lies just below the middle baseline in the kit face.
+    const optical = line * scale * 0.1;
+    this.sentence.position.y = -above / 2;
+    this.verb.position.y = (line + LABEL_GAP) / 2;
+    this.textGroup.position.y = below / 2 + optical;
+    this.meter.layoutColumn?.(left, right, (EDGE_H - height) / 2 + optical);
     this.chevronButton.visible = !!c.detail;
     this.syncTargets();
     // The detail sheet: wrapped to the bar's width, its height from its lines; rebuilt only when its text changes.
@@ -433,7 +509,7 @@ export class GuideBar extends Control {
   }
 
   private syncTargets(): void {
-    const live = this.enabled && this.isShown;
+    const live = this.enabled && this.isShown && !this.hideRequested;
     this.blocker.enabled = live;
     this.nextButton.visible = this.hasNext;
     this.nextButton.setEnabled(live && this.hasNext);
@@ -442,7 +518,7 @@ export class GuideBar extends Control {
 }
 
 /** The text block's left edge from the bar's left end: after the icon, or the round end alone. */
-const textLeftInset = (c: GuideContent) => (c.icon?.length || c.gesture ? H : R);
+const textLeftInset = (c: GuideContent, progress: number | null) => (c.icon?.length || c.gesture || progress !== null ? H + 0.002 : R);
 /** The room the content's text needs, metres. */
 function textNeed(c: GuideContent): number {
   const family = defaultTheme.typography.family;

@@ -102,6 +102,8 @@ test('without a model, or when it fails, the guide bar keeps its line icon; with
     const bar = new Kit.GuideBar({ label: 'Grab', text: 'Hold the molecule', gesture: 'grab', shown: true });
     const hand = (bar as unknown as { hand: Kit.GestureHand }).hand;
     await settle(hand);
+    bar.update(0.1);
+    assert.ok(hand.opacity > 0 && hand.opacity < 1, 'hand fades in over the fallback');
     for (let i = 0; i < 10; i++) bar.update(1 / 60);
     assert.ok(meshes((bar as unknown as { icon: Kit.Icon }).icon).every((m) => (m.material as THREE.MeshBasicMaterial).opacity < 0.01), 'the line icon gives way to the hand');
     assert.ok(hand.opacity > 0.5, 'the hand shows');
@@ -116,6 +118,53 @@ test('without a model, or when it fails, the guide bar keeps its line icon; with
     bar.dispose();
     assert.equal(hand.parent, null, 'disposed with the bar');
   } finally { console.warn = quiet; Kit.setGestureHandLoader(null); Kit.setGestureHandModel(null); }
+});
+
+test('the actual skinned pose stays continuous through holds, turns, clip boundaries and a new view', async () => {
+  Kit.setGestureHandLoader(async () => placeholderRig());
+  try {
+    const hand = new Kit.GestureHand({ gesture: 'press', model: 'rig', views: { wipe: [0, 0.6, 0] } });
+    await settle(hand);
+    const mesh = meshes(hand).find(m => (m as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh;
+    function pose(dt: number) {
+      hand.update(dt); hand.updateMatrixWorld(true);
+      return Array.from({ length: mesh.geometry.attributes.position.count }, (_, i) =>
+        mesh.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld));
+    }
+    let last = pose(0);
+    for (let i = 0; i < 800; i++) {
+      if (i === 290) hand.setGesture('wipe');
+      const next = pose(1 / 120);
+      const distance = Math.max(...last.map((v, j) => v.distanceTo(next[j])));
+      assert.ok(distance < 0.002, `posed vertex moved ${distance} at sample ${i}`);
+      last = next;
+    }
+    hand.dispose();
+  } finally { Kit.setGestureHandLoader(null); }
+});
+
+test('a sideways rig is framed from the wrist to the knuckles, upright and close in the glass well', async () => {
+  Kit.setGestureHandLoader(async () => {
+    const rig = placeholderRig(), mesh = rig.scene.children[0] as THREE.SkinnedMesh;
+    for (let i = 0; i < 4; i++) {
+      const base = new THREE.Bone(), tip = new THREE.Bone();
+      base.name = `knuckle${i}`; base.position.set(0.5, (i - 1.5) * 0.1, 0); tip.position.x = 0.4;
+      base.add(tip); mesh.skeleton.bones[0].add(base);
+    }
+    return rig;
+  });
+  try {
+    const hand = new Kit.GestureHand({ gesture: 'wipe', model: 'sideways', playing: false });
+    await settle(hand); hand.update(0.1);
+    const at = (name: string) => hand.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
+    const base = at('wrist'), tip = at('knuckle1');
+    assert.ok(tip.y - base.y > hand.size * 0.36, 'fingers point up and fill the slot');
+    assert.ok(Math.abs(tip.x - base.x) < hand.size * 0.06);
+    hand.update(1); assert.ok(at('knuckle1').distanceTo(tip) < 1e-8, 'reduced motion holds a pose');
+    hand.setGesture('pinch'); assert.equal(hand.ready, false, 'missing clip leaves the line fallback');
+    hand.setGesture('press'); assert.equal(hand.ready, true);
+    hand.dispose();
+  } finally { Kit.setGestureHandLoader(null); }
 });
 
 test('orientation: the user\'s view by default, as authored on request; the lens is a soft inset unless asked otherwise', async () => {

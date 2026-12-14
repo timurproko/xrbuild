@@ -147,8 +147,8 @@ worked in the dev server could break in a package.
   form) and a designed progress meter with a finish state; `progressStyle` offers edge, ring and wash.
 - Apps keep their files in a root `assets/` folder: `appAssets()` serves and ships it, `assetUrl()` resolves it the same
   in dev, build and packages, and the panel ships it for older Vite configs.
-- `GestureHand` animates press, wipe, grab, rotate and pinch with the app's own skinned hand model in a holographic
-  lens; the GuideBar shows it for content with a `gesture` and keeps the line icon without a model.
+- `GestureHand` animates press, wipe, grab, rotate and pinch with the app's own skinned hand model. The bar shows it upright in a shallow glass well and keeps the line icon without a model.
+- Centre the instruction and meter as one column. At full progress the bar crossfades to a check, holds it for `completeHold` seconds (default 1.2), then starts its eased exit and notifies the app once. Completion stays silent by default.
 
 ## Capabilities
 
