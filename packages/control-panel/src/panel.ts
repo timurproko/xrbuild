@@ -36,7 +36,7 @@ import { pluginDiscoverySnapshot, type DiscoverySnapshot } from './plugin-discov
 import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
-import { completeCoreCopiesInstall, refreshCoreCopies } from './core-copies.ts';
+import { completeCoreCopiesInstall, coreCopiesOutOfDate, refreshCoreCopies } from './core-copies.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
 import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
@@ -1623,6 +1623,76 @@ export class Panel {
       // Only now is the install after a refresh done; an interrupted one is repeated (unfrozen if needed) next time.
       if (!p.workingRoot && p.origin !== 'bundled') await completeCoreCopiesInstall(this.repo, this.writableRoot(p), p);
     });
+  }
+
+  /** Workspace apps Rebuild looks after: live (not archived), valid, not bundled or embedded working copies. */
+  private async workspaceApps(): Promise<Project[]> {
+    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects);
+    return catalog.projects.map(record => record.project)
+      .filter(p => p.origin !== 'bundled' && !p.workingRoot && p.section !== null && p.manifest?.kind === 'app' && !p.errors.length);
+  }
+
+  /**
+   * Why a workspace app needs Rebuild; empty when it is current: core copies that differ from this core (or an install
+   * an interrupted Rebuild left), or browser output without a matching build receipt (never built, settings or output changed).
+   */
+  private async appRebuildReasons(p: Project): Promise<string[]> {
+    const reasons = await coreCopiesOutOfDate(this.repo, p);
+    try { await verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, this.entryOf(p, p.manifest!)); }
+    catch (error) { reasons.push((error as Error).message.startsWith('run Build successfully') ? 'not built yet' : 'its build is not current'); }
+    return reasons;
+  }
+
+  /**
+   * The apps step of Rebuild and Rebuild all, after the host steps: every workspace app that needs it gets the app's own
+   * Rebuild (core copies, install, browser output), one after another. A current app is skipped with a line; a failing app
+   * does not stop the others and is listed in the summary and in the result.
+   */
+  private async rebuildStaleApps(ctx: JobContext): Promise<{ rebuilt: string[]; current: string[]; failed: { name: string; error: string }[] }> {
+    const out = { rebuilt: [] as string[], current: [] as string[], failed: [] as { name: string; error: string }[] };
+    const apps = await this.workspaceApps();
+    if (!apps.length) return out;
+    ctx.line(`Rebuild: apps (${apps.length} in the workspace)`);
+    for (const p of apps) {
+      throwIfJobCancelled(ctx);
+      const m = p.manifest!, name = m.name || p.id;
+      const line = (text: string) => ctx.line(`${name}: ${text}`);
+      try {
+        // A static app (no build script) has nothing to rebuild, as the app's own Rebuild refuses it.
+        if (!m.scripts?.build) { line('no build script; skipped.'); out.current.push(name); continue; }
+        const reasons = await this.appRebuildReasons(p);
+        if (!reasons.length) { line('current; skipped.'); out.current.push(name); continue; }
+        line(`rebuilding (${reasons.join('; ')}).`);
+        const appCtx: JobContext = { ...(ctx.signal ? { signal: ctx.signal } : {}), line, run: (cmd, args, opts) => ctx.run(cmd, args, opts) };
+        const copies = await this.refreshAppCoreCopies(p, appCtx);
+        await this.rebuildBrowserOutput(p, this.editableManifest(p), appCtx, copies.dependenciesChanged);
+        await completeCoreCopiesInstall(this.repo, this.writableRoot(p), p);
+        line('rebuilt.');
+        out.rebuilt.push(name);
+      } catch (error) {
+        if (ctx.signal?.aborted) throw error;
+        const message = (error as Error).message;
+        line(`Rebuild failed: ${message}`);
+        out.failed.push({ name, error: message });
+      }
+    }
+    const failed = out.failed.length ? `; failed: ${out.failed.map(item => `${item.name} (${item.error})`).join(', ')}` : '';
+    ctx.line(`Apps: ${out.rebuilt.length} rebuilt, ${out.current.length} current, ${out.failed.length} failed${failed}.`);
+    return out;
+  }
+
+  /** Workspace apps that need Rebuild, for the status bar's indicator: read in the background, at most once a minute. */
+  private appStatus: { names: string[]; at: number; reading: Promise<void> | null } = { names: [], at: 0, reading: null };
+  private appsNeedingRebuild(): string[] {
+    const status = this.appStatus;
+    if (!status.reading && Date.now() - status.at > 60_000 && !this.jobs.active().length) {
+      status.reading = (async () => {
+        const names: string[] = [];
+        for (const p of await this.workspaceApps()) if (p.manifest!.scripts?.build && (await this.appRebuildReasons(p).catch(() => [])).length) names.push(p.manifest!.name || p.id);
+        status.names = names;
+      })().catch(() => {}).finally(() => { status.at = Date.now(); status.reading = null; });
+    }
+    return status.names;
   }
 
   /**
@@ -3731,7 +3801,7 @@ ${target.identity.slug}`;
       case 'GET host': {
         // The Rebuild needed notice: every entry of the preparation list that is not ready, by its short label.
         const pending = await this.preparations.pending({ action: 'notice' });
-        sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: pending.length > 0, rebuildReasons: pending.map(item => item.entry.label), workspace: this.workspace });
+        sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: pending.length > 0, rebuildReasons: pending.map(item => item.entry.label), appsNeedRebuild: this.appsNeedingRebuild(), workspace: this.workspace });
         return true;
       }
       case 'GET panel':
@@ -3824,8 +3894,11 @@ ${target.identity.slug}`;
         if (typeof all !== 'boolean') throw new HttpError(400, 'all must be true or false');
         // Rebuild prepares only what is missing or outdated; Rebuild all prepares every entry, as one job of the same kind.
         sendJson(res, 202, jobSummary(this.startPreparedJob(jobPreparation('host-rebuild', all), 'host-rebuild', null, all ? 'rebuild all' : 'rebuild app-host', async ctx => {
-          ctx.line('Rebuild complete.');
-          return resolvedHostFreshness(this.repo, this.workspace);
+          // After the host steps, the workspace apps that need it (core copies or build output out of date).
+          const apps = await this.rebuildStaleApps(ctx);
+          this.appStatus.at = 0;
+          ctx.line(apps.failed.length ? 'Rebuild complete; some apps need attention.' : 'Rebuild complete.');
+          return { ...await resolvedHostFreshness(this.repo, this.workspace), apps };
         })));
         return true;
       case 'GET update/available':

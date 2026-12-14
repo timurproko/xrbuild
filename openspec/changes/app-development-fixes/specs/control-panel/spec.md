@@ -143,6 +143,33 @@ to a timestamped backup beside it first, and the log SHALL name the changed file
 - **WHEN** the user installs, duplicates or packages the app
 - **THEN** the backup folder is not installed, copied or packaged
 
+### Requirement: Rebuild brings out-of-date workspace apps up to date
+
+After its host steps, the status bar's Rebuild and Rebuild all SHALL run each workspace app's own Rebuild when its
+core copies differ from this core, an install after a refresh is unfinished, or its browser output has no matching
+build. Current apps SHALL be skipped with a log line, one app's failure SHALL NOT stop the others, and the job SHALL
+end with a summary naming failed apps. The Rebuild indicator SHALL show when apps need it.
+
+#### Scenario: Out-of-date apps are rebuilt and current ones skipped
+
+- **GIVEN** one workspace app whose `runtime/` differs from this core and one that is current
+- **WHEN** the user chooses Rebuild all in the status bar's More menu
+- **THEN** after the host steps the first app's copies are refreshed and it is rebuilt, and the log says the second is
+  current and skipped
+
+#### Scenario: One app's failure does not stop the others
+
+- **GIVEN** two workspace apps that need Rebuild, the first of which fails to build
+- **WHEN** the Rebuild runs
+- **THEN** the second app is still rebuilt, the log ends with a summary naming the failed app, and the dialog says
+  which apps could not be rebuilt
+
+#### Scenario: The indicator shows apps that need Rebuild
+
+- **GIVEN** host and components that are current and a workspace app whose build output is out of date
+- **WHEN** the status bar reads the panel's status
+- **THEN** Rebuild shows as needed with the reason naming that app
+
 ### Requirement: Render settings apply live during a run
 
 While an app runs, its Render settings SHALL stay editable, each change SHALL be saved to the app at once, and the

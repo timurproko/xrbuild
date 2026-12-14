@@ -21,7 +21,7 @@ export const STATUS_ITEMS = Object.freeze([
 ]);
 /** The More menu's advanced actions; each runs `actions[id]` and is unavailable while `blockedBy` is. */
 export const MORE_ITEMS = Object.freeze([
-  Object.freeze({ id: 'rebuildAll', label: 'Rebuild all', hint: 'Prepare every host entry from zero, even when nothing changed', blockedBy: 'rebuild' }),
+  Object.freeze({ id: 'rebuildAll', label: 'Rebuild all', hint: 'Prepare every host entry from zero, then rebuild the apps that are out of date', blockedBy: 'rebuild' }),
 ]);
 const POLL_MS = 30000;
 /** A failed read is confirmed after this pause, so a brief hiccup or the gap before a preparer is not a closed session. */
@@ -46,12 +46,13 @@ export function maintenanceBlockers(activeKinds = [], { appRunning = false, rest
 }
 
 /** Whether each action is needed, from the panel's own status routes (the same rules the Apps page uses). Reasons are short phrases, like the tooltips. */
-export const rebuildNeeded = host => !!host && (!!host.componentsNeedRebuild || !host.exists || !!host.outdated);
+export const rebuildNeeded = host => !!host && (!!host.componentsNeedRebuild || !host.exists || !!host.outdated || !!host.appsNeedRebuild?.length);
 export function rebuildReason(host) {
   if (!host) return '';
   if (host.componentsNeedRebuild) return host.rebuildReasons?.length ? `Components changed: ${host.rebuildReasons.join(', ')}` : 'Components changed';
   if (!host.exists) return 'Host not built';
   if (host.outdated) return 'Host sources changed';
+  if (host.appsNeedRebuild?.length) return `Apps out of date: ${host.appsNeedRebuild.join(', ')}`;
   return '';
 }
 export const restartReason = panel => panel?.outdated ? 'Panel code changed' : '';

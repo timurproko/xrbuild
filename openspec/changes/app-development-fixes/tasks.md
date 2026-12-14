@@ -89,3 +89,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 12.7 Release GuideBar fill resources exactly once and advance the showcase's Clear progress at 60 fps.
 - [x] 12.8 Redraw GuideBar as a slim bright frosted pill that hides what is behind it, with Lucide gesture icons.
 - [x] 12.9 Draw GlassCard on the Board's surface in the kit's type; record the design rules in the UI Kit docs.
+
+## 13. Item 12: Rebuild and Rebuild all bring out-of-date workspace apps up to date
+
+- [x] 13.1 After the host steps, run each out-of-date workspace app's Rebuild, skip current ones and summarise failures.
+- [x] 13.2 Report apps that need Rebuild from the host status, show them in the status bar's indicator and dialog.
+- [x] 13.3 Update docs and OpenSpec, and cover the apps step, the indicator and the dialog in tests.

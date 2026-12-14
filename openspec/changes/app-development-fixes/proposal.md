@@ -40,6 +40,13 @@ per view pixel. Apps could not choose anti-aliasing or supersampling.
 A workspace app carries its own copy of the core runtime (`runtime/`) and of the component libraries it uses
 (`libraries/<name>/`). Rebuild compiled that copy as it was, so runtime fixes never reached apps made by Copy or Duplicate.
 
+### 12. Rebuild brings out-of-date apps up to date
+
+- After the host steps, Rebuild and Rebuild all run each workspace app's own Rebuild when its core copies differ from
+  this core, an install is unfinished or its build output is not current; current apps are skipped with a log line.
+- One app's failure does not stop the others; the log ends with a summary and the dialog names the failed apps.
+- `GET /api/host` lists `appsNeedRebuild` (read in the background, at most once a minute), shown by the Rebuild indicator.
+
 ### 8. Hands stay over the scene
 
 Fingers were cut by app geometry: the hands' depth clear did nothing after an app object drawn with `depthWrite: false`,
@@ -138,7 +145,7 @@ and the kit's glass panes desaturated the colour behind them, so an app overrode
 
 ### Modified Capabilities
 
-- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run.
+- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run; (12) Rebuild brings out-of-date workspace apps up to date.
 - `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (8) keeps hands over the scene unless the app opts out; (9) re-applies them live.
 - `ui-kit-themes`: (10) adds the guide bar, glass card and gesture icons; glass panes keep the background's colour.
 

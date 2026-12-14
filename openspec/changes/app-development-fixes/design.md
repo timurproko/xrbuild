@@ -176,6 +176,25 @@ event, a run update) found no selected project and drew an empty detail pane and
 - `pendingInstall` is written before the first copy is swapped and the record after each swap, so a failure partway
   (a copy in use) still installs, unfrozen if needed, on the next Rebuild.
 
+# 12. Rebuild brings out-of-date apps up to date
+
+1. **Which apps.** Live workspace apps with a valid manifest and a build script; bundled apps and embedded working
+   copies follow the core and are prepared by Run and Build. Static apps are skipped with a line.
+2. **Out of date** (`appRebuildReasons`): a present core copy not byte-equal to what this core writes, a pending install
+   in `.app-core-copies.json` (`coreCopiesOutOfDate`, no history walk), or a build receipt that is missing or no longer
+   matches the manifest time or output digest. Edited copies count: the app's Rebuild backs them up (item 11).
+3. **Job.** The host-rebuild job's work runs the apps step after preparation, so plain Rebuild and Rebuild all both do
+   it: the indicator says apps need it, so the action that clears it must rebuild them. Each app's lines carry its name;
+   the per-app steps are the app's Rebuild (refresh copies, install unfrozen if needed, rebuild output, finish install).
+   A failure is caught per app; cancellation stops the job. The result carries `apps: { rebuilt, current, failed }`.
+4. **Indicator.** `GET /api/host` answers `appsNeedRebuild` from a background read at most once a minute, skipped while a
+   job runs and invalidated after a Rebuild, so the 30-second status poll never waits on hashing.
+
+## Risks / Trade-offs (12)
+
+- A source edit without a new build is not detected (receipts track settings and output, not sources); Rebuild of the
+  app itself still rebuilds it. An app whose build keeps failing keeps the indicator on until it is fixed.
+
 # 9. Live Render settings
 
 1. **Channel.** As for the cursor: the run polls `GET /api/app-rendering` in its launch scope (preview token or native run

@@ -583,6 +583,13 @@ host and plugins even when they are current. A host build whose portable fingerp
 while that runtime still matches its receipt, keeps the runtime (`Host output is unchanged: keeping runtime r-…`)
 instead of copying and verifying it again; any other output publishes a new verified runtime. A comment-only source
 change still changes `app-host.exe` (its PDB records source checksums), so it publishes a new runtime.
+After the host steps, Rebuild and Rebuild all bring the workspace apps up to date: each live workspace app with a build
+script whose core copies differ from this core, whose install after a refresh did not finish, or whose browser output
+has no matching build receipt gets the app's own Rebuild (core copies with backups, install, browser output). Current
+apps are skipped with a line, each app's lines start with its name, one app's failure does not stop the others, and
+the log ends with `Apps: N rebuilt, N current, N failed`. `GET /api/host` lists `appsNeedRebuild` (read in the
+background at most once a minute) and the status bar's Rebuild shows as needed with them. Focused check:
+`node --test packages/control-panel/test/rebuild-all-apps.test.ts`.
 
 Embedded installs (application components, embedded project builds and working copies) share one pnpm store per lock
 file: `build/embedded/e-<core key>/store-<key>` in the workspace, where `<key>` hashes the lock file's bytes and the

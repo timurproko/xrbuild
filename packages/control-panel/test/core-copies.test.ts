@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { appCoreCopies, completeCoreCopiesInstall, CORE_COPIES_RECORD, coreCopyStatus, refreshCoreCopies } from '../src/core-copies.ts';
+import { appCoreCopies, completeCoreCopiesInstall, CORE_COPIES_RECORD, coreCopiesOutOfDate, coreCopyStatus, refreshCoreCopies } from '../src/core-copies.ts';
 import { appRuntimeBytes, isRuntimeFile } from '../src/app-runtime.ts';
 import { isCoreCopyBackup } from '../src/core-copy-backup.ts';
 import { duplicateSkip } from '../src/embedded-projects.ts';
@@ -270,5 +270,20 @@ test('a refresh that fails on a later copy keeps the pending, unfrozen install f
     const retry = await refreshCoreCopies(core, f.root, f.p, () => {});
     assert.deepEqual(retry.refreshed, ['libraries/app-ui-components']);
     assert.equal(retry.dependenciesChanged, true, 'the runtime\'s dependency change still unfreezes the install');
+  } finally { await f.dispose(); }
+});
+
+test('Rebuild all asks whether an app\'s copies are out of date: a differing copy or an unfinished install, not a missing one', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    assert.deepEqual(await coreCopiesOutOfDate(core, f.p), [], 'a copy as this core writes it is current');
+    await fs.appendFile(path.join(f.dir, 'runtime', 'src', 'index.ts'), '\n// the app\'s own line\n');
+    assert.deepEqual(await coreCopiesOutOfDate(core, f.p), ['runtime/ differs from this core'], 'an edited copy is out of date too: Rebuild backs it up');
+    await refreshCoreCopies(core, f.root, f.p, () => {});
+    assert.deepEqual(await coreCopiesOutOfDate(core, f.p), ['an earlier install did not finish'], 'until the install after the refresh succeeds');
+    await completeCoreCopiesInstall(core, f.root, f.p);
+    assert.deepEqual(await coreCopiesOutOfDate(core, f.p), []);
+    await fs.rm(path.join(f.dir, 'runtime'), { recursive: true, force: true });
+    assert.deepEqual(await coreCopiesOutOfDate(core, f.p), [], 'Rebuild does not create a missing copy, so it is not a reason');
   } finally { await f.dispose(); }
 });

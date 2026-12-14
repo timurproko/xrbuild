@@ -238,6 +238,23 @@ export async function coreCopyStatus(core: string, p: Project, copies: CoreCopy[
   return out;
 }
 
+/**
+ * Why Rebuild would change an app's core copies, without classifying edits (no history walk): each present copy that
+ * differs from what this core supplies, and an install left pending by an interrupted Rebuild. Empty when current.
+ */
+export async function coreCopiesOutOfDate(core: string, p: Project): Promise<string[]> {
+  const reasons: string[] = [];
+  for (const copy of await appCoreCopies(core, p)) {
+    const root = path.join(p.dir, ...copy.folder.split('/'));
+    if (!await fs.lstat(root).then((stat) => stat.isDirectory(), () => false)) continue;
+    const { files, links } = await copyFiles(root);
+    const current = !links.length && files.size === copy.expected.size && [...copy.expected].every(([file, bytes]) => files.get(file)?.equals(bytes));
+    if (!current) reasons.push(`${copy.folder}/ differs from this core`);
+  }
+  if ((await readRecord(p)).pendingInstall) reasons.push('an earlier install did not finish');
+  return reasons;
+}
+
 const dependencyGroups = (bytes: Buffer | undefined) => { const json = bytes && parse(bytes) as Record<string, unknown> | undefined; return JSON.stringify(sorted(DEPENDENCY_GROUPS.map((group) => json?.[group] ?? null))); };
 
 export interface RefreshResult { refreshed: string[]; dependenciesChanged: boolean; backups: string[] }
