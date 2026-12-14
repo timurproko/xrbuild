@@ -37,7 +37,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 5.3 Report named button presses and releases through `runtime.onMouseButton`, chords included, and export the types.
 - [x] 5.4 Document mouse buttons in the runtime README and cover them in runtime tests.
 
-## 6. Item 5: switch side labels are smaller, regular-weight and muted, with the active side only slightly emphasized
+## 6. Item 5: switch side labels are smaller, regular-weight and muted text that never changes with the switch state
 
 - [x] 6.1 Restyle side labels as subordinate text and document it, with 3D and disabled gallery examples.
 - [x] 6.2 Keep the standard switch look in every state when mirrored, and pin both styles in tests.

@@ -86,9 +86,9 @@ event, a run update) found no selected project and drew an empty detail pane and
 ## Decisions
 
 1. **Component level.** `switchWithSides(inputHtml, { off, on, reversed })` in `design-system.js` wraps a switch input
-   with `xrb-switch-side` labels (`aria-hidden`; the input carries an accessible description). CSS emphasizes the side
-   matching the input's state and mutes both when disabled. `reversed` mirrors the input with `scaleX(-1)` and puts the
-   on label first, so the thumb and the emphasized label always sit on the same side without inverting the value.
+   with `xrb-switch-side` labels (`aria-hidden`; the input carries an accessible description) in one
+   fixed muted style (item 5). `reversed` mirrors the input with `scaleX(-1)` and puts the on label first, so the thumb
+   sits beside its label without inverting the value.
 2. **Declaration.** A switch may declare `onLabel` (its chip while on; else its label) and `sides` (`on-left` or
    `on-right`, needing both labels). Desktop and Browser's `flat` switch becomes `label: 'Camera', onLabel: '2D',
    offLabel: '3D', sides: 'on-left'`: checked still means 2D, preferences and records are unchanged, and chips still
@@ -96,8 +96,8 @@ event, a run update) found no selected project and drew an empty detail pane and
 
 ## Risks / Trade-offs
 
-- With 2D on the left, the switch is mirrored: checked (accent track) is 2D with the thumb on the left. The emphasized
-  label always matches the thumb.
+- With 2D on the left, the switch is mirrored: checked is 2D with the thumb on the left. Since item 5 the track colour
+  follows the thumb as on a standard switch (right is the accent track), so 3D shows the accent track.
 
 # 4. Mouse buttons are app input
 
@@ -121,7 +121,8 @@ event, a run update) found no selected project and drew an empty detail pane and
 
 ## Decisions
 
-1. **Label style.** `.xrb-switch-side` is .72rem, weight 400, muted; the active side changes colour only.
+1. **Label style.** `.xrb-switch-side` is .72rem, weight 400, muted, in one fixed style: no rule changes it with the
+   switch state (on, off or disabled).
 2. **Mirrored look.** The reversed switch keeps `scaleX(-1)` and the stored value, and swaps its track colours so the
    thumb's side decides the look as on a standard switch: right is the accent track, left the grey one. Hover and the
    disabled fade are the standard rules. Camera on 3D therefore looks like Fullscreen on; on 2D like Fullscreen off.

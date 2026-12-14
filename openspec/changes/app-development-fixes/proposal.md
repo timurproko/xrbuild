@@ -55,7 +55,7 @@ thumb on the right while Fullscreen, on, showed the accent track.
 ### 3. The 2D/3D switch says what it does
 
 - The shared design-system switch gains optional side labels (`switchWithSides`): the off position named on the left,
-  the on position on the right, the active side emphasized, and a mirrored variant whose on position reads first.
+  the on position on the right, and a mirrored variant whose on position reads first.
   It is documented in DESIGN-SYSTEM.md and shown in the gallery's Components case.
 - Run switch declarations may declare `onLabel` and `sides`. Desktop and Browser label the switch **Camera** with 2D on
   the left and 3D on the right; the stored `flat` value, its preference and the 2D/3D run chips are unchanged.
@@ -68,7 +68,7 @@ thumb on the right while Fullscreen, on, showed the accent track.
 
 ### 5. Switch side labels stay subordinate and the switch keeps its look
 
-- Side labels are smaller, regular weight and muted; the active side only takes the ordinary text colour.
+- Side labels are small, regular-weight muted text in one fixed style; the switch alone shows the state.
 - A mirrored switch looks exactly like the standard one in every state: thumb right shows the accent track.
 
 ## Capabilities
