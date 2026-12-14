@@ -20,6 +20,11 @@ description. The dialog gave no sign of progress while the server created the co
 
 The Run view's switch labelled 2D, next to Fullscreen, did not say what it switches or what its off position means.
 
+### 4. Mouse buttons are app input
+
+A right click over a running app opened the browser's context menu, and any mouse button pressed UI targets like the
+left one; apps had no way to react to the right or middle button.
+
 ## What Changes
 
 ### 1. Duplicate a project
@@ -50,6 +55,12 @@ The Run view's switch labelled 2D, next to Fullscreen, did not say what it switc
 - Run switch declarations may declare `onLabel` and `sides`. Desktop and Browser label the switch **Camera** with 2D on
   the left and 3D on the right; the stored `flat` value, its preference and the 2D/3D run chips are unchanged.
 
+### 4. Mouse buttons are app input
+
+- The runtime keeps the context menu off the app page in browser, desktop and 3D display runs.
+- Interaction targets answer the left button only. `runtime.onMouseButton` reports each button press and release by
+  name (left, middle, right, back, forward), chords included, with canvas position and pick ray.
+
 ## Capabilities
 
 ### New Capabilities
@@ -57,6 +68,7 @@ The Run view's switch labelled 2D, next to Fullscreen, did not say what it switc
 ### Modified Capabilities
 
 - `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions.
+- `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu.
 
 ## Impact
 

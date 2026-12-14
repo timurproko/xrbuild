@@ -493,9 +493,12 @@ export class Interactor {
     };
     // Mouse and hand-derived DOM pointers share the mouse slot; a cancel only ends a hold its own source owns.
     let heldByHand = false;
+    // Targets are pressed and released by the primary button only; the right and middle buttons are app input of their
+    // own (Runtime.onMouseButton) and never take or release a target. Hand-derived pointers always press as primary.
+    const primary = (e: PointerEvent) => !!pointerProvenance(e) || (e.button ?? 0) === 0;
     const down = (e: PointerEvent) => {
       if (!accept(e)) return;
-      const r = ray(e), captured = interact && this.pointerDown(r);
+      const r = ray(e), captured = interact && primary(e) && this.pointerDown(r);
       if (captured) { heldByHand = !!pointerProvenance(e); canvas.setPointerCapture(e.pointerId); }
       observe?.('pointerdown', r, e, captured);
     };
@@ -505,6 +508,8 @@ export class Interactor {
       // Hand-only component observation must not enable Mouse targets, cursor or capture.
       if (!interact) { observe?.('pointermove', r, e, false); return; }
       this.pointerMove(r);
+      // The primary button released while another stays held arrives as a move (a chord): release the target then.
+      if (e.button === 0 && !((e.buttons ?? 0) & 1) && this.captures.has(MOUSE_ID) && !heldByHand) this.pointerUp();
       const m = this.ray(MOUSE_ID, 'mouse');
       if (!this.captures.has(MOUSE_ID)) {
         const hit = this.pick(m.ray!);
@@ -518,7 +523,7 @@ export class Interactor {
     const up = (e: PointerEvent) => {
       if (!accept(e)) return;
       const captured = interact && this.captures.has(MOUSE_ID);
-      if (interact) this.pointerUp();
+      if (interact && primary(e)) this.pointerUp();
       observe?.('pointerup', ray(e), e, captured);
     };
     const cancel = (e: PointerEvent) => {

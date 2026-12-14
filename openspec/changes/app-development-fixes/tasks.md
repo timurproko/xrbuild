@@ -29,3 +29,10 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 4.2 Accept `onLabel` and `sides` on switch declarations and use `onLabel` for the on chip.
 - [x] 4.3 Declare Desktop and Browser's switch as Camera with 2D left and 3D right, and render declared sides with the component.
 - [x] 4.4 Cover the component, validation, declarations and chips in tests and update the developer docs.
+
+## 5. Item 4: right and middle mouse buttons reach apps as input events, and no context menu opens over a running app
+
+- [x] 5.1 Suppress the context menu on the app document for the runtime's lifetime.
+- [x] 5.2 Press and release interaction targets with the primary button only, including chorded releases.
+- [x] 5.3 Report named button presses and releases through `runtime.onMouseButton`, chords included, and export the types.
+- [x] 5.4 Document mouse buttons in the runtime README and cover them in runtime tests.

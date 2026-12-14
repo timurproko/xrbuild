@@ -20,6 +20,29 @@ A headset build declares what its immersive session takes as input in the page (
 
 For an offline source distribution, copy this complete directory into the app as `runtime/` and declare `"@app/runtime": "file:./runtime"`. Install dependencies and run the app's ordinary Vite dev/build scripts. No imports leave this package. The panel supplies the same package in its managed dependency snapshot.
 
+## Mouse buttons
+
+Mouse input is the same in every run: a plain browser, the desktop window and a 3D display. The runtime keeps the
+browser's context menu off the app page, so a right click is app input, never a menu (disposal restores it).
+Interaction targets (UI controls, grabs) are pressed, dragged and released by the **left** button only; the right and
+middle buttons never press or release them.
+
+`runtime.onMouseButton(listener)` reports each press and release of a real mouse's buttons over the app, by name, and
+returns an unsubscribe function:
+
+```ts
+const off = app.runtime.onMouseButton(({ type, button, buttons, u, v, ray }) => {
+  if (button === 'right' && type === 'down') openRadialMenu(ray);  // type: 'down' | 'up'
+});
+```
+
+`button` is `left`, `middle`, `right`, `back` or `forward`; `buttons` lists every button still held after the change;
+`u`, `v` are the canvas position (0..1 from the top left) and `ray` the world pick ray the targets use; `event` is the
+pointer event. Buttons are read from each event's `buttons` mask, so a second button pressed or released while
+another is held (a chord, which browsers send as a pointer move) is reported too. `runtime.mouseButtonsHeld` gives the
+buttons held now. Events need Mouse input enabled for the app and the mouse bound (`createApp` binds it); hand-derived
+pointers and disabled Mouse input report none. Recorded mouse replay delivers its buttons through the same events.
+
 ## Controllers in a headset session
 
 In a WebXR session the runtime reads each tracked controller (a `tracked-pointer` input source without a hand): its

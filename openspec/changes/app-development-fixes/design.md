@@ -98,3 +98,21 @@ event, a run update) found no selected project and drew an empty detail pane and
 
 - With 2D on the left, the switch is mirrored: checked (accent track) is 2D with the thumb on the left. The emphasized
   label always matches the thumb.
+
+# 4. Mouse buttons are app input
+
+## Decisions
+
+1. **Context menu.** `Runtime` adds a `contextmenu` listener that calls `preventDefault` on its canvas's document when
+   created and removes it on `dispose`. It covers every run kind, since all of them load the app page; the panel's own
+   pages create no runtime and are unaffected.
+2. **Targets.** `Interactor.bindMouse` presses and releases targets on the primary button only (hand-derived pointers
+   always count as primary). A primary release arriving as a chord move releases the target.
+3. **App API.** `MouseButtonTracker` diffs each pointer event's `buttons` mask, so chorded presses (sent as moves) are
+   reported. `Runtime.onMouseButton` emits `{ type, button, buttons, u, v, ray, event }` for real-mouse events that
+   Mouse input accepts; cancel releases everything held. `mouseButtonsOf` and the event types are exported.
+
+## Risks / Trade-offs
+
+- Workspace apps carry their own `runtime/` copy; they get the new behaviour once that copy is refreshed. Embedded apps
+  get it through the run's runtime mirror or rebuild.

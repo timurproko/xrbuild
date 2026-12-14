@@ -11,6 +11,8 @@
 // runtime.setAnimationLoop, which works in all three).
 import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
+import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
+export { mouseButtonsOf, type MouseButtonEvent, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
 import { installFramePause } from './frame-pause.ts';
 import { launchParameters, launchParameterNames } from './launch-parameters.ts';
 import { relayPreviewNotice } from './preview-notice.ts';
@@ -204,6 +206,9 @@ export class Runtime {
   private stopLiveDebugOverlay: (() => void) | null = null;
   private stopDebugShortcut: (() => void) | null = null;
   private unbindMouse: (() => void) | null = null;
+  private readonly mouseButtonListeners = new Set<MouseButtonListener>();
+  private readonly mouseButtons = new MouseButtonTracker();
+  private readonly restoreContextMenu: () => void;
   private resumeCover: HTMLElement | null;
   private disposed = false;
   private offIconControls: (() => void) | undefined;
@@ -277,6 +282,8 @@ export class Runtime {
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
     this.renderer = renderer;
+    // A right click is app input: the browser's context menu never opens over the app (browser, desktop and 3D display).
+    this.restoreContextMenu = suppressContextMenu(renderer.domElement.ownerDocument);
     this.host = getHostInfo();
     const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
     this.managedHandPolicy = launch.has('app-hand') || (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__ !== undefined;
@@ -817,6 +824,30 @@ export class Runtime {
    * Drives the interaction targets with the mouse too (plain browser or a 3D display): hover on
    * mouse-over, press / take on button down, drag while held, release on button up. Returns an unbind function.
    */
+  /**
+   * Mouse buttons as app input: each press and release of a real mouse's left, middle or right (and back/forward)
+   * button over the app, with where it happened. Interaction targets answer the left button only, so a right or middle
+   * click reaches the app without pressing UI. Needs Mouse input enabled and the mouse bound (App binds it). Returns an
+   * unsubscribe function.
+   */
+  onMouseButton(listener: MouseButtonListener): () => void {
+    this.mouseButtonListeners.add(listener);
+    return () => { this.mouseButtonListeners.delete(listener); };
+  }
+
+  /** Mouse buttons held now, by name. */
+  get mouseButtonsHeld(): MouseButtonName[] { return this.mouseButtons.held; }
+
+  private mouseButtonChanges(buttons: number, ray: THREE.Ray, event: PointerEvent, rect: DOMRect): void {
+    const changes = this.mouseButtons.update(buttons);
+    if (!changes.length) return;
+    const u = rect.width ? (event.clientX - rect.left) / rect.width : 0, v = rect.height ? (event.clientY - rect.top) / rect.height : 0;
+    const held = this.mouseButtons.held;
+    for (const change of changes) for (const listener of [...this.mouseButtonListeners]) {
+      try { listener({ ...change, buttons: held, u, v, ray: ray.clone(), event }); } catch (error) { console.error(error); }
+    }
+  }
+
   bindMouse(): () => void {
     if (!this.mouseEnabled && !this.pointer) return () => {};
     if (this.unbindMouse) return this.unbindMouse;
@@ -844,12 +875,15 @@ export class Runtime {
       accept: (event) => this.mouseEnabled || !!pointerProvenance(event),
       interact: this.mouseEnabled,
       observe: (type, ray, event, blocked) => {
-        this.componentPointer.dispatch(type, ray, event, blocked, this.renderer.domElement.getBoundingClientRect());
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        this.componentPointer.dispatch(type, ray, event, blocked, rect);
+        if (this.mouseEnabled && !pointerProvenance(event) && type !== 'click' && type !== 'pointerleave') this.mouseButtonChanges(type === 'pointercancel' ? 0 : event.buttons, ray, event, rect);
       },
     });
     const release = () => {
       if (this.unbindMouse !== release) return;
       unbind();
+      this.mouseButtons.update(0);
       this.unbindMouse = null;
       this.nativeRecordedInput?.refreshSupport(); // the replay surface is gone: refuse rather than deliver nowhere
     };
@@ -1161,6 +1195,8 @@ export class Runtime {
     this.xrHandRayStates = []; this.handRays.reset();
     this.interaction.update([], this.metre);
     this.unbindMouse?.();
+    this.mouseButtonListeners.clear();
+    this.restoreContextMenu();
     this.componentPointer.clear();
     this.stopLiveCursor?.(); this.stopLiveCursor = null;
     this.restoreCursor();
