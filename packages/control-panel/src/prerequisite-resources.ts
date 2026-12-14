@@ -122,10 +122,14 @@ import { digest, plainPath } from './package-content.ts';
 // small accent number (one rule, .xrb-console-count, no badge fill); same 1050 markers, offsets shifted. Nothing else.
 // Re-pinned (app-development-fixes, item 26): style.css gives the project sidebar (#projects) one gap on every side, the
 // card's inline inset (four rules; 69 -> 70 markers, the one new name being the existing .xrb-add-action). Nothing else.
+// Re-pinned (app-development-fixes item 32, empty project sections): style.css targets the project list's shared tab bar by
+// its design-system class (#projects > .xrb-tabs, the existing class, replacing .nav-tabs; 70 -> 71 markers) and replaces
+// the old inline section-name field rules (.sec-input, .add-section-edit; no markers) with two rules sizing the shared name
+// editor inside a section heading. No visible product name was added. Nothing else changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['5625db6030073904bc5778cb991aea9c5059206a038b6da0341ced04625a7e29', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
   'design-system.css': ['bf9ede41309de8083132b7ff0d73d75d3967801381903049f330a83ea3c1921c', 1050, '09439bb5b282e7eb40637e9931265ab81ec489d02485f2d9ea4517c8c7bb15c4'],
-  'style.css': ['61533e271156dbcdea173a312f3d64900ccb5bda8a774a2d64fba5d0513cce5f', 70, '675667ecac17b2a194e3c8399a941de55ac42f5428a3272cd6790ecf061a7b32'],
+  'style.css': ['8cdc63f5abf45a1515d0aed8e32a72535281b5835749a8c31830a134fb54c52f', 71, '437a355cba05e54124ebcc51a5910571d107521d1cc5ef6021e6efe3ffa7177d'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
