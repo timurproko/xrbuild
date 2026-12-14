@@ -10,6 +10,12 @@ that must differ per app: the manifest name, the package name, the station packa
 A missed one makes two apps collide when packaged or published. Embedded (bundled) apps can only be copied through
 an internal endpoint that drops most settings and always lands in Unsorted.
 
+### 2. A created project shows at once
+
+After New project or Duplicate, the new project was selected while its detail pane and run header stayed blank until
+the full project reload finished: the page selected an id it did not hold yet and waited for every project's
+description. The dialog gave no sign of progress while the server created the copy.
+
 ## What Changes
 
 ### 1. Duplicate a project
@@ -26,13 +32,19 @@ an internal endpoint that drops most settings and always lands in Unsorted.
 - Duplication is refused while the source app is running, has an active job or an update runs, and follows the
   existing writable-path and editable-project checks. Archived and broken projects are not offered.
 
+### 2. A created project shows at once
+
+- The New project and Duplicate dialog buttons show a spinner and "Creating…" / "Duplicating…" while the server works.
+- The page adds the project the server's answer already describes to its list and section, selects it and draws the
+  detail pane and run header at once; the full reload runs in the background.
+
 ## Capabilities
 
 ### New Capabilities
 
 ### Modified Capabilities
 
-- `control-panel`: (1) adds duplicating a project from the project row menu.
+- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once.
 
 ## Impact
 

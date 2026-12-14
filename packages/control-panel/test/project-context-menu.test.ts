@@ -69,3 +69,51 @@ test('Duplicate is a row-menu entry labelled exactly Duplicate that posts the Ne
   const ApiError = context.ApiError as new (status: number, message: string) => Error;
   assert.equal((context.projectNameProblem as (e: Error) => string)(new ApiError(409, 'a project named x already exists')), 'A project with this name already exists.');
 });
+
+test('a created or duplicated project renders at once from the create answer, then refreshes in the background', async () => {
+  const start = app.indexOf('function showCreatedProject('), source = app.slice(start, app.indexOf('\n}\n', start) + 2);
+  const calls: string[] = [];
+  let reloaded!: () => void;
+  const state = {
+    projects: [{ id: 'app', section: 'core' }], layout: { sections: [{ name: 'Core', items: ['app'] }] },
+    view: 'archive', search: 'x', selected: 'app',
+  };
+  const storage = new Map<string, string>();
+  const context: Record<string, unknown> = {
+    state, CSS: { escape: (value: string) => value }, document: { querySelector: () => ({ scrollIntoView() { calls.push('scroll'); } }) },
+    localStorage: { setItem: (key: string, value: string) => storage.set(key, value) },
+    renderProjects: () => calls.push(`list:${state.selected}`), renderDetail: (changed: boolean) => calls.push(`detail:${state.selected}:${changed}`),
+    renderRun: () => calls.push(`run:${state.selected}`), syncEmptyProjectUi: () => calls.push('empty'),
+    loadWorkspace: () => { calls.push('workspace'); return Promise.resolve(); },
+    loadProjects: () => { calls.push('reload'); return new Promise<void>(resolve => { reloaded = resolve; }); },
+    report: (error: unknown) => { throw error; },
+  };
+  runInNewContext(`${source}; this.showCreatedProject = showCreatedProject;`, context);
+  (context.showCreatedProject as (p: unknown) => void)({ id: 'app-copy', section: 'core', manifest: { name: 'App copy' } });
+  // Everything that draws the selection ran synchronously, before any network answer.
+  assert.deepEqual(calls.slice(0, 5), ['list:app-copy', 'detail:app-copy:true', 'run:app-copy', 'empty', 'scroll']);
+  assert.deepEqual([...state.projects.map(p => p.id)], ['app', 'app-copy']);
+  assert.deepEqual(JSON.parse(JSON.stringify(state.layout.sections)), [{ name: 'Core', items: ['app', 'app-copy'] }]);
+  assert.equal(state.view, 'projects');
+  assert.equal(state.search, null);
+  assert.equal(storage.get('panel.selected'), 'app-copy');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.slice(5), ['workspace', 'reload']);
+  reloaded();
+  // A project in a section the layout does not list yet gets that section; Unsorted ones stay out of the layout.
+  (context.showCreatedProject as (p: unknown) => void)({ id: 'other', section: 'tools' });
+  (context.showCreatedProject as (p: unknown) => void)({ id: 'loose', section: 'unsorted' });
+  assert.deepEqual(JSON.parse(JSON.stringify(state.layout.sections.map(s => [s.name, s.items]))), [['Core', ['app', 'app-copy']], ['tools', ['other']]]);
+});
+
+test('New project and Duplicate show progress on the dialog button and no longer wait for the full reload', () => {
+  for (const [fn, busy] of [['async function newProject(', 'Creating…'], ['async function duplicateProject(', 'Duplicating…']] as const) {
+    const start = app.indexOf(fn), body = app.slice(start, app.indexOf('\n}\n', start));
+    assert.ok(body.includes(`busyLabel: '${busy}'`), fn);
+    assert.match(body, /showCreatedProject\(project\);/, fn);
+    assert.doesNotMatch(body, /await loadProjects\(\)/, fn);
+  }
+  const ask = app.slice(app.indexOf('function ask('), app.indexOf('const action = (fn)'));
+  assert.match(ask, /if \(busyLabel\) \{ okBtn\.textContent = busyLabel; okBtn\.setAttribute\('aria-busy', 'true'\); \}/);
+  assert.match(ask, /okBtn\.textContent = ok; okBtn\.removeAttribute\('aria-busy'\);/);
+});

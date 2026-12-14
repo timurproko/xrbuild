@@ -54,3 +54,25 @@ publications; changing the existing `/copy` route's behaviour.
   That is deliberate; keeping the old ID would silently collide.
 - Embedded apps with private plugin settings: those settings are kept in the manifest as they are for a Copy's
   source; only identity fields change.
+
+# 2. A created project shows at once
+
+## Context
+
+`newProject` and `duplicateProject` set `state.selected` to the new id and then awaited `GET /api/projects`, which
+describes every project (outputs, packages, publications). Any render before that answer (the `projects-changed`
+event, a run update) found no selected project and drew an empty detail pane and run header.
+
+## Decisions
+
+1. **Root cause.** The create answer is already the new project's full description. `showCreatedProject` puts it into
+   `state.projects`, into its layout section (adding the section locally when the layout does not list it yet), selects
+   it and calls the list, detail and run renderers synchronously. `loadWorkspace` and `loadProjects` then run in the
+   background and replace it with the server's view.
+2. **Progress.** `ask()` gains `busyLabel`: while `validate` runs, the OK button shows that label with a spinner and
+   `aria-busy`, and is restored afterwards. New project uses "Creating…", Duplicate "Duplicating…".
+
+## Risks / Trade-offs
+
+- Until the background reload finishes, the list order inside the section is the local append order; the reload then
+  applies the saved layout.

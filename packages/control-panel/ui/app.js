@@ -231,7 +231,7 @@ function report(e) {
  * The panel's own dialog (instead of the browser's alert/confirm/prompt). Resolves to true (or
  * the entered text with `input`) on OK, and null on Cancel / Escape.
  */
-function ask({ title, message = '', address = '', details = '', input = null, link = null, ok = 'OK', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
+function ask({ title, message = '', address = '', details = '', input = null, link = null, ok = 'OK', busyLabel = '', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
   const dlg = $('#ask');
   const closeButton = $('#ask-close');
   const actions = $('#ask-actions');
@@ -311,6 +311,8 @@ function ask({ title, message = '', address = '', details = '', input = null, li
       const value = input ? inputElement.value.trim() : true;
       if (!validate) return done(value);
       okBtn.disabled = true; $('#ask-cancel').disabled = true; busy = true;
+      // A slow action shows its progress on the button at once, so the dialog never looks stuck.
+      if (busyLabel) { okBtn.textContent = busyLabel; okBtn.setAttribute('aria-busy', 'true'); }
       try {
         const error = await validate(value);
         if (error) {
@@ -323,6 +325,7 @@ function ask({ title, message = '', address = '', details = '', input = null, li
         fail(error);
       } finally {
         okBtn.disabled = false; $('#ask-cancel').disabled = false; busy = false;
+        okBtn.textContent = ok; okBtn.removeAttribute('aria-busy');
       }
     };
     $('#ask-cancel').onclick = (ev) => { ev.preventDefault(); if (!busy) done(null); };
@@ -417,6 +420,7 @@ async function duplicateProject(id) {
     message: `Create a copy of ${source.manifest.name} in the same section.`,
     input: { label: 'Project name', hint: 'Letters, digits, spaces, and dashes.', value: `${source.manifest.name} copy` },
     ok: 'Duplicate',
+    busyLabel: 'Duplicating…',
     cancel: 'Cancel',
     validate: async (value) => {
       if (!value) return 'Enter a project name.';
@@ -429,10 +433,34 @@ async function duplicateProject(id) {
     },
   });
   if (!name || !project) return false;
-  state.selected = project.id;
-  localStorage.setItem('panel.selected', project.id);
-  await loadProjects();
+  showCreatedProject(project);
   return true;
+}
+
+/**
+ * Shows a project the server just created at once: its answer already describes it, so the list, detail pane and run
+ * header render from it instead of waiting for the full project reload, which refreshes everything in the background.
+ * Selecting an id the list does not hold yet left the detail and run header blank until that reload finished.
+ */
+function showCreatedProject(project) {
+  state.projects = [...state.projects.filter((p) => p.id !== project.id), project];
+  const section = project.section && project.section.toLowerCase() !== 'unsorted' ? project.section : null;
+  if (section) {
+    const listedIn = state.layout.sections.find((s) => s.name.toLowerCase() === section.toLowerCase());
+    if (listedIn && !listedIn.items.includes(project.id)) listedIn.items.push(project.id);
+    else if (!listedIn) state.layout.sections.push({ name: section, items: [project.id] });
+  }
+  state.view = 'projects';
+  state.search = null;
+  state.selected = project.id;
+  localStorage.setItem('panel.view', state.view);
+  localStorage.setItem('panel.selected', project.id);
+  renderProjects();
+  renderDetail(true);
+  renderRun();
+  syncEmptyProjectUi();
+  document.querySelector(`.proj[data-id="${CSS.escape(project.id)}"]`)?.scrollIntoView({ block: 'nearest' });
+  loadWorkspace().then(() => loadProjects()).catch(report);
 }
 
 /** A new app from the core's template, in the workspace's projects/unsorted/. */
@@ -443,6 +471,7 @@ async function newProject() {
     message: 'Create a new app project in your workspace.',
     input: { label: 'Project name', hint: 'Letters, digits, spaces, and dashes.', value: '' },
     ok: 'Create',
+    busyLabel: 'Creating…',
     cancel: 'Cancel',
     validate: async (value) => {
       if (!value) return 'Enter a project name.';
@@ -455,10 +484,7 @@ async function newProject() {
     },
   });
   if (!name || !project) return false;
-  state.selected = project.id;
-  localStorage.setItem('panel.selected', project.id);
-  await loadWorkspace();
-  await loadProjects();
+  showCreatedProject(project);
   return true;
 }
 

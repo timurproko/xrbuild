@@ -45,3 +45,20 @@ the source runs or has an active job.
 
 - **WHEN** the row menu opens for an archived project or one with a broken manifest
 - **THEN** Duplicate is hidden
+
+### Requirement: A created project shows at once
+
+After New project or Duplicate succeeds, the panel SHALL list, select and draw the new project's detail pane and run
+header from the server's create answer without waiting for the full project reload. While the server creates it, the
+dialog's confirm button SHALL show progress.
+
+#### Scenario: The detail pane is drawn from the create answer
+
+- **WHEN** the server answers a New project or Duplicate request
+- **THEN** the new project appears selected in its section with its detail pane and run header drawn at once
+- **AND** the full project list reloads in the background
+
+#### Scenario: The dialog shows progress
+
+- **WHEN** the user confirms New project or Duplicate
+- **THEN** the confirm button shows a spinner and "Creating…" or "Duplicating…" until the server answers

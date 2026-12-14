@@ -15,3 +15,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 2.1 Add `Duplicate` to the row menu, hidden for archived projects and broken manifests.
 - [x] 2.2 Ask for the name with the New project field, hint, validation and conflict message, then select the new project.
 - [x] 2.3 Cover the menu visibility and the dialog request in UI tests.
+
+## 3. Item 2: a new or duplicated project shows progress while it is created and its detail and run controls render at once
+
+- [x] 3.1 Render the created project from the create answer (list, section, selection, detail, run header) and reload in the background.
+- [x] 3.2 Show a spinner and progress label on the dialog button while New project or Duplicate runs.
+- [x] 3.3 Cover the immediate render, background reload and button progress in UI tests.
