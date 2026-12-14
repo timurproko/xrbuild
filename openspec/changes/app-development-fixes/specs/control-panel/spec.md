@@ -250,6 +250,16 @@ running app SHALL apply it within about a second without a restart.
 - **WHEN** the user picks 150% in the Render tab
 - **THEN** the app's manifest stores 1.5 and the running app draws at 150% within about a second
 
+### Requirement: The project list has one even gap
+
+The project sidebar SHALL keep one gap, the card's inline inset, from the tab line to the first item, on both sides of
+the cards and below the last item, identically in the Active and Archive tabs.
+
+#### Scenario: Active and Archive match
+
+- **WHEN** the user switches between Active and Archive
+- **THEN** the space above the first item, beside the cards and below the last card or New project is the same in both
+
 ## MODIFIED Requirements
 
 ### Requirement: An open page shows that its panel stopped

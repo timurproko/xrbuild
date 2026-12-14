@@ -315,6 +315,12 @@ dialog.ask .log { max-height: 200px; }
 /* Settings: the All row sits above the Core / Custom sections with the same gap as between sections. */
 #settings-nav .proj + .sec { margin-top: 16px; }
 #projects .proj, #plugin-nav .proj, #settings-nav .proj { flex: none; }
+/* The project list keeps one gap on every side, the card's inline inset, in Active and Archive alike: from the tab line to
+   the first item (section label or card) and from the last item (card or New project) to the card's bottom edge. */
+#projects > .nav-tabs { margin-bottom: var(--card-inline); }
+#projects > .nav-list { padding-bottom: var(--card-inline); }
+#projects > .nav-list > :last-child, #projects > .nav-list > .sec:last-child .proj:last-child, #projects > .nav-list > .sec:last-child .sec-items > :last-child { margin-bottom: 0; }
+#projects > .nav-list > button.xrb-add-action { margin-bottom: 0; }
 /* Disabled plugins remain selectable so they can be re-enabled, but their tiles look inactive. */
 #plugin-nav .proj.plugin-disabled .text, #plugin-nav .proj.plugin-disabled img, #plugin-nav .proj.plugin-disabled .plugin-symbol,
 #settings-nav .proj.plugin-disabled .text, #settings-nav .proj.plugin-disabled img, #settings-nav .proj.plugin-disabled .plugin-symbol { opacity: .5; filter: grayscale(1); }

@@ -183,3 +183,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 26.1 Hide the status bar's Rebuild while a Rebuild, Rebuild all or app Rebuild is queued or running, and show it again only if the read after it ends still needs it.
 - [x] 26.2 Keep the default status bar (More alone, actions unavailable) when the session closes, with no Session closed item.
 - [x] 26.3 Cover both with browser tests.
+
+## 27. Item 26: one gap around the project list
+
+- [x] 27.1 Give the project sidebar one gap, the card's inline inset, from the tab line to the first item, at both sides and below the last item, in Active and Archive (checked by screenshot; visual, so no test).
