@@ -15,7 +15,7 @@ test('an app manifest may store its rendering choice; anything else is refused b
   assert.deepEqual(validateManifest({ ...base, rendering: 'fxaa' }, '/p').map((e) => e.field), ['rendering']);
 });
 
-test('Settings > Rendering offers exactly the runtime\'s choices with the design-system dropdowns', () => {
+test('Settings > Render offers exactly the runtime\'s choices with the design-system dropdowns', () => {
   const choices = /const ANTIALIAS_CHOICES = (\[.*?\]);\n/.exec(app)?.[1];
   assert.ok(choices);
   assert.deepEqual(JSON.parse(choices.replace(/'/g, '"')), ANTIALIAS_MODES.map((mode) => [mode, ANTIALIAS_LABELS[mode]]));
@@ -23,10 +23,10 @@ test('Settings > Rendering offers exactly the runtime\'s choices with the design
   const expected: number[] = [];
   for (let value = RENDER_SCALE.min; value <= RENDER_SCALE.max + 1e-9; value += RENDER_SCALE.step) expected.push(value);
   assert.deepEqual(scales, expected);
-  assert.match(app, /<h2>Rendering<\/h2>/);
+  assert.match(app, /<h2>Render<\/h2>/);
   assert.match(app, /field\('Anti-aliasing', 'rendering\.antialias'/);
   assert.match(app, /field\('Render scale', 'rendering\.renderScale'/);
-  // Headset apps draw through WebXR and have no Rendering section; a bundled app's is locked.
+  // Headset apps draw through WebXR and have no Render section; a bundled app's is locked.
   assert.match(app, /if \(m\?\.kind !== 'app' \|\| isHeadset\(m\)\) return '';/);
   assert.match(app, /const locked = !!p\.readOnly/);
   // Saved only when different from the defaults, so an untouched app keeps no rendering field.

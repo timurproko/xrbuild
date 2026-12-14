@@ -83,7 +83,7 @@ A workspace app carries its own copy of the core runtime (`runtime/`) and of the
 
 ### 6. Per-app rendering quality
 
-- Settings > Rendering (not for Headset apps): Anti-aliasing (Auto, Off, MSAA 2x/4x/8x, FXAA, SMAA) and Render scale
+- Settings > Render (not for Headset apps): Anti-aliasing (Auto, Off, MSAA 2x/4x/8x, FXAA, SMAA) and Render scale
   (50-200%), stored as `rendering` in `app.json` only when not the defaults.
 - Runs carry them as launch parameters; packages, publications and the built preview page stamp `__APP_RENDERING__`.
 - The runtime applies them per eye (multisampled target or filter pass, pixel ratio) and reports `runtime.rendering`.

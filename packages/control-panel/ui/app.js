@@ -3318,7 +3318,7 @@ function renderingSettingsField(p, { divider = false } = {}) {
   const resolution = field('Render scale', 'rendering.renderScale', String(scale), { options: RENDER_SCALE_CHOICES.map(String),
     optionLabels: Object.fromEntries(RENDER_SCALE_CHOICES.map((value) => [String(value), `${Math.round(value * 100)}%`])), raw: true, disabled: locked,
     title: title ?? 'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.' });
-  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Rendering</h2><div class="settings-grid">${aa}${resolution}</div></div>`;
+  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${aa}${resolution}</div></div>`;
 }
 /** The Run dialog: Display with monitor, Input, Fullscreen and 2D, and the Run presets, from Settings on any tab. It edits the
  * same values as the Run tab, so both always agree. */

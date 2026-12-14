@@ -102,7 +102,7 @@ only settings module, selecting Apps instead; All remains available when another
 Project row provenance uses **embedded** without separate embedded-only section headings or a read-only detail screen.
 Installed source remains immutable; normal controls edit persistent user state. Sidebar focus outlines are inset and following section headings do not overlap preceding row borders.
 Settings sidebar subtitles are lowercase **settings** (All) and **core** (Apps). Cursor is a per-app setting: the app's Settings card shows a **Mouse** section (after Run) when Mouse is one of its Run inputs. Its **Cursor** dropdown lists one Ring entry with a **Dot** switch beside it; Ring with Dot is stored as `ring-dot`. The value is saved as `cursor` in the app's `app.json` (a run-settings override for read-only bundled apps), reaches Run and preview through the `app-cursor` launch parameter, and is written into the packaged host config for Build and Export. Unset values and unset SDK cursor options default to Auto (the scene Arrow in 3D on a display whose window spans the panel, System elsewhere).
-Rendering is a per-app setting too: the Settings card shows a **Rendering** section for every app that is not a
+Rendering is a per-app setting too: the Settings card shows a **Render** section for every app that is not a
 Headset app (a headset draws through WebXR). **Anti-aliasing** (Auto, Off, MSAA 2x/4x/8x, FXAA, SMAA) and **Render scale**
 (50% to 200% in steps of 25%) are saved as `rendering: { antialias, renderScale }` in the app's `app.json`, only when they
 differ from Auto and 100%, so an untouched app keeps none and runs as before. They apply from the next run: browser and
