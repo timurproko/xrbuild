@@ -107,3 +107,10 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 15.1 Make the panel glass blur fully (ior 1.5) with smoother, stronger default frost and a touch more tint.
 - [x] 15.2 Add `frost` to Board, Dialog and GlassCard and `setDefaultFrost` for the kit default; export the levels.
 - [x] 15.3 Document it and cover the levels, the default and theme changes in tests.
+
+## 16. Item 14: the guide bar on the Board's glass, one-sentence form and a designed progress meter
+
+- [x] 16.1 Draw the guide bar on the Board's frosted glass with the kit's round Next and chevron Buttons, an optional eyebrow and a width that fits its content.
+- [x] 16.2 Give progress a designed meter (edge capsule by default, ring and wash styles) with a sheen, a glowing head and a finish state that shows a check and emits `complete`.
+- [x] 16.3 Let the bar own and release its hidden base labels exactly once, and document the redrawn bar in the UI Kit README.
+- [x] 16.4 Cover the glass parity, kit Buttons, one-sentence form, finish, styles and lifetime in tests.

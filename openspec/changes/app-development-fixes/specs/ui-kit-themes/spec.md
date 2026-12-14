@@ -2,15 +2,24 @@
 
 ### Requirement: The UI Kit provides a guide bar for instructions
 
-The UI Kit SHALL provide a slim, bright frosted guide bar (height about a sixth of its width, soft shadow, thin edge
-highlight) that apps dock at the bottom of their stage: a gesture icon, a small uppercase accent eyebrow over a larger
-instruction line, an optional detail, an optional round accent Next button and an optional accent progress fill inside
-the bar, with pressable targets for hands and the mouse. Nothing behind the bar shows through it.
+The UI Kit SHALL provide a slim guide bar of the Board's frosted glass that apps dock at the bottom of their stage: a
+gesture icon, an optional small uppercase eyebrow over a larger instruction line, an optional detail, the kit's round
+Next and chevron Buttons and an optional progress meter inside the bar, with pressable targets for hands and the mouse.
 
 #### Scenario: An instruction with progress
 
 - **WHEN** an app shows a guide bar with a label, a text, a gesture icon and progress 0.5
-- **THEN** the bar shows the icon, the uppercase verb over the sentence and a fill along half its lower edge, inside the bar
+- **THEN** the bar shows the icon, the uppercase verb over the sentence and an accent capsule along half its lower edge, inside the bar
+
+#### Scenario: One sentence
+
+- **WHEN** an app shows a guide bar with a text and no label
+- **THEN** the sentence stands alone on the bar's axis and the bar is wide enough for it
+
+#### Scenario: Progress completes
+
+- **WHEN** the progress reaches 100%
+- **THEN** the fill flashes and settles brighter, a check replaces the gesture icon and the bar emits `complete` once
 
 #### Scenario: Next and detail
 
@@ -22,10 +31,15 @@ the bar, with pressable targets for hands and the mouse. Nothing behind the bar 
 - **WHEN** the app hides the bar
 - **THEN** it fades out and takes no input
 
-#### Scenario: Text behind the bar
+#### Scenario: One glass language
 
-- **WHEN** a label lies behind the bar
-- **THEN** the bar hides it completely
+- **WHEN** a theme draws a Board and a guide bar
+- **THEN** the bar's glass has the Board's material, transmission and roughness
+
+#### Scenario: Released once
+
+- **WHEN** a guide bar is disposed, once or twice
+- **THEN** every geometry, material and texture it built, its hidden base labels included, is released exactly once
 
 ### Requirement: The UI Kit provides a glass card and gesture icons
 

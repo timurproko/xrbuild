@@ -14,6 +14,7 @@ export { Dialog, type DialogOptions } from './dialog.ts';
 export { GlassEdge, type GlassEdgeOptions } from './glass-edge.ts';
 export { GlassCard, CARD_TYPE, type GlassCardOptions } from './glass-card.ts';
 export { GuideBar, GUIDE_BAR_HEIGHT, GUIDE_TYPE, wrapText, type GuideBarOptions, type GuideContent } from './guide-bar.ts';
+export { GUIDE_PROGRESS_STYLES, type GuideProgressStyle } from './guide-progress.ts';
 export { GESTURE_ICONS, Grab, Pinch, Press, Rotate, Wipe, type GestureIconName } from './gesture-icons.ts';
 export { Icon, type IconNode, type IconOptions } from './icon.ts';
 export { Label, type LabelOptions } from './label.ts';

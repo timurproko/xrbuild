@@ -29,7 +29,7 @@ const transmissive = (root: THREE.Object3D) => meshes(root).filter((m) => (m.mat
 const glassOf = (bar: Kit.GuideBar) => (bar as unknown as { pane: THREE.Mesh }).pane;
 const glassBox = (bar: Kit.GuideBar) => { const pane = glassOf(bar); pane.geometry.computeBoundingBox(); return pane.geometry.boundingBox!.clone().applyMatrix4(pane.matrixWorld); };
 
-test('guide bar: a slim bright pill with icon, tracked verb over a sentence, a round Next button; Next and the chevron answer the mouse', () => {
+test('guide bar: a slim pill of the Board\'s glass with icon, tracked verb over a sentence, kit round buttons; Next and the chevron answer the mouse', () => {
   const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe the molecules away', icon: Kit.Wipe, detail: 'Sweep a flat hand across the bench.', next: true, shown: true });
   const { frame, click } = stage(bar);
   const got = events(bar, ['next', 'change']);
@@ -38,7 +38,7 @@ test('guide bar: a slim bright pill with icon, tracked verb over a sentence, a r
   const box = glassBox(bar), size = box.getSize(new THREE.Vector3());
   assert.ok(Math.abs(size.y - Kit.GUIDE_BAR_HEIGHT) < 0.001 && Math.abs(size.x - 0.24) < 0.001, 'one 24 x 4 cm pill');
   assert.ok(size.x / size.y >= 5 && size.x / size.y <= 6.5, 'slim: its height about a fifth or sixth of its width');
-  assert.equal(transmissive(bar).length, 0, 'bright frosted texture, not a dark transmissive slab');
+  assert.ok(bar.nextButton instanceof Kit.Button && bar.chevronButton instanceof Kit.Button, 'Next and the chevron are the kit\'s round Buttons');
   // Type hierarchy: small tracked capitals over a clearly larger sentence.
   assert.ok(Kit.GUIDE_TYPE.text / Kit.GUIDE_TYPE.label > 1.5 && Kit.GUIDE_TYPE.labelTracking > 0);
   // The round Next button and the chevron sit inside the pill.
@@ -90,25 +90,83 @@ test('guide bar: the progress fills along the lower edge inside the bar, eased, 
   const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe the molecules away', icon: Kit.Wipe, progress: 0, shown: true });
   const { frame } = stage(bar);
   frame(10);
-  const fill = (bar as unknown as { fill: { root: THREE.Group; bar: THREE.Mesh } }).fill;
-  assert.equal(fill.root.visible, true);
+  const meter = (bar as unknown as { meter: { root: THREE.Group } }).meter, fill = meter.root.children[1] as THREE.Mesh;
+  assert.equal(bar.progressStyle, 'edge', 'the edge capsule by default');
+  assert.equal(meter.root.visible, true);
   const glass = glassBox(bar);
   bar.setProgress(0.5); frame(60);
-  const filled = new THREE.Box3().setFromObject(fill.bar);
+  const filled = new THREE.Box3().setFromObject(fill);
   assert.ok(filled.min.y > glass.min.y && filled.max.y < glass.min.y + 0.012, 'inside the bar, along its lower edge');
-  const ink = (fill.bar.material as THREE.MeshBasicMaterial).color;
+  assert.ok(filled.max.y - filled.min.y >= 0.0035, 'a clearly visible capsule, not a hairline');
+  const ink = (fill.material as THREE.MeshBasicMaterial).color;
   assert.ok(ink.b > ink.r && ink.b > 0.5, 'filled in the accent');
   const half = filled.max.x - filled.min.x;
   bar.setProgress(1); frame(60);
-  const full = new THREE.Box3().setFromObject(fill.bar);
+  const full = new THREE.Box3().setFromObject(fill);
   assert.ok(full.max.x - full.min.x > half * 1.8, 'grows from the left');
   assert.ok(full.max.x < glass.max.x && full.min.x > glass.min.x, 'within the bar');
   bar.setProgress(null); frame();
-  assert.equal(fill.root.visible, false);
+  assert.equal(meter.root.visible, false);
   bar.dispose();
 });
 
-test('the card draws its surface as the theme draws the Board; the bar keeps its bright pill in every theme', () => {
+test('guide bar: at 100% the fill flashes, a check takes the icon\'s place and complete is emitted once', () => {
+  const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe the molecules away', icon: Kit.Wipe, progress: 0.2, shown: true });
+  const { frame } = stage(bar);
+  const got = events(bar, ['complete']);
+  frame(10);
+  const check = (bar as unknown as { check: Kit.Icon }).check;
+  assert.equal(check.visible, false);
+  bar.setProgress(1); frame(90);
+  assert.equal(got.length, 1, 'complete once');
+  assert.equal(check.visible, true, 'the check shows');
+  frame(30); assert.equal(got.length, 1, 'not again while it stays at 100%');
+  bar.setProgress(0.4); frame(30); bar.setProgress(1); frame(90);
+  assert.equal(got.length, 2, 'again after dropping and returning');
+  bar.dispose();
+});
+
+test('guide bar: the ring and wash progress styles fill too', () => {
+  for (const progressStyle of Kit.GUIDE_PROGRESS_STYLES) {
+    const bar = new Kit.GuideBar({ text: 'Wipe', icon: Kit.Wipe, progress: 0.5, shown: true, progressStyle });
+    const { frame } = stage(bar);
+    frame(60);
+    const fill = (bar as unknown as { meter: { root: THREE.Group } }).meter.root.children.find((c) => (c as THREE.Mesh).isMesh && (c as THREE.Mesh).visible && (c as THREE.Mesh).geometry.attributes.position?.count > 0);
+    assert.ok(fill, `${progressStyle}: a visible fill`);
+    bar.dispose();
+  }
+});
+
+test('guide bar: one sentence without an eyebrow sits on the axis, and the bar grows to fit it', () => {
+  const short = new Kit.GuideBar({ text: 'Start', icon: Kit.Press, next: true, shown: true });
+  const bar = new Kit.GuideBar({ text: 'Sweep your hand slowly from left to right across the whole bench to clear every one of the molecules away from the reaction area', icon: Kit.Wipe, next: true, shown: true });
+  const verb = (bar as unknown as { verb: Kit.Label }).verb, sentence = (bar as unknown as { sentence: Kit.Label }).sentence;
+  assert.equal(verb.visible, false, 'no eyebrow');
+  assert.ok(Math.abs(sentence.position.y) < 0.001, 'centred on the bar');
+  assert.ok(Math.abs(short.width - 0.24) < 1e-9, 'short content keeps the 24 cm pill');
+  assert.ok(bar.width > 0.24, 'a long sentence widens the bar instead of running under the buttons');
+  short.dispose(); bar.dispose();
+});
+
+test('guide bar: everything it builds, the hidden base labels included, is released exactly once', () => {
+  const counts = new Map<object, number>();
+  const patch = <T extends { dispose(): void }>(proto: T) => { const original = proto.dispose; proto.dispose = function (this: object) { counts.set(this, (counts.get(this) ?? 0) + 1); return original.call(this); }; return () => { proto.dispose = original; }; };
+  const restore = [patch(THREE.BufferGeometry.prototype), patch(THREE.Material.prototype), patch(THREE.Texture.prototype)];
+  try {
+    const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe', icon: Kit.Wipe, detail: 'More', next: true, progress: 0.3, shown: true });
+    const owned = new Set<object>();
+    bar.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) owned.add(m.geometry); for (const mat of [m.material].flat()) if (mat) { owned.add(mat); const map = (mat as THREE.MeshBasicMaterial).map; if (map) owned.add(map); } });
+    for (const label of [bar.title, bar.status]) label.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) assert.ok(owned.has(m.geometry), 'the hidden base labels are part of the bar'); });
+    // A Label re-uploads its texture on every redraw (it disposes the GPU copy); only disposal by dispose() counts here.
+    counts.clear();
+    bar.dispose(); bar.dispose();
+    const missed = [...owned].filter((r) => (counts.get(r) ?? 0) === 0), twice = [...owned].filter((r) => (counts.get(r) ?? 0) > 1);
+    assert.equal(missed.length, 0, `${missed.length} resources never released`);
+    assert.equal(twice.length, 0, `${twice.length} resources released twice`);
+  } finally { for (const undo of restore) undo(); }
+});
+
+test('the card and the bar draw their surface as the theme draws the Board, in every theme', () => {
   for (const theme of ['default', 'accent', 'glass', 'hardware'] as const) {
     const bar = new Kit.GuideBar({ text: 'Hello', detail: 'More', shown: true, theme });
     const card = new Kit.GlassCard({ title: 'Title', text: 'Body', actions: ['Later', 'OK'], theme });
@@ -121,7 +179,9 @@ test('the card draws its surface as the theme draws the Board; the bar keeps its
     assert.equal(cardMaterial.type, boardMaterial.type, `${theme}: the card's surface is the Board's`);
     for (const key of ['transmission', 'roughness', 'opacity'] as const) assert.equal(cardMaterial[key], boardMaterial[key], `${theme}: same ${key}`);
     assert.equal(cardMaterial.color.getHexString(), boardMaterial.color.getHexString(), `${theme}: same tint`);
-    assert.equal(transmissive(bar).length, 0, `${theme}: the bar stays a bright pill`);
+    const barMaterial = surface(bar);
+    assert.equal(barMaterial.type, boardMaterial.type, `${theme}: the bar's glass is the Board's`);
+    for (const key of ['transmission', 'roughness'] as const) assert.equal(barMaterial[key], boardMaterial[key], `${theme}: same ${key}`);
     bar.dispose(); card.dispose(); board.dispose();
   }
 });
@@ -174,20 +234,23 @@ test('label tracking spaces letters and uppercase draws capitals, keeping the gi
   plain.dispose(); tracked.dispose();
 });
 
-test('guide bar: disposing releases each fill resource exactly once, also after the fill grew, and a second dispose does nothing', () => {
+test('guide bar: disposing releases each progress resource exactly once, also after the fill grew, and a second dispose does nothing', () => {
   const bar = new Kit.GuideBar({ label: 'Clear', text: 'Wipe the molecules away', progress: 0, shown: true });
   const { frame } = stage(bar);
-  const fill = (bar as unknown as { fill: { track: THREE.Mesh<THREE.BufferGeometry, THREE.Material>; bar: THREE.Mesh<THREE.BufferGeometry, THREE.Material> } }).fill;
+  const meter = (bar as unknown as { meter: { root: THREE.Group; owned: Set<{ dispose(): void }> } }).meter;
+  const fill = meter.root.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
   const count = new Map<object, number>();
-  const watch = (resource: THREE.BufferGeometry | THREE.Material) => resource.addEventListener('dispose', () => count.set(resource, (count.get(resource) ?? 0) + 1));
-  const first = fill.bar.geometry;
-  for (const resource of [fill.track.geometry, fill.track.material, first, fill.bar.material]) watch(resource);
+  const watch = (resource: THREE.BufferGeometry | THREE.Material | THREE.Texture) => resource.addEventListener('dispose', () => count.set(resource, (count.get(resource) ?? 0) + 1));
+  const first = fill.geometry;
+  watch(first);
   bar.setProgress(0.6); frame(60);
-  const grown = fill.bar.geometry;
+  const grown = fill.geometry;
   assert.notEqual(grown, first, 'the fill was rebuilt wider');
   assert.equal(count.get(first), 1, 'the replaced fill geometry is released once');
-  watch(grown);
+  const owned = [...meter.owned] as (THREE.BufferGeometry | THREE.Material | THREE.Texture)[];
+  assert.ok(owned.includes(grown as never) && !owned.includes(first as never));
+  for (const resource of owned) watch(resource);
   bar.dispose(); bar.dispose();
-  for (const resource of [fill.track.geometry, fill.track.material, grown, fill.bar.material]) assert.equal(count.get(resource), 1, resource.type);
+  for (const resource of owned) assert.equal(count.get(resource), 1, (resource as { type?: string }).type);
   assert.equal(count.get(first), 1);
 });

@@ -140,7 +140,7 @@ Provider/prop updates retain the control, targets, held press/pinch/grab, curren
 | `Dial` | pinch at the knob and circle | `grab` `{ mode }`, `change` `{ value, source }`, `release` |
 | `Trackball` | reach into the sphere and move; mouse arcball | `grab` / `release` `{ mode: 'hand' }`, `rotate` `{ axis, total }` |
 | `Dialog` | frosted-glass sheet lifted toward the viewer (`lift`, default 7 cm) with a heading, text and a Close button; `open()` / `close()` | `open` / `close` `{ source }` |
-| `GuideBar` | the instruction bar: a frosted pill (72 mm tall, 44 cm wide by default) docked by the app at the bottom centre of its stage, lifted 3 cm; poke the 50 mm Next or chevron button, or the bar itself to open the detail; `show()` / `hide()`, `setContent({ label, text, icon, detail })`, `setProgress(0..1 \| null)`, `toggle()` | `next` `{ source }`, `change` `{ expanded, source }`, `open` / `close` |
+| `GuideBar` | the instruction bar: a pill of the Board's frosted glass, 4 cm tall and as wide as its first content needs (at least 24 cm), docked by the app at the bottom centre of its stage, lifted 2 cm; poke the kit's round Next (28 mm) or chevron (22 mm) button, or the bar itself to open the detail; optional eyebrow (`label`); `show()` / `hide()`, `setContent({ label, text, icon, detail })`, `setProgress(0..1 \| null)`, `toggle()`; `progressStyle` `'edge'` \| `'ring'` \| `'wash'`, `frost` | `next` `{ source }`, `change` `{ expanded, source }`, `open` / `close`, `complete` |
 | `GlassCard` | a frosted content block (title, body wrapped to the card, up to three pill actions, the last one primary at the right); `setText(text)` | `action` `{ index, text, source }` |
 | `Label` | - | - |
 
@@ -154,16 +154,23 @@ programmatic `select(index)` remains idempotent, and each effective user change 
 
 ### Guide bar and glass card
 
-`GuideBar` is the one place an app tells the user what to do next: a slim, bright frosted pill, 24 x 4 cm by default
-(its height a sixth of its width), with a soft shadow and a thin crisp edge highlight. From left to right: a gesture
-icon in the dark ink, a small tracked uppercase eyebrow (`label`, the theme accent darkened for contrast) over the
-instruction line (`text`, semibold, about 1.6 times the eyebrow's size: `GUIDE_TYPE`), then the optional chevron (opens
-`detail` in a matching sheet above the bar, wrapped to its width) and the optional round Next button in the accent
-(`next: true`). `progress` (0..1) fills an accent channel just inside the bar's lower edge from the left, eased;
-`null` removes it. A new instruction crossfades; `show()` / `hide()` rise and fade the bar in and out (no scaling), and
-a hidden bar takes no input. The pane is opaque where it is drawn and writes depth, so nothing behind it shows through;
-place it where it does not cover another control. The bar keeps this look in every theme and takes the theme's accent.
-Every part is a three.js object, so both eyes of a 3D display draw it.
+`GuideBar` is the one place an app tells the user what to do next: a slim pill of the same frosted, tinted glass as the
+Board and the Dialog (the theme's `board` role and frost, `frost.ts`), 4 cm tall and as wide as its first content needs,
+at least 24 cm. From left to right: a gesture icon in the theme's ink, an optional small tracked uppercase eyebrow
+(`label`, in a light tint of the accent) over the instruction line (`text`, semibold, about 1.6 times the eyebrow's size:
+`GUIDE_TYPE`), then the optional chevron (opens `detail` in a matching glass sheet above the bar, wrapped to its width)
+and the optional Next (`next: true`); both are the kit's round Buttons, with their press feedback. Without a `label` the
+sentence stands alone on the bar's axis: `{ text: 'Sweep your hand to clear the molecules' }`. A later, longer text is
+scaled to fit rather than running under the buttons. A new instruction crossfades; `show()` / `hide()` rise and fade the
+bar in and out (no scaling), and a hidden bar takes no input. Every part is a three.js object, so both eyes of a 3D
+display draw it.
+
+`progress` (0..1) eases toward its value; `null` removes it. `progressStyle` chooses how it shows: `'edge'` (default) a
+3.6 mm accent capsule with round ends on a soft track along the bar's lower inside, from the text's left edge to the
+buttons; `'ring'` a ring around the gesture icon, filling clockwise from the top; `'wash'` a translucent accent fill
+behind the text from the left. Every style has a lighter top on the fill and a soft glowing head while it advances. At
+100% the fill flashes toward white and settles a little brighter, a check replaces the gesture icon, the kit plays its
+`on` sound and the bar emits `complete` once (again only after the value drops and returns).
 
 The icon slot takes any Lucide icon or one of the kit's gesture icons, which are Lucide line icons: `Press` (pointer),
 `Wipe` (open hand), `Grab` (gripping hand), `Rotate` (3D rotation) and `Pinch` (two arrows closing), also by name in

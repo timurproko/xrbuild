@@ -138,6 +138,8 @@ and the kit's glass panes desaturated the colour behind them, so an app overrode
   sheet, Next button and integrated progress fill), `GlassCard` (title, wrapped body, actions) and gesture icons
   (Press, Wipe, Grab, Rotate, Pinch), with React wrappers and the UI Kit showcase. Labels gain tracking and uppercase.
 - The Board and Dialog glass keep the background's colour under their tint (no rim desaturation).
+- The guide bar is drawn on the Board's frosted glass with the kit's round Buttons, an optional eyebrow (one-sentence
+  form) and a designed progress meter with a finish state; `progressStyle` offers edge, ring and wash.
 
 ## Capabilities
 

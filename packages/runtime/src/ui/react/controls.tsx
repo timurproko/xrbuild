@@ -32,8 +32,10 @@ export interface ComponentProps<T> extends Kit.ThemeOptions {
   onClose?: Handler;
   onNext?: Handler;
   onAction?: Handler;
+  /** GuideBar: progress reached 100% */
+  onComplete?: Handler;
 }
-const events = ['click', 'release', 'change', 'grab', 'rotate', 'open', 'close', 'next', 'action'] as const;
+const events = ['click', 'release', 'change', 'grab', 'rotate', 'open', 'close', 'next', 'action', 'complete'] as const;
 const eventProp = (name: typeof events[number]) => `on${name[0].toUpperCase()}${name.slice(1)}` as keyof ComponentProps<Owned>;
 
 /** Adapter ownership is independent of default mesh construction and of the SDK input state machine. */
@@ -130,7 +132,8 @@ export function Board(props: BoardProps) { return <Adapter {...props} create={()
 
 /**
  * The instruction bar. `label`, `text`, `icon` and `detail` change with a crossfade; `progress` eases; `shown` slides it
- * in and out (default true). `next` (the Next button) is fixed at construction: give a key to change it.
+ * in and out (default true); `onComplete` fires when progress reaches 100%. `next`, `progressStyle` and `frost` are fixed at
+ * construction: give a key to change them.
  */
 export type GuideBarProps = ComponentProps<Kit.GuideBar> & Kit.GuideBarOptions & { shown?: boolean };
 export function GuideBar(props: GuideBarProps) {

@@ -256,3 +256,19 @@ event, a run update) found no selected project and drew an empty detail pane and
 5. **Review 4 of item 7.** With a record, only the record decides whether a copy is unedited; history matching compares
    whole versions of each folder, path by path, and counts deleted files as edits. A pending install is stored in the
    record until Rebuild's install succeeds, so an interrupted install is repeated unfrozen.
+
+# 14. Guide bar on the Board's glass
+
+1. **One glass language.** The bar's pane is a rounded slab styled with the theme's `board` role and the kit frost, so
+   in every theme it is the Board's material; text uses the theme ink and the eyebrow a light tint of the accent, which
+   reads on dark or light glass. The earlier opaque pill is gone.
+2. **Controls.** Next and the chevron are the kit's round Buttons (input, press feedback, theme), which also keeps the
+   showcase's count of 20 controls. The base Control's hidden title and status are captured with the bar's visuals, so
+   they are released exactly once.
+3. **Form.** The eyebrow is optional; without it the sentence sits on the axis. The width fits the first content (at
+   least 24 cm, at most 60 cm); a later, longer text is scaled to fit rather than reflowing the bar.
+4. **Progress.** `guide-progress.ts` holds three meters with one contract: a soft muted track, an accent fill eased
+   toward the value with a lighter top, a glowing head while it advances and a finish (a flash toward white that
+   settles brighter, a check in the icon slot, the `on` sound, `complete` once). The edge capsule (3.6 mm, round ends,
+   between the text's left edge and the buttons) is the default: it reads at a glance and keeps the icon and text
+   untouched. The ring suits short bars; the wash competes with the text, so it stays an option.

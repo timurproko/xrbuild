@@ -1,24 +1,29 @@
-// GuideBar: the instruction bar docked at the bottom centre of an app's stage. A slim, bright frosted pill (cool white
-// glass with a crisp edge highlight and a soft shadow) holding a gesture icon, a small spaced uppercase eyebrow in the
-// accent colour over the instruction line ("CLEAR" / "Wipe the molecules away"), an optional progress channel in the
-// accent colour, an optional chevron that opens a short detail sheet above it and an optional round Next button. Hands
-// press its buttons and the bar itself (which also opens the detail); the mouse clicks them. Every part is a flat
-// three.js plane, so both eyes of a 3D display draw it, and it looks the same whatever renders behind it.
+// GuideBar: the instruction bar docked at the bottom centre of an app's stage. A slim pill of the kit's one glass, the
+// Board's own surface (frosted, blurred and tinted in Glass, the slate panel in Classic), holding a gesture icon, the
+// instruction line with an optional small spaced uppercase eyebrow above it ("CLEAR" / "Wipe the molecules away", or the
+// sentence alone), an optional progress channel along its lower edge, an optional chevron that opens a short detail
+// sheet above it and an optional Next button. Next and the chevron are the kit's round Buttons (press depth, feedback,
+// hands and mouse); the bar itself takes input so nothing behind it reacts, and a press on it opens the detail. Every
+// part is a three.js object, so both eyes of a 3D display draw it.
 import * as THREE from 'three';
-import { ChevronRight, ChevronUp, type IconNode } from 'lucide';
+import { Check, ChevronRight, ChevronUp, type IconNode } from 'lucide';
 import { PokeTarget, type Interactor } from '../index.ts';
+import { Button } from './button.ts';
 import { Control, sourceOf, type InputSource } from './control.ts';
+import { withFrost, type Frost } from './frost.ts';
 import { Icon } from './icon.ts';
-import { Label } from './label.ts';
 import { onKitFontChange } from './kit-font.ts';
+import { Label } from './label.ts';
+import { createMeter, type GuideProgressStyle, type Meter } from './guide-progress.ts';
+import { VisualResources } from './resources.ts';
 import { play } from './sound.ts';
-import { COLORS, approach } from './theme.ts';
-import { resolveUiKitTheme, type ThemeOptions, type UiKitThemeSelection } from './visual-theme.ts';
+import { COLORS, approach, material, roundedBox } from './theme.ts';
+import { defaultTheme, setVisualComposition, styleMesh, type ThemeOptions, type UiKitThemeSelection } from './visual-theme.ts';
 
 export interface GuideContent {
-  /** the eyebrow: a short verb or label above the line ('Clear'), drawn small, spaced and uppercase; omit for the line alone */
+  /** the eyebrow: a short verb or label above the line ('Clear'), drawn small, spaced and uppercase; omit for one line */
   label?: string;
-  /** the instruction line ('Wipe the molecules away') */
+  /** the instruction line ('Wipe the molecules away', or a whole sentence when there is no eyebrow) */
   text: string;
   /** a line icon for the gesture (GESTURE_ICONS, or any Lucide icon); null or omitted: no icon */
   icon?: IconNode | null;
@@ -27,7 +32,7 @@ export interface GuideContent {
 }
 
 export interface GuideBarOptions extends GuideContent, ThemeOptions {
-  /** bar width, metres (default 0.24: six times its height) */
+  /** bar width, metres (default: fits the first content, at least 0.24, six times its height); longer later text is scaled to fit */
   width?: number;
   /** how far in front of its own position the bar floats, metres (default 0.02) */
   lift?: number;
@@ -37,26 +42,23 @@ export interface GuideBarOptions extends GuideContent, ThemeOptions {
   progress?: number | null;
   /** start shown (default false: call show()) */
   shown?: boolean;
+  /** the glass's frost in glass themes (frost.ts); default the kit's */
+  frost?: Frost;
+  /** how progress shows: 'edge' (default) a capsule along the lower inside, 'ring' around the icon, 'wash' a fill behind the text */
+  progressStyle?: GuideProgressStyle;
 }
 
 /** Bar height: a slim pill, a sixth of its default width; the ends are fully round. */
 export const GUIDE_BAR_HEIGHT = 0.04;
-/**
- * Type: a small, spaced, uppercase eyebrow in a darkened accent over a clearly larger, semibold line in near-black ink;
- * one family (the kit's), hierarchy by size and weight.
- */
+/** Type: a small, spaced, uppercase eyebrow in the accent over a clearly larger semibold line in the theme's ink. */
 export const GUIDE_TYPE = Object.freeze({ label: 0.0058, labelTracking: 0.16, labelWeight: 700, text: 0.0095, textWeight: 600 });
-/** The bar's colours: cool white frosted glass, dark ink (the bar is bright in every theme, like the reference). */
-export const GUIDE_COLORS = Object.freeze({ glassTop: '#ffffff', glassMid: '#e2ecfb', glassEnd: '#c4d7f3', ink: '#141a26', muted: '#4a5568' });
 
-const H = GUIDE_BAR_HEIGHT, R = H / 2;
-/** The Next button: a flat accent disc in the bar's right end, concentric with it. */
-const NEXT_R = 0.0145, CHEVRON_HIT = 0.014, ICON = 0.017, GAP = 0.009;
-/** The progress channel: 3 mm tall, along the lower inside of the bar, under the text; its track clearly visible. */
-const FILL_H = 0.003, FILL_BOTTOM = 0.0046, TRACK_OPACITY = 0.24;
+const H = GUIDE_BAR_HEIGHT, R = H / 2, MIN_W = 0.24, MAX_W = 0.6;
+/** The glass slab's depth (the Board's 6 mm) and where text and the progress channel sit on its face. */
+const DEPTH = 0.006, FACE = DEPTH + 0.0015;
+/** Next: the kit's round Button at 56% (28 mm), concentric with the bar's right end; the chevron at 44% (22 mm). */
+const NEXT_SCALE = 0.56, CHEVRON_SCALE = 0.44, ROUND = 0.05, ICON = 0.017, GAP = 0.006;
 const DETAIL_SIZE = 0.0082, DETAIL_GAP = 0.006, DETAIL_PAD = 0.014, DETAIL_RADIUS = 0.014;
-/** Canvas pixels per metre for the glass textures; the shadow's margin around the pane. */
-const PX_PER_M = 4800, SHADOW_M = 0.012;
 
 /** Breaks `text` into lines no wider than `width` metres at `size` (font size in metres); '\n' always breaks. */
 export function wrapText(text: string, width: number, size: number, family = 'system-ui, sans-serif', weight = 400): string[] {
@@ -75,65 +77,16 @@ export function wrapText(text: string, width: number, size: number, family = 'sy
   return out;
 }
 
-/**
- * A frosted pane: a cool white-to-blue glass fill with a bright inner highlight along the top and a crisp 0.4 mm edge,
- * as a plane mesh `w` x `h` metres centred on the pane, with its soft drop shadow as a child plane behind it. The glass
- * writes depth (its transparent corners are discarded), so text and controls behind the bar never show through it.
- */
-function frostedPane(w: number, h: number, radius: number): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
-  const fullW = w + 2 * SHADOW_M, fullH = h + 2 * SHADOW_M;
-  const canvas = (cw: number, ch: number) => { const c = document.createElement('canvas'); c.width = Math.ceil(cw * PX_PER_M); c.height = Math.ceil(ch * PX_PER_M); return c; };
-  const texture = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
-  // The glass, drawn to the pane's own size.
-  const glassCanvas = canvas(w, h), x = glassCanvas.getContext('2d')!, k = glassCanvas.width / w;
-  const pw = glassCanvas.width, ph = glassCanvas.height, pr = Math.min(radius * k, ph / 2);
-  const path = (inset = 0) => { x.beginPath(); x.roundRect(inset, inset, pw - 2 * inset, ph - 2 * inset, Math.max(0, pr - inset)); };
-  const g = x.createLinearGradient(0, 0, pw, ph);
-  g.addColorStop(0, GUIDE_COLORS.glassTop); g.addColorStop(0.55, GUIDE_COLORS.glassMid); g.addColorStop(1, GUIDE_COLORS.glassEnd);
-  path(); x.fillStyle = g; x.fill();
-  x.save(); path(); x.clip();
-  const hl = x.createLinearGradient(0, 0, 0, ph * 0.5); hl.addColorStop(0, 'rgba(255,255,255,0.55)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
-  x.fillStyle = hl; x.fillRect(0, 0, pw, ph * 0.5); x.restore();
-  const edge = x.createLinearGradient(0, 0, 0, ph); edge.addColorStop(0, 'rgba(255,255,255,0.95)'); edge.addColorStop(1, 'rgba(120,145,190,0.35)');
-  x.lineWidth = 0.0004 * k; path(x.lineWidth / 2); x.strokeStyle = edge; x.stroke();
-  const pane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texture(glassCanvas), transparent: true, alphaTest: 0.05, depthWrite: true }));
-  // The shadow: soft, offset downward (light from above), only outside the pane.
-  const shadowCanvas = canvas(fullW, fullH), sx = shadowCanvas.getContext('2d')!, sk = shadowCanvas.width / fullW, m = SHADOW_M * sk;
-  const shadowPath = () => { sx.beginPath(); sx.roundRect(m, m, w * sk, h * sk, Math.min(radius * sk, (h * sk) / 2)); };
-  sx.save(); sx.shadowColor = 'rgba(6,10,26,0.28)'; sx.shadowBlur = 0.008 * sk; sx.shadowOffsetY = 0.002 * sk; shadowPath(); sx.fillStyle = '#000'; sx.fill(); sx.restore();
-  sx.save(); sx.globalCompositeOperation = 'destination-out'; shadowPath(); sx.fill(); sx.restore();
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(fullW, fullH), new THREE.MeshBasicMaterial({ map: texture(shadowCanvas), transparent: true, depthWrite: false }));
-  shadow.position.z = -0.0003;
-  pane.add(shadow);
-  pane.userData.keepLook = shadow.userData.keepLook = true;
-  return pane;
+/** The width of one line of text, metres (with `tracking` in ems between letters). */
+function textWidth(text: string, size: number, weight: number, family: string, tracking = 0): number {
+  const ctx = document.createElement('canvas').getContext('2d')!, px = 64;
+  ctx.font = `${weight} ${px}px ${family}`;
+  return (ctx.measureText(text).width + tracking * px * Math.max(0, [...text].length - 1)) * (size / px);
 }
 
-/** Releases a frosted pane and its shadow. */
-function disposePane(pane: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>): void {
-  for (const mesh of [pane, pane.children[0] as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>]) { mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose(); }
-}
-
-/** A round flat disc (the Next button's face) as a texture, accent with a lighter top, `r` metres. */
-function accentDisc(r: number, accent: string): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
-  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
-  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * r * 1.3, 2 * r * 1.3), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
-  mesh.userData.keepLook = true;
-  paintDisc(mesh, accent, 0);
-  return mesh;
-}
-function paintDisc(mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>, accent: string, pressed: number): void {
-  const texture = mesh.material.map as THREE.CanvasTexture, canvas = texture.image as HTMLCanvasElement, x = canvas.getContext('2d')!;
-  const c = 128, r = 128 / 1.3;
-  x.clearRect(0, 0, 256, 256);
-  x.save(); x.shadowColor = 'rgba(10,30,80,0.3)'; x.shadowBlur = 8; x.shadowOffsetY = 3;
-  // A saturated accent face, slightly lighter at the top (as the reference's Next disc), darker while pressed.
-  const top = mixSrgb(accent, '#ffffff', 0.08 * (1 - pressed)), base = mixSrgb(accent, '#0b1a3a', 0.22 + 0.2 * pressed);
-  const g = x.createLinearGradient(0, c - r, 0, c + r); g.addColorStop(0, top); g.addColorStop(1, base);
-  x.beginPath(); x.arc(c, c, r, 0, Math.PI * 2); x.fillStyle = g; x.fill(); x.restore();
-  x.beginPath(); x.arc(c, c, r - 1.5, 0, Math.PI * 2); x.strokeStyle = 'rgba(255,255,255,0.28)'; x.lineWidth = 1.5; x.stroke();
-  texture.needsUpdate = true;
+/** A slab of the Board's glass, `w` x `h`, the Board's 6 mm deep. */
+function glassSlab(w: number, h: number, radius: number, frost: Frost | undefined): THREE.Mesh {
+  return styleMesh(new THREE.Mesh(roundedBox(w, h, DEPTH, radius), withFrost(material('#1c222b', { roughness: 0.72, metalness: 0.03 }), frost)), 'board', { shape: 'box', args: [w, h, DEPTH, radius] });
 }
 
 /** Mixes two colours in sRGB (as a designer mixes them), not in linear light, which washes a mix out. */
@@ -141,108 +94,111 @@ function mixSrgb(a: string, b: string, t: number): string {
   const ca = new THREE.Color(a).convertLinearToSRGB(), cb = new THREE.Color(b).convertLinearToSRGB();
   return `#${ca.lerp(cb, t).convertSRGBToLinear().getHexString()}`;
 }
-
-/** The accent as ink on the bright glass: darkened until small text keeps contrast. */
-const accentInk = (accent: string) => mixSrgb(accent, '#10204a', 0.3);
 const kitAccent = (accent: string) => (accent.toLowerCase() === '#ffffff' ? COLORS.accent : accent);
+/** The eyebrow's colour: the accent lifted toward white, so small text keeps contrast on the tinted glass. */
+export const eyebrowInk = (accent: string) => mixSrgb(kitAccent(accent), '#ffffff', 0.35);
 
 export class GuideBar extends Control {
   readonly width: number;
   readonly lift: number;
-  /** the round Next button (its centre is the button's centre); emits the bar's 'next' */
-  readonly nextButton = new THREE.Group();
-  /** the chevron that opens the detail */
-  readonly chevronButton = new THREE.Group();
+  /** the kit's round Next button in the bar's right end; emits the bar's 'next' */
+  readonly nextButton: Button;
+  /** the kit's round chevron button that opens the detail */
+  readonly chevronButton: Button;
   isShown = false;
   expanded = false;
   private content: GuideContent;
   private pending: GuideContent | null = null;
+  private readonly frost?: Frost;
   private readonly sheet = new THREE.Group();
-  private readonly pane: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  private readonly disc: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  private readonly arrow: Icon;
-  private readonly chevron: Icon;
+  private readonly pane: THREE.Mesh;
   private readonly icon: Icon;
   private readonly verb: Label;
   private readonly sentence: Label;
   private readonly textGroup = new THREE.Group();
   private released = false;
   private readonly offFont: () => void;
-  private readonly fill: { root: THREE.Group; track: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; bar: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; width: number };
+  private readonly offButtons: (() => void)[];
+  /** the progress meter (guide-progress.ts) and the room the text has up to the controls */
+  private readonly meter: Meter;
+  readonly progressStyle: GuideProgressStyle;
+  private readonly textRight: number;
+  /** the check that replaces the gesture icon once progress reaches 100% */
+  private readonly check: Icon;
+  private completed = false;
+  private pulse = 0;
+  private done = 0;
   private readonly detailSheet = new THREE.Group();
-  /** the detail's pane and text, rebuilt when the detail text changes */
-  private detail: { text: string; pane: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; body: Label } | null = null;
+  /** the detail's pane and text with their own visuals, rebuilt when the detail text changes */
+  private detail: { text: string; pane: THREE.Mesh; body: Label; visuals: VisualResources } | null = null;
   private readonly blocker: PokeTarget;
-  private readonly nextTarget: PokeTarget;
-  private readonly chevronTarget: PokeTarget;
   private readonly hasNext: boolean;
   private progress: number | null;
   private shownProgress = 0;
   private shown = 0;
   private textShown = 1;
   private open = 0;
-  private pressed = 0;
-  private accent: string = COLORS.accent;
 
   constructor(options: GuideBarOptions) {
     super(options.label ?? options.text, 0);
     this.title.visible = this.status.visible = false;  // the bar shows its own text
-    this.width = options.width ?? 0.24;
     this.lift = options.lift ?? 0.02;
     this.hasNext = !!options.next;
+    this.frost = options.frost;
     this.progress = options.progress === undefined || options.progress === null ? null : THREE.MathUtils.clamp(options.progress, 0, 1);
     this.shownProgress = this.progress ?? 0;
     this.content = { label: options.label, text: options.text, icon: options.icon ?? null, detail: options.detail };
-    const w = this.width;
-    this.pane = frostedPane(w, H, R);
-    const face = 0.0004;
+    const controls = (this.hasNext ? ROUND * NEXT_SCALE + GAP : 0) + (options.detail ? ROUND * CHEVRON_SCALE + GAP : 0);
+    const w = this.width = options.width ?? THREE.MathUtils.clamp(textLeftInset(this.content) + textNeed(this.content) + controls + R * 0.9, MIN_W, MAX_W);
+    this.pane = glassSlab(w, H, R, this.frost);
     // Left: the gesture icon, centred in the bar's round end.
-    this.icon = new Icon(this.content.icon ?? [], { size: ICON, color: GUIDE_COLORS.ink, stroke: 1.75 });
-    this.icon.position.set(-w / 2 + R * 1.05, 0, face);
-    this.verb = new Label(this.content.label ?? '', { size: GUIDE_TYPE.label, weight: GUIDE_TYPE.labelWeight, tracking: GUIDE_TYPE.labelTracking, uppercase: true, align: 'left', color: accentInk(this.accent) });
-    this.sentence = new Label(this.content.text, { size: GUIDE_TYPE.text, weight: GUIDE_TYPE.textWeight, align: 'left', color: GUIDE_COLORS.ink });
+    this.icon = new Icon(this.content.icon ?? [], { size: ICON, stroke: 1.75 });
+    this.icon.position.set(-w / 2 + R * 1.05, 0, FACE);
+    this.verb = new Label(this.content.label ?? '', { size: GUIDE_TYPE.label, weight: GUIDE_TYPE.labelWeight, tracking: GUIDE_TYPE.labelTracking, uppercase: true, align: 'left', color: eyebrowInk(COLORS.accent) });
+    this.sentence = new Label(this.content.text, { size: GUIDE_TYPE.text, weight: GUIDE_TYPE.textWeight, align: 'left' });
     this.textGroup.add(this.verb, this.sentence);
-    this.textGroup.position.z = face;
-    // Right: the Next disc concentric with the bar's right end; the chevron before it.
+    this.textGroup.position.z = FACE;
+    // Right: Next concentric with the bar's right end, the chevron before it: the kit's round Buttons, scaled down.
+    this.nextButton = new Button({ title: '', shape: 'round', text: '', icon: ChevronRight });
+    this.chevronButton = new Button({ title: '', shape: 'round', text: '', icon: ChevronUp });
+    for (const button of [this.nextButton, this.chevronButton]) { button.title.visible = button.status.visible = false; setVisualComposition(button, { transparent: true }); }
+    this.nextButton.scale.setScalar(NEXT_SCALE); this.chevronButton.scale.setScalar(CHEVRON_SCALE);
     const nextX = w / 2 - R;
-    this.disc = accentDisc(NEXT_R, this.accent);
-    this.arrow = new Icon(ChevronRight, { size: 0.0135, color: '#ffffff', stroke: 2.5 });
-    this.arrow.position.z = 0.0002;
-    this.nextButton.add(this.disc, this.arrow);
-    this.nextButton.position.set(nextX, 0, face);
-    this.chevron = new Icon(ChevronUp, { size: 0.013, color: GUIDE_COLORS.muted, stroke: 2.25 });
-    this.chevronButton.add(this.chevron);
-    this.chevronButton.position.set(this.hasNext ? nextX - NEXT_R - GAP - 0.0065 : nextX, 0, face);
-    // Progress: a rounded channel along the lower inside, from the text's left edge to the right controls.
-    const fillLeft = -w / 2 + (this.content.icon?.length ? H : R), fillRight = this.chevronButton.position.x - 0.012;
-    const fillW = Math.max(0.02, fillRight - fillLeft), flat = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
-    const track = new THREE.Mesh(roundedRect(fillW, FILL_H), flat('#2a3a5c', TRACK_OPACITY));
-    const bar = new THREE.Mesh(roundedRect(FILL_H, FILL_H), flat(this.accent, 1));
-    bar.position.z = 0.0001;
-    track.userData.keepLook = bar.userData.keepLook = true;
-    const fillRoot = new THREE.Group(); fillRoot.add(track, bar);
-    fillRoot.position.set(fillLeft + fillW / 2, -H / 2 + FILL_BOTTOM + FILL_H / 2, face);
-    this.fill = { root: fillRoot, track, bar, width: fillW };
-    this.sheet.add(this.pane, this.icon, this.textGroup, this.chevronButton, this.nextButton, fillRoot, this.detailSheet);
+    this.nextButton.position.set(nextX, 0, DEPTH);
+    this.chevronButton.position.set(this.hasNext ? nextX - (ROUND * NEXT_SCALE + ROUND * CHEVRON_SCALE) / 2 - GAP : nextX, 0, DEPTH);
+    // The text runs up to the controls (or the bar's right end); the check takes the icon's place at 100%.
+    this.textRight = this.hasNext || options.detail ? this.chevronButton.position.x - ROUND * CHEVRON_SCALE / 2 - GAP : w / 2 - R;
+    this.check = new Icon(Check, { size: ICON, stroke: 2.25 });
+    this.check.position.copy(this.icon.position);
+    this.check.visible = false;
+    this.sheet.add(this.pane, this.icon, this.check, this.textGroup, this.chevronButton, this.nextButton, this.detailSheet);
     this.sheet.position.z = this.lift;
     this.add(this.sheet);
     // The bar's glass takes fingers and the mouse, so nothing behind it reacts through it; a press opens the detail.
-    this.blocker = this.target(new PokeTarget(this.sheet, { inside: (x, y) => Math.abs(x) < w / 2 && Math.abs(y) < H / 2, top: 0.001, travel: 0.004 }));
+    this.blocker = this.target(new PokeTarget(this.sheet, { inside: (x, y) => Math.abs(x) < w / 2 && Math.abs(y) < H / 2, top: DEPTH, travel: 0.004 }));
     this.blocker.tuning = { pokeMargin: 0 };
     this.listen(this.blocker, (e) => { if (e.type === 'start' && this.content.detail) this.toggle(sourceOf(e.source)); });
-    // The round targets stand a little in front of the glass so they win over it; the core adds its poke margin.
-    this.nextTarget = this.target(new PokeTarget(this.nextButton, { inside: (x, y) => Math.hypot(x, y) < NEXT_R, top: 0.003, travel: 0.003 }));
-    this.listen(this.nextTarget, (e) => { if (e.type === 'start') { play('press'); this.emit('next', { source: sourceOf(e.source) }); } });
-    this.chevronTarget = this.target(new PokeTarget(this.chevronButton, { inside: (x, y) => Math.hypot(x, y) < CHEVRON_HIT, top: 0.003, travel: 0.003 }));
-    this.listen(this.chevronTarget, (e) => { if (e.type === 'start') this.toggle(sourceOf(e.source)); });
+    this.offButtons = [
+      this.nextButton.subscribe('click', (e) => this.emit('next', { source: e.source })),
+      this.chevronButton.subscribe('click', (e) => this.toggle(e.source as InputSource)),
+    ];
+    // Everything built here, the hidden base labels and the buttons included, is themed with the bar and released once
+    // with it (as GlassCard does); the rebuilt detail has its own visuals.
+    this.visuals.capture(this);
+    // Progress (guide-progress.ts): added after the capture, because the meter reshapes its own geometry and releases it.
+    this.progressStyle = options.progressStyle ?? 'edge';
+    this.meter = createMeter(this.progressStyle, { width: w, height: H, textLeft: -w / 2 + textLeftInset(this.content), controlsLeft: this.textRight, iconX: this.icon.position.x });
+    this.meter.root.position.z += FACE;
+    this.sheet.add(this.meter.root);
     this.layout();
-    // The detail's lines were measured with the face the page had then; wrap them again once the real face arrives.
-    this.offFont = onKitFontChange(() => { if (this.detail) { this.disposeDetail(); this.layout(); } });
+    // The lines were measured with the face the page had then; measure and wrap again once the real face arrives.
+    this.offFont = onKitFontChange(() => { this.disposeDetail(); this.layout(); });
     this.isShown = !!options.shown;
     this.shown = this.isShown ? 1 : 0;
     this.visible = this.isShown;
     this.syncTargets();
     if (options.theme) this.setTheme(options.theme);
+    this.refreshTheme();
   }
 
   /** The content on show (or about to show, while the bar is changing text). */
@@ -253,28 +209,30 @@ export class GuideBar extends Control {
     if (this.released) return;
     this.released = true;
     this.offFont();
+    for (const off of this.offButtons) off();
     this.disposeDetail();
-    disposePane(this.pane);
-    for (const mesh of [this.disc, this.fill.track, this.fill.bar] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[]) {
-      mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose();
-    }
-    for (const icon of [this.icon, this.arrow, this.chevron]) icon.dispose();
-    this.verb.dispose(); this.sentence.dispose();
+    for (const resource of this.meter.owned) resource.dispose();
+    this.meter.owned.clear();
     super.dispose();
+    this.nextButton.dispose(); this.chevronButton.dispose();
   }
 
   attach(object: THREE.Object3D): this;
   attach(interactor: Interactor): this;
-  override attach(target: THREE.Object3D | Interactor): this { return super.attach(target as never); }
+  override attach(target: THREE.Object3D | Interactor): this {
+    if ('isObject3D' in target) return super.attach(target);
+    super.attach(target);
+    this.nextButton.attach(target); this.chevronButton.attach(target);
+    return this;
+  }
+
+  detach(): void { super.detach(); this.nextButton.detach(); this.chevronButton.detach(); }
 
   setEnabled(v: boolean): void { super.setEnabled(v); this.syncTargets(); }
 
-  // The bar paints its own textures (no themed kit meshes to restyle): it takes the theme's colours and type directly.
   override setTheme(selection: UiKitThemeSelection): void {
-    const theme = resolveUiKitTheme(selection);
-    if (theme === this.theme) return;
-    this.theme = theme;
-    this.refreshTheme();
+    super.setTheme(selection);
+    this.detail?.visuals.setTheme(selection);
   }
 
   /** Slides the bar up into place. */
@@ -317,6 +275,7 @@ export class GuideBar extends Control {
     if (!this.isShown && this.shown < 0.02) this.visible = false;
     const s = this.shown, dim = this.enabled ? 1 : 0.45;
     this.sheet.position.set(0, -(1 - s) * 0.012, this.lift);
+    setVisualComposition(this.pane, { opacity: s, transparent: s < 0.999 });
     // Text change: out (fade and a few millimetres up), swap, in (from a few millimetres below).
     if (this.pending) {
       this.textShown = approach(this.textShown, 0, dt, 20);
@@ -324,47 +283,47 @@ export class GuideBar extends Control {
     } else this.textShown = approach(this.textShown, 1, dt, 16);
     const t = this.textShown;
     this.textGroup.position.y = (this.pending ? 1 - t : t - 1) * 0.003;
-    this.pane.material.opacity = s; (this.pane.children[0] as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>).material.opacity = s;
     for (const label of [this.verb, this.sentence]) label.opacity = t * s * dim;
-    setIconOpacity(this.icon, t * s * dim); setIconOpacity(this.chevron, s * dim); setIconOpacity(this.arrow, s * dim);
-    // Next: darkens while pressed.
-    const pressed = approach(this.pressed, this.nextTarget.state.held ? 1 : 0, dt, 24);
-    if (Math.abs(pressed - this.pressed) > 0.01) { this.pressed = pressed; paintDisc(this.disc, this.accent, pressed); }
-    this.disc.material.opacity = s * dim;
-    // Progress, eased toward its value; the channel shows only while there is one.
+    for (const button of [this.nextButton, this.chevronButton]) { if (s < 0.999) setVisualComposition(button, { opacity: s, transparent: true }); button.update(dt); }
+    // Progress, eased toward its value; the meter shows only while there is one. At 100% the fill flashes, the check
+    // takes the gesture icon's place and 'complete' is emitted once (again after the value drops and returns).
     const known = this.progress !== null;
-    this.fill.root.visible = known && s > 0.02;
+    this.meter.root.visible = known && s > 0.02;
+    let checkShown = 0;
     if (known) {
-      this.shownProgress = approach(this.shownProgress, this.progress!, dt, 10);
-      const fillW = this.shownProgress * this.fill.width;
-      this.fill.bar.visible = fillW > 0.0005;
-      const target = Math.max(FILL_H, fillW);
-      if (Math.abs(target - (this.fill.bar.geometry.userData.width as number)) > 0.0003) {
-        this.fill.bar.geometry.dispose();
-        this.fill.bar.geometry = roundedRect(target, FILL_H);
-      }
-      this.fill.bar.position.x = -this.fill.width / 2 + (this.fill.bar.geometry.userData.width as number) / 2;
-      this.fill.track.material.opacity = TRACK_OPACITY * s; this.fill.bar.material.opacity = s * dim;
-    }
+      const before = this.shownProgress;
+      this.shownProgress = approach(this.shownProgress, this.progress!, dt, 9);
+      const complete = this.progress === 1 && this.shownProgress > 0.995;
+      if (complete && !this.completed) { this.completed = true; this.pulse = 1; play('on'); this.emit('complete', {}); }
+      if (!complete) this.completed = false;
+      this.pulse = Math.max(0, this.pulse - dt * 2.2);
+      this.done = approach(this.done, complete ? 1 : 0, dt, 10);
+      const moving = Math.min(1, Math.abs(this.shownProgress - before) / Math.max(dt, 1e-3) * 2.5);
+      this.meter.update({ value: this.shownProgress, moving, pulse: this.pulse, done: this.done, opacity: s * dim });
+      checkShown = this.icon.visible ? this.done : 0;
+    } else { this.done = 0; this.pulse = 0; this.completed = false; }
+    setIconOpacity(this.icon, t * s * dim * (1 - checkShown));
+    this.check.visible = checkShown > 0.02;
+    setIconOpacity(this.check, s * dim * checkShown);
     // Detail: rises out of the bar.
     this.open = approach(this.open, this.expanded && this.isShown ? 1 : 0, dt, 14);
     this.detailSheet.visible = this.open > 0.02;
     this.detailSheet.position.y = -(1 - this.open) * 0.006;
-    if (this.detail) {
-      this.detail.pane.material.opacity = this.open * s; (this.detail.pane.children[0] as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>).material.opacity = this.open * s;
-      this.detail.body.opacity = this.open * s;
-    }
+    if (this.detail) { setVisualComposition(this.detail.pane, { opacity: this.open * s, transparent: this.open * s < 0.999 }); this.detail.body.opacity = this.open * s; }
     this.chevronButton.rotation.z = Math.PI * this.open;
   }
 
   protected refreshTheme(): void {
-    // The bar keeps its bright glass and dark ink in every theme; the accent (eyebrow, Next, progress) is the theme's.
-    const accent = kitAccent(this.theme.colors.accent);
-    if (accent === this.accent) return;
-    this.accent = accent;
-    this.verb.set(this.verb.value, accentInk(accent));
-    this.fill.bar.material.color.set(accent);
-    paintDisc(this.disc, accent, this.pressed);
+    // Text in the theme's ink; the eyebrow and the progress fill in its accent, the track in its muted colour.
+    if (!this.meter) return;  // the base class themes before the bar is built
+    const accent = kitAccent(this.theme.colors.accent), ink = this.theme.typography.color;
+    this.verb.set(this.verb.value, eyebrowInk(accent));
+    this.sentence.set(this.sentence.value, ink);
+    this.icon.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m?.color) m.color.set(ink); });
+    this.check.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m?.color) m.color.set(accent); });
+    this.meter.setColors(accent, this.theme.colors.muted);
+    if (this.detail) this.detail.body.set(this.detail.body.value, ink);
+    this.fade(0);
   }
 
   /** Places the text, icon, chevron and detail for the current content. */
@@ -372,15 +331,19 @@ export class GuideBar extends Control {
     const c = this.content, w = this.width, hasIcon = !!c.icon?.length;
     this.icon.visible = hasIcon;
     if (hasIcon) this.icon.set(c.icon!);
-    const left = -w / 2 + (hasIcon ? H : R);
+    const left = -w / 2 + textLeftInset(c);
     this.verb.visible = !!c.label;
     this.verb.set(c.label ?? '');
     this.sentence.set(c.text);
+    // Text longer than the room the bar has is scaled to fit, never clipped or run under the buttons.
+    const room = this.textRight - left, need = textNeed(c);
+    this.textGroup.scale.setScalar(need > room ? room / need : 1);
+    this.textGroup.position.x = left;
     // Two levels optically centred on the bar; one line sits on the axis. With progress the block rises a little to
     // leave the channel room below.
-    const up = this.progress !== null ? 0.0016 : 0;
-    this.verb.position.set(left, 0.0058 + up, 0);
-    this.sentence.position.set(left, (c.label ? -0.0028 : 0.0004) + up, 0);
+    const up = this.progress !== null && this.progressStyle === 'edge' ? 0.0018 : 0;
+    this.verb.position.set(0, 0.0058 + up, 0);
+    this.sentence.position.set(0, (c.label ? -0.0028 : 0.0004) + up, 0);
     this.chevronButton.visible = !!c.detail;
     this.syncTargets();
     // The detail sheet: wrapped to the bar's width, its height from its lines; rebuilt only when its text changes.
@@ -389,19 +352,21 @@ export class GuideBar extends Control {
     if (!c.detail) return;
     const lines = wrapText(c.detail, w - 2 * DETAIL_PAD, DETAIL_SIZE, this.theme.typography.family);
     const h = Math.max(0.032, lines.length * DETAIL_SIZE * 1.4 + 2 * DETAIL_PAD);
-    const pane = frostedPane(w, h, DETAIL_RADIUS);
-    const body = new Label(lines.join('\n'), { size: DETAIL_SIZE, weight: 400, align: 'left', color: GUIDE_COLORS.ink });
-    body.position.set(-w / 2 + DETAIL_PAD, 0, 0.0004);
+    const pane = glassSlab(w, h, DETAIL_RADIUS, this.frost);
+    const body = new Label(lines.join('\n'), { size: DETAIL_SIZE, weight: 400, align: 'left', lineHeight: 1.4, color: this.theme.typography.color });
+    body.position.set(-w / 2 + DETAIL_PAD, 0, FACE);
     const group = new THREE.Group(); group.position.y = H / 2 + DETAIL_GAP + h / 2;
     group.add(pane, body);
     this.detailSheet.add(group);
-    this.detail = { text: c.detail, pane, body };
+    const visuals = new VisualResources();
+    visuals.capture(group);
+    if (this.theme !== defaultTheme) visuals.setTheme(this.theme);
+    this.detail = { text: c.detail, pane, body, visuals };
   }
 
   private disposeDetail(): void {
     if (!this.detail) return;
-    const { pane, body } = this.detail;
-    disposePane(pane); body.dispose();
+    this.detail.visuals.dispose(); this.detail.body.dispose();
     this.detailSheet.clear();
     this.detail = null;
   }
@@ -410,19 +375,18 @@ export class GuideBar extends Control {
     const live = this.enabled && this.isShown;
     this.blocker.enabled = live;
     this.nextButton.visible = this.hasNext;
-    this.nextTarget.enabled = live && this.hasNext;
-    this.chevronTarget.enabled = live && !!this.current.detail;
+    this.nextButton.setEnabled(live && this.hasNext);
+    this.chevronButton.setEnabled(live && !!this.current.detail);
   }
 }
 
-/** A flat rounded rectangle (fully round ends) `w` x `h` metres, centred; its width is kept in userData. */
-function roundedRect(w: number, h: number): THREE.BufferGeometry {
-  const r = Math.min(h / 2, w / 2), shape = new THREE.Shape(), x = -w / 2, y = -h / 2;
-  shape.moveTo(x + r, y); shape.lineTo(x + w - r, y); shape.absarc(x + w - r, 0, r, -Math.PI / 2, Math.PI / 2, false);
-  shape.lineTo(x + r, y + h); shape.absarc(x + r, 0, r, Math.PI / 2, Math.PI * 1.5, false);
-  const geometry = new THREE.ShapeGeometry(shape, 12);
-  geometry.userData.width = w;
-  return geometry;
+/** The text block's left edge from the bar's left end: after the icon, or the round end alone. */
+const textLeftInset = (c: GuideContent) => (c.icon?.length ? H : R);
+/** The room the content's text needs, metres. */
+function textNeed(c: GuideContent): number {
+  const family = defaultTheme.typography.family;
+  return Math.max(textWidth(c.text, GUIDE_TYPE.text, GUIDE_TYPE.textWeight, family),
+    c.label ? textWidth(c.label.toUpperCase(), GUIDE_TYPE.label, GUIDE_TYPE.labelWeight, family, GUIDE_TYPE.labelTracking) : 0);
 }
 
 function setIconOpacity(icon: Icon, opacity: number): void {
