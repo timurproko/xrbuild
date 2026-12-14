@@ -200,13 +200,16 @@ event, a run update) found no selected project and drew an empty detail pane and
 
 # 10. Guide bar, glass card and glass colour
 
-1. **Bar.** 72 mm tall so a 50 mm round button sits inside with 11 mm of glass; fully round ends; lifted 3 cm. The icon is
-   centred in the left end; the text block starts one bar height in. Verb 6.6 mm, 700, tracked 0.14 em, uppercase, in
-   the accent; sentence 11.2 mm, 400, in the text colour. Icons are flat line art in Lucide's box and stroke, no glow.
-2. **Progress** is a 2.8 mm channel just inside the lower edge between the round ends, its fill eased from the left; it
-   is part of the bar, not a separate line.
-3. **Themes.** Panes use the Dialog's roles, so Classic and Glass are frosted glass and Accent and Hardware their own
-   panel finish, like the Dialog. The detail sheet is rebuilt with its own resources only when its text changes.
+1. **Bar (redrawn after review, matching the Ascendis prototype's PRESS START bar).** A 24 x 4 cm pill, lifted 2 cm,
+   painted as one canvas texture: a white-to-cool-blue gradient, a bright inner highlight at the top, a 0.4 mm edge and a
+   soft drop shadow on its own plane behind it. The glass is opaque where drawn and writes depth (its corners are
+   discarded), so nothing behind it bleeds into the text. Eyebrow 5.8 mm, 700, tracked 0.16 em, the accent darkened for
+   contrast; line 9.5 mm, 600, dark ink. The round Next button (29 mm) is a flat accent disc; colours mix in sRGB.
+   Gesture icons are Lucide icons (Pointer, Hand, HandGrab, Rotate3d, Minimize2).
+2. **Progress** is a 2.6 mm accent channel just inside the lower edge under the text, its fill eased from the left.
+3. **Themes.** The bar keeps its bright look in every theme and takes the theme's accent. GlassCard is drawn on the
+   Board's own surface (the `board` role, radius 14 mm, depth 6 mm) with a bold 15.5 mm title and a regular 9.5 mm body
+   at 1.42 leading, so a card next to a Board reads as one family. The design rules live in the UI Kit README.
 4. **Glass colour.** The Board and Dialog rim no longer desaturates the transmitted light (saturation 1), so the authored
    tint and the background's colours show through; blur is unchanged.
 5. **Review 4 of item 7.** With a record, only the record decides whether a copy is unedited; history matching compares

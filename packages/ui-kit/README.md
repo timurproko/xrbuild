@@ -147,33 +147,58 @@ programmatic `select(index)` remains idempotent, and each effective user change 
 
 ### Guide bar and glass card
 
-`GuideBar` is the one place an app tells the user what to do next. From left to right: a gesture icon centred in the
-bar's round end, a small tracked uppercase verb (`label`, the theme accent) over the instruction sentence (`text`,
-regular weight, about 1.7 times the verb's size: `GUIDE_TYPE`), then the optional chevron (opens `detail` in a glass
-sheet above the bar, wrapped to its width) and the optional round Next button (`next: true`). `progress` (0..1) fills a
-thin channel just inside the bar's lower edge from the left, eased; `null` removes it. A new instruction crossfades
-(out a few millimetres up, in from below); `show()` / `hide()` slide the bar up into place and back out, and a hidden
-bar takes no input. The pane uses the Dialog's `dialogPane` and `dialogFilm` roles, so the Classic and Glass themes
-draw true frosted glass that keeps the background's colours, and Accent and Hardware their own panel finish. Every
-part is a three.js object, so both eyes of a 3D display draw it.
+`GuideBar` is the one place an app tells the user what to do next: a slim, bright frosted pill, 24 x 4 cm by default
+(its height a sixth of its width), with a soft shadow and a thin crisp edge highlight. From left to right: a gesture
+icon in the dark ink, a small tracked uppercase eyebrow (`label`, the theme accent darkened for contrast) over the
+instruction line (`text`, semibold, about 1.6 times the eyebrow's size: `GUIDE_TYPE`), then the optional chevron (opens
+`detail` in a matching sheet above the bar, wrapped to its width) and the optional round Next button in the accent
+(`next: true`). `progress` (0..1) fills an accent channel just inside the bar's lower edge from the left, eased;
+`null` removes it. A new instruction crossfades; `show()` / `hide()` rise and fade the bar in and out (no scaling), and
+a hidden bar takes no input. The pane is opaque where it is drawn and writes depth, so nothing behind it shows through;
+place it where it does not cover another control. The bar keeps this look in every theme and takes the theme's accent.
+Every part is a three.js object, so both eyes of a 3D display draw it.
 
-The icon slot takes any Lucide icon or one of the kit's gesture icons, flat line art in Lucide's stroke style (no glow):
-`Press`, `Wipe` (sweep), `Grab`, `Rotate` and `Pinch`, also by name in `GESTURE_ICONS`.
+The icon slot takes any Lucide icon or one of the kit's gesture icons, which are Lucide line icons: `Press` (pointer),
+`Wipe` (open hand), `Grab` (gripping hand), `Rotate` (3D rotation) and `Pinch` (two arrows closing), also by name in
+`GESTURE_ICONS`.
 
 ```tsx
 import { GuideBar, Wipe } from '@app/runtime/ui/react';
 <GuideBar label="Clear" text="Wipe the molecules away" icon={Wipe} progress={cleared} next onNext={advance} position={[0, -0.12, 0.04]} />
 ```
 
-`GlassCard` is the matching block for an app's own content: `new GlassCard({ title, text, actions: ['Back', 'Continue'] })`
-grows to its text unless given a `height`. Its glass takes input, so nothing behind it reacts through it. Labels take
-`tracking` (extra letter space in ems) and `uppercase` for the same small-caps style elsewhere.
+`GlassCard` is the matching block for an app's own content, drawn on the Board's own surface (the theme's `board`
+role, the Board's radius and depth) with the kit's type: a bold title, a regular body with a 1.42 leading and up to
+three of the kit's pill buttons along its bottom. `new GlassCard({ title, text, actions: ['Back', 'Continue'] })` grows
+to its text unless given a `height`. Its surface takes input, so nothing behind it reacts through it. Labels take
+`tracking` (extra letter space in ems), `uppercase` and `lineHeight` (in ems) for the same styles elsewhere.
 
 `robotHead(size)` builds the Trackball's robot model alone, facing +Z, without interaction or sound (e.g. for an app's 3D icon).
 
 `control.setEnabled(false)` greys it out (colours toward a grey, nothing turns see-through), drops any press or grab in progress (the core releases its
 targets) and ignores input until enabled again. `control.mouseOver` tells whether the mouse points at it; `control.pointedAt`
 also counts a controller's or a hand's ray.
+
+## Design rules
+
+Every visible change to a kit component or an app screen is judged by how it looks; passing tests is not enough.
+
+- **Process.** Before changing anything visible, screenshot the current state and the reference. After the change,
+  screenshot it in its real context (the app's own background, side-by-side stereo at 1920 x 1080 per eye) and
+  compare. Ship only what is clearly better; never ship a visual change unseen, and never replace something liked
+  with something that looks worse.
+- **Consistency.** Reuse the kit's tokens (colours, radii, materials, type scale, spacing, shadows). A new component
+  looks like a sibling of Board, Button and Dialog; apps use kit components as they are, without local restyling.
+- **Typography.** One family, the kit's. Hierarchy by size and weight, never condensed faces. At most two levels in a
+  bar (eyebrow and line) and three in a card (title, body, action). Eyebrow: small, uppercase, letter-spaced, accent.
+  Main line: clearly larger, high contrast. Body: regular, line height 1.35 to 1.5, at least WCAG AA contrast.
+- **Layout.** Bars are slim pills, height about a fifth to a sixth of the width; cards follow the Board's proportions.
+  Content fills the container with balanced padding on an 8 mm grid; status text sits inside the layout. Everything
+  stays fully in view with a margin from the edge, and does not cover another control.
+- **Material.** Frosted, tinted glass or the Board's surface with a thin crisp edge and a soft shadow; no opaque
+  grey slabs, no thick bevels. Progress is a clearly visible accent fill, not a hairline.
+- **Icons.** Precise line icons (Lucide) with one stroke width, sized to the text they accompany; no blobs or glow.
+- **Motion.** 150 to 300 ms eases; no bouncing, no layout-changing scale; text changes crossfade.
 
 ## How input works
 

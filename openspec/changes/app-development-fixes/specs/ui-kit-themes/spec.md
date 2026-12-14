@@ -2,9 +2,10 @@
 
 ### Requirement: The UI Kit provides a guide bar for instructions
 
-The UI Kit SHALL provide a frosted guide bar that apps dock at the bottom of their stage: a gesture icon, a small
-uppercase verb over the instruction sentence, an optional detail, an optional Next button and an optional progress fill
-inside the bar, with pressable targets for hands and the mouse.
+The UI Kit SHALL provide a slim, bright frosted guide bar (height about a sixth of its width, soft shadow, thin edge
+highlight) that apps dock at the bottom of their stage: a gesture icon, a small uppercase accent eyebrow over a larger
+instruction line, an optional detail, an optional round accent Next button and an optional accent progress fill inside
+the bar, with pressable targets for hands and the mouse. Nothing behind the bar shows through it.
 
 #### Scenario: An instruction with progress
 
@@ -19,17 +20,27 @@ inside the bar, with pressable targets for hands and the mouse.
 #### Scenario: A hidden bar
 
 - **WHEN** the app hides the bar
-- **THEN** it slides out and takes no input
+- **THEN** it fades out and takes no input
+
+#### Scenario: Text behind the bar
+
+- **WHEN** a label lies behind the bar
+- **THEN** the bar hides it completely
 
 ### Requirement: The UI Kit provides a glass card and gesture icons
 
-The UI Kit SHALL provide a frosted content card with a title, a wrapped body and up to three actions, and line icons
-for the press, wipe, grab, rotate and pinch gestures.
+The UI Kit SHALL provide a content card drawn on the Board's surface in the kit's type, with a title, a wrapped body
+and up to three actions, and Lucide line icons for the press, wipe, grab, rotate and pinch gestures.
 
 #### Scenario: A card action
 
 - **WHEN** the user presses a card's action
 - **THEN** the card emits `action` with that action's index and text
+
+#### Scenario: A card next to a Board
+
+- **WHEN** a card and a Board are shown in the same theme
+- **THEN** the card's surface uses the Board's material, tint and finish
 
 ### Requirement: Glass panes keep the background's colour
 
