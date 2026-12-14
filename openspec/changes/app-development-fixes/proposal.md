@@ -25,6 +25,11 @@ The Run view's switch labelled 2D, next to Fullscreen, did not say what it switc
 A right click over a running app opened the browser's context menu, and any mouse button pressed UI targets like the
 left one; apps had no way to react to the right or middle button.
 
+### 5. Switch side labels stay subordinate and the switch keeps its look
+
+The side labels read as big and bold as the field title, and the mirrored Camera switch showed a grey track with its
+thumb on the right while Fullscreen, on, showed the accent track.
+
 ## What Changes
 
 ### 1. Duplicate a project
@@ -60,6 +65,11 @@ left one; apps had no way to react to the right or middle button.
 - The runtime keeps the context menu off the app page in browser, desktop and 3D display runs.
 - Interaction targets answer the left button only. `runtime.onMouseButton` reports each button press and release by
   name (left, middle, right, back, forward), chords included, with canvas position and pick ray.
+
+### 5. Switch side labels stay subordinate and the switch keeps its look
+
+- Side labels are smaller, regular weight and muted; the active side only takes the ordinary text colour.
+- A mirrored switch looks exactly like the standard one in every state: thumb right shows the accent track.
 
 ## Capabilities
 

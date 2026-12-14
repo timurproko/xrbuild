@@ -86,6 +86,12 @@ on its right, emphasizing the active side, through the design system's switch si
 - **WHEN** the Run view shows the Camera switch with 2D chosen
 - **THEN** 2D on the left is emphasized and 3D on the right is muted
 
+#### Scenario: The sided switch looks like every other switch
+
+- **WHEN** the Camera switch shows 3D beside Fullscreen turned on
+- **THEN** both switches show the same accent track, thumb position and size, and the 2D and 3D labels are smaller,
+  regular-weight and muted text, the active one only in the ordinary text colour
+
 #### Scenario: Chips and stored values are unchanged
 
 - **WHEN** the user turns Camera to 3D

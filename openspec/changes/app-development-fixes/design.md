@@ -116,3 +116,12 @@ event, a run update) found no selected project and drew an empty detail pane and
 
 - Workspace apps carry their own `runtime/` copy; they get the new behaviour once that copy is refreshed. Embedded apps
   get it through the run's runtime mirror or rebuild.
+
+# 5. Switch side labels stay subordinate and the switch keeps its look
+
+## Decisions
+
+1. **Label style.** `.xrb-switch-side` is .72rem, weight 400, muted; the active side changes colour only.
+2. **Mirrored look.** The reversed switch keeps `scaleX(-1)` and the stored value, and swaps its track colours so the
+   thumb's side decides the look as on a standard switch: right is the accent track, left the grey one. Hover and the
+   disabled fade are the standard rules. Camera on 3D therefore looks like Fullscreen on; on 2D like Fullscreen off.
