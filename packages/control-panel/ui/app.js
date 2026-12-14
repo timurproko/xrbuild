@@ -3285,6 +3285,28 @@ function cursorSettingsField(p) {
   // Cursor, Dot and Scale stay live while the app runs: a change is saved and reaches the running app at once.
   return `<div class="xrb-stack component-settings-group cursor-settings-group"><h2>Mouse</h2><div class="settings-grid"><div class="cursor-first">${choice}${preview}</div>${scaleField}${dot ? `<div class="cursor-options">${dot}</div>` : ''}</div></div>`;
 }
+/** Rendering choices; the runtime's ANTIALIAS_MODES and RENDER_SCALE (rendering-settings.ts) are the source, pinned by a test. */
+const ANTIALIAS_CHOICES = [['auto', 'Auto'], ['off', 'Off'], ['msaa-2', 'MSAA 2x'], ['msaa-4', 'MSAA 4x'], ['msaa-8', 'MSAA 8x'], ['fxaa', 'FXAA'], ['smaa', 'SMAA']];
+const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+/**
+ * The RENDERING section: the app's anti-aliasing and render scale, for its browser, desktop and 3D display runs and
+ * packages (a headset draws through WebXR, so headset apps have none). Unset means Auto and 100%, the runtime defaults;
+ * a bundled app shows its values locked (duplicate it to change them). Saved for the next run.
+ */
+function renderingSettingsField(p, { divider = false } = {}) {
+  const m = p.manifest;
+  if (m?.kind !== 'app' || isHeadset(m)) return '';
+  const locked = !!p.readOnly, title = locked ? 'Duplicate this app to change its rendering' : undefined;
+  const antialias = ANTIALIAS_CHOICES.some(([value]) => value === m.rendering?.antialias) ? m.rendering.antialias : 'auto';
+  const scale = RENDER_SCALE_CHOICES.includes(m.rendering?.renderScale) ? m.rendering.renderScale : 1;
+  const aa = field('Anti-aliasing', 'rendering.antialias', antialias, { options: ANTIALIAS_CHOICES.map(([value]) => value),
+    optionLabels: Object.fromEntries(ANTIALIAS_CHOICES), raw: true, disabled: locked,
+    title: title ?? 'Auto: the browser\'s multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.' });
+  const resolution = field('Render scale', 'rendering.renderScale', String(scale), { options: RENDER_SCALE_CHOICES.map(String),
+    optionLabels: Object.fromEntries(RENDER_SCALE_CHOICES.map((value) => [String(value), `${Math.round(value * 100)}%`])), raw: true, disabled: locked,
+    title: title ?? 'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.' });
+  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Rendering</h2><div class="settings-grid">${aa}${resolution}</div></div>`;
+}
 /** The Run dialog: Display with monitor, Input, Fullscreen and 2D, and the Run presets, from Settings on any tab. It edits the
  * same values as the Run tab, so both always agree. */
 function openRunAdjust(projectId) {
@@ -3520,9 +3542,11 @@ function renderDetail(force = false) {
   // Each controller side shows where its own declared tab condition holds (LEFT and RIGHT are separate features).
   const controllerHands = ['left', 'right'].filter((hand) => features.includes(`controller-${hand}`));
   const controllersField = m.kind === 'app' && controllerHands.length ? controllerSettingsHtml(sp, { running: projectRunning(p), divider: !!(leadField || handsField || debugField), hands: controllerHands }) : '';
-  const appSettings = leadField || handsField || debugField || controllersField || componentFields;
+  // RENDERING follows the app's run sections: anti-aliasing and render scale for its next run and package.
+  const renderingField = renderingSettingsField(buildLockedByRebuild ? sp : p, { divider: !!(leadField || handsField || debugField) });
+  const appSettings = leadField || handsField || debugField || renderingField || controllersField || componentFields;
   const collapsed = settingsCollapsed();
-  const settingsCard = !publishSurface && appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${controllersField ? '<span class="controller-presets" data-controller-presets></span>' : ''}${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${controllersField}${leadField || handsField || debugField || controllersField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settingsCard = !publishSurface && appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${controllersField ? '<span class="controller-presets" data-controller-presets></span>' : ''}${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${renderingField}${controllersField}${leadField || handsField || debugField || renderingField || controllersField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings" data-dropdown-scope="${esc(`${p.id}:${platformChoiceOf(m)}`)}">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid xrb-field-grid inline runtime-settings">${runtimeSettings}</div>` : ''}
@@ -3966,6 +3990,13 @@ async function saveSettings(p, form, changedName) {
     await settingsWriter.entry(p.id)?.running;
     await api('PUT', `${projectUrl(p.id)}/app-cursor`, choice);
     await loadProjects(); return;
+  }
+  if (changedName === 'rendering.antialias' || changedName === 'rendering.renderScale') {
+    // The app's Rendering: stored only when it differs from the runtime default (Auto, 100%), applied from the next run.
+    if (p.readOnly) { renderDetail(true); return; }
+    const antialias = get('rendering.antialias'), scale = Number(get('rendering.renderScale'));
+    const rendering = { ...(antialias && antialias !== 'auto' ? { antialias } : {}), ...(Number.isFinite(scale) && scale !== 1 ? { renderScale: scale } : {}) };
+    m.rendering = Object.keys(rendering).length ? rendering : undefined;
   }
   if (changedName?.startsWith('componentSettings.')) {
     const group = p.componentGroups?.find(group => Object.keys(group.parameters).some(name => changedName === `componentSettings.${group.id}.${name}`));

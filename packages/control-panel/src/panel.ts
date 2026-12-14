@@ -2,7 +2,7 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { CURSOR_SCALE, isCursorScale, isCursorStyle, resolveCursorStyle } from '@app/runtime';
+import { CURSOR_SCALE, isCursorScale, isCursorStyle, renderingLaunchParameters, resolveCursorStyle } from '@app/runtime';
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
@@ -1408,7 +1408,7 @@ export class Panel {
     try {
       const staged = await stagePackagerInputs({ app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m),
         runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: selection.handPolicy, handProfile: selection.handProfile!, headsetInputs: selection.headsetInputs,
-        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}),
+        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), ...(m.rendering ? { rendering: m.rendering } : {}),
         projectName: m.name, identity: {}, out: path.join(stage.root, 'out'), workDir: path.join(stage.root, 'work'), log: () => {},
       }, path.join(stage.root, 'inputs'), this.entryOf(p, m) === p.dir);
       if (version !== undefined) {
@@ -2484,7 +2484,7 @@ ${target.identity.slug}`;
       const options: import('./packagers.ts').PackagerBuildOptions = {
         workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
-        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal,
+        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, ...(m.rendering ? { rendering: m.rendering } : {}),
         out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
@@ -2731,6 +2731,7 @@ ${target.identity.slug}`;
         url.searchParams.set('app-hand', selection.handPolicy);
         url.searchParams.set('app-cursor', cursor);
         if (cursorScale !== undefined) url.searchParams.set('app-cursor-scale', String(cursorScale));
+        for (const [key, value] of renderingLaunchParameters(m.rendering)) url.searchParams.set(key, value);
         url.searchParams.set('app-preview-session', session);
         url.searchParams.set('app-preview-fullscreen', browser.fullscreen ? '1' : '0');
         url.searchParams.set('app-preview-route', route);
@@ -2871,8 +2872,8 @@ ${target.identity.slug}`;
         recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
         captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
         builtUrl: mode === 'built' && this.panelUrl
-          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
-        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, flat, switchView: selection.display !== 'desktop', cameraView,
+          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(m.rendering).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
+        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, ...(m.rendering ? { rendering: m.rendering } : {}), flat, switchView: selection.display !== 'desktop', cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],
       });

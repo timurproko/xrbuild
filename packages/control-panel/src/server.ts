@@ -60,6 +60,7 @@ import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
+import { renderingDocument } from '@app/runtime';
 import { previewNoticesDocument } from './preview-notices-document.ts';
 import { listMonitors } from './monitors.ts';
 import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
@@ -538,6 +539,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false);
         const controllers = await panel.previewControllerMapping(p);
         if (controllers) html = controllerMappingDocument(html, controllers);
+        html = renderingDocument(html, usable(p).rendering);
         res.end(previewNoticesDocument(html)); return;
       }
       return serveStatic(res, entry, file);

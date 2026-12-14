@@ -25,7 +25,7 @@ import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorde
 import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
-import type { CursorStyle } from '@app/runtime';
+import { renderingLaunchParameters, type CursorStyle } from '@app/runtime';
 
 export type RunMode = 'built' | 'dev';
 
@@ -125,6 +125,8 @@ export interface RunRequest {
   cursor?: CursorStyle;
   /** the app's cursor scale; unset: the runtime default */
   cursorScale?: number;
+  /** the app's rendering settings (Settings > Rendering); unset fields: the runtime defaults */
+  rendering?: import('@app/runtime').RenderingChoice;
   /** dev mode: panel address exposed to apps that need the active workspace catalog */
   panelUrl?: string;
   /** dev mode: the dev script name in the project's package.json */
@@ -553,6 +555,7 @@ export class HostRunner extends EventEmitter {
         if (req.mouseEnabled !== undefined) devUrl.searchParams.set('app-mouse', req.mouseEnabled ? '1' : '0');
         if (req.cursor) devUrl.searchParams.set('app-cursor', req.cursor);
         if (req.cursorScale !== undefined) devUrl.searchParams.set('app-cursor-scale', String(req.cursorScale));
+        for (const [key, value] of renderingLaunchParameters(req.rendering)) devUrl.searchParams.set(key, value);
         if (req.handPolicy) devUrl.searchParams.set('app-hand', req.handPolicy);
         if (req.handProfileRunId) devUrl.searchParams.set('app-hand-profile-run', req.handProfileRunId);
         args.push(`--url=${compatibleLaunchUrl(devUrl).href}`);
