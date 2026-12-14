@@ -35,6 +35,11 @@ thumb on the right while Fullscreen, on, showed the accent track.
 Every app rendered with one fixed quality: the browser's multisampling in a 2D view and none side by side, at one pixel
 per view pixel. Apps could not choose anti-aliasing or supersampling.
 
+### 7. Rebuild brings the current runtime into workspace apps
+
+A workspace app carries its own copy of the core runtime (`runtime/`) and of the component libraries it uses
+(`libraries/<name>/`). Rebuild compiled that copy as it was, so runtime fixes never reached apps made by Copy or Duplicate.
+
 ## What Changes
 
 ### 1. Duplicate a project
@@ -83,13 +88,19 @@ per view pixel. Apps could not choose anti-aliasing or supersampling.
 - Runs carry them as launch parameters; packages, publications and the built preview page stamp `__APP_RENDERING__`.
 - The runtime applies them per eye (multisampled target or filter pass, pixel ratio) and reports `runtime.rendering`.
 
+### 7. Rebuild brings the current runtime into workspace apps
+
+- Rebuild of a workspace app refreshes its unedited `runtime/` and `libraries/<name>/` copies from this core, logs
+  what changed, records what it wrote in `.app-core-copies.json`, then installs and builds.
+- A copy with the app's own changes is refused, naming the files; the row menu's Replace with core runtime discards them.
+
 ## Capabilities
 
 ### New Capabilities
 
 ### Modified Capabilities
 
-- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions; (6) adds per-app Rendering settings.
+- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies.
 - `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings.
 
 ## Impact

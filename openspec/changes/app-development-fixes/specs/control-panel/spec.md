@@ -112,3 +112,22 @@ store them in the app's manifest only when they differ from the defaults, and ca
 
 - **WHEN** the user sets Anti-aliasing back to Auto and Render scale to 100%
 - **THEN** the app's manifest keeps no rendering setting
+
+### Requirement: Rebuild refreshes a workspace app's core copies
+
+Rebuild of a workspace app SHALL first refresh its unedited copies of the core runtime and component libraries from
+this core, log what changed and then build, and SHALL refuse, before any write, a copy that holds the app's own changes.
+
+#### Scenario: A stale copy is refreshed
+
+- **GIVEN** a workspace app whose `runtime/` is an unedited copy from an older core
+- **WHEN** the user chooses Rebuild
+- **THEN** `runtime/` matches this core's runtime, the job log says what changed, and the app is built with it
+
+#### Scenario: An edited copy is kept until the user replaces it
+
+- **GIVEN** a workspace app whose `runtime/` holds a change of its own
+- **WHEN** the user chooses Rebuild
+- **THEN** Rebuild fails naming the changed files and offers Replace with core runtime, and nothing is written
+- **WHEN** the user then chooses Replace with core runtime
+- **THEN** the copy is replaced with this core's runtime and the app is rebuilt

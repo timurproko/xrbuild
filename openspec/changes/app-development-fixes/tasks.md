@@ -50,3 +50,10 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 7.3 Validate `rendering` in the manifest and show Settings > Rendering with design-system dropdowns.
 - [x] 7.4 Carry the choice to browser, native, dev and built runs and stamp packages, publications and the preview page.
 - [x] 7.5 Document the settings and cover the model, passes routing, panel and wiring in tests.
+
+## 8. Item 7: Rebuild brings the current runtime into workspace apps
+
+- [x] 8.1 Find an app's core copies and classify them as current, unedited (record or core history) or edited.
+- [x] 8.2 Refresh unedited copies by writing a new folder and swapping it in, record what was written, and log it.
+- [x] 8.3 Refresh before every workspace app Rebuild; refuse edited copies and add Replace with core runtime.
+- [x] 8.4 Document it and cover refresh, refusal, replace, hard links and library copies in tests.

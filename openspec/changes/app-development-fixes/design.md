@@ -152,3 +152,21 @@ event, a run update) found no selected project and drew an empty detail pane and
 
 - Offscreen passes cost a copy per eye and memory for two targets; `auto` stays the cheapest.
 - Workspace apps carry their own `runtime/` copy; until it is refreshed they ignore the settings (no error).
+
+# 7. Rebuild brings the current runtime into workspace apps
+
+1. **Which copies.** From the app's `package.json`: `@app/runtime` at `file:./runtime` (core `packages/runtime`, the
+   files `copyAppRuntime` writes) and each `file:./libraries/<name>` whose package name matches an embedded component
+   library (its `src/` plus the declaration Copy and Duplicate write). Other `file:` dependencies are the app's own.
+2. **Unedited or edited.** A copy equal to what this core writes is current. Otherwise it is unedited when it matches the
+   hashes in `.app-core-copies.json` (written by the last refresh), or when every file is content the core's git history
+   held there (blob ids, CRLF-normalised; `package.json` compared as rewritten). Anything else, or a link, is an edit.
+3. **Refresh.** Edits refuse the whole Rebuild before any write (409, files named) unless Replace with core runtime.
+   Each copy is written as new files in a sibling folder and swapped in by rename, so nothing is written through a hard
+   link; the old folder is removed. The record is replaced the same way. Changed dependency declarations unfreeze the
+   lockfile for that install. Rebuild already reinstalls and clears the dev server's dependency cache.
+4. **Scope.** Workspace apps only; bundled apps follow the core live. Dev runs do not refresh: Rebuild is the action.
+
+## Risks / Trade-offs (7)
+
+- Without git history (an installed core), an older copy with no record counts as edited and needs Replace once.

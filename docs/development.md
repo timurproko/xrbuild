@@ -708,6 +708,14 @@ complete old or new file, never a temporarily empty manifest or partial module. 
 file and remove their staging file. The copy stays equal to the core runtime, so the next Run or Build accepts it; built runs,
 packaging and custom projects' own `runtime/` copies are never mirrored.
 
+Workspace apps' core copies: an app made by Copy or Duplicate carries its own `runtime/` (`"@app/runtime":
+"file:./runtime"`) and `libraries/<name>/` copies of the component libraries it uses. **Rebuild** first refreshes each
+unedited copy from this core (the job log lists changed, added and removed files), records the written file hashes in
+the app's `.app-core-copies.json`, then installs and builds. A copy is unedited when it matches that record or content
+the core's git history held. A copy with the app's own changes stops Rebuild before any write and names the files;
+**Replace with core runtime** in the app's row menu discards them and rebuilds. The new copy is written beside the old
+one and swapped in by rename, never through hard links. Dev runs use the copy as it is: Rebuild is the update.
+
 Use the CMake bundled with VS Build Tools
 (`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`) if none is on PATH.
 Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--input=`, `--platform=`,
