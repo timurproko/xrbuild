@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -63,4 +64,41 @@ test('pending plugin services show Rebuild in the status bar, so closing the toa
     });
     assert.equal(settled.componentsNeedRebuild, false, 'settled services need no rebuild');
   } finally { pending(false); await server.close(); }
+});
+
+/*
+ * The status bar's Rebuild follows the apps that are out of date live: when an app's Rebuild (a web build) ends, the panel
+ * reads which apps need it again at once and the page hides Rebuild without a reload. The host itself stands in as built
+ * and current (a fixture core has no host), so only the apps decide Rebuild here.
+ */
+test('the status bar hides Rebuild as soon as the app Rebuild that cleared it ends, without a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'status-rebuild' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  const dir = path.join(workspace, 'projects/unsorted/example'); await fs.mkdir(dir, { recursive: true }); await fs.mkdir(core);
+  await fs.writeFile(path.join(dir, 'xrb-project.json'), JSON.stringify({ name: 'Example', kind: 'app', entry: 'dist', display: 'desktop', scripts: { build: 'build' } }));
+  await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: 'example', private: true, scripts: { build: 'vite build' } }));
+  const app = createServer({ repo: core, workspace, port: await freePort() });
+  // Out of date until its Rebuild has run (stands in for core copies and the build receipt).
+  let rebuilt = false;
+  (app.panel as unknown as { appRebuildReasons: () => Promise<string[]> }).appRebuildReasons = async () => rebuilt ? [] : ['not built yet'];
+  await new Promise<void>(resolve => app.server.listen(Number(new URL(app.url).port), '127.0.0.1', resolve));
+  try {
+    await withBrowser(async ({ send, navigate, evaluate }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `{const original=fetch;window.fetch=async(url,init)=>{const response=await original(url,init);if(new URL(url,location.href).pathname!=='/api/host'||!response.ok)return response;const host=await response.json();window.hostReads=(window.hostReads||0)+1;return Response.json({...host,exists:true,outdated:false,componentsNeedRebuild:false,rebuildReasons:[]});};}` });
+      const rebuild = `document.querySelector('[data-status-item="rebuild"]')`;
+      const until = async (expression: string, message: string) => {
+        for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(50); }
+        assert.fail(`${message}: ${await evaluate(`${rebuild}?.dataset.needed + ' | ' + ${rebuild}?.dataset.tooltip`)}`);
+      };
+      await navigate(app.url, `${rebuild}?.dataset.needed==='true'`);
+      assert.match(await evaluate(`${rebuild}.dataset.tooltip`), /Apps out of date: Example/);
+      await evaluate(`window.loadedAt=performance.timeOrigin`);
+      // The app's Rebuild runs and finishes; nothing polls in between (the next poll is far away).
+      const job = (app.panel as unknown as { startJob(kind: string, id: string, title: string, run: () => Promise<void>): { id: string } })
+        .startJob('web-build', 'example', 'rebuild: Example', async () => { rebuilt = true; });
+      assert.ok(job.id);
+      await until(`${rebuild}.dataset.needed==='false'`, 'Rebuild is hidden once the app Rebuild ends');
+      assert.equal(await evaluate(`window.loadedAt===performance.timeOrigin`), true, 'the page was not reloaded');
+      assert.doesNotMatch(await evaluate(`${rebuild}.dataset.tooltip`), /Apps out of date/);
+    });
+  } finally { await app.close(); }
 });

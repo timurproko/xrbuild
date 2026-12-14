@@ -5643,6 +5643,8 @@ activity.onJob((j, prev) => {
       void finishPackageSetup(j).catch(report);
     }
   }
+  // An app's Rebuild (a web build) can clear "Apps out of date": the status bar's Rebuild is read again when it ends too.
+  if (['done', 'failed', 'cancelled'].includes(j.state) && prev?.state !== j.state && j.kind === 'web-build') loadHost().then(() => renderHost()).catch(report);
   if (['done', 'failed', 'cancelled'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => { renderDetail(); syncPluginServicesToast(state.pluginServices?.problem); }).catch(report);
 });
 

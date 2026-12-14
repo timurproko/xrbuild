@@ -75,6 +75,16 @@ dialog's confirm button SHALL show progress.
 - **WHEN** the user confirms New project or Duplicate
 - **THEN** the confirm button shows a spinner and "Creating…" or "Duplicating…" until the server answers
 
+### Requirement: The status bar's Rebuild follows finished rebuilds live
+
+The status bar SHALL re-evaluate whether Rebuild is needed when a Rebuild, Rebuild all, app Rebuild or Update job ends,
+and hide or show its Rebuild label at once, without a page reload, from a freshly read list of apps out of date.
+
+#### Scenario: An app Rebuild clears the label
+
+- **WHEN** Rebuild shows because an app is out of date and that app's Rebuild finishes
+- **THEN** the status bar hides Rebuild without a reload
+
 ### Requirement: The Camera switch names its positions
 
 The Desktop and Browser Run views SHALL label the orthographic/perspective switch Camera and show one fixed muted,

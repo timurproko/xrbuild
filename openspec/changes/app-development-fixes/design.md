@@ -333,3 +333,12 @@ event, a run update) found no selected project and drew an empty detail pane and
 2. **Camera.** `sides: 'state-reversed'` with the existing `onLabel: '2D'`, `offLabel: '3D'`: the switch stays mirrored
    (on look = 3D), the label reads `3d` / `2d`, and the stored `flat` value and the 2D / 3D chips do not change.
 3. **Side labels.** `switchWithSides` stays as a declared option (`on-left`, `on-right`) though no built-in uses it now.
+
+# 21. The status bar's Rebuild clears live after a rebuild (item 21)
+
+Three causes kept Rebuild showing until a reload after `rebuild app-host` and `rebuild: <app>` ended:
+1. **Server.** The list of apps out of date was re-read at most once a minute, never while a job ran, and answered from
+   the old list while it re-read. Now the end of a Rebuild, Rebuild all, an app's Rebuild (a `web-build`) or Update marks
+   the list stale, and the next `GET /api/host` waits for a fresh one (as does the first read).
+2. **Page.** The Apps page re-read the host only after `host-rebuild` and `update`; it now does after a `web-build` too.
+3. **Status bar.** Its own re-read on job end used the same two kinds; `web-build` is added.

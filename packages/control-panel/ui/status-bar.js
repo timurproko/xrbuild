@@ -289,8 +289,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (nextOrigin && !drawer) {
       drawer = mountConsole(doc, { ...options, bar, origin: nextOrigin });
       stopExtensions = mountPanelExtensions(doc, drawer, nextOrigin);
-      // A finished Rebuild or Update changes what is needed: read the status routes again at once.
-      drawer.onJob((job, previous) => { if (['host-rebuild', 'update'].includes(job.kind) && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) void refresh(); });
+      // A finished Rebuild, app Rebuild (a web build) or Update changes what is needed: read the status routes again at once.
+      drawer.onJob((job, previous) => { if (['host-rebuild', 'web-build', 'update'].includes(job.kind) && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) void refresh(); });
     }
     if (nextOrigin && nextOrigin !== source) {
       source = nextOrigin; clearInterval(timer);

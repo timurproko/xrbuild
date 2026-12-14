@@ -139,3 +139,8 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 
 - [x] 20.1 Add a design-system switch with one live state label on its right and use it for Camera (3d on, 2d off).
 - [x] 20.2 Document it in DESIGN-SYSTEM.md and the gallery and cover the component, the declaration and Camera in tests.
+
+## 21. Item 21: the status bar's Rebuild clears when a rebuild ends
+
+- [x] 21.1 Mark the out-of-date app list stale when a rebuild, app rebuild or update ends and read it fresh on the next host status.
+- [x] 21.2 Re-read the host status on the page and in the status bar when an app rebuild ends, with a browser test.

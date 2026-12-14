@@ -586,6 +586,8 @@ export class Panel {
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');
+      // Rebuild, an app's Rebuild (a web build) and Update change which apps are out of date: the next status read is fresh.
+      if (['host-rebuild', 'web-build', 'update'].includes(job.kind)) this.appStatus.stale = true;
       // Install, Sign in and Sign out change what a publisher can do: read it again, without a restart.
       if (job.kind === 'publisher-account' || job.kind === 'publisher-setup') void this.rediscoverPublishers();
       // Rebuild and Update finish by bringing existing embedded working copies up to the installed sources.
@@ -1691,16 +1693,28 @@ export class Panel {
     return out;
   }
 
-  /** Workspace apps that need Rebuild, for the status bar's indicator: read in the background, at most once a minute. */
-  private appStatus: { names: string[]; at: number; reading: Promise<void> | null } = { names: [], at: 0, reading: null };
-  private appsNeedingRebuild(): string[] {
+  /**
+   * Workspace apps that need Rebuild, for the status bar's indicator: read in the background, at most once a minute.
+   * A finished Rebuild, app Rebuild or Update marks the list stale (`stale`); the next status read then waits for a fresh
+   * list, so the indicator clears as soon as the job ends instead of a minute later.
+   */
+  private appStatus: { names: string[]; at: number; reading: Promise<void> | null; stale: boolean; fresh: boolean } = { names: [], at: 0, reading: null, stale: false, fresh: false };
+  private async appsNeedingRebuild(): Promise<string[]> {
     const status = this.appStatus;
-    if (!status.reading && Date.now() - status.at > 60_000 && !this.jobs.active().length) {
+    // A read already under way began before the job ended: let it finish, then read again.
+    if (status.reading && status.stale) await status.reading.catch(() => {});
+    // A fresh read under way (the first, or after a job) answers every caller that comes meanwhile, never the old list.
+    else if (status.reading && status.fresh) { await status.reading; return status.names; }
+    if (!status.reading && (status.stale || Date.now() - status.at > 60_000) && !this.jobs.active().length) {
+      const wait = status.stale || status.at === 0;
+      status.stale = false; status.fresh = wait;
       status.reading = (async () => {
         const names: string[] = [];
         for (const p of await this.workspaceApps()) if (p.manifest!.scripts?.build && (await this.appRebuildReasons(p).catch(() => [])).length) names.push(p.manifest!.name || p.id);
         status.names = names;
-      })().catch(() => {}).finally(() => { status.at = Date.now(); status.reading = null; });
+      })().catch(() => {}).finally(() => { status.at = Date.now(); status.reading = null; status.fresh = false; });
+      // The first list and one marked stale by a finished job are awaited; a periodic re-read answers with the last list.
+      if (wait) await status.reading;
     }
     return status.names;
   }
@@ -3811,7 +3825,7 @@ ${target.identity.slug}`;
       case 'GET host': {
         // The Rebuild needed notice: every entry of the preparation list that is not ready, by its short label.
         const pending = await this.preparations.pending({ action: 'notice' });
-        sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: pending.length > 0, rebuildReasons: pending.map(item => item.entry.label), appsNeedRebuild: this.appsNeedingRebuild(), workspace: this.workspace });
+        sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: pending.length > 0, rebuildReasons: pending.map(item => item.entry.label), appsNeedRebuild: await this.appsNeedingRebuild(), workspace: this.workspace });
         return true;
       }
       case 'GET panel':
@@ -3906,7 +3920,7 @@ ${target.identity.slug}`;
         sendJson(res, 202, jobSummary(this.startPreparedJob(jobPreparation('host-rebuild', all), 'host-rebuild', null, all ? 'rebuild all' : 'rebuild app-host', async ctx => {
           // After the host steps, the workspace apps that need it (core copies or build output out of date).
           const apps = await this.rebuildStaleApps(ctx);
-          this.appStatus.at = 0;
+          this.appStatus.stale = true;
           ctx.line(apps.failed.length ? 'Rebuild complete; some apps need attention.' : 'Rebuild complete.');
           return { ...await resolvedHostFreshness(this.repo, this.workspace), apps };
         })));
