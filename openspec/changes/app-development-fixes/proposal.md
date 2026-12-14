@@ -164,6 +164,10 @@ raised panels do not appear in front of the pointer.
 Show new and previously saved empty sections as drop targets in Active. Reveal an existing section on a repeated
 name and let people rename headings in place with the same controls as preset names.
 
+### 33. Compact project section headings
+
+Restore the original section typography and spacing. Fit the rename field to the heading, not the heading to the preset field.
+
 ## Capabilities
 
 ### New Capabilities

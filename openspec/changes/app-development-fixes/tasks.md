@@ -198,3 +198,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 ## 33. Item 32: visible and editable project sections
 
 - [x] 33.1 Reveal new and existing sections, keep empty drop targets after reload and rename in place with the shared preset editor. Cover persistence and actions in tests and check alignment by screenshot.
+
+## 34. Item 33: compact project section headings
+
+- [x] 34.1 Restore the original heading style and spacing, fit the section rename field in place without changing preset rename, and re-pin the audited stylesheet.

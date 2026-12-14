@@ -369,3 +369,8 @@ Render every named section returned by the layout, which already distinguishes s
 folders. Keep the existing section drop handler and show Unsorted only for unplaced apps. Scroll to the new or
 case-insensitively matching section without restoring archived apps. Use the preset name editor with the heading's
 text anchor and a common row height so editing moves neither the label nor the cards below it.
+
+# 33. Compact project section headings
+
+Keep the shared heading style and its natural line height. Size the shared editor only inside project section headings;
+its input takes the label's measured type and position. Preset rows keep their own dimensions.

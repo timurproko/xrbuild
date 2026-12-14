@@ -288,7 +288,7 @@ the cards and below the last item, identically in the Active and Archive tabs.
 
 ### Requirement: Named project sections remain usable when empty
 
-Active SHALL show saved project sections in layout order, with a drop hint for an empty section. New section SHALL reveal the new or matching section. Rename SHALL use the preset editor's text size and actions without shifting the heading or list.
+Active SHALL show saved project sections in layout order, with a drop hint for an empty section. New section SHALL reveal the new or matching section. Section headings SHALL retain the standard compact heading style and spacing. Rename SHALL use the preset editor's actions with the heading's own typography without shifting the heading or list.
 
 #### Scenario: An empty destination
 
