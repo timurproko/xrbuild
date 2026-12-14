@@ -7,7 +7,7 @@ const slash = file => file.replaceAll('\\', '/');
 
 export function liveCoreConfig(dir, links, configFiles = []) {
   const entries = new Map(), copies = [], watched = [...configFiles];
-  const appRequire = createRequire(path.join(dir, 'package.json'));
+  const appRequire = createRequire(path.join(dir, 'package.json')), appEntry = slash(path.join(dir, 'index.html'));
   for (const { name, folder, source } of links) {
     const manifest = path.join(source, 'package.json');
     const pkg = JSON.parse(readFileSync(manifest, 'utf8'));
@@ -36,15 +36,17 @@ export function liveCoreConfig(dir, links, configFiles = []) {
         config.server.fs.allow.push(...copies.map(copy => copy.src));
         config.configFileDependencies.push(...watched.map(file => slash(path.resolve(dir, file))));
       },
-      resolveId(id, importer) {
+      async resolveId(id, importer) {
         const [file] = id.split(/[?#]/, 1), suffix = id.slice(file.length);
         const entry = entries.get(file);
         if (entry) return entry + suffix;
         if (!importer) return;
         if (!file.startsWith('.') && !path.isAbsolute(file)) {
           const copy = copies.find(copy => importer.startsWith(copy.src + '/'));
-          if (copy?.installed) return this.resolve(id, copy.installed, { skipSelf: true });
-          return;
+          if (!copy) return;
+          // From the app root first: an importer inside node_modules makes Vite skip pre-bundling and serve CommonJS raw.
+          const own = await this.resolve(id, appEntry, { skipSelf: true });
+          return own ?? (copy.installed ? this.resolve(id, copy.installed, { skipSelf: true }) : undefined);
         }
         const absolute = file.startsWith('/') ? path.resolve(dir, '.' + file) : path.resolve(path.dirname(importer), file);
         for (const { name, local, src } of copies) {

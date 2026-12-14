@@ -347,6 +347,8 @@ Before: Restarting over the old page, the dialog closed, the page reloaded and s
    component libraries. Map public runtime entries (including UI Kit), library entries and imports via their copy
    paths to the same source modules. Use the panel checkout, not paths from the copy record. Keep unrelated packages
    and non-Vite scripts on their existing path. Log which copies are bypassed, even when older or locally edited.
+   Resolve a linked file's package imports from the app root first, so Vite pre-bundles CommonJS dependencies as in an
+   ordinary run; fall back to the installed copy only for packages the app does not list.
 3. **Reload per server.** Preserve the app's shared React and three.js instances. Exclude linked packages from Vite's
    dependency prebundling so edits reach its module graph. Normalize Windows paths, limit additional file access to
    the selected source trees and watch imported files, not the checkout. Use Vite hot updates or a full reload when

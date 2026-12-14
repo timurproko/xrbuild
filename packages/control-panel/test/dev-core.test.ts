@@ -48,15 +48,19 @@ test('dev links follow declared libraries into the runtime, bypass older copies 
   assert.ok(config.configFileDependencies.includes(slash(dir) + '/vite.config.js'));
   const importer = path.join(dir, 'src', 'main.ts');
   const resolve = (id: string) => plugin.resolveId.call({ resolve: (file: string) => file }, id, importer);
-  assert.equal(resolve('@app/cards'), slash(lib) + '/src/index.ts');
-  const external = plugin.resolveId.call({ resolve: (id: string, from: string) => [id, from] }, 'icons', resolve('@app/cards'));
-  assert.deepEqual(external, ['icons', slash(installed) + '/index.js'], 'library externals use the app installation');
-  assert.equal(resolve('@app/runtime/ui?raw'), slash(runtime) + '/src/ui.ts?raw');
-  assert.equal(resolve('../runtime/src/main.ts'), resolve('@app/runtime'));
-  assert.equal(resolve('/libraries/app-cards/src/index.ts'), resolve('@app/cards'));
-  assert.equal(resolve('@app/runtime/testing'), undefined);
-  assert.equal(resolve('../runtime.backup-123/src/main.ts'), undefined);
-  assert.equal(resolve('private-kit'), undefined);
+  assert.equal(await resolve('@app/cards'), slash(lib) + '/src/index.ts');
+  const appEntry = slash(dir) + '/index.html', nested = slash(installed) + '/index.js';
+  const from = (listed: string[]) => plugin.resolveId.call({
+    resolve: (id: string, from: string) => from === appEntry && !listed.includes(id) ? null : [id, from],
+  }, 'icons', slash(lib) + '/src/index.ts');
+  assert.deepEqual(await from(['icons']), ['icons', appEntry], 'library externals the app lists resolve from the app root, so Vite pre-bundles them');
+  assert.deepEqual(await from([]), ['icons', nested], 'other library externals use the installed copy');
+  assert.equal(await resolve('@app/runtime/ui?raw'), slash(runtime) + '/src/ui.ts?raw');
+  assert.equal(await resolve('../runtime/src/main.ts'), await resolve('@app/runtime'));
+  assert.equal(await resolve('/libraries/app-cards/src/index.ts'), await resolve('@app/cards'));
+  assert.equal(await resolve('@app/runtime/testing'), undefined);
+  assert.equal(await resolve('../runtime.backup-123/src/main.ts'), undefined);
+  assert.equal(await resolve('private-kit'), undefined);
   assert.equal(await fs.readFile(path.join(dir, 'runtime/src/main.ts'), 'utf8'), '"personal edits"');
   assert.deepEqual(await fs.readFile(path.join(dir, '.app-core-copies.json')), before);
   for (const script of ['custom', 'chain', 'config']) assert.deepEqual(await devCoreLinks(root, dir, script), []);
@@ -76,7 +80,7 @@ test('two dev servers resolve independently and Vite sees new source bytes witho
     servers.push(liveCoreConfig(dir, links).plugins[0]);
   }
   await write(root, 'one/packages/runtime/src/index.ts', 'changed');
-  const contents = await Promise.all(servers.map(plugin => fs.readFile(plugin.resolveId('@app/runtime'), 'utf8')));
+  const contents = await Promise.all(servers.map(async plugin => fs.readFile(await plugin.resolveId('@app/runtime'), 'utf8')));
   assert.deepEqual(contents, ['"changed"', '"two"']);
 });
 
