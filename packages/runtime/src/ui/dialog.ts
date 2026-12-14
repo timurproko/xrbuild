@@ -2,6 +2,7 @@
 // viewer, so a 3D display shows it closer than everything behind it). The background shows through
 // blurred, in the style of visionOS panels. It carries a heading, a text and a Close button. While open it is modal:
 // only its own controls react, and a finger already behind the raised sheet still finds and presses them.
+import { withFrost, type Frost } from './frost.ts';
 import * as THREE from 'three';
 import { PokeTarget, type Interactor } from '../index.ts';
 import { Button } from './button.ts';
@@ -25,6 +26,8 @@ export interface DialogOptions extends ThemeOptions {
   closable?: boolean;
   /** 0..1 shows a bar filled from its left edge; null shows a round spinner (progress unknown); omit for neither */
   progress?: number | null;
+  /** how frosted the glass is in glass themes (blur and tint behind text); default: setDefaultFrost's, 'regular' */
+  frost?: Frost;
 }
 
 const BAR_W_INSET = 0.05, BAR_H = 0.006;
@@ -174,7 +177,7 @@ export class Dialog extends Control {
 /** Default meshes are independent of modal state, input targets and sounds. */
 function dialogVisual(options: DialogOptions, width: number, height: number) {
   const sheet = new THREE.Group();
-  const pane = styleMesh(new THREE.Mesh(roundedBox(width, height, 0.006, 0.014, 0.0005), glass()), 'dialogPane', { shape: 'box', args: [width, height, 0.006, 0.014, 0.0005] });
+  const pane = styleMesh(new THREE.Mesh(roundedBox(width, height, 0.006, 0.014, 0.0005), withFrost(glass(), options.frost)), 'dialogPane', { shape: 'box', args: [width, height, 0.006, 0.014, 0.0005] });
   const film = styleMesh(new THREE.Mesh(roundedBox(width - 0.002, height - 0.002, 0.0005, 0.013), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.14, depthWrite: false })), 'dialogFilm', { shape: 'box', args: [width - 0.002, height - 0.002, 0.0005, 0.013] });
   film.position.z = 0.0062; film.userData.keepLook = true;
   const edge = new GlassEdge({ width, height, radius: 0.014 }); edge.position.z = 0.0065;

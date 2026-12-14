@@ -101,3 +101,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 14.1 Ask the page for the theme's family and redraw labels, and wrap card and bar text again, once its face arrives.
 - [x] 14.2 Strengthen the guide bar's progress track and channel so they read on the light pill.
 - [x] 14.3 Document it and cover the redraw in tests.
+
+## 15. Item 13: frostier glass panels with a frost strength option
+
+- [x] 15.1 Make the panel glass blur fully (ior 1.5) with smoother, stronger default frost and a touch more tint.
+- [x] 15.2 Add `frost` to Board, Dialog and GlassCard and `setDefaultFrost` for the kit default; export the levels.
+- [x] 15.3 Document it and cover the levels, the default and theme changes in tests.

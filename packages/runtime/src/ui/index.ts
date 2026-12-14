@@ -3,6 +3,8 @@
 // interaction core (control.attach(runtime.interaction)), the mouse through runtime.bindMouse(); the app
 // calls control.update(dt) each frame.
 export { Board, type BoardOptions } from './board.ts';
+export { setDefaultFrost, defaultFrost, FROST_LEVELS, type Frost } from './frost.ts';
+export { PANEL_FROST } from './glass-theme.ts';
 export { setVisualComposition, type VisualComposition } from './visual-theme.ts';
 export { defaultTheme, accentTheme, accentThemeFor, glassTheme, hardwareTheme, resolveUiKitTheme, visualRoles, type UiKitTheme, type UiKitThemeId, type UiKitThemeSelection, type ThemeOptions, type VisualRole, type VisualRecipe, type GeometryInput } from './visual-theme.ts';
 export { Button, type ButtonOptions } from './button.ts';

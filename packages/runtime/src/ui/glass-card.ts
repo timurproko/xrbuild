@@ -10,6 +10,7 @@ import { Control } from './control.ts';
 import { wrapText } from './guide-bar.ts';
 import { Label } from './label.ts';
 import { onKitFontChange } from './kit-font.ts';
+import { withFrost, type Frost } from './frost.ts';
 import { material, roundedBox } from './theme.ts';
 import { defaultTheme, setVisualComposition, styleMesh, type ThemeOptions } from './visual-theme.ts';
 
@@ -22,6 +23,8 @@ export interface GlassCardOptions extends ThemeOptions {
   /** card width, metres (default 0.3); its height follows its content unless `height` is given */
   width?: number;
   height?: number;
+  /** how frosted the glass is in glass themes (blur and tint behind text); default: setDefaultFrost's, 'regular' */
+  frost?: Frost;
 }
 
 /** Type scale (the kit's family, the theme's light text): a bold title over a regular body with a comfortable leading. */
@@ -50,7 +53,7 @@ export class GlassCard extends Control {
     const contentH = PAD + CARD_TYPE.title * 1.3 + TITLE_GAP + bodyH + (labels.length ? ACTIONS_GAP + ACTIONS_H : 0) + PAD;
     const h = this.height = Math.max(options.height ?? 0, contentH);
     // The Board's surface, built as Board builds it, so every theme draws the card exactly as it draws a Board.
-    const pane = styleMesh(new THREE.Mesh(roundedBox(w, h, DEPTH, RADIUS), material('#1c222b', { roughness: 0.72, metalness: 0.03 })), 'board', { shape: 'box', args: [w, h, DEPTH, RADIUS] });
+    const pane = styleMesh(new THREE.Mesh(roundedBox(w, h, DEPTH, RADIUS), withFrost(material('#1c222b', { roughness: 0.72, metalness: 0.03 }), options.frost)), 'board', { shape: 'box', args: [w, h, DEPTH, RADIUS] });
     const face = DEPTH + 0.0015, left = -w / 2 + PAD, top = h / 2 - PAD;
     // Left-aligned text block: the heading's line, then the body's, from the top padding.
     this.heading = new Label(options.title, { size: CARD_TYPE.title, weight: CARD_TYPE.titleWeight, align: 'left' });

@@ -87,6 +87,13 @@ carry a bright silhouette edge and a soft contact shadow; it reads best over a s
 | Board, Dialog | Frosted window and sheet with a lit edge |
 | Disabled | Dims, loses its edge light and most of its colour |
 
+Frost: the glass panels (Board, Dialog, GlassCard) blur what is behind them strongly enough that text on them reads on
+a busy, bright scene. `frost: 'light' | 'regular' | 'strong'` on each of them, or `setDefaultFrost(level)` for every
+panel that does not choose (call it before building the UI), sets how much: light lets shapes read, regular (default)
+leaves soft colour and shapes, strong mostly colour, with a touch more tint behind text (`PANEL_FROST` holds the values).
+The glass uses ior 1.5, because three.js blurs transmitted light by roughness x clamp(2 ior - 2, 0, 1), so this is the
+first ior at which the full roughness blurs. Themes without glass panels ignore it.
+
 The Glass slider channel is as tall as the switch (27 mm); its rounded ends run up to 7.5 mm past the slider's original
 track at each end, the one place a built-in style leaves the reference footprint.
 

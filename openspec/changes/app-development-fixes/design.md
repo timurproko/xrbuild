@@ -188,6 +188,16 @@ event, a run update) found no selected project and drew an empty detail pane and
    every live Label is redrawn (held weakly) and listeners wrap again (GlassCard body, GuideBar detail).
 3. **Progress.** The channel is 3 mm with a 24% blue-grey track, so an empty or partial channel reads on the light pill.
 
+# 13. Frost
+
+1. **Cause.** three.js blurs transmitted light by `roughness * clamp(2 * ior - 2, 0, 1)` mip levels of the scene
+   texture, and the panels used ior 1.2: 40% of their 0.75 roughness, about three mip levels, so shelves stayed sharp.
+2. **Fix.** The panels use ior 1.5 (full roughness) with per-level roughness and transmission (`PANEL_FROST`): light
+   0.38 / 0.99, regular 0.5 / 0.97, strong 0.66 / 0.94. Transmission below 1 lets a little more of the tint read behind
+   text. Above about 0.6 roughness, the tint turns the panel into a flat grey slab, so 'strong' stops there.
+3. **Choosing.** `withFrost` stores the level on the authored material (`userData.frost`, kept through cloning and theme
+   changes). Without one, the recipe reads the kit default (`setDefaultFrost`). Only the glass theme reads it.
+
 # 12. Rebuild brings out-of-date apps up to date
 
 1. **Which apps.** Live workspace apps with a valid manifest and a build script; bundled apps and embedded working
