@@ -306,6 +306,11 @@ and stay, through every redraw, until the running app reports it. Only a refusal
 - **WHEN** the user picks Glass then Hardware for one live UI Kit setting, the run accepts Hardware and refuses Glass
 - **THEN** the setting shows Hardware, what the app keeps; a refusal puts back only its own setting, and only when no newer edit of it was sent
 
+#### Scenario: A refused newer edit falls back to the older one still on the way
+
+- **WHEN** the user picks Glass then Hardware, the run refuses Hardware while Glass is still pending, then accepts Glass
+- **THEN** the setting shows Glass, Hardware, Glass, Glass in turn and never the value from before the edits
+
 ### Requirement: A desktop window starts with its app icon
 
 The native host SHALL create a desktop app's window with the app's icon (its own, the generated default, or the host's

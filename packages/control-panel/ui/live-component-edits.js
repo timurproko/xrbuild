@@ -1,8 +1,11 @@
 // Live UI Kit (component library) settings of a running app, edited from Settings while it runs. Each edit is shown at
-// once and sent to the run. Requests can overlap and finish in any order, so every field keeps its own sequence:
-// - an answer shows what the run now holds, except fields that still have a newer edit on the way (those keep it);
-// - a refusal puts back only its own fields, and only those no newer edit has touched since, to the value the run
-//   last accepted. A refused older edit never erases a newer accepted one.
+// once and sent to the run. Requests can overlap and finish in any order, so every field keeps all its outstanding
+// edits, ordered by when they were sent. A field shows its newest outstanding edit, else the value the run last
+// accepted:
+// - an answer records what the run now holds; fields with an edit still on the way keep showing the newest one;
+// - a refusal drops only its own edits, so a field falls back to its newest edit still on the way (an older one), else
+//   to the value the run last accepted. It never shows the value from before the edits while one is still in flight,
+//   and a refused older edit never erases a newer accepted one.
 
 /** One field: a component library and one of its settings. */
 const fieldKey = (group, name) => JSON.stringify([group, name]);
@@ -29,48 +32,47 @@ export class LiveComponentEdits {
   /** @param {Record<string, Record<string, string>>} [accepted] what the run held before any edit */
   constructor(accepted = {}) {
     this.accepted = fieldsOf(accepted);
-    this.shown = new Map(this.accepted);
     this.seq = 0;
-    /** field -> { seq, value, done } of the newest edit sent for it */
-    this.latest = new Map();
+    /** field -> its outstanding edits [{ seq, value }], oldest first */
+    this.outstanding = new Map();
   }
 
-  /** The settings to show now. */
-  settings() { return settingsOf(this.shown); }
+  /** The settings to show now: per field, its newest outstanding edit, else the last accepted value. */
+  settings() {
+    const shown = new Map(this.accepted);
+    for (const [key, edits] of this.outstanding) shown.set(key, edits[edits.length - 1].value);
+    return settingsOf(shown);
+  }
 
   /**
    * Starts an edit: `next` is the whole set of settings to send. Returns the request to send and its ticket.
    * Only the fields that differ from what is shown count as this edit's own.
    */
   begin(next) {
-    const seq = ++this.seq, fields = fieldsOf(next), own = [];
-    for (const [key, value] of fields) if (this.shown.get(key) !== value) own.push(key);
-    for (const key of own) this.latest.set(key, { seq, value: fields.get(key), done: false });
-    for (const [key, value] of fields) this.shown.set(key, value);
-    return { seq, own, send: settingsOf(fields) };
+    const seq = ++this.seq, shown = fieldsOf(this.settings()), own = [];
+    for (const [key, value] of fieldsOf(next)) {
+      if (shown.get(key) === value) continue;
+      own.push(key);
+      const edits = this.outstanding.get(key) ?? [];
+      edits.push({ seq, value });
+      this.outstanding.set(key, edits);
+    }
+    return { seq, own, send: next };
   }
 
   /** The run answered `ticket`'s request with what it now holds. */
   accept(ticket, held) {
     this.accepted = fieldsOf(held);
-    for (const key of ticket.own) { const latest = this.latest.get(key); if (latest?.seq === ticket.seq) latest.done = true; }
-    this.shown = new Map(this.accepted);
-    this.#keepPending();
+    this.#settle(ticket);
   }
 
-  /** The run refused `ticket`'s request: puts back only its own fields that no newer edit has touched. */
-  refuse(ticket) {
+  /** The run refused `ticket`'s request: only its own edits go; each field falls back to what remains. */
+  refuse(ticket) { this.#settle(ticket); }
+
+  #settle(ticket) {
     for (const key of ticket.own) {
-      const latest = this.latest.get(key);
-      if (latest?.seq !== ticket.seq) continue;
-      this.latest.delete(key);
-      if (this.accepted.has(key)) this.shown.set(key, this.accepted.get(key)); else this.shown.delete(key);
+      const edits = (this.outstanding.get(key) ?? []).filter(edit => edit.seq !== ticket.seq);
+      if (edits.length) this.outstanding.set(key, edits); else this.outstanding.delete(key);
     }
-    this.#keepPending();
-  }
-
-  /** Fields whose newest edit is still on the way keep showing it. */
-  #keepPending() {
-    for (const [key, latest] of this.latest) if (!latest.done) this.shown.set(key, latest.value);
   }
 }

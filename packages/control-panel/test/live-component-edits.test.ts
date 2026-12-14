@@ -56,3 +56,28 @@ test('a refused older edit keeps a newer edit that is still on the way', () => {
   edits.accept(hardware, { kit: { material: 'Hardware' } });
   assert.deepEqual(edits.settings(), { kit: { material: 'Hardware' } });
 });
+
+test('review 13: refusing the newer edit while the older is pending shows the older, never Default, then the accepted one', () => {
+  // No override yet: the app shows its saved Default (accent).
+  const edits = new LiveComponentEdits();
+  const shown: unknown[] = [];
+  const glass = edits.begin({ kit: { material: 'Glass' } }); shown.push(edits.settings());
+  const hardware = edits.begin({ kit: { material: 'Hardware' } }); shown.push(edits.settings());
+  edits.refuse(hardware); shown.push(edits.settings());
+  edits.accept(glass, { kit: { material: 'Glass' } }); shown.push(edits.settings());
+  assert.deepEqual(shown, [{ kit: { material: 'Glass' } }, { kit: { material: 'Hardware' } }, { kit: { material: 'Glass' } }, { kit: { material: 'Glass' } }],
+    'Glass, Hardware, back to the pending Glass, Glass: never the Default in between');
+});
+
+test('every outstanding edit of a field stays until it settles, in send order', () => {
+  const edits = new LiveComponentEdits({ kit: { material: 'Plain' } });
+  const a = edits.begin({ kit: { material: 'Glass' } });
+  const b = edits.begin({ kit: { material: 'Hardware' } });
+  const c = edits.begin({ kit: { material: 'Metal' } });
+  edits.refuse(c);
+  assert.deepEqual(edits.settings(), { kit: { material: 'Hardware' } }, 'the newest still pending');
+  edits.refuse(b);
+  assert.deepEqual(edits.settings(), { kit: { material: 'Glass' } });
+  edits.refuse(a);
+  assert.deepEqual(edits.settings(), { kit: { material: 'Plain' } }, 'nothing pending: the last accepted value');
+});

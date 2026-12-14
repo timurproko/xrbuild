@@ -169,6 +169,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 28.2 Show a live UI Kit setting at once during a run and revert it once only if the app refuses it.
 - [x] 28.3 Cover the switch, Render scale and Anti-aliasing with a browser test that samples every frame.
 - [x] 28.4 Settle overlapping live UI Kit edits per field: an answer keeps newer pending edits, a refusal reverts only its own untouched fields to the last accepted value (review 12).
+- [x] 28.5 Keep every outstanding live UI Kit edit per field in send order; a refusal falls back to the newest still pending, else the last accepted value (review 13).
 
 ## 29. Item 29: Dev server follows shared core sources without Rebuild
 
