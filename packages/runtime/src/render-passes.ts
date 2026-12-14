@@ -34,7 +34,8 @@ export async function createEyePasses(renderer: THREE.WebGLRenderer, settings: R
   const scenePass = new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera());
   composer.addPass(scenePass);
   // Tone mapping and the output colour space before the filter: FXAA and SMAA work on display values.
-  composer.addPass(new OutputPass());
+  const output = new OutputPass();
+  composer.addPass(output);
   const fxaa = settings.filter === 'fxaa' ? new ShaderPass(FXAAShader) : null;
   const smaa = settings.filter === 'smaa' ? new SMAAPass(1, 1) : null;
   if (fxaa) composer.addPass(fxaa);
@@ -53,6 +54,6 @@ export async function createEyePasses(renderer: THREE.WebGLRenderer, settings: R
       scenePass.camera = camera;
       composer.render(0);
     },
-    dispose() { composer.dispose(); smaa?.dispose(); fxaa?.dispose(); },
+    dispose() { composer.dispose(); output.dispose(); smaa?.dispose(); fxaa?.dispose(); },
   };
 }

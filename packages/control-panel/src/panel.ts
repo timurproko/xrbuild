@@ -36,7 +36,7 @@ import { pluginDiscoverySnapshot, type DiscoverySnapshot } from './plugin-discov
 import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
-import { refreshCoreCopies } from './core-copies.ts';
+import { completeCoreCopiesInstall, refreshCoreCopies } from './core-copies.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
 import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
@@ -1619,6 +1619,8 @@ export class Panel {
     return this.startJob('web-build', p.id, `rebuild: ${m.name}`, async (ctx) => {
       const copies = await this.refreshAppCoreCopies(p, ctx, replace);
       await this.rebuildBrowserOutput(p, m, ctx, copies.dependenciesChanged);
+      // Only now is the install after a refresh done; an interrupted one is repeated (unfrozen if needed) next time.
+      if (!p.workingRoot && p.origin !== 'bundled') await completeCoreCopiesInstall(this.repo, this.writableRoot(p), p);
     });
   }
 

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { createApp, rendererOptions, renderingChoiceErrors, renderingDocument, renderingLaunchParameters, resolveRendering } from '../src/index.ts';
-import { needsPasses } from '../src/render-passes.ts';
+import { createEyePasses, needsPasses } from '../src/render-passes.ts';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { StereoRenderer } from '../src/stereo.ts';
 
 test('rendering settings resolve each field from the first valid source, defaulting to the long-standing behaviour', () => {
@@ -79,4 +81,16 @@ test('the runtime reports the run settings and applies the render scale; an expl
     if (original.width === undefined) delete g.innerWidth; else g.innerWidth = original.width;
     if (original.height === undefined) delete g.innerHeight; else g.innerHeight = original.height;
   }
+});
+
+test('disposing an eye\'s passes releases every pass it made, the output pass included', async (t) => {
+  const disposed: string[] = [];
+  t.mock.method(OutputPass.prototype, 'dispose', () => { disposed.push('output'); });
+  t.mock.method(ShaderPass.prototype, 'dispose', () => { disposed.push('shader'); });
+  const renderer = { getPixelRatio: () => 1, getSize: (v: { set(x: number, y: number): unknown }) => v.set(1, 1) };
+  const passes = await createEyePasses(renderer as never, { antialias: 'fxaa', samples: 0, filter: 'fxaa', renderScale: 1 });
+  assert.ok(passes);
+  passes.dispose();
+  assert.ok(disposed.includes('output'), 'the output pass');
+  assert.ok(disposed.includes('shader'), 'the FXAA pass (and the composer\'s copy pass)');
 });
