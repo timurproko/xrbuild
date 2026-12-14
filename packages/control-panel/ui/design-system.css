@@ -289,9 +289,10 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-switch:has(input[type="checkbox"]:disabled) { color: var(--muted); cursor: default; }
 .xrb-switch input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 .xrb-switch input[type="checkbox"]:disabled::before { background: var(--switch-thumb); box-shadow: none; }
-/* Side labels (switchWithSides): each position named beside the control; the active side reads in the foreground. */
-.xrb-switch.xrb-switch-sides { gap: 8px; }
-.xrb-switch-side { font-size: .75rem; font-weight: 600; color: var(--muted); transition: color .12s; }
+/* Side labels (switchWithSides): each position named beside the control, subordinate to the field's title: smaller,
+   regular weight and muted. The active side only takes the ordinary text colour; it never grows or turns bold. */
+.xrb-switch.xrb-switch-sides { gap: 6px; }
+.xrb-switch-side { font-size: .72rem; font-weight: 400; line-height: 1; color: var(--muted); transition: color .12s; }
 .xrb-switch:has(input[type="checkbox"]:checked) > .xrb-switch-side[data-side="on"], .xrb-switch:has(input[type="checkbox"]:not(:checked)) > .xrb-switch-side[data-side="off"] { color: var(--fg); }
 .xrb-switch:has(input[type="checkbox"]:disabled) > .xrb-switch-side { color: var(--muted); }
 .xrb-switch.xrb-switch-reversed input[type="checkbox"] { transform: scaleX(-1); }

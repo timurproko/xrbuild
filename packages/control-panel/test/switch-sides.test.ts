@@ -26,7 +26,11 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   // The active side is emphasized and a reversed switch is mirrored, in the shared stylesheet.
   assert.match(css, /\.xrb-switch:has\(input\[type="checkbox"\]:checked\) > \.xrb-switch-side\[data-side="on"\], \.xrb-switch:has\(input\[type="checkbox"\]:not\(:checked\)\) > \.xrb-switch-side\[data-side="off"\] \{ color: var\(--fg\); \}/);
   assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\] \{ transform: scaleX\(-1\); \}/);
+  // Side labels are subordinate to the field title: smaller, regular weight, muted; the active side only changes colour.
+  assert.match(css, /\.xrb-switch-side \{ font-size: \.72rem; font-weight: 400; line-height: 1; color: var\(--muted\);/);
+  assert.doesNotMatch(css, /\.xrb-switch-side[^{]*\{[^}]*font-weight: [5-9]00/);
   assert.match(read('../ui/DESIGN-SYSTEM.md'), /switchWithSides\(inputHtml, \{ off, on, reversed \}\)/);
+  assert.match(read('../ui/DESIGN-SYSTEM.md'), /regular\s+weight and muted/);
   assert.match(read('../ui/design-system/components.html'), /id="example-switch-sides-reversed"/);
 });
 
