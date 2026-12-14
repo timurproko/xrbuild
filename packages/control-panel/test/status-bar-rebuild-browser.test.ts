@@ -102,3 +102,47 @@ test('the status bar hides Rebuild as soon as the app Rebuild that cleared it en
     });
   } finally { await app.close(); }
 });
+
+test('item 25: Rebuild hides while a rebuild runs and returns only if the need remains when it ends', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'status-rebuilding' });
+  const project = path.join(workspace, 'projects/Apps/pending');
+  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Pending', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Pending</title>');
+  const port = await freePort();
+  const server = createServer({ repo, workspace, port });
+  onTeardown(t, () => server.close());
+  server.panel.packagers = { found: [], problems: [] };
+  server.panel.publishers = { found: [], problems: [] };
+  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    // The page's host status is the test's: only Components changed decides whether Rebuild is needed.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__needed=true;const realFetch=window.fetch.bind(window);window.fetch=(input,init)=>{const u=String(input instanceof Request?input.url:input);if(new URL(u,location.href).pathname==='/api/host')return Promise.resolve(new Response(JSON.stringify({exists:true,outdated:false,componentsNeedRebuild:window.__needed,rebuildReasons:window.__needed?['Example']:[],appsNeedRebuild:[]}),{headers:{'content-type':'application/json'}}));return realFetch(input,init)};` });
+    const pending = (value: boolean) => evaluate(`window.__needed=${value}`);
+    const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
+    const shown = `(() => { const b = document.querySelector('[data-status-item="rebuild"]'); return !!b && !b.hidden; })()`;
+    // Record every moment Rebuild is visible, so a flash between two reads is caught too.
+    const watch = `(() => { window.__seen = []; const b = document.querySelector('[data-status-item="rebuild"]'); new MutationObserver(() => { if (!b.hidden) window.__seen.push(Date.now()); }).observe(b, { attributes: true }); })()`;
+    await navigate(server.url, `!!document.querySelector('[data-status-item="rebuild"]')`);
+    await until(shown, 'Rebuild shows while needed');
+
+    let finish!: () => void;
+    let job = server.panel.jobs.start('host-rebuild', null, 'Rebuild', () => new Promise<void>(r => { finish = r; }));
+    await until(`!${shown}`, 'Rebuild hides as soon as the rebuild starts');
+    await evaluate(watch);
+    await evaluate(`document.xrbStatusBar.refresh()`); await sleep(500);
+    assert.deepEqual(await evaluate(`window.__seen`), [], 'it stays hidden through status reads while the rebuild runs');
+    finish(); await server.panel.jobs.wait(job);
+    await until(shown, 'it returns when the rebuild ends and the need remains');
+
+    job = server.panel.jobs.start('host-rebuild', null, 'Rebuild', () => new Promise<void>(r => { finish = r; }));
+    await until(`!${shown}`, 'hidden again for the second rebuild');
+    await evaluate(watch);
+    await pending(false);
+    finish(); await server.panel.jobs.wait(job);
+    await sleep(1500);
+    assert.deepEqual(await evaluate(`window.__seen`), [], 'a rebuild that cleared the need never shows Rebuild again, not even briefly');
+    assert.equal(await evaluate(shown), false);
+  });
+});

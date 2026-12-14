@@ -97,6 +97,11 @@ and hide or show its Rebuild label at once, without a page reload, from a freshl
 - **WHEN** Rebuild shows because an app is out of date and that app's Rebuild finishes
 - **THEN** the status bar hides Rebuild without a reload
 
+#### Scenario: Rebuild hides while a rebuild runs
+
+- **WHEN** a Rebuild, Rebuild all or app Rebuild is queued or running
+- **THEN** the status bar does not show Rebuild until it ends, and then only if the fresh read still needs it, with no flash of the old state
+
 ### Requirement: Apps can show a close X
 
 The panel SHALL offer Debug > Close button per app, off by default and saved with the app so its packages carry it. When
@@ -244,3 +249,34 @@ running app SHALL apply it within about a second without a restart.
 - **GIVEN** an app running from the panel at render scale 100%
 - **WHEN** the user picks 150% in the Render tab
 - **THEN** the app's manifest stores 1.5 and the running app draws at 150% within about a second
+
+## MODIFIED Requirements
+
+### Requirement: An open page shows that its panel stopped
+
+When the panel stops and no restart/preparation is underway, the page SHALL show Session closed (muted icon, origin URL, no buttons/spinner) as a native button-less modal. The status bar SHALL stay the default bar, More alone with its actions unavailable. The page SHALL reload when the panel answers again; extension polling SHALL pause without error toasts.
+
+#### Scenario: Panel process ends while a page is open
+- **WHEN** a page is open and its panel's server stops, and no preparation answers on that address
+- **THEN** within a few seconds the dimmed page shows Session closed with only its origin URL and no buttons, and the status bar shows only More, with no Restart, Rebuild, Update or Session closed item
+
+#### Scenario: Closed dialog dismissed
+- **WHEN** the person dismisses the button-less Session closed dialog with native Escape
+- **THEN** the page stays readable, no custom focus trap runs, and the status bar still shows only More
+
+#### Scenario: Panel comes back
+- **WHEN** the panel answers again on the same address after Session closed was shown
+- **THEN** the page reloads from it by itself without requiring a Reload button
+
+#### Scenario: Brief interruption
+- **WHEN** one status read fails but the panel answers the confirming read
+- **THEN** no Session closed dialog shows
+
+#### Scenario: Restart with no panel
+- **WHEN** the person clicks Restart and neither the panel nor a preparation answers
+- **THEN** the page shows Session closed instead of Restart failed with a network error
+
+#### Scenario: Extension polling during closure
+- **WHEN** a plugin request encounters a transient unavailable panel and the core marks the session closed or restarting
+- **THEN** it shows no failed-fetch toast, pauses reads while closed, and resumes through existing recovery/reload without suppressing genuine plugin-operation errors
+

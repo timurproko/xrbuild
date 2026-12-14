@@ -177,3 +177,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 25.1 Show the Jobs count as a small accent number with no badge, sized and centred like the Logs dot.
 - [x] 25.2 Rename Camera to Perspective camera as a plain switch on in 3D, and withdraw the state label component.
 - [x] 25.3 Cover both with a browser test and re-pin the setup resources.
+
+## 26. Item 25: Rebuild hides while it runs, and a closed session keeps the default bar
+
+- [x] 26.1 Hide the status bar's Rebuild while a Rebuild, Rebuild all or app Rebuild is queued or running, and show it again only if the read after it ends still needs it.
+- [x] 26.2 Keep the default status bar (More alone, actions unavailable) when the session closes, with no Session closed item.
+- [x] 26.3 Cover both with browser tests.
