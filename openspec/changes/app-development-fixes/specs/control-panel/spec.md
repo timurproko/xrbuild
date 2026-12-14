@@ -131,3 +131,14 @@ this core, log what changed and then build, and SHALL refuse, before any write, 
 - **THEN** Rebuild fails naming the changed files and offers Replace with core runtime, and nothing is written
 - **WHEN** the user then chooses Replace with core runtime
 - **THEN** the copy is replaced with this core's runtime and the app is rebuilt
+
+### Requirement: Render settings apply live during a run
+
+While an app runs, its Render settings SHALL stay editable, each change SHALL be saved to the app at once, and the
+running app SHALL apply it within about a second without a restart.
+
+#### Scenario: Render scale changed during a run
+
+- **GIVEN** an app running from the panel at render scale 100%
+- **WHEN** the user picks 150% in the Render tab
+- **THEN** the app's manifest stores 1.5 and the running app draws at 150% within about a second

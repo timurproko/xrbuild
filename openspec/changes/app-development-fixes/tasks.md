@@ -57,3 +57,10 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 8.2 Refresh unedited copies by writing a new folder and swapping it in, record what was written, and log it.
 - [x] 8.3 Refresh before every workspace app Rebuild; refuse edited copies and add Replace with core runtime.
 - [x] 8.4 Document it and cover refresh, refusal, replace, hard links and library copies in tests.
+
+## 9. Item 9: Render settings apply live while the app runs
+
+- [x] 9.1 Serve the saved Render settings to the run (`/api/app-rendering`) and save them during a run.
+- [x] 9.2 Keep the Render dropdowns editable during a run and save each change at once.
+- [x] 9.3 Re-apply render scale and rebuild each eye's passes live in the runtime; expose `setRendering`/`onRenderingChange`.
+- [x] 9.4 Rename the Rendering tab to Render; document live changes and cover route, watcher and wiring in tests.

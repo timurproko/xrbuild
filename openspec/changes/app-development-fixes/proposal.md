@@ -40,6 +40,11 @@ per view pixel. Apps could not choose anti-aliasing or supersampling.
 A workspace app carries its own copy of the core runtime (`runtime/`) and of the component libraries it uses
 (`libraries/<name>/`). Rebuild compiled that copy as it was, so runtime fixes never reached apps made by Copy or Duplicate.
 
+### 9. Live Render settings
+
+The Render settings were locked during a run and applied from the next one, so their cost could not be watched in the
+header's fps while the app ran.
+
 ## What Changes
 
 ### 1. Duplicate a project
@@ -94,14 +99,19 @@ A workspace app carries its own copy of the core runtime (`runtime/`) and of the
   what changed, records what it wrote in `.app-core-copies.json`, then installs and builds.
 - A copy with the app's own changes is refused, naming the files; the row menu's Replace with core runtime discards them.
 
+### 9. Live Render settings
+
+- The Render tab (renamed from Rendering) stays editable during a run; each change is saved at once and the running app
+  reads it from `/api/app-rendering` within about a second, re-applying render scale and each eye's passes.
+
 ## Capabilities
 
 ### New Capabilities
 
 ### Modified Capabilities
 
-- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies.
-- `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings.
+- `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the Camera switch's positions; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run.
+- `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (9) re-applies them live.
 
 ## Impact
 
