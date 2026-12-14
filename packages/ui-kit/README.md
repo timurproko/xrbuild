@@ -41,7 +41,7 @@ export function Controls() {
 }
 ```
 
-The optional entry exports Board, Button, Switch, Segmented, Slider, Dial, Trackball, Dialog, Label, Icon, GlassEdge, GuideBar and GlassCard (and the gesture icons). Existing control options become props; Switch uses `initialOn`, Segmented uses `initialIndex`, Label uses `text`, and Trackball requires `radius`. Construction options (including initial slider value) remain stable for a mounted instance: use a React key to deliberately construct a replacement. Theme selection is mutable and never requires a key. Transforms, visibility, enabled state, callbacks, text/icon content, Trackball `axis`, Dialog `open` and GuideBar `label`/`text`/`icon`/`detail`/`progress`/`shown` update in place. `ref` exposes the existing object; `configure` is a construction-only callback. `compact` hides a control's title/status. `titleOffset` (metres below the centre; imperatively `setTitleOffset`) moves the title and status so controls of different sizes in a row share one title line. Dialog `interactive={false}` draws a visual-only sheet with no blocker/Close registrations; `closeButtonVisible={false}` hides and disables Close.
+The optional entry exports Board, Button, Switch, Segmented, Slider, Dial, Trackball, Dialog, Label, Icon, GlassEdge and GlassCard. Existing control options become props; Switch uses `initialOn`, Segmented uses `initialIndex`, Label uses `text`, and Trackball requires `radius`. Construction options (including initial slider value) remain stable for a mounted instance: use a React key to deliberately construct a replacement. Theme selection is mutable and never requires a key. Transforms, visibility, enabled state, callbacks, text/icon content, Trackball `axis`, Dialog `open` and GlassCard `text` update in place. `ref` exposes the existing object; `configure` is a construction-only callback. `compact` hides a control's title/status. `titleOffset` (metres below the centre; imperatively `setTitleOffset`) moves the title and status so controls of different sizes in a row share one title line. Dialog `interactive={false}` draws a visual-only sheet with no blocker/Close registrations; `closeButtonVisible={false}` hides and disables Close.
 
 Adapters attach existing SDK targets, never duplicate their mesh events. They update once per SDK frame with delta capped at 0.1 seconds, including stereo; Dialog alone updates its internal Close button. Callback changes retain object identity/capture. Unmount removes subscriptions/capture and disposes construction-owned geometry, materials and textures, not consumer-added children or the SDK renderer. Theme visuals remain separate from input behavior; no settings registry or persistence is included.
 
@@ -140,7 +140,6 @@ Provider/prop updates retain the control, targets, held press/pinch/grab, curren
 | `Dial` | pinch at the knob and circle | `grab` `{ mode }`, `change` `{ value, source }`, `release` |
 | `Trackball` | reach into the sphere and move; mouse arcball | `grab` / `release` `{ mode: 'hand' }`, `rotate` `{ axis, total }` |
 | `Dialog` | frosted-glass sheet lifted toward the viewer (`lift`, default 7 cm) with a heading, text and a Close button; `open()` / `close()` | `open` / `close` `{ source }` |
-| `GuideBar` | the instruction bar: a pill of the Board's frosted glass, 4 cm tall and wide enough for a centred instruction (default minimum 24 cm), docked by the app at the bottom centre of its stage, lifted 2 cm; poke the kit's round Next (28 mm) or chevron (22 mm) button, or the bar itself to open the detail; optional eyebrow (`label`); `show()` / `hide()`, `setContent({ label, text, icon, detail })`, `setProgress(0..1 \| null)`, `toggle()`; `progressStyle` `'edge'` \| `'ring'` \| `'wash'`, `frost`, `completeHold` (seconds) | `next` `{ source }`, `change` `{ expanded, source }`, `open` / `close`, `complete` |
 | `GlassCard` | a frosted content block (title, body wrapped to the card, up to three pill actions, the last one primary at the right); `setText(text)` | `action` `{ index, text, source }` |
 | `Label` | - | - |
 
@@ -152,79 +151,9 @@ Separately, `new Segmented('', ['Full', 'X', 'Y', 'Z'], 0, { reselectIndex: 0 })
 activating the selected X/Y/Z goes back to Full. Full/Full is a no-op. Default controls retain radio behavior;
 programmatic `select(index)` remains idempotent, and each effective user change emits once with its hand/mouse source.
 
-### Guide bar and glass card
+### Glass card
 
-`GuideBar` is the one place an app tells the user what to do next: a slim pill of the same frosted, tinted glass as the
-Board and the Dialog (the theme's `board` role and frost, `frost.ts`), 4 cm tall with a default minimum width of 24 cm.
-From left to right: a gesture icon in the theme's ink, an optional small tracked uppercase eyebrow
-(`label`, in a contrasting shade of the accent) over the instruction line (`text`, semibold, about 1.6 times the eyebrow's size:
-`GUIDE_TYPE`), then the optional chevron (opens `detail` in a matching glass sheet above the bar, wrapped to its width)
-and the optional Next (`next: true`); both are the kit's round Buttons, with their press feedback. Without a `label` the
-sentence stands alone on the bar's axis: `{ text: 'Sweep your hand to clear the molecules' }`. `width` is a minimum
-in metres. A longer instruction widens both ends equally to keep a 6 mm gap from the gesture and controls. The bar
-retains that width on shorter steps and scales the type only at the 60 cm growth limit. A new instruction crossfades;
-`show()` / `hide()` rise and fade the bar in and out (no scaling), and a hidden bar takes no input. Every part is a
-three.js object, so both eyes of a 3D display draw it.
-
-`progress` (0..1) eases toward its value; `null` removes it. The default `progressStyle: 'edge'` centres the type and
-3.6 mm capsule as one block at the midpoint of the **whole bar**, regardless of the gesture or buttons. The track is centred under
-the instruction at half its displayed width (at least 18 mm when space permits). The rounded accent fill has a subtle tonal finish and no glow. `'ring'` fills clockwise around
-the icon; `'wash'` fills from the left behind the text.
-
-**Completion now dismisses the bar.** Once the fill reaches 100%, the hand or line icon crossfades to a check in
-200 ms. A model hand becomes a rounded 3D check in the same glass well, with the same accent and rim shading.
-The kit generates the check without any asset. A line gesture becomes a line check. The check then stays fully
-visible for `completeHold` seconds (construction option, default `1.2`; `0` skips
-only the hold). The bar starts its eased exit and emits `complete` / `onComplete` once, **after** the hold. A `hide()`
-or `shown={false}` request at full progress stops input immediately but waits for that feedback. Keep the bar mounted
-and updating at full progress through the fade; don't unmount it or clear progress at 100%. A drop or `null` before
-completion cancels the pending event. Reset progress before calling `show()` or reusing the React bar; repeated full
-values cannot reopen it. Completion is silent unless `completeSound: true`. Apps can play their own sound at 100%.
-
-`overlay: true` (default) draws the guide above scene objects. In Glass it captures the finished view for each eye,
-including transparent objects, so the Board frost blurs them rather than letting them cut through the instruction.
-Use `overlay: false` (React: `overlay={false}`) at construction for normal scene depth and transmission instead.
-`tone: 'light'` (default) uses the welcome panel's pale tint and GlassEdge. The overlay uses light ink over dark
-scenes rather than whitening the glass. `'dark'` keeps clear glass and light ink. Solid themes keep the Board's surface.
-
-The icon slot takes any Lucide icon or one of the kit's gesture icons, which are Lucide line icons: `Press` (pointer),
-`Wipe` (open hand), `Grab` (gripping hand), `Rotate` (3D rotation) and `Pinch` (two arrows closing), also by name in
-`GESTURE_ICONS`.
-
-```tsx
-import { GuideBar, Wipe } from '@app/runtime/ui/react';
-<GuideBar label="Clear" text="Wipe the molecules away" icon={Wipe} gesture="wipe" progress={cleared}
-  completeHold={1.2} onComplete={advance} position={[0, -0.12, 0.04]} />
-```
-
-### Gesture hand
-
-`GestureHand` is a small animated 3D hand that shows a gesture (`press`, `wipe`, `grab`, `rotate`, `pinch`) in a soft
-glass inset (`lens: 'inset'`, default: a faint well with a light lower rim; `'dark'` the earlier dark lens; `'none'`): a
-see-through body with an accent Fresnel rim that fades toward the forearm, with no lights or textures, so both eyes of a 3D display see a real hand with parallax for one draw call each. The hand model is the
-app's: a skinned glTF (meshopt welcome) with a clip per gesture in its `assets/` folder. The kit ships none.
-
-```ts
-import { assetUrl } from '@app/runtime';
-import { setGestureHandModel } from '@app/runtime/ui';
-setGestureHandModel(assetUrl('models/hand.glb'), { views: { wipe: [0, 0.7, 0] } });
-// then: <GuideBar label="Clear" text="Wipe the molecules away" gesture="wipe" ... />
-```
-
-A GuideBar with `gesture` shows the hand in its icon slot once the model has loaded; until then, without a model, or
-if loading fails (one warning, or an info line with `optional: true`), it shows `icon` or the gesture's line icon.
-Clips are found by name: `press` tries press, click, tap; `wipe` wipe, sweep, touch, slider; `grab` grab, fist;
-`rotate` rotate, turn, twist; `pinch` pinch (`GESTURE_CLIPS`, or the app's own names in `clips`). Press and grab
-repeat; the others play back and forth (`loops`). Every pass eases out of and into a short hold, and a repeating clip
-returns to its start in a quicker eased move. The kit frames the wrist and finger chains rather than the whole forearm.
-It damps wrist travel while preserving finger motion, with a circular crop projected separately for each eye.
-`orientation: 'user'` (default) shows the back of the hand with the knuckles upright; `'model'` keeps the authored
-orientation. Explicit `views` override automatic upright alignment. A missing clip also falls back to the line icon.
-On the bar's light glass the hand has a shaded accent silhouette with normal blending (`setLightSurface(true)`).
-It animates once per frame, only while it shows, and holds a middle pose under reduced motion.
-`new GestureHand({ gesture, model, size })` works on its own too; `setGesture()` crossfades in 0.25 s.
-
-`GlassCard` is the matching block for an app's own content, drawn on the Board's own surface (the theme's `board`
+`GlassCard` is a block for an app's own content, drawn on the Board's own surface (the theme's `board`
 role, the Board's radius and depth) with the kit's type: a bold title, a regular body with a 1.42 leading and up to
 three of the kit's pill buttons along its bottom. `new GlassCard({ title, text, actions: ['Back', 'Continue'] })` grows
 to its text unless given a `height`. Its surface takes input, so nothing behind it reacts through it. Labels take
@@ -234,7 +163,7 @@ Text always uses the theme's family (Segoe UI by default). A canvas draws with t
 moment, and Chromium, so also the desktop host, loads a Windows system font only when something first uses it. So the
 first draw could fall back to another face, often a narrow one, and keep it. The kit therefore asks the page for its
 family at the weights it uses (an invisible element). Once the real face arrives, it draws every live Label again and
-wraps GlassCard and GuideBar text again (`kit-font.ts`).
+wraps GlassCard text again (`kit-font.ts`).
 
 `robotHead(size)` builds the Trackball's robot model alone, facing +Z, without interaction or sound (e.g. for an app's 3D icon).
 

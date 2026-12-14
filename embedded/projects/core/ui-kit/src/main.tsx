@@ -1,8 +1,7 @@
 import React from 'react';
 import * as THREE from 'three';
 import { mountApp } from '@app/runtime/react';
-import { assetUrl, connectComponentSettings } from '@app/runtime';
-import { setGestureHandModel } from '@app/runtime/ui';
+import { connectComponentSettings } from '@app/runtime';
 import { UiKitScene } from './scene.tsx';
 import createIcon from './icon.ts';
 
@@ -14,9 +13,6 @@ const settings = await connectComponentSettings(import.meta.env.VITE_APP_COMPONE
 const previewTheme = import.meta.env.DEV ? new URLSearchParams(location.search).get('theme') : null;
 const previewAccent = import.meta.env.DEV ? new URLSearchParams(location.search).get('accent') : null;
 const preview = <T extends object>(props: T): T => ({ ...props, ...(previewTheme ? { theme: previewTheme } : {}), ...(previewAccent ? { accentColor: `#${previewAccent.replace('#', '')}` } : {}) });
-// The guide bar's animated hand: a skinned glTF with one clip per gesture, dropped into assets/models/hand.glb (not part
-// of this repository). Without it the bar shows its line icons; `optional` keeps the missing file to an info line.
-setGestureHandModel(assetUrl('models/hand.glb'), { optional: true });
 let Scene = UiKitScene;
 const mount = mountApp(document.body, <Scene {...preview(settings.props)} />, {
   camera: { position: [0, 0, 0.6], near: 0.01, far: 5, perspectiveFov: 38, orthographicHeight: 0.336 },

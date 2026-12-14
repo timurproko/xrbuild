@@ -1,4 +1,4 @@
-// How frosted the kit's glass panels are (the Board's surface, the Dialog's pane, GlassCard and GuideBar). Glass themes
+// How frosted the kit's glass panels are (the Board's surface, the Dialog's pane and GlassCard). Glass themes
 // read it when they style a panel: 'light' lets the scene behind read, 'regular' (the default) blurs it so text on the
 // panel reads on any background, 'strong' turns it into soft colour. Themes without glass panels ignore it.
 import type * as THREE from 'three';

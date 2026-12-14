@@ -73,7 +73,7 @@ unless the app opts into scene occlusion.
 
 #### Scenario: Tracked hands cross an overlay
 
-- **WHEN** a tracked hand crosses a glass guide or another runtime overlay in stereo
+- **WHEN** a tracked hand crosses an app or runtime overlay in stereo
 - **THEN** each eye finishes its scene and overlays before the hand's depth clear, mesh, joints, bones and indicators, preserving the hand's appearance without baking it into the glass
 
 #### Scenario: The app opts into occlusion

@@ -25,6 +25,23 @@ export interface LabelOptions extends ThemeOptions {
 
 const FONT_PX = 64;  // canvas pixels per font size (about 2x the panel's pixel density)
 
+/** Breaks `text` into lines no wider than `width` metres at `size` (font size in metres); '\n' always breaks. */
+export function wrapText(text: string, width: number, size: number, family = 'system-ui, sans-serif', weight = 400): string[] {
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  ctx.font = `${weight} ${FONT_PX}px ${family}`;
+  const fits = (line: string) => ctx.measureText(line).width * (size / FONT_PX) <= width;
+  const out: string[] = [];
+  for (const paragraph of text.split('\n')) {
+    let line = '';
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && !fits(next)) { out.push(line); line = word; } else line = next;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
 export class Label extends THREE.Object3D {
   private readonly canvas = document.createElement('canvas');
   private readonly texture = new THREE.CanvasTexture(this.canvas);

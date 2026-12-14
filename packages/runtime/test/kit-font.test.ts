@@ -18,15 +18,14 @@ const meshWidth = (label: Kit.Label) => (label.children[0] as unknown as { scale
 test('text drawn before the kit font loaded is drawn again with the real face, and wrapped layouts wrap again', () => {
   const label = new Kit.Label('the molecules', { size: 0.01 });
   const card = new Kit.GlassCard({ title: 'Welcome', text: 'Discover how the technology enables controlled release without changing the drug.' });
-  const bar = new Kit.GuideBar({ text: 'Sweep your hand to clear the molecules', detail: 'A longer detail that wraps to the width of the bar in a few lines of text.' });
   const narrow = meshWidth(label);
   recheckKitFonts();
   assert.equal(meshWidth(label), narrow, 'nothing changes while the face has not arrived');
   loaded = true;
   recheckKitFonts();
   assert.ok(meshWidth(label) > narrow * 1.5, 'the label is drawn again with the wider real face');
-  // Labels that are disposed are no longer redrawn; the card and bar stop listening when disposed.
-  label.dispose(); card.dispose(); bar.dispose();
+  // Labels that are disposed are no longer redrawn; the card stops listening when disposed.
+  label.dispose(); card.dispose();
   loaded = false;
   assert.doesNotThrow(() => recheckKitFonts());
 });

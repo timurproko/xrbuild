@@ -185,8 +185,7 @@ event, a run update) found no selected project and drew an empty detail pane and
    the person's.
 2. **Fix** (`kit-font.ts`). The first text in a family adds an invisible element using it at 400, 600 and 700. A probe
    is measured at intervals up to 5 s, at `document.fonts.ready` and on `loadingdone`. When the measurement changes,
-   every live Label is redrawn (held weakly) and listeners wrap again (GlassCard body, GuideBar detail).
-3. **Progress.** The channel is 3 mm with a 24% blue-grey track, so an empty or partial channel reads on the light pill.
+   every live Label is redrawn (held weakly) and GlassCard wraps its body again.
 
 # 13. Frost
 
@@ -242,39 +241,18 @@ event, a run update) found no selected project and drew an empty detail pane and
    skeleton and its nested skin, so UI overlays finish before the hand's own depth clear in each eye. When a headset
    draws a separate uncropped ray or controller pass, defer the hand until that pass finishes, retaining scene lighting.
 
-# 10. Guide bar, glass card and glass colour
+# 10. Glass card and glass colour
 
-1. **Bar (redrawn after review, matching the Ascendis prototype's PRESS START bar).** A 24 x 4 cm pill, lifted 2 cm,
-   painted as one canvas texture: a white-to-cool-blue gradient, a bright inner highlight at the top, a 0.4 mm edge and a
-   soft drop shadow on its own plane behind it. The glass is opaque where drawn and writes depth (its corners are
-   discarded), so nothing behind it bleeds into the text. Eyebrow 5.8 mm, 700, tracked 0.16 em, the accent darkened for
-   contrast; line 9.5 mm, 600, dark ink. The round Next button (29 mm) is a flat accent disc; colours mix in sRGB.
-   Gesture icons are Lucide icons (Pointer, Hand, HandGrab, Rotate3d, Minimize2).
-2. **Progress** is a 2.6 mm accent channel just inside the lower edge under the text, its fill eased from the left.
-3. **Themes.** The bar keeps its bright look in every theme and takes the theme's accent. GlassCard is drawn on the
-   Board's own surface (the `board` role, radius 14 mm, depth 6 mm) with a bold 15.5 mm title and a regular 9.5 mm body
-   at 1.42 leading, so a card next to a Board reads as one family. The design rules live in the UI Kit README.
-4. **Glass colour.** The Board and Dialog rim no longer desaturates the transmitted light (saturation 1), so the authored
+1. **Ownership.** The instruction bar, gesture animation, progress and completion moved to the app (items 14, 16,
+   17 and 19). The shared kit keeps text wrapping with Label, independent of any app's instructions.
+2. **Themes.** GlassCard uses the Board's surface (the `board` role, radius 14 mm, depth 6 mm) with a bold 15.5 mm
+   title and a regular 9.5 mm body at 1.42 leading, so a card next to a Board reads as one family. The design rules
+   live in the UI Kit README.
+3. **Glass colour.** The Board and Dialog rim no longer desaturates the transmitted light (saturation 1), so the authored
    tint and the background's colours show through; blur is unchanged.
-5. **Review 4 of item 7.** With a record, only the record decides whether a copy is unedited; history matching compares
+4. **Review 4 of item 7.** With a record, only the record decides whether a copy is unedited; history matching compares
    whole versions of each folder, path by path, and counts deleted files as edits. A pending install is stored in the
    record until Rebuild's install succeeds, so an interrupted install is repeated unfrozen.
-
-# 14. Guide bar on the Board's glass
-
-1. **One glass language.** The bar's pane is a rounded slab styled with the theme's `board` role and the kit frost, so
-   in every theme it is the Board's material; text uses the theme ink and the eyebrow a light tint of the accent, which
-   reads on dark or light glass. The earlier opaque pill is gone.
-2. **Controls.** Next and the chevron are the kit's round Buttons (input, press feedback, theme), which also keeps the
-   showcase's count of 20 controls. The base Control's hidden title and status are captured with the bar's visuals, so
-   they are released exactly once.
-3. **Form.** The eyebrow is optional; without it the sentence sits on the axis. The width grows with the content
-   (default minimum 24 cm, growth limit 60 cm); only text beyond the available width at the limit scales down.
-4. **Progress.** `guide-progress.ts` holds three meters with one contract: a soft muted track, an accent fill eased
-   toward the value with a lighter top, a glowing head while it advances and a finish (a flash toward white that
-   settles brighter, a check in the icon slot, the `on` sound, `complete` once). The edge capsule (3.6 mm, round ends,
-   centred in the bar with equal margins, clear of the buttons) is the default: it reads at a glance and keeps the icon and text
-   untouched. The ring suits short bars; the wash competes with the text, so it stays an option.
 
 # 15. App assets
 
@@ -287,54 +265,14 @@ event, a run update) found no selected project and drew an empty detail pane and
    missing and logs a line asking for the plugin. `public/` keeps Vite's behaviour.
 4. **Not covered.** Apps that live outside this repository adopt `appAssets()` in their own Vite config.
 
-# 16. Gesture hand
-
-1. **The model is the app's.** The repository is public and no hand model with a licence for it exists, so the kit
-   ships none: an app sets `setGestureHandModel(url, { clips, loops, views })`, and tests use a primitive rig made in
-   the test. Without a model, or on a failed load, the line icon stays.
-2. **Look.** One `ShaderMaterial` per hand with three's skinning chunks: Fresnel rim mixed toward a light accent,
-   additive, two-sided, no depth writes; the forearm fade runs along the wrist-to-forearm axis in bind space, so any rig
-   fades without a gradient texture. Fragments outside the lens radius are discarded. A dark lens keeps it readable on
-   light glass.
-3. **Motion.** Clip time is driven by hand (`loopTime`: repeat or back and forth, a short hold at each end) so the
-   crossfade and the holds are exact; the wrist is damped toward its middle-pose position, keeping the hand in the
-   lens. The fit and the damping centre come from each gesture's middle pose on the skinned vertices.
-4. **Cost.** GLTFLoader, the meshopt decoder and SkeletonUtils load on first use; each hand is a skeleton clone that
-   shares the cached geometry; it updates once per frame and only while it shows.
-
-# 17. Guide bar meter centred (item 17)
-
-1. **Symmetric.** The edge capsule is centred in the bar: its half width is the room up to the controls (less a 2 mm gap),
-   or to the round ends without controls, so the margins under the content are equal on both sides.
-
-# 18. "Condensed" kit text in Ascendis captures (item 18)
+# 18. "Condensed" kit text in stereo captures (item 18)
 
 1. **Finding.** An app copy built from the template in `.artifacts/` draws Segoe UI at its normal width in a browser.
    With a stereo host emulated (960 px eyes on a 16:9 panel) the frame packs each eye at half width, so every object
-   (card, pill buttons, bar, logo, text) is drawn at half width; stretched back, as the 3D display shows it, the text is
-   the regular face, identical to the mono render. The Ascendis captures are such raw side-by-side frames.
+   (card, pill buttons, logo, text) is drawn at half width; stretched back, as the 3D display shows it, the text is
+   the regular face, identical to the mono render.
 2. **Decision.** No change to font loading: the kit already redraws text once the face arrives (#14). Judge type from
    the stretched eye or the device, not the packed frame.
-
-# 19. Guide bar and gesture hand polish (item 19)
-
-1. **Light tone.** In glass themes the bar defaults to a pale frosted tint (`GUIDE_LIGHT_TONE`) with less transmission,
-   so it reads light over the dark intro as the welcome card does over the lab; ink, eyebrow, track and hand follow.
-   `tone: 'dark'` keeps the clear glass. Applied after each theme commit (`refreshTheme`), so theme switches keep it.
-2. **Meter.** No head or glow; a tonal gradient with a faint top highlight; a gentle whole-fill brightening at 100%;
-   raised to 6.4 mm from the lower edge with the text block lifted to balance. Text is a little smaller (8.8 / 5.4 mm).
-3. **Silence.** Completion plays no kit sound unless `completeSound`, so the app's reveal sound stands alone.
-4. **Hand.** Turned to the user's view by default (`orientation`), fitted over poses across the clip, eased loop passes
-   with zero speed at every turn and an eased return for repeating clips, a low-pass on the damped wrist, an inset glass
-   lens, and normal-blended tinted body on light glass (`setLightSurface`).
-
-## Final guide layout and completion (supersedes earlier guide treatments)
-
-- Centre one stack (optional eyebrow, smaller instruction, optional capsule) on the full bar's axis. Reserve the larger end inset on both sides and grow the bar about its centre to maintain a 6 mm gap. Size the centred capsule to half the measured instruction width on content and font changes. Use the Board surface and GlassEdge, retaining frost and tone options. Compare stereo views against the welcome panel on bright and dark scenes.
-- Frame the upright hand as a close-up in a shallow glass well, clip at the rim for each eye, damp travel without overwriting the mixer's sampled pose and interpolate the framing across gesture changes. Check rendered poses as well as the loop clock, using synthetic rigs in tests and an external model for local previews only.
-- Keep the glass well in place as the hand becomes a rounded relief check. Generate its shape locally, using the hand shader and accent; preserve the line-to-line fallback.
-- Default the bar to a late overlay with an independent depth pass. Sample the finished eye including transparent objects for Board transmission, not a second opaque tint. `overlay: false` keeps normal depth and transmission.
-- Drive completion from frame time: settle the fill, crossfade to a matching check, then count `completeHold` (1.2 seconds by default) at full opacity. Defer a requested hide while immediately releasing input. Latch dismissal before notifying the app so reentrant hides and repeated full progress cannot replay it. Reset on a drop or clear; no timers survive disposal. Apps must keep the bar mounted through exit. Clamp showcase progress instead of wrapping at 1.05.
 
 # 20. Camera switch with one state label (item 20)
 

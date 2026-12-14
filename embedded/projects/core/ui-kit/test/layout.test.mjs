@@ -13,7 +13,7 @@ const all=state=>{const controls=[];state.app.scene.updateMatrixWorld(true);stat
 
 test('public entry exports scene and controls without running the showcase',async()=>{
  const state=await componentApp(root,{entry:'index.ts'});assert.equal(typeof state.exports.UiKitScene,'function');
- for(const name of ['Board','Button','Slider','Switch','Segmented','Dial','Trackball','Dialog','Label','Icon','GlassEdge','GuideBar','GlassCard'])assert.equal(typeof state.exports[name],'function',name);
+ for(const name of ['Board','Button','Slider','Switch','Segmented','Dial','Trackball','Dialog','Label','Icon','GlassEdge','GlassCard'])assert.equal(typeof state.exports[name],'function',name);
  assert.equal(state.exports.uiKitTheme.defaultTheme,'accent');assert.equal(typeof state.exports.UiKitThemeProvider,'function');
  assert.equal(state.app,undefined);assert.equal(state.pending.size,0);assert.deepEqual(state.calls,[]);
 });
@@ -30,7 +30,7 @@ for(const theme of ['default','accent','glass','hardware'])test(`${theme} compon
  const {UiKitScene}=await state.importEntry();state.handle.update(React.createElement(UiKitScene,{theme}));await new Promise(r=>setTimeout(r,35));
  const controls=all(state),find=title=>controls.find(c=>c.title.text===title);
  assert.ok(controls.every(c=>c.themeId===theme));
- assert.equal(controls.length,20); // eleven top-level controls plus Dialog's owned Close; the guide bar and card buttons, the bar (Next, chevron) and the card (two actions)
+ assert.equal(controls.length,16); // eleven controls plus Dialog's Close, the card button, the card and its two actions
  for(const [name,position]of [['Button (pill)',[-0.215,0.125,0]],['Dialog',[-0.075,0.125,0]],['Switch',[0.075,0.125,0]],['Interactable',[0.215,0.125,0]],['Stepped slider',[-0.19,-0.105,0]],['Slider',[0.19,-0.105,0]],['Trackball',[0,0.018,0.02]],['Segmented',[0,-0.105,0]],['Button (round)',[-0.215,0.018,0]],['Dial',[0.215,0.018,0]]])assert.deepEqual(find(name).getWorldPosition(state.app.camera.position.clone()).toArray(),position,name);
  const mode=controls.find(c=>Array.isArray(c.options));assert.equal(mode.latchSelected,false);assert.equal(mode.title.visible,true,'the axis switcher has its own title');assert.equal(mode.status.visible,true);
  mode.select(2,'hand');assert.equal(find('Trackball').axis,'y');mode.select(2,'hand');assert.equal(find('Trackball').axis,'y');mode.select(0,'mouse');assert.equal(find('Trackball').axis,'free');
@@ -54,25 +54,4 @@ test('reveal: controls start outside the view and settle in their places; a hidd
  assert.deepEqual(find('Dial').getWorldPosition(state.app.camera.position.clone()).toArray(),[0.215,0.018,0]);
  const stepper=find('Stepper');assert.equal(stepper.status.text,'Pose');assert.equal(stepper.children.filter(o=>o.constructor.name==='Label'&&o!==stepper.title&&o!==stepper.status).length,0,'no step names drawn');
  }finally{await state.dispose();}
-});
-
-test('Clear accumulates at 60 fps, holds its check through exit and starts cleanly on replay',async()=>{
-  const state=await componentApp(root);
-  try {
-    const controls=all(state), toggle=controls.find(c=>c.title.text==='Guide bar'), bar=controls.find(c=>c.nextButton);
-    let t=1000;
-    const settle=()=>new Promise(r=>setTimeout(r,35));
-    const frames=async n=>{for(let i=0;i<n;i++)state.tick(t+=1000/60);await settle();};
-    async function clear(){
-      toggle.emit('click',{source:'mouse'});await settle();
-      bar.emit('next',{source:'mouse'});await settle();
-      assert.equal(bar.progressValue,0);await frames(120);
-      assert.ok(Math.abs(bar.progressValue-0.5)<0.03,'sub-percent increments accumulate');
-    }
-    state.tick(t);await clear();await frames(123);
-    assert.equal(bar.progressValue,1);await frames(60);
-    assert.equal(bar.progressValue,1);assert.equal(bar.isShown,true);
-    await frames(90);assert.equal(bar.visible,false);assert.equal(bar.progressValue,1);
-    await clear();assert.equal(bar.isShown,true);
-  } finally {await state.dispose();}
 });

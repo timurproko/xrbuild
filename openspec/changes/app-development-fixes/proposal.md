@@ -57,10 +57,10 @@ because WebGL skips a depth clear while depth writes are masked off and three.js
 The Render settings were locked during a run and applied from the next one, so their cost could not be watched in the
 header's fps while the app ran.
 
-### 10. A standard instruction bar and content card
+### 10. A standard content card
 
-Apps built their own bottom instruction cue (text, a glowing hand icon, a loose progress line), each in its own style,
-and the kit's glass panes desaturated the colour behind them, so an app overrode the Board material to keep its tint.
+Apps need a reusable content card, and the kit's glass panes desaturated the colour behind them, so an app overrode
+the Board material to keep its tint.
 
 ### 15. App assets
 
@@ -137,19 +137,16 @@ worked in the dev server could break in a package.
 - The Render tab (renamed from Rendering) stays editable during a run; each change is saved at once and the running app
   reads it from `/api/app-rendering` within about a second, re-applying render scale and each eye's passes.
 
-### 10. A standard instruction bar and content card
+### 10. A standard content card
 
-- The UI Kit adds `GuideBar` (a frosted pill with a gesture icon, a tracked verb over the sentence, an optional detail
-  sheet, Next button and integrated progress fill), `GlassCard` (title, wrapped body, actions) and gesture icons
-  (Press, Wipe, Grab, Rotate, Pinch), with React wrappers and the UI Kit showcase. Labels gain tracking and uppercase.
+- The UI Kit adds `GlassCard` (title, wrapped body, actions), its React wrapper and showcase. Labels gain tracking and uppercase.
 - The Board and Dialog glass keep the background's colour under their tint (no rim desaturation).
-- The guide bar is drawn on the Board's frosted glass with the kit's round Buttons, an optional eyebrow (one-sentence
-  form) and a designed progress meter with a finish state; `progressStyle` offers edge, ring and wash.
+- The instruction bar, animated gesture and progress feedback move to the app, not the shared kit.
+
+### 15. App assets
+
 - Apps keep their files in a root `assets/` folder: `appAssets()` serves and ships it, `assetUrl()` resolves it the same
   in dev, build and packages, and the panel ships it for older Vite configs.
-- `GestureHand` animates press, wipe, grab, rotate and pinch with the app's own skinned hand model. The bar shows it upright in a shallow glass well and keeps the line icon without a model.
-- Keep the guide above scene content by default with the Board's visible frost, and turn the model hand into a small 3D check in the same glass well. Keep scene depth optional and line gestures model-free.
-- Centre the instruction and meter as one column. At full progress the bar crossfades to a check, holds it for `completeHold` seconds (default 1.2), then starts its eased exit and notifies the app once. Completion stays silent by default.
 
 ### 29. Dev server follows changes to shared core code
 
@@ -165,7 +162,7 @@ an imported file changes. Turning Dev server off returns to the saved copies. No
 
 - `control-panel`: (1) adds duplicating a project from the project row menu; (2) shows a created project at once; (3) names the camera switch Perspective camera; (6) adds per-app Rendering settings; (7) Rebuild refreshes a workspace app's core copies; (9) Render settings apply live during a run; (12) Rebuild brings out-of-date workspace apps up to date; (29) workspace dev runs follow shared core sources without updating the copies.
 - `app-runtime`: (4) reports mouse buttons to apps and suppresses the context menu; (6) applies per-app rendering settings; (8) keeps hands over the scene unless the app opts out; (9) re-applies them live; (15) serves and ships an app's `assets/` folder and resolves its URLs.
-- `ui-kit-themes`: (10) adds the guide bar, glass card and gesture icons; (16) animates gestures with the app's hand model; glass panes keep the background's colour.
+- `ui-kit-themes`: (10) adds the glass card; glass panes keep the background's colour and offer configurable frost.
 
 ## Impact
 

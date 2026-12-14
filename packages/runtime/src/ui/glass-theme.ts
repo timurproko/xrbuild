@@ -114,7 +114,7 @@ function material(role: VisualRole, authored: THREE.Material): THREE.Material {
   if (role === 'board' || role === 'dialogPane') {
     // Frosted, refracting glass: the scene behind shows through, blurred and slightly brightened, in its own colours:
     // panels blur but never desaturate, so a tint (an authored Board colour, kept over this neutral default) tints
-    // the background's hues instead of greying them. Shared by the Board, the Dialog, the GuideBar and the GlassCard.
+    // the background's hues instead of greying them. Shared by the Board, the Dialog and the GlassCard.
     // The frost (frost.ts): three.js blurs transmitted light by roughness x clamp(2 ior - 2, 0, 1), so the panels use
     // ior 1.5 (full blur for their roughness; the old 1.2 cut it to 40%). Less transmission adds a touch of tint behind text.
     const frost = PANEL_FROST[frostOf(authored)];

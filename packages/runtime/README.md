@@ -73,7 +73,7 @@ keep the folder. Packages accept the usual model, image, HDR, audio, video and f
 
 ## Hands over the scene
 
-Tracked hands draw last in each eye, after scene geometry, glass guides and other UI overlays. The hand group and
+Tracked hands draw last in each eye, after scene geometry and UI overlays. The hand group and
 its nested skin share the final transparent layer. In a headset with a separate controller or ray pass, the hands
 wait until that pass finishes too. A fresh depth buffer keeps panels from cutting a finger while the hand mesh
 still hides its own far side, including with the Render settings' passes. The clear turns depth writes on first:

@@ -514,7 +514,7 @@ test('a headset draws tracked hands only after the separate controller overlay',
   const passes: string[] = [];
   s.renderer.render = scene => {
     if (scene === s.scene) {
-      assert.equal(hands.visible, false, 'no early hand to capture in a glass guide');
+      assert.equal(hands.visible, false, 'no early hand in the scene pass');
       passes.push('app');
     } else if (scene.children.includes(s.runtime.controllersObject)) passes.push('controller');
     else {

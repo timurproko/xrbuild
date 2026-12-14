@@ -10,6 +10,7 @@ import { ArrowRight } from 'lucide';
 import { Segmented } from '../src/segmented.ts';
 import { Slider } from '../src/slider.ts';
 import { Label } from '../src/label.ts';
+import { GlassCard } from '../src/index.ts';
 import { setMuted } from '../src/sound.ts';
 import { Switch } from '../src/switch.ts';
 import { Trackball } from '../src/trackball.ts';
@@ -55,6 +56,27 @@ function board<T extends { attach(i: Interactor): T; update(dt: number): void; p
   const frame = (hands: SceneHand[] = []) => { clock += 1000 / 60; ix.update(hands, 1); control.update(1 / 60); };
   return { ix, frame };
 }
+
+test('a glass card blocks the surface behind it and emits the chosen action index and text', () => {
+  const card = new GlassCard({ title: 'Benefits', text: 'Flexible dosing. '.repeat(12), actions: ['Back', 'Continue'] });
+  const { ix } = board(card);
+  const got = events(card, ['action']);
+  const primary = card.actions[1].getWorldPosition(new THREE.Vector3());
+  assert.ok(ix.pointerDown(rayAt(primary.x, primary.y))); ix.pointerUp();
+  assert.deepEqual(got.map((e) => [e.detail.index, e.detail.text]), [[1, 'Continue']]);
+  assert.ok(ix.pointerDown(rayAt(-card.width / 2 + 0.03, card.height / 2 - 0.02)), 'its surface takes the mouse');
+  ix.pointerUp();
+  assert.equal(got.length, 1, 'but only actions act');
+  card.dispose();
+});
+
+test('label tracking spaces letters and uppercase draws capitals, keeping the given text', () => {
+  const plain = new Label('clear', { size: 0.01 }), tracked = new Label('clear', { size: 0.01, tracking: 0.14, uppercase: true });
+  const width = (l: Label) => new THREE.Box3().setFromObject(l).getSize(new THREE.Vector3()).x;
+  assert.ok(width(tracked) > width(plain));
+  assert.equal(tracked.value, 'clear');
+  plain.dispose(); tracked.dispose();
+});
 
 test('control and dialog retain Group.attach without treating scene objects as interactors', () => {
   for (const control of [new Button({ title: 'Attach', text: '' }), new Dialog({ title: 'Attach', text: '' })]) {

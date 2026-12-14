@@ -2,23 +2,11 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useRuntime, useFrame } from '@app/runtime/react';
 import { useThree } from '@react-three/fiber';
-import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial, GuideBar, GlassCard, Press, Wipe, Rotate, Pinch } from '@app/runtime/ui/react';
+import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial, GlassCard } from '@app/runtime/ui/react';
 import { COLORS, accentThemeFor, type Control, type Dialog as DialogObject, type Trackball as TrackballObject } from '@app/runtime/ui';
 import { ArrowRight } from 'lucide';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { uiKitTheme } from './theme.ts';
-
-/**
- * The guide bar demo: Next steps through these instructions; Clear shows the progress fill (it runs while shown),
- * Press has a detail the chevron opens. Docked at the bottom centre, floating in front of the board.
- */
-const GUIDE_STEPS = [
-  { label: 'Press', text: 'Start the lesson', icon: Press, gesture: 'press', detail: 'Press the round button with a fingertip, or click it with the mouse. The chevron opens a short detail like this one.' },
-  { label: 'Clear', text: 'Wipe the molecules away', icon: Wipe, gesture: 'wipe', progress: true },
-  { label: 'Rotate', text: 'Turn the molecule to see its linker', icon: Rotate, gesture: 'rotate' },
-  { label: 'Pinch', text: 'Pick up the drug and place it', icon: Pinch, gesture: 'pinch' },
-] as const;
-const GUIDE_AT: [number, number, number] = [0, -0.0665, 0.002];
 
 /** The middle row (round button, trackball, dial) shares one title line under its centres. */
 const MIDDLE_TITLE = 0.05;
@@ -45,22 +33,7 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
   const controls = useRef(new Map<string, Control>());
   const dialog = useRef<DialogObject>(null), trackball = useRef<TrackballObject>(null);
   const [enabled, setEnabled] = useState(true);
-  const [guide, setGuide] = useState<number | null>(null), [cardOpen, setCardOpen] = useState(false), [progress, setProgress] = useState(0);
-  const step = guide === null ? GUIDE_STEPS[0] : GUIDE_STEPS[guide];
-  // Keep the completed instruction mounted through its check and exit. Only a new step resets the meter.
-  const [finished, setFinished] = useState(false);
-  const showing = guide !== null && !finished;
-  const progressRef = useRef(0);
-  function selectGuide(index: number | null) {
-    progressRef.current = 0;
-    setProgress(0); setFinished(false); setGuide(index);
-  }
-  useFrame(({ deltaSeconds }) => {
-    if (!showing || !('progress' in step) || progressRef.current === 1) return;
-    const next = Math.min(1, progressRef.current + Math.min(0.1, deltaSeconds) / 4);
-    progressRef.current = next;
-    if (next === 1 || next - progress >= 0.01) setProgress(next);
-  });
+  const [cardOpen, setCardOpen] = useState(false);
   const remember = (name: string) => (control: Control | null) => {
     if (control) controls.current.set(name, control); else controls.current.delete(name);
   };
@@ -132,14 +105,8 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
     <Button ref={remember('dialogButton')} title="Dialog" shape="pill" text="Open" position={[-0.075, 0.125, 0]} enabled={enabled}
       onClick={event => dialog.current?.open(event.source as 'hand' | 'mouse')} />
     <Dialog ref={dialog} title="Dialog Title" text={'A sheet 7 cm in front of the board.\nThe board shows through, blurred.'} />
-    {/* The guide bar and the glass card: shown from the two buttons between the middle row's controls. */}
-    <Button ref={remember('guideButton')} title="Guide bar" shape="pill" text={showing ? 'Hide' : 'Show'} titleOffset={MIDDLE_TITLE} position={[-0.105, 0.018, 0]} enabled={enabled}
-      onClick={() => selectGuide(showing ? null : 0)} />
     <Button ref={remember('cardButton')} title="Glass card" shape="pill" text="Show" titleOffset={MIDDLE_TITLE} position={[0.105, 0.018, 0]} enabled={enabled}
       onClick={() => setCardOpen(true)} />
-    <GuideBar label={step.label} text={step.text} icon={step.icon} gesture={step.gesture} detail={'detail' in step ? step.detail : undefined} next
-      progress={'progress' in step ? progress : null} shown={showing} position={GUIDE_AT}
-      onComplete={() => setFinished(true)} onNext={() => selectGuide(((guide ?? 0) + 1) % GUIDE_STEPS.length)} />
     <GlassCard title="Glass card" text="A block for an app's own content on the Board's surface: a bold title, a body that wraps to the card, and the kit's buttons along its bottom."
       actions={['Close', 'Got it']} position={[0, 0.01, 0.08]} visible={cardOpen} interactive={cardOpen} onAction={() => setCardOpen(false)} />
   </>;

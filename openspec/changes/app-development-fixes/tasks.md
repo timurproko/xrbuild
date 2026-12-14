@@ -72,12 +72,11 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 10.3 Document the layer and cover the masked-depth clear and the opt-out in tests.
 - [x] 10.4 Reserve the last drawing layer for tracked hands after UI and headset overlays, and verify ordering and fresh depth for both eyes.
 
-## 11. Item 10: a standard instruction bar, content card and gesture icons in the UI Kit
+## 11. Item 10: a standard content card in the UI Kit
 
-- [x] 11.1 Add `GuideBar` with icon slot, tracked verb and sentence, detail sheet, Next, progress fill and animations.
-- [x] 11.2 Add `GlassCard`, the gesture icons and Label tracking/uppercase; export them with React wrappers.
-- [x] 11.3 Keep the Board and Dialog glass's background colour under their tint.
-- [x] 11.4 Show both in the UI Kit showcase (with and without progress), document them and cover them in tests.
+- [x] 11.1 Add `GlassCard` and Label tracking/uppercase; export them with React wrappers.
+- [x] 11.2 Keep the Board and Dialog glass's background colour under their tint.
+- [x] 11.3 Show the card in the UI Kit showcase, document it and cover its actions in tests.
 
 ## 12. Item 11: Rebuild always brings the latest core into the app
 
@@ -87,9 +86,7 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 12.4 Update docs and OpenSpec, and cover backup, log, exclusions and the menu in tests.
 - [x] 12.5 Read first-format core-copy records and persist the pending install before swapping any copy (review 5).
 - [x] 12.6 Live Off on a multisampled context draws through an unsampled target; unset live fields keep app defaults.
-- [x] 12.7 Release GuideBar fill resources exactly once and advance the showcase's Clear progress at 60 fps.
-- [x] 12.8 Redraw GuideBar as a slim bright frosted pill that hides what is behind it, with Lucide gesture icons.
-- [x] 12.9 Draw GlassCard on the Board's surface in the kit's type; record the design rules in the UI Kit docs.
+- [x] 12.7 Draw GlassCard on the Board's surface in the kit's type; record the design rules in the UI Kit docs.
 
 ## 13. Item 12: Rebuild and Rebuild all bring out-of-date workspace apps up to date
 
@@ -97,11 +94,10 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 13.2 Report apps that need Rebuild from the host status, show them in the status bar's indicator and dialog.
 - [x] 13.3 Update docs and OpenSpec, and cover the apps step, the indicator and the dialog in tests.
 
-## 14. Kit text always in the kit font, and a visible guide bar progress channel
+## 14. Kit text always in the kit font
 
-- [x] 14.1 Ask the page for the theme's family and redraw labels, and wrap card and bar text again, once its face arrives.
-- [x] 14.2 Strengthen the guide bar's progress track and channel so they read on the light pill.
-- [x] 14.3 Document it and cover the redraw in tests.
+- [x] 14.1 Ask the page for the theme's family and redraw labels, and wrap card text again, once its face arrives.
+- [x] 14.2 Document it and cover the redraw in tests.
 
 ## 15. Item 13: frostier glass panels with a frost strength option
 
@@ -109,12 +105,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 15.2 Add `frost` to Board, Dialog and GlassCard and `setDefaultFrost` for the kit default; export the levels.
 - [x] 15.3 Document it and cover the levels, the default and theme changes in tests.
 
-## 16. Item 14: the guide bar on the Board's glass, one-sentence form and a designed progress meter
+## 16. Items 14, 16, 17 and 19: instruction UI moved to the app
 
-- [x] 16.1 Draw the guide bar on the Board's frosted glass with the kit's round Next and chevron Buttons, an optional eyebrow and a width that fits its content.
-- [x] 16.2 Give progress a designed meter (edge capsule by default, ring and wash styles) with a sheen, a glowing head and a finish state that shows a check and emits `complete`.
-- [x] 16.3 Let the bar own and release its hidden base labels exactly once, and document the redrawn bar in the UI Kit README.
-- [x] 16.4 Cover the glass parity, kit Buttons, one-sentence form, finish, styles and lifetime in tests.
+- [x] 16.1 Remove the app-specific instruction bar, gesture animation, meter and completion from the shared kit, exports, showcase, documentation and tests. Retain the shared card, text wrapping and tracked-hand layer.
 
 ## 17. Item 15: an app assets/ folder
 
@@ -122,27 +115,9 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [x] 17.2 Build the template and the UI Kit showcase with `appAssets()`; the panel ships `assets/` for older Vite configs; packages accept the usual audio types and name an unsupported file.
 - [x] 17.3 Document the convention and cover the URL, the plugin, the dev server, the panel copy and Duplicate in tests.
 
-## 18. Item 16: an animated gesture hand from the app's model
+## 18. Item 18: stereo text finding
 
-- [x] 18.1 Add `GestureHand`: lazy meshopt glTF loading from the app's URL, clip lookup per gesture, repeat or back-and-forth loops with holds, crossfades, a holographic lens-clipped material and a fit to the lens.
-- [x] 18.2 Show it in the GuideBar's icon slot for content with a `gesture`, with the line icon as the fallback, and give the UI Kit showcase gestures and an optional model in its assets/.
-- [x] 18.3 Document it and cover loops, loading, fit, crossfade and the fallback in tests with a primitive placeholder rig.
-
-## 19. Items 17 to 19: centred meter, the stereo text finding and guide bar polish
-
-- [x] 19.1 Centre the guide bar's edge meter with equal margins, clear of the buttons.
-- [x] 19.2 Show that the condensed text in Ascendis captures is side-by-side packing, with an app copy and stretched-eye screenshots.
-- [x] 19.3 Give the bar a light frosted tone in glass themes, smaller text, a raised meter, a refined fill without glow and a silent completion by default.
-- [x] 19.4 Turn the gesture hand to the user's view, fit it over the whole clip, smooth its loop and wrist, and restyle its lens as a glass inset.
-- [x] 19.5 Document it and cover the tone, silence, orientation, lens and continuous loop in tests.
-- [x] 19.6 Match the welcome Board and centre smaller type and a rounded meter in one column, with layout tests and matched stereo comparisons.
-- [x] 19.7 Present an upright hand in a shallow glass well with a line fallback and check skinned pose continuity at turns and gesture changes.
-- [x] 19.8 Hold a fully visible check before exit and notification; document both APIs and test early hides, reset, replay and disposal.
-- [x] 19.9 Keep the showcase at full through the hold and fade; check replay, the showcase build, module boundaries and dark and bright stereo views.
-- [x] 19.10 Crossfade the hand to a generated rounded check in its glass well with the same material; preserve line fallback and hold.
-- [x] 19.11 Draw the guide over scene depth by default with an opt-out, matching Board frost on each eye's finished scene; check stereo overlap and material parity.
-- [x] 19.12 Centre the type and a half-width capsule horizontally and vertically on the whole bar, widening both ends equally to clear the hand and buttons.
-- [x] 19.13 Preserve each eye's viewport and scissor through nested overlay captures; exercise two guides with an ArrayCamera on both a render target and the canvas.
+- [x] 18.1 Show that the condensed text in stereo captures is side-by-side packing, with an app copy and stretched-eye screenshots.
 
 ## 20. Item 20: the Camera switch names its state on the right
 
