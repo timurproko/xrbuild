@@ -11,6 +11,16 @@ HICON loadIconFile(const std::wstring& path, int size);
 // Icon of `size` x `size` pixels from premultiplied BGRA source pixels.
 HICON loadIconPixels(const void* bgra, int width, int height, int size);
 
+// The big and small window icons from `path` if it loads, else the built-in icon; `source` names it for the log.
+// Loaded before the window exists, so the window (and its taskbar button) is created with them: never a blank
+// placeholder first. They live as long as the window.
+struct WindowIcons {
+  HICON bigIcon = nullptr;
+  HICON smallIcon = nullptr;
+  std::string source;
+};
+WindowIcons loadWindowIcons(const std::wstring& path);
+
 // Sets the big and small window icons: from `path` if it loads, else the built-in icon.
 // Returns the source used, for the log.
 std::string applyWindowIcon(HWND hwnd, const std::wstring& path);

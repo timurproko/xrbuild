@@ -200,3 +200,8 @@ One task group per fix item and PR outcome, in order; later fixes append new gro
 - [ ] 29.2 Preserve the app configuration and shared dependencies, watch the linked sources per server and reload on edits in browser and native runs.
 - [ ] 29.3 Filter only live-linked copy differences from Rebuild status during the run, preserving explicit Rebuild and all other reasons.
 - [ ] 29.4 Document the one-time panel Restart and Dev server switch. Cover Windows paths, older copies, transitive imports, reload, independent runs, cleanup, status and off-mode isolation in scratch logic tests.
+
+## 30. Item 28: a desktop window starts with its app icon
+
+- [x] 30.1 Load the app's icons before the native host creates its window and register them on the window class, so the taskbar button never shows a blank placeholder.
+- [x] 30.2 Cover the launch arguments that carry the icon (own, generated default, built-in) with a logic test.

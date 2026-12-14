@@ -342,12 +342,15 @@ int main() {
     presenter.hideCursor = !sel.mouse || sceneCursor;
     presenter.leftHalf = dinfo.mono_left_half && !stereo;  // see Presenter::leftHalf
     presenter.hidden = iconRender || args.background;
+    // Same icon as the package thumbnail: a package ships it as app-icon.png next to the exe. Loaded before the window
+    // exists, so the window and its taskbar button start with it.
+    const WindowIcons windowIcons = loadWindowIcons(args.icon.empty() ? dir + L"\\app-icon.png" : args.icon);
+    presenter.iconBig = windowIcons.bigIcon;
+    presenter.iconSmall = windowIcons.smallIcon;
     presenter.createWindow(monitor, fullscreen, args.title.c_str(), display.name == "desktop",
                            display.name == "desktop" ? args.windowW : 0,
                            display.name == "desktop" ? args.windowH : 0);
-    // Same icon as the package thumbnail: a package ships it as app-icon.png next to the exe.
-    LOGI("[host] window icon %s",
-         applyWindowIcon(presenter.hwnd(), args.icon.empty() ? dir + L"\\app-icon.png" : args.icon).c_str());
+    LOGI("[host] window icon %s", windowIcons.source.c_str());
     if (display.api->start(display.self, stereo ? 1 : 0, &dinfo) != 0)
       throw std::runtime_error("display " + display.name + ": " + display.error());
 

@@ -150,12 +150,15 @@ static RECT windowedRectOn(const RECT& monitor, int desiredW = 1520, int desired
 void Presenter::createWindow(const RECT& rect, bool fullscreen, const wchar_t* title, bool windowedOnMonitor,
                              int windowW, int windowH) {
   previousForeground_ = GetForegroundWindow();
-  WNDCLASSW wc{};
+  WNDCLASSEXW wc{};
+  wc.cbSize = sizeof(wc);
   wc.lpfnWndProc = wndProc;
   wc.hInstance = GetModuleHandleW(nullptr);
   wc.lpszClassName = L"XRHostWindow";
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-  RegisterClassW(&wc);
+  wc.hIcon = iconBig;
+  wc.hIconSm = iconSmall;
+  RegisterClassExW(&wc);
   int w = rect.right - rect.left, h = rect.bottom - rect.top;
   if (fullscreen) {
     // A selected fullscreen display is a presentation surface: keep it above the panel,
@@ -174,6 +177,8 @@ void Presenter::createWindow(const RECT& rect, bool fullscreen, const wchar_t* t
                             nullptr, nullptr, wc.hInstance, nullptr);
   }
   if (!hwnd_) throw std::runtime_error("CreateWindow failed");
+  if (iconBig) SendMessageW(hwnd_, WM_SETICON, ICON_BIG, (LPARAM)iconBig);
+  if (iconSmall) SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, (LPARAM)iconSmall);
   SetWindowLongPtrW(hwnd_, GWLP_USERDATA, (LONG_PTR)this);
   if (!fullscreen) GetWindowRect(hwnd_, &windowedRect_);
   RECT client{};

@@ -301,6 +301,16 @@ and stay, through every redraw, until the running app reports it. Only a refusal
 - **WHEN** the running host refuses the change
 - **THEN** the control goes back to the run's value once and an error explains why
 
+### Requirement: A desktop window starts with its app icon
+
+The native host SHALL create a desktop app's window with the app's icon (its own, the generated default, or the host's
+built-in blue sphere), handed over at launch, so its taskbar button never shows a blank placeholder first.
+
+#### Scenario: The first frame shows the icon
+
+- **WHEN** a desktop app starts from the panel or from its package
+- **THEN** its taskbar button shows the app's icon from the moment the window appears, before the page loads
+
 ## MODIFIED Requirements
 
 ### Requirement: An open page shows that its panel stopped

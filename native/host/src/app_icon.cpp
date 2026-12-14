@@ -86,22 +86,26 @@ HICON loadIconPixels(const void* bgra, int width, int height, int size) {
   return icon;
 }
 
-std::string applyWindowIcon(HWND hwnd, const std::wstring& path) {
+WindowIcons loadWindowIcons(const std::wstring& path) {
   const int bigSize = GetSystemMetrics(SM_CXICON), smallSize = GetSystemMetrics(SM_CXSMICON);
-  HICON hBig = loadIconFile(path, bigSize), hSmall = loadIconFile(path, smallSize);
-  std::string source = narrow(path);
-  if (!hBig || !hSmall) {
-    if (hBig) DestroyIcon(hBig);
-    if (hSmall) DestroyIcon(hSmall);
+  WindowIcons icons{loadIconFile(path, bigSize), loadIconFile(path, smallSize), narrow(path)};
+  if (!icons.bigIcon || !icons.smallIcon) {
+    if (icons.bigIcon) DestroyIcon(icons.bigIcon);
+    if (icons.smallIcon) DestroyIcon(icons.smallIcon);
     HINSTANCE inst = GetModuleHandleW(nullptr);
-    hBig = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, bigSize, bigSize, 0);
-    hSmall = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, smallSize, smallSize, 0);
-    source = "built-in";
+    icons.bigIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, bigSize, bigSize, 0);
+    icons.smallIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, smallSize, smallSize, 0);
+    icons.source = "built-in";
   }
+  return icons;
+}
+
+std::string applyWindowIcon(HWND hwnd, const std::wstring& path) {
+  const WindowIcons icons = loadWindowIcons(path);
   // Initial icons live as long as the window. Later page favicons replace them dynamically.
-  SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)hBig);
-  SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hSmall);
-  return source;
+  SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)icons.bigIcon);
+  SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)icons.smallIcon);
+  return icons.source;
 }
 
 bool applyWindowIconPixels(HWND hwnd, const void* bgra, int width, int height, HICON& ownedBig, HICON& ownedSmall) {
