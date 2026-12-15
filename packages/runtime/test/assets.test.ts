@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { fileURLToPath } from 'node:url';
 import { assetUrl, APP_ASSETS_FOLDER } from '../src/index.ts';
 import { appAssets, assetFile, assetType, listAppAssets } from '../src/vite/app-assets.mjs';
 
@@ -17,18 +16,15 @@ test('assetUrl resolves a file in the app\'s assets/ folder against the page, th
   assert.throws(() => assetUrl('', 'https://app.local/'), /needs a file/);
 });
 
-async function appFolder(t: Parameters<typeof temporaryDirectory>[0]) {
-  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'app-assets' }));
-  const dir = path.join(root, 'assets');
-  for (const [file, text] of [['models/hand.glb', 'glb'], ['textures/wood.png', 'png'], ['README.md', 'notes'], ['.DS_Store', 'x'], ['hdri/.hidden/a.hdr', 'h']]) {
-    await fs.mkdir(path.dirname(path.join(dir, file)), { recursive: true });
-    await fs.writeFile(path.join(dir, file), text);
-  }
-  return { root, dir };
+// A committed app folder, only read: this package is copied into app workspaces, so its tests use no core-only helper.
+// assets/ holds two shipped files, a note, a hidden file and a file in a hidden folder.
+function appFolder() {
+  const root = fileURLToPath(new URL('./fixtures/app-assets', import.meta.url));
+  return { root, dir: path.join(root, 'assets') };
 }
 
-test('appAssets ships every file of assets/ as dist/assets/, leaves notes and hidden files out and refuses a clash', async (t) => {
-  const { root, dir } = await appFolder(t);
+test('appAssets ships every file of assets/ as dist/assets/, leaves notes and hidden files out and refuses a clash', () => {
+  const { root, dir } = appFolder();
   assert.deepEqual(listAppAssets(dir), ['models/hand.glb', 'textures/wood.png']);
   const plugin = appAssets() as unknown as { configResolved(c: object): void; generateBundle(this: object, o: object, b: Record<string, unknown>): void };
   const logs: string[] = [];
@@ -41,11 +37,11 @@ test('appAssets ships every file of assets/ as dist/assets/, leaves notes and hi
   assert.throws(() => plugin.generateBundle.call({ emitFile() {}, error: (m: string) => { throw new Error(m); } }, {}, { 'assets/models/hand.glb': {} }), /same path as a generated file/);
 });
 
-test('the dev server answers base/assets/<file> from the folder and nothing outside it', async (t) => {
-  const { dir } = await appFolder(t);
+test('the dev server answers base/assets/<file> from the folder and nothing outside it', () => {
+  const { dir } = appFolder();
   assert.equal(assetFile(dir, '/', '/assets/models/hand.glb?import'), path.join(dir, 'models', 'hand.glb'));
   assert.equal(assetFile(dir, '/app/', '/app/assets/textures/wood.png'), path.join(dir, 'textures', 'wood.png'));
-  for (const request of ['/assets/README.md', '/assets/.DS_Store', '/assets/../package.json', '/assets/%2e%2e/package.json', '/assets/missing.glb', '/src/main.tsx', '/assets/']) assert.equal(assetFile(dir, '/', request), null, request);
+  for (const request of ['/assets/README.md', '/assets/.hidden-file', '/assets/../package.json', '/assets/%2e%2e/package.json', '/assets/missing.glb', '/src/main.tsx', '/assets/']) assert.equal(assetFile(dir, '/', request), null, request);
   assert.equal(assetType('a.glb'), 'model/gltf-binary');
   assert.equal(assetType('a.hdr'), 'image/vnd.radiance');
   assert.equal(assetType('a.unknown'), 'application/octet-stream');
