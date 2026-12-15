@@ -2,9 +2,9 @@
 
 ## 1. Manifest declarations and runtime API
 
-- [ ] 1.1 Add the shared app-settings contract, validation and value codec; wire them into manifest checks. Focused tests cover defaults, all three control types, bounds, unsafe and duplicate IDs, invalid stored values, and missing or empty declarations.
-- [ ] 1.2 Reuse the managed read transport in the runtime and expose synchronous get and per-setting subscription with disposal. Focused tests cover precedence, safe launch and stamp round trips, change-only delivery, invalid and repeated snapshots, unsubscribe, stopped polling and unchanged Render behavior.
-- [ ] 1.3 Document the declaration, bounds and opt-in runtime example in `docs/development.md` with a neutral fixture-style example using the same API as the tests.
+- [x] 1.1 Add the shared app-settings contract, validation and value codec; wire them into manifest checks. Focused tests cover defaults, all three control types, bounds, unsafe and duplicate IDs, invalid stored values, and missing or empty declarations.
+- [x] 1.2 Reuse the managed read transport in the runtime and expose synchronous get and per-setting subscription with disposal. Focused tests cover precedence, safe launch and stamp round trips, change-only delivery, invalid and repeated snapshots, unsubscribe, stopped polling and unchanged Render behavior.
+- [x] 1.3 Document the declaration, bounds and opt-in runtime example in `docs/development.md` with a neutral fixture-style example using the same API as the tests.
 
 ## 2. Generic App tab and managed edits
 

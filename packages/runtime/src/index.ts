@@ -14,6 +14,10 @@ import { HostChannel } from './channel.ts';
 import { isAntialiasMode, isRenderScale, RENDER_SCALE, resolveRendering, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
 import { createEyePasses, needsPasses } from './render-passes.ts';
 import { watchAppRendering } from './app-rendering-client.ts';
+import { connectAppSettings, type AppSettings } from './app-settings-client.ts';
+import type { AppSetting } from './app-settings.ts';
+export { connectAppSettings, type AppSettings } from './app-settings-client.ts';
+export { appSettingDeclarationErrors, appSettingValueErrors, resolveAppSettings, appSettingsDocument, appSettingsLaunchParameters, type AppSetting, type AppSettingValue, type AppSettingValues } from './app-settings.ts';
 export { ANTIALIAS_LABELS, ANTIALIAS_MODES, RENDER_SCALE, isAntialiasMode, isRenderScale, renderingChoiceErrors, renderingDocument, renderingLaunchParameters, resolveRendering, type AntialiasMode, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
 export { CLOSE_BUTTON_PARAMETER, closeButtonAvailable, closeButtonLaunchParameters, closeButtonWanted, shellDocument, type ShellChoice } from './close-button.ts';
 import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
@@ -112,6 +116,8 @@ export interface RuntimeOptions {
    * `passes: false`: the app draws its own post-processing, so the runtime only reports the settings (`runtime.rendering`).
    */
   rendering?: RenderingChoice & { passes?: boolean };
+  /** App-owned declarations, as in the project's app.json. */
+  appSettings?: readonly AppSetting[];
   /**
    * `handsOverScene: false` lets the scene's depth occlude the hands (a hand reaching behind an object is hidden by it).
    * Default true: hands are drawn over everything, so fingers are never cut by app geometry. Also `handsObject.overScene`.
@@ -259,6 +265,9 @@ export class Runtime {
   private drawPasses = false;
   private passesGeneration = 0;
   private stopLiveRendering: (() => void) | null = null;
+  /** Effective app-owned parameters, with per-setting live change subscriptions. */
+  get appSettings(): AppSettings { return this.settings; }
+  private readonly settings: ReturnType<typeof connectAppSettings>;
   private readonly mouseButtonListeners = new Set<MouseButtonListener>();
   private readonly mouseButtons = new MouseButtonTracker();
   private lastMouseRay: THREE.Ray | null = null;
@@ -433,6 +442,7 @@ export class Runtime {
     this.handsObject.overScene = options.handsOverScene !== false;
     this.rebuildPasses();
     // A run from the panel follows the app's Render settings while it runs; a package keeps the ones it started with.
+    this.settings = connectAppSettings(options.appSettings, { live: !this.icon });
     if (!this.icon) this.stopLiveRendering = watchAppRendering({ href: typeof location === 'undefined' ? '' : location.href,
       initial: { antialias: this._rendering.antialias, renderScale: this._rendering.renderScale },
       // The app's own settings, for fields the panel leaves unset: its rendering option, then its resolutionScale.
@@ -1368,6 +1378,7 @@ export class Runtime {
     this.componentPointer.clear();
     this.stopLiveCursor?.(); this.stopLiveCursor = null;
     this.stopLiveRendering?.(); this.stopLiveRendering = null; this.renderingListeners.clear();
+    this.settings.dispose();
     this.restoreCursor();
     this.disposeShell();
     disposeObject(this.cursorObject);
