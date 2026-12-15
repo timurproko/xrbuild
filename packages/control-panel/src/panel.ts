@@ -622,7 +622,7 @@ export class Panel {
     });
     this.runner.on('status', (s) => {
       if (this.activeHandSource && s?.handState) this.handRuntimeStates.set(handProviderKey(this.activeHandSource), s.handState);
-      hub.send('status', s);
+      hub.send('status', { ...s, runEpoch: this.runner.state().capture?.epoch });
     });
     this.runner.on('log', (text) => {
       hub.send('run-log', text);
@@ -3087,7 +3087,7 @@ ${target.identity.slug}`;
         captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
         builtUrl: mode === 'built' && this.panelUrl
           ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(m.rendering).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
-        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: selection.display !== 'desktop', cameraView,
+        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: selection.display !== 'desktop', cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],
       });
@@ -3804,10 +3804,14 @@ ${target.identity.slug}`;
         const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
         const preset = await this.handsPreset(new URL(req.url!, 'http://localhost').searchParams.get('presetId') ?? undefined), state = preset.state;
         const selected = selectedHandProvider(state, registry, 'native');
+        const runningHands = isRunHandsId(preset.id) ? this.requireRunHands(preset.id) : null;
+        const run = this.runner.state();
+        const handState = runningHands && run.projectId === runningHands.context.projectId && run.handPresetId === runningHands.context.presetId
+          ? run.status?.handState ?? null : null;
         sendJson(res, 200, { ...registry, providers: registry.providers.map(p => ({ ...p, runtimeState: this.handRuntimeStates.get(handProviderKey(p)) ?? null })), registryRevision: registry.revision, selected: selected.key, initial: selected.initial, revision: state.revision,
-          presetId: preset.id, presetProblem: 'problem' in preset ? preset.problem ?? null : null, choiceRequired: !selected.key, applies: isRunHandsId(preset.id) ? 'runtime' : 'next-launch',
-          runtime: isRunHandsId(preset.id), runningApp: isRunHandsId(preset.id) ? this.requireRunHands(preset.id).context : null,
-          drawing: isRunHandsId(preset.id) ? this.requireRunHands(preset.id).drawing : null,
+          presetId: preset.id, presetProblem: 'problem' in preset ? preset.problem ?? null : null, choiceRequired: !selected.key, applies: runningHands ? 'runtime' : 'next-launch',
+          runtime: !!runningHands, runningApp: runningHands?.context ?? null, handState,
+          drawing: runningHands?.drawing ?? null,
           profile: state.profile, appearanceDefaults: HAND_APPEARANCE_DEFAULTS, ...this.handsDelivery(preset.id) });
         return true;
       }

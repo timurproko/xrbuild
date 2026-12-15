@@ -23,6 +23,7 @@ import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
 import { runPresetStore, mountRunPresets, runValues } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
+import { handPresetReadiness, handPresetBadge } from './hand-preset-status.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
@@ -2028,33 +2029,25 @@ document.addEventListener('click', (event) => {
 
 const appInputs = m => logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]);
 
-/** Readiness of one Hands preset, as its mesh layer reports it on the Hands page (Ready, Prerequisite, Unavailable). */
-function handPresetReadiness(snapshot) {
-  const selected = snapshot?.choice?.selected;
-  if (snapshot?.problem) return { label: 'Needs attention', tone: 'err', tip: snapshot.problem };
-  if (!selected || snapshot.choice.enabled === false) return { label: 'Ready', tone: 'neutral', tip: 'Hand tracking is ready for this preset' };
-  const plugin = snapshot.plugins?.find(p => p.owner === selected.owner && p.id === selected.id);
-  if (plugin?.setup && (plugin.needsSetup || plugin.setupNeeded)) return { label: 'Prerequisite', tone: 'busy', tip: `Install ${plugin.label}'s prerequisites on the Hands page (Mesh tab)` };
-  if (!plugin?.available) return { label: 'Unavailable', tone: 'err', tip: `${plugin?.label ?? selected.id} is not installed or enabled` };
-  // While the preset runs, the badge follows its mesh layer like the Hands page: Preparing, Starting, Running, Failed.
-  const d = snapshot.delivery;
-  if (d && d.owner === selected.owner && d.id === selected.id && d.phase !== 'Stopped') {
-    if (d.phase === 'Failed') return { label: 'Failed', tone: 'err', tip: d.reason || `${plugin.label} could not be applied` };
-    if (d.phase === 'Preparing') {
-      const percent = Number.isFinite(d.progress) && d.progress >= 0 && d.progress <= 1 ? ` ${Math.round(d.progress * 100)}%` : '';
-      return { label: `Preparing${percent}`, tone: 'busy', tip: `${plugin.label} is preparing` };
-    }
-    if (d.phase === 'Ready' && Number.isSafeInteger(d.appliedGeneration) && d.requestedGeneration > 0 && d.appliedGeneration === d.requestedGeneration) return { label: 'Running', tone: 'ok', tip: `${plugin.label} is running` };
-    return { label: 'Starting', tone: 'busy', tip: `${plugin.label} is starting` };
-  }
-  if (snapshot.running) return { label: 'Starting', tone: 'busy', tip: `${plugin.label} is starting` };
-  return { label: 'Ready', tone: 'neutral', tip: `${plugin.label} is ready for this preset` };
-}
 const handPresetStatus = new Map();
-const presetStatusHtml = id => {
-  const status = handPresetStatus.get(id)?.value;
-  return `<span class="state ${status?.tone ?? 'neutral'}" data-hands-preset-status="${esc(id)}" ${status ? `data-tooltip="${esc(status.tip)}"` : 'hidden'}>${esc(status?.label ?? '')}</span>`;
+const currentHandPresetBadge = (id, projectId) => handPresetBadge(handPresetStatus.get(id)?.value, state.run, projectId, id);
+const presetStatusHtml = (id, projectId) => {
+  const status = currentHandPresetBadge(id, projectId);
+  return `<span class="state ${status?.tone ?? 'neutral'}" data-hands-preset-status="${esc(id)}" data-hands-project="${esc(projectId)}" ${status?.label ? `data-tooltip="${esc(status.tip)}"` : 'hidden'}>${esc(status?.label ?? '')}</span>`;
 };
+function syncHandPresetBadges(id) {
+  for (const badge of document.querySelectorAll('[data-hands-preset-status]')) {
+    const presetId = badge.dataset.handsPresetStatus;
+    if (id !== undefined && presetId !== id) continue;
+    const status = currentHandPresetBadge(presetId, badge.dataset.handsProject);
+    const text = status?.label ?? '';
+    if (badge.textContent !== text) badge.textContent = text;
+    if (badge.hidden !== !text) badge.hidden = !text;
+    const classes = `state ${status?.tone ?? 'neutral'}${badge.classList.contains('is-overflow') ? ' is-overflow' : ''}`;
+    if (badge.className !== classes) badge.className = classes;
+    if (status?.tip && badge.dataset.tooltip !== status.tip) badge.dataset.tooltip = status.tip;
+  }
+}
 /** Reads a preset's readiness at most every few seconds; renders reuse the last value so the badge never flickers. */
 function refreshHandPresetStatus(id) {
   const entry = handPresetStatus.get(id);
@@ -2064,17 +2057,13 @@ function refreshHandPresetStatus(id) {
   void api('GET', `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`).then(snapshot => ({ ...handPresetReadiness(snapshot), packageSupport: snapshot.packageSupport ?? null }), () => ({ ...entry?.value, packageSupport: null })).then(value => {
     if (handPresetStatus.get(id) !== request) return;
     handPresetStatus.set(id, { value, at: Date.now(), pending: false });
-    for (const badge of document.querySelectorAll('[data-hands-preset-status]')) {
-      if (badge.dataset.handsPresetStatus !== id) continue;
-      badge.hidden = !value?.label; badge.textContent = value?.label ?? ''; badge.className = `state ${value?.tone ?? 'neutral'}${badge.classList.contains('is-overflow') ? ' is-overflow' : ''}`;
-      if (value?.tip) badge.dataset.tooltip = value.tip;
-    }
+    syncHandPresetBadges(id);
     const p = selected();
     if (JSON.stringify(value.packageSupport) !== JSON.stringify(entry?.value?.packageSupport) && p?.manifest && projectSurface(p) === 'build' && appHandPresetId(p, p.manifest) === id) renderDetail(true);
   });
 }
 
-// The preset badge follows the live mesh state (Preparing, Running ...): re-read it while it is on screen.
+// Refresh preset and mesh diagnostics while visible. Native tracking updates separately from the live run stream.
 setInterval(() => {
   if (document.hidden) return;
   for (const badge of document.querySelectorAll('[data-hands-preset-status]')) refreshHandPresetStatus(badge.dataset.handsPresetStatus);
@@ -3670,7 +3659,7 @@ function renderDetail(force = false) {
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
-  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId)}${moreChipHtml()}${handsInUseHtml()}</span>` : '' })}</div></div>` : '';
+  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId, p.id)}${moreChipHtml()}${handsInUseHtml()}</span>` : '' })}</div></div>` : '';
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). DEBUG shows where
   // the selected platform declares the overlay (platform-declarations.js) and the Debug module is installed.
   const debugApplies = features.includes('debug');
@@ -4419,6 +4408,7 @@ function renderRun() {
   if (runState) setRunStatus(runState, lifecycleStatusLabel(r?.phase, { startedMs: r?.startedMs, pageFps: s?.pageFps, paused: r?.paused }));
   renderStatsDock(running ? s : null);
   syncRunDot();
+  syncHandPresetBadges();
 }
 // The app error note opens the console's Logs on its errors.
 $('#run-note').addEventListener('click', () => { if ($('#run-note').classList.contains('app-error')) activity.show('log', { levels: ['err'] }); });
@@ -5838,8 +5828,11 @@ function connect() {
     lockSavedSettingsWhileRunning(selected());
   });
   on('status', (s) => {
+    // Host status is asynchronous; evidence from a retired run must not affect the new run.
+    if (s.runEpoch && state.run?.capture?.epoch !== s.runEpoch) return;
     const wasUp = state.status?.pageFps != null;
     state.status = s;
+    if (s.runEpoch) state.run = { ...state.run, status: s };
     // When the app began drawing steadily; a gap in frames starts the wait again.
     if (!(s.pageFps > 0)) state.statsSince = null;
     else state.statsSince ??= performance.now();

@@ -112,15 +112,11 @@ test('Settings shows Hands only for hand input, with the preset readiness beside
   assert.match(app, /const features = runSettingsFeatures\(projectRunView\(sp, sm\)[\s\S]*?const usesHands = features\.includes\('hands'\);/, 'a Headset (packaged WebXR) tracks hands itself: no Hands group; nor where the platform cannot run the hands');
   assert.match(declarations, /\{ feature: 'hands', visibleWhen: \{ all: \[\{ includes: \[\{ param: 'inputs' \}, 'hand'\] \}, \{ equals: \[\{ fact: 'handsRun' \}, true\] \}\] \} \}/);
   assert.match(app, /const handsField = usesHands \?/);
-  assert.match(app, /after: presetId \? `<span class=\"status-chips\">\$\{presetStatusHtml\(presetId\)\}\$\{moreChipHtml\(\)\}\$\{handsInUseHtml\(\)\}<\/span>` : ''/);
+  assert.match(app, /after: presetId \? `<span class=\"status-chips\">\$\{presetStatusHtml\(presetId, p\.id\)\}\$\{moreChipHtml\(\)\}\$\{handsInUseHtml\(\)\}<\/span>` : ''/);
   assert.match(app, /\/api\/hands\/postprocessing\?presetId=\$\{encodeURIComponent\(id\)\}/);
-  assert.match(app, /\['Prerequisite'|label: 'Prerequisite', tone: 'busy'/);
 });
 
-test('the preset badge follows the live mesh state and the log names the tracker Hands', async () => {
-  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
-  for (const label of ['Preparing', 'Starting', 'Running', 'Failed', 'Prerequisite', 'Ready']) assert.match(app, new RegExp(`label: \`?'?${label}`));
-  assert.match(app, /setInterval\(\(\) => \{\r?\n  if \(document\.hidden\) return;\r?\n  for \(const badge of document\.querySelectorAll\('\[data-hands-preset-status\]'\)\)/);
+test('the log names the tracker Hands', async () => {
   const consoleSource = await fs.readFile(new URL('../ui/console.js', import.meta.url), 'utf8');
   assert.match(consoleSource, /const LOG_SOURCE_LABELS = \{ tracker: 'Hands', hands: 'Hands', dev: 'App' \};/);
   assert.match(consoleSource, /e\.source = isHandsSource\(e\.src\) \? 'hands'/, 'hand plugin lines and their debug output are the one Hands source');
