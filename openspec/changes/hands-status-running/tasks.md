@@ -7,4 +7,4 @@
 
 ## 2. Design status gallery
 
-- [ ] 2.1 Add the Hands preset Ready and Running example to the shared status catalog using existing styles. Check the gallery example and attach matched, neutral before/after Apps screenshots saved under ignored `.artifacts/`.
+- [x] 2.1 Add the Hands preset Ready and Running example to the shared status catalog using existing styles. Check the gallery example and attach matched, neutral before/after Apps screenshots saved under ignored `.artifacts/`.
