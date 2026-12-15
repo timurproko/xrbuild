@@ -4,9 +4,11 @@ import net from 'node:net';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {fixture,state,action,until} from './fixture.mjs';
 import {requestOwner,main,waitForSetupPage} from '../bootstrap.mjs';
-import {probePanel} from '../runtime.mjs';
+import {probePanel, selectedTarget} from '../runtime.mjs';
+import {CURRENT_SUFFIX, defaultDevSnapshotRoot} from '../selection.mjs';
 
 test('missing packages show a session before work; success verifies destination and replays without reinstall',async t=>{
   const f=fixture(t);let installs=0,starts=0,ready=false;
@@ -21,6 +23,43 @@ test('ready core and responsive exact panel skip installer and unnecessary setup
   const c=await f.coordinator({probe:async()=>({state:ready?'matching':'free'}),install:()=>{throw Error('unexpected install');},start:()=>{calls++;ready=true;return {};}});
   assert.equal((await c.register(f.target)).kind,'panel');assert.equal(calls,1);
   assert.equal((await c.register(f.target)).kind,'panel');assert.equal(calls,1);
+});
+test('repository shortcut observes first publication and reopens only its selected development child',async t=>{
+  const f=fixture(t);f.install();
+  const home=path.join(f.root,'dev-home');t.mock.method(os,'homedir',()=>home);
+  const group=defaultDevSnapshotRoot(f.root), receipt=group+CURRENT_SUFFIX;
+  const selected=group+'.g-00000000-0000-4000-8000-000000000001';
+  const other=path.join(path.dirname(group),'other-00000000.g-00000000-0000-4000-8000-000000000002');
+  let workspace, projects, starts=0, quits=0;
+  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'xrb-control-panel',repo:f.root,workspace,projects})));
+  await new Promise(r=>listener.listen(0,'127.0.0.1',r));
+  f.cleanup(async()=>{listener.closeAllConnections();await new Promise(r=>listener.close(r));});
+  const args=['--workspace=.xrbuild','--shortcut-launch=repository'];
+  const target=selectedTarget(f.root,args,{XRB_DEV_SOURCE:path.join(f.root,'source'),XRB_PANEL_PORT:String(listener.address().port)});
+  const probe=()=>probePanel(target,f.root,1500,async()=>holder);
+  assert.equal(target.development,true);assert.equal(fs.existsSync(receipt),false);
+  const c=await f.coordinator({
+    probe:()=>workspace?probe():{state:'free'},
+    quit:()=>{quits++;throw Error('must not quit a matching child');},
+    start:()=>{
+      starts++;assert.equal(fs.existsSync(receipt),false);
+      workspace=projects=path.join(selected,'workspace');fs.mkdirSync(workspace,{recursive:true});
+      fs.writeFileSync(receipt,JSON.stringify({version:1,current:path.basename(selected)}));return {};
+    },
+  });
+  const opened=await c.register(target);
+  assert.equal(opened.kind,'panel');assert.equal(starts,1);
+  assert.equal((await requestOwner(c.pipe,target,f.root,async()=>true)).kind,'panel');
+  assert.equal(starts,1);assert.equal(quits,0);
+  workspace=projects=path.join(other,'workspace');fs.mkdirSync(workspace,{recursive:true});
+  assert.equal((await probe()).state,'xrb-other','another group with the same core is not a match');
+  workspace=projects=path.join(group,'workspace');fs.mkdirSync(workspace,{recursive:true});
+  assert.equal((await probe()).state,'xrb-other','a previous plain snapshot is not the selected copy');
+  fs.unlinkSync(receipt);
+  assert.equal((await probe()).state,'matching','legacy layout remains reopenable without a receipt');
+  fs.writeFileSync(receipt,JSON.stringify({version:1,current:path.basename(other)}));
+  assert.equal((await probe()).state,'selection-unavailable');
+  assert.equal(quits,0);
 });
 test('A to B to A revalidates ready sessions through IPC and still releases the idle coordinator',async t=>{
   const f=fixture(t);f.install();let occupant=null,starts=0,quits=0;

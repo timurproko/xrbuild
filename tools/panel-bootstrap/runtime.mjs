@@ -8,7 +8,7 @@ import {createRequire} from 'node:module';
 import {spawn, execFile} from 'node:child_process';
 import {StringDecoder} from 'node:string_decoder';
 import {windowsListenerQuery} from './windows-listeners.mjs';
-import {automaticDevLaunch} from './selection.mjs';
+import {automaticDevLaunch, defaultDevSnapshotRoot, sameName, selectedDevWorkspace} from './selection.mjs';
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export function canonical(value) {
@@ -31,20 +31,24 @@ export function selectedTarget(root, args = [], env = process.env) {
   if (args.some(a => a !== '--open' && a !== '--auto-workspace' && !['--workspace=', '--projects=', '--shortcut-launch='].some(p => a.startsWith(p)))) throw Error('Unsupported shortcut argument');
   if (args.includes('--auto-workspace') && explicit) throw Error('Auto mode cannot select an explicit workspace');
   const development = automaticDevLaunch(root, args, env);
-  if (development) return {mode, workspace: development.workspace, projects: development.workspace, port: development.port, explicit: true};
+  if (development) return {mode, workspace: development.workspace, projects: development.workspace, port: development.port, explicit: true, development: true};
   const workspace = path.resolve(root, explicit || env.XRB_HOME || path.join(env.USERPROFILE || os.homedir(), '.xrbuild'));
   const projectRoot = path.resolve(root, projects || env.XRB_PROJECTS_HOME || workspace);
   const port = Number(env.XRB_PANEL_PORT) || (explicit || projects || env.XRB_PROJECTS_HOME ? 5181 : 5180);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid panel port');
   return {mode, workspace, projects: projectRoot, port, explicit: !!explicit};
 }
-export function validateTarget(t) {
+export function validateTarget(t, root) {
   if (!t || !['user', 'repository', 'auto'].includes(t.mode) || typeof t.explicit !== 'boolean'
       || !Number.isInteger(t.port) || t.port < 1 || t.port > 65535
       || ![t.workspace, t.projects].every(v => typeof v === 'string' && v.length < 4096 && !/[\0\r\n]/.test(v) && path.isAbsolute(v))) throw Error('Invalid launch selection');
-  return {mode:t.mode, workspace:t.workspace, projects:t.projects, port:t.port, explicit:t.explicit};
+  if (t.development !== undefined) {
+    const expected = path.join(defaultDevSnapshotRoot(root), 'workspace');
+    if (t.development !== true || t.mode !== 'repository' || !t.explicit || ![t.workspace, t.projects].every(v => sameName(path.resolve(v), expected))) throw Error('Invalid development launch selection');
+  }
+  return {mode:t.mode, workspace:t.workspace, projects:t.projects, port:t.port, explicit:t.explicit, ...(t.development ? {development:true} : {})};
 }
-export function targetKey(t) { return JSON.stringify([canonical(t.workspace), canonical(t.projects), t.port, t.mode, t.explicit]); }
+export function targetKey(t) { return JSON.stringify([canonical(t.workspace), canonical(t.projects), t.port, t.mode, t.explicit, !!t.development]); }
 export function supportedRuntime(features = process.features) {
   if (!features.typescript) throw Error('XR Build needs Node.js with built-in TypeScript support (22.18+ or current LTS). Install a supported Node.js, then retry.');
 }
@@ -183,9 +187,17 @@ export async function probePanel(target, root, timeout = 1500, holder = portHold
           const p = JSON.parse(bytes);
           const panel = res.statusCode === 200 && p.app === 'xrb-control-panel'
             && [p.repo, p.workspace, p.projects].every(v => typeof v === 'string' && path.isAbsolute(v));
-          const match = panel && canonical(p.repo) === canonical(root) && canonical(p.workspace) === canonical(target.workspace)
-            && canonical(p.projects) === canonical(target.projects);
-          finish(panel ? {state:match ? 'matching' : 'xrb-other', repo:p.repo, workspace:p.workspace, projects:p.projects} : {state:'foreign'});
+          if (!panel) return finish({state:'foreign'});
+          let matchesPaths = false;
+          if (canonical(p.repo) === canonical(root)) {
+            if (target.development) {
+              let workspace;
+              try { workspace = selectedDevWorkspace(defaultDevSnapshotRoot(root)); }
+              catch (error) { return finish({state:'selection-unavailable', reason:error.message}); }
+              matchesPaths = !!workspace && [p.workspace, p.projects].every(v => sameName(path.resolve(v), workspace));
+            } else matchesPaths = canonical(p.workspace) === canonical(target.workspace) && canonical(p.projects) === canonical(target.projects);
+          }
+          finish({state:matchesPaths ? 'matching' : 'xrb-other', repo:p.repo, workspace:p.workspace, projects:p.projects});
         } catch { finish({state:'foreign'}); }
       });
     });

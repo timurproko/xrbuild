@@ -22,7 +22,8 @@ export function startPanel(root, target, log, env = process.env) {
   if (target.explicit) args.push(`--workspace=${target.workspace}`, `--projects=${target.projects}`);
   if (target.mode === 'auto') args.push('--auto-workspace');
   const child = spawn(process.execPath, args, {cwd:root, detached:true, windowsHide:true, stdio:'ignore', env:{...env,
-    XRB_HOME:target.workspace, XRB_PROJECTS_HOME:target.projects, XRB_PANEL_PORT:String(target.port), XRB_CORE:root, XRB_STARTUP_LOG:log.file}});
+    ...(target.development ? {} : {XRB_HOME:target.workspace, XRB_PROJECTS_HOME:target.projects}),
+    XRB_PANEL_PORT:String(target.port), XRB_CORE:root, XRB_STARTUP_LOG:log.file}});
   child.on('error', error => log.write(`Panel process could not start: ${error.message}`));
   child.unref(); return child;
 }
@@ -99,6 +100,7 @@ export async function createCoordinator(options = {}) {
   async function freePort(s, found, confirmed) {
     if (confirmed && !sameOccupant(confirmed, found)) throw Error('The port holder changed while you were deciding. Retry to check it again; no process was stopped.');
     if (found.state === 'free' || found.state === 'matching') return true;
+    if (found.state === 'selection-unavailable') throw Error(`Cannot verify the selected development snapshot: ${found.reason}. No process was stopped.`);
     if (found.state === 'foreign') {
       if (!confirmed) return ask(s, found, `Port ${s.target.port} is used by ${found.holder?.name || 'an unidentified program'} (process ${found.holder?.pid ?? 'unknown'}). Stopping it may interrupt its work.`);
       await deps.stop(s.target.port, found.holder);
@@ -178,7 +180,7 @@ export async function createCoordinator(options = {}) {
     return s.promise;
   }
   function session(target) {
-    target = validateTarget(target); const key = targetKey(target); clearTimeout(closeTimer);
+    target = validateTarget(target, root); const key = targetKey(target); clearTimeout(closeTimer);
     let s = sessions.get(key);
     if (!s) {
       if (sessions.size >= 16) throw Error('Too many startup destinations; close the other setup windows first.');

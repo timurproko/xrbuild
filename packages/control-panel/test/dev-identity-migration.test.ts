@@ -55,6 +55,21 @@ test('migration commits a private verified independent copy before deletion', as
   assert.equal(await fs.readFile(path.join(reference.entries, reference.entryName('com.example.app')!, 'android.keystore'), 'utf8'), 'key-one');
 });
 
+test('a held migration receipt is not required for durable key preservation', async t => {
+  const f = await fixture(t), root = await f.sandbox('held', isolated, { 'com.example.app': pair('held-key') });
+  const receipt = path.join(root, MIGRATION_RECEIPT), lineage = developmentLineage(root);
+  await fs.writeFile(receipt, 'original receipt');
+  const rename = fs.rename.bind(fs);
+  t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (to === receipt) throw Object.assign(new Error('held migration receipt'), { code: 'EPERM' });
+    return rename(from, to);
+  });
+  const [{ ref }] = (await preserveLegacyDevIdentities(root, f.home, lineage, { restrict: f.restrict, writeReceipt: false })).entries;
+  assert.equal((await readDevelopmentIdentityIndex(f.store)).lineages[lineage]['com.example.app'], ref);
+  assert.equal(await fs.readFile(path.join(f.store, 'entries', ref, 'android.keystore'), 'utf8'), 'held-key');
+  assert.equal(await fs.readFile(receipt, 'utf8'), 'original receipt');
+});
+
 test('aliases and unknown files are refused before any secret is read or committed', async t => {
   const f = await fixture(t), lineage = developmentLineage(path.join(f.base, 's'));
   const linked = await f.sandbox('linked', isolated, { 'com.example.app': pair('key') });
