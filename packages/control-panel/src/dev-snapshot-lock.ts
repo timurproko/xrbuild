@@ -1,4 +1,5 @@
-// One launch/refresh/cleanup lease per exact sandbox group. A dead wrapper alone is never proof a child is gone.
+// Lease the stable group path, never a physical generation. Legacy wrappers contend on the same .lock sibling.
+// A dead wrapper alone is never proof a child is gone.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';

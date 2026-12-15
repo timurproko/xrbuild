@@ -223,8 +223,9 @@ pnpm install --frozen-lockfile
 pnpm panel:dev --open
 ```
 
-The first launch creates the copy in `~/.xrbuild-dev/<checkout-folder>-<hash>` and builds what it lacks, which can
-take about ten minutes; later launches reuse it with its settings. The panel opens on `http://127.0.0.1:5192`. If
+The first launch creates a uniquely named copy in `~/.xrbuild-dev/<checkout-folder>-<hash>.g-<id>` and builds what it
+lacks, which can take about ten minutes. A small receipt selects the current copy; later launches reuse it with its
+settings. `--refresh` prepares and selects a new copy without moving the previous one. The panel opens on `http://127.0.0.1:5192`. If
 that port is in use, the launcher stops nothing and exits; when the panel there already serves the same copy, use it.
 Starting `packages/control-panel/src/server.ts` directly is not the same: it creates no copy and serves only the
 workspace it is given, so an empty folder shows only the bundled apps. See

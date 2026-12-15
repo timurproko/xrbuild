@@ -224,14 +224,24 @@ test('new development allocation can retry a failed first generation but not rep
 });
 
 test('a sandbox receipt binds one identity home and refuses another', async t => {
-  const f = await fixture(t), source = path.join(f.base, 'source'), core = path.join(f.base, 'core'), root = path.join(f.base, 'sandbox'), sourceUserRoot = path.join(f.base, 'runtimes');
+  const base = await fs.realpath(await temporaryDirectory(t, { prefix: 'dev-binding' }));
+  const source = path.join(base, 'source'), core = path.join(base, 'core'), root = path.join(base, 'sandbox'), sourceUserRoot = path.join(base, 'runtimes');
   await fs.mkdir(path.join(source, 'plugins'), { recursive: true }); await fs.mkdir(core); await fs.mkdir(sourceUserRoot);
-  const identityHome = path.join(f.base, 'home');
-  await prepareDevSnapshot({ core, source, root, sourceUserRoot, identityHome });
-  const receipt = JSON.parse(await fs.readFile(path.join(root, 'snapshot.json'), 'utf8'));
-  assert.deepEqual(receipt.identityStore, { root: developmentIdentityRoot(identityHome), lineage: developmentLineage(root) });
-  await prepareDevSnapshot({ core, source, root, sourceUserRoot, identityHome });
-  await assert.rejects(prepareDevSnapshot({ core, source, root, sourceUserRoot, identityHome: path.join(f.base, 'other-home') }), /bound to another development identity home/);
+  const identityHome = path.join(base, 'home'), store = developmentIdentityRoot(identityHome), restrict: PrivateRestriction = async () => {};
+  await openDevelopmentStore(identityHome, { restrict });
+  const options = { core, source, root, sourceUserRoot, identityHome };
+  const first = await prepareDevSnapshot(options);
+  const receipt = JSON.parse(await fs.readFile(path.join(first.root, 'snapshot.json'), 'utf8'));
+  assert.deepEqual(receipt.identityStore, { root: store, lineage: developmentLineage(root) });
+  const firstRef = await issueDevelopmentIdentityStore({ XRB_DEV_SNAPSHOT: first.root, [DEV_IDENTITY_ENV]: store }, { restrict });
+  assert.ok(firstRef?.available);
+  const entry = await firstRef.allocate('com.example.app');
+  const second = await prepareDevSnapshot({ ...options, refresh: true });
+  const ref = await issueDevelopmentIdentityStore({ XRB_DEV_SNAPSHOT: second.root, [DEV_IDENTITY_ENV]: store }, { restrict });
+  assert.ok(ref?.available);
+  assert.equal(await ref.allocate('com.example.app'), entry);
+  assert.equal((await issueDevelopmentIdentityStore({ XRB_DEV_SNAPSHOT: first.root, [DEV_IDENTITY_ENV]: store }, { restrict }))?.available, false, 'a retired copy cannot issue a child reference');
+  await assert.rejects(prepareDevSnapshot({ ...options, identityHome: path.join(base, 'other-home') }), /bound to another development identity home/);
 });
 
 test('a repeated interrupted reset retains its anti-resurrection epoch and recovers explicitly', async t => {

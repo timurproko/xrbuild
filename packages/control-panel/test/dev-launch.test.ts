@@ -7,6 +7,7 @@ import { automaticDevLaunch, defaultDevSnapshotRoot, devWorkspaceSource } from '
 import { selectedTarget } from '@xr-build/panel-bootstrap';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
+import { readSnapshotSelection } from '../src/dev-snapshot-layout.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
@@ -106,7 +107,9 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
     assert.fail(output);
   };
   try {
-    const first = await wait(), snapshot = path.join(defaultDevSnapshotRoot(f.core, home), 'workspace');
+    const first = await wait(), selection = readSnapshotSelection(current);
+    assert.ok(selection?.current.startsWith(path.basename(current) + '.g-'));
+    const generation = path.join(managed, selection.current), snapshot = path.join(generation, 'workspace');
     assert.equal(first.workspace, snapshot); assert.equal(first.projects, snapshot);
     assert.notEqual(first.pid, child.pid, 'the original entry owns the development wrapper, not the panel child');
     assert.equal(await fs.readFile(path.join(snapshot, 'plugins/fixture/xrb-plugin.json'), 'utf8'), manifest);
@@ -129,7 +132,7 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
     assert.ok(await gone(`${current}.backup-1-0000aaaa`), 'an older backup expires at this successful start');
     assert.ok(await fs.lstat(path.join(unknown, 'workspace')).then(() => true), 'an unattributable group stays');
     assert.match(output, /unknown-0000000c has no recorded owning checkout/);
-    assert.equal(JSON.parse(await fs.readFile(path.join(current, 'snapshot.json'), 'utf8')).worktree, await fs.realpath(f.core), 'the launch adopted its owner');
+    assert.equal(JSON.parse(await fs.readFile(path.join(generation, 'snapshot.json'), 'utf8')).worktree, await fs.realpath(f.core), 'the launch recorded its owner');
   } finally {
     await fetch(origin + '/api/quit', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' }).catch(() => {});
     await exited;

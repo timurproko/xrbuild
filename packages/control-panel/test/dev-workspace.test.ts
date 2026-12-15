@@ -14,6 +14,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { privateSigningPath } from '../src/private-signing-path.ts';
+import { CURRENT_SUFFIX, readSnapshotSelection } from '../src/dev-snapshot-layout.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
@@ -37,6 +38,9 @@ test('snapshot copies plugins, native output, settings and projects without Git/
   const f = await fixture(t), stamp = await devPluginStamp(f.source);
   const counts: number[] = [], phases: number[] = [];
   const snapshot = await prepareDevSnapshot({ ...f.options, progress: files => counts.push(files), phase: at => phases.push(at) });
+  assert.notEqual(snapshot.root, f.root);
+  assert.equal(readSnapshotSelection(f.root)?.current, path.basename(snapshot.root));
+  await assert.rejects(fs.access(f.root), { code: 'ENOENT' });
   assert.deepEqual(phases, [1, 2], 'the workspace (with its quick check) and prepared runtimes are real preparation phases');
   // One call per copied file, counting up: the preparing page shows the latest.
   assert.ok(counts.length >= 3);
@@ -145,6 +149,7 @@ test('relaunch reuses unchanged plugin files and settings without copying', asyn
   const before = await fs.stat(binary);
   const reuse = await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) });
   assert.equal(reuse.reused, true); assert.equal(reuse.stale, false);
+  assert.equal(reuse.root, first.root);
   assert.ok(lines.some(line => /plugin code unchanged/.test(line)));
   const after = await fs.stat(binary);
   assert.equal(after.ino, before.ino); assert.equal(after.mtimeMs, before.mtimeMs);
@@ -193,7 +198,7 @@ test('changed source plugin preferences warn and keep development preferences un
 
 test('a snapshot made before plugin code tracking adopts current plugin code on its next launch', async t => {
   const f = await fixture(t);
-  const first = await prepareDevSnapshot(f.options), receiptFile = path.join(f.root, 'snapshot.json');
+  const first = await prepareDevSnapshot(f.options), receiptFile = path.join(first.root, 'snapshot.json');
   const { pluginCode: _code, pluginSettings: _settings, ...legacy } = JSON.parse(await fs.readFile(receiptFile, 'utf8'));
   await fs.writeFile(receiptFile, JSON.stringify(legacy));
   await fs.writeFile(path.join(first.workspace, 'plugins/tracker/bin/provider.dll'), 'old plugin code');
@@ -204,15 +209,77 @@ test('a snapshot made before plugin code tracking adopts current plugin code on 
   assert.ok(!lines.some(line => /WARNING/.test(line)));
 });
 
-test('explicit refresh adopts source while retaining previous development settings in a backup', async t => {
+test('refresh succeeds even when the previous generation cannot be renamed', async t => {
   const f = await fixture(t), first = await prepareDevSnapshot(f.options);
   await fs.writeFile(path.join(first.workspace, 'xrb-plugins.json'), 'recoverable edit');
   await f.write('plugins/tracker/revision.txt', 'new revision');
-  const refreshed = await prepareDevSnapshot({ ...f.options, refresh: true });
-  assert.ok(refreshed.backup);
+  const rename = fs.rename.bind(fs);
+  t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (from === first.root || to === first.root) throw Object.assign(new Error('held generation'), { code: 'EPERM' });
+    // Reject any attempt to rename a whole snapshot, including the candidate.
+    assert.ok(!(await fs.lstat(from)).isDirectory(), `unexpected directory rename: ${from}`);
+    return rename(from, to);
+  });
+  const before = await fs.stat(first.root);
+  const refreshed = await prepareDevSnapshot({ ...f.options, refresh: true, invocation: 'refresh' });
+  assert.equal(refreshed.backup, first.root);
+  assert.notEqual(refreshed.root, first.root);
+  assert.equal((await fs.stat(first.root)).ino, before.ino);
+  assert.deepEqual(readSnapshotSelection(f.root), { version: 1, current: path.basename(refreshed.root), backup: { name: path.basename(first.root), invocation: 'refresh' } });
   assert.equal(await fs.readFile(path.join(refreshed.backup!, 'workspace/xrb-plugins.json'), 'utf8'), 'recoverable edit');
   assert.equal(await fs.readFile(path.join(refreshed.workspace, 'plugins/tracker/revision.txt'), 'utf8'), 'new revision');
   assert.match(await fs.readFile(path.join(refreshed.workspace, 'xrb-plugins.json'), 'utf8'), /quality/);
+});
+
+test('legacy layout is adopted in place and becomes the refresh backup without copying again', async t => {
+  const f = await fixture(t), workspace = path.join(f.root, 'workspace'), home = path.join(f.root, 'home');
+  const code = await devPluginStamp(f.source, 'code'), settings = await devPluginStamp(f.source, 'settings');
+  const backup = { name: 'snapshot.backup-1-0000aaaa', invocation: 'legacy' };
+  await fs.mkdir(workspace, { recursive: true }); await fs.mkdir(home);
+  await fs.writeFile(path.join(workspace, 'local.txt'), 'legacy development edit');
+  await fs.writeFile(path.join(f.root, 'snapshot.json'), JSON.stringify({ version: 1, source: await fs.realpath(f.source), sourceUserRoot: await fs.realpath(f.sourceUserRoot), signingFileIsolation: 1, packageMetadata: 1, embeddedProjects: 1, pluginCode: code, pluginSettings: settings, backup }));
+  const copies: number[] = [];
+  const reused = await prepareDevSnapshot({ ...f.options, progress: n => copies.push(n) });
+  assert.equal(reused.root, f.root); assert.equal(reused.reused, true); assert.deepEqual(copies, []);
+  assert.equal(await fs.readFile(path.join(reused.workspace, 'local.txt'), 'utf8'), 'legacy development edit');
+  assert.deepEqual(readSnapshotSelection(f.root), { version: 1, current: path.basename(f.root), backup });
+  const refreshed = await prepareDevSnapshot({ ...f.options, refresh: true });
+  assert.equal(refreshed.backup, f.root);
+  assert.equal(await fs.readFile(path.join(workspace, 'local.txt'), 'utf8'), 'legacy development edit');
+  assert.notEqual(refreshed.root, f.root);
+});
+
+for (const mode of ['copy', 'runtime', 'publication'] as const) test(`failed ${mode} leaves selection and recovery metadata unchanged`, async t => {
+  const f = await fixture(t), pointer = f.root + CURRENT_SUFFIX;
+  if (mode === 'runtime') {
+    await assert.rejects(prepareDevSnapshot({ ...f.options, prepareRuntime: async candidate => {
+      assert.equal(readSnapshotSelection(f.root), null);
+      assert.equal(await fs.readFile(path.join(candidate.workspace, 'projects/unsorted/sample/dist/index.html'), 'utf8'), 'built app');
+      throw Error('runtime refused');
+    } }), /runtime refused/);
+    assert.equal(readSnapshotSelection(f.root), null, 'failed first launch has no current generation');
+  }
+  await prepareDevSnapshot(f.options);
+  const current = await prepareDevSnapshot({ ...f.options, refresh: true, invocation: 'previous refresh' });
+  const before = await fs.readFile(pointer);
+  let candidate: string | undefined;
+  const rename = fs.rename.bind(fs);
+  if (mode === 'publication') t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (to === pointer) throw Object.assign(new Error('pointer denied'), { code: 'EPERM' });
+    return rename(from, to);
+  });
+  await assert.rejects(prepareDevSnapshot({ ...f.options, refresh: true,
+    progress() { if (mode === 'copy') throw Error('copy failed'); },
+    prepareRuntime: async snapshot => {
+      candidate = snapshot.root;
+      assert.deepEqual(await fs.readFile(pointer), before);
+      await fs.writeFile(path.join(snapshot.workspace, 'prepared.txt'), 'final path');
+      if (mode === 'runtime') throw Error('runtime refused');
+    },
+  }), /copy failed|runtime refused|pointer denied/);
+  assert.deepEqual(await fs.readFile(pointer), before);
+  if (candidate) await assert.rejects(fs.access(candidate), { code: 'ENOENT' });
+  assert.equal((await prepareDevSnapshot(f.options)).root, current.root);
 });
 
 test('overlap, foreign snapshots, external links and cycles refuse without replacing existing state', async t => {
@@ -336,8 +403,10 @@ test('isolated child environment redirects plugin home/runtime state and ignores
 });
 
 test('exclusive launch lease refuses refresh/concurrent launch until released', async t => {
-  const f = await fixture(t), unlock = await lockDevSnapshot(f.root);
-  await assert.rejects(lockDevSnapshot(f.root), /in use/); await unlock();
+  const f = await fixture(t), snapshot = await prepareDevSnapshot(f.options), unlock = await lockDevSnapshot(f.root);
+  await assert.rejects(lockDevSnapshot(f.root), /in use/);
+  await assert.rejects(prepareDevSnapshot({ ...f.options, root: snapshot.root }), /stable snapshot storage/);
+  await unlock();
   const again = await lockDevSnapshot(f.root); await again();
 });
 
@@ -402,7 +471,7 @@ test('pnpm metadata and inherited cache overrides cannot target the live workspa
   assert.equal(env.COREPACK_HOME, path.join(snapshot.home, '.cache/corepack'));
 });
 
-test('the default development snapshot lives outside Git, one per checkout', async (t: TestContext) => {
+test('the default snapshot group is under the home, separate from each checkout', async (t: TestContext) => {
   const home = await temporaryDirectory(t, { prefix: 'xrb-dev-home' });
   const first = defaultDevSnapshotRoot(path.join(home, 'a', 'xrbuild'), home), second = defaultDevSnapshotRoot(path.join(home, 'b', 'xrbuild'), home);
   assert.equal(path.dirname(first), path.join(home, '.xrbuild-dev'));
@@ -413,7 +482,7 @@ test('the default development snapshot lives outside Git, one per checkout', asy
   await fs.mkdir(path.join(checkout, '.artifacts', 'dev-panel'), { recursive: true });
   await fs.writeFile(path.join(checkout, '.git'), 'gitdir: elsewhere\n');
   assert.equal(await containingGitCheckout(path.join(checkout, '.artifacts', 'dev-panel')), checkout, 'a linked worktree counts as Git');
-  assert.equal(await containingGitCheckout(path.join(home, '.xrbuild-dev')), null);
+  assert.equal(await containingGitCheckout(path.join(home, '.xrbuild-dev')), await containingGitCheckout(home), 'the supplied home, not the checkout, determines Git containment');
 });
 
 test('every prepared runtime generation of the regular user root follows into the snapshot, also on reuse', async t => {

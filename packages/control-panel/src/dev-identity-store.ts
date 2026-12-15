@@ -6,6 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
 import { originalXrbuildHome, plainDirectoryParents, privateRestriction, protectFromGit, takeExclusiveLock, type GitProtection, type PrivateRestriction } from './private-storage.ts';
+import { GENERATION, readLayoutRecord, readSnapshotMemberOwner, readSnapshotSelection, sameName, SNAPSHOT_RECEIPT } from './dev-snapshot-layout.ts';
 export { privateRestriction, type GitProtection, type PrivateRestriction } from './private-storage.ts';
 export const DEV_IDENTITY_STORE_VERSION = 1;
 export const DEV_IDENTITY_PURPOSE = 'xr-build-development-signing';
@@ -247,12 +248,17 @@ export async function issueDevelopmentIdentityStore(env: NodeJS.ProcessEnv = pro
   try {
     const named = env[DEV_IDENTITY_ENV];
     if (!named || !path.isAbsolute(named)) throw new Error('this development launch did not bind a development identity store; restart it with the development command');
-    const receiptFile = path.join(snapshot, 'snapshot.json'), stat = await fs.lstat(receiptFile);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw new Error('the sandbox receipt is not a plain file');
-    const receipt = JSON.parse(await fs.readFile(receiptFile, 'utf8')) as { identityStore?: { root?: unknown; lineage?: unknown } };
-    const bound = receipt.identityStore;
-    const same = (a: string, b: string) => process.platform === 'win32' ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b);
-    if (typeof bound?.root !== 'string' || !same(bound.root, named) || bound.lineage !== developmentLineage(snapshot)) throw new Error('the sandbox receipt does not bind this development identity store');
+    if (!path.isAbsolute(snapshot)) throw new Error('the development snapshot path is not absolute');
+    const receipt = readLayoutRecord(path.join(snapshot, SNAPSHOT_RECEIPT));
+    const bound = receipt?.identityStore as { root?: unknown; lineage?: unknown } | undefined;
+    const name = path.basename(snapshot), generation = GENERATION.exec(name);
+    const groupRoot = generation ? path.join(path.dirname(snapshot), generation[1]) : snapshot;
+    const same = (a: string, b: string) => sameName(path.resolve(a), path.resolve(b));
+    if (generation && (typeof receipt?.group !== 'string' || !sameName(receipt.group, generation[1]) || !(await readSnapshotMemberOwner(groupRoot, name))?.present))
+      throw new Error('the sandbox receipt does not bind this development generation');
+    const selected = readSnapshotSelection(groupRoot);
+    if ((generation || selected) && (!selected || !sameName(selected.current, name))) throw new Error('the development generation is not current');
+    if (typeof bound?.root !== 'string' || !same(bound.root, named) || bound.lineage !== developmentLineage(groupRoot)) throw new Error('the sandbox receipt does not bind this development identity store');
     const home = path.dirname(path.dirname(path.dirname(path.resolve(named))));
     if (!same(developmentIdentityRoot(home), named)) throw new Error('the development identity store path is not a keys/dev store');
     return await developmentStoreReference(home, bound.lineage, options);

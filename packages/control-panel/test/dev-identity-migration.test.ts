@@ -169,12 +169,20 @@ test('refresh and wipe preserve identity without preserving a backup', async t =
     assert.ok(!String(args[0]).replaceAll('\\', '/').includes('com.example.real'), 'real source signing is never opened');
     return original(...args);
   });
+  const heldReceipt = path.join(first.root, MIGRATION_RECEIPT), rename = fs.rename.bind(fs);
+  await fs.writeFile(heldReceipt, 'original migration metadata');
+  t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (to === heldReceipt) throw Object.assign(new Error('held legacy migration receipt'), { code: 'EPERM' });
+    return rename(from, to);
+  });
   const refreshed = await prepareDevSnapshot({ ...options, refresh: true });
   t.mock.restoreAll();
+  assert.equal(refreshed.backup, first.root);
+  assert.equal(await fs.readFile(heldReceipt, 'utf8'), 'original migration metadata');
   await assert.rejects(fs.access(path.join(refreshed.workspace, 'config', 'plugins', 'platform-headset', 'signing')), 'the replacement holds no key copy');
   // Delete every sandbox and backup: the identity survives in the store and a recreated lineage reuses it.
   for (const name of await fs.readdir(f.base)) if (name.startsWith('sandbox')) await fs.rm(path.join(f.base, name), { recursive: true });
-  await prepareDevSnapshot(options);
+  const recreated = await prepareDevSnapshot(options);
   const reference = await developmentStoreReference(f.home, developmentLineage(root), { restrict: f.restrict });
   assert.ok(reference.available);
   const ref = reference.entryName('com.example.dev');
@@ -182,11 +190,11 @@ test('refresh and wipe preserve identity without preserving a backup', async t =
   assert.equal(await fs.readFile(path.join(reference.entries, ref, 'android.keystore'), 'utf8'), 'dev-key');
   assert.equal(reference.entryName('com.example.real'), null, 'copied source keys never become development identities');
   // A refused preservation stops the refresh before replacing anything.
-  const receipt = JSON.parse(await fs.readFile(path.join(root, 'snapshot.json'), 'utf8'));
-  const workspace = path.join(root, 'workspace');
+  const receipt = JSON.parse(await fs.readFile(path.join(recreated.root, 'snapshot.json'), 'utf8'));
+  const workspace = recreated.workspace;
   await fs.mkdir(path.join(workspace, 'config', 'plugins', 'platform-headset', 'signing', 'com.example.other'), { recursive: true });
   await fs.writeFile(path.join(workspace, 'config', 'plugins', 'platform-headset', 'signing', 'com.example.other', 'android.keystore'), 'unproven');
-  await fs.writeFile(path.join(root, 'snapshot.json'), JSON.stringify({ ...receipt, signingFileIsolation: undefined }));
+  await fs.writeFile(path.join(recreated.root, 'snapshot.json'), JSON.stringify({ ...receipt, signingFileIsolation: undefined }));
   await assert.rejects(prepareDevSnapshot({ ...options, refresh: true }), IdentityProvenanceRefusal);
   assert.equal(await fs.readFile(path.join(workspace, 'config', 'plugins', 'platform-headset', 'signing', 'com.example.other', 'android.keystore'), 'utf8'), 'unproven');
   assert.deepEqual((await fs.readdir(f.base)).filter(name => name.startsWith('sandbox.backup')), []);

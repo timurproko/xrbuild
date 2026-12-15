@@ -133,13 +133,13 @@ for (const metadata of ['projects/unsorted/sample/resources/state.json', 'node_m
   const f = await fixture(t); await forbidSigningReads(t, f.key); let injected = false;
   await assert.rejects(prepareDevSnapshot({ ...f.options, progress() {
     if (injected) return; injected = true;
-    const stage = path.join(f.base, readdirSync(f.base).find(name => name.startsWith('snapshot.preparing-'))!, 'workspace');
+    const stage = path.join(f.base, readdirSync(f.base).find(name => name.startsWith('snapshot.g-') && !name.endsWith('.json'))!, 'workspace');
     const alias = path.join(stage, metadata); mkdirSync(path.dirname(alias), { recursive: true }); linkSync(f.key, alias);
   } }), /regular.*unlinked|Input aliases private signing material/);
   assert.equal(injected, true); await assert.rejects(fs.access(f.root));
 });
 test('legacy independent copies are not silently certified; explicit refresh preserves the old snapshot only as a backup', async t => {
-  const f = await fixture(t), snapshot = await prepareDevSnapshot(f.options), receiptFile = path.join(f.root, 'snapshot.json');
+  const f = await fixture(t), snapshot = await prepareDevSnapshot(f.options), receiptFile = path.join(snapshot.root, 'snapshot.json');
   const receipt = JSON.parse(await fs.readFile(receiptFile, 'utf8')); delete receipt.signingFileIsolation; await fs.writeFile(receiptFile, JSON.stringify(receipt));
   await fs.writeFile(path.join(snapshot.workspace, 'legacy-independent.dat'), synthetic);
   await assert.rejects(prepareDevSnapshot(f.options), /predates signing-file identity isolation/);

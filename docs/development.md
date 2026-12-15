@@ -247,13 +247,13 @@ pnpm panel:dev --open
 1. **Source.** The launcher reads `--from=<workspace>`, else `XRB_DEV_SOURCE`, else the main checkout's private
    `.xrbuild/` (also from a linked worktree), else this checkout's own `.xrbuild/`. With none it refuses and copies
    nothing. The source is only read, never written.
-2. **Workspace.** The copy lives in `~/.xrbuild-dev/<checkout-folder>-<hash>/workspace`, one per checkout;
-   `pnpm panel:dev --help` prints this checkout's folder. When it is missing, the launch creates it: it copies the
-   source and the runtimes prepared under `~/.xrbuild`, then builds what is missing, such as the host and native
+2. **Workspace.** `pnpm panel:dev --help` prints this checkout's group path, `~/.xrbuild-dev/<checkout-folder>-<hash>`.
+   Its `.current.json` sibling selects the actual copy; new copies use `<group>.g-<id>/workspace`. The first launch
+   copies the source and runtimes prepared under `~/.xrbuild`, then builds what is missing, such as the host and native
    plugins. Meanwhile the address shows a **Preparing workspace** page naming the current step. A first launch copies
-   gigabytes and, with a native build, takes about ten minutes. When the folder exists, the launch reuses it with its
-   settings and edits, bringing in only newly prepared runtimes and changed plugin code. `--refresh` replaces it from
-   the source and keeps the previous copy as a `.backup-*` sibling.
+   gigabytes and, with a native build, takes about ten minutes. An ordinary launch reuses the selected copy with its
+   settings and edits, bringing in only newly prepared runtimes and changed plugin code. A legacy plain copy is reused
+   at its original path. `--refresh` prepares a new generation and switches the receipt only after preparation succeeds.
 3. **Port.** The panel answers on `http://127.0.0.1:5192`; `XRB_PANEL_PORT` chooses another. An occupied port is
    refused and nothing is stopped: if that port already serves this checkout's copy (see the check below), use it;
    otherwise choose another port.
@@ -267,7 +267,8 @@ which workspace the panel serves:
 curl -s http://127.0.0.1:5192/api/ping
 ```
 
-`workspace` must be the `.xrbuild-dev` folder that `--help` printed, and `repo` this checkout. Then list the projects
+`workspace` must be the `workspace` folder of the current member named in the group's `.current.json` receipt, and
+`repo` this checkout. An adopted legacy member uses the plain group path. Then list the projects
 in the source from step 1, such as the main checkout's `.xrbuild`, and the projects the panel serves from the copy:
 
 ```bash
@@ -329,8 +330,8 @@ choose another free `XRB_PANEL_PORT` to keep existing panels running. An occupie
 never stops or switches another panel. Device/host capture still has the normal single-owner limits.
 
 The first launch copies plugins (including `bin/`), dependencies, project sources/built `dist/`, settings and
-configuration into the snapshot's `workspace` folder. The snapshot lives outside Git, in
-`~/.xrbuild-dev/<checkout-folder>-<hash>` (one per checkout; `--help` prints this checkout's path), because
+configuration into the snapshot's `workspace` folder. The snapshot lives outside Git, beside its stable
+`~/.xrbuild-dev/<checkout-folder>-<hash>` group path (`--help` prints that path), because
 plugins may refuse runtime files inside a checkout: MANO keeps its licensed models out of Git and will not run
 from a snapshot inside one. **Prepared runtimes behave as in a regular launch:** every generation under
 `~/.xrbuild/plugins/<runtime>/<generation>` (hand-processing runtimes, tracker payloads and any other prepared
